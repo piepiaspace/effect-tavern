@@ -11,6 +11,7 @@ import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
 import type { WindowView } from "./budget.ts"
+import type { ChatInput, ChatSettings } from "./chat.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -38,17 +39,12 @@ export const CARD_BYTES = 32 * 1024 * 1024
  *  an upload, a link, a card library. A ceiling against a body that would fill memory, not a size a card should be;
  *  a folder or .zip read from the player's own disk has none. */
 export const BUNDLE_UPLOAD_BYTES = 512 * 1024 * 1024
-/** Preferred card id for home-tab free chat: lazily created on first send and reused across free-chat stories. */
-export const FREE_CHAT_ID = "_free-chat"
-/** Whether a card row or view is the built-in free-chat container (identified by origin, never colliding with legacy user cards). */
-export const isFreeChatCard = (card: Pick<CardRow, "origin"> | null | undefined): boolean =>
-  card?.origin?.via === "builtin"
 /** How a card reached this install, the install's own fact beside the author's `creator` / `version` / `source` in the
- *  card: a file the player gave, a single card's link (`url`), the workshop, a card library (`depot`, its location;
- *  `version` the entry's when it was taken), or the built-in free-chat container (`builtin`). `edited`: the player has
- *  since installed their own changes over what arrived. */
+ *  card: a file the player gave, a single card's link (`url`), the workshop, or a card library (`depot`, its location;
+ *  `version` the entry's when it was taken). `edited`: the player has since installed their own changes over what
+ *  arrived. */
 export interface Origin {
-  via: "file" | "link" | "workshop" | "depot" | "builtin"
+  via: "file" | "link" | "workshop" | "depot"
   url?: string
   depot?: string
   version?: string
@@ -108,7 +104,12 @@ export const storyPersona = (
   const persona = find(id)
   return persona && { ...persona, yields }
 }
+/** A conversation as the library keeps it (server sqlite-stories.ts, sqlite-chats.ts): a story of a card, or a free
+ *  chat (chat.ts) with no card under it. One table and one log tree for both, told apart by `kind`, never by a card
+ *  that may be missing. */
+export type StoredConversation = StoredStory | StoredChat
 export interface StoredStory {
+  kind: "story"
   id: StoryId
   card: CardId
   title: string | null
@@ -119,6 +120,19 @@ export interface StoredStory {
   updated: number
   turns: number
   last: Input | null
+}
+/** A free chat's row: its run settings as the panel edits them now (chat.ts `ChatSettings`), never a card, a pack, a
+ *  persona or a stage policy. `turns` and `last` are its head line's, as a story's. */
+export interface StoredChat {
+  kind: "chat"
+  id: StoryId
+  card: null
+  title: string | null
+  starred: boolean
+  settings: ChatSettings
+  updated: number
+  turns: number
+  last: ChatInput | null
 }
 /** What a story is doing now: the running turn's phase, and the background work under it, by the node it stands on. */
 export interface Activity {

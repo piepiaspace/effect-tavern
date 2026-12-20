@@ -69,7 +69,7 @@ import {
   turnLabel,
 } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
-import { cards, cardTitle, characterCards, isFreeChat, packs, locals, personas, stories } from "./library.ts"
+import { cards, cardTitle, packs, locals, personas, stories } from "./library.ts"
 import { focus, layer, page } from "./tab-state.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { writingLine } from "./pack.ts"
@@ -146,7 +146,6 @@ export const Sidebar = (props: {
     const own = rows().filter((s) => s.card === at())
     return (own.find((s) => s.id === lib()?.current) ?? own[0])?.id
   }
-  const freeChat = () => isFreeChat(card() ?? at(), shelf())
   // who the player is here (the open story's persona, else the card's default), and the writing in force: a change rewrites the cached prefix, no new story
   const allPacks = read(packs)
   const allLocals = read(locals)
@@ -231,16 +230,7 @@ export const Sidebar = (props: {
   const wordsOn = (id: string) => allTags()[id] ?? []
   const terms = createMemo(() => parse(cq()))
   const marked = createMemo(() => plain(terms()))
-  // The built-in free-chat card appears on the shelf once it has at least one story, pinned at the top and titled in the active locale.
-  const visibleShelf = createMemo(() => {
-    const listed = shelf()
-      .filter((c) => !isFreeChat(c) || rows().some((s) => s.card === c.id))
-      .map((c) => (isFreeChat(c) ? { ...c, title: cardTitle(c) } : c))
-    const free = listed.filter((c) => isFreeChat(c))
-    const rest = listed.filter((c) => !isFreeChat(c))
-    return [...free, ...rest]
-  })
-  const shown = createMemo(() => visibleShelf().filter((c) => admits(c, terms(), wordsOn(c.id), picked())), {
+  const shown = createMemo(() => shelf().filter((c) => admits(c, terms(), wordsOn(c.id), picked())), {
     equals: (a, b) =>
       a.length === b.length &&
       a.every((x, i) => x.id === b[i]?.id && x.title === b[i]?.title && x.summary === b[i]?.summary),
@@ -252,7 +242,7 @@ export const Sidebar = (props: {
   const capsules = createMemo(() => {
     const d = fold(draft() ?? "")
     const base = draft() === undefined ? terms() : parse(cq().slice(0, -draft()!.length - 1))
-    const matching = visibleShelf().filter((c) => admits(c, base, wordsOn(c.id), picked()))
+    const matching = shelf().filter((c) => admits(c, base, wordsOn(c.id), picked()))
     const { facets, tags } = facetCounts(matching, wordsOn)
     return {
       facets: facets.filter(([w]) => fold(w).includes(d)),
@@ -348,7 +338,7 @@ export const Sidebar = (props: {
             </Tip>
           </Show>
           <Show when={which() === "workspace"}>
-            <Show when={!freeChat() && card()}>
+            <Show when={card()}>
               {(c) => (
                 <a
                   class="icon sm"
@@ -365,7 +355,7 @@ export const Sidebar = (props: {
             <Tip label={t("side.manager")} class="icon sm" disabled={!card()} onClick={() => openSheet(openManager)}>
               <Archive />
             </Tip>
-            <Show when={!freeChat() && card()}>
+            <Show when={card()}>
               {(c) => (
                 <Tip
                   label={t("cards.removeCard")}
@@ -388,7 +378,7 @@ export const Sidebar = (props: {
         <div class="side-track">
           {/* layer A, the shelf: every card of the install */}
           <section class="pane shelf" aria-label={t("side.allCards")} inert={which() !== "shelf"}>
-            <Show when={characterCards(shelf()).length}>
+            <Show when={shelf().length}>
               <div
                 class="shelf-filter"
                 ref={setFilterRow}
@@ -525,134 +515,120 @@ export const Sidebar = (props: {
               </For>
               <Show when={!shown().length}>
                 <li class="none">
-                  <ShelfEmpty
-                    hasCards={characterCards(shelf()).length > 0}
-                    onImport={() => openSheet(() => openImportCard())}
-                  />
+                  <ShelfEmpty hasCards={shelf().length > 0} onImport={() => openSheet(() => openImportCard())} />
                 </li>
               </Show>
             </ul>
           </section>
           {/* layer B, the workspace: one card's stories */}
           <section class="pane workspace" aria-label={t("side.workspace")} inert={which() !== "workspace"}>
-            <Show
-              when={!freeChat()}
-              fallback={
-                <div class="cardhead is-static">
-                  <h1>{cardTitle(card() ?? at(), shelf())}</h1>
-                </div>
-              }
-            >
-              <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
-                <h1>{cardTitle(card() ?? at(), shelf())}</h1>
-                <span class="enter" aria-hidden="true">
-                  <Next />
-                </span>
-              </button>
-            </Show>
-            <Show when={!freeChat()}>
-              <div class="workspace-tags scroller" ref={setTagsRow}>
-                <For each={words()} keyed={false}>
-                  {(w) => (
-                    <span class="chip">
-                      <button type="button" class="word" onClick={() => filterByTag(w())}>
-                        {w()}
-                      </button>
-                      <button
-                        type="button"
-                        class="del"
-                        aria-label={`${w()} · ${t("side.removeTag")}`}
-                        onClick={() => tagsOf((ws) => ws.filter((x) => x !== w()))}
-                      >
-                        <Close aria-hidden="true" />
-                      </button>
-                    </span>
-                  )}
-                </For>
-                <Popover
-                  controller={tagsMenu}
-                  onOpenChange={(open) => {
-                    if (!open) {
-                      setTq("")
-                      if (tagBox) tagBox.value = ""
-                    }
-                  }}
-                >
-                  <PopoverTrigger
-                    class={{ chip: true, add: true, empty: !words().length }}
-                    disabled={at() === null}
-                    aria-label={t("side.addTag")}
-                  >
-                    <Show
-                      when={words().length}
-                      fallback={
-                        <>
-                          <Tag aria-hidden="true" />
-                          <span>{t("side.addTag")}</span>
-                        </>
-                      }
-                    >
-                      <Plus aria-hidden="true" />
-                    </Show>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    id={tagPop()}
-                    class="tag-pop"
-                    aria-label={t("side.addTag")}
-                    anchor={tagsRow()}
-                    side="bottom"
-                    align="start"
-                    sideOffset={4}
-                  >
-                    <div class="input-box sm">
-                      <input
-                        type="text"
-                        ref={(el) => (tagBox = el)}
-                        disabled={words().length >= MAX_TAGS}
-                        placeholder={t("side.addTag")}
-                        aria-label={t("side.addTag")}
-                        onInput={(e) => setTq(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return // an IME's confirming Enter is not a tag
-                          e.preventDefault()
-                          const w = e.currentTarget.value.trim()
-                          if (w && !words().includes(w)) attach(w)
-                          clear()
-                        }}
-                      />
-                    </div>
-                    <Show when={offered().length}>
-                      <div class="tag-chips scroller">
-                        <For each={offered()} keyed={false}>
-                          {(w) => (
-                            <button
-                              type="button"
-                              class="chip"
-                              onClick={() => {
-                                attach(w())
-                                clear()
-                              }}
-                            >
-                              {w()}
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
+            <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
+              <h1>{cardTitle(card() ?? at())}</h1>
+              <span class="enter" aria-hidden="true">
+                <Next />
+              </span>
+            </button>
+            <div class="workspace-tags scroller" ref={setTagsRow}>
+              <For each={words()} keyed={false}>
+                {(w) => (
+                  <span class="chip">
+                    <button type="button" class="word" onClick={() => filterByTag(w())}>
+                      {w()}
+                    </button>
                     <button
                       type="button"
-                      class="btn sm ghost manage"
-                      onClick={() => {
-                        tagsMenu.close()
-                        openSheet(openTagManager)
-                      }}
+                      class="del"
+                      aria-label={`${w()} · ${t("side.removeTag")}`}
+                      onClick={() => tagsOf((ws) => ws.filter((x) => x !== w()))}
                     >
-                      {t("tags.manage")}
+                      <Close aria-hidden="true" />
                     </button>
-                  </PopoverContent>
-                </Popover>
-              </div>
-            </Show>
+                  </span>
+                )}
+              </For>
+              <Popover
+                controller={tagsMenu}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setTq("")
+                    if (tagBox) tagBox.value = ""
+                  }
+                }}
+              >
+                <PopoverTrigger
+                  class={{ chip: true, add: true, empty: !words().length }}
+                  disabled={at() === null}
+                  aria-label={t("side.addTag")}
+                >
+                  <Show
+                    when={words().length}
+                    fallback={
+                      <>
+                        <Tag aria-hidden="true" />
+                        <span>{t("side.addTag")}</span>
+                      </>
+                    }
+                  >
+                    <Plus aria-hidden="true" />
+                  </Show>
+                </PopoverTrigger>
+                <PopoverContent
+                  id={tagPop()}
+                  class="tag-pop"
+                  aria-label={t("side.addTag")}
+                  anchor={tagsRow()}
+                  side="bottom"
+                  align="start"
+                  sideOffset={4}
+                >
+                  <div class="input-box sm">
+                    <input
+                      type="text"
+                      ref={(el) => (tagBox = el)}
+                      disabled={words().length >= MAX_TAGS}
+                      placeholder={t("side.addTag")}
+                      aria-label={t("side.addTag")}
+                      onInput={(e) => setTq(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return // an IME's confirming Enter is not a tag
+                        e.preventDefault()
+                        const w = e.currentTarget.value.trim()
+                        if (w && !words().includes(w)) attach(w)
+                        clear()
+                      }}
+                    />
+                  </div>
+                  <Show when={offered().length}>
+                    <div class="tag-chips scroller">
+                      <For each={offered()} keyed={false}>
+                        {(w) => (
+                          <button
+                            type="button"
+                            class="chip"
+                            onClick={() => {
+                              attach(w())
+                              clear()
+                            }}
+                          >
+                            {w()}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <button
+                    type="button"
+                    class="btn sm ghost manage"
+                    onClick={() => {
+                      tagsMenu.close()
+                      openSheet(openTagManager)
+                    }}
+                  >
+                    {t("tags.manage")}
+                  </button>
+                </PopoverContent>
+              </Popover>
+            </div>
             <div class="workspace-tools">
               <button
                 type="button"
@@ -670,12 +646,11 @@ export const Sidebar = (props: {
                 type="button"
                 class="tile row"
                 disabled={at() === null}
-                aria-label={freeChat() ? t("writing.freeChatTitle") : undefined}
                 onClick={() => void leaveFor(() => open("writing"))}
               >
                 <span class="lbl">
                   <Write aria-hidden="true" />
-                  <span>{freeChat() ? t("side.freeChatWriting") : t("side.writing")}</span>
+                  <span>{t("side.writing")}</span>
                 </span>
                 <span class="val">{writing()}</span>
               </button>
@@ -754,12 +729,12 @@ export const Sidebar = (props: {
             <button
               type="button"
               class="new-story"
-              aria-current={!freeChat() && latest(pg) === "card" ? "page" : undefined}
+              aria-current={latest(pg) === "card" ? "page" : undefined}
               disabled={at() === null}
-              onClick={() => (freeChat() ? (props.onLeave?.(), toShelf()) : toCard())}
+              onClick={toCard}
             >
               <Plus aria-hidden="true" />
-              <span>{freeChat() ? t("side.newChat") : t("side.newStory")}</span>
+              <span>{t("side.newStory")}</span>
             </button>
           </section>
         </div>

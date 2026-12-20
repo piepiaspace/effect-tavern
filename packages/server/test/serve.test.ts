@@ -101,8 +101,6 @@ test("A card-page Begin resolves the current preference on its empty story at th
   lib.locals.pack(card.id, PackId.make("starter"))
   assert.equal((await use(first)).status, 409)
   assert.equal(data.stories.get(first)?.pack, null)
-  const free = lib.stories.create(lib.cards.ensureFreeChat().id)
-  assert.equal((await use(free)).status, 409)
   data.close()
 })
 
@@ -236,8 +234,6 @@ test("Installation-level checkpoints through the wire, without a story header", 
     ],
   )
   l.packs.del("exclusive")
-  const free = l.cards.ensureFreeChat()
-  assert.equal((await endpoint("card", free.id)).status, 404)
   l.packs.put({ id: "p", name: "First", default: true })
   l.personas.put({ id: PersonaId.make("who"), name: "Old", text: "First", default: true })
   l.packs.put({ id: "p", name: "Second", default: false })

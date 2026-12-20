@@ -19,16 +19,14 @@ import {
   openPreviewEditor,
   openSource,
   openStory,
-  startFreeChat,
   toHome,
 } from "../src/pages.ts"
-import { activeOf, focus, homeDrafts, isHome, layer, page, tabs } from "../src/tab-state.ts"
+import { activeOf, focus, layer, page, tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
 import { cards, stories } from "../src/library.ts"
-import { FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { log } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
-import { add } from "../src/tabs.ts"
 import { getPromptTreeMemory, openPromptTree, patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"
 
@@ -37,58 +35,37 @@ let nodes: unknown[] = [] // what GET /nodes answers
 const rows = [1, 2, 3, 7].map(
   (id) => ({ id: StoryId.make(id), card: CardId.make("first"), busy: null, title: null }) as unknown as StoryRow,
 )
-const freeRows: StoryRow[] = []
+const made: StoryRow[] = [] // what POST /stories made
 const listing = (current: number | null) => ({
   current: current === null ? null : StoryId.make(current),
-  stories: current === null ? [] : [...rows, ...freeRows],
+  stories: current === null ? [] : [...rows, ...made],
 })
 const asked: string[] = [] // every path requested
-const sentActions: { story: string | null; action: unknown }[] = []
-let storyGate: { started: () => void; wait: Promise<void> } | null = null
 let stream: AbortSignal
 ;(globalThis as any).fetch = async (url: string, init?: RequestInit) => {
   const path = String(url)
   asked.push(path)
-  if (path === "/api" && init?.method === "POST") {
-    sentActions.push({
-      story: new Headers(init.headers).get("x-tavern-story"),
-      action: JSON.parse(init.body as string),
-    })
-    return new Response(null, { status: 204 })
-  }
+  if (path === "/api" && init?.method === "POST") return new Response(null, { status: 204 })
   if (path === "/api/turn") {
     stream = init!.signal!
     return new Promise<Response>((_, reject) =>
       stream.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }),
     )
   }
-  if (path === "/api/cards/free-chat" && init?.method === "POST") {
-    const fc = { id: FREE_CHAT_ID, title: "自由对话", origin: { via: "builtin" } }
-    return new Response(
-      JSON.stringify({ card: fc, cards: [{ id: "first", title: "一", origin: { via: "file" } }, fc] }),
-    )
-  }
   if (path === "/api/stories" && init?.method === "POST") {
-    if (storyGate) {
-      const gate = storyGate
-      storyGate = null
-      gate.started()
-      await gate.wait
-    }
     const { card: cid } = JSON.parse(init.body as string) as { card: string }
-    const nextId = 100 + freeRows.length
-    freeRows.push({ id: StoryId.make(nextId), card: CardId.make(cid), busy: null, title: null } as unknown as StoryRow)
+    const nextId = 100 + made.length
+    made.push({ id: StoryId.make(nextId), card: CardId.make(cid), busy: null, title: null } as unknown as StoryRow)
     return new Response(JSON.stringify(listing(nextId)))
   }
   if (path === "/api/stories") return new Response(JSON.stringify(listing(registry.get(stories)?.current ?? null)))
-  const isFree = freeRows.some((s) => s.id === registry.get(stories)?.current)
   const body =
     path === "/api/nodes"
       ? { nodes, head: nodes.length ? (nodes.at(-1) as { id: number }).id : null }
       : path === "/api/card"
         ? {
-            id: isFree ? FREE_CHAT_ID : "first",
-            origin: { via: isFree ? "builtin" : "file" },
+            id: "first",
+            origin: { via: "file" },
             input: "act",
             greetings: [],
             local: {},
@@ -323,90 +300,13 @@ test("The workshop: its list is a page on a tab with no card; New is a card on t
   assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])
 })
 
-test("Free chat from home (#209): lazily ensures the built-in free-chat card once", async () => {
-  // Free chat from home (#209): lazily ensures the built-in free-chat card once, starts a story directly in reader (no
-  // CardPage), and sends the opening line. A second home send reuses the same card without calling /cards/free-chat again.
-  await toHome()
-  nodes = []
-  asked.length = 0
-  sentActions.length = 0
-  assert.equal(await startFreeChat("你好"), true)
-  assert.deepEqual(
-    [
-      at(),
-      registry.get(focus),
-      activeOf(registry.get(tabs)).story,
-      asked.filter((p) => p === "/api/cards/free-chat").length,
-    ],
-    ["reader", FREE_CHAT_ID, 100, 1],
-  )
-  assert.deepEqual(sentActions, [{ story: "100", action: { kind: "advance", input: { text: "你好" } } }])
-  await toHome()
-  asked.length = 0
-  assert.equal(await startFreeChat("再来一段"), true)
-  assert.deepEqual(
-    [
-      at(),
-      registry.get(focus),
-      activeOf(registry.get(tabs)).story,
-      asked.filter((p) => p === "/api/cards/free-chat").length,
-    ],
-    ["reader", FREE_CHAT_ID, 101, 0],
-  )
-  assert.deepEqual(sentActions.at(-1), { story: "101", action: { kind: "advance", input: { text: "再来一段" } } })
-})
-
-test("Switching tabs while POST /stories is in flight: new active tab stays on home", async () => {
-  // Switching tabs while POST /stories is in flight: new active tab stays on home, originating home tab binds to the
-  // created story, and the opening line is still sent directly to that story (no lost message, no empty ghost story).
-  await toHome()
-  const originId = activeOf(registry.get(tabs)).id
-  let started!: () => void
-  let release!: () => void
-  const seen = new Promise<void>((r) => {
-    started = r
-  })
-  storyGate = {
-    started,
-    wait: new Promise<void>((r) => {
-      release = r
-    }),
-  }
-  const pending = startFreeChat("切页前发出的话", originId)
-  await seen
-  await add() // switch to a fresh home tab B before POST /stories resolves
-  const switchedTab = activeOf(registry.get(tabs))
-  release()
-  assert.equal(await pending, true)
-  assert.deepEqual(
-    [activeOf(registry.get(tabs)).id, at(), isHome(activeOf(registry.get(tabs)))],
-    [switchedTab.id, "home", true],
-  )
-  const boundOrigin = registry.get(tabs).list.find((t) => t.id === originId)!
-  assert.deepEqual([boundOrigin.story, boundOrigin.card, boundOrigin.page], [102, FREE_CHAT_ID, "reader"])
-  assert.deepEqual(sentActions.at(-1), { story: "102", action: { kind: "advance", input: { text: "切页前发出的话" } } })
-})
-
-test("Deleting the active free-chat story returns the tab to home rather than an empty CardPage", async () => {
-  await openStory(StoryId.make(101))
-  await deleteStory(StoryId.make(101))
-  assert.deepEqual([at(), isHome(activeOf(registry.get(tabs))), registry.get(layer)], ["home", true, "shelf"])
-})
-
-test("Browsing free-chat with no stories lands on home rather than CardPage", async () => {
-  freeRows.length = 0
+test("Browsing a card with no stories lands on its page, whatever its id", async () => {
   registry.set(stories, { current: null, stories: rows })
-  await browse(CardId.make(FREE_CHAT_ID))
-  assert.deepEqual([at(), isHome(activeOf(registry.get(tabs)))], ["home", true])
+  await browse(CardId.make("_free-chat"))
+  assert.deepEqual([at(), activeOf(registry.get(tabs)).card], ["card", "_free-chat"])
 })
 
-test("Failed creation restores the submitted draft to the originating home tab", async () => {
-  const prevFetch = globalThis.fetch
-  const failTabId = activeOf(registry.get(tabs)).id
-  ;(globalThis as any).fetch = async () => Response.json({ message: "network down" }, { status: 500 })
-  await assert.rejects(startFreeChat("断网保留", failTabId), /network down/)
-  assert.equal(registry.get(homeDrafts)[failTabId], "断网保留")
-  ;(globalThis as any).fetch = prevFetch
+test("Escape: a field that prevents it keeps it; a field is left first; else close", () => {
   assert.equal(escaping({ defaultPrevented: true, target: target("DIV") }, false), null)
   assert.equal(escaping({ defaultPrevented: false, target: target("INPUT") }, true), null)
   assert.equal(escaping({ defaultPrevented: false, target: target("INPUT") }, false), "blur")

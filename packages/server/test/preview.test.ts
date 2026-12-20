@@ -6,7 +6,6 @@ import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
-import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Event as RuntimeEvent } from "@effect-tavern/runtime/src/session.ts"
@@ -41,7 +40,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
   const lib = library({ data, preparePure: bunPreparePure })
   await withServer(lib, async (base) => {
     const postPreview = (body: unknown, headers?: Record<string, string>) => post(base, "/preview", body, headers)
-    // Card facet ignores stale x-tavern-story, creates zero stories, and never persists FREE_CHAT_ID
+    // Card facet ignores stale x-tavern-story and creates zero stories; a card not on the shelf is a 404
     const r2 = await postPreview(
       { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { "/裂隙": 2 } },
       { "x-tavern-story": "99999" },
@@ -62,8 +61,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(noGreeting.opening.greetingIndex, null)
     assert.equal(noGreeting.card.id, lifeOfPi.id)
 
-    assert.equal((await postPreview({ facet: "card", cardId: FREE_CHAT_ID })).status, 200)
-    assert.equal(lib.cards.has(FREE_CHAT_ID), false)
+    assert.equal((await postPreview({ facet: "card", cardId: "_free-chat" })).status, 404)
 
     // Unsaved candidateCard reflects edits while GET /cards/:id and GET /cards/:id/whole stay untouched
     const beforeView = await (await fetch(`${base}/cards/${lifeOfPi.id}`)).json()

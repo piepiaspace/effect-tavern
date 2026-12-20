@@ -39,7 +39,7 @@ import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
 import { activeOf, focus, tabs } from "./tab-state.ts"
-import { cards, characterCards } from "./library.ts"
+import { cards } from "./library.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
@@ -148,7 +148,6 @@ const NewCard = (props: { primary?: boolean }) => (
 
 export const Workshop = () => {
   const shelf = read(cards)
-  const list = () => characterCards(shelf())
   return (
     <div class="status-page workshop-page">
       <header class="justify-start gap-2">
@@ -157,7 +156,7 @@ export const Workshop = () => {
         </button>
         <h1 class="flex-none whitespace-nowrap">{t("side.workshop")}</h1>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
-          <Show when={list().length}>
+          <Show when={shelf().length}>
             <button type="button" class="btn" onClick={() => openImportCard()}>
               <Import aria-hidden="true" />
               <span>{t("cards.importFile")}</span>
@@ -168,7 +167,7 @@ export const Workshop = () => {
       </header>
       <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
         <Show
-          when={list().length}
+          when={shelf().length}
           fallback={
             <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
               <p class="m-0">{t("workshop.none")}</p>
@@ -183,7 +182,7 @@ export const Workshop = () => {
           }
         >
           <ul class="flex flex-col list-none mx-auto my-0 p-0 gap-2">
-            <For each={list()} keyed={(c) => c.id}>
+            <For each={shelf()} keyed={(c) => c.id}>
               {(c) => (
                 <li class="tile workshop-item flex items-center p-0 pr-2">
                   <button type="button" class="workshop-card" onClick={() => void editCard(c().id)}>

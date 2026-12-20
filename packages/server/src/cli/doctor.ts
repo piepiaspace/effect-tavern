@@ -10,7 +10,7 @@ import { Database } from "bun:sqlite"
 import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { announced, holder } from "../announce.ts"
-import { STORY_ROW, unreachable, unreachableBeforeNotes } from "../sqlite-queries.ts"
+import { STORY_ROW, unreachable, unreachableBeforeNotes, unreachableBeforeToolRefs } from "../sqlite-queries.ts"
 import { titled } from "../logbook/lines.ts"
 import { cells, troubleOf, wrap, width, type Facts, type Lang } from "../term/index.ts"
 import { mb } from "../term/codes.ts"
@@ -158,12 +158,16 @@ function storageFacts(file: string) {
       const tables = new Set(
         db
           .query<{ name: string }, []>(
-            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref')",
+            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref','tool_ref')",
           )
           .all()
           .map((r) => r.name),
       )
-      const orphan = tables.has("note_ref") ? unreachable : unreachableBeforeNotes
+      const orphan = tables.has("tool_ref")
+        ? unreachable
+        : tables.has("note_ref")
+          ? unreachableBeforeToolRefs
+          : unreachableBeforeNotes
       const blobs = tables.has("blob")
         ? db
             .query<{ blob_count: number; blob_bytes: number; orphan_blobs: number; orphan_bytes: number }, []>(

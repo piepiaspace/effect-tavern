@@ -65,7 +65,8 @@ export const noteSteps = (
   return [...blobSteps, ...edgeSteps]
 }
 
-/** The blobs a write may let go of, read before it: all a dropped node names, and what a rewritten node named. */
+/** The blobs a write may let go of, read before it: all a dropped node names, and what a rewritten node named (its
+ *  calls' objects, a story's notes, a chat's blobs: sqlite-tool-refs.ts). */
 export const releasedHashes = (
   db: Database,
   story: StoryId,
@@ -78,7 +79,8 @@ export const releasedHashes = (
     .query(
       `select r.hash from call c join call_ref r on r.seq=c.seq
          where c.story=?1 and c.node in (select value from json_each(?2))
-       union select hash from note_ref where story=?1 and node in (select value from json_each(?3))`,
+       union select hash from note_ref where story=?1 and node in (select value from json_each(?3))
+       union select hash from tool_ref where story=?1 and node in (select value from json_each(?3))`,
     )
     .all(story, JSON.stringify(dropped), JSON.stringify([...dropped, ...touched])) as { hash: string }[]
   return rows.map((r) => r.hash)

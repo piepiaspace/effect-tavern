@@ -1,8 +1,8 @@
 // Home (#209): where a fresh start and "+" land — an editorial, spacious stage with the interactive Projector Rosette
-// mechanism, direct Workshop and Card management hairline cards, and a self-contained bottom input ready to start a
-// free chat on the first line sent. Empty-shelf onboarding ("Add cards · Card workshop") stays visible until the player
-// has at least one character card (excluding the built-in free-chat container). Drafts are stored per home tab so
-// opening "+" starts blank and switching back preserves unfinished words.
+// mechanism, direct Workshop and Card management hairline cards, and a self-contained bottom input whose words the
+// mechanism answers as they are typed. Empty-shelf onboarding ("Add cards · Card workshop") stays visible until the
+// player has a card. Drafts are stored per home tab so opening "+" starts blank and switching back preserves unfinished
+// words. What a line sent from here opens is a free chat (#352), on the chat API that lands after this one.
 import { createEffect, createSignal, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { BrandLockup } from "./brand-lockup.tsx"
@@ -12,14 +12,12 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Send, Workshop } from "./icons.tsx"
-import { imeController } from "./ime.ts"
-import { open, showCard, startFreeChat } from "./pages.ts"
+import { Change, Import, Next, Prev, Workshop } from "./icons.tsx"
+import { open, showCard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { cards, characterCards, providers, routing } from "./library.ts"
-import { homeDrafts, homeSending, setHomeDraft, tabs } from "./tab-state.ts"
+import { cards, providers, routing } from "./library.ts"
+import { homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
-import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 import { hovers } from "./viewport.ts"
 
@@ -37,12 +35,10 @@ export const Home = () => {
   const shelf = read(cards)
   const strip = read(tabs)
   const drafts = read(homeDrafts)
-  const sendingTabs = read(homeSending)
   const providerList = read(providers)
   const route = read(routing)
   const tabId = () => strip().active
   const text = () => drafts()[tabId()] ?? ""
-  const sending = () => sendingTabs().has(tabId())
   const setupNeeded = (): "providers" | "routing" | null =>
     providerList().length === 0 ? "providers" : !route().default ? "routing" : null
   const [pulse, setPulse] = createSignal(0)
@@ -85,7 +81,7 @@ export const Home = () => {
     () => {
       if (!hovers()) return
       queueMicrotask(() => {
-        if (!box || box.disabled) return
+        if (!box) return
         if (
           document.querySelector(
             ":popover-open:not([data-slot=toast-region], [data-ending-style]), dialog[open], .drawer",
@@ -97,24 +93,7 @@ export const Home = () => {
     },
   )
 
-  const submit = () => {
-    const id = tabId()
-    const line = text()
-    if (!line.trim() || sending()) return false
-    void startFreeChat(line, id).then(
-      (ok) => {
-        if (!ok) notify.error(t("home.startFailed"))
-      },
-      () => notify.error(t("home.startFailed")),
-    )
-    return true
-  }
-  const ime = imeController(submit)
-  onSettled(() => () => {
-    ime.dispose()
-    sound.dispose()
-  })
-  const keep = (e: Event) => e.preventDefault()
+  onSettled(() => () => sound.dispose())
   const onCardHover = (e: PointerEvent) => {
     if (e.pointerType === "mouse") sound.detent("hover")
   }
@@ -167,11 +146,11 @@ export const Home = () => {
               <BrandLockup />
             </h1>
           </header>
-          {/* a new install has no character card: keep onboarding visible even after a first free chat;
-              once cards exist, surface card import and workshop directly on the home stage */}
+          {/* a new install has no card: keep onboarding visible; once cards exist, surface card import and workshop
+              directly on the home stage */}
           <div class="home-reveal home-reveal-3">
             <Show
-              when={!characterCards(shelf()).length}
+              when={!shelf().length}
               fallback={
                 <div class="home-actions">
                   <button
@@ -231,13 +210,7 @@ export const Home = () => {
           </div>
         </div>
       </div>
-      <form
-        class="home-composer home-reveal home-reveal-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
+      <div class="home-composer home-reveal home-reveal-4">
         <div
           class="home-box"
           onPointerDown={(e) => {
@@ -267,29 +240,16 @@ export const Home = () => {
               placeholder={t("home.placeholder")}
               aria-label={t("home.placeholder")}
               enterkeyhint="enter"
-              disabled={sending()}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onInput={(e) => {
                 setHomeDraft(tabId(), e.currentTarget.value)
                 setPulse((n) => n + 1)
               }}
-              onCompositionStart={ime.compositionStart}
-              onCompositionEnd={ime.compositionEnd}
-              onKeyDown={(e) => ime.keyDown(e)}
             />
-            <button
-              type="submit"
-              class="send"
-              aria-label={t("composer.send")}
-              disabled={!text().trim() || sending()}
-              onPointerDown={keep}
-            >
-              <Send />
-            </button>
           </div>
         </div>
-      </form>
+      </div>
     </div>
   )
 }

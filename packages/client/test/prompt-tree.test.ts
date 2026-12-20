@@ -29,7 +29,7 @@ import {
 } from "../src/prompt-tree-state.ts"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
 import { cards, stories } from "../src/library.ts"
-import { FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { registry } from "../src/atom.ts"
 
 // The Hat editor's preview is the template alone, though the tab has a card and the shelf has cards (#277)
@@ -222,10 +222,7 @@ test("Source destination mapping & disabled reasons", () => {
     ok: true,
     target: { kind: "workshop", cardId: "life-of-pi", tab: "card" },
   })
-  assert.deepEqual(sourceDestination({ kind: "card", cardId: CardId.make(FREE_CHAT_ID) }, { isFreeChatCard: true }), {
-    ok: false,
-    reason: "builtIn",
-  })
+  assert.deepEqual(sourceDestination({ kind: "card" }), { ok: false, reason: "builtIn" })
   for (const [path, tab, itemId] of [
     ["entries.intro", "prompts", "intro"],
     ["entries.my.intro.sections.dawn", "prompts", "my.intro"],

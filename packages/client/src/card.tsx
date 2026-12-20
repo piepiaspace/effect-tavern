@@ -38,7 +38,7 @@ import {
 } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { activeStoryMatchesCard, card } from "./card-view.ts"
-import { isFreeChat, routing, stories } from "./library.ts"
+import { routing, stories } from "./library.ts"
 import { log, working } from "./turn-state.ts"
 import { path } from "./reading-line.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
@@ -312,26 +312,24 @@ export const CardPage = () => {
                 <h1 class="flex-1 min-w-0 m-0 text-title font-[650] leading-tight tracking-[-0.02em] truncate">
                   {c().title}
                 </h1>
-                <Show when={!isFreeChat(c())}>
-                  <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
-                    <Tip class="icon sm" label={t("side.workshop")} onClick={() => void editCard(c().id)}>
-                      <Edit />
-                    </Tip>
-                    <a
-                      class="icon sm"
-                      href={cardFile(c().id)}
-                      download
-                      aria-label={t("cards.exportCard")}
-                      data-tip={t("cards.exportCard")}
-                      onClick={(e) => void onDownload(e)?.catch(() => {})}
-                    >
-                      <Export />
-                    </a>
-                    <Tip class="icon sm" label={t("cards.removeCard")} onClick={() => askRemoveCard(c())}>
-                      <Trash />
-                    </Tip>
-                  </span>
-                </Show>
+                <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
+                  <Tip class="icon sm" label={t("side.workshop")} onClick={() => void editCard(c().id)}>
+                    <Edit />
+                  </Tip>
+                  <a
+                    class="icon sm"
+                    href={cardFile(c().id)}
+                    download
+                    aria-label={t("cards.exportCard")}
+                    data-tip={t("cards.exportCard")}
+                    onClick={(e) => void onDownload(e)?.catch(() => {})}
+                  >
+                    <Export />
+                  </a>
+                  <Tip class="icon sm" label={t("cards.removeCard")} onClick={() => askRemoveCard(c())}>
+                    <Trash />
+                  </Tip>
+                </span>
               </div>
               <Show when={c().summary}>
                 {(s) => (

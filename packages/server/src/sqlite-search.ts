@@ -1,8 +1,10 @@
-// Extracted node text projection and FTS5 trigram search over story lines. A node's searchable text is its player's
-// line, its note, its prose and what it told (runtime history.ts `historyOf`: its pre's and acts' narrative, its facts
-// when it wrote no prose), so a step with no prose is found by what happened in it. The line of a turn that failed or
+// Extracted node text projection and FTS5 trigram search over conversation lines. A story node's searchable text is
+// its player's line, its note, its prose and what it told (runtime history.ts `historyOf`: its pre's and acts'
+// narrative, its facts when it wrote no prose), so a step with no prose is found by what happened in it. A free chat's
+// node (runtime chat.ts `ChatTurn`) is its line, its note and the text of its steps (`chatTurnProse`), and tells nothing. The line of a turn that failed or
 // was never narrated is found too, unlike in-story search (it reads the transcript): the timeline shows that line on
 // its node, so a hit leads to what the player sees there.
+import { chatTurnProse, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput, type Turn } from "@effect-tavern/runtime/src/journal.ts"
@@ -11,16 +13,26 @@ import type { Hit } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
 
-/** Extract searchable plain text and turn flag from an in-memory node (matching the backfill SQL: v21, told v33). */
-const extractNodeText = (node: unknown): { text: string; note: string; prose: string; told: string; isTurn: 0 | 1 } => {
+export interface NodeText {
+  text: string
+  note: string
+  prose: string
+  told: string
+  isTurn: 0 | 1
+}
+/** Extract searchable plain text and turn flag from an in-memory node, a story's `Turn` or a chat's `ChatTurn` (the
+ *  one with `steps`); the v21 backfill, told v33 and the v35 chat migration write the same. */
+export const extractNodeText = (node: unknown): NodeText => {
   const n = node as {
     input?: { text?: unknown; note?: unknown; invoke?: unknown }
     reply?: readonly { type?: unknown; text?: unknown }[]
+    steps?: unknown
   }
   const input = n.input && typeof n.input === "object" ? n.input : undefined
   const text = typeof input?.text === "string" ? input.text : ""
   const note = typeof input?.note === "string" ? input.note : ""
   const isTurn: 0 | 1 = isTurnInput(input) ? 1 : 0
+  if (Array.isArray(n.steps)) return { text, note, prose: chatTurnProse(node as ChatTurn), told: "", isTurn }
   let prose = ""
   if (Array.isArray(n.reply)) {
     for (const p of n.reply) {
@@ -171,14 +183,17 @@ const headLineCte = (
   left join node_text nt on nt.story = n.story and nt.node = n.id
 )`
 
+/** Which conversations a search reads: one card's stories (`?3`/`?2` the card), or every row of a kind (the kind). */
+const scoped = (byCard: boolean, p: string) => (byCard ? `kind = 'story' and card = ${p}` : `kind = ${p}`)
+
 const ftsSearchSql = (byCard: boolean) => `with recursive
 hits as materialized (
   select nt.story, nt.node as id
   from node_fts
   join node_text nt on nt.id = node_fts.rowid
-  ${byCard ? "join story s on s.id = nt.story" : ""}
+  join story s on s.id = nt.story
   where node_fts match ?2
-    ${byCard ? "and s.card = ?3" : ""}
+    and s.${scoped(byCard, "?3")}
     and ${MATCH_EXPR}
 ),
 candidate_stories as (
@@ -201,10 +216,11 @@ join matched m on m.story = s.story and m.id = s.first_id
 join node_text nt on nt.story = s.story and nt.node = s.first_id
 order by s.story`
 
-/** Short / NUL queries walk only each story's head line over `node_text`, avoiding off-branch scans and honoring `story_card_updated`. */
+/** Short / NUL queries walk only each story's head line over `node_text`, avoiding off-branch scans and honoring
+ *  `story_card_updated` / `story_kind_updated`. */
 const shortSearchSql = (byCard: boolean) => `with recursive
 ${headLineCte(
-  byCard ? "(select id, head, turns from story where card = ?2) s" : "story s",
+  `(select id, head, turns from story where ${scoped(byCard, "?2")}) s`,
   `case when nt.id is not null and ${MATCH_EXPR} then 1 else 0 end`,
 )},
 summary as (
@@ -249,19 +265,23 @@ type SearchRow = {
   field: string
 }
 
-/** Search stories on their current head line, returning one Hit per matching story in a single query. */
-export const searchStories = (db: Database, card: string | undefined, query: string): Hit[] => {
+/** Which conversations a search reads: the stories (one card's, or every card's), or the free chats. */
+export type SearchScope = { readonly kind: "story"; readonly card?: string } | { readonly kind: "chat" }
+
+/** Search conversations on their current head line, returning one Hit per matching one in a single query. */
+export const searchStories = (db: Database, scope: SearchScope, query: string): Hit[] => {
   const needle = foldAscii(query.trim())
   if (!needle) return []
   const phrase = ftsRecallPhrase(needle)
+  const card = scope.kind === "story" ? scope.card : undefined
   const rows = (
     phrase !== null
       ? card !== undefined
         ? db.query(SEARCH_FTS_CARD).all(needle, phrase, card)
-        : db.query(SEARCH_FTS_ALL).all(needle, phrase)
+        : db.query(SEARCH_FTS_ALL).all(needle, phrase, scope.kind)
       : card !== undefined
         ? db.query(SEARCH_SHORT_CARD).all(needle, card)
-        : db.query(SEARCH_SHORT_ALL).all(needle)
+        : db.query(SEARCH_SHORT_ALL).all(needle, scope.kind)
   ) as SearchRow[]
   return rows.map((r) => ({
     id: StoryId.make(Number(r.story)),

@@ -4,7 +4,7 @@ import { composition, updateComposition } from "../src/composition.ts"
 import { activeOf, focus, homeDrafts, isHome, layer, page, setHomeDraft, tabs } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
-import { type CardView, FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { log, working } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
@@ -372,24 +372,14 @@ test("a story's tab that was browsing the removed card (showCard keeps the story
   assert.deepEqual([registry.get(page), registry.get(layer)], ["home", "shelf"])
 })
 
-test("restoring a story-less built-in free-chat tab on the card page normalizes it to home", () => {
-  // restoring a story-less built-in free-chat tab on the card page normalizes it to home; a legacy user card of the same
-  // id keeps its card page intact.
-  const restoredFree = restore(
-    JSON.stringify({ tabs: [{ story: null, card: FREE_CHAT_ID, page: "card", under: ["home"] }], active: 0 }),
-    { stories: [] },
-    [{ id: CardId.make(FREE_CHAT_ID), origin: { via: "builtin" } }],
-  )
-  assert.deepEqual(
-    [restoredFree?.list[0].story, restoredFree?.list[0].card, restoredFree?.list[0].page, restoredFree?.list[0].under],
-    [null, null, "home", []],
-  )
-  const restoredLegacy = restore(
-    JSON.stringify({ tabs: [{ story: null, card: FREE_CHAT_ID, page: "card", under: ["home"] }], active: 0 }),
-    { stories: [] },
-    [{ id: CardId.make(FREE_CHAT_ID), origin: { via: "file" } }],
-  )
-  assert.deepEqual([restoredLegacy?.list[0].card, restoredLegacy?.list[0].page], [FREE_CHAT_ID, "card"])
+test("a story-less tab restores on its card's page, whatever the card's id, and is dropped when the card is gone", () => {
+  const saved = JSON.stringify({
+    tabs: [{ story: null, card: "_free-chat", page: "card", under: ["home"] }],
+    active: 0,
+  })
+  const kept = restore(saved, { stories: [] }, [{ id: CardId.make("_free-chat") }])
+  assert.deepEqual([kept?.list[0].card, kept?.list[0].page, kept?.list[0].under], ["_free-chat", "card", ["home"]])
+  assert.equal(restore(saved, { stories: [] }, []), null)
 })
 
 test("closing a home tab drops its per-tab draft", async () => {

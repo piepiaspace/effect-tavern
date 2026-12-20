@@ -6,29 +6,16 @@ import * as Atom from "./atom.ts"
 import { closable } from "./back.ts"
 import "./reading-line.ts" // the reader's inline editor registers its closer ahead of the page stack's (below)
 import { host } from "./host.ts"
-import { emptyDraft, composition } from "./composition.ts"
 import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
-import {
-  activeOf,
-  clearHomeDraft,
-  focus,
-  homeDrafts,
-  homeSending,
-  isHome,
-  page,
-  type Page,
-  setHomeDraft,
-  type Tab,
-  tabs,
-} from "./tab-state.ts"
+import { activeOf, focus, isHome, page, type Page, type Tab, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
-import { cards, characterCards, freeChatCard, isFreeChat, stories } from "./library.ts"
+import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
-import { edit, forget, home, load, navigate, patchTab, remembered, select, shed, unmoved } from "./tabs.ts"
+import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import { fetchThemes } from "./theme-wire.ts"
@@ -172,14 +159,8 @@ const arrive = async (valid: () => boolean): Promise<void> => {
   const cur = current()
   if (!cur && !registry.get(cards).length) await wire.fetchCards()
   if (!valid()) return
-  const id = cur?.card ?? characterCards(registry.get(cards))[0]?.id ?? null
-  const at: Page = cur
-    ? registry.get(log).nodes.size || isFreeChat(cur.card)
-      ? "reader"
-      : "card"
-    : id === null
-      ? "home"
-      : "card"
+  const id = cur?.card ?? registry.get(cards)[0]?.id ?? null
+  const at: Page = cur ? (registry.get(log).nodes.size ? "reader" : "card") : id === null ? "home" : "card"
   edit({ story: cur?.id ?? null, card: id, page: at, under: cur || id === null ? [] : ["home"] })
   if (at === "card" && id !== null) await wire.fetchCardOf(id, valid)
 }
@@ -284,71 +265,10 @@ export const toHome = async (): Promise<void> => {
 export const browse = async (id: CardId): Promise<void> => {
   const lib = registry.get(stories)
   const mine = lib?.stories.filter((s) => s.card === id) ?? []
-  if (!mine.length) return isFreeChat(id) ? toHome() : showCard(id)
+  if (!mine.length) return showCard(id)
   if (tab().story !== null && mine.some((s) => s.id === tab().story)) return toReader()
   await openStory(latestOf(mine)!.id)
 }
-/** Starts a new free-chat story from a home tab and sends its opening line directly in the reader (no CardPage flash).
- *  If the player switches tabs while card/story creation is in flight, their new active tab stays untouched, the
- *  originating home tab binds to the new story (if still open), and the opening line is sent directly to that story so
- *  it runs in the background without leaving an empty ghost story. */
-export const startFreeChat = async (
-  text: string,
-  originTabId: number = activeOf(registry.get(tabs)).id,
-): Promise<boolean> => {
-  const line = text.trim()
-  if (!line) return false
-  const mark = (on: boolean) =>
-    registry.update(homeSending, (s) => {
-      const next = new Set(s)
-      if (on) next.add(originTabId)
-      else next.delete(originTabId)
-      return next
-    })
-  mark(true)
-  clearHomeDraft(originTabId)
-  try {
-    const fc = freeChatCard() ?? (await wire.ensureFreeChat())
-    const cardId = fc.id
-    const listing = await wire.newStory(cardId)
-    const storyId = listing.current
-    if (storyId === null) {
-      if (!registry.get(homeDrafts)[originTabId]) setHomeDraft(originTabId, line)
-      return false
-    }
-    const sameTab = () => {
-      const cur = activeOf(registry.get(tabs))
-      return cur.id === originTabId && isHome(cur) && cur.page === "home"
-    }
-    if (sameTab()) {
-      let live = false
-      await navigate(async (valid) => {
-        if (!valid() || !sameTab()) return
-        acceptListing(listing)
-        await reading.activate(storyId)
-        if (!valid() || !sameTab()) return
-        edit({ story: storyId, card: cardId, page: "reader", under: [] })
-        registry.set(composition, { ...emptyDraft(), text: line })
-        turn.act()
-        live = true
-      })
-      if (live) return true
-    }
-    const origin = registry.get(tabs).list.find((t) => t.id === originTabId)
-    if (origin && isHome(origin) && origin.page === "home") {
-      patchTab(originTabId, { story: storyId, card: cardId, page: "reader", under: [] })
-    }
-    await wire.sendTo(storyId, { kind: "advance", input: { text: line } })
-    await wire.fetchStories().catch(() => {})
-    return true
-  } catch (e) {
-    if (!registry.get(homeDrafts)[originTabId]) setHomeDraft(originTabId, line)
-    throw e
-  } finally {
-    mark(false)
-  }
-}
-
 /** This load is the browser's reload of the page (⌘R, Vite's full reload), not a fresh open of it (a new window or
  *  tab, the address typed): the navigation entry says which. In the app, a load that replaced a page whose process
  *  the system ended is one too (host.ts `recovered`): the app loads its address afresh then, which the entry reads
@@ -468,7 +388,7 @@ const opened = async (story: StoryId): Promise<boolean> => {
  *  A player who went elsewhere meanwhile stays there. */
 export const begin = async (cardId: CardId, opening: number, empty: StoryId | null): Promise<void> => {
   const origin = tab()
-  if (empty !== null && !isFreeChat(cardId)) {
+  if (empty !== null) {
     await wire.useCardPack(empty)
     if (tab() !== origin) return
   }

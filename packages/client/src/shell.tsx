@@ -171,7 +171,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const current = createMemo(() => lib()?.stories.find((s) => s.id === lib()?.current))
   const storyCard = () => {
     const c = current()
-    return cardTitle((c && shelf().find((x) => x.id === c.card)) ?? c?.card ?? view(), shelf())
+    return cardTitle((c && shelf().find((x) => x.id === c.card)) ?? c?.card ?? view())
   }
   const storyTitle = () => {
     const c = current()
@@ -290,9 +290,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                     <button type="button" class="name" onClick={() => pick(x().id)}>
                       {glyph()}
                       <span class="c">
-                        {isHome(x())
-                          ? t("home.tab")
-                          : cardTitle(shelf().find((c) => c.id === x().card) ?? x().card, shelf())}
+                        {isHome(x()) ? t("home.tab") : cardTitle(shelf().find((c) => c.id === x().card) ?? x().card)}
                       </span>
                       <Show when={named()}>
                         {(r) => (

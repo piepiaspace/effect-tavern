@@ -13,8 +13,7 @@ interface AssetRow {
   origin: string | null
 }
 function assets(kind: CheckpointKind) {
-  if (kind === "card")
-    return "select id, null as name, json, origin from card where coalesce(json_extract(origin, '$.via'), 'file') != 'builtin'"
+  if (kind === "card") return "select id, null as name, json, origin from card"
   return `select id, name, json, null as origin from ${kind}`
 }
 function assetValue(kind: CheckpointKind, row: AssetRow) {

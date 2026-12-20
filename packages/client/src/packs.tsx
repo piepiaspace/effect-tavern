@@ -13,7 +13,7 @@ import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
-import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./library.ts"
+import { cards, cardTitle, locals, packs, type Pack } from "./library.ts"
 import { leaveInput, type Save } from "./layer-tabs.tsx"
 import { InputsTab } from "./inputs-tab.tsx"
 import { PolishTab } from "./polish-tab.tsx"
@@ -73,8 +73,7 @@ export const Packs = (props: Pane) => {
   const cardsByPack = createMemo(() => {
     const by = new Map<string, string[]>()
     for (const [cid, loc] of Object.entries(allLocals())) {
-      if (isFreeChat(cid, known())) continue
-      const title = cardTitle(known().find((x) => x.id === cid) ?? cid, known())
+      const title = cardTitle(known().find((x) => x.id === cid) ?? cid)
       if (loc.pack) by.set(loc.pack, [...(by.get(loc.pack) ?? []), title])
     }
     return by

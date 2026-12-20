@@ -1403,8 +1403,7 @@ const Personas = (props: Pane) => {
   const picks = createMemo(() => {
     const by = new Map<string, string[]>()
     for (const [c, l] of Object.entries(allLocals()))
-      if (l.persona)
-        by.set(l.persona, [...(by.get(l.persona) ?? []), cardTitle(known().find((x) => x.id === c) ?? c, known())])
+      if (l.persona) by.set(l.persona, [...(by.get(l.persona) ?? []), cardTitle(known().find((x) => x.id === c) ?? c)])
     return by
   })
   const onCards = (id: string) => picks().get(id) ?? []

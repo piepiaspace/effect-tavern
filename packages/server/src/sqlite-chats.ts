@@ -1,0 +1,183 @@
+// A free chat's rows (`kind = 'chat'`, sqlite-conversations.ts): the listing and the row's own metadata beside the
+// stories', its run settings (runtime chat.ts `ChatSettings`, the `chat` column) and the incident grant only the host
+// writes (`chat_grant`), the search over each chat's head line (sqlite-search.ts), and its log tree as log.ts's Store
+// (sqlite-log.ts): a ChatTurn a row, written with its searchable text, the blobs it names (sqlite-tool-refs.ts) and the
+// calls it files, the same Inspector trace as a story's (sqlite-calls.ts). Every write is one batch: one crossing of the
+// app's /__db bridge.
+import {
+  CHAT_SETTING_KEYS,
+  type ChatIncidentGrant,
+  type ChatInput,
+  type ChatSettings,
+  type ChatSettingsPatch,
+  type ChatTurn,
+} from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatFiled, ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
+import { NodeId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.ts"
+import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
+import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
+import type { Database } from "bun:sqlite"
+import { batch, rows, run, type Step } from "./sqlite-batch.ts"
+import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
+import { CHAT_LIST, CHAT_LIST_BY_ID, CHAT_LIST_NEWEST, gcSteps, type Row } from "./sqlite-queries.ts"
+import { extractNodeText, searchStories } from "./sqlite-search.ts"
+import { NEW_CHAT, readToolBlobs, toolRefSteps } from "./sqlite-tool-refs.ts"
+import { objects } from "./sqlite-view.ts"
+
+/** A row of the chat listing (sqlite-queries.ts `CHAT_LIST`). */
+const chatRow = (r: Row): StoredChat => ({
+  kind: "chat",
+  id: StoryId.make(Number(r["id"])),
+  card: null,
+  title: (r["title"] as string | null) ?? null,
+  starred: r["starred"] === 1,
+  settings: JSON.parse(r["chat"] as string) as ChatSettings,
+  updated: r["updated"] as number,
+  turns: r["turns"] as number,
+  last: r["last"] ? (JSON.parse(r["last"] as string) as ChatInput) : null,
+})
+
+/** A chat's own metadata as one change: a title (null: none), a star, and its settings a setting at a time
+ *  (`ChatSettingsPatch`). Never the incident grant. */
+export interface ChatPatch {
+  readonly title?: string | null
+  readonly starred?: boolean
+  readonly settings?: ChatSettingsPatch
+}
+
+/** The SQL that applies a settings patch to the `chat` column, and its parameters: a setting taken off is removed,
+ *  one given is set whole. Only the settings `CHAT_SETTING_KEYS` names are read off the patch. */
+const settingsUpdate = (patch: ChatSettingsPatch): { sql: string; params: string[] } | undefined => {
+  const gone = CHAT_SETTING_KEYS.filter((k) => patch[k] === null)
+  const set = CHAT_SETTING_KEYS.filter((k) => patch[k] !== undefined && patch[k] !== null)
+  if (!gone.length && !set.length) return undefined
+  const removed = gone.length ? `json_remove(chat, ${gone.map((k) => `'$.${k}'`).join(", ")})` : "chat"
+  const sql = set.length ? `json_set(${removed}, ${set.map((k) => `'$.${k}', json(?)`).join(", ")})` : removed
+  return { sql, params: set.map((k) => JSON.stringify(patch[k])) }
+}
+
+/** `closed`: the file is closed, and a late write lands nowhere. */
+export const chatStore = (db: Database, closed: () => boolean) => {
+  const q = (sql: string) => db.query(sql)
+  return {
+    chats: {
+      /** Every free chat, newest first, each with its title (the player's, or none), its star, its settings, its turns
+       *  and the last of them, as a story's row keeps them (sqlite-log.ts `storySummary`). */
+      list: (): StoredChat[] => (q(CHAT_LIST).all() as Row[]).map(chatRow),
+      /** One chat's row; none when the id is no chat (a story's included). */
+      get: (id: StoryId): StoredChat | undefined => {
+        const r = q(CHAT_LIST_BY_ID).get(id) as Row | null
+        return r ? chatRow(r) : undefined
+      },
+      /** A new chat on `settings`, and its first node (id 0, a root, the head) in the same transaction: a chat is
+       *  never an empty row. `bodies` are the blobs that node names (a long system prompt). */
+      create: (
+        settings: ChatSettings,
+        first: Omit<ChatTurn, "id" | "parent">,
+        bodies?: ReadonlyMap<ObjectId, string>,
+      ): { chat: StoredChat; node: ChatTurn } => {
+        const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
+        const text = extractNodeText(node)
+        const newest = "(select max(id) from story)"
+        const [row] = objects(
+          batch(db, [
+            run(
+              `insert into story (kind, card, updated, chat, head, next, turns, last_input)
+               values ('chat', null, ${nextStoryUpdate}, ?, 0, 1, ?, ?)`,
+              Date.now(),
+              JSON.stringify(settings),
+              isTurnInput(node.input) ? 1 : 0,
+              isTurnInput(node.input) ? JSON.stringify(node.input) : null,
+            ),
+            run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, JSON.stringify(node)),
+            run(
+              `insert into node_text (story, node, text, note, prose, told, is_turn) values (${newest}, 0, ?, ?, ?, '', ?)`,
+              text.text,
+              text.note,
+              text.prose,
+              text.isTurn,
+            ),
+            ...toolRefSteps(NEW_CHAT, [node], bodies),
+            rows(CHAT_LIST_NEWEST),
+          ]).at(-1),
+        )
+        return { chat: chatRow(row), node }
+      },
+      /** One chat's title, star and settings in one batch with the row read back; none when the id is no chat. A
+       *  rename or a star leaves `updated` alone, so neither reorders the list; a settings change is a change of the
+       *  chat's and moves it up. */
+      patch: (id: StoryId, change: ChatPatch): StoredChat | undefined => {
+        const steps: Step[] = []
+        if (change.title !== undefined)
+          steps.push(run("update story set title=? where id=? and kind='chat'", change.title, id))
+        if (change.starred !== undefined)
+          steps.push(run("update story set starred=? where id=? and kind='chat'", change.starred ? 1 : 0, id))
+        const settings = change.settings && settingsUpdate(change.settings)
+        if (settings)
+          steps.push(
+            run(
+              `update story set chat=${settings.sql}, updated=${nextStoryUpdate} where id=? and kind='chat'`,
+              ...settings.params,
+              Date.now(),
+              id,
+            ),
+          )
+        const [row] = objects(batch(db, [...steps, rows(CHAT_LIST_BY_ID, id)]).at(-1))
+        return row && chatRow(row)
+      },
+      /** The incident a chat was opened on (runtime chat.ts `ChatIncidentGrant`): null when none, undefined when the id
+       *  is no chat. The host's alone to read and to write; no settings patch reaches it. */
+      grant: (id: StoryId): ChatIncidentGrant | null | undefined => {
+        const r = q("select chat_grant from story where id=? and kind='chat'").get(id) as {
+          chat_grant: string | null
+        } | null
+        return r ? (r.chat_grant === null ? null : (JSON.parse(r.chat_grant) as ChatIncidentGrant)) : undefined
+      },
+      /** Binds (or with null lifts) a chat's incident grant; false when the id is no chat. */
+      bindGrant: (id: StoryId, grant: ChatIncidentGrant | null): boolean =>
+        q("update story set chat_grant=? where id=? and kind='chat'").run(
+          grant === null ? null : JSON.stringify(grant),
+          id,
+        ).changes > 0,
+      /** Gone with its nodes, their calls and edges (by cascade) and every blob no other edge keeps; false when the id
+       *  is no chat. */
+      del: (id: StoryId): boolean => {
+        const [result] = batch(db, [
+          rows("delete from story where id=? and kind='chat' returning id", id),
+          ...gcSteps(),
+        ])
+        return (result as { rows: unknown[] }).rows.length > 0
+      },
+      /** Several at once, one transaction: the chats among `ids` go, a story's id or no row is skipped. The ids
+       *  deleted are answered. */
+      delMany: (ids: readonly StoryId[]): StoryId[] => {
+        const [result] = batch(db, [
+          rows(
+            "delete from story where id in (select value from json_each(?)) and kind='chat' returning id",
+            JSON.stringify(ids),
+          ),
+          ...gcSteps(),
+        ])
+        return (result as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
+      },
+      /** The chats whose head's line holds `q` in a line, a note or the text of a step, one Hit per chat, as the
+       *  stories' search reads (sqlite-search.ts). */
+      search: (query: string): Hit[] => searchStories(db, { kind: "chat" }, query),
+      /** The bodies of the blobs this chat's nodes name, by hash (a tool card opened in full); a hash it does not
+       *  name is left out. */
+      blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => readToolBlobs(db, id, hashes),
+    },
+    /** One chat's log as runtime chat-store.ts's `ChatStore`: the calls it files in the same batch as the change, after
+     *  the node's row, and the blobs it names landing with the first node that names them and leaving with the last. */
+    chatStore: (story: StoryId, lost?: (cause: unknown) => void): ChatStore => ({
+      ...logStore<ChatTurn, ChatFiled>(db, story, {
+        kind: "chat",
+        closed,
+        decode: (json) => JSON.parse(json) as ChatTurn,
+        edges: toolRefSteps,
+        ...(lost && { lost }),
+      }),
+      readBlobs: (hashes) => readToolBlobs(db, story, hashes),
+    }),
+  }
+}

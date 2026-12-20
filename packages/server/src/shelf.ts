@@ -17,7 +17,7 @@ import { sha1 } from "@noble/hashes/legacy.js"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
-import { FREE_CHAT_ID, type CardRow, type Origin } from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow, Origin } from "@effect-tavern/runtime/src/library.ts"
 import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/yaml.ts"
@@ -169,10 +169,8 @@ export const shelf = (
     preJson?: string,
     media?: readonly MediaRow[] | "checkpoint",
   ): CardRow => write(card, (f) => data.cards.put(card, f, origin, anchor, preJson, media))!
-  /** What an install may write over: never a built-in card, and an id already here only when the caller says so. */
+  /** What an install may write over: an id already here only when the caller says so. */
   const admit = (card: Card, replace: boolean) => {
-    if (row(card.id)?.origin.via === "builtin")
-      throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${card.id} is reserved` }])
     if (!replace && row(card.id))
       throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
   }
@@ -244,8 +242,6 @@ export const shelf = (
     const saved = data.cards.snapshot(id)
     if (!saved) throw noCard(id)
     const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
-    if (origin.via === "builtin")
-      throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${id} is reserved` }])
     let raw: Record<string, unknown> | undefined
     const getRaw = () => (raw ??= JSON.parse(saved.json) as Record<string, unknown>)
     let currentRev: string | undefined
@@ -305,8 +301,6 @@ export const shelf = (
         const saved = data.cards.snapshot(id)
         if (!saved) throw noCard(id)
         const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
-        if (origin.via === "builtin")
-          throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${id} is reserved` }])
         const card = decodeCard({ ...JSON.parse(saved.json), id })
         const next = change(card)
         if (next === card) return row(id)!
@@ -388,16 +382,6 @@ export const shelf = (
     media: (id: CardId) => data.media.of(id),
     /** The pool the files are in. */
     pool: cas,
-    /** The built-in blank card for home-tab free chat: created lazily on first send and reused afterwards. If a legacy
-     *  user card already occupies `FREE_CHAT_ID`, picks a non-colliding id so the legacy card stays untouched. */
-    ensureFreeChat: (title?: string): CardRow => {
-      const existing = data.cards.list().find((c) => c.origin.via === "builtin")
-      if (existing) return existing
-      let id: string = FREE_CHAT_ID
-      let n = 1
-      while (row(id)) id = `${FREE_CHAT_ID}-${n++}`
-      return put(checkedCard(blank(id, title?.trim() || "自由对话")), { via: "builtin" })
-    },
     /** Gone, with its stories and the player's local row on it. */
     remove: (id: CardId) => {
       beginRemove(id)

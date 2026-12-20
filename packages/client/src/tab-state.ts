@@ -57,7 +57,7 @@ export const focus = Atom.make((get) => activeOf(get(tabs)).card).pipe(Atom.keep
 export const layer = Atom.make<"shelf" | "workspace">((get) => (get(focus) === null ? "shelf" : "workspace")).pipe(
   Atom.keepAlive,
 )
-/** Per-home-tab draft text, keyed by tab id (cleared when the tab closes or submits a free chat). */
+/** Per-home-tab draft text, keyed by tab id (cleared when the tab closes). */
 export const homeDrafts = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.keepAlive)
 export const setHomeDraft = (tabId: number, text: string): void =>
   registry.update(homeDrafts, (m) => {
@@ -69,5 +69,3 @@ export const setHomeDraft = (tabId: number, text: string): void =>
     return m[tabId] === text ? m : { ...m, [tabId]: text }
   })
 export const clearHomeDraft = (tabId: number): void => setHomeDraft(tabId, "")
-/** Home tab ids currently creating a free-chat story, so another home tab stays interactive. */
-export const homeSending = Atom.make<ReadonlySet<number>>(new Set<number>()).pipe(Atom.keepAlive)

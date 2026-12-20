@@ -10,7 +10,7 @@ import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { initialAnchor } from "./sqlite-checkpoints.ts"
-import { editPacks, localValue, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
+import { editPacks, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
 import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects, packRow, personaRow } from "./sqlite-view.ts"
 
@@ -112,19 +112,12 @@ export const assetStores = (db: Database) => {
       edit: writeLocal.bind(null, db),
       del: (card: string) => void q("delete from local where card=?").run(card),
       get: (card: string): Local | undefined =>
-        parse<Local>(
-          q(`select ${localValue} as json from local l left join card c on c.id=l.card where l.card=?`).get(
-            card,
-          ) as Row | null,
-        ),
-      list: (): Local[] =>
-        (q(`select ${localValue} as json from local l left join card c on c.id=l.card`).all() as Row[]).map((r) =>
-          parse<Local>(r)!,
-        ),
+        parse<Local>(q("select json from local where card=?").get(card) as Row | null),
+      list: (): Local[] => (q("select json from local").all() as Row[]).map((r) => parse<Local>(r)!),
       all: (): Record<string, Local> => {
         const out: Record<string, Local> = {}
         for (const r of q(
-          `select c.id, ${localValue} as json from card c left join local l on l.card = c.id order by c.title`,
+          "select c.id, l.json from card c left join local l on l.card = c.id order by c.title",
         ).all() as Row[]) {
           const id = CardId.make(r["id"] as string, { disableChecks: true })
           out[id] = parse<Local>(r) ?? { id: "local", name: id, card: id }

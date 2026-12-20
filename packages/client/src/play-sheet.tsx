@@ -44,7 +44,7 @@ import { Sheet } from "./sheet.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { canPickPersona, personaLine } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
-import { cards, hats, isFreeChat, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
+import { hats, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
 import { focus } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
@@ -83,7 +83,6 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const people = read(personas)
   const allPacks = read(packs)
 
-  const shelf = read(cards)
   const portraits = activePortraits
   const pairs = createMemo(() => modelOptions(list(), read(nameTable)().names))
   // the template list is read again each time the settings open, mostly to the same rows: equal options are one value
@@ -93,7 +92,6 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
       a.every((o, i) => o.value === b[i]?.value && o.label === b[i]?.label && o.wrap === b[i]?.wrap),
   })
   const byStage = () => !!route().stages
-  const freeChat = () => isFreeChat(shelf().find((c) => c.id === at()) ?? at(), shelf())
   // what following the main model or template resolves to, named in the follow row and so on its trigger
   const mainModel = () => pairLabel(list(), route().default, read(nameTable)().names) ?? t("settings.unset")
   const mainHat = () => hatLabel(hatList(), route().hat) ?? t("settings.noHat")
@@ -266,16 +264,10 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             </span>
             <span class={playRowVal}>{personaLine(people(), view(), at())}</span>
           </button>
-          <button
-            type="button"
-            class={playRow}
-            disabled={at() === null}
-            aria-label={freeChat() ? t("writing.freeChatTitle") : undefined}
-            onClick={() => leave(() => open("writing"))}
-          >
+          <button type="button" class={playRow} disabled={at() === null} onClick={() => leave(() => open("writing"))}>
             <span class={playRowLbl}>
               <Write aria-hidden="true" />
-              <span>{freeChat() ? t("side.freeChatWriting") : t("side.writing")}</span>
+              <span>{t("side.writing")}</span>
             </span>
             <span class={playRowVal}>{writingLine(view()?.pack, allPacks())}</span>
           </button>

@@ -5,7 +5,7 @@ import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect
 // library.ts decides
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
-// were), on the fixture cards and the built-in free chat.
+// were), on the fixture cards.
 import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
@@ -71,13 +71,11 @@ test("viewRows names exactly the candidates, and the view over them is the view 
   const lib = library({ data })
   for (const name of ["wuxia", "yandao", "banxing"]) lib.cards.install(await loadCard(name), { via: "file" })
   lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
-  const free = lib.cards.ensureFreeChat().id
   lib.packs.put({ id: kit, name: "Kit", entries: [{ id: "k", text: "KIT" }] })
   lib.packs.put({ id: tide, name: "Tide", entries: [{ id: "t", text: "TIDE" }] })
   lib.personas.put({ id: monk, name: "行脚僧", text: "你是路过的行脚僧。" })
   lib.personas.put({ id: nun, name: "比丘尼", text: "你是山中的比丘尼。" })
   const cardIds = lib.cards.list().map((c) => c.id)
-  assert.ok(cardIds.includes(free))
 
   let checked = 0
   for (const card of cardIds)
@@ -107,12 +105,11 @@ test("viewRows names exactly the candidates, and the view over them is the view 
               const rows = data.viewRows({ cardId: card, ...(story !== undefined && { storyId: story }), held: [] })
               const s = story === undefined ? undefined : data.stories.get(story)!
               const own = data.locals.get(card)
-              const rawLocal = own && { ...own, ...(localPack !== undefined && { pack: localPack }) } // a built-in card's pack is left out of `own`
               const named = (ids: (string | null | undefined)[], have: readonly string[]) =>
                 [...new Set(ids.filter((id): id is string => typeof id === "string" && have.includes(id)))].sort()
               assert.deepEqual(
                 sorted(rows.packs),
-                named([s?.pack, rawLocal?.pack, defaultPack], ["starter", kit, tide]),
+                named([s?.pack, own?.pack, defaultPack], ["starter", kit, tide]),
                 `${at}: packs`,
               )
               assert.deepEqual(

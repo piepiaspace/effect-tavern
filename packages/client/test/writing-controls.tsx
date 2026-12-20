@@ -69,9 +69,8 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     card: CardId.make("blank"),
     updated: 0,
   })
-  let free = false
   const view = (inStory: boolean) => {
-    const id = inStory ? storyRow.pack : free || saved.pack === undefined ? shared.id : saved.pack
+    const id = inStory ? storyRow.pack : saved.pack === undefined ? shared.id : saved.pack
     const pack = library.find((p) => p.id === id)
     const { meta, ...projection } = cardView(asset, { pack, local: saved })
     return {
@@ -79,7 +78,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       ...projection,
       pack: pack?.id ?? null,
       local: saved,
-      origin: { via: free ? ("builtin" as const) : ("file" as const) },
+      origin: { via: "file" as const },
       persona: null,
       personaChoice: "none" as const,
       follows: null,
@@ -560,24 +559,15 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       getPromptTreeMemory(activeOf(tabs()).id)?.storyId === 3,
       "reader preview uses the story, including a zero-node one",
     )
-    free = true
-    edit({ page: "writing", story: null, under: ["home"] })
-    registry.set(card, view(false))
-    await quiet()
-    check(
-      !host.querySelector(`[aria-label="${t("writing.pickPack")}"]`),
-      "no unused preference or fork on the builtin card before creation",
-    )
     edit({ story: StoryId.make(3), page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
     await choose(t("writing.noPack"))
-    check(last().path === "/stories/3" && storyRow.pack === null, "free chat story independently chooses bare play")
+    check(last().path === "/stories/3" && storyRow.pack === null, "the story independently chooses bare play")
     check(
       !reads.some((path) => path.endsWith("/whole")) && !writes.some((w) => w.path.endsWith("/fork")),
       "the writing stand uses the projection and never forks",
     )
-    free = false
     registry.set(card, view(false))
     edit({ page: "card", under: [] })
     await quiet()

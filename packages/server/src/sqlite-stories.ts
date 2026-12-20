@@ -1,17 +1,16 @@
-// A story's rows: the listing and the row's own metadata, the search over each story's head line (sqlite-search.ts),
-// and its log tree as log.ts's Store: a node a row, a Change written in one batch with the nodes' searchable text, the
-// notes they name and the calls they file. The row keeps the head line's turns and last input, so a listing never walks
-// a line.
+// A story's rows (`kind = 'story'`): the listing and the row's own metadata, the search over each story's head line
+// (sqlite-search.ts), and its log tree as log.ts's Store (sqlite-log.ts): a node a row, a Change written in one batch
+// with the nodes' searchable text, the notes they name and the calls they file. The row keeps the head line's turns and
+// last input, so a listing never walks a line. A free chat's rows are sqlite-chats.ts's.
 import type { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
+import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Hit, StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
+import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
-import { batch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
-import { storyCalls } from "./sqlite-calls.ts"
-import { noteSteps, releasedHashes } from "./sqlite-notes.ts"
+import { batch, rows, run } from "./sqlite-batch.ts"
+import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
+import { noteSteps } from "./sqlite-notes.ts"
 import { newStory, patchStory, useCardPack } from "./sqlite-pack-edits.ts"
 import {
   STORY_LIST,
@@ -19,42 +18,17 @@ import {
   STORY_LIST_BY_CARD_AND_ID,
   STORY_LIST_BY_ID,
   STORY_ROW,
-  gcHashesSteps,
   gcSteps,
   type Row,
 } from "./sqlite-queries.ts"
-import { searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
+import { searchStories } from "./sqlite-search.ts"
 import { storyHead, storyRow, type StoryHead } from "./sqlite-view.ts"
 
-// Advance the shelf order and Inspector revision even for trace-only writes in the same tick.
-const nextStoryUpdate = "max(?, coalesce((select max(updated) from story), 0) + 1)"
 /** Drop unrecognized reply part types on read so only `text` and `reasoning` enter runtime nodes. */
 const known = <T>(n: T): T => {
   const reply = (n as { reply?: { type: string }[] }).reply
   return reply ? { ...n, reply: reply.filter((p) => p.type === "text" || p.type === "reasoning") } : n
 }
-/** The head line's turns and the input of its last, as the row keeps them (`stories.list`). */
-const storySummary = <T extends Noded>(log: Log<T>): { turns: number; lastInput: string | null } => {
-  let turns = 0
-  let lastId = -1
-  let lastInput: unknown = undefined
-  for (
-    let n = log.head === null ? undefined : log.nodes.get(log.head);
-    n;
-    n = n.parent === null ? undefined : log.nodes.get(n.parent)
-  ) {
-    const input = (n as { input?: unknown }).input
-    if (isTurnInput(input)) {
-      turns++
-      if (n.id > lastId) {
-        lastId = n.id
-        lastInput = input
-      }
-    }
-  }
-  return { turns, lastInput: lastInput === undefined ? null : JSON.stringify(lastInput) }
-}
-
 /** `closed`: the file is closed, and a late write lands nowhere. */
 export const storyStore = (db: Database, closed: () => boolean) => {
   const q = (sql: string) => db.query(sql)
@@ -89,10 +63,11 @@ export const storyStore = (db: Database, closed: () => boolean) => {
         return (result as Row[]).map(storyRow)
       },
       /** A name the player gave, or none; `updated` untouched, so a rename never reorders the list. */
-      title: (id: StoryId, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
+      title: (id: StoryId, title: string | null) =>
+        void q("update story set title = ? where id = ? and kind = 'story'").run(title, id),
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */
       star: (id: StoryId, starred: boolean) =>
-        void q("update story set starred = ? where id = ?").run(starred ? 1 : 0, id),
+        void q("update story set starred = ? where id = ? and kind = 'story'").run(starred ? 1 : 0, id),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
       patch: patchStory.bind(null, db),
       create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId =>
@@ -108,14 +83,14 @@ export const storyStore = (db: Database, closed: () => boolean) => {
           ),
         ),
       del: (id: StoryId) => {
-        batch(db, [run("delete from story where id = ?", id), ...gcSteps()])
+        batch(db, [run("delete from story where id = ? and kind = 'story'", id), ...gcSteps()])
       },
       /** Several at once, one transaction: the batch cleanup. Only the card's own go (any card's when it is absent);
        *  another card's, or no story, is skipped. The ids deleted are answered. */
       delMany: (card: string | undefined, ids: readonly StoryId[]): StoryId[] => {
         const [result] = batch(db, [
           rows(
-            "delete from story where id in (select value from json_each(?1)) and (?2 is null or card=?2) returning id",
+            "delete from story where id in (select value from json_each(?1)) and kind = 'story' and (?2 is null or card=?2) returning id",
             JSON.stringify(ids),
             card ?? null,
           ),
@@ -129,93 +104,19 @@ export const storyStore = (db: Database, closed: () => boolean) => {
        *  prose, what it told), numbered by the turns up to it, and the count of hit nodes.
        *  ASCII case folds (`foldAscii`, SQLite's lower()); a blank query hits nothing. Uses FTS5 trigram recall over
        *  `node_text` for >=3-codepoint NUL-free queries and `node_text` direct scan for shorter/NUL queries. */
-      search: (card: string | undefined, query: string): Hit[] => searchStories(db, card, query),
+      search: (card: string | undefined, query: string): Hit[] =>
+        searchStories(db, card === undefined ? { kind: "story" } : { kind: "story", card }, query),
     },
-    /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction, with the calls
-     *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). The trace never
-     *  costs the node: when the calls cannot be prepared or the batch that carries them fails, the change is written
-     *  alone and `lost` hears why; a failure of the change itself is still thrown. A note's body is part of the change:
-     *  it lands in the same batch as the node that names it, and leaves with the last node that does. */
-    store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> => {
-      // Track existing node IDs in SQLite for this story so brand-new appends can skip releasedHashes().
-      let existingIds: Set<NodeId> | undefined
-      return {
-        read: (): Snapshot<T> => {
-          const [storyRes, nodeRes] = batch(db, [
-            requireRow(`no story ${story}`, "select head, next from story where id = ?", story),
-            rows("select json from node where story = ? order by id", story),
-          ])
-          const [[head, next]] = (storyRes as { rows: [number | null, number][] }).rows
-          const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => known(JSON.parse(json) as T))
-          existingIds = new Set(nodes.map((n) => n.id))
-          return {
-            nodes,
-            head: head === null ? null : NodeId.make(Number(head)),
-            next: NodeId.make(Number(next)),
-          }
-        },
-        write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
-          if (closed()) return
-          const dropped = c.dropped ?? []
-          const steps = dropped.map((id) => run("delete from node where story=? and id=?", story, id))
-          const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
-          for (const node of landed)
-            // REPLACE deletes the row and cascades to the trace that an amendment must keep.
-            steps.push(
-              run(
-                `insert into node (story, id, parent, json) values (?, ?, ?, ?)
-                 on conflict (story, id) do update set parent=excluded.parent, json=excluded.json`,
-                story,
-                node.id,
-                node.parent,
-                JSON.stringify(node),
-              ),
-              upsertNodeTextStep(story, node.id, node),
-            )
-          steps.push(...noteSteps(story, landed, filed?.bodies))
-          const { turns, lastInput } = storySummary(log)
-          steps.push(
-            run(
-              `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
-              log.head,
-              log.next,
-              Date.now(),
-              turns,
-              lastInput,
-              story,
-            ),
-          )
-          const allNew =
-            existingIds !== undefined && dropped.length === 0 && landed.every((n) => !existingIds!.has(n.id))
-          const droppedHashes = allNew ? [] : releasedHashes(db, story, dropped, landed)
-          const gc = gcHashesSteps(droppedHashes)
-          let trace: Step[] = []
-          if (filed?.calls.length)
-            try {
-              trace = storyCalls(db, story).file(filed.node, filed.calls)
-            } catch (cause) {
-              lost?.(cause)
-            }
-          const commit = (batchSteps: Step[]) => {
-            batch(db, batchSteps)
-            if (existingIds !== undefined) {
-              for (const id of dropped) existingIds.delete(id)
-              for (const n of landed) existingIds.add(n.id)
-            }
-          }
-          if (!trace.length) {
-            commit([...steps, ...gc])
-            return
-          }
-          try {
-            commit([...steps, ...trace, ...gc])
-          } catch (cause) {
-            // the batch rolled back whole: the change alone next, and what that throws is the change's own failure
-            commit([...steps, ...gc])
-            lost?.(cause)
-          }
-        },
-      }
-    },
+    /** log.ts's Store over one story (sqlite-log.ts): the calls it files (session.ts `Filed`) in the same batch as the
+     *  change, after the node's row (sqlite-calls.ts `file`). A note's body is part of the change: it lands in the same
+     *  batch as the node that names it, and leaves with the last node that does. */
+    store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> =>
+      logStore<T, Filed>(db, story, {
+        kind: "story",
+        closed,
+        decode: (json) => known(JSON.parse(json) as T),
+        edges: noteSteps,
+        ...(lost && { lost }),
+      }),
   }
 }

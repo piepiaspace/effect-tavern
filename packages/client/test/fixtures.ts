@@ -20,6 +20,7 @@ export const token = (resourceId: string) => ({
 })
 
 export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
+  kind: "story",
   id: StoryId.make(1),
   card: CardId.make("c"),
   title: null,
