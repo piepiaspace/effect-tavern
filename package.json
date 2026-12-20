@@ -24,6 +24,7 @@
     "release": "bun release/cut.ts",
     "knip": "knip-bun --no-progress",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",
+    "docs:index": "bun tools/docs-index.ts",
     "docs:dev": "bun --bun --cwd=site run dev",
     "docs:build": "bun --bun --cwd=site run build",
     "docs:check": "cd site && bunx --bun nimbus-docs check && bun --bun run typecheck && bun --bun run build && bunx --bun nimbus-docs check && bun --bun run check:rendered"

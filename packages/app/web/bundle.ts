@@ -16,6 +16,7 @@ export const bundleServer = (o: { outdir?: string; version: string }) =>
         name: "page",
         setup(b) {
           b.onResolve({ filter: /^\.\/sandbox\.ts$/ }, () => ({ path: "./sandbox.js", external: true }))
+          b.onResolve({ filter: /^\.\/docs-corpus\.ts$/ }, () => ({ path: "./docs-corpus.js", external: true }))
           b.onResolve({ filter: /proxy-host\.ts$/ }, () => ({ path: at("./proxy-host.ts") }))
           b.onResolve({ filter: /^bun:sqlite$/ }, () => ({ path: at("./sqlite.ts") }))
         },
@@ -23,12 +24,14 @@ export const bundleServer = (o: { outdir?: string; version: string }) =>
     ],
   })
 
-// A lazy entry beside server.js. The page owns the host bridge and the Worker receives only the VM image.
-export const bundleSandbox = (outdir: string) =>
+// The lazy entries beside server.js, each fetched only when first used: the sandbox (the page owns the host bridge and
+// the Worker receives only the VM image) and the manual's corpus for docs.search (catalog/docs.ts).
+export const bundleLazy = (outdir: string) =>
   Bun.build({
     entrypoints: [
       at("./sandbox.ts"),
       fileURLToPath(import.meta.resolve("@effect-tavern/runtime/src/sandbox/worker.ts")),
+      fileURLToPath(import.meta.resolve("@effect-tavern/runtime/src/catalog/docs-corpus.ts")),
     ],
     outdir,
     naming: { entry: "[name].js", asset: "[name].[ext]" },

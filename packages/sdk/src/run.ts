@@ -4,7 +4,7 @@
 // a Promise, or a value for work that never waits.
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { CapabilityName } from "@effect-tavern/runtime/src/capabilities/env.ts"
-import type { CatalogOp, OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
+import { IN_PROCESS, type CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import {
   capabilityOf,
   CapabilityError,
@@ -57,8 +57,6 @@ export const onTavernAs = <O>(
 type Input = CatalogOp["input"]
 /** An operation as a face calls it: its decoded input, or wider with compiled handles. */
 type Op<In extends Input, I, O, R = never> = CatalogOp<string, In, CatalogOp["output"], I, O, R>
-/** An SDK call's context in process: the caller's own, with no store of a host's to lend. */
-const IN_PROCESS: OpContext = { surface: "sdk", ports: {} }
 
 type UnknownDecoder = (u: unknown) => Effect.Effect<unknown, Schema.SchemaError>
 const decoderCache = new WeakMap<object, Map<string, UnknownDecoder>>()
