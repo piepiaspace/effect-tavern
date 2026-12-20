@@ -299,7 +299,7 @@ export const boot = async (): Promise<void> => {
     wire.fetchProviders(),
     wire.fetchHats(),
     wire.fetchNames(),
-    fetchChats(),
+    fetchChats().catch(() => {}), // the chat space lists none until a read succeeds
   ])
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null

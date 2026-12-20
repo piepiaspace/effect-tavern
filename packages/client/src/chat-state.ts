@@ -248,7 +248,8 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   if (!mine(gen) || !valid()) return
   registry.set(held, fromTimeline(to, tl))
   const row = registry.get(chatRows).find((r) => r.id === to)
-  if (row?.busy || tl.nodes.some((n) => n.status === "pending")) void follow((emit, signal) => wire.attach(to, emit, signal))
+  if (row?.busy || tl.nodes.some((n) => n.status === "pending"))
+    void follow((emit, signal) => wire.attach(to, emit, signal))
 }
 
 /** The run in flight picked up again after a stream was lost. */
@@ -268,7 +269,7 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   const s = normalizeChatSettings(settings)
   openingSettings = s
   registry.set(outgoing, { input, parent: null })
-  const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId() }
+  const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
   return follow((emit, signal) => wire.openChat(body, emit, signal), opened)
 }
 
@@ -307,8 +308,7 @@ export const change = async (id: StoryId, c: wire.ChatChange): Promise<void> => 
   try {
     const { chat, revision } = await wire.patchChat(id, guarded)
     rowWith(id, (r) => ({ ...chat, busy: r.busy }))
-    if (registry.get(held)?.id === id)
-      registry.update(held, (x) => x && { ...x, settings: chat.settings, revision })
+    if (registry.get(held)?.id === id) registry.update(held, (x) => x && { ...x, settings: chat.settings, revision })
   } catch (e) {
     if (onStage) await reread(id, generation)
     throw e

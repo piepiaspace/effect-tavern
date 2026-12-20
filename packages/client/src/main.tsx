@@ -1,6 +1,7 @@
 import "./theme.ts"
 import { render } from "@solidjs/web"
-import { App, preloadPages } from "./App.tsx"
+import { App } from "./App.tsx"
+import { preloadPages } from "./page-chunks.ts"
 import { drawAtOnce } from "./reveal.ts"
 import { boot } from "./pages.ts"
 import { installPress } from "./press.ts"

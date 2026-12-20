@@ -1,7 +1,7 @@
 import { beforeAll, test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/composition.ts"
-import { activeOf, focus, homeDrafts, isHome, layer, page, setHomeDraft, tabs } from "../src/tab-state.ts"
+import { activeOf, focus, homeDrafts, isHome, page, setHomeDraft, tabs, focusCard } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -23,6 +23,9 @@ import { backOf, browse, close, editCard, onDelete, open, openStory, pick, showC
 import { createReading, reading } from "../src/reading.ts"
 import { add, CAP, home, remove, restore, scroll, select, shed, unread } from "../src/tabs.ts"
 import { makeStoryRow } from "./fixtures.ts"
+/** The sidebar's depth as these tests read it: the shelf, or a space past it (a card's workspace, the chat space). */
+const layerOf = () =>
+  registry.get(focus).kind === "shelf" ? "shelf" : registry.get(focus).kind === "card" ? "workspace" : "chat"
 
 const row = (id: number, cardId: string, updated = id): StoryRow =>
   makeStoryRow({ id: StoryId.make(id), card: CardId.make(cardId), updated, turns: 1 })
@@ -78,10 +81,7 @@ test('"+": always a home tab, never a mirror of A: the slots empty, no story nam
   // "+": always a home tab, never a mirror of A: the slots empty, no story named, the sidebar on the shelf, A's row still
   // busy
   await add()
-  assert.deepEqual(
-    [tab().story, tab().card, registry.get(page), registry.get(layer), opened],
-    [null, null, "home", "shelf", [1]],
-  )
+  assert.deepEqual([tab().story, tab().card, registry.get(page), layerOf(), opened], [null, null, "home", "shelf", [1]])
   assert.deepEqual(
     [
       registry.get(composition).text,
@@ -109,12 +109,12 @@ test("A's turn ends, read by a listing refresh while this tab is active: A is un
 test("B browsed in the new tab: the active tab is on it", async () => {
   await browse(CardId.make("b"))
   const B = tab().id
-  assert.deepEqual([tab().story, registry.get(focus), registry.get(card)?.id, opened], [2, "b", "b", [1, 2]])
+  assert.deepEqual([tab().story, registry.get(focusCard), registry.get(card)?.id, opened], [2, "b", "b", [1, 2]])
   top = 40
   // back to A's tab: its stack, scroll and line, A activated once, its mark gone
   pick(A)
   await select(A) // the switch pick started, done
-  assert.deepEqual([registry.get(page), registry.get(focus), registry.get(card)?.id], ["timeline", "a", "a"])
+  assert.deepEqual([registry.get(page), registry.get(focusCard), registry.get(card)?.id], ["timeline", "a", "a"])
   assert.deepEqual(
     [opened, restored, registry.get(composition).text, registry.get(unread).size],
     [[1, 2, 1], [120], "半句", 0],
@@ -152,10 +152,7 @@ test("B browsed in the new tab: the active tab is on it", async () => {
   assert.deepEqual([ids(), tab().id], [[A], A])
   await remove(A) // the last tab, on story 1: replaced by a fresh home tab
   const N = tab().id
-  assert.deepEqual(
-    [ids(), N !== A, isHome(tab()), registry.get(page), registry.get(layer)],
-    [[N], true, true, "home", "shelf"],
-  )
+  assert.deepEqual([ids(), N !== A, isHome(tab()), registry.get(page), layerOf()], [[N], true, true, "home", "shelf"])
   await remove(N) // already a home tab on home: nothing
   assert.deepEqual(ids(), [N])
   // eight at most: a "+" on a full strip drops the oldest tab but the active one
@@ -281,7 +278,7 @@ test("the device's list: a story the listing does not name and a card the shelf 
   )
   await home(homed)
   assert.deepEqual(
-    [ids(), tab().id, registry.get(page), registry.get(layer), registry.get(stories)?.current],
+    [ids(), tab().id, registry.get(page), layerOf(), registry.get(stories)?.current],
     [homed.list.map((t) => t.id), homed.list[1].id, "home", "shelf", null],
   )
   const full = restore(JSON.stringify({ tabs: Array.from({ length: CAP }, () => ({ story: 1, card: "a" })) }), lib, [])!
@@ -303,21 +300,15 @@ test("the device's list: a story the listing does not name and a card the shelf 
   close()
   assert.deepEqual([tab().id, tab().card, registry.get(page), backOf(tab())], [H, "b", "card", "home"])
   close()
-  assert.deepEqual([tab().id, isHome(tab()), registry.get(page), registry.get(layer)], [H, true, "home", "shelf"])
+  assert.deepEqual([tab().id, isHome(tab()), registry.get(page), layerOf()], [H, true, "home", "shelf"])
   // switching to a story tab puts the sidebar on its card's workspace (the newest of the restored ones: "+" on the full
   // strip dropped the oldest); `< 所有卡片` (toHome) takes the active tab and the sidebar back to home and the shelf
   await select(full.list.at(-1)!.id)
-  assert.equal(registry.get(layer), "workspace")
+  assert.equal(layerOf(), "workspace")
   updateComposition({ text: "留字", note: "", noteOpen: false })
   await toHome()
   assert.deepEqual(
-    [
-      isHome(tab()),
-      registry.get(page),
-      registry.get(layer),
-      registry.get(stories)?.current,
-      registry.get(composition).text,
-    ],
+    [isHome(tab()), registry.get(page), layerOf(), registry.get(stories)?.current, registry.get(composition).text],
     [true, "home", "shelf", null, ""],
   )
   await openStory(StoryId.make(1))
@@ -335,7 +326,7 @@ test("the device's list: a story the listing does not name and a card the shelf 
     story,
   )
   close()
-  assert.deepEqual([isHome(tab()), registry.get(page), registry.get(layer)], [true, "home", "shelf"])
+  assert.deepEqual([isHome(tab()), registry.get(page), layerOf()], [true, "home", "shelf"])
 })
 
 test("a story's tab that was browsing the removed card (showCard keeps the story): back on its story's own card", async () => {
@@ -369,7 +360,7 @@ test("a story's tab that was browsing the removed card (showCard keeps the story
   shed(CardId.make("b"))
   assert.deepEqual([isHome(tab()), registry.get(page), tab().under], [true, "workshop", ["home"]])
   close()
-  assert.deepEqual([registry.get(page), registry.get(layer)], ["home", "shelf"])
+  assert.deepEqual([registry.get(page), layerOf()], ["home", "shelf"])
 })
 
 test("a story-less tab restores on its card's page, whatever the card's id, and is dropped when the card is gone", () => {

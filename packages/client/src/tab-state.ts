@@ -63,7 +63,10 @@ export const page = Atom.make((get) => activeOf(get(tabs)).page)
  *  a conversation or a draft). The three are peers, one at a time. Derived from the active tab's address, so the
  *  sidebar and the stage never drift apart: a card the tab is on wins (a card opened over a conversation is that
  *  card's workspace until Back), then the chat. */
-export type SidebarFocus = { readonly kind: "shelf" } | { readonly kind: "card"; readonly id: CardId } | { readonly kind: "chat" }
+export type SidebarFocus =
+  | { readonly kind: "shelf" }
+  | { readonly kind: "card"; readonly id: CardId }
+  | { readonly kind: "chat" }
 const SHELF: SidebarFocus = { kind: "shelf" }
 const CHAT: SidebarFocus = { kind: "chat" }
 export const focusOf = (t: Pick<Tab, "card" | "chat">): SidebarFocus =>

@@ -93,7 +93,7 @@ registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 // a cold start that lands on the card's page over the story's reader: one back from the bottom
 registry.set(tabs, {
-  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "card", under: [] }],
+  list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "card", under: [] }],
   active: 1,
 })
 

@@ -14,7 +14,7 @@
 // stage-chrome.tsx), and a minimal one on the reader trades all of this chrome for a capsule of its own (`bare`).
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
-import { createMemo, createSignal, For, latest, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
@@ -24,24 +24,7 @@ import { AppToasts } from "./toast.tsx"
 import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
-import { BrandGlyph } from "./home.tsx"
-import {
-  Back,
-  Caret,
-  Card as CardGlyph,
-  Chat,
-  Close,
-  List,
-  Probe,
-  Settings,
-  Sidebar as SidebarGlyph,
-  Workshop,
-  Plus,
-  Stack,
-  Status,
-  Tree,
-  Write,
-} from "./icons.tsx"
+import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Tree } from "./icons.tsx"
 import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
@@ -52,12 +35,13 @@ import { Sidebar } from "./side.tsx"
 import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
 import { card } from "./card-view.ts"
 import { cards, cardTitle, stories } from "./library.ts"
-import { isHome, page, type Page, tabs } from "./tab-state.ts"
+import { page, tabs } from "./tab-state.ts"
+import { StripTab } from "./shell-tab.tsx"
 import { path } from "./reading-line.ts"
-import { add, remove, unread } from "./tabs.ts"
+import { add } from "./tabs.ts"
 import { DockKey } from "./frontend/dock-drawer.tsx"
 import { bare, StageKey } from "./frontend/stage-chrome.tsx"
-import { close, open, pick } from "./pages.ts"
+import { close, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 
 const FOLDED = "side-folded"
@@ -90,7 +74,6 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const lib = read(stories)
   const line = read(path)
   const strip = read(tabs)
-  const marked = read(unread)
   const portraits = activePortraits
   // ── the sidebar's fold, float and width (fold.ts for the arithmetic) ──
   const wasFolded = stored(FOLDED) === "true"
@@ -255,73 +238,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             {/* the tabs (tabs.ts): equal-width; the icon is the route (the page on the stage), the text is where the tab
               is (card › story, card, or 主页); another tab clicked switches to it, the active one does nothing */}
             <For each={strip().list} keyed={(x) => x.id}>
-              {(x) => {
-                const row = () => lib()?.stories.find((s) => s.id === x().story)
-                const on = () => x().id === latest(strip).active
-                // the story is named only while the tab is on its card: another card browsed names that card alone
-                const named = () => (row()?.card === x().card ? row() : undefined)
-                const glyph = (): JSX.Element => {
-                  const p: Page = x().page
-                  if (typeof p === "object") return <Probe />
-                  switch (p) {
-                    case "home":
-                      return <BrandGlyph />
-                    case "card":
-                      return <CardGlyph />
-                    case "workshop":
-                      return <Workshop />
-                    case "manuscript":
-                      return <Workshop />
-                    case "reader":
-                      return <Chat />
-                    case "timeline":
-                      return <Tree />
-                    case "status":
-                      return <Status />
-                    case "writing":
-                      return <Write />
-                    case "prompt-tree":
-                      return <Stack />
-                    case "settings":
-                      return <Settings />
-                  }
-                }
-                return (
-                  <div class="shell-tab" aria-current={on() ? "page" : undefined}>
-                    <button type="button" class="name" onClick={() => pick(x().id)}>
-                      {glyph()}
-                      <span class="c">
-                        {isHome(x()) ? t("home.tab") : cardTitle(shelf().find((c) => c.id === x().card) ?? x().card)}
-                      </span>
-                      <Show when={named()}>
-                        {(r) => (
-                          <>
-                            <span class="sep" aria-hidden="true">
-                              ›
-                            </span>
-                            <span class={{ s: true, unnamed: r().title === null }}>
-                              {r().title ?? t("stories.newStory")}
-                            </span>
-                          </>
-                        )}
-                      </Show>
-                    </button>
-                    <Show
-                      when={row()?.busy}
-                      fallback={
-                        <Show when={x().story !== null && marked().has(x().story!)}>
-                          <i class="busy-dot still" role="status" aria-label={t("side.unread")} />
-                        </Show>
-                      }
-                    >
-                      <i class="busy-dot" role="status" aria-label={t("side.storyBusy")} />
-                    </Show>
-                    <Tip label={t("side.closeTab")} class="x" onClick={() => void remove(x().id)}>
-                      <Close />
-                    </Tip>
-                  </div>
-                )
-              }}
+              {(x) => <StripTab tab={x()} />}
             </For>
             <Tip label={t("side.newTab")} class="icon sm" onClick={() => void add()}>
               <Plus />

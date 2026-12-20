@@ -21,18 +21,7 @@ import {
 // turn-actions.tsx, turn-record.tsx, theater-blocks.tsx and stage-failures.tsx, drawn with readings.tsx; composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  Errored,
-  For,
-  isPending,
-  lazy,
-  Loading,
-  onSettled,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, Errored, For, isPending, Loading, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { hasLatestViews, LatestViewSlot } from "./frontend/head-views.tsx"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
@@ -72,7 +61,21 @@ import {
   type Id,
   working,
 } from "./turn-state.ts"
-import { page, type Page } from "./tab-state.ts"
+import { page } from "./tab-state.ts"
+import { chatRows, fetchChats } from "./chat-state.ts"
+import {
+  CardPage,
+  ChatCalls,
+  ChatPage,
+  drawnPage,
+  Inspect,
+  ManuscriptPage,
+  PromptTreePage,
+  Settings,
+  Timeline,
+  Workshop,
+  WritingPage,
+} from "./page-chunks.ts"
 import { registry } from "./atom.ts"
 import { isRunning, stories } from "./library.ts"
 import { storyCard } from "./card-view.ts"
@@ -81,55 +84,9 @@ import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { mountBack } from "./back.ts"
-import { close, onKey, pageCode } from "./pages.ts"
+import { close, onKey } from "./pages.ts"
 import { scroll } from "./tabs.ts"
 import { t } from "./i18n.ts"
-
-const CardPage = lazy(() => import("./card.tsx"), { export: "CardPage" })
-const Inspect = lazy(() => import("./inspector.tsx"), { export: "Inspect" })
-const PromptTreePage = lazy(() => import("./prompt-tree.tsx"), { export: "PromptTreePage" })
-const Settings = lazy(() => import("./settings.tsx"), { export: "Settings" })
-const ManuscriptPage = lazy(() => import("./workshop.tsx"), { export: "ManuscriptPage" })
-const Workshop = lazy(() => import("./workshop.tsx"), { export: "Workshop" })
-const Timeline = lazy(() => import("./timeline.tsx"), { export: "Timeline" })
-const WritingPage = lazy(() => import("./writing.tsx"), { export: "WritingPage" })
-/** Each lazily loaded page's code, by the page's kind. */
-export const chunks: Partial<Record<string, { preload: () => Promise<unknown> }>> = {
-  card: CardPage,
-  inspect: Inspect,
-  "prompt-tree": PromptTreePage,
-  settings: Settings,
-  manuscript: ManuscriptPage,
-  workshop: Workshop,
-  timeline: Timeline,
-  writing: WritingPage,
-}
-const landed = new Set<string>()
-/** A page's code on its way, nothing when it is here. One that fails is LazyPage's to show: this only ends the wait
- *  (and is never an unhandled rejection). */
-const loading = (p: Page): Promise<void> | undefined => {
-  const kind = typeof p === "object" ? "inspect" : p
-  const chunk = chunks[kind]
-  if (!chunk || landed.has(kind)) return undefined
-  return chunk.preload().then(
-    () => void landed.add(kind),
-    () => {},
-  )
-}
-pageCode.ready = async () => loading(registry.get(page))
-export const preloadPages = () =>
-  Promise.all(Object.keys(chunks).map((k) => Promise.resolve(loading(k as Page)))).then(() => {})
-/** Holds the current page until a lazy page's chunk lands (#226); cold starts render immediately under LazyPage. */
-const drawnPage = (asked: () => Page) => {
-  let first = true
-  return createMemo((): Page | Promise<Page> => {
-    const p = asked()
-    const start = first
-    first = false
-    const load = loading(p)
-    return !load || start ? p : load.then(() => p)
-  })
-}
 
 const paragraphs = blocks // the reader's own cut, so the editor opens on the paragraphs the reader drew
 
@@ -938,6 +895,7 @@ export const App = () => {
   onSettled(() => {
     const id = setInterval(() => {
       if (registry.get(stories)?.stories.some(isRunning)) fetchStories().catch(() => {}) // the dots stay until a read succeeds
+      if (registry.get(chatRows).some((r) => r.busy)) fetchChats().catch(() => {}) // a conversation running elsewhere
     }, 5000)
     return () => clearInterval(id)
   })
@@ -980,8 +938,24 @@ export const App = () => {
           <Show when={pg() === "prompt-tree"}>
             <PromptTreePage />
           </Show>
-          <Show when={typeof pg() === "object"}>
-            <Inspect id={(pg() as { inspect: Id }).inspect} />
+          <Show when={pg() === "chat"}>
+            <ChatPage />
+          </Show>
+          <Show
+            when={(() => {
+              const p = pg()
+              return typeof p === "object" && "inspect" in p ? p.inspect : undefined
+            })()}
+          >
+            {(id) => <Inspect id={id()} />}
+          </Show>
+          <Show
+            when={(() => {
+              const p = pg()
+              return typeof p === "object" && "calls" in p ? p.calls : undefined
+            })()}
+          >
+            {(node) => <ChatCalls node={node()} />}
           </Show>
         </LazyPage>
       </Shell>

@@ -1,8 +1,10 @@
 // A hat's entries as the messages they send, the one rule the narrate document (request.ts) and a chat that wears a hat
 // (chat-request.ts) share: a role message as its text, an assistant's written reasoning as a reasoning part before its
-// text, a tool handshake as its call and its result. A blank entry sends nothing. Browser-safe.
+// text, a tool handshake as its call and its result. A blank entry sends nothing; and the hat as the protocol check
+// meets it, which the server's chat session and the client's Run settings both ask before a request. Browser-safe.
 import type { Message } from "@effect-tavern/provider/src/call.ts"
-import type { HatEntry } from "./fragment.ts"
+import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
+import { hatHasToolHandshake, type Hat, type HatEntry } from "./fragment.ts"
 
 /** The lead line under tool delivery; `{{tool}}` is the tool's name. */
 export const DELIVER =
@@ -60,3 +62,12 @@ export const hatEntryMessages = (m: HatEntry, slot: string, index: number): Mess
 /** A whole slot's messages, in the hat's order. */
 export const hatSlotMessages = (entries: readonly HatEntry[] | undefined, slot: string): Message[] =>
   (entries ?? []).flatMap((m, i) => hatEntryMessages(m, slot, i))
+
+/** The hat as the protocol check meets it (provider protocol.ts): its delivery, whether its tail leaves the request in a
+ *  prefill, whether it writes tool handshakes. */
+export const hatProtocol = (hat: Hat | undefined): ProtocolHat | undefined =>
+  hat && {
+    ...(hat.deliver && { deliver: hat.deliver }),
+    prefill: hatSlotMessages(hat.narrate?.tail, "tail").at(-1)?.role === "assistant",
+    handshake: hatHasToolHandshake(hat),
+  }

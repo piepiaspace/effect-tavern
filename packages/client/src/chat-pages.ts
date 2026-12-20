@@ -35,9 +35,14 @@ export const toChats = (): Promise<void> => {
   return onChat("draft")
 }
 /** "+ New chat": a clean draft in this tab; the sidebar stays in the space. */
-export const newChat = (): Promise<void> => (tab().chat === "draft" && tab().page === "chat" ? Promise.resolve() : onChat("draft"))
+export const newChat = (): Promise<void> =>
+  tab().chat === "draft" && tab().page === "chat" ? Promise.resolve() : onChat("draft")
 export const openChat = (id: StoryId): Promise<void> =>
-  tab().chat === id ? (tab().page === "chat" ? Promise.resolve() : (edit({ page: "chat", under: [], card: null }), Promise.resolve())) : onChat(id)
+  tab().chat === id
+    ? tab().page === "chat"
+      ? Promise.resolve()
+      : (edit({ page: "chat", under: [], card: null }), Promise.resolve())
+    : onChat(id)
 
 /** The first line, from a draft or from Home: the tab is on the conversation's reader at once, the line drawn as sent;
  *  the conversation is opened on the draft's Run settings and the tab named onto it once the server has. A tab that

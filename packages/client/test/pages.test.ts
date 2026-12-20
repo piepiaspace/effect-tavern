@@ -21,7 +21,7 @@ import {
   openStory,
   toHome,
 } from "../src/pages.ts"
-import { activeOf, focus, layer, page, tabs } from "../src/tab-state.ts"
+import { activeOf, focus, page, tabs, focusCard } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
 import { cards, stories } from "../src/library.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -29,6 +29,9 @@ import { log } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { getPromptTreeMemory, openPromptTree, patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"
+/** The sidebar's depth as these tests read it: the shelf, or a space past it (a card's workspace, the chat space). */
+const layerOf = () =>
+  registry.get(focus).kind === "shelf" ? "shelf" : registry.get(focus).kind === "card" ? "workspace" : "chat"
 
 const node = (id: number, parent: number | null) => timelineNode(id, parent, "", "")
 let nodes: unknown[] = [] // what GET /nodes answers
@@ -269,7 +272,7 @@ test("a delete of another story: nothing moves, whatever the server picks; of th
     ["card", "home", true, 0, null],
   )
   close()
-  assert.deepEqual([at(), registry.get(focus), registry.get(layer)], ["home", null, "shelf"])
+  assert.deepEqual([at(), registry.get(focusCard), layerOf()], ["home", null, "shelf"])
   nodes = [node(0, null), node(1, 0)]
   await openStory(StoryId.make(1))
   assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])
@@ -281,20 +284,20 @@ test("The workshop: its list is a page on a tab with no card; New is a card on t
   // over the reader and Back is the story again.
   await toHome()
   open("workshop")
-  assert.deepEqual([at(), registry.get(focus), asked.at(-1)], ["workshop", null, "/api/cards"])
+  assert.deepEqual([at(), registry.get(focusCard), asked.at(-1)], ["workshop", null, "/api/cards"])
   await newCard("未命名卡片")
   assert.deepEqual(
-    [at(), registry.get(focus), registry.get(cards).map((c) => c.id)],
+    [at(), registry.get(focusCard), registry.get(cards).map((c) => c.id)],
     ["manuscript", "made", ["first", "made"]],
   )
   assert.equal(registry.get(card)?.id, "made") // the sidebar's workspace is on the card being written
   close()
-  assert.deepEqual([at(), registry.get(focus)], ["workshop", "made"])
+  assert.deepEqual([at(), registry.get(focusCard)], ["workshop", "made"])
   close()
-  assert.deepEqual([at(), registry.get(focus), registry.get(layer)], ["home", null, "shelf"])
+  assert.deepEqual([at(), registry.get(focusCard), layerOf()], ["home", null, "shelf"])
   await openStory(StoryId.make(1))
   await editCard(CardId.make("first"))
-  assert.deepEqual([at(), registry.get(focus), activeOf(registry.get(tabs)).story], ["manuscript", "first", 1])
+  assert.deepEqual([at(), registry.get(focusCard), activeOf(registry.get(tabs)).story], ["manuscript", "first", 1])
   close()
   await openStory(StoryId.make(1)) // the way back reads the story's own card again: wait for it
   assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])

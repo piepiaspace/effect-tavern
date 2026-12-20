@@ -7,7 +7,6 @@
 // conversation set (budget.ts, by the same window law as a story's), never by any default. Pure.
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
-import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
@@ -21,7 +20,7 @@ import {
   type ChatTurn,
 } from "./chat.ts"
 import { head, resultOfFact, wellFormed } from "./chat-fold.ts"
-import { hatHasToolHandshake, hatToolName, type Hat } from "./fragment.ts"
+import { hatToolName, type Hat } from "./fragment.ts"
 import { DELIVER, hatSlotMessages } from "./hat-messages.ts"
 import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
@@ -180,15 +179,6 @@ const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "to
     deliverTool: { name, ...(description && { description }), ...(param && { param }) },
   }
 }
-
-/** The hat as the protocol check meets it (provider protocol.ts): its delivery, whether its tail leaves the request in a
- *  prefill, whether it writes tool handshakes. */
-export const hatProtocol = (hat: Hat | undefined): ProtocolHat | undefined =>
-  hat && {
-    ...(hat.deliver && { deliver: hat.deliver }),
-    prefill: hatSlotMessages(hat.narrate?.tail, "tail").at(-1)?.role === "assistant",
-    handshake: hatHasToolHandshake(hat),
-  }
 
 /** Up to this many UTF-8 bytes a system prompt rides its snapshot whole; past it, by hash, with its head. */
 const SYSTEM_PROMPT_INLINE_BYTES = 4 * 1024

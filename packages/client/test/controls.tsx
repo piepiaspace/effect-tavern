@@ -27,7 +27,8 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool, DeliveryToolBadge } from "../src/delivery-tool.tsx"
 import { Appearance } from "../src/appearance.tsx"
-import { InstallKeys, Sidebar } from "../src/side.tsx"
+import { Sidebar } from "../src/side.tsx"
+import { InstallKeys } from "../src/install-keys.tsx"
 import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
 import { LoopbackPrefs } from "../src/loopback.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
@@ -622,7 +623,7 @@ const run = async () => {
   const prevTabs = registry.get(tabs)
   registry.set(tabs, {
     active: 1,
-    list: [{ id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
+    list: [{ chat: null, id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
   })
   registry.set(personas, [{ id: "persona-a", name: "阿青", text: "" }] as never)
   openPicker()
@@ -674,7 +675,7 @@ const run = async () => {
   registry.set(card, { ...priorCard, state })
   registry.set(tabs, {
     active: 1,
-    list: [{ id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
+    list: [{ chat: null, id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
   })
   // a turn made of an action alone (no line) whose plan opened record, stopped before it ran
   const missing = { ...timelineNode(1, null, "正文", ""), plan }
@@ -1244,7 +1245,7 @@ const run = async () => {
   shelfInput.blur()
   registry.set(tabs, {
     active: 1,
-    list: [{ id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
+    list: [{ chat: null, id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
   })
   flush()
   await quiet()

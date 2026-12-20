@@ -40,7 +40,7 @@ const card: Card = {
     { id: "lamp", title: "Lamp", layers: ["Lamp oil"], access: { model: true, player: false } },
   ],
 }
-const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, under: [] }
+const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, chat: null, under: [] }
 const player: Tab = { ...author, id: 2, story: StoryId.make(3) }
 const hatEditor: Tab = { ...author, id: 4, under: ["settings"] }
 const selectTab = (active: number) => registry.set(tabs, { active, list: [author, player, hatEditor] })

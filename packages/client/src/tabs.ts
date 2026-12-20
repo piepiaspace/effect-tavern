@@ -241,36 +241,36 @@ export const restore = (
     .slice(0, CAP)
     .forEach(
       (x: { story?: unknown; card?: unknown; chat?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
-      const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
-      const id = next++
-      const savedCard = shelf.find((c) => c.id === x?.card)
-      const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
-      if (conversation || x?.chat === "draft") {
-        list.push({ id, story: null, card: null, chat: conversation?.id ?? "draft", page: "chat", under: [] })
-      } else if (x?.chat != null) return
-      else if (row) {
-        const cardId = savedCard?.id ?? row.card
-        const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
-        const under = stackOf(x?.under, false)
-        list.push({ id, story: row.id, card: cardId, chat: null, page, under })
-      } else if (x?.story === null && x.card === null) {
-        // the two pages that need no card: the settings and the workshop's list
-        const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
-        list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
-      } else if (x?.story === null && savedCard) {
-        const page: Page =
-          x.page === "workshop" ||
-          x.page === "manuscript" ||
-          x.page === "writing" ||
-          x.page === "settings" ||
-          x.page === "prompt-tree"
-            ? x.page
-            : "card"
-        const rawUnder = stackOf(x.under, true)
-        const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-        list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
-      } else return
-      if (i === v.active) active = id
+        const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
+        const id = next++
+        const savedCard = shelf.find((c) => c.id === x?.card)
+        const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
+        if (conversation || x?.chat === "draft") {
+          list.push({ id, story: null, card: null, chat: conversation?.id ?? "draft", page: "chat", under: [] })
+        } else if (x?.chat != null) return
+        else if (row) {
+          const cardId = savedCard?.id ?? row.card
+          const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
+          const under = stackOf(x?.under, false)
+          list.push({ id, story: row.id, card: cardId, chat: null, page, under })
+        } else if (x?.story === null && x.card === null) {
+          // the two pages that need no card: the settings and the workshop's list
+          const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
+          list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
+        } else if (x?.story === null && savedCard) {
+          const page: Page =
+            x.page === "workshop" ||
+            x.page === "manuscript" ||
+            x.page === "writing" ||
+            x.page === "settings" ||
+            x.page === "prompt-tree"
+              ? x.page
+              : "card"
+          const rawUnder = stackOf(x.under, true)
+          const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
+          list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
+        } else return
+        if (i === v.active) active = id
       },
     )
   return list.length ? { list, active: active ?? list[0].id } : null

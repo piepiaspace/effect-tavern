@@ -109,7 +109,10 @@ registry.set(locals, { ferry: local })
 registry.set(packs, [pack])
 registry.set(card, viewOf(asset, true) as never)
 registry.set(log, L.of(timeline) as never)
-registry.set(tabs, { list: [{ id: 1, story: story.id, card: FERRY, page: "writing", under: [] }], active: 1 })
+registry.set(tabs, {
+  list: [{ chat: null, id: 1, story: story.id, card: FERRY, page: "writing", under: [] }],
+  active: 1,
+})
 
 const requests: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {

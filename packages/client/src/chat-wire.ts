@@ -52,11 +52,7 @@ const at = (id: StoryId, rest = "") => `${base}/${id}${rest}`
 
 /** Reads a stream of frames to its end: true once the server says the stream is over, false when it was closed here.
  *  A refusal before the stream opened throws the server's reason; 204 is a stream with nothing in it. */
-const frames = async (
-  response: Response,
-  emit: (frame: ChatFrame) => void,
-  signal?: AbortSignal,
-): Promise<boolean> => {
+const frames = async (response: Response, emit: (frame: ChatFrame) => void, signal?: AbortSignal): Promise<boolean> => {
   if (response.status === 204) return true
   if (!response.ok) throw await responseError(response)
   if (!response.body) throw new Error(t("common.actionFailed"))

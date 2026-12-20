@@ -21,12 +21,13 @@ import { For } from "solid-js"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import { App, chunks } from "../src/App.tsx"
+import { App } from "../src/App.tsx"
+import { chunks } from "../src/page-chunks.ts"
 import { openManager, openPicker } from "../src/dialogs.tsx"
 import { Close, Plus } from "../src/icons.tsx"
 import { Failed } from "../src/stage-failures.tsx"
 import { close as closePage, open as openPage, openStory } from "../src/pages.ts"
-import { InstallKeys } from "../src/side.tsx"
+import { InstallKeys } from "../src/install-keys.tsx"
 import { card } from "../src/card-view.ts"
 import { cards, providers, routing, stories } from "../src/library.ts"
 import { log } from "../src/turn-state.ts"
@@ -105,7 +106,7 @@ registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 registry.set(tabs, {
-  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
+  list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,
 })
 

@@ -41,7 +41,8 @@ import {
   type ChatStreamEvent,
   type ChatTimeline,
 } from "./chat-protocol.ts"
-import { chatCallOptions, chatRequest, hatProtocol, inheritedOf, runSnapshot, userText } from "./chat-request.ts"
+import { chatCallOptions, chatRequest, inheritedOf, runSnapshot, userText } from "./chat-request.ts"
+import { hatProtocol } from "./hat-messages.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import {
   CHAT_MAX_STEPS,

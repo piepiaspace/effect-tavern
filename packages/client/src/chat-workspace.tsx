@@ -79,21 +79,17 @@ export const ChatSpace = (props: {
   const shown = createMemo(() => arranged(rows()).filter((r) => matches(r, q(), hits())))
   const flip = (id: StoryId) =>
     setPicked((s) => {
-      const next = new Set(s)
+      const next = new Set<StoryId>(s)
       if (!next.delete(id)) next.add(id)
       return next
     })
   const endSelect = () => {
     setSelecting(false)
-    setPicked(new Set())
+    setPicked(new Set<StoryId>())
   }
   const failed = () => notify.error(t("chat.changeFailed"))
-  const drop = (ids: readonly StoryId[]) =>
-    void deleteChats(ids)
-      .then(endSelect)
-      .catch(failed)
-  const askDrop = (ids: readonly StoryId[]) =>
-    ask(t("chat.deleteAsk", { n: ids.length }), () => drop(ids))
+  const drop = (ids: readonly StoryId[]) => void deleteChats(ids).then(endSelect).catch(failed)
+  const askDrop = (ids: readonly StoryId[]) => ask(t("chat.deleteAsk", { n: ids.length }), () => drop(ids))
   const pick = (r: ChatRow) => (selecting() ? flip(r.id) : void props.leaveFor(() => openChat(r.id)))
   return (
     <section
@@ -198,10 +194,20 @@ export const ChatSpace = (props: {
                           <StarFill aria-hidden="true" />
                         </Show>
                       </button>
-                      <button type="button" class="icon sm" aria-label={t("chat.rename")} onClick={() => setRenaming(r().id)}>
+                      <button
+                        type="button"
+                        class="icon sm"
+                        aria-label={t("chat.rename")}
+                        onClick={() => setRenaming(r().id)}
+                      >
                         <Edit aria-hidden="true" />
                       </button>
-                      <button type="button" class="icon sm" aria-label={t("chat.delete")} onClick={() => askDrop([r().id])}>
+                      <button
+                        type="button"
+                        class="icon sm"
+                        aria-label={t("chat.delete")}
+                        onClick={() => askDrop([r().id])}
+                      >
                         <Trash aria-hidden="true" />
                       </button>
                     </span>
@@ -233,7 +239,9 @@ export const ChatSpace = (props: {
           <button
             type="button"
             class="btn sm ghost"
-            onClick={() => setPicked(picked().size === shown().length ? new Set() : new Set(shown().map((r) => r.id)))}
+            onClick={() =>
+              setPicked(picked().size === shown().length ? new Set<StoryId>() : new Set(shown().map((r) => r.id)))
+            }
           >
             {picked().size === shown().length ? t("chat.selectNone") : t("chat.selectAll")}
           </button>

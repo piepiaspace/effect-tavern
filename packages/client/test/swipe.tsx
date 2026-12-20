@@ -26,7 +26,7 @@ import { t } from "../src/i18n.ts"
 import { open as openPage, openStory } from "../src/pages.ts"
 import { cards, providers, routing, stories } from "../src/library.ts"
 import { card } from "../src/card-view.ts"
-import { layer, page, tabs } from "../src/tab-state.ts"
+import { page, tabs, focus } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -88,7 +88,7 @@ registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 registry.set(tabs, {
-  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
+  list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,
 })
 
@@ -123,6 +123,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // The elements asked for a pointer. A dispatched pointer is no live one, so the browser refuses to capture it (and
 // `hasPointerCapture` is false whatever the swipe does): what is watched is the asking, which on a phone would take the
 // pointer stream from whatever was pressed.
+/** The sidebar's depth as these tests read it: the shelf, or a space past it (a card's workspace, the chat space). */
+const layerOf = () =>
+  registry.get(focus).kind === "shelf" ? "shelf" : registry.get(focus).kind === "card" ? "workspace" : "chat"
 const captures: Element[] = []
 const capture = Object.getOwnPropertyDescriptor(Element.prototype, "setPointerCapture")!
 Object.defineProperty(Element.prototype, "setPointerCapture", {
@@ -212,12 +215,9 @@ const run = async () => {
   check(await until(() => drawer()), "an agent's swipe on the reader opens the drawer")
   await quiet()
   // (3) in the drawer on the card's workspace: to the shelf, the drawer still open
-  check(registry.get(layer) === "workspace", `the drawer shows the card's workspace: ${registry.get(layer)}`)
+  check(layerOf() === "workspace", `the drawer shows the card's workspace: ${layerOf()}`)
   done = await swipe()
-  check(
-    done.ok && (await until(() => registry.get(layer) === "shelf")),
-    "an agent's swipe in the drawer goes to the shelf",
-  )
+  check(done.ok && (await until(() => layerOf() === "shelf")), "an agent's swipe in the drawer goes to the shelf")
   await quiet()
   check(drawer(), "and the drawer stays open")
   // on the shelf a swipe does nothing: the active tab is not written again
@@ -259,19 +259,19 @@ const run = async () => {
   check(!drawer(), "one step: the drawer does not open as well")
   await right(surface())
   check(await until(() => drawer()), "a stroke to the right on the reader opens the drawer")
-  check(registry.get(layer) === "workspace", "on the card's workspace")
+  check(layerOf() === "workspace", "on the card's workspace")
   // the scrim beside the drawer is not the drawer
   const scrim = document.querySelector(".nav-scrim")
   check(scrim, "the drawer has its scrim")
   await right(scrim!, 340)
-  check(registry.get(layer) === "workspace", "a stroke on the scrim does not go to the shelf")
+  check(layerOf() === "workspace", "a stroke on the scrim does not go to the shelf")
   if (!drawer()) {
     await right(surface())
     await until(() => drawer())
   }
   const inDrawer = () => drawer()!.querySelector(".workspace .story-list") ?? drawer()!
   await right(inDrawer())
-  check(await until(() => registry.get(layer) === "shelf"), "a stroke in the drawer's workspace goes to the shelf")
+  check(await until(() => layerOf() === "shelf"), "a stroke in the drawer's workspace goes to the shelf")
   check(drawer(), "the drawer stays open")
   tab = registry.get(tabs)
   await right(drawer()!.querySelector(".shelf") ?? drawer()!)

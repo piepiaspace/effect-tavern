@@ -1,0 +1,73 @@
+// What the free chat's reader shows of a turn, as plain data (#352): the run snapshot as rows a person compares (two
+// versions of one turn side by side, the rows that differ marked), a tool's payload as text, a question's risk in
+// words. No DOM here: chat-turn.tsx and chat-compare.tsx draw it, and the tests read it.
+import type { ChatRunSnapshot, ChatTurn, ToolOutputPayload } from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { Key } from "./i18n.ts"
+
+/** One row of a run snapshot: what it is, and what the turn ran with ("" for a knob left to the model, said as such). */
+export interface SnapRow {
+  readonly key: string
+  readonly label: Key
+  readonly value: string
+}
+
+const n = (v: number | undefined) => (v === undefined ? "" : String(v))
+/** A turn's run as rows, in a fixed order, every row present so two snapshots line up. None for a turn with no run. */
+export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
+  run
+    ? [
+        { key: "model", label: "chat.snap.model", value: `${run.model} · ${run.provider}` },
+        { key: "effort", label: "chat.snap.effort", value: run.effort ?? "" },
+        { key: "maxOutputTokens", label: "chat.snap.maxOutput", value: n(run.sampling?.maxOutputTokens) },
+        { key: "temperature", label: "chat.snap.temperature", value: n(run.sampling?.temperature) },
+        { key: "topP", label: "chat.snap.topP", value: n(run.sampling?.topP) },
+        {
+          key: "stop",
+          label: "chat.snap.stop",
+          value: run.sampling?.stopSequences?.map((s) => JSON.stringify(s)).join(" ") ?? "",
+        },
+        {
+          key: "system",
+          label: "chat.snap.system",
+          value: run.hasSystemPrompt ? (run.systemPromptPreview ?? run.systemPromptHash ?? "✓") : "",
+        },
+        { key: "hat", label: "chat.snap.hat", value: run.hat ?? "" },
+        { key: "window", label: "chat.snap.window", value: n(run.windowCeiling ?? undefined) },
+        { key: "tools", label: "chat.snap.tools", value: run.activeTools?.join(", ") ?? "" },
+      ]
+    : []
+
+/** The rows on which the runs differ (a run missing differs everywhere it would have said something). */
+export const differing = (runs: readonly (ChatRunSnapshot | undefined)[]): ReadonlySet<string> => {
+  const out = new Set<string>()
+  const all = runs.map(snapshotRows)
+  const keys = new Set(all.flatMap((rows) => rows.map((r) => r.key)))
+  for (const key of keys) {
+    const values = new Set(all.map((rows) => rows.find((r) => r.key === key)?.value ?? null))
+    if (values.size > 1) out.add(key)
+  }
+  return out
+}
+
+/** The line a turn's footer says of its run: its model, and its effort when one was set. */
+export const runLine = (run: ChatRunSnapshot): string => (run.effort ? `${run.model} · ${run.effort}` : run.model)
+
+/** A JSON value as a person reads it: a string as itself, anything else indented. */
+export const shown = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
+
+/** What is kept of a tool's output, as text: the whole of an inline one; a blob's head and tail around what was left out. */
+export const excerpt = (o: ToolOutputPayload): { text: string; apart: boolean } =>
+  o.storage === "inline" ? { text: shown(o.value), apart: false } : { text: `${o.head}\n…\n${o.tail}`, apart: true }
+
+/** The whole text of a turn's reply, for a copy. */
+export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string =>
+  t.steps
+    .flatMap((s) => s.parts)
+    .flatMap((p) => (p.type === "text" ? [p.text] : []))
+    .join("")
+    .trim()
+
+/** A byte count as a person reads it. */
+export const bytes = (b: number): string =>
+  b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KiB` : `${(b / 1024 / 1024).toFixed(1)} MiB`

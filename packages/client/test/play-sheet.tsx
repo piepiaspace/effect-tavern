@@ -57,7 +57,7 @@ let storyRow: StoryRow = makeStoryRow({
   turns: 1,
 })
 const readerTabs = (): Tabs => ({
-  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
+  list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,
 })
 const { meta, ...view } = cardView(

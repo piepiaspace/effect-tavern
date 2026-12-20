@@ -38,7 +38,7 @@ registry.set(cards, [
   { id: CardId.make("island"), title: "Island", origin: { via: "file" } },
 ])
 registry.set(tabs, {
-  list: [{ id: 10, story: null, card: CardId.make("life-of-pi"), page: "settings", under: ["home"] }],
+  list: [{ chat: null, id: 10, story: null, card: CardId.make("life-of-pi"), page: "settings", under: ["home"] }],
   active: 10,
 })
 
@@ -176,7 +176,16 @@ test("Reset reads the page's own fields: on once one is set off its opening valu
 test("No second Prompt Tree on the stack (#219)", () => {
   const strip = registry.get(tabs)
   registry.set(tabs, {
-    list: [{ id: 11, story: null, card: CardId.make("island"), page: "manuscript", under: ["home", "prompt-tree"] }],
+    list: [
+      {
+        chat: null,
+        id: 11,
+        story: null,
+        card: CardId.make("island"),
+        page: "manuscript",
+        under: ["home", "prompt-tree"],
+      },
+    ],
     active: 11,
   })
   patchPromptTreeMemory(11, {
@@ -192,7 +201,14 @@ test("No second Prompt Tree on the stack (#219)", () => {
   // another card's entrance over it is a Prompt Tree of its own
   registry.set(tabs, {
     list: [
-      { id: 11, story: null, card: CardId.make("life-of-pi"), page: "manuscript", under: ["home", "prompt-tree"] },
+      {
+        chat: null,
+        id: 11,
+        story: null,
+        card: CardId.make("life-of-pi"),
+        page: "manuscript",
+        under: ["home", "prompt-tree"],
+      },
     ],
     active: 11,
   })

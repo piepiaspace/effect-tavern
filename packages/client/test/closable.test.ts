@@ -55,14 +55,17 @@ test("a story opens on the reader", async () => {
 test("the page stack: `stepsOf` is the number of closes that reach the bottom", async () => {
   const prompt = { page: "prompt-tree", story: StoryId.make(1), card: CardId.make("c1") } as const
   const stacks: [steps: number, tab: Omit<Tab, "id">][] = [
-    [0, { story: StoryId.make(1), card: CardId.make("c1"), page: "reader", under: [] }],
-    [0, { story: null, card: null, page: "home", under: [] }],
-    [1, { story: StoryId.make(1), card: CardId.make("c1"), page: "settings", under: [] }],
-    [3, { story: StoryId.make(1), card: CardId.make("c1"), page: "prompt-tree", under: ["card", "settings"] }],
-    [2, { story: StoryId.make(1), card: CardId.make("c1"), page: "manuscript", under: [prompt] }],
-    [1, { story: null, card: CardId.make("c1"), page: "card", under: ["home"] }],
-    [2, { story: null, card: CardId.make("c1"), page: "settings", under: ["home", "card"] }],
-    [0, { story: null, card: CardId.make("c1"), page: "card", under: [] }], // a card's tab with nothing under: no Back is drawn
+    [0, { chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "reader", under: [] }],
+    [0, { chat: null, story: null, card: null, page: "home", under: [] }],
+    [1, { chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "settings", under: [] }],
+    [
+      3,
+      { chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "prompt-tree", under: ["card", "settings"] },
+    ],
+    [2, { chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "manuscript", under: [prompt] }],
+    [1, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: ["home"] }],
+    [2, { chat: null, story: null, card: CardId.make("c1"), page: "settings", under: ["home", "card"] }],
+    [0, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: [] }], // a card's tab with nothing under: no Back is drawn
   ]
   for (const [steps, tab] of stacks) {
     put(tab)
@@ -78,7 +81,7 @@ test("the page stack: `stepsOf` is the number of closes that reach the bottom", 
     await rest()
     assert.deepEqual(registry.get(page), bottom, `${JSON.stringify(tab)}: a close at the bottom moves nothing`)
   }
-  put({ story: StoryId.make(1), card: CardId.make("c1"), page: "reader", under: [] })
+  put({ chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "reader", under: [] })
   await openStory(StoryId.make(1)) // the story in the slots again (the home stacks let it go), so a close reads nothing anew
   assert.equal(registry.get(page), "reader")
   const offA = closable(fake("a", 2))

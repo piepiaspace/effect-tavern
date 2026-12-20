@@ -20,21 +20,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
-import {
-  Archive,
-  Clue,
-  Close,
-  Export,
-  Import,
-  Next,
-  Prev,
-  Plus,
-  Stack,
-  Tag,
-  Trash,
-  User,
-  Write,
-} from "./icons.tsx"
+import { Archive, Clue, Close, Export, Import, Next, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
@@ -88,9 +74,12 @@ export const Sidebar = (props: {
   // a drawer on its way out (which unmounts this)
   type Space = "shelf" | "workspace" | "chat"
   const [kept, setKept] = createSignal<Space | null>(null)
-  const which = (): Space => kept() ?? (space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
+  const which = (): Space =>
+    kept() ?? (space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
   // the space past the shelf the track's second place holds: the last one open, kept while the track slides home
-  const deep = createMemo<"workspace" | "chat">((prev) => (which() === "shelf" ? (prev ?? "workspace") : (which() as "workspace" | "chat")))
+  const deep = createMemo<"workspace" | "chat">((prev) =>
+    which() === "shelf" ? (prev ?? "workspace") : (which() as "workspace" | "chat"),
+  )
   const pg = read(page)
   const rows = () => lib()?.stories ?? []
   const card = createMemo(() => shelf().find((c) => c.id === at()))
