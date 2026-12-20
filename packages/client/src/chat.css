@@ -251,7 +251,7 @@ main.chat-flow {
     grid-auto-columns: 85%;
   }
 }
-:is(.version-col, .chat-snapshot) {
+.version-col {
   min-width: 0;
   scroll-snap-align: start;
   display: flex;
@@ -270,34 +270,35 @@ main.chat-flow {
     color: var(--ink-3);
     font-size: var(--text-footnote);
   }
-  .snap {
-    margin: 0;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-half) var(--space-3);
-    font-size: var(--text-caption);
-    > div {
-      display: contents;
-    }
-    dt {
-      color: var(--ink-3);
-    }
-    dd {
-      margin: 0;
-      color: var(--ink-2);
-      overflow-wrap: anywhere;
-      font-variant-numeric: tabular-nums;
-      &.unsent {
-        color: var(--ink-3);
-      }
-    }
-    .differs :is(dt, dd) {
-      color: var(--ink);
-      font-weight: 600;
-    }
-  }
   .reply {
     font-size: var(--text-body);
+  }
+}
+/* A run as rows: what it is, what it came to. The comparison's columns and a turn's summary both read it. */
+:is(.version-col, .chat-snapshot) .snap {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-half) var(--space-3);
+  font-size: var(--text-caption);
+  > div {
+    display: contents;
+  }
+  dt {
+    color: var(--ink-3);
+  }
+  dd {
+    margin: 0;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+    &.unsent {
+      color: var(--ink-3);
+    }
+  }
+  .differs :is(dt, dd) {
+    color: var(--ink);
+    font-weight: 600;
   }
 }
 
@@ -479,12 +480,18 @@ main.chat-flow {
     flex: 1 1 12rem;
   }
 }
-.chat-snapshot .snap {
-  max-height: 45dvh;
-  overflow: auto;
-  padding-block: var(--space-2);
+/* A turn's summary, lifted over the page beside the model's name. */
+.chat-snapshot {
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  .snap {
+    gap: var(--space-1) var(--space-4);
+    font-size: var(--text-footnote);
+    font-variant-numeric: tabular-nums;
+  }
   dd {
-    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 .chat-calls {

@@ -4,9 +4,12 @@
 import { chatTurnProse, type ChatRunSnapshot, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn, ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import type { Names } from "./chat-activity.ts"
 import { t, type Key } from "./i18n.ts"
 
-/** One row of a run snapshot: what it is, and what the turn ran with ("" for a knob left to the model, said as such). */
+/** One row of a run snapshot: what it is, and what the turn ran with ("" for a knob left to the model, said as such).
+ *  A provider, a template and a pack are said by the names the player gave them (`names`), an id only for a row since
+ *  removed. */
 interface SnapRow {
   readonly key: string
   readonly label: Key
@@ -15,10 +18,14 @@ interface SnapRow {
 
 const n = (v: number | undefined) => (v === undefined ? "" : String(v))
 /** A turn's run as rows, in a fixed order, every row present so two snapshots line up. None for a turn with no run. */
-export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
+const snapshotRows = (run: ChatRunSnapshot | undefined, names: Names): readonly SnapRow[] =>
   run
     ? [
-        { key: "model", label: "chat.set.model", value: `${run.model} / ${run.provider}` },
+        {
+          key: "model",
+          label: "chat.set.model",
+          value: `${run.model} / ${names("provider", run.provider) ?? run.provider}`,
+        },
         { key: "mode", label: "chat.mode.label", value: run.mode ? t(`chat.mode.${run.mode}`) : "" },
         {
           key: "autoApply",
@@ -39,22 +46,75 @@ export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow
           label: run.mode === "agent" ? "chat.set.agentPrompt" : "chat.set.system",
           value: run.hasSystemPrompt ? (run.systemPromptPreview ?? run.systemPromptHash ?? "✓") : "",
         },
-        { key: "hat", label: "chat.set.hat", value: run.hat ?? "" },
-        { key: "pack", label: "chat.set.pack", value: run.pack ?? "" },
+        { key: "hat", label: "chat.set.hat", value: run.hat ? (names("hat", run.hat) ?? run.hat) : "" },
+        { key: "pack", label: "chat.set.pack", value: run.pack ? (names("pack", run.pack) ?? run.pack) : "" },
         { key: "window", label: "chat.set.window", value: n(run.windowCeiling ?? undefined) },
         { key: "tools", label: "chat.set.tools", value: run.activeTools?.join(", ") ?? "" },
       ]
     : []
 
+const count = (v: number) => v.toLocaleString("en-US")
+const span = (ms: number): string => {
+  if (ms < 1000) return t("chat.elapsed", { ms: Math.round(ms) })
+  const s = ms / 1000
+  if (s < 60) return t("trace.seconds", { s: s < 10 ? s.toFixed(1) : Math.round(s) })
+  return t("trace.minutes", { m: Math.floor(s / 60), s: Math.round(s % 60) })
+}
+/** What a turn's run came to, as rows: the time its model requests took, what its tools did, the tokens it read and
+ *  wrote, and which model served it. Figures no other surface holds; the settings it ran with are the comparison's. */
+export const summaryRows = (
+  turn: Pick<ChatTurn | ChatLiveTurn, "steps" | "run"> & Pick<ChatTurn, "stats">,
+  names: Names,
+) => {
+  const rows: { key: string; label: Key; value: string }[] = []
+  const say = (key: string, label: Key, ...parts: (string | false | undefined)[]) =>
+    rows.push({ key, label, value: parts.filter(Boolean).join(t("chat.sum.sep")) })
+  const s = turn.stats
+  if (s) say("time", "chat.sum.time", span(s.ms), t("chat.sum.requests", { n: s.steps }))
+  const calls = turn.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
+  if (calls.length) {
+    const failed = calls.filter((c) => c.status === "failed").length
+    const ms = calls.reduce((sum, c) => sum + (c.ms ?? 0), 0)
+    say(
+      "tools",
+      "chat.set.tools",
+      t("chat.sum.calls", { n: calls.length }),
+      failed > 0 && t("chat.sum.failed", { n: failed }),
+      ms >= 1000 && span(ms),
+    )
+  }
+  if (s) {
+    const u = s.usage
+    say(
+      "input",
+      "chat.sum.input",
+      count(u.input),
+      u.cacheRead > 0 &&
+        t("chat.sum.cached", { n: count(u.cacheRead), pct: u.input ? Math.round((u.cacheRead / u.input) * 100) : 0 }),
+      u.cacheWrite > 0 && t("chat.sum.cacheWrite", { n: count(u.cacheWrite) }),
+    )
+    say(
+      "output",
+      "chat.sum.output",
+      count(u.output),
+      !!u.reasoning && t("chat.sum.reasoning", { n: count(u.reasoning) }),
+    )
+  }
+  const run = turn.run
+  if (run) say("model", "chat.set.model", names("provider", run.provider) ?? run.provider, run.model)
+  if (run?.effort) say("effort", "chat.set.effort", run.effort)
+  return rows
+}
+
 /** Keep the model as a landmark. Only compare runs that were actually recorded. */
-export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run">[]) => {
+export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run">[], names: Names) => {
   const values = new Map<string, string>()
   const changed = new Set<string>()
   const columns = versions.map(({ input, run }) => {
     const rows: SnapRow[] = [
       { key: "input", label: "inspector.input", value: input.text },
       { key: "note", label: "composer.noteTag", value: input.note ?? "" },
-      ...snapshotRows(run),
+      ...snapshotRows(run, names),
     ]
     for (const row of rows) {
       // Long instructions can share the entire preview and still have different endings.

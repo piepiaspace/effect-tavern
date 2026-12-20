@@ -1,7 +1,11 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { ModelId, ProviderId, ObjectId, PackId } from "@effect-tavern/runtime/src/ids.ts"
-import { chatFailure, comparisonRows } from "../src/chat-view.ts"
+import { chatFailure, comparisonRows, summaryRows } from "../src/chat-view.ts"
+
+/** A library that names one provider, as the player would have. */
+const names = (kind: string, id: string) => (kind === "provider" && id === "provider" ? "cmd" : undefined)
+const compare = (versions: Parameters<typeof comparisonRows>[0]) => comparisonRows(versions, names)
 
 test("comparisons keep the model and surface edits even beyond a shared instruction preview", () => {
   const input = { text: "A" }
@@ -13,7 +17,7 @@ test("comparisons keep the model and surface edits even beyond a shared instruct
     systemPromptPreview: "shared opening",
     systemPromptHash: ObjectId.make("a".repeat(64)),
   }
-  const [literary] = comparisonRows([
+  const [literary] = compare([
     { input, run: { ...run, mode: "playground", pack: PackId.make("noir") } },
     { input, run: { ...run, mode: "agent" } },
   ])
@@ -24,10 +28,10 @@ test("comparisons keep the model and surface edits even beyond a shared instruct
   const original = { input, run }
   const edited = { input: { text: "B" }, run: { ...run, systemPromptHash: ObjectId.make("b".repeat(64)) } }
   assert.deepEqual(
-    comparisonRows([original, original, { input }]).map((rows) => rows.map((r) => r.key)),
+    compare([original, original, { input }]).map((rows) => rows.map((r) => r.key)),
     [["model"], ["model"], []],
   )
-  for (const rows of comparisonRows([original, edited])) {
+  for (const rows of compare([original, edited])) {
     assert.deepEqual(
       rows.filter((r) => r.differs).map((r) => r.key),
       ["input", "system"],
@@ -48,11 +52,7 @@ test("an empty playground column leaves common agent instructions collapsible", 
       autoApply,
     },
   })
-  const columns = comparisonRows([
-    { input, run: { ...base, hasSystemPrompt: false } },
-    agent("A", false),
-    agent("B", true),
-  ])
+  const columns = compare([{ input, run: { ...base, hasSystemPrompt: false } }, agent("A", false), agent("B", true)])
   assert.deepEqual(
     columns.map((c) => c.find((r) => r.key === "system")?.value),
     ["", "…" + "x".repeat(20) + "A", "…" + "x".repeat(20) + "B"],
@@ -76,4 +76,42 @@ test("chat refusals translate the structured HTTP protocol error", async () => {
   assert.equal(chatFailure(error), t("chat.conflict.tools-unsupported"))
   assert.equal(chatFailure({ code: "stale-revision", message: "stale" }), t("chat.stale"))
   assert.equal(chatFailure({ code: "rejected", message: "rejected" }), t("chat.rejected"))
+})
+
+test("a turn's summary gives the figures of its run, and only the rows it has figures for", () => {
+  const run = {
+    provider: ProviderId.make("provider"),
+    model: ModelId.make("model"),
+    windowCeiling: null,
+    effort: "high",
+  }
+  const call = (status: "completed" | "failed", ms: number) => ({
+    type: "tool-call" as const,
+    call: { toolCallId: status + ms, name: "docs_read", input: {}, status, ms },
+  })
+  const rows = summaryRows(
+    {
+      run,
+      steps: [{ parts: [call("completed", 900), call("failed", 400), { type: "text", text: "done" }] }],
+      stats: {
+        steps: 3,
+        ms: 43396,
+        usage: { input: 71681, output: 1512, cacheRead: 55040, cacheWrite: 0, reasoning: 322 },
+      },
+    } as never,
+    names,
+  )
+  const by = Object.fromEntries(rows.map((r) => [r.key, r.value]))
+  assert.deepEqual(Object.keys(by), ["time", "tools", "input", "output", "model", "effort"])
+  assert.match(by.time, /43/)
+  assert.match(by.tools, /2\D+1/)
+  assert.match(by.input, /71,681.*55,040.*77%/)
+  assert.doesNotMatch(by.input, /\b0\b/)
+  assert.match(by.output, /1,512.*322/)
+  assert.equal(by.model, "cmd · model")
+  assert.equal(by.effort, "high")
+  assert.deepEqual(
+    summaryRows({ steps: [{ parts: [{ type: "text", text: "hand-written" }] }] } as never, names).map((r) => r.key),
+    [],
+  )
 })

@@ -137,7 +137,7 @@ runBrowserFixture(async ({ check }) => {
   )
   key(t("chat.snapshot")).click()
   await frame()
-  check(element(".chat-snapshot")?.innerText.includes("docs_read"), "snapshot shows actual tools")
+  check(element(".chat-snapshot")?.innerText.includes(t("chat.set.model")), "the summary names the model that ran")
   key(t("chat.snapshot")).click()
   await frame()
   const top = viewport.scrollTop

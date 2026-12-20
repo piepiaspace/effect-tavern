@@ -13,10 +13,11 @@ import { ask } from "./controls.tsx"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { nameTable } from "./library.ts"
 import { read } from "./bridge.ts"
-import { AsyncView } from "./async-view.tsx"
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { gutter } from "./viewport.ts"
 import { Compare } from "./chat-compare.tsx"
-import { blob } from "./chat-wire.ts"
-import { replyText, snapshotRows } from "./chat-view.ts"
+import { replyText, summaryRows } from "./chat-view.ts"
+import { useNames } from "./chat-trace.tsx"
 import { copyText } from "./host.ts"
 import { Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Trash } from "./icons.tsx"
 
@@ -69,20 +70,20 @@ const Editor = (props: { value: string; label: string; onKeep: (text: string) =>
   )
 }
 
-const Snapshot = (props: { turn: Turn; conv: StoryId }) => {
-  const rows = createMemo(() => snapshotRows(props.turn.run))
-  const prompt = createMemo(() => {
-    const hash = props.turn.run?.systemPromptHash
-    return hash ? blob(props.conv, hash) : undefined
+/** What the turn's run came to: its time, its tools, its tokens, its model. */
+const Snapshot = (props: { turn: Turn }) => {
+  const names = useNames()
+  const rows = createMemo(() => summaryRows(props.turn, names), {
+    equals: (a, b) => a.length === b.length && a.every((r, i) => r.value === b[i].value),
   })
   return (
-    <div class="chat-snapshot" data-selectable>
+    <div data-selectable>
       <dl class="snap">
-        <For each={rows().filter((row) => row.value)}>
+        <For each={rows()}>
           {(row) => (
             <div>
               <dt>{t(row.label)}</dt>
-              <dd>{row.key === "system" ? (prompt() ?? row.value) : row.value}</dd>
+              <dd>{row.value}</dd>
             </div>
           )}
         </For>
@@ -108,7 +109,6 @@ export const TurnView = (props: {
 }) => {
   const [editing, setEditing] = createSignal(false)
   const [supplying, setSupplying] = createSignal(false)
-  const [snapshot, setSnapshot] = createSignal(false)
   const names = read(nameTable)
   const comparing = () => props.comparing && props.versions.length > 1
   const id = () => props.turn.id
@@ -236,18 +236,21 @@ export const TurnView = (props: {
             }
           >
             {(r) => (
-              <button
-                type="button"
-                class="run-line"
-                aria-label={t("chat.snapshot")}
-                aria-expanded={snapshot() ? "true" : "false"}
-                onClick={() => {
-                  if (!snapshot()) props.onExpand()
-                  setSnapshot(!snapshot())
-                }}
-              >
-                {identify(names().names, r().model).displayName}
-              </button>
+              <Popover>
+                <PopoverTrigger class="run-line" aria-label={t("chat.snapshot")}>
+                  {identify(names().names, r().model).displayName}
+                </PopoverTrigger>
+                <PopoverContent
+                  class="chat-snapshot"
+                  side="top"
+                  align="start"
+                  sideOffset={8}
+                  collisionPadding={gutter()}
+                >
+                  <PopoverTitle class="sr-only">{t("chat.snapshot")}</PopoverTitle>
+                  <Snapshot turn={props.turn} />
+                </PopoverContent>
+              </Popover>
             )}
           </Show>
           <span class="acts">
@@ -308,11 +311,6 @@ export const TurnView = (props: {
             </Tip>
           </span>
         </div>
-      </Show>
-      <Show when={snapshot()}>
-        <AsyncView>
-          <Snapshot turn={props.turn} conv={props.conv} />
-        </AsyncView>
       </Show>
       <Show when={comparing()}>
         <Compare versions={props.versions} current={id()} busy={props.busy} onPick={(i) => go(i)} />

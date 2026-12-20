@@ -3,6 +3,7 @@ import type { ChatTurn, ChatTurnStatus } from "@effect-tavern/runtime/src/chat.t
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, For, Show, onSettled } from "solid-js"
 import { comparisonRows, replyText } from "./chat-view.ts"
+import { useNames } from "./chat-trace.tsx"
 import { ChatArtifacts } from "./chat-thought-chain.tsx"
 import { statusText } from "./chat-fault.tsx"
 import { Prose } from "./prose.tsx"
@@ -21,7 +22,8 @@ export const Compare = (props: {
     grid?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" })
     grid?.previousElementSibling?.scrollIntoView({ block: "nearest" })
   })
-  const columns = createMemo(() => comparisonRows(props.versions))
+  const names = useNames()
+  const columns = createMemo(() => comparisonRows(props.versions, names))
   return (
     <div ref={(el) => (grid = el)} class="chat-compare" role="group" aria-label={t("chat.compare")}>
       <For each={props.versions} keyed={(v) => v.id}>

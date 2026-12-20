@@ -75,6 +75,7 @@ export default {
       "updater.error*",
       "updater.installAnyway",
       "trace.*",
+      "chat.sum.*",
     ],
   },
   plugins: [{ name: "tavern", placeholders: [braces] }],
