@@ -16,9 +16,9 @@ const Sub = Schema.suspend((): Schema.Codec<Cond> => Cond)
 export const Cond: Schema.Codec<Cond> = Schema.Union([
   Schema.Struct({
     path: Schema.String,
-    is: Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Null]),
+    is: Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null]),
   }),
-  Schema.Struct({ path: Schema.String, op: Schema.Literals(["lt", "lte", "gt", "gte"]), value: Schema.Number }),
+  Schema.Struct({ path: Schema.String, op: Schema.Literals(["lt", "lte", "gt", "gte"]), value: Schema.Finite }),
   Schema.Struct({ path: Schema.String, band: Schema.Union([Schema.String, Schema.Array(Schema.String)]) }),
   Schema.Struct({ all: Schema.Array(Sub) }),
   Schema.Struct({ any: Schema.Array(Sub) }),

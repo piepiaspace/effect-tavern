@@ -70,11 +70,11 @@ export interface Target {
 }
 
 export const FLOOR = 200 // default minimum prose length worth a polish call (overridable via `minLength`)
+export const ECHO_MIN_TURNS = 3
 export const MAX_TARGETS = 8 // soft per-turn target budget so polish stays a fast, localized edit
 const RUN = 18 // `*` spans at most this many characters (within one line, never crossing dialogue mask)
 const HIDDEN = "\u0000" // a masked dialogue character: no pattern matches it, `*` does not cross it
 const CACHE_LIMIT = 512
-
 const isStop = (code: number) =>
   code === 0x3002 || // 。
   code === 0xff01 || // ！
@@ -541,7 +541,7 @@ export interface EchoOptions {
 /** Cross-turn repetition (Echo) detector: finds CJK descriptive phrases (>= 4 chars) in `text` outside dialogue that
  *  already appeared in at least `minTurns` of the last `window` turns, excluding known entity names. Pure & ~1ms. */
 export const scanEcho = (text: string, history: readonly string[], options: EchoOptions = {}): Target[] => {
-  const { window = 5, minTurns = 3, minLen = 4, floor = FLOOR, whitelist = [] } = options
+  const { window = 5, minTurns = ECHO_MIN_TURNS, minLen = 4, floor = FLOOR, whitelist = [] } = options
   if (text.length < floor || history.length < minTurns) return []
   const recent = history.slice(-window)
   if (recent.length < minTurns) return []

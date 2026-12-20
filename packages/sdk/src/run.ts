@@ -56,7 +56,10 @@ export const onTavernAs = <O>(
 /** What an operation's input schema is. */
 type Input = CatalogOp["input"]
 /** An operation as a face calls it: its decoded input, or wider with compiled handles. */
-type Op<In extends Input, I, O, R = never> = CatalogOp<string, In, CatalogOp["output"], I, O, R>
+type Op<In extends Input, I, O, R = never> = Pick<
+  CatalogOp<string, In, CatalogOp["output"], I, O, R>,
+  "name" | "input" | "run"
+>
 
 type UnknownDecoder = (u: unknown) => Effect.Effect<unknown, Schema.SchemaError>
 const decoderCache = new WeakMap<object, Map<string, UnknownDecoder>>()

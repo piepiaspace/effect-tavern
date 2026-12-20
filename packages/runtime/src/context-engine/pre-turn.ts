@@ -136,11 +136,26 @@ export const recallable = (
   const { path, boundary, input, notes, activeWindowIds, resources } = args
   const hasInput = Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length)
   const told = args.turnNarrative?.some((s) => s.trim()) || Boolean(args.turnProse?.trim())
-  if (!args.recall || !(hasInput || told)) return { entries: new Set<string>(), notes: new Map() as Notes }
+  if (!args.recall || !(hasInput || told))
+    return {
+      entries: new Set<string>(),
+      notes: new Map() as Notes,
+      skipped: !args.recall
+        ? "Recall is off."
+        : "Nothing to recall from: no player line, note, invocation or told text.",
+    }
   const units = contextLookup(resources, held).units()
+  const entries = new Set(units.filter((u) => hasInput || (!u.resident && u.judge)).map((u) => u.resourceId))
+  const dormant = dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id)))
   return {
-    entries: new Set(units.filter((u) => hasInput || (!u.resident && u.judge)).map((u) => u.resourceId)),
-    notes: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
+    entries,
+    notes: dormant,
+    skipped:
+      entries.size || dormant.size
+        ? undefined
+        : hasInput
+          ? "No entry remains to read and no note is dormant outside the window."
+          : "Without player input only judged, non-resident entries qualify. None remain and no note is dormant outside the window.",
   }
 }
 
@@ -157,7 +172,7 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
   return {
     lookup: contextLookup(resources, held, can.entries),
     notes: can.notes,
-    asks: can.entries.size > 0 || can.notes.size > 0,
+    skipped: can.skipped,
     queryText: input.text || input.note || "",
     standing: prose
       ? [{ kind: "exchange" as const, line: input.text, told, prose }]
@@ -195,7 +210,9 @@ const documentOf = (
 export const lookupStageDocument =
   (deps: Pick<ContextEngineDeps, "compiledState" | "ask">) => (args: PrepareTurnInput, codeMode: boolean) => {
     const r = readingOf(deps.compiledState, args)
-    return r.asks ? documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), codeMode) : undefined
+    return r.skipped === undefined
+      ? { document: documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), codeMode) }
+      : { skipped: r.skipped }
   }
 
 export interface PrepareTurnResult {
@@ -294,7 +311,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let decider: Decided | undefined
       let needLookup = false
       let decisionFailed = false
-      if (reading.asks) {
+      if (reading.skipped === undefined) {
         const scene = standing.map(sceneText).join("\n\n")
         const pass = (
           units: ReturnType<typeof lookup.units>,

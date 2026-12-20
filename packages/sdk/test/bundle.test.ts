@@ -61,7 +61,7 @@ test.each(Object.entries(modelFree))(
       /node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:ai|@ai-sdk\/[^/]+|zod)\//.test(id),
     )
     assert.deepEqual(drivers, [], `${subpath}: a model driver is bundled`)
-    const bytes = (await Promise.all(built.outputs.map((o) => o.text()))).join("").length
+    const bytes = built.outputs.reduce((total, output) => total + output.size, 0)
     assert.ok(bytes < limit, `${subpath}: ${bytes} bytes, over ${limit}`)
   },
 )

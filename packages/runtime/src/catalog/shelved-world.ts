@@ -38,11 +38,10 @@ export const readDraft = (
 const FromCard = {
   card: Schema.optionalKey(
     CardId.annotate({
-      description:
-        "A card on the shelf by its id: its state, logic and storybook are used for any of stateSpec, logic and storybook left out.",
+      description: "Shelf id supplying omitted stateSpec, logic and storybook.",
     }),
   ),
-  draft: Schema.optionalKey(DraftId.annotate({ description: "A draft by its id, used as card is." })),
+  draft: Schema.optionalKey(DraftId.annotate({ description: "Draft id in place of card." })),
 }
 /** A world operation's input as the catalog takes it: the world named in the call, or a shelved or drafted card's. */
 export const onShelf = <F extends Schema.Struct.Fields>(input: Schema.Struct<F>) =>

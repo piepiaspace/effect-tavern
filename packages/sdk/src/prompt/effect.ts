@@ -1,6 +1,6 @@
 // The prompt compiler, the Effect face: the exact document a stage would send, with no model asked. Narrate's from a
 // card and a history; any other stage's from that stage's own input.
-import * as Compiler from "@effect-tavern/runtime/src/capabilities/compiler.ts"
+import * as Compiler from "@effect-tavern/runtime/src/capabilities/compile-prompt.ts"
 import type * as Prompt from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import { pure } from "../run.ts"
 
@@ -11,8 +11,8 @@ export type CompiledPrompt = Prompt.CompiledPrompt
 export type OffstageCompileInput = typeof Compiler.OffstageCompileInput.Encoded
 export type CompiledOffstage = Compiler.CompiledOffstage
 
-export const compileNarratePrompt = pure(Compiler.promptNarrateOp)
+export const compileNarratePrompt = pure(Compiler.narrateCompiler)
 
 /** Lookup, record and dream read the card's code in the sandbox, and send their Code Mode documents there, when one is
  *  given. */
-export const compileOffstagePrompt = pure(Compiler.promptOffstageOp)
+export const compileOffstagePrompt = pure(Compiler.offstageCompiler)

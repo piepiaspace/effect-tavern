@@ -67,7 +67,7 @@ export const worldActOp = /* @__PURE__ */ defineOp({
   name: "world.act",
   title: "Act in a world",
   description:
-    "a player's action through the card's code: the patch, the events, the state after, and with a storybook the knots active after it. To play on, pass back the state, actCount and activeKnots it returns; leave activeKnots out on the first act to start from the start knots. Name a card on the shelf, or a draft, by its id, or give its stateSpec and logic",
+    "Run a player action through card logic for its patch, events and resulting state and knots. Pass the returned state, actCount and activeKnots to continue.",
   input: onShelf(WorldActInput),
   output: WorldActOutput,
   effects: {},
@@ -79,7 +79,7 @@ export const worldPatchOp = /* @__PURE__ */ defineOp({
   name: "world.patch",
   title: "Edit a world's state",
   description:
-    "a player's own edit, checked against the state's shape as given: card.logic's normalize does not run on it, so a value outside the shape is refused, not clamped. Name a card on the shelf, or a draft, by its id, or give its stateSpec and logic",
+    "A player's own edit, checked against the state's shape as given: card.logic's normalize does not run on it, so a value outside the shape is refused, not clamped.",
   input: onShelf(WorldPatchInput),
   output: WorldStateOutput,
   effects: {},
@@ -90,8 +90,7 @@ export const worldPatchOp = /* @__PURE__ */ defineOp({
 export const worldHoldsOp = /* @__PURE__ */ defineOp({
   name: "world.holds",
   title: "Test a condition",
-  description:
-    "whether a condition holds at a state. Name a card on the shelf, or a draft, by its id, or give its stateSpec and logic",
+  description: "Test a condition against state and events.",
   input: onShelf(WorldHoldsInput),
   output: WorldHoldsOutput,
   effects: {},
@@ -103,7 +102,7 @@ export const worldStoryOp = /* @__PURE__ */ defineOp({
   name: "world.story",
   title: "Where a storybook stands",
   description:
-    "where a storybook stands at a state, and why: every knot with how it stands, its own when and each divert's when as they read here, the active knots' stage switches, the cues ahead. A knot stays active until one of its diverts fires, and an event holds only in the call that gives it, so pass the last call's activeKnots to go on, or leave activeKnots out to start from the start knots. A knot's standing: start (a start knot, no activeKnots given), kept (active, none of its diverts fired), entered (a divert brought it here), left (one of its own diverts fired), unreached (not active in this call, so its diverts were not read). A knot's own when only decides whether the narrator reads it. Name a card on the shelf, or a draft, by its id, or give its storybook, stateSpec and logic",
+    "Explain each knot and divert, active stage switches and upcoming cues. A knot stays active until a divert fires. Its own when only gates narration. Events last one call. Knot standings: start (initial), kept (no divert fired), entered (diverted here), left (diverted away), unreached (inactive, diverts unread).",
   input: WorldStoryOpInput,
   output: WorldStoryOutput,
   effects: {},

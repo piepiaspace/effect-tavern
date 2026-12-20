@@ -72,7 +72,10 @@ describe("the registry", () => {
 
   it("gives every operation an object-rooted input and an output, both as JSON Schema", () => {
     for (const op of catalog) {
-      expect(toolInputSchema(op)["type"], op.name).toBe("object")
+      const input = toolInputSchema(op)
+      expect(input["type"], op.name).toBe("object")
+      for (const ref of JSON.stringify(input).match(/#\/\$defs\/[^"]+/g) ?? [])
+        expect(input["$defs"], op.name).toHaveProperty(ref.slice(8))
       expect(typeof jsonSchemaOf(op.output), op.name).toBe("object")
       expect(op.description.length, op.name).toBeGreaterThan(20)
     }
@@ -144,11 +147,20 @@ describe("the surfaces", () => {
         const schema = (tool: (typeof tools)[string]) => (tool.inputSchema as { jsonSchema: unknown }).jsonSchema
         expect(JSON.stringify(schema(tools[name]))).not.toContain("$ref")
         expect(schema(gemini[name])).toEqual(schema(tools[name]))
-        expect(JSON.stringify(schema(gemini[name]))).toContain(
-          '"type":"object","description":"Repeat the enclosing schema here.',
-        )
         expect(schema(native[name])).toEqual(mcpTool(op).inputSchema)
-        expect(JSON.stringify(schema(native[name]))).toContain("$ref")
+        expect(schema(native[name])).toEqual(webMcpTool(op).inputSchema)
+        const text = JSON.stringify(schema(native[name]))
+        expect(text).not.toMatch(/Infinity|NaN|9007199254740991|"additionalProperties":true/)
+        expect(text).toContain("A StateSpec")
+        if (op.name === "world.holds") {
+          expect(text).toContain("#/$defs/Cond")
+          expect(JSON.stringify(schema(gemini[name]))).toContain(
+            '"type":"object","description":"Repeat the enclosing schema here.',
+          )
+        } else {
+          expect(text).toContain("A Storybook")
+          expect(text).not.toContain("$defs")
+        }
       }
       const result = yield* runTool(
         tools.world_holds,
@@ -161,6 +173,12 @@ describe("the surfaces", () => {
         },
       )
       expect(result).toMatchObject({ ok: false, code: "rejected" })
+      const invalidDocument = yield* runTool(
+        tools.world_story,
+        { storybook: { knots: "invalid" } },
+        { step: 0, maxSteps: 2, signal: new AbortController().signal, toolCallId: "invalid-document" },
+      )
+      expect(invalidDocument).toMatchObject({ ok: false, code: "rejected", message: expect.stringContaining("knots") })
       const checkState = (state: Schema.Json) =>
         runTool(
           tools.world_holds,

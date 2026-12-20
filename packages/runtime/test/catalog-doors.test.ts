@@ -32,6 +32,7 @@ interface Declared {
 interface Inspected {
   readonly operations: readonly Declared[]
   readonly types?: string
+  readonly documents?: readonly string[]
   readonly $defs?: Record<string, unknown>
   readonly unknown?: readonly { readonly name: string; readonly nearest: readonly string[] }[]
 }
@@ -70,14 +71,16 @@ describe("catalog doors", () => {
       const size = (v: unknown) => JSON.stringify(v, null, 2).length
       const all = yield* inspect({ names: twelve })
       expect(all.operations.map((o) => o.name)).toEqual(twelve)
-      expect(size(all)).toBeLessThan(24_000)
+      expect(size(all)).toBeLessThan(17_000)
       const narrateAlone = yield* inspect({ names: ["prompt.narrate"] })
       const offstageAlone = yield* inspect({ names: ["prompt.offstage"] })
-      expect(size(narrateAlone)).toBeLessThan(10_000)
-      expect(size(offstageAlone)).toBeLessThan(12_000)
-      // each noun once, however many operations take it
-      for (const noun of ["Card", "Cond", "StateSpec", "Storybook"])
-        expect(all.types!.split(`type ${noun} = `).length - 1, noun).toBe(1)
+      expect(size(narrateAlone)).toBeLessThan(3_000)
+      expect(size(offstageAlone)).toBeLessThan(5_000)
+      for (const noun of ["Card", "StateSpec", "Storybook"]) {
+        expect(all.documents!.filter((d) => d === noun)).toHaveLength(1)
+        expect(all.types).not.toContain(`type ${noun} = `)
+      }
+      expect(all.types!.split("type Cond = ")).toHaveLength(2)
       const narrate = all.operations.find((o) => o.name === "prompt.narrate")!
       expect(narrate.input).toMatch(/^\s*card: Card;$/m)
       expect(narrate.input).toMatch(/^\s*input: TurnInput;$/m)
@@ -115,6 +118,8 @@ describe("catalog doors", () => {
       expect(chat.get("prompt.narrate")).not.toHaveProperty("tool")
       expect(chat.get("cards.draft")).toMatchObject({ tool: "cards_draft" })
       expect(chat.get("cards.draft")).not.toHaveProperty("script")
+      expect(chat.get("cards.discard")).toMatchObject({ tool: "cards_discard" })
+      expect(chat.get("cards.discard")).not.toHaveProperty("script")
       expect(chat.get("config.apply")).not.toHaveProperty("script")
       for (const r of chat.values()) expect(r.tool ?? r.script, r.name).toBeDefined()
       const mcp = yield* found("mcp")
@@ -149,11 +154,31 @@ describe("catalog doors", () => {
     }),
   )
 
-  it("every operation declares with only the names it declares, and its example runs", () => {
-    const { signatures, types } = declare(catalog)
+  it.effect("inspect expands requested documents and their dependencies exactly once", () =>
+    Effect.gen(function* () {
+      const out = yield* inspect({ names: ["Card", "Storybook", "Card"], schemas: true })
+      expect(out.operations).toEqual([])
+      expect(out.documents).toBeUndefined()
+      expect(out.unknown).toBeUndefined()
+      for (const name of ["Card", "Storybook", "Cond", "Pipeline", "LoreEntry"]) {
+        expect(out.types!.split(`type ${name} = `), name).toHaveLength(2)
+        expect(out.$defs).toHaveProperty(name)
+      }
+      for (const ref of JSON.stringify(out).match(/#\/\$defs\/[^"]+/g) ?? [])
+        expect(out.$defs, ref).toHaveProperty(ref.slice(8))
+      const mixed = yield* inspect({ names: ["prompt.narrate", "Hat", "TurnInput"] })
+      expect(mixed.documents).toEqual(["Card", "Rows"])
+      expect(mixed.types).toContain("type HatEntry = ")
+      expect(mixed.types!.split("type TurnInput = ")).toHaveLength(2)
+    }),
+  )
+
+  it("every operation names only declared terms or inspectable documents, and its example runs", () => {
+    const { signatures, types, documents } = declare(catalog)
     const declared = new Set([...types.matchAll(/^type (\w+) = /gm)].map((m) => m[1]))
     const used = namesIn([types, ...signatures.flatMap((s) => [s.input, s.output])].join("\n"))
-    for (const name of used) expect(declared.has(name) || name === "Record", name).toBe(true)
+    for (const name of used)
+      expect(declared.has(name) || documents.includes(name) || name === "Record", name).toBe(true)
     for (const op of catalog)
       if (op.example !== undefined)
         expect(Schema.decodeUnknownExit(op.input as Schema.Codec<unknown>)(op.example), op.name).toSatisfy(

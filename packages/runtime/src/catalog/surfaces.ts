@@ -10,6 +10,7 @@ import { CapabilityError } from "../capabilities/env.ts"
 import type { HostTools } from "../sandbox/policy.ts"
 import { inlineToolRefs } from "../partial-json-schema.ts"
 import type { CallContext } from "./authorize.ts"
+import { wireInput } from "./declarations.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
 import { wireToolName, type AnyOp, type Surface } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
@@ -31,9 +32,18 @@ export const jsonSchemaOf = (schema: Schema.Top): JsonSchema => {
   return hit
 }
 
+const inputs = new WeakMap<object, JsonSchema>()
+
 /** An input's JSON Schema with an object at its root, as MCP and every provider require of a tool's parameters (a union
  *  of structs comes out as a bare `anyOf`). */
-export const toolInputSchema = (op: Pick<AnyOp, "input">): JsonSchema => objectRooted(jsonSchemaOf(op.input))
+export const toolInputSchema = (op: Pick<AnyOp, "input">): JsonSchema => {
+  let hit = inputs.get(op.input)
+  if (!hit) {
+    hit = objectRooted(wireInput(op.input))
+    inputs.set(op.input, hit)
+  }
+  return hit
+}
 
 /** An output's JSON Schema with an object at its root, as MCP requires of `outputSchema` (narrate's is a union). */
 export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objectRooted(jsonSchemaOf(op.output))

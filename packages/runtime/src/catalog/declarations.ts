@@ -21,29 +21,32 @@ type Rep = SchemaRepresentation.Representation
 type Refs = SchemaRepresentation.References
 
 /** The nouns a declaration writes by name, in the glossary's words. */
-const NOUNS: readonly (readonly [string, Schema.Top])[] = [
-  ["Card", Card],
-  ["Cond", Cond],
-  ["Fragment", Fragment],
-  ["LoreEntry", LoreEntry],
-  ["Patch", JsonPatchOp],
-  ["StateSpec", StateSpec],
-  ["Storybook", StorybookSpec],
-  ["Pipeline", PipelinePolicy],
-  ["Theater", Theater],
-  ["MediaCatalog", Catalog],
-  ["ViewSpec", ViewSpec],
-  ["LexiconEntry", LexiconEntry],
-  ["Pack", Layer],
-  ["Rows", StoryRows],
-  ["Hat", Hat],
-  ["HatEntry", HatEntry],
-  ["TurnInput", TurnInput],
-  ["Turn", TranscriptTurn],
-  ["Note", NoteJson],
-  ["Scene", EstablishedScene],
-  ["OffstageContext", OffstageContext],
+const NOUNS: readonly (readonly [string, Schema.Top, "document" | "term"])[] = [
+  ["Card", Card, "document"],
+  ["Cond", Cond, "term"],
+  ["Fragment", Fragment, "document"],
+  ["LoreEntry", LoreEntry, "document"],
+  ["Patch", JsonPatchOp, "term"],
+  ["StateSpec", StateSpec, "document"],
+  ["Storybook", StorybookSpec, "document"],
+  ["Pipeline", PipelinePolicy, "term"],
+  ["Theater", Theater, "document"],
+  ["MediaCatalog", Catalog, "document"],
+  ["ViewSpec", ViewSpec, "document"],
+  ["LexiconEntry", LexiconEntry, "document"],
+  ["Pack", Layer, "document"],
+  ["Rows", StoryRows, "document"],
+  ["Hat", Hat, "document"],
+  ["HatEntry", HatEntry, "document"],
+  ["TurnInput", TurnInput, "term"],
+  ["Turn", TranscriptTurn, "term"],
+  ["Note", NoteJson, "term"],
+  ["Scene", EstablishedScene, "term"],
+  ["OffstageContext", OffstageContext, "term"],
 ]
+
+export const nounNames = NOUNS.map(([name]) => name)
+const documents = new Set(NOUNS.filter(([, , kind]) => kind === "document").map(([name]) => name))
 
 /** Schemas, encoded side, in one representation document: shared references, the nouns' roots after the schemas'. */
 const documentOf = (schemas: readonly Schema.Top[]) => {
@@ -111,7 +114,8 @@ const ONE_LINE = 100
 /** Inputs and outputs of operations, each as TypeScript, and the nouns they use declared once. */
 export const declare = (
   ops: readonly { readonly input: Schema.Top; readonly output: Schema.Top }[],
-): { readonly signatures: readonly { readonly input: string; readonly output: string }[]; readonly types: string } => {
+  requested: readonly string[] = [],
+) => {
   const { doc, roots, nouns } = documentOf(ops.flatMap((op) => [op.input, op.output]))
   const refs = doc.references
   const shape = shapes()
@@ -185,11 +189,23 @@ export const declare = (
         return "unknown"
     }
   }
+  // Expand explicitly requested nouns first, including every document they depend on.
+  for (const name of requested) used.set(name, nouns[nounNames.indexOf(name)])
+  const types = new Map<string, string>()
+  for (const [name, rep] of used) types.set(name, ts(rep, 0, name))
   const signatures = ops.map((_, i) => ({ input: ts(roots[2 * i], 0), output: ts(roots[2 * i + 1], 0) }))
-  const types: string[] = []
-  // a noun's body may name further nouns: declare until none is new
-  for (const [name, rep] of used) types.push(`type ${name} = ${ts(rep, 0, name)}`)
-  return { signatures, types: types.join("\n") }
+  // A signature needs its terms, but can leave authored documents for a separate read.
+  const pending: string[] = []
+  for (const [name, rep] of used) {
+    if (types.has(name)) continue
+    if (documents.has(name)) pending.push(name)
+    else types.set(name, ts(rep, 0, name))
+  }
+  return {
+    signatures,
+    types: Array.from(types, ([name, body]) => `type ${name} = ${body}`).join("\n"),
+    documents: pending,
+  }
 }
 
 type Json = Schema.Json
@@ -209,6 +225,7 @@ const canonical = (v: Json): string =>
  *  their `$ref`s point into. */
 export const jsonSchemas = (
   ops: readonly { readonly input: Schema.Top; readonly output: Schema.Top }[],
+  requested: readonly string[] = [],
 ): {
   readonly schemas: readonly { readonly input: Json; readonly output: Json }[]
   readonly $defs: JsonObject
@@ -243,10 +260,41 @@ export const jsonSchemas = (
     if (to !== undefined) return { ...(v as JsonObject), $ref: `#/$defs/${to}` }
     return Object.fromEntries(Object.entries(v as JsonObject).map(([k, x]) => [k, walk(x)]))
   }
+  for (const name of requested) walk(all[count + nounNames.indexOf(name)])
   const schemas = ops.map((_, i) => ({ input: walk(all[2 * i]), output: walk(all[2 * i + 1]) }))
   const $defs: Record<string, Json> = {}
   const aliases = new Set(renamed.values())
   for (const [name, def] of Object.entries(defs)) $defs[renamed.get(name) ?? name] = walk(def)
   for (const [name, v] of used) if (!aliases.has(name)) $defs[name] = walk(v, name)
   return { schemas, $defs }
+}
+
+/** Tools describe a document by name. Only follow references still reachable from the input, once each. */
+export const wireInput = (input: Schema.Top): JsonObject => {
+  const { schemas, $defs } = jsonSchemas([{ input, output: Schema.Unknown }])
+  const kept: Record<string, Json> = {}
+  const compact = (value: Json): Json => {
+    if (value === null || typeof value !== "object") return value
+    if (Array.isArray(value)) return value.map(compact)
+    const ref = (value as JsonObject)["$ref"]
+    if (typeof ref === "string" && ref.startsWith("#/$defs/")) {
+      const name = ref.slice(8)
+      if (documents.has(name)) return { type: "object", description: `A ${name}; catalog_inspect declares it.` }
+      if (!Object.hasOwn(kept, name)) {
+        kept[name] = $defs[name]
+        kept[name] = compact(kept[name])
+      }
+    }
+    const out: Record<string, Json> = {}
+    for (const [key, v] of Object.entries(value as JsonObject)) {
+      if (key === "additionalProperties" && v === true) continue
+      if (key === "minimum" && v === Number.MIN_SAFE_INTEGER) continue
+      if (key === "maximum" && v === Number.MAX_SAFE_INTEGER) continue
+      if (key === "pattern" && v === "^\\S[\\s\\S]*\\S$|^\\S$|^$") continue
+      out[key] = compact(v)
+    }
+    return out
+  }
+  const root = compact(schemas[0].input) as JsonObject
+  return Object.keys(kept).length ? { ...root, $defs: kept } : root
 }

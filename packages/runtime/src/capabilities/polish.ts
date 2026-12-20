@@ -68,6 +68,9 @@ export type PolishOutput = typeof PolishOutput.Type
 /** What code finds before any model is asked: the lexicon's and the echo scan's hits, and the judges a decision model
  *  would weigh. `idle`: nothing to ask, the prose stands. */
 export interface PolishPlan {
+  readonly floor: number
+  /** Recent scenes offered to the echo scan, absent when the scan is off. */
+  readonly echoScenes: number | undefined
   readonly zeroTargets: readonly Target[]
   readonly cappedTargets: readonly Target[]
   readonly echoTargets: readonly Target[]
@@ -123,6 +126,8 @@ export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan
       })),
   ]
   return {
+    floor,
+    echoScenes: reviewEcho ? recent.length : undefined,
     zeroTargets,
     cappedTargets,
     echoTargets,

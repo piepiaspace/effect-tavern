@@ -11,7 +11,7 @@ import {
   type MemoryStorePort,
 } from "@effect-tavern/sdk/context"
 import { narrate } from "@effect-tavern/sdk/narrate"
-import { compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
+import { compileOffstagePrompt, type OffstageCompileInput } from "@effect-tavern/sdk/prompt"
 import { divert, record, theater } from "@effect-tavern/sdk/record"
 import { act, patch, story } from "@effect-tavern/sdk/world"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -374,8 +374,53 @@ test("the prompt compiler gives the document a stage would send, from that stage
   })
   assert.equal(polished.slot, "polish")
   assert.match(textOf(polished.messages), /指节攥得发白/)
-  // nothing to polish: no document
-  assert.deepEqual(compileOffstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
+  assert.equal(polished.skipped, undefined)
+})
+
+test("the prompt compiler explains each silent stage without a model", () => {
+  const skipped = (call: OffstageCompileInput, why: RegExp) => {
+    const out = compileOffstagePrompt(call)
+    assert.deepEqual(out.messages, [])
+    assert.equal(out.slot, undefined)
+    assert.match(out.skipped ?? "", why)
+  }
+  skipped({ stage: "polish", input: { prose: "Calm." } }, /5 characters.*minLength.*200/)
+  skipped({ stage: "polish", input: { prose: "Calm.", minLength: 6 } }, /5 characters.*minLength.*6/)
+  skipped({ stage: "polish", input: { prose: "Calm.", minLength: 0, polish: { echo: false } } }, /Echo is disabled/)
+  skipped(
+    { stage: "polish", input: { prose: "Calm.", minLength: 0, recentProse: ["a", "b", "c"] } },
+    /No lexicon or echo targets/,
+  )
+  skipped(
+    { stage: "polish", input: { prose: "Calm.", minLength: 5, guard: ["No rain"] } },
+    /lexicon.*3 scenes.*decision model/,
+  )
+  skipped(
+    {
+      stage: "record",
+      input: {
+        stateSpec: { schema: { type: "object", properties: {}, additionalProperties: false }, initial: {} },
+        priorState: {},
+        scene,
+      },
+    },
+    /no fields/,
+  )
+  const card = { ...chat, lore: [] }
+  skipped({ stage: "lookup", input: { card, input: { text: "" } } }, /no player line/)
+  skipped({ stage: "lookup", input: { card, input: { text: "look" } } }, /No entry.*note/)
+  const theater = { id: ProductId.make("letter"), text: "Write a letter.", when: { path: "door", is: "open" } }
+  const input = { scene, mode: "auto" as const, context: { state: { door: "shut" } }, theater }
+  skipped({ stage: "theater", input }, /when is false.*door = open/)
+  assert.equal(compileOffstagePrompt({ stage: "theater", input: { ...input, mode: "demand" } }).slot, "record")
+  const schema = { type: "object", properties: { face: { type: "string", "x-catalog": "faces" } }, required: ["face"] }
+  skipped(
+    {
+      stage: "theater",
+      input: { ...input, mode: "demand", theater: { ...theater, schema }, catalogs: [{ id: "faces", items: [] }] },
+    },
+    /catalog field has no open item/,
+  )
 })
 
 test("a mark on an object covers the fields declared under it", async () => {

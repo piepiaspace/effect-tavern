@@ -3,6 +3,7 @@
 // with it.
 import { Effect, Schema } from "effect"
 import { holds, type State as Paths } from "../cond.ts"
+import { cond } from "../phrase.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
 import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
 import type { Hat } from "../fragment.ts"
@@ -38,9 +39,10 @@ export type TheaterOutput = Readonly<Record<string, unknown>>
  *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
 export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | undefined) => {
   const { theater: t, mode, context } = input
-  if (mode === "auto" && t.when && !holds(t.when, context)) return undefined
+  if (mode === "auto" && t.when && !holds(t.when, context))
+    return { skipped: `Automatic theater ${t.id}: when is false (${cond(t.when, (path) => path)}).` }
   const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
-  if (!compiled) return undefined
+  if (!compiled) return { skipped: `Theater ${t.id}: a required catalog field has no open item.` }
   const { prose, input: line } = sceneOf(input.scene)
   return {
     schema: Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> }),
@@ -60,7 +62,7 @@ export const executeTheater = (input: TheaterInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
     const call = theaterCall(input, router.hat)
-    if (!call) return {}
+    if (!call.document) return {}
     const { theater: t, mode } = input
     const out = yield* router.object("record", call.schema, call.document, {
       product: t.id,

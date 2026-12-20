@@ -13,7 +13,7 @@ import { Effect, Option, Schema } from "effect"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import type { CallTrace } from "../sandbox/policy.ts"
 import { Risk } from "./authorize.ts"
-import { declare, jsonSchemas } from "./declarations.ts"
+import { declare, jsonSchemas, nounNames } from "./declarations.ts"
 import type { GuardedOp } from "./execute.ts"
 import { codeModeTools } from "./surfaces.ts"
 import { opNameOfWire, wireToolName, type AnyOp, type SideEffectProfile } from "./op.ts"
@@ -49,7 +49,7 @@ const Declared = Schema.Struct({
   ...Reach,
   description: Schema.String,
   effects: Schema.Array(Risk),
-  /** The input as a TypeScript type; a capitalised name is one of `types`. */
+  /** The input as a TypeScript type; a capitalised name is in `types` or `documents`. */
   input: Schema.String,
   output: Schema.String,
   example: Schema.optionalKey(Schema.Json),
@@ -99,8 +99,8 @@ const faultOf = (e: {
  *  script). */
 export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "mcp"): GuardedOp<CodeSandbox>[] => {
   const tool = (name: string) => (surface === "chat" ? wireToolName(name) : name)
-  // A chat draft is delivered by its tool call's draftId. A script could create one and discard the handle.
-  const inScripts = scriptable(ops).filter((op) => surface !== "chat" || !op.draft)
+  // A chat's draft cards follow the calls that create, replace or withdraw them, including after a reload.
+  const inScripts = scriptable(ops).filter((op) => surface !== "chat" || (!op.draft && op.name !== "cards.discard"))
   const reach = (op: Pick<AnyOp, "name" | "tier">) => ({
     ...((surface !== "chat" || op.tier === "direct") && { tool: tool(op.name) }),
     ...(inScripts.some((s) => s.name === op.name) && { script: `host.${op.name}` }),
@@ -158,8 +158,9 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
 
   const inspect: GuardedOp<CodeSandbox> = {
     name: "catalog.inspect",
-    title: "Declare operations",
-    description: `Declare operations by name (\`docs.search\`, or the tool name, or the \`host.\` path): how each is called (\`tool\`, \`script\`), its input and output as TypeScript types, and an example input where the type alone is not enough. The tavern's types they share (Card, Cond, ...) are declared once, under \`types\`. A name it does not know comes back under \`unknown\` with the nearest real names. Set schemas to true only when you need JSON Schema as well.`,
+    title: "Declare operations and types",
+    description:
+      "Inspect operations by name, tool name or host path for how to call them, TypeScript signatures, examples and shared types. Ask by type name (Card, Storybook, ...) to expand a document listed under documents with all its parts. Unknown names return nearest matches. Set schemas to true for full JSON Schema.",
     input: Schema.Struct({
       names: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
       schemas: Schema.optionalKey(Schema.Boolean),
@@ -168,6 +169,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
       operations: Schema.Array(Declared),
       /** The named types the operations' declarations use, each declared once. */
       types: Schema.optionalKey(Schema.String),
+      documents: Schema.optionalKey(Schema.Array(Schema.String)),
       /** With schemas: the definitions their JSON Schemas' `$ref`s point to. */
       $defs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
       unknown: Schema.optionalKey(
@@ -179,19 +181,21 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     run: (input: { readonly names: readonly string[]; readonly schemas?: boolean }) =>
       Effect.sync(() => {
         const known = declarable()
-        const picked = [...new Set(input.names.map(nameOf))].flatMap((n) => known.get(n) ?? [])
+        const names = [...new Set(input.names.map(nameOf))]
+        const requested = names.filter((n) => nounNames.includes(n))
+        const picked = names.flatMap((n) => known.get(n) ?? [])
         const unknown = input.names
-          .filter((n) => !known.has(nameOf(n)))
+          .filter((n) => !known.has(nameOf(n)) && !requested.includes(nameOf(n)))
           .map((name) => ({
             name,
-            nearest: [...known.keys()]
+            nearest: [...known.keys(), ...nounNames]
               .map((k, i) => ({ k, i, d: nearness(nameOf(name), k) }))
               .sort((a, b) => a.d - b.d || a.i - b.i)
               .slice(0, 3)
               .map(({ k }) => k),
           }))
-        const { signatures, types } = declare(picked)
-        const json = input.schemas && picked.length ? jsonSchemas(picked) : undefined
+        const { signatures, types, documents } = declare(picked, requested)
+        const json = input.schemas && (picked.length || requested.length) ? jsonSchemas(picked, requested) : undefined
         return {
           operations: picked.map((op, i) => ({
             name: op.name,
@@ -204,6 +208,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
             ...(json && { inputSchema: json.schemas[i].input, outputSchema: json.schemas[i].output }),
           })),
           ...(types && { types }),
+          ...(documents.length && { documents }),
           ...(json && Object.keys(json.$defs).length && { $defs: json.$defs }),
           ...(unknown.length && { unknown }),
         }

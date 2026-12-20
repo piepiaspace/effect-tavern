@@ -123,8 +123,10 @@ export const lookupAt = (at: LookupAt) => at.engine.prepareTurn(turnOf(at))
 export type LookupRead = Omit<LookupAt, "engine"> & { readonly deps: Omit<ContextEngineDeps, "runCodeModeEffect"> }
 
 /** The document the lookup sends when no decision model settles it first; none when it asks no model. */
-export const lookupDocument = (read: LookupRead, codeMode: boolean) =>
+export const lookupPlan = (read: LookupRead, codeMode: boolean) =>
   lookupStageDocument(read.deps)(turnOf(read), codeMode)
+
+export const lookupDocument = (read: LookupRead, codeMode: boolean) => lookupPlan(read, codeMode).document
 
 /** The handles a caller's JSON compiles to: the card assembled under its rows (its code in the caller's sandbox), its
  *  history as a branch, the turn opened at the state the caller says. */
