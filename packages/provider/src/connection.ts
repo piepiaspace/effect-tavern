@@ -44,6 +44,7 @@ export interface Connection {
   /** The model entry's call settings (providers.ts `ModelEntry`), carried through to `bind`. */
   effort?: Effort
   maxOutputTokens?: number
+  chatSampling?: NonNullable<Model["chatSampling"]>
 }
 
 const secret = (c: Credential) => (c.type === "api_key" ? c.key : c.token)
@@ -177,6 +178,7 @@ export const bind = (c: Connection, o?: CompileOptions): Model => {
     reasoningBack: caps.reasoningBack,
     ...(c.effort !== undefined && { effort: c.effort }),
     ...(c.maxOutputTokens !== undefined && { maxOutputTokens: c.maxOutputTokens }),
+    ...(c.chatSampling && { chatSampling: c.chatSampling }),
     ...(c.cache !== undefined && { cache: c.cache }),
     ...(c.hat !== undefined && { hat: c.hat }),
   }

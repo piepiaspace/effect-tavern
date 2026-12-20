@@ -29,7 +29,13 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
   const { model: _fullModel, ...full } = bind({
     ...connection(
       p,
-      { id: ModelId.make("claude"), effort: "high", maxOutputTokens: 2048, capabilities: { prefill: true } },
+      {
+        id: ModelId.make("claude"),
+        effort: "high",
+        maxOutputTokens: 2048,
+        chatSampling: { temperature: 0 },
+        capabilities: { prefill: true },
+      },
       key,
     ),
     hat: "h",
@@ -43,6 +49,7 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
     reasoningBack: false,
     effort: "high",
     maxOutputTokens: 2048,
+    chatSampling: { temperature: 0 },
     cache: "1h",
     hat: "h",
   })

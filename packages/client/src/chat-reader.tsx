@@ -1,9 +1,8 @@
 // The free chat's reader (#352): the stage of a tab in the chat space. A conversation's line from root to head, each
 // turn drawn by chat-turn.tsx (the run in flight from its frames, the same turn after a reload), the line just sent
 // drawn as sent until its node lands, a failure or a lost stream said under it; its composer at the foot (Send, or
-// Stop while a run goes on); its Run settings beside it on a wide stage, in a drawer on a narrow one. A draft (nothing
-// sent yet) is the same page with an empty, quiet flow: its settings can be chosen, then its first line opens the
-// conversation in one step.
+// Stop while a run goes on); its Run settings in a drawer. A draft is the same page with an empty flow:
+// its settings can be chosen, then its first line opens the conversation in one step.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -155,7 +154,7 @@ export const ChatPage = () => {
   const going = read(running)
   const ready = () => (target() === "draft" ? h() === null : target() === h()?.id)
   const [panel, setPanel] = createSignal(() => {
-    wide() // A desktop panel should never turn into a modal on resize.
+    wide() // Dismiss the drawer on a layout change.
     return false
   })
   const title = () => {
@@ -163,6 +162,24 @@ export const ChatPage = () => {
     if (id === "draft") return t("chat.new")
     const row = rows().find((r) => r.id === id)
     return row ? chatName(row) : t("chat.untitled")
+  }
+  const [compared, setCompared] = createSignal<{ chat: StoryId; node: ChatTurn["id"] }>()
+  const retryCompare = async () => {
+    const chat = registry.get(held)?.id
+    const before = registry.get(line).at(-1)
+    if (!chat || !before || registry.get(running)) return
+    setPanel(false)
+    await run({ kind: "retry", node: before.id })
+    const after = registry.get(line).at(-1)
+    if (
+      registry.get(held)?.id === chat &&
+      after &&
+      after.id !== before.id &&
+      after.parent === before.parent &&
+      after.status !== "failed" &&
+      after.status !== "pending"
+    )
+      setCompared({ chat, node: after.id })
   }
   const liveTurn = () => lv()?.view.turn ?? null
   const versions = (n: ChatTurn): readonly ChatTurn[] => {
@@ -183,7 +200,7 @@ export const ChatPage = () => {
     },
   )
   return (
-    <div class="chat-page" data-panel={panel() && wide() ? "open" : undefined}>
+    <div class="chat-page">
       <div class="chat-main">
         <header class="chat-head">
           <Show when={!wide()}>
@@ -194,7 +211,8 @@ export const ChatPage = () => {
             label={t("chat.runSettings")}
             class="icon sm"
             disabled={!ready()}
-            aria-pressed={panel() ? "true" : "false"}
+            aria-haspopup="dialog"
+            aria-expanded={panel() ? "true" : "false"}
             onClick={() => setPanel(!panel())}
           >
             <Sliders />
@@ -235,6 +253,7 @@ export const ChatPage = () => {
                   return (
                     <TurnView
                       turn={mine()}
+                      autoCompare={compared()?.chat === h()?.id && compared()?.node === n().id}
                       conv={h()!.id}
                       versions={versions(n())}
                       live={liveTurn()?.id === n().id}
@@ -262,7 +281,11 @@ export const ChatPage = () => {
         </Show>
       </div>
       <Show when={ready()}>
-        <ChatRunSettings open={panel()} wide={wide()} onClose={() => setPanel(false)} />
+        <ChatRunSettings
+          retry={turns().length && !going() ? retryCompare : undefined}
+          open={panel()}
+          onClose={() => setPanel(false)}
+        />
       </Show>
     </div>
   )

@@ -7,7 +7,7 @@ import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.t
 import { t, type Key } from "./i18n.ts"
 
 /** One row of a run snapshot: what it is, and what the turn ran with ("" for a knob left to the model, said as such). */
-export interface SnapRow {
+interface SnapRow {
   readonly key: string
   readonly label: Key
   readonly value: string
@@ -15,7 +15,7 @@ export interface SnapRow {
 
 const n = (v: number | undefined) => (v === undefined ? "" : String(v))
 /** A turn's run as rows, in a fixed order, every row present so two snapshots line up. None for a turn with no run. */
-export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
+const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
   run
     ? [
         { key: "model", label: "chat.set.model", value: `${run.model} · ${run.provider}` },
@@ -39,16 +39,27 @@ export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow
       ]
     : []
 
-/** The rows on which the runs differ (a run missing differs everywhere it would have said something). */
-export const differing = (runs: readonly (ChatRunSnapshot | undefined)[]): ReadonlySet<string> => {
-  const out = new Set<string>()
-  const all = runs.map(snapshotRows)
-  const keys = new Set(all.flatMap((rows) => rows.map((r) => r.key)))
-  for (const key of keys) {
-    const values = new Set(all.map((rows) => rows.find((r) => r.key === key)?.value ?? null))
-    if (values.size > 1) out.add(key)
-  }
-  return out
+/** Keep the model as a landmark. Only compare runs that were actually recorded. */
+export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run">[]) => {
+  const values = new Map<string, string>()
+  const changed = new Set<string>()
+  const columns = versions.map(({ input, run }) => {
+    const rows: SnapRow[] = [
+      { key: "input", label: "inspector.input", value: input.text },
+      { key: "note", label: "composer.noteTag", value: input.note ?? "" },
+      ...snapshotRows(run),
+    ]
+    for (const row of rows) {
+      // Long instructions can share the entire preview and still have different endings.
+      const value = row.key === "system" ? (run?.systemPromptHash ?? row.value) : row.value
+      if (values.has(row.key) && values.get(row.key) !== value) changed.add(row.key)
+      values.set(row.key, value)
+    }
+    return rows
+  })
+  return columns.map((rows) =>
+    rows.filter((r) => r.key === "model" || changed.has(r.key)).map((r) => ({ ...r, differs: changed.has(r.key) })),
+  )
 }
 
 /** The line a turn's footer says of its run: its model, and its effort when one was set. */

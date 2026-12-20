@@ -996,23 +996,27 @@ const run = async () => {
   await quiet()
   check(!document.querySelector(".lightbox"), "closeLightbox() dismisses Lightbox")
 
-  // ModelDialog 3-way structured output menu via agent bridge.
+  // ModelDialog chat defaults and structured output via the agent bridge.
   openModel?.({ id: ModelId.make("uncut-model") })
   await quiet()
-  const compatDetails = document.querySelector<HTMLDetailsElement>(".modal details")!
-  compatDetails.open = true
+  for (const detail of document.querySelectorAll<HTMLDetailsElement>(".modal details")) detail.open = true
   await quiet()
   checkAllNamed()
   const pickStructured = await agent.act({
     steps: [
+      { ref: t("chat.set.temperature"), action: "setValue", args: [0] },
+      { ref: t("chat.set.topP"), action: "setValue", args: [0.85] },
       { ref: "结构化输出", action: "setValue", args: ["工具调用"] },
       { ref: "uncut-model", action: "setOpen", args: [false] },
     ],
   })
   await quiet()
   check(
-    pickStructured.ok && savedModels[0]?.capabilities?.structured === "tool",
-    `closing ModelDialog commits structured=tool: ${JSON.stringify(savedModels)}`,
+    pickStructured.ok &&
+      savedModels[0]?.capabilities?.structured === "tool" &&
+      savedModels[0]?.chatSampling?.temperature === 0 &&
+      savedModels[0]?.chatSampling?.topP === 0.85,
+    `closing ModelDialog commits chat sampling and structured output: ${JSON.stringify(savedModels)}`,
   )
 
   // Theme key browser round-trip (theme.test.ts defers DOM/localStorage cycling here).

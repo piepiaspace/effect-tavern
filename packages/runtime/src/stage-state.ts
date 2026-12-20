@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { FaultCode, mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
-import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { NoModel } from "@effect-tavern/provider/src/connection-errors.ts"
 import type { TurnError } from "./session.ts"
 import { ProductId } from "./ids.ts"
 // What a node keeps of its stages: outcomes only. A stage that has not run, ran

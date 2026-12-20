@@ -10,7 +10,7 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 
-const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | undefined) => {
+export const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | undefined) => {
   if (!pair) return undefined
   const provider = ps.find((p) => p.id === pair.provider)
   const model = provider?.models.find((m) => m.id === pair.model)
@@ -56,6 +56,6 @@ export const chatConflicts = (
     { format, tools: caps.tools, prefill: caps.prefill, ...(e.model.effort && { effort: e.model.effort }) },
     hatProtocol(s.hat ? hatList.find((h) => h.id === s.hat) : undefined),
     tools,
-    { effort: s.effort, sampling: s.sampling },
+    { effort: s.effort, sampling: { ...e.model.chatSampling, ...s.sampling } },
   )
 }

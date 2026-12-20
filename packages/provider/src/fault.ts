@@ -5,7 +5,7 @@ import { Cause, Schema } from "effect"
 // AI_StreamProviderError can carry the provider event in data. A transport failure may have no HTTP status.
 // Connection validation supplies its own code. An unrecognized exception retains its message and stack.
 // This module also runs in the browser and reads the SDK error fields without importing provider drivers.
-import { ConnectionCode } from "./providers.ts"
+import { ConnectionCode } from "./connection-errors.ts"
 
 export const connectionCodes: Record<ConnectionCode, true> = {
   "provider-missing": true,

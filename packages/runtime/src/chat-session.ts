@@ -169,8 +169,8 @@ export const makeChatSession = ({
     if (!userText(input)) throw new Rejected({ message: "a turn needs a line" })
     if (parent !== null && get(parent).status === "pending")
       throw new Rejected({ message: `node ${parent}: its own turn is still running` })
-    const s = settings
-    const { pair, model } = models.resolve(s.model ?? undefined, onExchange)
+    const { pair, model } = models.resolve(settings.model ?? undefined, onExchange)
+    const s = model.chatSampling ? { ...settings, sampling: { ...model.chatSampling, ...settings.sampling } } : settings
     const hat = s.hat ? hatOf(s.hat) : undefined
     if (s.hat && !hat) throw new Rejected({ message: `no hat ${s.hat}` })
     const grant = store.grant()

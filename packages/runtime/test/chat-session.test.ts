@@ -86,6 +86,21 @@ it.effect("a naked chat sends the line alone: no system message, no RP material,
   }),
 )
 
+it.effect("chat sampling follows the chosen connection without pinning its defaults to the conversation", () =>
+  Effect.gen(function* () {
+    const main = recording(undefined, { chatSampling: { temperature: 0, topP: 0.8 } })
+    const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
+    yield* send(S, "One.")
+    assert.deepEqual([main.asked[0].temperature, main.asked[0].topP], [0, 0.8])
+    assert.deepEqual(node(S, 0).run?.sampling, { temperature: 0, topP: 0.8 })
+    assert.deepEqual(S.settings, {})
+    S.patchSettings({ sampling: { temperature: 1 } })
+    yield* send(S, "Two.")
+    assert.deepEqual([main.asked[1].temperature, main.asked[1].topP], [1, 0.8])
+    assert.deepEqual(node(S, 1).run?.sampling, { temperature: 1, topP: 0.8 })
+  }),
+)
+
 it.effect("the connection's own effort and cap are inherited, and the conversation's settings override them", () =>
   Effect.gen(function* () {
     const main = recording(undefined, { effort: "high", maxOutputTokens: 2048 })

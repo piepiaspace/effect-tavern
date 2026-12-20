@@ -5,7 +5,7 @@ import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
-import { change, failure, held, lost, reattach, running, setDraftSettings } from "../src/chat-state.ts"
+import { failure, held, lost, reattach, running, setDraftSettings } from "../src/chat-state.ts"
 import { calls, listChats, searchChats } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
@@ -72,25 +72,33 @@ runBrowserFixture(async ({ check, post }) => {
   check(registry.get(lost), "truncated SSE after a run starts offers reattachment")
   await reattach()
   check(!registry.get(lost) && !registry.get(running), "an idle reattachment clears the interrupted run")
-  await change(id, { settings: { systemPrompt: "Try another voice" } })
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
   const resize = (width: number) =>
     post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
   await resize(1280)
   await quiet()
-  check(!document.querySelector(".chat-settings"), "the conversation starts without settings")
+  const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
+  const before = width()
+  check(!document.querySelector(".chat-settings-body"), "the conversation starts without settings")
   button(t("chat.runSettings"))!.click()
   await quiet()
-  const stops = document.querySelector<HTMLTextAreaElement>(
-    `.chat-settings textarea[aria-label="${t("chat.set.stop")}"]`,
-  )!
-  stops.value = "<|im_end|>\n<|eot_id|>"
-  stops.dispatchEvent(new Event("input", { bubbles: true }))
-  stops.dispatchEvent(new Event("change", { bubbles: true }))
-  await quiet()
+  check(width() === before && document.querySelector(".side-drawer .chat-settings-body"), "settings overlay the reader")
+  const editText = async (label: string, value: string) => {
+    button(label)!.click()
+    await quiet()
+    const area = document.querySelector<HTMLTextAreaElement>(".modal .well-full")!
+    check(area.getAttribute("aria-label") === label, "editor names the field")
+    area.value = value
+    area.dispatchEvent(new Event("input", { bubbles: true }))
+    await quiet()
+    document.querySelector<HTMLButtonElement>(".modal .modal-foot .primary")!.click()
+    await quiet()
+  }
+  await editText(t("chat.set.system"), "Try another voice")
+  check(registry.get(held)?.settings.systemPrompt === "Try another voice", "system instructions saved")
+  await editText(t("chat.set.stop"), "<|im_end|>\n<|eot_id|>")
   check(
-    registry.get(held)?.settings.sampling?.stopSequences?.join("\n") === stops.value &&
-      stops.value.includes("|im_end|"),
+    registry.get(held)?.settings.sampling?.stopSequences?.join("\n") === "<|im_end|>\n<|eot_id|>",
     "model delimiters stay literal",
   )
   await resize(390)
@@ -100,8 +108,13 @@ runBrowserFixture(async ({ check, post }) => {
       document.querySelector(".chat-head")?.contains(button(t("side.navigation"))),
     "one mobile header with navigation, no story strip or settings drawer",
   )
+  button(t("chat.runSettings"))!.click()
+  await quiet()
+  const drawer = document.querySelector(".chat-settings-body")
+  check(drawer && drawer.scrollWidth <= drawer.clientWidth, "settings fit a phone")
   await resize(1280)
   await newChat()
+  check(await until(() => document.querySelector(".chat-draft-label")), "active draft in sidebar")
   holdRead = `/api/chats/${id}`
   const pending = openChat(id)
   check(await until(() => document.querySelector(".chat-flow[aria-busy=true]")), "loading an existing chat")
@@ -119,7 +132,9 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await openChat(id)
   await quiet()
-  button(t("chat.retry"))!.click()
+  button(t("chat.runSettings"))!.click()
+  await quiet()
+  document.querySelector<HTMLButtonElement>(".drawer-foot .primary")!.click()
   const action = (label: string) =>
     Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === label)
   if (!(await until(() => action(t("chat.approve")))))
@@ -133,12 +148,19 @@ runBrowserFixture(async ({ check, post }) => {
   )
   action(t("chat.undo"))!.click()
   check(await until(() => registry.get(personas)[0]?.name === "Keeper"), "undo restores and reloads the persona")
-  button(t("chat.compare"))!.click()
-  await quiet()
+  check(await until(() => document.querySelector(".chat-compare")), "retry from settings opens comparison")
   const comparison = document.querySelector(".chat-compare")
   check(
     comparison?.textContent?.includes("First answer") && comparison.textContent.includes("Second answer"),
     "both replies are visible together",
+  )
+  check(
+    comparison?.textContent?.includes(t("chat.set.system")) && !comparison.textContent.includes(t("chat.set.topP")),
+    "only changed settings shown",
+  )
+  check(
+    document.querySelector(".chat-turn")?.textContent?.split("Second answer").length === 2,
+    "no duplicate reply above comparison",
   )
   check(comparison?.querySelector(".differs"), "changed settings are marked")
   button(t("chat.compare"))!.click()

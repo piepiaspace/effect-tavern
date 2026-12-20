@@ -1,5 +1,5 @@
 /* Free chat (#352): the sidebar's chat space and its entry on the shelf, the chat reader (turns, steps, tool calls, an
-   approval in place, versions side by side) and its Run settings beside it or in a drawer. Quiet by default: no boxes
+   approval in place, versions side by side) and its Run settings in a drawer. Quiet by default: no boxes
    around turns, tool calls as one line until opened, empty states airy. */
 
 /* The sidebar's third space shares the track's second place with a card's workspace. */
@@ -48,6 +48,14 @@
   h1 {
     margin: 0;
   }
+}
+.chat-draft-label {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
 }
 .story-list.chat-list {
   max-height: none;
@@ -396,77 +404,66 @@ main.chat-flow {
   }
 }
 
-/* Run settings: beside the conversation on a wide stage, the drawer's body on a narrow one. */
-.chat-settings {
-  flex: none;
-  width: 20rem;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  background: var(--surface-2);
-}
 .chat-settings-body {
-  padding: 0 var(--space-4) var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  font-size: var(--text-footnote);
-}
-.chat-settings-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: var(--topbar);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: inherit;
-  h2 {
+  font-size: var(--text-body);
+  h4 {
     margin: 0;
-    font-size: var(--text-body);
     font-weight: 600;
   }
 }
-.chat-setting {
+.chat-setting,
+.chat-edit-setting {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  > .lbl {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-height: var(--control-sm);
-    color: var(--ink-2);
-    .falls {
-      color: var(--ink-3);
-      font-size: var(--text-caption);
-    }
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control);
+  > span:first-child {
+    flex: none;
   }
   .select {
-    width: 100%;
+    min-width: 0;
+    max-width: 72%;
   }
 }
-.chat-system {
-  width: 100%;
-  min-height: calc(3lh + 2 * var(--space-2));
-  padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  &:focus {
-    box-shadow: inset 0 0 0 1px var(--ink-2);
-    outline: none;
+.chat-excerpt {
+  flex-basis: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+}
+.chat-edit-setting {
+  padding: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  text-align: start;
+  svg {
+    flex: none;
+    color: var(--ink-3);
+    width: var(--icon-sm);
+    height: var(--icon-sm);
   }
+}
+.chat-preview {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: end;
+  font-size: var(--text-footnote);
+  color: var(--ink-3);
 }
 .chat-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  .tick {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
+  background: var(--alpha-1);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  display: grid;
+  gap: var(--space-1);
 }
 .chat-conflicts {
   margin: 0;

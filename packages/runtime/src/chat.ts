@@ -3,7 +3,8 @@
 // ordered steps of text, reasoning and tool calls, and the run settings frozen when the request left. `ChatSettings` is
 // what the conversation's panel edits now; `ChatRunSnapshot` is what one turn actually ran with, so two siblings under
 // one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
-// Browser-safe: the client reads this module (no runtime value from @effect-tavern/provider).
+// Browser-safe: the client reads these schemas without the AI SDK.
+import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
 import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
@@ -21,8 +22,7 @@ export type ChatModelPair = typeof ChatModelPair.Type
 
 /** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
 export const ChatSampling = Schema.Struct({
-  temperature: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
-  topP: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  ...ChatSamplingDefaults.fields,
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   stopSequences: Schema.optionalKey(Schema.Array(Schema.String)),
 })

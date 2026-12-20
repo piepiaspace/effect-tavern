@@ -1,3 +1,4 @@
+import { EFFORTS } from "./effort.ts"
 import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // A provider's models (the settings page's 模型服务 section, providers.tsx): the writes to its list, and the dialogs
 // about one model, which take only the provider's id and an opener: one model's settings (a draft of its entry,
@@ -6,6 +7,7 @@ import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import type { Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show, onSettled } from "solid-js"
+import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { read } from "./bridge.ts"
 import { FORMAT, Menu, Modal, type Opener, Switch, dialogHandle } from "./controls.tsx"
@@ -24,15 +26,7 @@ import { providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { putProvider, type Listed } from "./wire.ts"
 import { notify } from "./toast.tsx"
-import { type Key, t } from "./i18n.ts"
-
-const EFFORTS: readonly [Effort, Key][] = [
-  ["off", "models.effortOff"],
-  ["low", "models.effortLow"],
-  ["medium", "models.effortMedium"],
-  ["high", "models.effortHigh"],
-  ["max", "models.effortMax"],
-]
+import { t } from "./i18n.ts"
 
 const OUTPUT_PRESETS: readonly [string, number][] = [
   ["8K", 8192],
@@ -62,6 +56,13 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
     const x = p()
     if (x) change((m) => withCapability(x, m, k, v))
   }
+  const sample = (key: "temperature" | "topP", value: number | null) =>
+    change((m) => {
+      const knobs = { ...m.chatSampling }
+      if (value === null) delete knobs[key]
+      else knobs[key] = value
+      return without(m, "chatSampling", Object.keys(knobs).length ? knobs : undefined)
+    })
   const commit = () => {
     const m = entry()
     const x = p()
@@ -101,6 +102,41 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 value={c().m.maxOutputTokens}
                 onChange={(v) => change((m) => without(m, "maxOutputTokens", v))}
               />
+
+              <details class="model-compat">
+                <summary>
+                  <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
+                  <span>{t("models.chatSampling")}</span>
+                  <Show when={c().m.chatSampling}>
+                    <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
+                  </Show>
+                </summary>
+                <div class="grid grid-cols-2 gap-3 pt-2">
+                  <For each={["temperature", "topP"] as const}>
+                    {(key) => (
+                      <div class="field-group">
+                        <span class="label">{t(`chat.set.${key}`)}</span>
+                        <NumberInput
+                          min={0}
+                          max={key === "topP" ? 1 : 2}
+                          step={0.01}
+                          format={{ maximumFractionDigits: 10 }}
+                          value={c().m.chatSampling?.[key] ?? null}
+                          onValueChange={(v) => sample(key, v)}
+                        >
+                          <NumberInputGroup class="input-box sm">
+                            <NumberInputControl
+                              aria-label={t(`chat.set.${key}`)}
+                              placeholder={t("common.default")}
+                              class="tabular-nums"
+                            />
+                          </NumberInputGroup>
+                        </NumberInput>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </details>
 
               <details class="model-compat">
                 <summary>

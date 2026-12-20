@@ -19,6 +19,7 @@ import { copyText } from "./host.ts"
 import { Caret, Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Tool } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
 import { notify } from "./toast.ts"
+import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
 type Turn = ChatTurn | ChatLiveTurn
@@ -148,6 +149,7 @@ const ToolCall = (props: { call: Call; conv: StoryId; ask: Ask | undefined }) =>
 }
 
 export const TurnView = (props: {
+  autoCompare: boolean
   turn: Turn
   conv: StoryId
   /** The turn's versions (the siblings under its parent, itself among them), oldest first. */
@@ -160,7 +162,8 @@ export const TurnView = (props: {
 }) => {
   const [editing, setEditing] = createSignal(false)
   const [supplying, setSupplying] = createSignal(false)
-  const [comparing, setComparing] = createSignal(false)
+  const [expanded, setComparing] = createSignal(() => props.autoCompare)
+  const comparing = () => expanded() && props.versions.length > 1
   const id = () => props.turn.id
   const index = () => props.versions.findIndex((v) => v.id === id())
   const go = (i: number) => {
@@ -228,7 +231,7 @@ export const TurnView = (props: {
                     </details>
                   )}
                 </Match>
-                <Match when={part().type === "text" && (part() as { text: string })}>
+                <Match when={!comparing() && part().type === "text" && (part() as { text: string })}>
                   {(p) => (
                     <Show when={props.live} fallback={<Prose text={p().text} />}>
                       <Prose text={p().text} open={lastPart(si, pi)} />
@@ -297,6 +300,14 @@ export const TurnView = (props: {
               >
                 <Next />
               </button>
+              <Tip
+                class="icon"
+                label={t("chat.compare")}
+                aria-expanded={comparing() ? "true" : "false"}
+                onClick={() => setComparing(!comparing())}
+              >
+                <CompareIcon />
+              </Tip>
             </span>
           </Show>
           <span class="run-line">
@@ -307,15 +318,14 @@ export const TurnView = (props: {
                 : t("chat.notRecorded")}
           </span>
           <span class="acts">
-            <button
-              type="button"
+            <Tip
               class="icon"
-              aria-label={t("chat.retry")}
+              label={t("chat.retry")}
               disabled={props.busy}
               onClick={() => void run({ kind: "retry", node: id() })}
             >
               <Restore />
-            </button>
+            </Tip>
             <button
               type="button"
               class="icon"
@@ -342,21 +352,10 @@ export const TurnView = (props: {
             >
               <Probe />
             </button>
-            <Show when={props.versions.length > 1}>
-              <button
-                type="button"
-                class="icon"
-                aria-label={t("chat.compare")}
-                aria-pressed={comparing() ? "true" : "false"}
-                onClick={() => setComparing(!comparing())}
-              >
-                <CompareIcon />
-              </button>
-            </Show>
           </span>
         </div>
       </Show>
-      <Show when={comparing() && props.versions.length > 1}>
+      <Show when={comparing()}>
         <Compare versions={props.versions} current={id()} busy={props.busy} onPick={(i) => go(i)} />
       </Show>
     </section>

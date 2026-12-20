@@ -1,3 +1,6 @@
+import { type ConnectionCode, ConnectionError } from "./connection-errors.ts"
+export { ConnectionCode, ConnectionError, NoModel } from "./connection-errors.ts"
+import { ChatSamplingDefaults } from "./sampling.ts"
 import { ModelId, ProviderId, SecretId } from "./ids.ts"
 // The player's model providers, two levels (Cherry Studio's shape, issue #33): a provider is one service with one key
 // and an endpoint per format it speaks, and the models picked from it, each with its own overrides. A pick (provider,
@@ -7,7 +10,7 @@ import { ModelId, ProviderId, SecretId } from "./ids.ts"
 import { Schema } from "effect"
 import { ProxySetting } from "./proxy.ts"
 import type { Connection } from "./connection.ts"
-import { normalize, UrlError, type Format, UrlCode } from "./url.ts"
+import { normalize, UrlError, type Format } from "./url.ts"
 
 const Format = Schema.Literals(["anthropic", "openai-compatible", "gemini"])
 const Endpoint = Schema.Struct({ url: Schema.String, exactPrefix: Schema.optionalKey(Schema.Boolean) })
@@ -17,6 +20,7 @@ export const ModelEntry = Schema.Struct({
   format: Schema.optionalKey(Format), // over the provider's defaultFormat
   effort: Schema.optionalKey(Schema.Literals(["off", "low", "medium", "high", "max"])),
   maxOutputTokens: Schema.optionalKey(Schema.Number),
+  chatSampling: Schema.optionalKey(ChatSamplingDefaults),
   capabilities: Schema.optionalKey(
     Schema.Struct({
       tools: Schema.optionalKey(Schema.Boolean),
@@ -79,24 +83,6 @@ export const hint = (value: string): string =>
   value.length >= 16 ? `${value.slice(0, 6)}****${value.slice(-4)}` : "****"
 export const secretView = ({ value, ...s }: Secret): SecretView => ({ ...s, hint: hint(value) })
 
-/** Why a model has no connection, for a client to word (`message` stays for the CLI and logs): a URL refused keeps
- *  url.ts's code. */
-export const ConnectionCode = Schema.Union([
-  Schema.Literals([
-    "provider-missing",
-    "provider-disabled",
-    "provider-no-model",
-    "provider-no-endpoint",
-    "provider-no-key",
-  ]),
-  UrlCode,
-])
-export type ConnectionCode = typeof ConnectionCode.Type
-export class ConnectionError extends Schema.TaggedError<ConnectionError>()("tavern/ConnectionError", {
-  code: ConnectionCode,
-  message: Schema.String,
-}) {}
-
 /** One model of one provider as a Connection: the model's format or the provider's default, that format's endpoint,
  *  the key. What is missing fails here, naming the provider; nothing falls back. */
 export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): Connection => {
@@ -126,17 +112,11 @@ export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): C
     ...(p.proxy !== undefined && { proxy: p.proxy }),
     ...(m.effort !== undefined && { effort: m.effort }),
     ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
+    ...(m.chatSampling && { chatSampling: m.chatSampling }),
   }
 }
 
 export interface ListedModel {
   id: ModelId
   format?: Format
-}
-
-export class NoModel extends Schema.TaggedError<NoModel>()("tavern/NoModel", {}) {
-  readonly code = "no-model" as const
-  override get message() {
-    return "no model: pick a default model in settings"
-  }
 }
