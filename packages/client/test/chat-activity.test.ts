@@ -1,35 +1,104 @@
 import assert from "node:assert/strict"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { test } from "vite-plus/test"
-import { describe, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
+import { chatIndex, describe, errorKey, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
 
-const table: Record<string, string> = { "card:ferry": "渡口", "pack:pack-1": "默认写作包" }
+const table: Record<string, string> = {
+  "card:ferry": "渡口",
+  "card:card-607d494c": "舒恩",
+  "pack:pack-1": "默认写作包",
+  "setting:pack-1": "默认写作包",
+  "draft:d-lamp": "灯铺",
+  "receipt:r-pack": "默认写作包",
+}
 const names: Names = (kind, id) => table[`${kind}:${id}`]
 const inline = (value: unknown) => ({ storage: "inline", value }) as never
-const call = (name: string, input: unknown, output?: unknown, status = "completed") =>
-  ({ toolCallId: name, name, input, status, ...(output !== undefined && { output: inline(output) }) }) as never
+const blob = () =>
+  ({ storage: "blob", hash: "0".repeat(64), head: "", tail: "", totalLines: 100, byteLength: 9999 }) as never
+const call = (name: string, input: unknown, output?: unknown, status = "completed", extra?: Record<string, unknown>) =>
+  ({
+    toolCallId: name,
+    name,
+    input,
+    status,
+    ...(output !== undefined && { output: inline(output) }),
+    ...extra,
+  }) as never
 
-test("draft history follows successful changes across turns on the chosen branch", () => {
-  const edit = call(
+test("draft and receipt index follows changes across turns, including chained draft edits and blobs", () => {
+  const firstDraft = call(
     "cards_draft",
-    { edit: { draft: "old" } },
-    { draft: { title: "灯铺", card: "lamp" }, replaced: "old" },
+    { edit: { card: "card-607d494c", revision: "rev", set: [] }, summary: "补全人设" },
+    { draft: { id: "d-1", card: "card-607d494c", title: "舒恩" } },
+    "completed",
+    { draftId: "d-1" },
   )
-  assert.equal(describe(edit, names).object, "灯铺")
-  const drop = call("cards_discard", { draft: "new" }, { withdrawn: "new" })
-  assert.equal(describe(drop, names).verb, "trace.cardsDiscard")
+  // A second edit on the first draft whose output went to a blob still inherits the title/card and retires d-1.
+  const secondDraft = {
+    toolCallId: "d2",
+    name: "cards_draft",
+    input: { edit: { draft: "d-1", set: [] }, summary: "再改一遍" },
+    status: "completed",
+    output: blob(),
+    draftId: "d-2",
+  } as unknown as ChatLiveToolCall
+  const drop = call("cards_discard", { draft: "d-2" }, { withdrawn: "d-2" })
+  const applied = call(
+    "config_apply",
+    { target: { kind: "pack", id: "pack-1" }, changes: [] },
+    { receipt: { id: "r-1", targetKind: "pack", targetId: "pack-1" } },
+    "completed",
+    { receiptId: "r-1" },
+  )
   const turn = (...calls: ChatLiveToolCall[]) => ({
     steps: [{ parts: calls.map((call) => ({ type: "tool-call" as const, call })) }],
   })
-  const first = turn(edit, call("cards_draft", { edit: { draft: "new" } }, { ok: false }))
+  const failed = call("cards_draft", { edit: { draft: "d-2" } }, { ok: false })
+  const idx = chatIndex([turn(firstDraft, secondDraft, failed, applied), turn(drop)])
   assert.deepEqual(
-    [...retiredDrafts([first, turn(drop)])],
+    [...idx.retired],
     [
-      ["old", "replaced"],
-      ["new", "withdrawn"],
+      ["d-1", "replaced"],
+      ["d-2", "withdrawn"],
     ],
   )
-  assert.deepEqual([...retiredDrafts([first])], [["old", "replaced"]])
+  assert.deepEqual(idx.drafts.get("d-1"), { title: "舒恩", card: "card-607d494c" })
+  assert.deepEqual(idx.drafts.get("d-2"), { title: "舒恩", card: "card-607d494c" })
+  assert.deepEqual(idx.receipts.get("r-1"), { kind: "pack", id: "pack-1" })
+  assert.deepEqual([...retiredDrafts([turn(firstDraft, secondDraft)])], [["d-1", "replaced"]])
+})
+
+test("cards and drafts resolve to semantic titles and never leak opaque draft or receipt ids", () => {
+  // cards_draft resolves shelf card id through names even if draft.title is absent
+  assert.equal(
+    describe(call("cards_draft", { edit: { card: "card-607d494c" } }, { draft: { card: "card-607d494c" } }), names)
+      .object,
+    "舒恩",
+  )
+  // cards_draft editing a draft resolves via names("draft", ...), and omits unknown opaque draft ids
+  assert.equal(
+    describe(call("cards_draft", { edit: { draft: "d-lamp" } }, { ok: false, errors: 1 }), names).object,
+    "灯铺",
+  )
+  assert.equal(
+    describe(call("cards_draft", { edit: { draft: "d-4e172f016d09" } }, { ok: false, errors: 1 }), names).object,
+    undefined,
+  )
+  // cards_discard resolves known drafts and omits unknown opaque draft ids
+  assert.equal(describe(call("cards_discard", { draft: "d-lamp" }), names).object, "灯铺")
+  assert.equal(describe(call("cards_discard", { draft: "d-4e172f016d09" }), names).object, undefined)
+  // cards_read and prompt_preview support draft inputs
+  assert.equal(describe(call("cards_read", { draft: "d-lamp" }), names).object, "灯铺")
+  assert.equal(describe(call("prompt_preview", { draft: "d-lamp" }, { messages: [{}] }), names).object, "灯铺")
+  // cards_list is recognized as its own verb with card count
+  assert.deepEqual(describe(call("cards_list", {}, { cards: [{ id: "ferry" }, { id: "card-607d494c" }] }), names), {
+    orb: "searching",
+    verb: "trace.cardsList",
+    result: { key: "trace.cards", params: { n: 2 } },
+  })
+  // receipts_undo resolves target via receipt index when output is absent (running/failed) and never leaks r-...
+  assert.equal(describe(call("receipts_undo", { id: "r-pack" }, undefined, "failed"), names).object, "默认写作包")
+  assert.equal(describe(call("receipts_undo", { id: "r-452340a008bc" }, undefined, "failed"), names).object, undefined)
 })
 
 test("a call names what it touches by the library's name, and what came of it", () => {
@@ -38,6 +107,8 @@ test("a call names what it touches by the library's name, and what came of it", 
     verb: "trace.cardsRead",
     object: "渡口",
   })
+  // config_read resolves setting ids via names("setting", id) even before output arrives
+  assert.equal(describe(call("config_read", { ids: ["pack-1"] }, undefined, "running"), names).object, "默认写作包")
   const read = describe(
     call(
       "config_read",
@@ -70,22 +141,53 @@ test("a finding against the model is amiss, a clean one is not", () => {
   assert.deepEqual([good.result, good.amiss], [{ key: "trace.passed" }, undefined])
 })
 
-test("a script is said by the operations it called", () => {
+test("a script summarizes its host calls as localized verb keys, capped at three", () => {
   const ran = describe(
     call(
       "code_run",
       { script: "…" },
-      { calls: [{ name: "world.act" }, { name: "world.act" }, { name: "docs.search", status: "error" }] },
+      {
+        calls: [
+          { name: "world.act" },
+          { name: "world.act" },
+          { name: "world.patch" },
+          { name: "world.holds" },
+          { name: "docs.search", status: "error" },
+          { name: "cards.read" },
+        ],
+      },
     ),
     names,
   )
-  assert.equal(ran.object, "world.act · docs.search")
+  assert.deepEqual(ran.kinds, ["trace.worldAct", "trace.worldPatch", "trace.worldHolds"])
+  assert.equal(ran.kindsMore, 2)
   assert.deepEqual(ran.result, { key: "trace.failedCalls", params: { n: 1 } })
+})
+
+test("structured tool error codes map to short localized phrases", () => {
+  assert.equal(errorKey("conflict"), "chat.call.conflict")
+  assert.equal(errorKey("rejected"), "chat.call.rejected")
+  assert.equal(errorKey("sandbox-fault"), "chat.call.scriptFailed")
+  assert.equal(errorKey("timeout"), "chat.call.timeout")
+  assert.equal(errorKey("unavailable"), "chat.call.unavailable")
+  assert.equal(errorKey("not_found"), "chat.call.notFound")
+  assert.equal(errorKey("anything_else"), "chat.call.failed")
+  assert.equal(errorKey(undefined), "chat.call.failed")
 })
 
 test("input the model left out or wrote wrong still reads as a line", () => {
   for (const input of [null, "text", [], { card: 3, target: "x", ids: "routing", names: [1] }])
-    for (const name of ["cards_read", "config_apply", "config_read", "catalog_inspect", "code_run", "mcp_unknown"])
+    for (const name of [
+      "cards_list",
+      "cards_read",
+      "cards_draft",
+      "cards_discard",
+      "config_apply",
+      "config_read",
+      "catalog_inspect",
+      "code_run",
+      "mcp_unknown",
+    ])
       assert.ok(describe(call(name, input), names).verb)
   assert.equal(describe(call("mcp_unknown", {}), names).object, "mcp_unknown")
 })

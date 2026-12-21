@@ -2,22 +2,22 @@ import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/ca
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { createContext, useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { editCard } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
-import { describe, type retiredDrafts } from "./chat-activity.ts"
+import { describe } from "./chat-activity.ts"
 import { Changes, changesOf, type Change } from "./chat-diff.tsx"
-import { named, ToolIcon, useNames } from "./chat-trace.tsx"
+import { ChatHistory, named, ToolIcon, useNames } from "./chat-trace.tsx"
 import { Code } from "./code.tsx"
 import { outline } from "./outline.ts"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close } from "./icons.tsx"
-import { cards, hats, packs, personas, providers, routing } from "./library.ts"
+import { cards, cardTitle, hats, packs, personas, providers, routing } from "./library.ts"
 
 import { notify } from "./toast.ts"
 
@@ -142,9 +142,10 @@ type Artifact = { id: string; call: ChatLiveToolCall }
 const targets = { routing, provider: providers, persona: personas, hat: hats, pack: packs, card: cards }
 
 export const ReceiptCard = (props: Artifact) => {
+  const history = useContext(ChatHistory)
   const [state, setState] = createSignal<ReceiptStanding | "missing" | "failed">()
   const [retry, setRetry] = createSignal(0)
-  const [summary, setSummary] = createSignal<string>()
+  const [loaded, setLoaded] = createSignal<ReceiptView>()
   const undo = async () => {
     const id = props.id
     try {
@@ -156,13 +157,20 @@ export const ReceiptCard = (props: Artifact) => {
     }
   }
   const reload = () => setRetry((n) => n + 1)
+  const plan = () => props.call.input as Partial<PlannedWrite>
   // A later tool, an outside client or another tab can move the target. Its library refresh invalidates the standing.
-  const target = createMemo(() =>
-    props.call.name === "config_apply" ? (props.call.input as PlannedWrite).target.kind : undefined,
+  const target = createMemo(
+    () => {
+      const view = loaded()
+      if (view) return { kind: view.receipt.targetKind, id: view.receipt.targetId }
+      if (props.call.name === "config_apply" && plan().target) return plan().target
+      return history().receipts.get(props.id)
+    },
+    { equals: (a, b) => a?.kind === b?.kind && a?.id === b?.id },
   )
   createEffect(
     () => {
-      const kind = target()
+      const kind = target()?.kind
       if (kind) targets[kind]()
       retry()
       return props.id
@@ -172,7 +180,7 @@ export const ReceiptCard = (props: Artifact) => {
       void readReceipt(id, ctl.signal).then(
         (view) => {
           if (ctl.signal.aborted) return
-          setSummary(view.receipt.summary)
+          setLoaded(view)
           setState(view.standing)
         },
         (error: unknown) => {
@@ -183,9 +191,12 @@ export const ReceiptCard = (props: Artifact) => {
       return () => ctl.abort()
     },
   )
-  const plan = () => props.call.input as Partial<PlannedWrite>
   const names = useNames()
-  const line = createMemo(() => describe({ name: "config_apply", input: props.call.input }, names))
+  const line = createMemo(() => {
+    const t = target()
+    return describe({ name: "config_apply", input: t ? { target: { kind: t.kind, id: t.id } } : {} }, names)
+  })
+  const changes = createMemo(() => changesOf(plan().changes ?? loaded()?.changes))
   return (
     <div class="chat-receipt" data-standing={state()}>
       <div class="row title">
@@ -216,18 +227,17 @@ export const ReceiptCard = (props: Artifact) => {
           </Match>
         </Switch>
       </div>
-      <p data-selectable>{summary() ?? plan().summary}</p>
-      <Changes changes={changesOf(plan().changes)} />
+      <p data-selectable>{loaded()?.receipt.summary ?? plan().summary}</p>
+      <Changes changes={changes()} />
     </div>
   )
 }
 
 type Preview = { changes: readonly Change[]; card: unknown }
-export const DraftHistory = createContext<() => ReturnType<typeof retiredDrafts>>(() => new Map())
 export const DraftCard = (props: Artifact) => {
-  const history = useContext(DraftHistory)
+  const history = useContext(ChatHistory)
   const [missing, setMissing] = createSignal(false)
-  const retired = () => history().get(props.id) ?? (missing() ? "withdrawn" : undefined)
+  const retired = () => history().retired.get(props.id) ?? (missing() ? "withdrawn" : undefined)
   const gone = (error: unknown) => {
     if (!(error instanceof Error && "code" in error && error.code === "not-found")) return false
     setMissing(true)
@@ -318,7 +328,9 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
     await show(card, receipt?.receipt.id)
   }
   if (!draft.base) return apply()
-  ask(t("chat.applyDraft", { card: draft.base.card }), () => void apply().catch(failed), "chat.openDraft", "primary")
+  const baseCard = registry.get(cards).find((c) => c.id === draft.base!.card)
+  const label = (baseCard && cardTitle(baseCard)) || draft.title || draft.base.card
+  ask(t("chat.applyDraft", { card: label }), () => void apply().catch(failed), "chat.openDraft", "primary")
 }
 
 export const OpenDraft = (props: { id: string; gone?: (error: unknown) => boolean }) => {

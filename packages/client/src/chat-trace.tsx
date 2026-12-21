@@ -8,9 +8,18 @@ import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Dynamic, type JSX } from "@solidjs/web"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createContext, createMemo, createSignal, For, Match, Show, Switch, useContext } from "solid-js"
 import { read } from "./bridge.ts"
-import { describe, type Line, type Names, type Now, type Phrase } from "./chat-activity.ts"
+import {
+  describe,
+  EMPTY_INDEX,
+  errorKey,
+  type ChatIndex,
+  type Line,
+  type Names,
+  type Now,
+  type Phrase,
+} from "./chat-activity.ts"
 import { Changes, changesOf } from "./chat-diff.tsx"
 import { bytes } from "./chat-view.ts"
 import { blob } from "./chat-wire.ts"
@@ -42,15 +51,40 @@ import { Prose } from "./prose.tsx"
 import { notify } from "./toast.ts"
 import { Orb } from "./turn-status.tsx"
 
-/** The library's names for the ids a call carries. Read inside JSX or a memo: it follows the library. */
+/** Conversation-scoped index of drafts and receipts on the active branch (provided by ChatPage). */
+export const ChatHistory = createContext<() => ChatIndex>(() => EMPTY_INDEX)
+
+/** The library's and conversation's names for the ids a call carries. Read inside JSX or a memo: it follows both. */
 export const useNames = (): Names => {
   const shelf = read(cards)
+  const history = useContext(ChatHistory)
   const tables = { provider: read(providers), persona: read(personas), hat: read(hats), pack: read(packs) }
+  const settingName = (id: string): string | undefined => {
+    for (const table of Object.values(tables)) {
+      const hit = table().find((row) => row.id === id)?.name
+      if (hit) return hit
+    }
+    return undefined
+  }
+  const cardName = (id: string): string | undefined => {
+    const row = shelf().find((c) => c.id === id)
+    return row ? cardTitle(row) : undefined
+  }
   return (kind, id) => {
     if (kind === "routing") return undefined
-    if (kind === "card") {
-      const row = shelf().find((c) => c.id === id)
-      return row && cardTitle(row)
+    if (kind === "card") return cardName(id)
+    if (kind === "setting") return settingName(id)
+    if (kind === "draft") {
+      const ref = history().drafts.get(id)
+      if (!ref) return undefined
+      return ref.title || (ref.card ? cardName(ref.card) : undefined)
+    }
+    if (kind === "receipt") {
+      const target = history().receipts.get(id)
+      if (!target) return undefined
+      if (target.kind === "routing") return t("settings.routing")
+      if (target.kind === "card") return cardName(target.id)
+      return tables[target.kind]().find((row) => row.id === target.id)?.name || undefined
     }
     return tables[kind]().find((row) => row.id === id)?.name || undefined
   }
@@ -67,6 +101,7 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   config_apply: Sliders,
   receipts_list: History,
   receipts_undo: Restore,
+  cards_list: Card,
   cards_read: Card,
   cards_validate: Scales,
   cards_draft: Write,
@@ -88,7 +123,10 @@ export const ToolIcon = (props: { name: string }) => (
 const phrase = (p: Phrase): string => t(p.key, p.params)
 /** What a line is about, as the row's quiet second half: the thing by name, else the kinds it names. */
 const about = (line: Line): string | undefined =>
-  line.object ?? (line.kinds?.length ? line.kinds.map((k) => t(k)).join(" · ") : undefined)
+  line.object ??
+  (line.kinds?.length
+    ? line.kinds.map((k) => t(k)).join(" · ") + (line.kindsMore ? ` +${line.kindsMore}` : "")
+    : undefined)
 /** The same with its kind said first, for a title that stands alone (a receipt, a question). */
 export const named = (line: Line): string | undefined =>
   [...(line.kinds ?? []).map((k) => t(k)), ...(line.object ? [line.object] : [])].join(" · ") || undefined
@@ -173,7 +211,9 @@ const Hits = (props: { items: readonly Rec[] }) => (
           <Show when={str(hit["heading"]) && str(hit["title"])}>
             <span class="where">{str(hit["title"])}</span>
           </Show>
-          <Show when={str(hit["snippet"]) || str(hit["description"])}>{(words) => <p>{words()}</p>}</Show>
+          <Show when={str(hit["snippet"]) || str(hit["description"]) || str(hit["summary"])}>
+            {(words) => <p>{words()}</p>}
+          </Show>
         </li>
       )}
     </For>
@@ -229,7 +269,7 @@ export const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
   const input = () => rec(props.call.input)
   const out = () => (props.call.output?.storage === "inline" ? props.call.output.value : undefined)
   const o = () => rec(out())
-  const listed = () => rows(o()["hits"] ?? o()["pages"] ?? o()["results"])
+  const listed = () => rows(o()["hits"] ?? o()["pages"] ?? o()["results"] ?? o()["cards"])
   /** The input and the output as outlines: every call no drawing below claims, and what a drawing leaves unsaid. */
   const plain = (
     <>
@@ -301,7 +341,7 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
   const outcome = (): string | undefined => {
     switch (props.call.status) {
       case "failed":
-        return props.call.error?.message ?? t("chat.call.failed")
+        return t(errorKey(props.call.error?.code))
       case "denied":
         return t("chat.call.denied")
       case "aborted":

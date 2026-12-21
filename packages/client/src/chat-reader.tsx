@@ -33,10 +33,12 @@ import { TurnView } from "./chat-turn.tsx"
 import { ChatFault } from "./chat-fault.tsx"
 import { chatFollow } from "./chat-follow.ts"
 import { ChatWaiting } from "./chat-thought-chain.tsx"
-import { DraftHistory } from "./chat-surfaces.tsx"
-import { retiredDrafts } from "./chat-activity.ts"
+import { ChatHistory } from "./chat-trace.tsx"
+import { chatIndex } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
+import { cards, cardTitle, stories } from "./library.ts"
 import { openStory, reached } from "./pages.ts"
+import { called } from "./stories.ts"
 import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
@@ -232,7 +234,14 @@ export const ChatPage = () => {
   }
   const liveTurn = () => lv()?.view.turn ?? null
   const liveId = createMemo(() => liveTurn()?.id)
-  const retired = createMemo(() => retiredDrafts(turns().map((n) => (liveId() === n.id ? liveTurn()! : n))))
+  const index = createMemo(() => chatIndex(turns().map((n) => (liveId() === n.id ? liveTurn()! : n))))
+  const storyList = read(stories)
+  const shelf = read(cards)
+  const incidentStoryName = (id: StoryId): string | undefined => {
+    const row = storyList()?.stories.find((s) => s.id === id)
+    if (!row) return undefined
+    return called(row) ?? cardTitle(shelf().find((c) => c.id === row.card))
+  }
   const versions = (n: ChatTurn): readonly ChatTurn[] => {
     const c = h()
     return c ? L.children(c.log, n.parent).filter((s) => s.status !== "pending" || s.id === n.id) : [n]
@@ -302,7 +311,12 @@ export const ChatPage = () => {
           {(grant) => (
             <div class="chat-incident">
               <span data-selectable>
-                {t("chat.incidentSource", { story: grant().conversationId, node: grant().nodeId })}
+                {(() => {
+                  const name = incidentStoryName(grant().conversationId)
+                  return name
+                    ? t("chat.incidentNamed", { story: name, node: grant().nodeId })
+                    : t("chat.incidentSource", { story: grant().conversationId, node: grant().nodeId })
+                })()}
               </span>
               <Show when={grant().phase}>{(phase) => <span>{phase()}</span>}</Show>
               <button type="button" class="btn sm ghost" onClick={() => back(grant().conversationId)}>
@@ -345,7 +359,7 @@ export const ChatPage = () => {
                 </Show>
               }
             >
-              <DraftHistory value={retired}>
+              <ChatHistory value={index}>
                 <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
                   {(n) => {
                     const mine = () => (liveId() === n().id ? liveTurn()! : n())
@@ -369,7 +383,7 @@ export const ChatPage = () => {
                     )
                   }}
                 </For>
-              </DraftHistory>
+              </ChatHistory>
               <Show when={out()}>
                 {(o) => (
                   <section class="chat-turn outgoing">
