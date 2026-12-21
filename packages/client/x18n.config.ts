@@ -75,6 +75,7 @@ export default {
       "updater.error*",
       "updater.installAnyway",
       "trace.*",
+      "chat.call.*",
       "chat.sum.*",
     ],
   },

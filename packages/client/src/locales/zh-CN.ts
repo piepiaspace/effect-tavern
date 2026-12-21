@@ -97,7 +97,6 @@ const zh = {
     replaced: "已有新版",
     withdrawn: "已撤回",
     thought: "已思考",
-    steps: "{n} 步操作",
     doneSteps: "完成 {n} 步操作",
   },
   trace: {

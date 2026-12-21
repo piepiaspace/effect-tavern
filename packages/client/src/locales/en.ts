@@ -98,7 +98,6 @@ const en: Dict = {
     replaced: "Superseded",
     withdrawn: "Withdrawn",
     thought: "Reasoned",
-    steps: "{n|action|actions}",
     doneSteps: "Completed {n|action|actions}",
   },
   trace: {
