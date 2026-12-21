@@ -5,6 +5,7 @@ import { Cause, Schema } from "effect"
 // AI_StreamProviderError can carry the provider event in data. A transport failure may have no HTTP status.
 // Connection validation supplies its own code. An unrecognized exception retains its message and stack.
 // This module also runs in the browser and reads the SDK error fields without importing provider drivers.
+import { ProtocolConflict, ProtocolConflictItem } from "./protocol.ts"
 import { ConnectionCode } from "./connection-errors.ts"
 
 export const connectionCodes: Record<ConnectionCode, true> = {
@@ -23,11 +24,12 @@ export const connectionCodes: Record<ConnectionCode, true> = {
   "url-origin": true,
 }
 
-export const FaultCode = Schema.Union([ConnectionCode, Schema.Literals(["internal", "upstream"])])
+export const FaultCode = Schema.Union([ConnectionCode, Schema.Literals(["internal", "upstream", "protocol-conflict"])])
 export type FaultCode = typeof FaultCode.Type
 export const Fault = Schema.Struct({
   code: Schema.mutableKey(FaultCode),
   message: Schema.mutableKey(Schema.String),
+  conflicts: Schema.optionalKey(Schema.Array(ProtocolConflictItem)),
   status: Schema.mutableKey(Schema.optional(Schema.Number)),
   requestId: Schema.mutableKey(Schema.optional(Schema.String)),
   body: Schema.mutableKey(Schema.optional(Schema.String)),
@@ -39,7 +41,10 @@ export const Fault = Schema.Struct({
 })
 export type Fault = typeof Fault.Type
 export const isFaultCode = (code: unknown): code is FaultCode =>
-  code === "upstream" || code === "internal" || (typeof code === "string" && Object.hasOwn(connectionCodes, code))
+  code === "protocol-conflict" ||
+  code === "upstream" ||
+  code === "internal" ||
+  (typeof code === "string" && Object.hasOwn(connectionCodes, code))
 
 const MASK = "****"
 
@@ -94,6 +99,8 @@ export const readFault = (error: unknown): Fault => {
     if (cause instanceof Error) original = cause
     if (Array.isArray(cause.errors)) attempts ??= cause.errors.length
     if (Schema.is(Fault)(cause.fault)) return { ...cause.fault, ...(attempts && { attempts }) }
+    if (cause instanceof ProtocolConflict)
+      return { code: cause.code, message: mask(cause.message), conflicts: cause.conflicts }
     if (typeof cause.code === "string" && Object.hasOwn(connectionCodes, cause.code))
       return { code: cause.code as ConnectionCode, message: mask(String(cause.message)) }
     if (cause.name === "AI_APICallError" || cause.name === "AI_StreamProviderError") {

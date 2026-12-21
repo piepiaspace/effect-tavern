@@ -28,6 +28,13 @@ export type StepEvent =
       readonly toolCallId: string
       readonly name: string
     }
+  | {
+      readonly kind: "tool-input-delta"
+      readonly step: number
+      readonly part: number
+      readonly toolCallId: string
+      readonly delta: string
+    }
   /** The call's arguments are whole (as parsed; an invalid call is answered by the loop, not run). */
   | {
       readonly kind: "tool-call"
@@ -169,6 +176,11 @@ export const streamStep = (
               case "tool-input-start": {
                 const i = open(p.id, { type: "tool-call", toolCallId: p.id, toolName: p.toolName })
                 return emit({ kind: "tool-input", step, part: i, toolCallId: p.id, name: p.toolName })
+              }
+              case "tool-input-delta": {
+                const part = at.get(p.id)
+                if (part === undefined) return
+                return emit({ kind: "tool-input-delta", step, part, toolCallId: p.id, delta: p.delta })
               }
               case "tool-call": {
                 const known = at.get(p.toolCallId)

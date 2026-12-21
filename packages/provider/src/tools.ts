@@ -14,6 +14,8 @@ export interface ToolContext {
   toolCallId: string
   /** Aborted when the run stops, times out or is interrupted: a promise tool must honor it. */
   signal: AbortSignal
+  /** Register evidence of a successful read only once the loop accepts its response within budget. */
+  onAccepted?: (apply: () => void) => void
 }
 export interface LoopTool {
   description: string

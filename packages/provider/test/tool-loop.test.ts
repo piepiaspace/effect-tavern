@@ -118,8 +118,10 @@ it.effect("a multi-step run streams reasoning with its metadata, text, the calls
         "reasoning",
         "text",
         "tool-input",
+        "tool-input-delta",
         "tool-call",
         "tool-input",
+        "tool-input-delta",
         "tool-call",
         "step-end",
         "tool-start",
@@ -545,5 +547,185 @@ it.effect("the event stream ends on done once and can be consumed as a plain str
     )
     assert.equal(kinds.filter((k) => k === "done").length, 1)
     assert.equal(kinds.at(-1), "done")
+  }),
+)
+
+const narrative = (seen: unknown[] = []): ToolLoopOptions => ({
+  tools: {
+    lookup: lookup(seen),
+    deliver: loopTool(Schema.Struct({ text: Schema.String }), "Narrate", async () => ({
+      ok: true,
+      value: "delivered",
+    })),
+  },
+  completion: { tool: "deliver", streamTextField: "text" },
+  budget: { maxSteps: 2 },
+})
+const prose = (events: ToolLoopEvent[]) => events.flatMap((e) => (e.kind === "deliver-text" ? [e.text] : []))
+const passage = 'Her lamp\nsaid "hello". 🕯️'
+
+it.effect("only delivery arguments stream as prose, with or without a preceding probe or buffered driver", () =>
+  Effect.forEach(
+    [false, true],
+    (bufferedTools) =>
+      Effect.forEach(
+        [false, true],
+        (probe) =>
+          Effect.gen(function* () {
+            const { model, requests } = scripted([
+              ...(probe ? [{ text: "Checking now.", toolCalls: [call("lookup", { key: "lamp" })] }] : []),
+              { bufferedTools, text: "All set.", toolCalls: [call("deliver", { text: passage })] },
+            ])
+            const { events, outcome } = yield* run(model, narrative())
+            assert.equal(outcome.status, "completed")
+            assert.equal(requests.length, probe ? 2 : 1)
+            assert.equal(prose(events).join(""), passage)
+            assert.equal(prose(events).length === 1, bufferedTools)
+            assert.ok(events.every((e) => e.kind !== "deliver-text" || e.step === requests.length - 1))
+            assert.match(JSON.stringify(outcome.trace.at(-1)?.response), /All set/)
+          }),
+        { discard: true },
+      ),
+    { discard: true },
+  ),
+)
+
+it.effect("stop keeps just what the delivery decoder emitted, empty while exploring", () =>
+  Effect.forEach(
+    [true, false],
+    (exploring) =>
+      Effect.gen(function* () {
+        const { signal, stop } = stopper()
+        const { model } = scripted([
+          { delay: 4, text: exploring ? "Looking for details." : "", toolCalls: [call("deliver", { text: passage })] },
+        ])
+        const { outcome, events } = yield* run(model, { ...narrative(), stop: signal }, (e) => {
+          if (e.kind === (exploring ? "text" : "deliver-text")) stop()
+        })
+        assert.equal(outcome.status, "stopped")
+        const kept = prose(events).join("")
+        assert.ok(passage.startsWith(kept) && kept.length < passage.length)
+        assert.equal(kept.length === 0, exploring)
+        if (!exploring) assert.equal(outcome.trace[0].calls[0].status, "aborted")
+      }),
+    { discard: true },
+  ),
+)
+
+it.effect("length before JSON closes keeps the decoded prefix and closes the open call", () =>
+  Effect.gen(function* () {
+    const { model } = scripted([
+      {
+        text: "",
+        cut: true,
+        toolCalls: [{ ...call("deliver"), rawInput: '{"text":"艾琳\\n抬头\\uD83D', unclosed: true }],
+      },
+    ])
+    const { outcome, events } = yield* run(model, narrative())
+    assert.equal(outcome.status === "budget_exhausted" && outcome.reason, "output_tokens")
+    assert.equal(prose(events).join(""), "艾琳\n抬头")
+    assert.equal(outcome.trace[0].calls[0].status, "aborted")
+  }),
+)
+
+it.effect("the first delivery locks out parallel probes and duplicate deliveries in either order", () =>
+  Effect.gen(function* () {
+    const seen: unknown[] = []
+    const { model } = scripted([
+      {
+        text: "",
+        toolCalls: [
+          call("lookup", { key: "door" }),
+          call("deliver", { text: passage }),
+          call("lookup", { key: "lamp" }),
+          call("deliver", { text: "second" }),
+        ],
+      },
+    ])
+    const { outcome, events } = yield* run(model, narrative(seen))
+    assert.equal(outcome.status, "completed")
+    assert.equal(prose(events).join(""), passage)
+    assert.deepEqual(seen, [])
+    assert.deepEqual(
+      outcome.trace[0].calls.map((c) => c.status),
+      ["aborted", "completed", "aborted", "aborted"],
+    )
+    assert.equal(events.filter((e) => e.kind === "tool-end").length, 4)
+  }),
+)
+
+it.effect("plain replies never finish a delivery, and malformed arguments can be corrected before prose begins", () =>
+  Effect.gen(function* () {
+    const plain = scripted([{ text: "notes" }, { text: "more notes" }])
+    const { events, outcome } = yield* run(plain.model, narrative())
+    assert.equal(outcome.status === "budget_exhausted" && outcome.reason, "steps")
+    assert.match(wireText(plain.requests[1]), /Call deliver/)
+    assert.deepEqual(prose(events), [])
+    yield* Effect.forEach(
+      [{}, { text: 3 }],
+      (args) =>
+        Effect.gen(function* () {
+          const { model } = scripted([
+            { text: "skip", toolCalls: [call("deliver", args)] },
+            { text: "", toolCalls: [call("deliver", { text: "ok" })] },
+          ])
+          const retried = yield* run(model, narrative())
+          assert.equal(retried.outcome.trace[0].calls[0].status, "failed")
+          assert.equal(retried.outcome.status, "completed")
+          assert.deepEqual(prose(retried.events), ["ok"])
+        }),
+      { discard: true },
+    )
+  }),
+)
+
+it.effect("input caps refuse unsent requests and include actual prior usage", () =>
+  Effect.gen(function* () {
+    const { model, requests } = scripted([
+      { text: "", toolCalls: [call("lookup", { key: "lamp" })], usage: { input: 10000 } },
+    ])
+    const first = yield* run(model, { tools: { lookup: lookup() }, budget: { maxStepInputTokens: 20 } })
+    assert.equal(first.outcome.status === "budget_exhausted" && first.outcome.reason, "step_input_tokens")
+    assert.equal(first.outcome.trace.length, 0)
+    assert.equal(requests.length, 0)
+    const next = yield* run(model, { tools: { lookup: lookup() }, budget: { maxTotalInputTokens: 10000 } })
+    assert.equal(next.outcome.status === "budget_exhausted" && next.outcome.reason, "total_input_tokens")
+    assert.equal(next.outcome.trace.length, 1)
+    assert.equal(requests.length, 1)
+  }),
+)
+
+it.effect("an oversized UTF-8 result registers no evidence and goes back as an error, never a clipped success", () =>
+  Effect.gen(function* () {
+    const { model, requests } = scripted([
+      { text: "", toolCalls: [call("read", { size: 6000 })] },
+      { text: "", toolCalls: [call("read", { size: 2 })] },
+      { text: "ok" },
+    ])
+    const accepted: number[] = []
+    const read = loopTool(Schema.Struct({ size: Schema.Int }), "Read", async ({ size }, ctx) => {
+      ctx.onAccepted?.(() => accepted.push(size))
+      return { ok: true, value: "字".repeat(size) }
+    })
+    const { outcome } = yield* run(model, { tools: { read }, budget: { maxSteps: 3 } })
+    assert.deepEqual(accepted, [2])
+    assert.equal(outcome.trace[0].calls[0].status, "failed")
+    assert.match(wireText(requests[1]), /result_too_large/)
+    assert.doesNotMatch(wireText(requests[1]), /字/)
+    assert.match(wireText(requests[2]), /字字/)
+  }),
+)
+
+it.effect("malformed delivery after a visible prefix fails without a second draft", () =>
+  Effect.gen(function* () {
+    const { model, requests } = scripted([
+      { text: "notes", toolCalls: [{ ...call("deliver"), rawInput: '{"text":"Visible prefix",' }] },
+    ])
+    const events: ToolLoopEvent[] = []
+    const error = yield* Effect.flip(drainToolLoop(runToolLoop(model, input, narrative()), (e) => events.push(e)))
+    assert.match(error.message, /Invalid delivery/)
+    assert.equal(requests.length, 1)
+    assert.equal(prose(events).join(""), "Visible prefix")
+    assert.equal(error.trace[0].calls[0].status, "failed")
   }),
 )

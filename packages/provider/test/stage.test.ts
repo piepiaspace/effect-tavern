@@ -137,7 +137,7 @@ test("Schema and domain errors become native tool results; a failed batch cannot
   assert.match(JSON.stringify(requests[2].prompt), /negative/)
 })
 
-test("Completion must be last; wrong ordering never invokes its validator", async () => {
+test("Completion closes companion calls before they can run", async () => {
   let finished = 0
   const { model } = script([[call("f", "finish"), call("a", "read")], [call("f2", "finish")]])
   const o = options()
@@ -148,6 +148,11 @@ test("Completion must be last; wrong ordering never invokes its validator", asyn
   const out = await run(model, o)
   assert.equal(out.status, "completed")
   assert.equal(finished, 1)
+  assert.equal(out.trace.length, 1)
+  assert.deepEqual(
+    out.trace[0].calls.map((c) => c.status),
+    ["completed", "aborted"],
+  )
 })
 
 test("Unexpected tool failures abort before subsequent effects and expose the trace", async () => {
@@ -169,6 +174,10 @@ test("Unexpected tool failures abort before subsequent effects and expose the tr
   assert.match(err.message, /storage unavailable/)
   assert.deepEqual(err.trace[0].calls[0].result, { ok: true, value: "evidence" })
   assert.equal(finished, false)
+  assert.deepEqual(
+    err.trace[1].calls.map((c) => c.status),
+    ["aborted", "aborted"],
+  )
 })
 
 test("A repeated ID with changed arguments is a protocol failure, never a second mutation", async () => {
@@ -297,7 +306,16 @@ it.effect("a tool that ignores abort and returns late changes nothing", () =>
     )
     assert.deepEqual(
       events.map((e) => (e.kind === "done" ? e.outcome.status : e.kind)),
-      ["step-start", "tool-input", "tool-call", "step-end", "tool-start", "tool-end", "budget_exhausted"],
+      [
+        "step-start",
+        "tool-input",
+        "tool-input-delta",
+        "tool-call",
+        "step-end",
+        "tool-start",
+        "tool-end",
+        "budget_exhausted",
+      ],
     )
   }),
 )

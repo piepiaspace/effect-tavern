@@ -58,7 +58,7 @@ const parseJsonKey = (raw: string): string => {
 /** Pure incremental JSON prefix decoder for `{ "text": "..." }` tool arguments.
  *  Handles arbitrary chunk boundaries (including split `\n`, `\"`, `\\`, and `\uXXXX` + UTF-16 surrogate pairs),
  *  preceding keys/whitespace, sloppy raw control characters, and truncated/unclosed JSON on stop or `MAX_TOKENS`. */
-export const narrativeDecoder = (): ((delta: string) => string) => {
+export const narrativeDecoder = (field = "text"): ((delta: string) => string) => {
   let depth = 0
   let inStr = false
   let strEsc = false
@@ -133,7 +133,7 @@ export const narrativeDecoder = (): ((delta: string) => string) => {
         else if (ch === '"') {
           inStr = false
           if (depth === 1 && expect === "key") {
-            wantText = parseJsonKey(keyRaw) === "text"
+            wantText = parseJsonKey(keyRaw) === field
             expect = "colon"
           } else if (depth === 1 && expect === "val") expect = "key"
         }

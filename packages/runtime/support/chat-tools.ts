@@ -270,7 +270,11 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
 
       // open while the player's stream drops: the next attach carries it, and its answer reaches the run
       const dropped = read(gate.begin(S.command({ kind: "send", input: { text: "Last." } }), { answers: true }))
-      yield* until("asked", () => !!asked(dropped.seen))
+      // Questions travel through the gate directly. The tool-start frame arrives through the model stream.
+      yield* until(
+        "asked and running",
+        () => !!asked(dropped.seen) && dropped.seen.some((e) => e.kind === "tool-start"),
+      )
       yield* Fiber.interrupt(dropped.fiber)
       yield* tick
       const back = gate.attach({ answers: true })!

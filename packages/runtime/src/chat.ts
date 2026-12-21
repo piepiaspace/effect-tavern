@@ -279,7 +279,9 @@ export const ChatTurn = Schema.Struct({
   /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
   steps: Schema.Array(ChatStepFact),
   /** `steps` is only on turns kept from when a run had a limit of steps: a run has none now. */
-  truncation: Schema.optionalKey(Schema.Literals(["output_tokens", "steps", "content-filter", "timeout"])),
+  truncation: Schema.optionalKey(
+    Schema.Literals(["output_tokens", "step_input_tokens", "total_input_tokens", "steps", "content-filter", "timeout"]),
+  ),
   /** Time and usage of all model requests, retained even after their call records expire. */
   stats: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, ms: Schema.Finite, usage: Usage })),
   /** The upstream failure (masked, no stack). */

@@ -42,6 +42,8 @@ export interface FakeReply {
   reasoning?: string
   reasoningMetadata?: Record<string, Record<string, string>>
   cut?: boolean
+  /** A driver returning complete tool calls without argument deltas. */
+  bufferedTools?: boolean
   delay?: number
   finishReason?: FinishReason
   rawFinishReason?: string
@@ -62,7 +64,10 @@ const pieces = (s: string) => s.match(/[^]{1,8}/g) ?? []
 
 /** A whole answer as a provider streams it: each part opened, its text or arguments in eight-character deltas, closed;
  *  then the finish with the answer's usage. `unclosed`: tool call ids whose arguments never close. */
-export const streamOf = (result: FakeResult, options: { delay?: number; unclosed?: ReadonlySet<string> } = {}) => ({
+export const streamOf = (
+  result: FakeResult,
+  options: { bufferedTools?: boolean; delay?: number; unclosed?: ReadonlySet<string> } = {},
+) => ({
   stream: simulateReadableStream<StreamPart>({
     chunkDelayInMs: options.delay ?? null,
     chunks: [
@@ -86,6 +91,7 @@ export const streamOf = (result: FakeResult, options: { delay?: number; unclosed
           ]
         }
         if (p.type === "tool-call") {
+          if (options.bufferedTools) return [p]
           const id = p.toolCallId
           return [
             { type: "tool-input-start" as const, id, toolName: p.toolName },
@@ -146,7 +152,11 @@ export const fake = (
     doStream: async (o) => {
       const r = await reply(o)
       const { unclosed, ...result } = answer(r)
-      return streamOf(result, { ...(r.delay && { delay: r.delay }), unclosed })
+      return streamOf(result, {
+        ...(r.bufferedTools && { bufferedTools: true }),
+        ...(r.delay && { delay: r.delay }),
+        unclosed,
+      })
     },
   }),
 })

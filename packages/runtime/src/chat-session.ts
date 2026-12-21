@@ -278,6 +278,9 @@ export const makeChatSession = ({
       const onLoop = (e: ToolLoopEvent) => {
         if (signal.aborted?.()) return
         switch (e.kind) {
+          case "deliver-text":
+          case "tool-input-delta":
+            return
           case "step-start":
             // the step before ended with its tools settled: what it did is kept before the next is asked
             if (e.step > 0 && now().steps.some((s) => s.parts.some((q) => q.type === "tool-call")))

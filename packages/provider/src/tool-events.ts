@@ -18,6 +18,12 @@ export interface ToolLoopBudget {
   maxOutputTokens?: number
   /** Cumulative visible output across steps. Does not constrain reasoning or set a request limit. */
   maxTotalOutputTokens?: number
+  /** Local request estimate, including tool schemas. */
+  maxStepInputTokens?: number
+  /** Actual input usage so far plus the next request estimate. */
+  maxTotalInputTokens?: number
+  /** UTF-8 size of one tool result sent to the model. Defaults to 16 KiB. */
+  maxToolResultBytes?: number
   /** One model request and all tools in its response. */
   stepTimeoutMs?: number
   /** Whole run, including tool execution. */
@@ -37,12 +43,23 @@ export interface ToolCallRequest {
   readonly name: string
   readonly input: unknown
 }
+export type ToolLoopCompletion =
+  | { readonly text: true }
+  | {
+      readonly tool: string
+      readonly when?: (value: unknown) => boolean
+      /** A tool that can also stage a final answer, e.g. a sandbox with a commit operation. */
+      readonly also?: { readonly tool: string; readonly when: (value: unknown) => boolean }
+      /** Decode this field as the terminal tool streams, locking out all companion calls. */
+      readonly streamTextField?: string
+    }
+export type BudgetExhaustedReason = "steps" | "output_tokens" | "step_input_tokens" | "total_input_tokens" | "timeout"
 export interface ToolLoopOptions {
   /** The same definitions go out on every step: they open every vendor's cached prefix. Empty: one plain request. */
   tools: Readonly<Record<string, LoopTool>>
   /** Text answers (the default) or a named tool's success ends the run. A completion tool must validate the whole
    *  transaction; a false `when(value)` keeps a successful probe in the conversation. */
-  completion?: { tool: string; when?: (value: unknown) => boolean } | { text: true }
+  completion?: ToolLoopCompletion
   budget: ToolLoopBudget
   call?: CallOptions
   stop?: StopSignal
@@ -110,7 +127,7 @@ export type ToolLoopOutcome = {
   usage: Usage
 } & (
   | { status: "completed"; value: unknown }
-  | { status: "budget_exhausted"; reason: "steps" | "output_tokens" | "timeout" }
+  | { status: "budget_exhausted"; reason: BudgetExhaustedReason }
   | { status: "stopped" }
 )
 /** What a run tells, in order. Per step: `step-start`, its parts as they stream (tool-step.ts `StepEvent`), `step-end`
@@ -121,6 +138,7 @@ export type ToolLoopOutcome = {
 export type ToolLoopEvent =
   | { readonly kind: "step-start"; readonly step: number; readonly messages: readonly Message[] }
   | StepEvent
+  | { readonly kind: "deliver-text"; readonly step: number; readonly text: string }
   | { readonly kind: "step-end"; readonly step: number; readonly call: StepCall }
   | { readonly kind: "tool-start"; readonly step: number; readonly toolCallId: string }
   | { readonly kind: "tool-end"; readonly step: number; readonly trace: ToolTrace }

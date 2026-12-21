@@ -6,6 +6,7 @@
 import { Effect, Stream } from "effect"
 import type { CompiledCache } from "./cache.ts"
 import { streamed, wireForModel, type CallOptions, type Message, type Model } from "./call.ts"
+import { narrativeDecoder } from "./deliver.ts"
 import { cut, ZERO, type Live, type ProviderOptions, type StepEvent, type Streamed } from "./tool-step.ts"
 
 export const deliveredStep = (
@@ -70,3 +71,32 @@ export const deliveredStep = (
       text: reply.text,
     } satisfies Streamed
   })
+
+/** In an agent step the first streaming completion locks the reply. Only its argument deltas can become prose. */
+export const streamingDelivery = (tool: string, field: string, emit: (text: string) => void) => {
+  let id: string | undefined
+  let delivered = ""
+  const decode = narrativeDecoder(field)
+  const deliver = (text: string) => {
+    if (!text) return
+    delivered += text
+    emit(text)
+  }
+  return {
+    get id() {
+      return id
+    },
+    get started() {
+      return delivered.length > 0
+    },
+    accept(e: StepEvent) {
+      if (e.kind === "tool-input" && e.name === tool) id ??= e.toolCallId
+      if (e.kind === "tool-input-delta" && e.toolCallId === id) deliver(decode(e.delta))
+      // Some drivers only publish a complete tool-call. Others buffer a suffix until the call closes.
+      if (e.kind === "tool-call" && e.toolCallId === id && e.input && typeof e.input === "object") {
+        const whole = Reflect.get(e.input, field)
+        if (typeof whole === "string" && whole.startsWith(delivered)) deliver(whole.slice(delivered.length))
+      }
+    },
+  }
+}
