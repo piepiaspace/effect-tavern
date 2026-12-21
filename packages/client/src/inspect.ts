@@ -407,7 +407,6 @@ export interface Pill {
   word?: Word
   n?: number
   tone?: Tone
-  hint?: string
 }
 export interface Digest {
   pills: Pill[]
@@ -534,7 +533,7 @@ export const digest = (r: Row, f: Facts): Digest => {
     const x = precheck(out, r.phase)
     return {
       pills: [
-        { word: "precheck", ...(x.error !== undefined && { tone: "bad" as const, hint: x.error }) },
+        { word: "precheck", ...(x.error !== undefined && { tone: "bad" as const }) },
         ...(x.escalate ? [{ word: "escalate" as const }] : []),
         ...(x.delivered.length ? [{ text: String(x.delivered.length) }] : []),
       ],

@@ -81,38 +81,27 @@ export const Segment = <T extends string>(props: {
   >
     <SegmentedControlIndicator class="seg-pill-ind" />
     <For each={props.options} keyed={(o) => o.value}>
-      {(o) => {
-        const item = () => (
-          <SegmentedControlItem
-            value={o().value}
-            onClick={() => {
-              if (props.reselect && props.value === o().value) props.onPick(o().value)
-            }}
-            class={{ "seg-pill-item": true, glyph: !!o().icon }}
-            data-dot={o().dot ? "" : undefined}
-            data-tip={!o().disabled ? o().tip : undefined}
-            disabled={o().disabled}
-          >
-            <Show when={o().icon} fallback={o().label}>
-              {(icon) => (
-                <>
-                  <Dynamic component={icon()} aria-hidden="true" />
-                  <span class="sr-only">{o().label}</span>
-                </>
-              )}
-            </Show>
-          </SegmentedControlItem>
-        )
-        return (
-          <Show when={o().disabled && o().tip} fallback={item()}>
-            {(tip) => (
-              <span class="tip-wrap" data-tip={tip()}>
-                {item()}
-              </span>
+      {(o) => (
+        <SegmentedControlItem
+          value={o().value}
+          onClick={() => {
+            if (props.reselect && props.value === o().value) props.onPick(o().value)
+          }}
+          class={{ "seg-pill-item": true, glyph: !!o().icon }}
+          data-dot={o().dot ? "" : undefined}
+          data-tip={!o().disabled ? o().tip : undefined}
+          disabled={o().disabled}
+        >
+          <Show when={o().icon} fallback={o().label}>
+            {(icon) => (
+              <>
+                <Dynamic component={icon()} aria-hidden="true" />
+                <span class="sr-only">{o().label}</span>
+              </>
             )}
           </Show>
-        )
-      }}
+        </SegmentedControlItem>
+      )}
     </For>
   </SegmentedControl>
 )

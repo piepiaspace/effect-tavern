@@ -114,8 +114,8 @@ const TONE: Partial<Record<string, string>> = { user: "ok", assistant: "warn", t
 const CHARS = "text-ink-3 text-caption shrink-0 font-mono"
 const LABEL = "shrink-0 font-medium text-ink max-w-52 truncate"
 
-const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
-  <span class="rv-kind-ico" data-kind={props.kind} data-tip={props.title ?? kindLabel(props.kind)}>
+const SourceKindGlyph = (props: { kind: SourceKind }) => (
+  <span class="rv-kind-ico" data-kind={props.kind}>
     <Dynamic component={SOURCE_GLYPH[props.kind]} aria-hidden="true" />
   </span>
 )
@@ -340,7 +340,7 @@ export const RequestView = (props: RequestViewProps) => {
                   {tr().zone === tr().subzone ? tr().zone : `${tr().zone} · ${tr().subzone}`}
                 </span>
                 <Show when={rewritten()} fallback={<span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>}>
-                  <span class="inline-flex items-center gap-1" data-tip={t("promptTree.roleRewritten")}>
+                  <span class="inline-flex items-center gap-1">
                     <span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>
                     <span class="text-ink-3 text-caption" aria-hidden="true">
                       →
@@ -443,11 +443,7 @@ export const RequestView = (props: RequestViewProps) => {
                               <SourceKindGlyph kind={sp().source.kind} />
                               <span class={LABEL}>{sourceLabel(sp().source)}</span>
                               <Show when={sp().source.whenText}>
-                                {(w) => (
-                                  <span class="tag clip ok mono" data-tip={w()}>
-                                    ✓ {w()}
-                                  </span>
-                                )}
+                                {(w) => <span class="tag clip ok mono">✓ {w()}</span>}
                               </Show>
                               <span class="flex-1 min-w-0 text-ink-3 truncate">{snippetOf(sliced())}</span>
                               <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(chars())}c</span>
@@ -471,7 +467,7 @@ export const RequestView = (props: RequestViewProps) => {
 
             <Show when={p.outer && tr().breakpoint}>
               {(bp) => (
-                <div class="rv-bp" data-tip={t("inspector.breakpoint")}>
+                <div class="rv-bp">
                   <span>
                     {bpLabel(bp().zone)} · {fmt(bpMap().get(tr().index) ?? 0)}c
                     <Show when={bp().ttl}>{(ttl) => ` · ${t("promptTree.bpTtl", { ttl: ttl() })}`}</Show>
@@ -590,7 +586,7 @@ export const RequestView = (props: RequestViewProps) => {
         )}
       </Show>
       <Show when={props.cache === "off" || props.wrap}>
-        <div class="rv-bp off" data-tip={t(props.wrap ? "promptTree.cacheOffWhy" : "promptTree.cacheOffConnection")}>
+        <div class="rv-bp off">
           <span>{t("promptTree.cacheOff")}</span>
         </div>
       </Show>
@@ -617,7 +613,7 @@ export const RequestView = (props: RequestViewProps) => {
                     )}
                   </For>
                   <Show when={r().breakpoint && props.cache !== "off"}>
-                    <div class="bp" data-tip={t("inspector.breakpoint")}>
+                    <div class="bp">
                       {r().name} {fmt(r().chars)}c
                     </div>
                   </Show>

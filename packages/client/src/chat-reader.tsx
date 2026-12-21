@@ -282,13 +282,7 @@ export const ChatPage = () => {
           <div class="chat-head-keys">
             <Show when={mode()}>
               {(m) => (
-                <span
-                  class="chat-mode-badge"
-                  data-mode={m()}
-                  data-tip={modeLabel()}
-                  role="img"
-                  aria-label={modeLabel()}
-                >
+                <span class="chat-mode-badge" data-mode={m()} role="img" aria-label={modeLabel()}>
                   <Show when={m() === "agent"} fallback={<Write trigger="none" aria-hidden="true" />}>
                     <Bot trigger="none" aria-hidden="true" />
                   </Show>

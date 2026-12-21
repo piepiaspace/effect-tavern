@@ -18,7 +18,7 @@ const K = 1000
 /** Tokens as a tag speaks of them: 64k, 1.5k, 800. */
 const tokensShort = (n: number) => (n >= K ? `${Math.round(n / 100) / 10}k` : String(n))
 
-/** A window as cut, in a tag: its tokens of the ceiling, whose ceiling and the turns before it on hover. */
+/** A window as cut, in a tag: its tokens of the ceiling and the turn it starts after. */
 export const WindowTag = (props: { view: WindowView }) => {
   const text = () => {
     const { budget, cut } = props.view
@@ -30,18 +30,7 @@ export const WindowTag = (props: { view: WindowView }) => {
       ...(cut.cutAfter !== undefined ? [t("budget.cutAfter", { n: cut.cutAfter })] : []),
     ].join(" · ")
   }
-  const tip = () => {
-    const { budget, cut } = props.view
-    return [
-      t(budget.from === "install" ? "budget.byPlayer" : "budget.byDefault"),
-      ...(cut.outside ? [t("budget.outside", { n: cut.outside })] : []),
-    ].join(" · ")
-  }
-  return (
-    <span class="tag tabular-nums" data-tip={tip()}>
-      {text()}
-    </span>
-  )
+  return <span class="tag tabular-nums">{text()}</span>
 }
 
 /** A commit on its way through the routing queue, shown until its own write settles, whatever the others do. */

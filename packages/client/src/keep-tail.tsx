@@ -1,5 +1,5 @@
 // A name on one line that gives way in its middle (controls.css .keep-tail): the end that tells it from its neighbours
-// (a dated model id's, a version's) stays, the start takes the ellipsis. The tip (tooltip.tsx) reads it whole.
+// (a dated model id's, a version's) stays, the start takes the ellipsis.
 import { Show } from "solid-js"
 
 /** Where a long name's telling end starts: up to 12 characters from a separator (`-5-20250929`, `-v2-final`); nothing

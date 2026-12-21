@@ -104,7 +104,7 @@ import { log, type Id } from "./turn-state.ts"
 import { path } from "./reading-line.ts"
 import { registry } from "./atom.ts"
 import { close, editCard, open } from "./pages.ts"
-import { t, type Key } from "./i18n.ts"
+import { t } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
 import { failureText } from "./failure.ts"
 
@@ -128,9 +128,9 @@ const HITS = "hits shrink-0 px-1 rounded-pill bg-ink text-surface-1 font-mono te
 const COL = "flex-1 min-h-0 flex flex-col"
 
 /** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has
- *  any. The words live in each slot's hint. */
-const Slot = (p: { tip: Key; mark: string; value?: number }) => (
-  <span class="empty:hidden" data-tip={t(p.tip)}>
+ *  any. */
+const Slot = (p: { mark: string; value?: number }) => (
+  <span class="empty:hidden">
     <Show when={p.value !== undefined}>
       <i class="not-italic opacity-70">{p.mark}</i>
       {fmt(p.value!)}
@@ -139,17 +139,15 @@ const Slot = (p: { tip: Key; mark: string; value?: number }) => (
 )
 const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) => (
   <span class="metrics inline-flex shrink-0 gap-3 text-ink-3 font-mono text-caption whitespace-nowrap">
-    <span class="empty:hidden" data-tip={t("inspector.time")}>
-      {props.ms === undefined ? "" : secs(props.ms)}
-    </span>
-    <Slot tip="inspector.in" mark="↑" value={props.usage?.input} />
-    <Slot tip="inspector.out" mark="↓" value={props.usage?.output} />
+    <span class="empty:hidden">{props.ms === undefined ? "" : secs(props.ms)}</span>
+    <Slot mark="↑" value={props.usage?.input} />
+    <Slot mark="↓" value={props.usage?.output} />
     <Show when={props.cache}>
       <Show
         when={props.usage?.cacheRead || !props.usage?.cacheWrite}
-        fallback={<Slot tip="inspector.cacheWrite" mark="+" value={props.usage?.cacheWrite ?? 0} />}
+        fallback={<Slot mark="+" value={props.usage?.cacheWrite ?? 0} />}
       >
-        <Slot tip="inspector.cacheRead" mark="↻" value={props.usage?.cacheRead || undefined} />
+        <Slot mark="↻" value={props.usage?.cacheRead || undefined} />
       </Show>
     </Show>
   </span>
@@ -176,11 +174,7 @@ const Pills = (props: { pills: readonly Pill[] }) => {
                     : ""
   return (
     <For each={props.pills} keyed={false}>
-      {(p) => (
-        <span class={{ tag: true, [p().tone ?? "plain"]: true }} data-tip={p().hint}>
-          {p().text ?? word(p())}
-        </span>
-      )}
+      {(p) => <span class={{ tag: true, [p().tone ?? "plain"]: true }}>{p().text ?? word(p())}</span>}
     </For>
   )
 }
@@ -335,7 +329,7 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
     <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
       <Show when={trouble(props.line).under}>
         {(n) => (
-          <span class={UNDER} data-tip={t("inspector.failed")}>
+          <span class={UNDER}>
             <Warning class="size-3" aria-hidden="true" />
             {n()}
           </span>

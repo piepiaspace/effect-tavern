@@ -277,12 +277,10 @@ test("the digest shows what each record call wrote", () => {
   })
   assert.deepEqual(pre({ lines: [], verdict: "pass" }), [{ word: "precheck" }])
   assert.deepEqual(pre({ lines: [], verdict: "escalate", error: "blocked:x" }), [
-    { word: "precheck", tone: "bad", hint: "blocked:x" },
+    { word: "precheck", tone: "bad" },
     { word: "escalate" },
   ])
-  assert.deepEqual(pre({ lines: [], verdict: "skip", error: "blocked:x" }), [
-    { word: "precheck", tone: "bad", hint: "blocked:x" },
-  ])
+  assert.deepEqual(pre({ lines: [], verdict: "skip", error: "blocked:x" }), [{ word: "precheck", tone: "bad" }])
   assert.deepEqual(pre({ lines: [], verdict: "pass", delivered: ["李鹤。", "刺青。"] }, "lookup"), [
     { word: "precheck" },
     { text: "2" },

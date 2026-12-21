@@ -2037,8 +2037,7 @@ const run = async () => {
     escPrevented && !document.querySelector(".app-tooltip[data-open]") && document.activeElement === tipB,
     "AppTooltip calls preventDefault on Escape and closes while keeping focus on trigger",
   )
-  // A cut text is read whole in the tip, from the pointer or the keyboard; one that fits has none. A dated model id
-  // is cut in its middle, and the tip wraps instead of cutting again.
+  // KeepTail keeps a dated id's telling end; truncated text without explicit data-tip does not open AppTooltip.
   const cutHost = document.createElement("div")
   document.body.append(cutHost)
   const DATED = "claude-sonnet-4-5-20250929"
@@ -2051,9 +2050,6 @@ const run = async () => {
             {LONG}
           </span>
         </button>
-        <span class="truncate" style={{ display: "block" }} data-cut="fits">
-          Fits
-        </span>
         <div data-cut="model">
           <KeepTail text={DATED} />
         </div>
@@ -2064,45 +2060,20 @@ const run = async () => {
   await quiet()
   const openTip = () => document.querySelector<HTMLElement>(".app-tooltip[data-open] .app-tooltip-label")
   const cutEl = (k: string) => cutHost.querySelector<HTMLElement>(`[data-cut="${k}"]`)!
-  const over = async (el: Element) => {
-    el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }))
-    await quiet()
-  }
-  const out = async (el: Element) => {
-    el.dispatchEvent(
-      new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse", relatedTarget: document.body }),
-    )
-    await quiet()
-  }
-  await over(cutEl("name"))
-  await until(openTip)
-  const cutTip = openTip()
-  check(cutTip?.textContent === LONG, "AppTooltip reads a cut text whole")
-  check(
-    Boolean(cutTip) && cutTip!.scrollWidth <= cutTip!.clientWidth && cutTip!.scrollHeight <= cutTip!.clientHeight,
-    "AppTooltip wraps a long label instead of cutting it",
-  )
-  await out(cutEl("name"))
-  check(!openTip(), "AppTooltip of a cut text closes when the pointer leaves")
-  // inside the warm window a tip would open at once
-  await over(cutEl("fits"))
-  check(!openTip(), "AppTooltip stays closed over a text that fits")
-  await out(cutEl("fits"))
   const [head, tail] = Array.from(cutEl("model").querySelectorAll<HTMLElement>(".keep-tail > span"))
   check(
     tail?.textContent === "-5-20250929" && tail.scrollWidth <= tail.clientWidth && head.scrollWidth > head.clientWidth,
     "KeepTail keeps a dated id's end and cuts its start",
   )
-  await over(tail)
-  check(openTip()?.textContent === DATED, "AppTooltip reads a KeepTail whole from either part")
-  await out(tail)
+  cutEl("name").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }))
+  await quiet()
+  check(!openTip(), "AppTooltip does not auto-open for truncated text without data-tip")
   key(document.body, "Tab")
   cutHost.querySelector("button")?.focus()
   await quiet()
-  check(openTip()?.textContent === LONG, "AppTooltip reads a focused control's cut text")
+  check(!openTip(), "AppTooltip does not auto-open on focus for truncated text without data-tip")
   cutHost.querySelector("button")?.blur()
   await quiet()
-  check(!openTip(), "AppTooltip of a cut text closes on blur")
   closeCut()
   cutHost.remove()
   // press.ts: keyboard activation on .select targets its .select-face child.

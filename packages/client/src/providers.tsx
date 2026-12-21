@@ -121,13 +121,13 @@ const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).
 /** A model id matches a search by itself or by its resolved display name. */
 const hit = (id: string, q: string) =>
   `${id} ${identify(read(nameTable)().names, id).displayName}`.toLowerCase().includes(q.toLowerCase())
-/** A model row's single-line text: the resolved display name (the raw wire id sits in the tooltip when it differs),
- *  with an inline path/bare detail only where two rows in the same group share a display name (`twin`). */
+/** A model row's single-line text: the resolved display name, with an inline path/bare detail only where two rows in
+ *  the same group share a display name (`twin`). */
 const ModelName = (props: { id: string; twin: boolean }) => {
   const model = createMemo(() => identify(read(nameTable)().names, props.id))
   const detail = () => (props.twin ? model().path || model().bare : undefined)
   return (
-    <span class="m-name" data-tip={props.id !== model().displayName ? props.id : undefined}>
+    <span class="m-name">
       <KeepTail text={model().displayName} />
       <Show when={detail()}>{(d) => <span class="detail">{d()}</span>}</Show>
     </span>
@@ -657,23 +657,18 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 setMode(v)
               }}
             />
-            <span
-              class="tip-wrap"
-              data-tip={mode() === "llm" && !target() ? t("decision.selectModelFirst") : undefined}
-            >
-              <Switch
-                label={t("decision.title")}
-                on={mode() === saved()?.mode && !!saved()?.enabled}
-                disabled={mode() === "llm" && !target()}
-                onFlip={() => {
-                  if (mode() === "native")
-                    void persist((value) =>
-                      value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
-                    )
-                  else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
-                }}
-              />
-            </span>
+            <Switch
+              label={t("decision.title")}
+              on={mode() === saved()?.mode && !!saved()?.enabled}
+              disabled={mode() === "llm" && !target()}
+              onFlip={() => {
+                if (mode() === "native")
+                  void persist((value) =>
+                    value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
+                  )
+                else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
+              }}
+            />
           </div>
           <Show when={saveFailed()}>
             <p class="warn" role="alert">

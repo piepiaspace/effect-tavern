@@ -71,28 +71,14 @@ export const PolicyRows = (props: {
       const turn = prediction()
       return at() ? "conflict" : "stages" in turn ? turn.from[stage] : undefined
     }
-    const unmet = () => from() === "unmet" || from() === "unasked"
     const state = () => policy().stages[stage]
     const mode = (): FrozenStageState => {
       const current = state()
       return current === false ? "off" : current === true ? "direct" : current
     }
-    const tip = () => {
-      const c = at()
-      return c
-        ? t("policy.conflict", { left: c.left, right: c.right })
-        : from() === "unasked"
-          ? t("policy.unasked")
-          : unmet()
-            ? t("policy.unmet")
-            : undefined
-    }
     return (
       <li class="policy-stage" data-from={from()} data-runs={String(state())}>
-        <span
-          class={["policy-stage-label", at() ? "text-warn" : mode() === "off" ? "text-ink-2" : "text-ink"]}
-          data-tip={tip()}
-        >
+        <span class={["policy-stage-label", at() ? "text-warn" : mode() === "off" ? "text-ink-2" : "text-ink"]}>
           {t(`policy.${stage}`)}
         </span>
         {stage === "offstage" ? (

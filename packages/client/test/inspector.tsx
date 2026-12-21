@@ -464,17 +464,14 @@ const run = async () => {
   ;[...document.querySelectorAll<HTMLElement>('.trace .dtabs [role="tab"]')]
     .find((el) => el.textContent === t("inspector.prompt"))
     ?.click()
+  const expectedWindow = [t("budget.windowOf", { tokens: "160", ceiling: "400" }), t("budget.cutAfter", { n: 3 })].join(
+    " · ",
+  )
   const windowTag = () =>
-    [...document.querySelectorAll<HTMLElement>(".trace .dbody .tag")].find(
-      (el) => el.getAttribute("data-tip") === [t("budget.byPlayer"), t("budget.outside", { n: 3 })].join(" · "),
-    )
+    [...document.querySelectorAll<HTMLElement>(".trace .dbody .tag")].find((el) => el.textContent === expectedWindow)
   check(
-    await until(
-      () =>
-        windowTag()?.textContent ===
-        [t("budget.windowOf", { tokens: "160", ceiling: "400" }), t("budget.cutAfter", { n: 3 })].join(" · "),
-    ),
-    `a narrate call's prompt says the window it carried: ${windowTag()?.textContent}`,
+    await until(() => Boolean(windowTag())),
+    `a narrate call's prompt says the window it carried: ${[...document.querySelectorAll<HTMLElement>(".trace .dbody .tag")].map((el) => el.textContent).join(", ")}`,
   )
   if (phone) {
     toPane(t("inspector.pipeline"))

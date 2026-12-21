@@ -173,13 +173,7 @@ const DecisionSettings = (props: { onDecision: () => void }) => {
   return (
     <div class="row">
       {/* the word is the way to its model: one target, not a bare arrow */}
-      <button
-        type="button"
-        class="btn sm"
-        aria-label={t("settings.setUpDecision")}
-        data-tip={t("settings.setUpDecision")}
-        onClick={() => props.onDecision()}
-      >
+      <button type="button" class="btn sm" aria-label={t("settings.setUpDecision")} onClick={() => props.onDecision()}>
         {t("decision.title")}
         <Jump aria-hidden="true" />
       </button>

@@ -443,16 +443,9 @@ export const ManuscriptPage = () => {
             </span>
           </Show>
           <Show when={notice()}>
-            {(n) => (
-              <button
-                type="button"
-                class="btn sm workshop-error-btn"
-                data-tip={t(NOTICE[n().is])}
-                onClick={() => void errorDialog.open()}
-              >
-                {t("workshop.failed")}
-              </button>
-            )}
+            <button type="button" class="btn sm workshop-error-btn" onClick={() => void errorDialog.open()}>
+              {t("workshop.failed")}
+            </button>
           </Show>
           <Show when={here()?.desk && at()}>
             {(id) => (

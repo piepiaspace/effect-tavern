@@ -23,16 +23,16 @@ export interface Option<T extends string> {
 }
 /** The mark of a template that wraps its story context into the delivery tool (#220 tool wrap), wherever a template
  *  is named: derived from the template's own fields (`hatWraps`) or a recorded call's `wrapped`, so nothing hides it.
- *  It carries its words only as its accessible name and title; the explanation lives once, in the template editor. */
+ *  It carries its words only as its accessible name; the explanation lives once, in the template editor. */
 export const WrapMark = () => (
-  <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")} data-tip={t("settings.wrapMark")}>
+  <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")}>
     <Wrapped aria-hidden="true" />
   </span>
 )
 /** The mark of a template that delivers prose through tool calling without wrapping; paired with `WrapMark` in the
  *  template list so delivery mode stays a compact icon rather than a wide text tag. */
 export const ToolMark = () => (
-  <span class="tool-mark" role="img" aria-label={t("settings.hatDeliverTool")} data-tip={t("settings.hatDeliverTool")}>
+  <span class="tool-mark" role="img" aria-label={t("settings.hatDeliverTool")}>
     <Tool aria-hidden="true" />
   </span>
 )

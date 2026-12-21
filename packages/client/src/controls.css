@@ -371,8 +371,7 @@
   background: var(--alpha-1);
   &.full {
     width: 100%;
-    .seg-pill-item,
-    > .tip-wrap {
+    .seg-pill-item {
       flex: 1;
     }
   }
@@ -1007,12 +1006,6 @@ a[download].icon {
   color: var(--ink-3);
 }
 
-.tip-wrap {
-  display: inline-flex;
-  &:has(> :disabled, > [aria-disabled="true"]) > :is(:disabled, [aria-disabled="true"]) {
-    pointer-events: none;
-  }
-}
 .app-tooltip {
   position: fixed;
   inset: auto;
@@ -1055,15 +1048,10 @@ a[download].icon {
     }
   }
 }
-/* Wraps rather than cuts: it is where a cut text is read whole. The clamp only bounds a pasted wall of text. */
 .app-tooltip-label {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 10;
   min-width: 0;
   overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 .app-tooltip-key {
   flex: none;

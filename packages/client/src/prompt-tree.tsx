@@ -562,14 +562,6 @@ export const PromptTreePage = () => {
     return r.traces.map((tr) => (tr.wiredRole === undefined ? r.messages[tr.index] : wired[j++]))
   }
 
-  const connectionTooltip = () => {
-    const c = result()?.connection
-    if (!c) return ""
-    if (c.routingSource === "none") return t("promptTree.noConnectionNote")
-    const parts = [c.providerName, c.modelId, c.format, c.deliver === "tool" && t("promptTree.deliverTool")]
-    return parts.filter(Boolean).join(" / ") || c.routingSource || ""
-  }
-
   const modifiedFieldCount = () => modifiedFields(mem().fields, opening()?.fields ?? [])
 
   /** The Hat editor applies a card as a sample, or none: the template alone. */
@@ -652,7 +644,6 @@ export const PromptTreePage = () => {
                     value: "story",
                     label: t("promptTree.modeStory"),
                     disabled: !cardStories().length,
-                    tip: cardStories().length ? undefined : t("promptTree.noStoriesForCard"),
                   },
                 ]}
                 onPick={switchMode}
@@ -668,7 +659,6 @@ export const PromptTreePage = () => {
                 <button
                   type="button"
                   class={{ "pt-conn": true, warn: isNone() }}
-                  data-tip={connectionTooltip()}
                   onClick={() => openSettings("routing")}
                 >
                   <Show
@@ -747,7 +737,7 @@ export const PromptTreePage = () => {
                     )}
                   </Show>
                   <Show when={reviewHeld(r().connection.hatId)}>
-                    <span class={ABSENT} data-tip={t("promptTree.reviewNotPreviewed")}>
+                    <span class={ABSENT}>
                       <EyeOff class="size-[1em]" aria-hidden="true" />
                       {t("settings.slotReview")}
                     </span>
@@ -872,13 +862,7 @@ export const PromptTreePage = () => {
                                   <span class="tag mono">{item().category}</span>
                                   <span class="font-medium truncate">{item().label ?? item().id}</span>
                                   <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
-                                  <Show when={item().source.whenText}>
-                                    {(w) => (
-                                      <span class={COND} data-tip={w()}>
-                                        {w()}
-                                      </span>
-                                    )}
-                                  </Show>
+                                  <Show when={item().source.whenText}>{(w) => <span class={COND}>{w()}</span>}</Show>
                                 </button>
                                 <Show when={open()}>
                                   <div class="pt-omitted-detail flex flex-col p-2 gap-2">
@@ -1178,13 +1162,10 @@ export const PromptTreePage = () => {
                       return (
                         <div class={{ "pt-field": true, changed: changed() }}>
                           <div class="flex items-center gap-1 min-w-0 flex-1 select-none">
-                            <span class="text-footnote truncate" data-tip={f().path}>
-                              {f().label}
-                            </span>
+                            <span class="text-footnote truncate">{f().label}</span>
                             <Show when={f().hidden}>
                               <span
                                 class="inline-flex items-center text-ink-3 shrink-0"
-                                data-tip={t("promptTree.hiddenField")}
                                 aria-label={t("promptTree.hiddenField")}
                               >
                                 <EyeOff class="size-[13px]" aria-hidden="true" />

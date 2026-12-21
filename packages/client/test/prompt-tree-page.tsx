@@ -337,13 +337,9 @@ async function run() {
     if (!planModes?.includes([t("policy.lookup"), t("policy.agent"), t("policy.story")].join("")))
       throw Error("Story preview must attribute each mode to the source of the selected branch plan")
     const shownWindow = shownPreview.story.window
-    const windowTag = [...root.querySelectorAll<HTMLElement>(".tag")].find(
-      (el) => el.getAttribute("data-tip") === [t("budget.byPlayer"), t("budget.outside", { n: 2 })].join(" · "),
-    )
-    if (
-      !windowTag?.textContent?.endsWith(t("budget.cutAfter", { n: shownWindow.cut.cutAfter! })) ||
-      shownWindow.cut.outside !== 2
-    )
+    const cutSuffix = t("budget.cutAfter", { n: shownWindow.cut.cutAfter! })
+    const windowTag = [...root.querySelectorAll<HTMLElement>(".tag")].find((el) => el.textContent?.endsWith(cutSuffix))
+    if (!windowTag || shownWindow.cut.outside !== 2)
       throw Error(`The story's header should show its window: ${windowTag?.textContent}`)
 
     // Cold-switching to another branch node in the same story keeps the outline and header mounted without flashing blank.

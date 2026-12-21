@@ -20,7 +20,6 @@ import {
   formatVersionTag,
   openUpdateDialog,
   setUpdatePrefs,
-  updateDisabledKey,
   updateState,
 } from "./updater.ts"
 import { notify } from "./toast.tsx"
@@ -198,7 +197,6 @@ export const General = () => {
                 type="button"
                 class="general-version-pill"
                 aria-label={t("general.copyVersion")}
-                data-tip={t("general.copyVersion")}
                 onClick={copyVersion}
               >
                 <span class="tabular-nums">{displayVersion()}</span>
@@ -218,7 +216,6 @@ export const General = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         draggable="false"
-                        data-tip={t(updateDisabledKey(up().disabledReason))}
                       >
                         <span>{t("updater.openReleases")}</span>
                         <Jump class="update-jump-icon" aria-hidden="true" />
