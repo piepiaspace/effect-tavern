@@ -709,3 +709,14 @@ test("agent prose, edits and theater summaries come from the accepted terminal i
   const theater = row({ phase: "record", product: "mood", out: out("commit", { mood: "雨停了。" }) })
   assert.equal(digest(theater, facts).line, "雨停了。")
 })
+
+test("a stopped tool loop shows the reader's prefix even without a complete tool input", () => {
+  for (const status of ["stopped", "cancelled", "budget_exhausted"]) {
+    const out = { status, trace: [], deliveredText: "Rain." }
+    const [row] = rows([{ ...call("narrate"), out }], { proseStatus: "truncated" })
+    if (status !== "budget_exhausted") assert.equal(row.status, "stopped")
+    assert.equal(committedValue(out), "Rain.")
+    assert.equal(digest(row, facts).line, "Rain.")
+    assert.equal(digest(row, facts).pills[0]?.tone, "warn")
+  }
+})

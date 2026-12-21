@@ -162,7 +162,25 @@ export const traceEvent = (trace: LoopStep[], event: ToolLoopEvent): void => {
     step.finishReason = event.call.finishReason
     step.ms = event.call.ms
   }
-  if (event.kind === "tool-end") step.calls.push(event.trace)
+  // A stage can be interrupted before the loop emits tool-end. Keep open calls in the
+  // cancellation trace until their actual result replaces them.
+  if (event.kind === "tool-input" || event.kind === "tool-call" || event.kind === "tool-end") {
+    const call: ToolTrace =
+      event.kind === "tool-end"
+        ? event.trace
+        : {
+            name: event.name,
+            toolCallId: event.toolCallId,
+            input: event.kind === "tool-call" ? event.input : null,
+            result: { ok: false, code: "aborted", message: "Stage interrupted." },
+            status: "aborted",
+            replayed: false,
+            ms: 0,
+          }
+    const index = step.calls.findIndex((c) => c.toolCallId === call.toolCallId)
+    if (index < 0) step.calls.push(call)
+    else step.calls[index] = call
+  }
 }
 
 export { traceUsage } from "./fault.ts"

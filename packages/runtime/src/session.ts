@@ -102,6 +102,7 @@ export type Event =
       fault?: Fault
       trace?: readonly MessageTrace[]
       wireError?: WireErrorInfo
+      execution?: "agent"
       deliver?: "tool" // narrate's prose asked through the narrative tool (the worn hat's `deliver`)
       // under `deliver`: the delivery tool as sent (#221; absent on calls stored before it, which sent the defaults)
       tool?: { name: string; description: string; param: string }

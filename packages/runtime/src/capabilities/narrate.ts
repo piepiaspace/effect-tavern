@@ -143,7 +143,6 @@ export const executeNarrate = (
               tools: { ...stageTools("narrate", view), deliver },
               completion: { tool: "deliver", streamTextField: "text" },
               budget: { maxSteps: 8, maxStepInputTokens: 131072, maxTotalInputTokens: 524288, timeoutMs: 300000 },
-              stop: signal,
               call: { name: "narrate" },
             },
             {
@@ -151,6 +150,7 @@ export const executeNarrate = (
               narration: {
                 trace: stripTraceRawText(document.traces),
                 window: input.window,
+                deliveredText: () => text,
                 onText: (chunk) => {
                   text += chunk
                   return emit({ kind: "delta", part: { type: "text-delta", id: "deliver", text: chunk } })

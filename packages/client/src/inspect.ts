@@ -30,7 +30,7 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn, "proseStatus">): R
     const status: Status =
       c.fault && c.via !== "decision"
         ? "failed"
-        : native?.status === "cancelled"
+        : native?.status === "cancelled" || native?.status === "stopped"
           ? "stopped"
           : native && native.status !== "completed"
             ? "failed"
@@ -260,7 +260,9 @@ export const defaultView = (r: Row, q: string): "result" | "prompt" =>
 /** A native tool run's steps, whatever it came to: completed, exhausted, stopped, failed or cancelled. */
 export const nativeTrace = (
   out: unknown,
-): { steps: readonly LoopStep[]; status: string; reason?: string; budget?: ToolLoopBudget } | undefined => {
+):
+  | { steps: readonly LoopStep[]; status: string; deliveredText?: string; reason?: string; budget?: ToolLoopBudget }
+  | undefined => {
   if (!out || typeof out !== "object" || !("status" in out)) return undefined
   const value = out as {
     status: string
@@ -314,7 +316,7 @@ export interface Recorded {
 export const committedValue = (out: unknown): unknown => {
   const native = nativeTrace(out)
   if (!native) return out
-  if (native.status !== "completed") return undefined
+  if (native.status !== "completed") return native.deliveredText
   const calls = native.steps.at(-1)?.calls ?? []
   for (const call of calls) {
     if (!call.result.ok) continue
@@ -325,6 +327,14 @@ export const committedValue = (out: unknown): unknown => {
   }
   return undefined
 }
+export const incompleteTrace = (out: unknown) => {
+  const trace = nativeTrace(out)
+  return trace?.status !== "completed" ? trace : undefined
+}
+
+export const productValue = (product: Call["product"], out: unknown) =>
+  product && isObj(out) ? { [product]: out[product] } : undefined
+
 export const recorded = (r: Row): Recorded | undefined => {
   if (r.phase !== "record" || r.call.product || r.call.via === "decision" || r.call.fault) return undefined
   const val = committedValue(r.call.out)
@@ -508,7 +518,7 @@ export const precheck = (
 const RANKED = 12
 
 const abnormal = (status: string): Pill | undefined =>
-  status === "cancelled"
+  status === "cancelled" || status === "stopped"
     ? { word: "stopped", tone: "warn" }
     : status === "budget_exhausted"
       ? { word: "exhausted", tone: "warn" }
@@ -533,7 +543,7 @@ export const digest = (r: Row, f: Facts): Digest => {
   const bad = native ? abnormal(native.status) : undefined
   const cv = committedValue(out)
   const cvObj = isObj(cv) ? cv : undefined
-  if (bad) return { pills: [bad] }
+  if (bad) return { pills: [bad], ...(typeof cv === "string" && { line: firstSentence(cv) }) }
   switch (r.phase) {
     case "lookup": {
       const n = deliveredCount(cvObj)

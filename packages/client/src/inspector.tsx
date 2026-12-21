@@ -56,6 +56,7 @@ import {
   cached,
   chain,
   committedValue,
+  productValue,
   defaultView,
   digest,
   directed,
@@ -64,7 +65,7 @@ import {
   labelOf,
   landing,
   lineHits,
-  nativeTrace,
+  incompleteTrace,
   polishPairs,
   precheck,
   reasoning,
@@ -462,17 +463,7 @@ const Fault = (props: { call: Call }) => (
 const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   const c = () => props.row.call
   const output = createMemo(() => committedValue(c().out))
-  const incomplete = () => {
-    const trace = nativeTrace(c().out)
-    return trace?.status !== "completed" ? trace : undefined
-  }
-  const value = () => {
-    const product = c().product
-    const out = output()
-    return product && out && typeof out === "object"
-      ? { [product]: (out as Record<string, unknown>)[product] }
-      : undefined
-  }
+  const value = () => productValue(c().product, output())
   return (
     <>
       <Show when={c().via !== "decision"}>
@@ -481,11 +472,18 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
       <Switch>
         <Match when={recorded(props.row)}>{(r) => <Draft of={r()} facts={props.facts} />}</Match>
         <Match when={directed(props.row)}>{(d) => <DirectResult of={d()} q={props.q} />}</Match>
-        <Match when={incomplete()}>
+        <Match when={incompleteTrace(c().out)}>
           {(trace) => (
-            <p class="m-0 text-danger wrap-anywhere">
+            <div class="wrap-anywhere">
               <Pills pills={digest(props.row, props.facts).pills.filter((p) => p.tone)} /> {trace().reason}
-            </p>
+              <Show when={trace().deliveredText}>
+                {(text) => (
+                  <p class={PTEXT}>
+                    <Marked text={text()} q={props.q} />
+                  </p>
+                )}
+              </Show>
+            </div>
           )}
         </Match>
         <Match when={c().via === "decision"}>

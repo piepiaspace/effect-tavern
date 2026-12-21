@@ -70,8 +70,14 @@ it.effect("stopping mid-delivery saves exactly the reader's prefix", () =>
     })
     const root = yield* outcome(s.perform({ kind: "greet", greeting: 0 }))
     let shown = ""
+    let recorded: unknown
     yield* Stream.runForEach(s.perform({ kind: "advance", parent: root.id, input: { text: "Look." } }, signal), (e) =>
       Effect.sync(() => {
+        if (e.kind === "call" && e.phase === "narrate") {
+          assert.equal(e.deliver, undefined)
+          assert.equal(e.execution, "agent")
+          recorded = e.out
+        }
         if (e.kind === "delta" && e.part.type === "text-delta") {
           shown += e.part.text
           send({ kind: "stop" })
@@ -82,5 +88,7 @@ it.effect("stopping mid-delivery saves exactly the reader's prefix", () =>
     assert.equal(t.proseStatus, "stopped")
     assert.ok(shown.length > 0 && shown.length < 200)
     assert.equal(prose(t), shown)
+    assert.equal((recorded as { deliveredText: string }).deliveredText, shown)
+    assert.equal((recorded as { status: string }).status, "stopped")
   }),
 )

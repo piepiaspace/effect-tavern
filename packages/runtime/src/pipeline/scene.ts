@@ -169,6 +169,7 @@ export const sceneFor = (
 
   const theater = (
     emit: Emit,
+    signal: TurnSignal,
     t: Theater,
     scene: EstablishedScene,
     { context, view }: Pick<ReturnType<typeof sceneContext>, "context" | "view">,
@@ -187,7 +188,7 @@ export const sceneFor = (
       standingContext: standingContextOf(layer, card, context),
       asks: askedOf([t]),
     }).pipe(
-      bound(calls, emit),
+      bound(calls, emit, signal),
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
         return emit({

@@ -225,7 +225,7 @@ export const pipelineFor = (
               signal,
               nodeId,
               "theater",
-              theaters(emit, nodeId, work.theaters, work, node, { gated: true, execution: gates.theater }),
+              theaters(emit, signal, nodeId, work.theaters, work, node, { gated: true, execution: gates.theater }),
             ).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
@@ -415,7 +415,7 @@ export const pipelineFor = (
                 signal,
                 a.node,
                 "theater",
-                theater(emit, p, scene.established(t)!, work, "demand", t, planAt(a.node).theater),
+                theater(emit, signal, p, scene.established(t)!, work, "demand", t, planAt(a.node).theater),
               )
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))

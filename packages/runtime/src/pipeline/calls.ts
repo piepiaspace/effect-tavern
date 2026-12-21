@@ -335,6 +335,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     options: ToolLoopOptions,
     about?: CallAbout & {
       readonly narration?: Pick<CallRequest, "trace" | "window"> & {
+        readonly deliveredText: () => string
         readonly onText: (text: string) => Effect.Effect<void>
       }
       readonly extraUsage?: () => Usage
@@ -362,16 +363,18 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
           ...(reasoning ? { reasoning } : {}),
         }
       }
-      const report = (out: object, usage: Usage, fault?: Fault) =>
+      const report = <A extends { status: string }>(out: A, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
           reported = true
+          const deliveredText = out.status !== "completed" && narration?.deliveredText()
           yield* emit({
             kind: "call",
             phase,
             ...sending.sent(),
             ...askAbout,
-            ...(narration && { trace: narration.trace, window: narration.window, deliver: "tool" as const }),
-            out: { ...out, budget: options.budget },
+            execution: "agent",
+            ...(narration && { trace: narration.trace, window: narration.window }),
+            out: { ...out, ...(deliveredText && deliveredText.trim() && { deliveredText }), budget: options.budget },
             usage: sumUsage(usage),
             at: started,
             ms: Date.now() - started,

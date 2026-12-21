@@ -105,6 +105,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
    *  or clear yes, no decision model, a failed or blocked call) generates. */
   const theaters = (
     emit: Emit,
+    signal: TurnSignal,
     nodeId: NodeId,
     list: readonly Theater[],
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
@@ -128,7 +129,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const sem = Semaphore.makeUnsafe(4)
       const runOne = (p: Theater) =>
         sem.withPermit(
-          theater(emit, p, est, work, "auto", scene, execution).pipe(
+          theater(emit, signal, p, est, work, "auto", scene, execution).pipe(
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
               ran = true
@@ -148,7 +149,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         ? sem
             .withPermit(
               judgeTheaters({ scene: est, products: judged }).pipe(
-                bound(calls, emit, undefined, { scene: { node: nodeId, path: chain(scene.parent) } }),
+                bound(calls, emit, signal, { scene: { node: nodeId, path: chain(scene.parent) } }),
               ),
             )
             .pipe(
@@ -189,7 +190,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, nodeId, list, work, t, { execution, buffer: was?.status === "committed" }),
+        theaters(emit, signal, nodeId, list, work, t, { execution, buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

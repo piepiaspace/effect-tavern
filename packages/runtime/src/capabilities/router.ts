@@ -18,11 +18,12 @@ import { CodeSandbox, ModelRouter, TraceSinkRef, TurnSignalRef, type ModelRouteS
 const unobserved = () => () => {}
 
 /** The run's reporting, as a call reports. */
-const runEmit: Effect.Effect<CallEmit> = Effect.gen(function* () {
+const runEmit = Effect.gen(function* () {
   const sink = yield* TraceSinkRef
   const signal = yield* TurnSignalRef
   return Object.assign((e: Parameters<CallEmit>[0]) => sink.emit(e as never), {
     observe: sink.observe ?? unobserved,
+    signal,
     stopped: signal.stopped,
   })
 })
@@ -80,7 +81,9 @@ const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelR
     )
   },
   native: (slot, messages, options, about) =>
-    Effect.flatMap(runEmit, (emit) => calls.native(emit, slot, messages, options, about)),
+    Effect.flatMap(runEmit, (emit) =>
+      calls.native(emit, slot, messages, { ...options, stop: options.stop ?? emit.signal }, about),
+    ),
 })
 
 /** The models an outside caller hands in: one for every slot, or one per slot; a decision model and hats optional.

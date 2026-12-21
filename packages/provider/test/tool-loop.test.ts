@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing"
 import { CallCadenceRef } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
 import { fake, type FakeCall, type FakeReply } from "../src/fake.ts"
-import type { ToolLoopEvent, ToolLoopOptions } from "../src/tool-events.ts"
+import { traceEvent, type LoopStep, type ToolLoopEvent, type ToolLoopOptions } from "../src/tool-events.ts"
 import { deliveredStep } from "../src/tool-deliver.ts"
 import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
 import { jsonTool, loopTool } from "../src/tools.ts"
@@ -729,3 +729,14 @@ it.effect("malformed delivery after a visible prefix fails without a second draf
     assert.equal(error.trace[0].calls[0].status, "failed")
   }),
 )
+
+it("interruption retains open tool calls and completion replaces them exactly once", () => {
+  const trace: LoopStep[] = []
+  traceEvent(trace, { kind: "step-start", step: 0, messages: input })
+  traceEvent(trace, { kind: "tool-input", step: 0, part: 0, name: "peek", toolCallId: "p" })
+  const opened = trace[0].calls[0]
+  assert.equal(opened.status, "aborted")
+  const done = { ...opened, status: "completed" as const, result: { ok: true as const, value: "rain" } }
+  traceEvent(trace, { kind: "tool-end", step: 0, trace: done })
+  assert.deepEqual(trace[0].calls, [done])
+})
