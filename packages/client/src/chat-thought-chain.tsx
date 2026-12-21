@@ -160,7 +160,7 @@ const Group = (props: {
             <Match when={one()}>{(call) => <Body call={call()} conv={props.conv} />}</Match>
             <Match when={shape() === "thought"}>
               <div class="chat-think" data-selectable>
-                {thought()}
+                <Prose text={thought()} open={props.live} />
               </div>
             </Match>
             <Match when={shape() === "many"}>

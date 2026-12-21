@@ -42,6 +42,7 @@ import {
   Write,
 } from "./icons.tsx"
 import { cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
+import { plain, Prose } from "./prose.tsx"
 import { Orb } from "./turn-status.tsx"
 
 export { Body }
@@ -369,7 +370,7 @@ export const BatchRow = (props: {
   )
 }
 
-/** A passage of the model's reasoning: its first words on one line, the whole of it when opened. */
+/** A passage of the model's reasoning: its first words on one line, the whole of it as rich prose when opened. */
 export const ThinkRow = (props: { text: string; onExpand?: () => void }) => (
   <Collapsible
     class="chat-tool chat-thought"
@@ -382,11 +383,11 @@ export const ThinkRow = (props: { text: string; onExpand?: () => void }) => (
         <Model aria-hidden="true" />
         <Caret class="caret" aria-hidden="true" />
       </span>
-      <span class="what">{props.text.trim().split("\n", 1)[0]}</span>
+      <span class="what">{plain(props.text.trim().split("\n", 1)[0])}</span>
     </CollapsibleTrigger>
     <CollapsiblePanel class="body">
       <div class="chat-think" data-selectable>
-        {props.text.trim()}
+        <Prose text={props.text.trim()} />
       </div>
     </CollapsiblePanel>
   </Collapsible>
