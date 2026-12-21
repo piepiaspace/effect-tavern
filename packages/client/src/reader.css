@@ -360,6 +360,7 @@ p {
   }
   /* a wide table scrolls in its own box, as a code block does, and never widens the column it sits in */
   .table-scroll {
+    max-width: 100%;
     overflow-x: auto;
     overscroll-behavior-x: contain;
   }
@@ -368,6 +369,9 @@ p {
     width: 100%;
     font-size: var(--text-body);
     line-height: 1.5;
+    /* Do not inherit `overflow-wrap: anywhere` from `main`: `anywhere` collapses each column's
+       min-content width to 1ch, crushing short columns mid-word under auto table layout. */
+    overflow-wrap: break-word;
   }
   :is(th, td) {
     padding: var(--space-1) var(--space-2);
@@ -379,6 +383,7 @@ p {
     font-weight: 600;
     color: var(--ink-2);
     border-bottom-color: var(--line-strong);
+    word-break: keep-all;
   }
   a {
     /* Suppress iOS WebView link preview on long-press */

@@ -960,9 +960,6 @@ main.chat-flow {
     color: var(--ink);
   }
   table {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
     font-size: inherit;
   }
 }
@@ -992,13 +989,13 @@ main.chat-flow {
   }
 }
 .chat-tool .doc table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
   font-size: inherit;
 }
 :is(.chat-think, .chat-tool .doc, .chat-tool .findings) code {
   overflow-wrap: anywhere;
+}
+:is(.chat-think, .chat-tool .doc) table code {
+  overflow-wrap: break-word;
 }
 .chat-tool .summary-card {
   min-width: 0;
