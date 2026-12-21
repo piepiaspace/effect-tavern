@@ -1,0 +1,147 @@
+// The stage observes one branch at its startup anchor. Neither a probe nor a later commitment changes this view.
+import { JsonPatch, type Schema } from "effect"
+import type { contextLookup } from "../context.ts"
+import type { NodeId } from "../ids.ts"
+import { isTurnInput, textOf as proseOf, type Turn } from "../journal.ts"
+import { getAtPointer } from "../state-schema.ts"
+import { newsState, type CompiledState } from "../state.ts"
+import { historyOf } from "../history.ts"
+import { projectModelTranscript } from "../projection.ts"
+import { foldIn } from "../derived.ts"
+import { foldTurn } from "../turn-fold.ts"
+import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
+import { notesView } from "./notes-host.ts"
+import type { Notes } from "./notes.ts"
+
+export interface StageViewOptions {
+  readonly anchorNodeId?: NodeId | null
+  readonly anchorPath?: readonly Turn[]
+  readonly evidence?: StoryContextPort
+  readonly activeWindowIds?: ReadonlySet<NodeId>
+  readonly notes?: Notes
+  readonly state?: Schema.Json
+  readonly compiled?: CompiledState
+  readonly derived?: Readonly<Record<string, unknown>>
+  readonly lookup?: ReturnType<typeof contextLookup>
+}
+
+export const stageView = (opts: StageViewOptions) => {
+  const { compiled, evidence, activeWindowIds } = opts
+  const path = opts.anchorPath ?? []
+  const anchorNodeId = opts.anchorNodeId === undefined ? (path.at(-1)?.id ?? null) : opts.anchorNodeId
+  const end = anchorNodeId === null ? -1 : path.findIndex((t) => t.id === anchorNodeId)
+  if (anchorNodeId !== null && end < 0) throw new RangeError("anchor is not on this branch")
+  const anchorPath = path.slice(0, end + 1)
+  const project = compiled?.visibleState ?? ((s: Schema.Json) => s)
+  const state = project(opts.state ?? {})
+  const initialState = compiled?.initial
+  const fold = compiled ? foldIn(compiled) : foldTurn
+
+  const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
+    let cur: Schema.Json = initialState ?? {}
+    for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
+      cur = fold(cur, anchorPath[i]).state
+    }
+    return project(cur)
+  }
+
+  const diffState = (rawSince?: unknown) => {
+    if (rawSince === null) {
+      return JsonPatch.get(project(initialState ?? {}), state)
+    }
+    if (rawSince === undefined) {
+      if (!anchorPath.length) return []
+      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : project(initialState ?? {})
+      return JsonPatch.get(prev, state)
+    }
+    if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
+      throw new TypeError("host.state.diff(sinceNodeId?): sinceNodeId must be an integer node id, null, or omitted")
+    }
+    const idx = anchorPath.findIndex((t) => t.id === rawSince)
+    if (idx < 0) {
+      throw new RangeError(`host.state.diff: node #${rawSince} is not on this branch`)
+    }
+    return JsonPatch.get(stateAtTurnIndex(idx), state)
+  }
+
+  /** The last entries of the model transcript, as the narrator reads them: a narrated turn each, and the steps with no
+   *  prose between two of them as one entry of what they told (its node the last it covers). A run of mechanism steps
+   *  never pushes the dialogue out, and the line of a turn that never came to pass is not read. */
+  const recentTurns = (rawCount?: unknown, maxBytes?: number) => {
+    const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
+    const limit = Math.max(1, Math.min(10, requested))
+    const turnOf = new Map<NodeId, { node: Turn; turn: number }>()
+    let turn = 0
+    for (const node of anchorPath) turnOf.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
+    return packRecentTurns(
+      projectModelTranscript(anchorPath)
+        .slice(-limit)
+        .map((e) => {
+          if (e.kind === "interlude")
+            return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
+          const { node, turn } = turnOf.get(e.nodeId)!
+          const { input, note } = historyOf(node)
+          return {
+            nodeId: e.nodeId,
+            turn,
+            input,
+            ...(note !== undefined && { note }),
+            ...(e.lines.length && { told: [...e.lines] }),
+            prose: proseOf(e.assistant),
+          }
+        }),
+      maxBytes,
+    )
+  }
+
+  const ids = new Set(anchorPath.map((t) => t.id))
+  const window = (aroundNodeId: NodeId, options: { before?: number; after?: number; maxBytes?: number } = {}) => {
+    if (!ids.has(aroundNodeId)) throw new RangeError(`node #${aroundNodeId} is not on this branch`)
+    return evidence!.readHistoryWindow({ ...options, anchorNodeId, aroundNodeId })
+  }
+  return {
+    anchorNodeId,
+    lore: opts.lookup?.snapshot(),
+    history:
+      opts.anchorPath && evidence
+        ? {
+            recent: recentTurns,
+            window,
+            read: (nodeIds: readonly NodeId[]) => {
+              if (nodeIds.length > 8) throw new RangeError("Read up to 8 turns at a time.")
+              return nodeIds.flatMap(
+                (id) => window(id, { before: 0, after: 0, maxBytes: Math.floor(15000 / nodeIds.length) }).turns,
+              )
+            },
+            search: (
+              query: string,
+              options: { limit?: number; cursor?: string; maxBytes?: number; outsideWindowOnly?: boolean } = {},
+            ) => {
+              const result = evidence.searchHistory({ ...options, query, anchorNodeId })
+              return {
+                ...result,
+                hits: result.hits.filter(
+                  (h) => ids.has(h.nodeId) && !(options.outsideWindowOnly && activeWindowIds?.has(h.nodeId)),
+                ),
+              }
+            },
+            windowInfo: () => ({
+              totalTurns: anchorPath.length,
+              activeFromNodeId: anchorPath.find((t) => activeWindowIds?.has(t.id))?.id ?? null,
+              outsideTurnCount: anchorPath.filter((t) => !activeWindowIds?.has(t.id)).length,
+            }),
+          }
+        : undefined,
+    notes: opts.notes && evidence ? notesView(new Map(opts.notes), evidence) : undefined,
+    state:
+      opts.state === undefined
+        ? undefined
+        : {
+            current: (pointer?: string) => (pointer ? getAtPointer(state, pointer) : state),
+            derived: opts.derived ?? {},
+            news: initialState !== undefined ? newsState(project(initialState), state) : undefined,
+            diff: diffState,
+          },
+  } as const
+}
+export type StageView = ReturnType<typeof stageView>

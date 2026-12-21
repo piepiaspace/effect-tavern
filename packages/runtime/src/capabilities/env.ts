@@ -3,7 +3,7 @@
 // default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
 // provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
-import { ModelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
+import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import type { ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
@@ -101,12 +101,12 @@ export class ModelRouter extends Context.Service<
         readonly exposure?: "full" | "slice"
       },
     ) => Effect.Effect<V | undefined, ModelError>
-    /** A tool loop on the slot's model (sandbox Code Mode). */
+    /** A tool loop on the slot's model. */
     readonly native: (
-      slot: "lookup" | "direct" | "record",
+      slot: ModelRouteSlot,
       messages: (model: Model) => Message[],
       options: ToolLoopOptions,
-      about?: CallAbout & { readonly extraUsage?: () => Usage; readonly resolved?: Model },
+      about?: Parameters<Calls["native"]>[4],
     ) => ReturnType<Calls["native"]>
   }
 >()("tavern/ModelRouter") {}
@@ -152,6 +152,7 @@ export class CapabilityError extends Schema.TaggedError<CapabilityError>()("tave
     "rejected",
     "sandbox-fault",
     "policy-conflict",
+    "protocol-conflict",
     "missing-established-facts",
     // a tavern called over the wire could not be reached, or what answered was no tavern (the SDK's remote)
     "unreachable",
@@ -175,7 +176,7 @@ export const asCapabilityError =
     const fault = readFault(e)
     return new CapabilityError({
       capability,
-      code: e instanceof ModelError ? "model-fault" : "no-model",
+      code: fault.code === "protocol-conflict" ? fault.code : e instanceof ModelError ? "model-fault" : "no-model",
       message: e.message,
       fault,
     })

@@ -1,7 +1,5 @@
 // What an off-stage pass sees of a branch's notes: the directory in its request, and `host.notes` in the sandbox.
 import type { ObjectId } from "../storage.ts"
-import type { HostTools } from "../sandbox/index.ts"
-import type { Json } from "../sandbox/policy.ts"
 import { MAX_EVIDENCE_BYTES, truncateUtf8, utf8Bytes, type StoryContextPort } from "./evidence.ts"
 import { cleanKey, notesUnder, searchNotes, type NoteMeta, type Notes } from "./notes.ts"
 
@@ -45,13 +43,8 @@ const entry = (n: NoteMeta) => ({
   updatedAtTurn: n.updatedAtTurn,
 })
 
-/** `host.notes`: read-only, each answer within the evidence budget. `read`: where the keys whose body came back whole
- *  are kept, for a stage that may rewrite only what it read (a dream). */
-export const notesHost = (
-  notes: Notes,
-  port: Pick<StoryContextPort, "readNoteBodies">,
-  read?: Set<string>,
-): HostTools => {
+/** Read-only note directory and bounded bodies. Registration of complete reads belongs to the caller. */
+export const notesView = (notes: Notes, port: Pick<StoryContextPort, "readNoteBodies">) => {
   const cache = new Map<ObjectId, string>()
   const bodies = (hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => {
     const missing = [...new Set(hashes)].filter((h) => !cache.has(h))
@@ -60,7 +53,7 @@ export const notesHost = (
     }
     return cache
   }
-  const listed = (found: readonly NoteMeta[]): Json => {
+  const listed = (found: readonly NoteMeta[]) => {
     const fit: ReturnType<typeof entry>[] = []
     let used = 64 // the envelope
     for (const n of found) {
@@ -71,16 +64,16 @@ export const notesHost = (
     return { notes: fit, truncated: fit.length < found.length }
   }
   return {
-    "notes.list": ([prefix]) => {
+    list: (prefix?: unknown) => {
       if (prefix !== undefined && prefix !== null && typeof prefix !== "string")
         throw new TypeError("host.notes.list(prefix?): prefix must be a string")
       return listed(notesUnder(notes, prefix ?? ""))
     },
-    "notes.search": ([query]) => {
+    search: (query: unknown) => {
       if (typeof query !== "string") throw new TypeError("host.notes.search(query): query must be a string")
       return listed(searchNotes(notes, query, bodies))
     },
-    "notes.read": ([keys]) => {
+    read: (keys: unknown, maxBytes = MAX_EVIDENCE_BYTES) => {
       if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string"))
         throw new TypeError("host.notes.read(keys): keys must be an array of note keys")
       const found = [...new Set(keys.map(cleanKey))].map((key) => {
@@ -90,13 +83,14 @@ export const notesHost = (
       })
       const texts = port.readNoteBodies(found.map((n) => n.bodyHash))
       // each note may take an even share of what the ones before it left
-      let room = MAX_EVIDENCE_BYTES - 64
+      let room = maxBytes - 64
       return found.map((n, i) => {
         const shell = { key: n.key, turnRefs: n.turnRefs, truncated: true }
         const share = Math.floor(room / (found.length - i)) - utf8Bytes(JSON.stringify(shell)) - 16
-        const { text: body, truncated } = truncateUtf8(texts.get(n.bodyHash) ?? "", share, "json")
+        const full = texts.get(n.bodyHash)
+        if (full === undefined) throw new Error(`no body for note "${n.key}"`)
+        const { text: body, truncated } = truncateUtf8(full, share, "json")
         const out = { key: n.key, body, turnRefs: n.turnRefs, ...(truncated && { truncated }) }
-        if (!truncated) read?.add(n.key)
         room -= utf8Bytes(JSON.stringify(out)) + 1
         return out
       })

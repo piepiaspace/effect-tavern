@@ -210,12 +210,11 @@ export interface Unit extends CatalogLabel {
 export type Catalog =
   | { complete: true; units: Unit[] }
   | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
-// ponytail: decision-lookup.ts readings (#168): 227 questions fit one decision request (~84 input tokens each), so a
-// unit count in the low hundreds; and a directory bound that keeps lookup's first request under the 16000 characters
-// test/lookup.test.ts holds a 2000-entry catalog to (a chat-card request at this bound: ~13000). Raise both against the
-// instrument, not by feel.
+// A native decision request holds ~227 questions. For an agent with QuickJS, reserve room for
+// the tool schemas so the chat-card lookup stays under 16,000 characters (test/lookup.test.ts).
 const CATALOG_UNITS = 256
-export const CATALOG_CHARS = 10000
+const CATALOG_CHARS = 10_000
+export const AGENT_CATALOG_CHARS = 7_600
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 const lineOf = (u: Unit) =>
   [
@@ -408,11 +407,11 @@ export const contextLookup = (
         ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
       }
     })
-  const catalog = (query: string): Catalog => {
+  const catalog = (query: string, maxChars = CATALOG_CHARS): Catalog => {
     const pool = readable()
     const all = units()
     const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= CATALOG_CHARS) return { complete: true, units: all }
+    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= maxChars) return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }
@@ -445,6 +444,11 @@ export const contextLookup = (
     return { ok: true as const, value: out }
   }
   return {
+    snapshot: () => {
+      const frozen = contextLookup(resources, [...injected, ...delivered], scope && new Set(scope))
+      frozen.close([...closed])
+      return { units: frozen.units, catalog: frozen.catalog, search: frozen.search, peek: frozen.peek }
+    },
     readable,
     units,
     search,

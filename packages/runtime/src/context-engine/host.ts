@@ -1,11 +1,9 @@
-// Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` LoopTool.
+// Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `code_run` LoopTool.
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import { type LoopTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
-import { Effect, JsonPatch, Schema, Semaphore } from "effect"
-import type { contextLookup } from "../context.ts"
+import { Effect, Schema, Semaphore } from "effect"
 import { NodeId } from "../ids.ts"
-import { isTurnInput, textOf as proseOf, type Turn } from "../journal.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import {
   SandboxError,
@@ -15,14 +13,7 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { newsState, type CompiledState } from "../state.ts"
-import { historyOf } from "../history.ts"
-import { projectModelTranscript } from "../projection.ts"
-import { foldIn } from "../derived.ts"
-import { foldTurn } from "../turn-fold.ts"
-import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
-import { notesHost } from "./notes-host.ts"
-import type { Notes } from "./notes.ts"
+import type { StageView } from "./stage-view.ts"
 import { isRecord, type DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
@@ -91,21 +82,7 @@ const validateQuestions = (raw: unknown): Record<string, Question> => {
 }
 
 export interface OffstageHostOptions {
-  /** Explicit branch anchor node (pre-turn = parent, post-turn/sleep = current node). Never story.head. */
-  readonly anchorNodeId: NodeId | null
-  /** Branch path from root to anchorNodeId (inclusive). */
-  readonly anchorPath: readonly Turn[]
-  readonly evidence: StoryContextPort
-  /** The notes in force at the anchor. */
-  readonly notes: Notes
-  readonly state: Schema.Json
-  /** The state's shape: its initial value (before visibility projection) starts the replay behind `host.state.diff` and
-   *  `newsState`, and each turn settles under it as every reader's does (derived.ts `foldIn`). */
-  readonly compiled?: CompiledState
-  /** Optional visibility projector applied to replayed snapshots before `host.state.diff` and `newsState` comparison. */
-  readonly projectState?: (state: Schema.Json) => Schema.Json
-  readonly derived: Readonly<Record<string, unknown>>
-  readonly lookup?: ReturnType<typeof contextLookup>
+  readonly view: StageView
   readonly decision?: BoundDecision
   readonly decideUsage?: DecideUsageAccumulator
   /** Filled with the keys of the notes `host.notes.read` gave back whole. */
@@ -114,176 +91,116 @@ export interface OffstageHostOptions {
 
 export interface OffstageHost {
   readonly tools: HostTools
-  readonly snapshot: SandboxSnapshot
+  readonly snapshot?: SandboxSnapshot
 }
 
 /** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, notes, decide}`). */
 export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   const {
-    anchorNodeId,
-    anchorPath,
-    evidence,
-    notes,
-    state,
-    compiled,
-    projectState,
-    derived,
-    lookup,
+    view: { state, history, lore: lookup, notes },
     decision,
     decideUsage,
     readNotes,
   } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
-  const project = projectState ?? ((s: Schema.Json) => s)
-  const initialState = compiled?.initial
-  const fold = compiled ? foldIn(compiled) : foldTurn
-
-  const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
-    let cur: Schema.Json = initialState ?? {}
-    for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
-      cur = fold(cur, anchorPath[i]).state
-    }
-    return project(cur)
-  }
-
-  const diffState = (rawSince?: unknown): Json => {
-    if (rawSince === null) {
-      return asJson(JsonPatch.get(project(initialState ?? {}), state))
-    }
-    if (rawSince === undefined) {
-      if (!anchorPath.length) return asJson([])
-      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : project(initialState ?? {})
-      return asJson(JsonPatch.get(prev, state))
-    }
-    if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
-      throw new TypeError("host.state.diff(sinceNodeId?): sinceNodeId must be an integer node id, null, or omitted")
-    }
-    const idx = anchorPath.findIndex((t) => t.id === rawSince)
-    if (idx < 0) {
-      throw new RangeError(`host.state.diff: node #${rawSince} is not on this branch`)
-    }
-    return asJson(JsonPatch.get(stateAtTurnIndex(idx), state))
-  }
-
-  /** The last entries of the model transcript, as the narrator reads them: a narrated turn each, and the steps with no
-   *  prose between two of them as one entry of what they told (its node the last it covers). A run of mechanism steps
-   *  never pushes the dialogue out, and the line of a turn that never came to pass is not read. */
-  const recentTurns = (rawCount?: unknown) => {
-    const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
-    const limit = Math.max(1, Math.min(10, requested))
-    const turnOf = new Map<NodeId, { node: Turn; turn: number }>()
-    let turn = 0
-    for (const node of anchorPath) turnOf.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
-    return packRecentTurns(
-      projectModelTranscript(anchorPath)
-        .slice(-limit)
-        .map((e) => {
-          if (e.kind === "interlude")
-            return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
-          const { node, turn } = turnOf.get(e.nodeId)!
-          const { input, note } = historyOf(node)
-          return {
-            nodeId: e.nodeId,
-            turn,
-            input,
-            ...(note !== undefined && { note }),
-            ...(e.lines.length && { told: [...e.lines] }),
-            prose: proseOf(e.assistant),
-          }
-        }),
-    )
-  }
-
   const snapshot: SandboxSnapshot = {
-    state: asJson(state),
-    ...(initialState !== undefined && { newsState: asJson(newsState(project(initialState), state)) }),
-    derived: asJson(derived) as Readonly<Record<string, Json>>,
+    state: asJson(state?.current() ?? {}),
+    ...(state?.news !== undefined && { newsState: asJson(state.news) }),
+    derived: asJson(state?.derived ?? {}) as Readonly<Record<string, Json>>,
   }
 
   const tools: HostTools = {
-    "state.diff": ([rawSince]) => diffState(rawSince),
-    "lore.catalog": () => asJson(lookup ? lookup.units() : []),
-    "lore.search": ([query, rawLimit]) => {
-      if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
-      if (!lookup) return []
-      const limit =
-        typeof rawLimit === "number" && Number.isFinite(rawLimit) ? Math.max(1, Math.min(16, Math.floor(rawLimit))) : 8
-      return asJson(lookup.search(query, "all", limit))
-    },
-    "lore.read": ([rawIds]) => {
-      if (!Array.isArray(rawIds) || !rawIds.every((x) => typeof x === "string"))
-        throw new TypeError("host.lore.read(ids): ids must be an array of resourceId strings")
-      if (!lookup) throw new Error("lore is not available in this stage")
-      // Strictly read-only peek: zero delivery/disclosure side effects.
-      const res = lookup.peek(rawIds)
-      if (!res.ok) throw new Error(res.message)
-      return asJson(res.value)
-    },
-
-    "history.recent": ([rawTurns]) => asJson(recentTurns(rawTurns)),
-    "history.search": ([query, rawOpts]) => {
-      if (typeof query !== "string") throw new TypeError("host.history.search(query, opts?): query must be a string")
-      const optsObj = typeof rawOpts === "number" ? { limit: rawOpts } : isRecord(rawOpts) ? rawOpts : {}
-      return asJson(
-        evidence.searchHistory({
-          anchorNodeId,
-          query,
-          limit: typeof optsObj["limit"] === "number" ? optsObj["limit"] : undefined,
-          cursor: typeof optsObj["cursor"] === "string" ? optsObj["cursor"] : undefined,
-          maxBytes: typeof optsObj["maxBytes"] === "number" ? optsObj["maxBytes"] : undefined,
-        }),
-      )
-    },
-    "history.window": ([rawAround, rawOpts]) => {
-      if (typeof rawAround !== "number" || !Number.isInteger(rawAround) || rawAround < 0)
-        throw new TypeError("host.history.window(aroundNodeId, opts?): aroundNodeId must be a non-negative integer")
-      const optsObj = isRecord(rawOpts) ? rawOpts : {}
-      return asJson(
-        evidence.readHistoryWindow({
-          anchorNodeId,
-          aroundNodeId: NodeId.make(rawAround),
-          before: typeof optsObj["before"] === "number" ? optsObj["before"] : undefined,
-          after: typeof optsObj["after"] === "number" ? optsObj["after"] : undefined,
-          maxBytes: typeof optsObj["maxBytes"] === "number" ? optsObj["maxBytes"] : undefined,
-        }),
-      )
-    },
-
-    ...notesHost(notes, evidence, readNotes),
-
-    decide: {
-      quota: "decision",
-      run: async ([rawQuestions, rawContext], abortSignal) => {
-        const questions = validateQuestions(rawQuestions)
-        if (!decision) return null
-        const contextStr = isRecord(rawContext)
-          ? Object.entries(rawContext)
-              .map(([k, v]) => `<${k}>\n${typeof v === "string" ? v : JSON.stringify(v)}\n</${k}>`)
-              .join("\n\n")
-          : typeof rawContext === "string"
-            ? rawContext
-            : ""
-        // Native Effect Semaphore + AbortSignal propagation: cancellation immediately drops queued permits and aborts HTTP.
-        const effect = semaphore.withPermits(1)(
-          Effect.gen(function* () {
-            const result = yield* decision.decide(contextStr, questions, { maxRetries: 0 })
-            if (decideUsage) {
-              decideUsage.input += result.usage.input
-              decideUsage.output += result.usage.output
-              decideUsage.cacheRead += result.usage.cacheRead
-              decideUsage.cacheWrite += result.usage.cacheWrite
-              decideUsage.reasoning += result.usage.reasoning ?? 0
-              decideUsage.calls += 1
-            }
-            return asJson(result.answers)
+    ...(state && { "state.diff": ([rawSince]) => asJson(state.diff(rawSince)) }),
+    ...(lookup && {
+      "lore.catalog": () => asJson(lookup.units()),
+      "lore.search": ([query, rawLimit]) => {
+        if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
+        const limit =
+          typeof rawLimit === "number" && Number.isFinite(rawLimit)
+            ? Math.max(1, Math.min(16, Math.floor(rawLimit)))
+            : 8
+        return asJson(lookup.search(query, "all", limit))
+      },
+      "lore.read": ([rawIds]) => {
+        if (!Array.isArray(rawIds) || !rawIds.every((x) => typeof x === "string"))
+          throw new TypeError("host.lore.read(ids): ids must be an array of resourceId strings")
+        // Strictly read-only peek: zero delivery/disclosure side effects.
+        const res = lookup.peek(rawIds)
+        if (!res.ok) throw new Error(res.message)
+        return asJson(res.value)
+      },
+    }),
+    ...(history && {
+      "history.recent": ([rawTurns]) => asJson(history.recent(rawTurns)),
+      "history.search": ([query, rawOpts]) => {
+        if (typeof query !== "string") throw new TypeError("host.history.search(query, opts?): query must be a string")
+        const optsObj = typeof rawOpts === "number" ? { limit: rawOpts } : isRecord(rawOpts) ? rawOpts : {}
+        return asJson(
+          history.search(query, {
+            limit: typeof optsObj["limit"] === "number" ? optsObj["limit"] : undefined,
+            cursor: typeof optsObj["cursor"] === "string" ? optsObj["cursor"] : undefined,
+            maxBytes: typeof optsObj["maxBytes"] === "number" ? optsObj["maxBytes"] : undefined,
           }),
         )
-        return Effect.runPromise(effect, { signal: abortSignal })
       },
-    },
+      "history.window": ([rawAround, rawOpts]) => {
+        if (typeof rawAround !== "number" || !Number.isInteger(rawAround) || rawAround < 0)
+          throw new TypeError("host.history.window(aroundNodeId, opts?): aroundNodeId must be a non-negative integer")
+        const optsObj = isRecord(rawOpts) ? rawOpts : {}
+        return asJson(
+          history.window(NodeId.make(rawAround), {
+            before: typeof optsObj["before"] === "number" ? optsObj["before"] : undefined,
+            after: typeof optsObj["after"] === "number" ? optsObj["after"] : undefined,
+            maxBytes: typeof optsObj["maxBytes"] === "number" ? optsObj["maxBytes"] : undefined,
+          }),
+        )
+      },
+    }),
+    ...(notes && {
+      "notes.list": ([prefix]) => asJson(notes.list(prefix)),
+      "notes.search": ([query]) => asJson(notes.search(query)),
+      "notes.read": ([keys]) => {
+        const result = notes.read(keys)
+        for (const note of result) if (!note.truncated) readNotes?.add(note.key)
+        return asJson(result)
+      },
+    }),
+
+    ...(lookup && {
+      decide: {
+        quota: "decision",
+        run: async ([rawQuestions, rawContext], abortSignal) => {
+          const questions = validateQuestions(rawQuestions)
+          if (!decision) return null
+          const contextStr = isRecord(rawContext)
+            ? Object.entries(rawContext)
+                .map(([k, v]) => `<${k}>\n${typeof v === "string" ? v : JSON.stringify(v)}\n</${k}>`)
+                .join("\n\n")
+            : typeof rawContext === "string"
+              ? rawContext
+              : ""
+          // Native Effect Semaphore + AbortSignal propagation: cancellation immediately drops queued permits and aborts HTTP.
+          const effect = semaphore.withPermits(1)(
+            Effect.gen(function* () {
+              const result = yield* decision.decide(contextStr, questions, { maxRetries: 0 })
+              if (decideUsage) {
+                decideUsage.input += result.usage.input
+                decideUsage.output += result.usage.output
+                decideUsage.cacheRead += result.usage.cacheRead
+                decideUsage.cacheWrite += result.usage.cacheWrite
+                decideUsage.reasoning += result.usage.reasoning ?? 0
+                decideUsage.calls += 1
+              }
+              return asJson(result.answers)
+            }),
+          )
+          return Effect.runPromise(effect, { signal: abortSignal })
+        },
+      },
+    }),
   }
 
-  return { tools, snapshot }
+  return { tools, ...(state && { snapshot }) }
 }
 
 export interface SandboxStepMeta {
@@ -293,14 +210,9 @@ export interface SandboxStepMeta {
   readonly decideUsage?: Usage
 }
 
-export type RunCodeOutcome<T> =
-  | { readonly kind: "inspect"; readonly value: unknown; readonly hint?: string }
-  | { readonly kind: "commit"; readonly value: T }
+export const isRunCodeCommit = (v: unknown): v is { readonly kind: "commit" } => isRecord(v) && v["kind"] === "commit"
 
-export const isRunCodeCommit = (v: unknown): v is { readonly kind: "commit"; readonly value: unknown } =>
-  isRecord(v) && v["kind"] === "commit"
-
-/** Unwrap an optional `{ kind: "inspect", value }` envelope returned by habit in probe-only `run_code`. */
+/** Unwrap an optional `{ kind: "inspect", value }` envelope returned by habit in probe-only `code_run`. */
 const unwrapInspect = (v: unknown): unknown =>
   isRecord(v) &&
   v["kind"] === "inspect" &&
@@ -329,14 +241,16 @@ export const createRunCodeTool = <T>({
   seed,
   validateCommit,
   decideUsage,
+  readNotes,
 }: {
   readonly runCodeModeEffect: RunCodeModeEffect
-  readonly host: OffstageHost
+  readonly host: (read: Set<string>) => OffstageHost
   readonly signal: TurnSignal
   readonly seed: number
   readonly validateCommit?: (
     value: unknown,
   ) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+  readonly readNotes?: Set<string>
   readonly decideUsage: DecideUsageAccumulator
 }): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
@@ -359,8 +273,10 @@ export const createRunCodeTool = <T>({
     }
 
     try {
+      const pending = new Set<string>()
+      const { tools, snapshot } = host(pending)
       const res = await Effect.runPromise(
-        runCodeModeEffect(code, host.tools, signal, { seed, snapshot: host.snapshot }).pipe(
+        runCodeModeEffect(code, tools, signal, { seed, snapshot }).pipe(
           Effect.map((ok) => ({ ok: true as const, value: ok })),
           Effect.catch((err: SandboxError) => Effect.succeed({ ok: false as const, err })),
         ),
@@ -386,6 +302,10 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
+      if (readNotes)
+        ctx.onAccepted?.(() => {
+          for (const key of pending) readNotes.add(key)
+        })
       if (!validateCommit) return { ok: true, value: unwrapInspect(raw), detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {
         return {
@@ -408,7 +328,7 @@ export const createRunCodeTool = <T>({
             ...(penultimate && {
               hint: 'Final step remaining: return `{ kind: "commit", value: ... }` now.',
             }),
-          } satisfies RunCodeOutcome<T>,
+          },
           detail: sandbox,
         }
       }
@@ -425,9 +345,8 @@ export const createRunCodeTool = <T>({
         ok: true as const,
         value: {
           kind: "commit",
-          value: checked.value,
-        } satisfies RunCodeOutcome<T>,
-        detail: sandbox,
+        },
+        detail: { ...sandbox, committed: checked.value },
       }
     } finally {
       ctx.signal.removeEventListener("abort", onAbort)

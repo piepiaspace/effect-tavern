@@ -6,7 +6,7 @@ import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { traceEvent, traceUsage, type LoopStep, type ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
 import { drainToolLoop, runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
-import { Effect, Result, Schema } from "effect"
+import { Effect, Result, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -330,20 +330,23 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
   /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
   const native = (
     emit: CallEmit,
-    phase: "lookup" | "direct" | "record",
+    phase: Phase,
     messages: (model: Model) => Message[],
     options: ToolLoopOptions,
     about?: CallAbout & {
+      readonly narration?: Pick<CallRequest, "trace" | "window"> & {
+        readonly onText: (text: string) => Effect.Effect<void>
+      }
       readonly extraUsage?: () => Usage
       readonly resolved?: Model
     },
   ) =>
     Effect.gen(function* () {
-      yield* emit({ kind: "stage", phase })
+      if (!about?.narration) yield* emit({ kind: "stage", phase })
       const started = Date.now()
       const trace: LoopStep[] = []
       let reported = false
-      const { extraUsage, resolved, ...askAbout } = about ?? {}
+      const { narration, extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const sending = sendingOf()
       const model = nameOf(M.model)
@@ -367,6 +370,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
             phase,
             ...sending.sent(),
             ...askAbout,
+            ...(narration && { trace: narration.trace, window: narration.window, deliver: "tool" as const }),
             out: { ...out, budget: options.budget },
             usage: sumUsage(usage),
             at: started,
@@ -376,7 +380,11 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
           })
         })
       const call = { ...options.call, onSend: sending.onSend }
-      return yield* drainToolLoop(runToolLoop(M, messages(M), { ...options, call }), (e) => traceEvent(trace, e)).pipe(
+      const { hat: _hat, ...bare } = M
+      const events = runToolLoop(bare, messages(bare), { ...options, call }).pipe(
+        Stream.tap((e) => (e.kind === "deliver-text" && narration ? narration.onText(e.text) : Effect.void)),
+      )
+      return yield* drainToolLoop(events, (e) => traceEvent(trace, e)).pipe(
         Effect.tap((r) => report(r, r.usage)),
         Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
         Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),
