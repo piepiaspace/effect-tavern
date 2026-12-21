@@ -14,14 +14,14 @@ import { t } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
-import { PolicyRows } from "./policy-fields.tsx"
+import { PolicyRows, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cardTitle, packs, stories } from "./library.ts"
-import { log, storyPlan } from "./turn-state.ts"
-import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
+import { log } from "./turn-state.ts"
+import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, toggleAsset } from "./wire.ts"
 import { wide } from "./viewport.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
@@ -107,12 +107,9 @@ export const WritingPage = () => {
   const ownStoryRow = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())
   const ownStory = () => ownStoryRow()?.id
   const story = () => (onCardPage(current()) ? undefined : ownStory())
-  // the story's policy, whole: each pick writes it all, so the newest pick shows until its write has landed
-  const policyPending = pendingTable<PipelinePolicy | null>()
-  const storyPolicy = (sid: StoryId) => policyPending.shown(String(sid), ownStoryRow()?.policy ?? null)
   const savePolicy = async (sid: StoryId, next: PipelinePolicy | null) => {
     setError("")
-    if (!(await policyPending.ask(String(sid), next, () => setStoryPolicy(sid, next)))) failed()
+    if (!(await saveStoryPolicy(sid, next))) failed()
   }
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
   const selected = () => list().find((p) => p.id === view()?.pack)
@@ -355,7 +352,7 @@ export const WritingPage = () => {
               <section class="flex flex-col flex-none gap-1.5" aria-labelledby="writing-policy">
                 <div class="flex items-center justify-between min-h-control-sm">
                   <h3 id="writing-policy">{t("policy.title")}</h3>
-                  <Show when={Object.keys(storyPolicy(sid()) ?? {}).length}>
+                  <Show when={Object.keys(storyPolicy(sid(), ownStoryRow()?.policy) ?? {}).length}>
                     <Button class="btn sm ghost" onClick={() => void savePolicy(sid(), null)}>
                       {t("policy.reset")}
                     </Button>
@@ -365,8 +362,8 @@ export const WritingPage = () => {
                   <PolicyRows
                     label={t("policy.title")}
                     baseline={view()?.pipeline}
-                    policy={storyPolicy(sid())}
-                    plan={storyPlan()}
+                    policy={storyPolicy(sid(), ownStoryRow()?.policy)}
+                    plan={view()?.plan}
                     onPick={(next) => void savePolicy(sid(), next ?? null)}
                   />
                 </div>

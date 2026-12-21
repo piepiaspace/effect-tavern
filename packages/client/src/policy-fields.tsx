@@ -1,14 +1,25 @@
 import {
-  DEFAULT_RP_POLICY,
+  resolvePolicy,
+  standingPlan,
   type FrozenStageState,
   type PipelinePolicy,
   type PipelineStage,
   type StandingPlan,
 } from "@effect-tavern/runtime/src/plan.ts"
-import { For } from "solid-js"
+import { createMemo, For } from "solid-js"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { pendingTable } from "./pending.ts"
+import { setStoryPolicy } from "./wire.ts"
 import { Segment, Switch } from "./controls.tsx"
 import { Ban, Bot, Write } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
+
+/** All policy controls edit the same whole declaration, including picks still in flight. */
+const pendingPolicies = pendingTable<PipelinePolicy | null>()
+export const storyPolicy = (id: StoryId, confirmed?: PipelinePolicy | null) =>
+  pendingPolicies.shown(String(id), confirmed ?? null)
+export const saveStoryPolicy = (id: StoryId, policy: PipelinePolicy | null) =>
+  pendingPolicies.ask(String(id), policy, () => setStoryPolicy(id, policy))
 
 const POLICY_GROUPS: readonly { readonly label: Key; readonly stages: readonly PipelineStage[] }[] = [
   { label: "policy.prose", stages: ["narrate", "lookup", "polish"] },
@@ -23,8 +34,13 @@ export const policyWith = <S extends PipelineStage>(
   value: Required<PipelinePolicy>[S],
   baseline?: PipelinePolicy,
 ): PipelinePolicy | undefined => {
-  const next = { ...policy, [stage]: value }
-  if (value === (baseline?.[stage] ?? DEFAULT_RP_POLICY[stage])) delete next[stage]
+  const next = { ...policy }
+  delete next[stage]
+  const inherited = resolvePolicy({ card: baseline, story: next })
+  const target = stage !== "offstage" && value === false ? "off" : value
+  // An undeclared lookup idles without narration. Picking Direct there explicitly requests recall.
+  const explicit = stage === "lookup" && inherited.from.lookup === "default" && inherited.stages.narrate === "off"
+  if (explicit || inherited.stages[stage] !== target) return { ...next, [stage]: value }
   return Object.keys(next).length ? next : undefined
 }
 
@@ -34,32 +50,42 @@ export const executionOptions = (disabled = false) =>
     { value: "agent", label: t("policy.agent"), tip: t("policy.agent"), icon: Bot, disabled },
   ] as const
 
-export const narrationMode = (plan: StandingPlan | undefined, policy?: PipelinePolicy | null): FrozenStageState =>
-  plan && "stages" in plan ? plan.stages.narrate : policy?.narrate === false ? "off" : (policy?.narrate ?? "direct")
+export const narrationMode = (baseline?: PipelinePolicy, policy?: PipelinePolicy | null) =>
+  resolvePolicy({ card: baseline, story: policy }).stages.narrate
 
 export const PolicyRows = (props: {
   label: string
   policy: PipelinePolicy | null | undefined
   baseline?: PipelinePolicy
-  plan: StandingPlan | undefined
+  plan?: StandingPlan
   onPick: (next: PipelinePolicy | undefined) => void
 }) => {
-  const resolved = () => (props.plan && "stages" in props.plan ? props.plan : undefined)
+  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined })
+  const policy = createMemo(() => resolvePolicy(layers()))
+  const prediction = createMemo(() => standingPlan(layers()))
   const conflict = () => (props.plan && "conflict" in props.plan ? props.plan.conflict : undefined)
   const renderStage = (stage: PipelineStage) => {
     const label = () => `${props.label} · ${t(`policy.${stage}`)}`
     const at = () => (conflict()?.stage === stage ? conflict() : undefined)
-    const from = () => (at() ? "conflict" : resolved()?.from[stage])
-    const unmet = () => from() === "unmet"
-    const state = () =>
-      resolved()?.stages[stage] ?? props.policy?.[stage] ?? props.baseline?.[stage] ?? DEFAULT_RP_POLICY[stage]
+    const from = () => {
+      const turn = prediction()
+      return at() ? "conflict" : "stages" in turn ? turn.from[stage] : undefined
+    }
+    const unmet = () => from() === "unmet" || from() === "unasked"
+    const state = () => policy().stages[stage]
     const mode = (): FrozenStageState => {
       const current = state()
       return current === false ? "off" : current === true ? "direct" : current
     }
     const tip = () => {
       const c = at()
-      return c ? t("policy.conflict", { left: c.left, right: c.right }) : unmet() ? t("policy.unmet") : undefined
+      return c
+        ? t("policy.conflict", { left: c.left, right: c.right })
+        : from() === "unasked"
+          ? t("policy.unasked")
+          : unmet()
+            ? t("policy.unmet")
+            : undefined
     }
     return (
       <li
@@ -89,12 +115,10 @@ export const PolicyRows = (props: {
         ) : (
           <Segment<FrozenStageState>
             small
+            reselect={from() === "unasked"}
             label={label()}
             value={mode()}
-            options={[
-              { value: "off", label: t("policy.off"), tip: t("policy.off"), icon: Ban, disabled: unmet() },
-              ...executionOptions(unmet()),
-            ]}
+            options={[{ value: "off", label: t("policy.off"), tip: t("policy.off"), icon: Ban }, ...executionOptions()]}
             onPick={(value) =>
               props.onPick(policyWith(props.policy, stage, value === "off" ? false : value, props.baseline))
             }

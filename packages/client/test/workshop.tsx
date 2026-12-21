@@ -642,7 +642,7 @@ const run = async () => {
     ),
     "workshop mounts valid storybook and displays summary in WorkshopRow",
   )
-  const setNarration = async (mode: "agent" | "direct") => {
+  const setNarration = async (mode: "agent" | "direct" | "off") => {
     const result = await agent.act({
       steps: [
         { ref: `${t("policy.title")} · ${t("policy.narrate")}`, action: "setValue", args: [t(`policy.${mode}`)] },
@@ -658,6 +658,15 @@ const run = async () => {
       () => !held.get("made")?.pipeline && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === "agent",
     ),
     "Direct omits the card default while preserving independent storybook knot overrides",
+  )
+  await setNarration("off")
+  check(await until(() => held.get("made")?.pipeline?.narrate === false), "workshop closes narration")
+  const lookup = document.querySelector(`[aria-label="${t("policy.title")} · ${t("policy.lookup")}"]`)
+  check(lookup?.closest("li")?.dataset.from === "unasked", "undeclared lookup idles")
+  lookup!.querySelectorAll<HTMLElement>(".glyph")[1].click()
+  check(
+    await until(() => held.get("made")?.pipeline?.lookup === "direct"),
+    "clicking Direct explicitly requests idle lookup",
   )
   await press("管理外挂剧本")
   check(

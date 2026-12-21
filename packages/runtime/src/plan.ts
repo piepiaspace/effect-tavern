@@ -65,7 +65,6 @@ export interface ExecutionPlan {
 }
 
 export const PIPELINE_STAGES = Object.keys(PipelinePolicy.fields) as readonly PipelineStage[]
-export const DEFAULT_RP_POLICY: Required<PipelinePolicy> = DEFAULT_FROZEN_PLAN
 /** An active knot as the plan reads it (a `StorybookKnot` fits). */
 export interface KnotPolicy {
   readonly id: KnotId
@@ -110,6 +109,27 @@ export interface PlanInput {
    *  (polished only when a layer asks for it) or the player's: their own words, or prose they keep as it stands, never
    *  polished, whatever any layer says. */
   readonly supplied?: { readonly prose?: "caller" | "player"; readonly facts?: boolean }
+}
+
+/** Resolve declarations over already merged knots. No particular turn, supplied prose or facts are assumed. */
+export const resolvePolicy = (input: {
+  readonly story?: PipelinePolicy | null
+  readonly command?: PipelinePolicy
+  readonly knot?: PipelinePolicy
+  readonly card?: PipelinePolicy
+}) => {
+  const sources = ["story", "command", "knot", "card"] as const
+  const stages: { -readonly [K in PipelineStage]: FrozenPlan[K] } = { ...DEFAULT_FROZEN_PLAN }
+  const from = {} as Record<PipelineStage, (typeof sources)[number] | "default">
+  for (const stage of PIPELINE_STAGES) {
+    const source = sources.find((key) => input[key]?.[stage] !== undefined)
+    from[stage] = source ?? "default"
+    if (!source) continue
+    const policy = input[source]!
+    if (stage === "offstage") stages.offstage = policy.offstage!
+    else stages[stage] = policy[stage]! || "off"
+  }
+  return { stages, from } as const
 }
 
 /** Resolves the frozen plan in two passes. The first is intent: per stage the first declared of the story’s explicit mode
@@ -198,17 +218,9 @@ export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined,
  *  whatever the story says. */
 const resolved = (input: PlanInput, knots: PipelinePolicy): { plan: ExecutionPlan; refused?: Rejected } => {
   const opened = input.story && Object.fromEntries(Object.entries(input.story).filter(([, v]) => v !== false))
-  const layers: readonly [PlanSource, PipelinePolicy | undefined][] = [
-    ["story", opened],
-    ["command", input.command],
-    ["knot", knots],
-    ["card", input.card],
-    ["default", DEFAULT_RP_POLICY],
-  ]
-  const want: Want = (stage) =>
-    layers.flatMap(([s, p]) => (p?.[stage] === undefined ? [] : [[s, p[stage]] as const]))[0]
+  const policy = resolvePolicy({ story: opened, command: input.command, knot: knots, card: input.card })
   const supplied = input.supplied ?? {}
-  const intent = settle(want, supplied)
+  const intent = settle((s) => [policy.from[s], policy.stages[s]], supplied)
   const asked = PIPELINE_STAGES.find(
     (s) => !!input.command?.[s] && input.story?.[s] !== false && intent.unmet[s] !== undefined,
   )

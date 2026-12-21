@@ -12,6 +12,7 @@ import {
   PIPELINE_STAGES,
   PipelinePolicy,
   resolvePlan,
+  resolvePolicy,
   standingPlan,
   type ExecutionPlan,
   type PlanInput,
@@ -34,6 +35,32 @@ test("a card with no pipeline plans the default RP turn", () => {
   const plan = planned({})
   assert.deepEqual(plan.stages, DEFAULT_FROZEN_PLAN)
   assert.ok(PIPELINE_STAGES.every((s) => plan.from[s] === "default"))
+})
+
+test("the declared policy retains modes before a turn establishes their prerequisites", () => {
+  const policy = resolvePolicy({
+    card: { record: "direct", dream: "agent" },
+    knot: { record: "agent", narrate: "direct" },
+    command: { narrate: "agent", theater: false },
+    story: { narrate: false, offstage: false },
+  })
+  assert.deepEqual(policy.stages, {
+    ...DEFAULT_FROZEN_PLAN,
+    narrate: "off",
+    record: "agent",
+    theater: "off",
+    offstage: false,
+    dream: "agent",
+  })
+  assert.deepEqual(policy.from, {
+    lookup: "default",
+    narrate: "story",
+    polish: "default",
+    record: "knot",
+    theater: "command",
+    offstage: "story",
+    dream: "card",
+  })
 })
 
 test("the boss chapter narrates in the turn its knot becomes active, over a card that narrates nothing", () => {

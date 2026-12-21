@@ -41,11 +41,11 @@ import { card as cardAtom } from "./card-view.ts"
 import { hats, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
 import { focusCard } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
-import { working, storyPlan } from "./turn-state.ts"
+import { working } from "./turn-state.ts"
 import { writingLine } from "./pack.ts"
 import { notify } from "./toast.ts"
-import { executionOptions, narrationMode, policyWith } from "./policy-fields.tsx"
-import { putRouting, setStoryPolicy } from "./wire.ts"
+import { executionOptions, narrationMode, policyWith, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
+import { putRouting } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 // the mounted sheet's handle: one per mount, so a sheet the viewport took away (wide again) is not reopened by it
@@ -92,7 +92,11 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const mainHat = () => hatLabel(hatList(), route().hat) ?? t("settings.noHat")
   const narrateLabel = () => t("settings.stageNarrate")
   const story = () => lib()?.stories.find((s) => s.id === lib()?.current && s.card === at())
-  const narration = () => narrationMode(storyPlan(), story()?.policy)
+  const policy = () => {
+    const row = story()
+    return row && storyPolicy(row.id, row.policy)
+  }
+  const narration = () => narrationMode(view()?.pipeline, policy())
   const failed = () => notify.error(t("common.saveFailed"))
   const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
   /** A way to a page: the sheet goes first, so the page is not opened under it. */
@@ -218,7 +222,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             </span>
             <Menu
               label={byStage() ? t("settings.stageHat", { stage: narrateLabel() }) : t("settings.mainHat")}
-              disabled={busy() || narration() === "agent"}
+              disabled={busy() || narration() !== "direct"}
               value={byStage() ? stageHatValue(route(), "narrate") : (route().hat ?? "")}
               options={
                 byStage()
@@ -243,8 +247,10 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   options={executionOptions(busy())}
                   onPick={(mode) => {
                     if (mode === "off") return
-                    const policy = policyWith(row().policy, "narrate", mode, view()?.pipeline)
-                    void setStoryPolicy(row().id, policy ?? null).catch(failed)
+                    const next = policyWith(policy(), "narrate", mode, view()?.pipeline)
+                    void saveStoryPolicy(row().id, next ?? null).then((ok) => {
+                      if (!ok) failed()
+                    })
                   }}
                 />
               </div>

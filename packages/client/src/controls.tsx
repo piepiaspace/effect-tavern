@@ -67,6 +67,8 @@ export const Segment = <T extends string>(props: {
   value: T
   options: readonly Option<T>[]
   onPick: (v: T) => void
+  /** Allow explicitly requesting an inherited value even when it is already selected. */
+  reselect?: boolean
   label: string
   small?: boolean
   full?: boolean
@@ -83,6 +85,9 @@ export const Segment = <T extends string>(props: {
         const item = () => (
           <SegmentedControlItem
             value={o().value}
+            onClick={() => {
+              if (props.reselect && props.value === o().value) props.onPick(o().value)
+            }}
             class={{ "seg-pill-item": true, glyph: !!o().icon }}
             data-dot={o().dot ? "" : undefined}
             data-tip={!o().disabled ? o().tip : undefined}

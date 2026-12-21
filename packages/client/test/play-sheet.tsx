@@ -225,6 +225,15 @@ const run = async () => {
     check(result.ok, `narration pick: ${result.error?.message}`)
     await quiet()
   }
+  storyRow = { ...storyRow, policy: { narrate: false } }
+  registry.set(stories, { current: storyRow.id, stories: [storyRow] })
+  await quiet()
+  check(triggerOf(t("settings.mainHat"))?.disabled, "off disables templates even before the card view refreshes")
+  await switchMode("direct")
+  check(!triggerOf(t("settings.mainHat"))?.disabled, "Direct wakes narration from off")
+  storyRow = { ...storyRow, policy: { narrate: false } }
+  registry.set(stories, { current: storyRow.id, stories: [storyRow] })
+  await quiet()
   await switchMode("agent")
   check(
     storyRow.policy?.narrate === "agent" && triggerOf(t("settings.mainHat"))?.disabled,

@@ -57,8 +57,8 @@ import type { Page } from "./tab-state.ts"
 import { add } from "./tabs.ts"
 import { choose as chooseTheme, pick as themePick } from "./theme.ts"
 import { notify } from "./toast.ts"
-import { narrationMode, policyWith } from "./policy-fields.tsx"
-import { setStoryPolicy, putRouting } from "./wire.ts"
+import { narrationMode, policyWith, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
+import { putRouting } from "./wire.ts"
 
 export type Scope = "all" | "context" | "actions" | "stories" | "cards" | "settings"
 export type IconFn = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
@@ -155,8 +155,10 @@ export const buildCommandItems = (input: BuildInput) => {
       ? (stageHatValue(input.route, "narrate") ?? "")
       : (input.route.hat ?? "")
   const story = !tab && input.activeStory?.card === input.cid ? input.activeStory : undefined
-  const narration = narrationMode(input.cardView?.plan, story?.policy)
+  const policy = story && storyPolicy(story.id, story.policy)
+  const narration = narrationMode(input.cardView?.pipeline, policy)
   const agent = tab ? local?.mode === "agent" : !!story && narration === "agent"
+  const narrationOff = !!story && narration === "off"
   const failed = () => notify.error(t("common.saveFailed"))
   const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
   const pickModel = (key: string) => () =>
@@ -246,27 +248,31 @@ export const buildCommandItems = (input: BuildInput) => {
             {
               label: t("command.switchTemplate"),
               keywords: kwTemplates,
-              disabled: input.busy,
+              disabled: input.busy || narrationOff,
               items: hatSubItems,
             },
           ),
         ]),
   ]
   if (inPlayContext && story) {
-    const next = agent ? "direct" : "agent"
-    contextItems.push(
-      put(
-        "ctx:narrate",
-        {
-          icon: agent ? Write : Bot,
-          run: () => {
-            const policy = policyWith(story.policy, "narrate", next, input.cardView?.pipeline)
-            void setStoryPolicy(story.id, policy ?? null).catch(failed)
+    for (const next of ["direct", "agent"] as const) {
+      if (next === narration) continue
+      contextItems.push(
+        put(
+          `ctx:narrate:${next}`,
+          {
+            icon: next === "direct" ? Write : Bot,
+            run: () => {
+              const updated = policyWith(policy, "narrate", next, input.cardView?.pipeline)
+              void saveStoryPolicy(story.id, updated ?? null).then((ok) => {
+                if (!ok) failed()
+              })
+            },
           },
-        },
-        { label: `${t("policy.narrate")} · ${t(`policy.${next}`)}`, disabled: input.busy },
-      ),
-    )
+          { label: `${t("policy.narrate")} · ${t(`policy.${next}`)}`, disabled: input.busy },
+        ),
+      )
+    }
   }
   if (inPlayContext) {
     if (canPickPersona(input.cardView, input.cid)) {
@@ -450,7 +456,9 @@ export const buildCommandItems = (input: BuildInput) => {
     ? [{ type: "group", label: t("settings.mainModel"), items: modelSubItems }]
     : []
   const directHats: CommandData =
-    !agent && hats.length ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }] : []
+    !agent && !narrationOff && hats.length
+      ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
+      : []
   const fullData: CommandData =
     input.scope !== "all"
       ? groups[input.scope]

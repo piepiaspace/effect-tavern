@@ -3,7 +3,12 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { PIPELINE_STAGES, type PipelineStage, standingLayers } from "@effect-tavern/runtime/src/plan.ts"
+import {
+  DEFAULT_FROZEN_PLAN,
+  PIPELINE_STAGES,
+  type PipelineStage,
+  standingLayers,
+} from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -11,7 +16,7 @@ import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { activeOf, tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
 import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
-import { log } from "../src/turn-state.ts"
+import { log, runPlan } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
@@ -104,6 +109,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   let nextEntryWrite: Promise<boolean> | undefined
   let nextProductWrite: Promise<boolean> | undefined
   const productWrites: Promise<boolean>[] = [] // replies for the next product writes, in order
+  let policyWrite: Promise<void> | undefined
   const held = async (kind: unknown) => {
     if (kind !== "entries" && productWrites.length) return withheld(productWrites.shift()!)
     const reply = kind === "entries" ? nextEntryWrite : nextProductWrite
@@ -132,6 +138,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
+      if ("policy" in body && policyWrite) await withheld(policyWrite)
       if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
       return Response.json({ story: storyRow })
     }
@@ -533,7 +540,23 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     )
     await act(stageRow("lookup"), "setValue", t("policy.direct"))
     check(JSON.stringify(storyRow.policy) === '{"lookup":"direct"}' && reset(), "Direct overrides an Agent card")
-    await act(stageRow("record"), "setValue", t("policy.agent"))
+    const oldPlan = standingLayers({ card: DEFAULT_FROZEN_PLAN }).plan
+    if ("stages" in oldPlan) registry.set(runPlan, oldPlan)
+    const reply = Promise.withResolvers<void>()
+    policyWrite = reply.promise
+    try {
+      await act(stageRow("record"), "setValue", t("policy.agent"))
+      check(
+        selected("record") === t("policy.agent") && !storyRow.policy?.record,
+        "pending picks override the running plan immediately",
+      )
+    } finally {
+      reply.resolve()
+      policyWrite = undefined
+      await quiet()
+    }
+    check(selected("record") === t("policy.agent"), "a frozen turn cannot revert a saved pick")
+    registry.set(runPlan, null)
     await act(stageRow("lookup"), "setValue", t("policy.agent"))
     check(JSON.stringify(storyRow.policy) === '{"record":"agent"}', "matching the card releases just that stage")
     await act(stageRow("dream"), "setValue", t("policy.agent"))
@@ -541,16 +564,21 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     check(
       row("offstage").dataset.from === "story" &&
         row("dream").dataset.from === "unmet" &&
-        selected("dream") === t("policy.off"),
-      "a closed offstage leaves dream off",
+        selected("dream") === t("policy.agent"),
+      "a closed offstage preserves the declared dream mode",
     )
     check(
       JSON.stringify(storyRow.policy) === '{"record":"agent","dream":"agent","offstage":false}' &&
-        segment("dream")?.querySelectorAll(".glyph:disabled").length === 3,
-      "the plan shows the effective mode while the story remembers the player's pick",
+        segment("dream")?.querySelectorAll(".glyph:disabled").length === 0,
+      "the dream choice remains editable",
     )
+    await act(stageRow("dream"), "setValue", t("policy.direct"))
     await act(stageRow("offstage"), "setChecked", true)
-    check(selected("dream") === t("policy.agent"), "opening offstage restores the selected mode")
+    check(selected("dream") === t("policy.direct"), "opening offstage keeps the edit")
+    await act(stageRow("narrate"), "setValue", t("policy.off"))
+    check(selected("record") === t("policy.agent"), "a scene prerequisite cannot mask the saved record mode")
+    await act(stageRow("record"), "setValue", t("policy.direct"))
+    check(selected("record") === t("policy.direct") && !storyRow.policy?.record, "unmet stages remain editable")
     await act(t("policy.reset"), "press")
     check(
       storyRow.policy === null && !reset() && selected("lookup") === t("policy.agent"),

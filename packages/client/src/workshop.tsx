@@ -1,7 +1,6 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
@@ -573,7 +572,6 @@ export const ManuscriptPage = () => {
                   <PolicyRows
                     label={t("policy.title")}
                     policy={manuscript().pipeline}
-                    plan={standingPlan({ card: manuscript().pipeline })}
                     onPick={(next) => write(({ pipeline: _pipeline, ...m }) => (next ? { ...m, pipeline: next } : m))}
                   />
                 </div>
