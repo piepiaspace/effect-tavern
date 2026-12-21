@@ -1,3 +1,6 @@
+import { contextLookup, latest } from "../context.ts"
+import { stageView } from "../context-engine/stage-view.ts"
+import type { FrozenStageState } from "../plan.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
@@ -102,8 +105,20 @@ export const sceneFor = (
     }
   }
 
-  /** Record over the node's scene (capabilities/record.ts), on the story's compiled state and code, with its branch,
-   *  notes and evidence for Code Mode to read. */
+  /** The literary stages may inspect the branch and the turn’s deliveries without adding disclosures. */
+  const observation = (path: readonly Turn[], state: Schema.Json, node: Turn) => {
+    const here = derived.at(path)
+    return stageView({
+      state,
+      compiled: compiledState,
+      derived: here.derived,
+      notes: here.notes(),
+      anchorPath: path,
+      activeWindowIds: new Set(node.boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
+      evidence: contextEngine.evidence,
+      lookup: contextLookup(here.resources(state), latest([...here.resident(node.boundary), ...node.deliveries])),
+    })
+  }
   const record = (
     emit: Emit,
     signal: TurnSignal,
@@ -111,11 +126,13 @@ export const sceneFor = (
     context: Context,
     baseState: Schema.Json,
     scene: Turn,
+    execution: FrozenStageState,
   ): Effect.Effect<RecordFact, TurnError> =>
     Effect.suspend(() => {
       const est = established(scene)
       if (compiledState.isEmpty || !est) return Effect.succeed({ patches: [], events: [] })
       return executeRecord({
+        execution: execution === "agent" ? "agent" : "direct",
         stateSpec: compiledState,
         priorState: baseState,
         scene: est,
@@ -154,10 +171,13 @@ export const sceneFor = (
     emit: Emit,
     t: Theater,
     scene: EstablishedScene,
-    { context }: Pick<ReturnType<typeof sceneContext>, "context">,
+    { context, view }: Pick<ReturnType<typeof sceneContext>, "context" | "view">,
     mode: TheaterMode,
+    node: Turn,
+    execution: FrozenStageState,
   ) =>
     executeTheater({
+      ...(execution === "agent" && { execution, view: observation(view, context.state as Schema.Json, node) }),
       theater: t,
       scene,
       mode,
@@ -301,6 +321,7 @@ export const sceneFor = (
     theater,
     patch,
     amended,
+    observation,
     recordWork,
     record,
     concluded,

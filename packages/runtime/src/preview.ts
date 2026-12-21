@@ -1,3 +1,4 @@
+import { standingPlan, type StandingPlan, type PipelinePolicy } from "./plan.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
 import { traceSource } from "./capabilities/prompt-parts.ts"
@@ -164,6 +165,7 @@ export type PreviewNarrateInput = {
     } & Assumed)
   | ({
       facet: "story"
+      policy?: PipelinePolicy
       card: Card | PreparedCard
       memo?: TurnMemoCore // the story's own (an open session's), whose settlements the preview reads
       cardId?: CardId
@@ -178,6 +180,7 @@ export type PreviewNarrateInput = {
 
 /** The cut every facet shares: the narrate request as assembled and as wired, what was left out, what a send would trip on. */
 export interface PreviewCut {
+  plan?: StandingPlan
   connection: PreviewConnectionMeta
   messages: readonly Message[]
   /** Absent: the wire rewrote nothing, the SDK gets `messages` as they are. */
@@ -322,7 +325,7 @@ const NO_CARD: Card = {
 }
 
 export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult => {
-  const { hat, connection } = opts
+  const { connection } = opts
   const carded = opts.facet === "hat" ? undefined : opts
   const opening = opts.facet === "card" ? opts : undefined
   const story = opts.facet === "story" ? opts : undefined
@@ -497,13 +500,15 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   const activeMotifs =
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
-  const activeStorybook = projectedStorybook(
-    card.storybook,
-    scene?.activeKnots ?? here.activeKnots(overriddenState, gateEvents),
-    s1Context,
-    gateEvents,
-    RT.resolved.names,
-  )
+  const active = scene?.activeKnots ?? here.activeKnots(overriddenState, gateEvents)
+  const plan = standingPlan({
+    card: card.pipeline,
+    story: story?.policy,
+    knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
+  })
+  const agent = "stages" in plan && plan.stages.narrate === "agent"
+  const hat = agent ? undefined : opts.hat
+  const activeStorybook = projectedStorybook(card.storybook, active, s1Context, gateEvents, RT.resolved.names)
 
   // The turns before the window's cut, one row for them all (it grows with the story, a row a turn would)
   const { view } = transcript.window()
@@ -543,9 +548,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     extraOmitted,
   })
 
-  const effectiveDeliver = hat?.deliver ?? connection.deliver ?? "text"
+  const effectiveDeliver = agent ? "tool" : (hat?.deliver ?? connection.deliver ?? "text")
   const effectiveConnection: PreviewConnectionMeta = {
     ...connection,
+    ...(agent && { hatId: undefined, hatName: undefined }),
     deliver: effectiveDeliver,
     ...(effectiveDeliver === "tool" && { toolChoice: hat?.toolChoice ?? "auto" }),
     ...(prepped.tool && { tool: prepped.tool }),
@@ -557,7 +563,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     diagnostics.push({
       level: "error",
       code: "deliver_needs_tools",
-      message: "hat deliver: tool requires native tool calling on this connection (capabilities.tools is false)",
+      message: agent
+        ? "Narrate Agent requires native tools."
+        : "hat deliver: tool requires native tool calling on this connection (capabilities.tools is false)",
       ...(hat && { source: { kind: "hat", hatId: hat.id, hatName: hat.name } }),
     })
   }
@@ -777,6 +785,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   }
 
   const cut: PreviewCut = {
+    ...(carded && { plan }),
     connection: effectiveConnection,
     messages: prepped.messages,
     ...((prepped.wiredMessages.length !== prepped.messages.length ||

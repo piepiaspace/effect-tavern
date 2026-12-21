@@ -11,7 +11,7 @@ import { actSeed } from "../../turn-fold.ts"
 import { prose as proseOf, type Input, type PreTurnFact } from "../../journal.ts"
 import { toldLines } from "../../projection.ts"
 import type { Part } from "../../fragment.ts"
-import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts"
+import type { ExecutionPlan, PipelinePolicy } from "../../plan.ts"
 import type { LogicTrigger } from "../../session-command.ts"
 import { setStage, type SiblingKind, type StageRecord } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
@@ -78,9 +78,6 @@ export interface Frozen {
   readonly knots: readonly KnotId[]
   readonly stages: ExecutionPlan["stages"]
 }
-
-/** `bound`'s host for work of `stage`: closed when the plan closes it (capabilities/router.ts). */
-const gated = (plan: ExecutionPlan["stages"], stage: PipelineStage) => (plan[stage] ? {} : ({ closed: stage } as const))
 
 /** A lookup that settled with nothing to report: its snapshot (deliveries, disclosures, recalled notes) is on the node. */
 const LOOKED: StageRecord = { status: "committed" }
@@ -173,7 +170,7 @@ export const narrationFor = (
       })
       if (Result.isFailure(planned)) return yield* planned.failure
       const plan = planned.success
-      if (from === "narrate" && !plan.stages.narrate)
+      if (from === "narrate" && plan.stages.narrate === "off")
         return yield* new Rejected({ message: `node ${base!.id}: nothing to reword, its turn writes no prose` })
       const reused = from !== "lookup"
       const opened = openTurn(here.resources(openState), here.resident(boundary), input, reused ? base : undefined)
@@ -200,7 +197,7 @@ export const narrationFor = (
         ...(base?.boundary && { boundary: true as const }),
         ...(reused && base!.over === "passage" && { over: "passage" as const }),
         ...transition,
-        proseStatus: supplied ? "supplied" : plan.stages.narrate ? "pending" : "omitted",
+        proseStatus: supplied ? "supplied" : plan.stages.narrate !== "off" ? "pending" : "omitted",
         theaters: {},
       }
       const frozen = freeze({
@@ -261,7 +258,8 @@ export const narrationFor = (
         notes: here.notes(),
         seed: id,
         boundary,
-        recall: stages.lookup,
+        recall: stages.lookup !== "off",
+        execution: stages.lookup === "agent" ? "agent" : "direct",
         input,
         // what the node itself told before its prose, as the transcript will read it (the facts only while no prose of
         // its own stands for them), and the prose its command set down, the scene it already is: a swipe's or a
@@ -272,7 +270,9 @@ export const narrationFor = (
         events: f.openEvents,
         deliveries: cur.deliveries,
         looked: cur.read,
-      }).pipe(bound(calls, emit, signal, { scene: { node: id, path }, ...gated(stages, "lookup") }))
+      }).pipe(
+        bound(calls, emit, signal, { scene: { node: id, path }, ...(stages.lookup === "off" && { closed: "lookup" }) }),
+      )
       if (!prepared) return undefined
       const { deliveries, recalledNotes, recalledBodies, disclosures } = prepared
       const { recalledNotes: _was, ...rest } = turnOf(id)
@@ -332,7 +332,12 @@ export const narrationFor = (
        *  `window`); a passage's opening carries none of it. */
       const { view } = here.window()
       const window = boundary ? { budget: view.budget, cut: { tokens: 0, outside: 0 } } : view
-      const n = yield* executeNarrate({ ...prompt, draft: target, window }).pipe(bound(calls, emit, signal))
+      const n = yield* executeNarrate({
+        ...prompt,
+        draft: target,
+        window,
+        ...(stages.narrate === "agent" && { execution: "agent", view: scene.observation(path, openState, turnOf(id)) }),
+      }).pipe(bound(calls, emit, signal))
       if (n.kind === "none") return undefined
       const cut =
         n.proseStatus === "truncated" ? (n.fault ? faulted(n.fault) : { status: "failed" as const }) : undefined
@@ -372,7 +377,7 @@ export const narrationFor = (
     emit: Emit,
     signal: TurnSignal,
     nodeId: NodeId,
-    standing: (frozen: Required<PipelinePolicy>) => ExecutionPlan["stages"],
+    standing: (frozen: ExecutionPlan["stages"]) => ExecutionPlan["stages"],
   ): Effect.Effect<Landed | undefined, TurnError> =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
@@ -384,7 +389,7 @@ export const narrationFor = (
         return yield* new Rejected({ message: `node ${nodeId}: turns follow it; reword it for a version beside it` })
       if (!t.frozenPlan) return yield* new Rejected({ message: `node ${nodeId}: no frozen plan to narrate on` })
       const stages = standing(t.frozenPlan)
-      if (!stages.narrate) return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
+      if (stages.narrate === "off") return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
       const path = chain(t.parent)
       const here = derived.at(path)
       const frozen = freeze({

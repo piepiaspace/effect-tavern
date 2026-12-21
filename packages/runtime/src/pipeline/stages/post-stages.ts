@@ -1,3 +1,5 @@
+import type { FrozenStageState } from "../../plan.ts"
+import type { Schema } from "effect"
 import { NodeId, ProductId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
@@ -41,12 +43,23 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
    *  it), with the lexicon as it stands now, the branch's last scenes for the echo scan, and the card's guard. The
    *  narrator's prose stays as `rawProse` when it changed. In a turn, no hit asks nothing and writes nothing; run again
    *  on a node (`again`), no hit gives the narrator's prose back, committed, with no call. */
-  const polishStage = (emit: Emit, signal: TurnSignal, nodeId: NodeId, reading: Reading, again = false) =>
+  const polishStage = (
+    emit: Emit,
+    signal: TurnSignal,
+    nodeId: NodeId,
+    reading: Reading,
+    execution: FrozenStageState,
+    again = false,
+  ) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const text = t.rawProse ?? proseOf(t.reply)
       const resolved = layer
       const input: PolishInput = {
+        ...(execution === "agent" && {
+          execution,
+          view: scene.observation(chain(t.parent), reading.pre.state as Schema.Json, t),
+        }),
         prose: text,
         lexicon: resolved.lexicon,
         ...(resolved.polish && { polish: resolved.polish }),
@@ -97,9 +110,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
     {
+      execution,
       buffer = false, // keep what answers for one commit instead of saving each as it lands
       gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
-    }: { buffer?: boolean; gated?: boolean } = {},
+    }: { execution: FrozenStageState; buffer?: boolean; gated?: boolean },
   ) =>
     Effect.gen(function* () {
       const outputs: Record<string, unknown> = {}
@@ -114,7 +128,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const sem = Semaphore.makeUnsafe(4)
       const runOne = (p: Theater) =>
         sem.withPermit(
-          theater(emit, p, est, work, "auto").pipe(
+          theater(emit, p, est, work, "auto", scene, execution).pipe(
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
               ran = true
@@ -156,7 +170,13 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
   /** The theaters run again on a node with no product named: those that failed there, and the automatic ones it
    *  lacks (enabled since, or whose `when` did not hold then). Every one answering commits the stage; a node whose
    *  theaters had committed stays as it was when one fails (what answered is kept), the failure the stream's. */
-  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId, work: ReturnType<typeof sceneContext>) =>
+  const theatersAgain = (
+    emit: Emit,
+    signal: TurnSignal,
+    nodeId: NodeId,
+    work: ReturnType<typeof sceneContext>,
+    execution: FrozenStageState,
+  ) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const was = t.stages?.theater
@@ -169,7 +189,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, nodeId, list, work, t, { buffer: was?.status === "committed" }),
+        theaters(emit, nodeId, list, work, t, { execution, buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

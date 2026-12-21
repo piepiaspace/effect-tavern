@@ -1,3 +1,7 @@
+import { stageTools } from "../stage-tools/index.ts"
+import type { StageView } from "../context-engine/stage-view.ts"
+import { observationFields, observeInput } from "./observation.ts"
+import { runCommittedAgentStage } from "../stage-execution.ts"
 // Theater: a side product of an established scene (a letter, a status card, a reaction), each its own call, shaped by the
 // product's own schema. Before a scene's automatic theaters run, a decision model may judge which have nothing to do
 // with it.
@@ -13,6 +17,7 @@ import { OffstageContext, offstageFor } from "./prompt.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
 
 export const TheaterInput = Schema.Struct({
+  ...observationFields,
   theater: Theater,
   scene: EstablishedScene,
   /** `auto`: the scene's own run, which skips a product whose `when` does not hold; `demand`: asked for by name. */
@@ -27,6 +32,7 @@ export const TheaterInput = Schema.Struct({
 })
 export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
   readonly context: Paths
+  readonly view?: StageView
   /** How the call reports the products it asked (a story's carry where each came from, session.ts `Asked`). */
   readonly asks?: CallAbout["asks"]
 }
@@ -64,11 +70,22 @@ export const executeTheater = (input: TheaterInput) =>
     const call = theaterCall(input, router.hat)
     if (!call.document) return {}
     const { theater: t, mode } = input
-    const out = yield* router.object("record", call.schema, call.document, {
+    const about = {
       product: t.id,
       ...(input.asks && { asks: input.asks }),
       mode,
-    })
+    }
+    const out =
+      input.execution === "agent"
+        ? yield* runCommittedAgentStage({
+            slot: "record",
+            messages: call.document,
+            about,
+            commitSchema: call.schema,
+            tools: stageTools("theater", input.view ?? observeInput(input, { state: input.visibleState })),
+            validateCommit: (value) => ({ ok: true, value }),
+          })
+        : yield* router.object("record", call.schema, call.document, about)
     return { [t.id]: out[t.id] }
   })
 

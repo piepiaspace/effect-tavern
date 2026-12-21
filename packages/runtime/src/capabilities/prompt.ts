@@ -433,7 +433,7 @@ export const NarratePromptRequest = Schema.Struct({
 export type NarratePromptRequest = typeof NarratePromptRequest.Type
 
 /** The narrate document's materials as assembled (a story's own): the hat and wire are the model's. */
-export type NarratePrompt = Omit<NarratePromptInput, "hat" | "wire">
+export type NarratePrompt = Omit<NarratePromptInput, "hat" | "wire"> & { lore?: Assembly["lore"] }
 
 /** The assembled materials of a request; a story's pass through. */
 export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | NarratePrompt): NarratePrompt => {
@@ -448,6 +448,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     card: A.prepared.card,
     compiledState: A.prepared.state,
     resolvedTrace: A.trace,
+    lore: A.lore,
     state: r.context ?? { state: A.prepared.state.initial },
     history,
     ...(r.interlude && { interlude: r.interlude }),

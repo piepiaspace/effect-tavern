@@ -78,7 +78,12 @@ export const pipelineFor = (
 
   const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
-      if (stages.polish && whole(turnOf(id)) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
+      if (
+        stages.polish !== "off" &&
+        whole(turnOf(id)) &&
+        (yield* polishStage(emit, signal, id, frame, stages.polish)) === "stop"
+      )
+        return
       yield* settle(emit, signal, id, stages)
     })
 
@@ -169,7 +174,7 @@ export const pipelineFor = (
         if (again) return yield* error
         return yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void)
       }
-      const recorded = work.needsRecord && gates.record
+      const recorded = work.needsRecord && gates.record !== "off"
       const recording: Effect.Effect<string, TurnError> =
         recorded || again
           ? guard(
@@ -178,7 +183,7 @@ export const pipelineFor = (
               "record",
               Effect.gen(function* () {
                 const rec = recorded
-                  ? yield* record(emit, signal, chain(nodeId), work.context, work.pre, node)
+                  ? yield* record(emit, signal, chain(nodeId), work.context, work.pre, node, gates.record)
                   : EMPTY_RECORD
                 const draft = closeScene(recordedTo(turnOf(nodeId), rec))
                 const activeKnots = yield* evaluateStorybook(emit, nodeId, draft, gates)
@@ -215,8 +220,13 @@ export const pipelineFor = (
               return "done"
             })
       const playing =
-        !again && gates.theater && work.theaters.length
-          ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work.theaters, work, node, { gated: true })).pipe(
+        !again && gates.theater !== "off" && work.theaters.length
+          ? guard(
+              signal,
+              nodeId,
+              "theater",
+              theaters(emit, nodeId, work.theaters, work, node, { gated: true, execution: gates.theater }),
+            ).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
                   ? Effect.void
@@ -369,11 +379,20 @@ export const pipelineFor = (
           return run((emit) =>
             Effect.gen(function* () {
               const reading = yield* readScene(a.node, () => scene.readingOf(t))
-              yield* polishStage(emit, signal, a.node, reading, true)
+              yield* polishStage(emit, signal, a.node, reading, planAt(a.node).polish, true)
             }),
           )
         case "record":
-          return run((emit) => settle(emit, signal, a.node, { ...planAt(a.node), record: true }, true))
+          return run((emit) => {
+            const plan = planAt(a.node)
+            return settle(
+              emit,
+              signal,
+              a.node,
+              { ...plan, record: plan.record === "off" ? "direct" : plan.record },
+              true,
+            )
+          })
         case "passage": {
           if (Log.children(held.log, a.node).length) return refuse("passage requires a leaf node")
           return run((emit) =>
@@ -388,10 +407,16 @@ export const pipelineFor = (
           return run((emit) =>
             Effect.gen(function* () {
               const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
-              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work)
+              if (a.product === undefined)
+                return yield* theatersAgain(emit, signal, a.node, work, planAt(a.node).theater)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
-              const g = yield* guard(signal, a.node, "theater", theater(emit, p, scene.established(t)!, work, "demand"))
+              const g = yield* guard(
+                signal,
+                a.node,
+                "theater",
+                theater(emit, p, scene.established(t)!, work, "demand", t, planAt(a.node).theater),
+              )
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))
               if (g.kind !== "done") return

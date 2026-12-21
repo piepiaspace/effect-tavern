@@ -1,3 +1,8 @@
+import { stageTools } from "../stage-tools/index.ts"
+import type { StageView } from "../context-engine/stage-view.ts"
+import { observationFields, observeInput } from "./observation.ts"
+import { runCommittedAgentStage } from "../stage-execution.ts"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 // Polish: the narrator's prose revised where it trips the lexicon, echoes the last scenes, or (with a decision model)
 // breaks a judge's or a guard's line. Code scans; adjacent hits in a paragraph merge into sentence-group `<target>`
 // spans, one call rewrites them all, and the rewrite is spliced in. No hit asks nothing.
@@ -33,6 +38,7 @@ import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 
 export const PolishInput = Schema.Struct({
+  ...observationFields,
   prose: Schema.String,
   /** Shortest prose worth a polish pass (`FLOOR` = 200 characters when absent; 0 polishes any length). Story `guard`
    *  rules still run whenever a decision model is bound. */
@@ -57,7 +63,7 @@ export const PolishInput = Schema.Struct({
   /** The standing context the rewrite reads. */
   standingContext: Schema.optionalKey(OffstageContext),
 })
-export type PolishInput = typeof PolishInput.Type
+export type PolishInput = typeof PolishInput.Type & { readonly view?: StageView }
 
 export const PolishOutput = Schema.Struct({
   prose: Schema.String,
@@ -230,12 +236,28 @@ export const executePolish = (
         ...(paraRes ?? []),
       ])
       if (!targets.length) return unchanged
-      const out = yield* router.object(
-        "polish",
-        Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const))),
-        polishDocument(input, plan, targets, router.hat),
-      )
-      const prose = splice(text, targets, out)
+      const schema = Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const)))
+      const messages = polishDocument(input, plan, targets, router.hat)
+      const prose =
+        input.execution === "agent"
+          ? yield* runCommittedAgentStage({
+              slot: "polish",
+              messages,
+              commitSchema: schema,
+              tools: {
+                ...stageTools("polish", input.view ?? observeInput(input)),
+                polish_scan: loopTool(
+                  Schema.Struct({ text: Schema.String }),
+                  "Scan candidate prose for lexicon and echo hits before committing replacements.",
+                  async ({ text }) => {
+                    const found = planPolish({ ...input, prose: text, minLength: 0 }, false)
+                    return { ok: true, value: [...found.zeroTargets, ...found.cappedTargets, ...found.echoTargets] }
+                  },
+                ),
+              },
+              validateCommit: (out) => ({ ok: true, value: splice(text, targets, out) }),
+            })
+          : yield* router.object("polish", schema, messages).pipe(Effect.map((out) => splice(text, targets, out)))
       const changed = prose !== text
       return { prose, changed, ...(changed && { rawProse: text }), callsMade: 0 }
     })

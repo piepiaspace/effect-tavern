@@ -121,7 +121,7 @@ it.effect("the node is stored pending, under the seed its id gives, before any m
     assert.ok(seen, "a model was asked")
     assert.deepEqual(
       [seen.id, seen.proseStatus, seen.reply, seen.pre?.act?.seed, seen.frozenPlan?.narrate],
-      [t.id, "pending", [], actSeed(t.id, 1), true],
+      [t.id, "pending", [], actSeed(t.id, 1), "direct"],
     )
     assert.deepEqual([t.proseStatus, t.pre], ["generated", seen.pre])
     // a plan that narrates nothing is written `omitted` from its first write
@@ -273,6 +273,7 @@ it.effect(
   "a narration that fails after its lookup keeps what the lookup landed; the retry narrates from it, no call",
   () =>
     Effect.gen(function* () {
+      let mode: "direct" | "agent" = "direct"
       const state = { down: true, lookups: 0, narrated: [] as string[] }
       const model = fake((o) => {
         const d = readStage(o)
@@ -280,9 +281,16 @@ it.effect(
         if (d.phase !== "narrate") return defaultAnswer(d, { options: [] })
         if (state.down) throw unavailable()
         state.narrated.push(said(o))
+        if (o.tools?.some((t) => t.name === "deliver"))
+          return { text: "", toolCalls: [{ name: "deliver", input: { text: "Rewritten." } }] }
         return { text: PROSE }
       })
-      const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => model })
+      const S = makeSession({
+        card: looked,
+        rows: () => recordingPlayer,
+        model: () => model,
+        storyPolicy: () => ({ narrate: mode }),
+      })
       const root = laid(S, looked.greetings[0]).node!
       const exit = yield* Effect.exit(
         runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } })),
@@ -294,6 +302,7 @@ it.effect(
       const snapshot = JSON.stringify([failed.deliveries, failed.read, failed.recalledNotes, failed.stages?.lookup])
       const lookups = state.lookups
       assert.ok(lookups > 0)
+      mode = "agent"
 
       state.down = false
       const t = yield* outcome(S.perform({ kind: "runStage", node: failed.id, stage: "narrate" }))
@@ -301,6 +310,13 @@ it.effect(
       assert.equal(JSON.stringify([t.deliveries, t.read, t.recalledNotes, t.stages?.lookup]), snapshot)
       // and the narrator read what was delivered
       assert.match(state.narrated[0], new RegExp(failed.deliveries[0].title))
+      assert.equal(t.frozenPlan?.narrate, "direct")
+      const sibling = yield* outcome(S.perform({ kind: "reword", node: t.id }))
+      assert.deepEqual([sibling.frozenPlan?.narrate, prose(sibling), state.lookups], ["agent", "Rewritten.", lookups])
+      assert.deepEqual(
+        [sibling.pre, sibling.deliveries, sibling.read, sibling.recalledNotes],
+        [t.pre, t.deliveries, t.read, t.recalledNotes],
+      )
     }),
 )
 

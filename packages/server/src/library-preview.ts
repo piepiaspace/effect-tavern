@@ -116,6 +116,7 @@ export const previewer =
               const { rows } = resolveRows(card.card, storyRow.card, storyRow)
               return {
                 facet: "story" as const,
+                policy: storyRow.policy ?? undefined,
                 card,
                 cardId: storyRow.card,
                 rows,

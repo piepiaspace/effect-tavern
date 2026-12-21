@@ -1,3 +1,11 @@
+import { stageTools } from "../stage-tools/index.ts"
+import type { StageView } from "../context-engine/stage-view.ts"
+import { observationFields, observeInput } from "./observation.ts"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
+import { agentCadence } from "../stage-execution.ts"
+import { contextLookup, resourcesAt } from "../context.ts"
+import type { ExecutionMode } from "../plan.ts"
 // Narrate: the scene's prose, streamed from the narrate model over the narrate document, which its provider compiles
 // and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once, with
 // the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
@@ -27,9 +35,14 @@ import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
  *  player's rows) or as a story assembled them. The model's hat and wire say are its own. */
-export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _wire, ...rest }) => rest)
+export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _wire, ...rest }) => ({
+  ...rest,
+  ...observationFields,
+}))
 export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
+  readonly view?: StageView
+  readonly execution?: ExecutionMode
   readonly draft?: DraftTarget
   /** A story's request: the window its `history` was cut to (derived.ts `window`), which its call carries; none, an
    *  outside caller's history goes as given. */
@@ -95,6 +108,73 @@ export const executeNarrate = (
     yield* emit({ kind: "stage", phase: "narrate", ...(target && { draft: target }) })
     // the output cap and the effort are the model entry's own (provider call.ts `effectiveOptions`)
     const M = yield* router.modelFor("narrate")
+    if (input.execution === "agent") {
+      const view =
+        input.view ??
+        observeInput("resolvedTrace" in input ? {} : input, {
+          compiled: prompt.compiledState,
+          state: prompt.state.state as Schema.Json,
+          ...(prompt.lore && {
+            lookup: contextLookup(
+              resourcesAt({
+                lore: prompt.lore,
+                state: prompt.state,
+                seen: [],
+                packs: prompt.resolvedTrace.resolved.entries,
+              }),
+              prompt.told,
+            ),
+          }),
+        })
+      const document = assembleNarrate({ ...prompt, wire: { format: M.format, reasoningBack: M.reasoningBack } })
+      let text = ""
+      const deliver = loopTool(
+        Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) }),
+        "Deliver the complete final scene in text. Only this tool writes prose to the reader.",
+        async () => ({ ok: true, value: { delivered: true } }),
+      )
+      const cadence = yield* CallCadenceRef
+      const run = yield* Effect.result(
+        router
+          .native(
+            "narrate",
+            () => document.messages,
+            {
+              tools: { ...stageTools("narrate", view), deliver },
+              completion: { tool: "deliver", streamTextField: "text" },
+              budget: { maxSteps: 8, maxStepInputTokens: 131072, maxTotalInputTokens: 524288, timeoutMs: 300000 },
+              stop: signal,
+              call: { name: "narrate" },
+            },
+            {
+              resolved: M,
+              narration: {
+                trace: stripTraceRawText(document.traces),
+                window: input.window,
+                onText: (chunk) => {
+                  text += chunk
+                  return emit({ kind: "delta", part: { type: "text-delta", id: "deliver", text: chunk } })
+                },
+              },
+            },
+          )
+          .pipe(Effect.provideService(CallCadenceRef, agentCadence("narrate", cadence))),
+      )
+      const parts: Turn["reply"] = [{ type: "text", text }]
+      if (run._tag === "Failure") {
+        if (!text.trim()) return yield* Effect.fail(run.failure)
+        return { kind: "prose", parts, proseStatus: "truncated", fault: readFault(run.failure) }
+      }
+      const outcome = run.success
+      if (outcome.status === "stopped")
+        return text.trim() ? { kind: "prose", parts, proseStatus: "stopped" } : { kind: "none" }
+      if (!text.trim())
+        return yield* new ModelError({
+          cause: outcome,
+          message: `narrate agent did not deliver prose (${outcome.status === "budget_exhausted" ? outcome.reason : outcome.status})`,
+        })
+      return { kind: "prose", parts, proseStatus: outcome.status === "completed" ? "generated" : "truncated" }
+    }
     const opts = { name: "narrate" }
     const model = nameOf(M.model)
     /** One request's stream: what it wrote, whether a stop cut it, how it finished, and the failure that ended it
