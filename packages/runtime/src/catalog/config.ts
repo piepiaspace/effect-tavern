@@ -53,7 +53,7 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "The player's settings, each with its revision. With no ids: the routing whole (which provider and model each stage runs on, the hat it wears, the budget) and every provider, hat, pack and persona by kind, id and name. Name ids to read those settings whole: a provider with its models (format, effort, output ceiling, capabilities), a hat, a pack, a persona. Keys, request headers and proxies are not there at all: a provider's facts say only whether it has a key, its headers' names and where its proxy comes from.",
+    "Read routing and list providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts. Keys, header values and proxy addresses stay private.",
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
@@ -100,7 +100,7 @@ export const configProposeOp = /* @__PURE__ */ defineOp({
   name: "config.propose",
   title: "Propose a settings change",
   description:
-    "Preview edits to routing, a provider (except its key, headers and proxy), a hat, pack or persona. Give each JSON Pointer once against the value config.read returned, with value to set it or no value to remove it. Address array entries by id or index (/models/main/effort, /models/0/effort), append with /models/-. Give one line explaining why. Returns validation problems, the diff and a proposal to pass to config.apply.",
+    "Preview JSON Pointer edits against a config.read revision and explain why in summary. Omit value to remove a field. Returns problems, a diff and, if valid, a proposal without writing.",
   input: Schema.Struct({
     target: SettingRef,
     revision: Schema.optionalKey(ObjectId),
@@ -141,7 +141,7 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   name: "config.apply",
   title: "Change a setting",
   description:
-    "Apply a config.propose proposal unchanged, or give target, revision, changes and a one-line reason. Name each JSON Pointer once against the original revision (array id or index, - to append). Give from for the existing value, to for its replacement. Omit from for a new place or to for removal. Null is a value. Refuses stale revisions, mismatched from values and credential changes. Leaves an undoable receipt.",
+    "Apply a config.propose proposal unchanged and return an undoable receipt. Rejects stale revisions, mismatched prior values and credential edits.",
   input: SettingWrite,
   output: Schema.Struct({ receipt: MutationReceipt, changes: Schema.Array(Change), revision: ObjectId }),
   effects: { mutatesAsset: true },
@@ -155,7 +155,7 @@ export const receiptsListOp = /* @__PURE__ */ defineOp({
   name: "receipts.list",
   title: "List the receipts",
   description:
-    "Settings writes and opened edits to existing cards, newest first, with changes and standing (undoable, conflict if changed since, undone). Installing a new card leaves no receipt. In chat, only this conversation's receipts. Optionally filter by target.",
+    "List receipts for settings and opened edits to existing cards, newest first, with diffs and undo status. Chat limits results to this conversation.",
   input: Schema.Struct({
     target: Schema.optionalKey(TargetRef),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
@@ -179,7 +179,7 @@ export const receiptsUndoOp = /* @__PURE__ */ defineOp({
   name: "receipts.undo",
   title: "Undo a write",
   description:
-    "Put a setting back as it was before a write, by the write's receipt id. Refused when the setting changed since the write (the later change stands), or when the receipt was undone already.",
+    "Restore a setting or card by receipt id and mark it undone. Fails if the target changed or the receipt was already undone.",
   input: Schema.Struct({ id: Schema.String }),
   output: ReceiptView,
   effects: { mutatesAsset: true },

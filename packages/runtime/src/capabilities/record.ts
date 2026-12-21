@@ -217,7 +217,7 @@ export function executeRecord(
 export const recordOp = /* @__PURE__ */ defineOp({
   name: "record",
   title: "Record a scene's state",
-  description: "the state a scene leaves behind, read from established prose or facts",
+  description: "Extract state patches and events from established prose or explicit facts.",
   input: RecordInput,
   output: RecordOutput,
   effects: { spendsModel: true },

@@ -340,7 +340,7 @@ export const executeNarrate = (
 export const narrateOp = /* @__PURE__ */ defineOp({
   name: "narrate",
   title: "Narrate a scene",
-  description: "the scene's prose, streamed as it is written",
+  description: "Generate and stream scene prose from the supplied turn context.",
   input: NarrateInput,
   output: NarrateOutput,
   effects: { spendsModel: true },

@@ -67,7 +67,7 @@ const storyNamed = (world: CompiledWorld, input: Over<typeof WorldStoryOpInput.T
 export const worldActOp = /* @__PURE__ */ defineOp({
   name: "world.act",
   title: "Act in a world",
-  description: `Run a player action through card.logic: ${ACT_CONTRACT}. Pass the returned state, actCount and activeKnots to continue.`,
+  description: `Run a player action through card.logic.act (${ACT_CONTRACT}). Carry state, actCount and activeKnots into the next call.`,
   input: onShelf(WorldActInput),
   output: WorldActOutput,
   effects: {},
@@ -79,7 +79,7 @@ export const worldPatchOp = /* @__PURE__ */ defineOp({
   name: "world.patch",
   title: "Edit a world's state",
   description:
-    "A player's own edit, checked against the state's shape as given: card.logic's normalize does not run on it, so a value outside the shape is refused, not clamped.",
+    "Apply state edits against the declared schema. Invalid values fail validation without running card.logic.normalize.",
   input: onShelf(WorldPatchInput),
   output: WorldStateOutput,
   effects: {},
@@ -90,7 +90,7 @@ export const worldPatchOp = /* @__PURE__ */ defineOp({
 export const worldHoldsOp = /* @__PURE__ */ defineOp({
   name: "world.holds",
   title: "Test a condition",
-  description: "Test a condition against state and events.",
+  description: "Evaluate a condition against world state and this call’s events.",
   input: onShelf(WorldHoldsInput),
   output: WorldHoldsOutput,
   effects: {},
@@ -102,7 +102,7 @@ export const worldStoryOp = /* @__PURE__ */ defineOp({
   name: "world.story",
   title: "Where a storybook stands",
   description:
-    "Explain each knot and divert, active stage switches and upcoming cues. A knot stays active until a divert fires. Its own when only gates narration. Events last one call. Knot standings: start (initial), kept (no divert fired), entered (diverted here), left (diverted away), unreached (inactive, diverts unread).",
+    "Explain active knots, diverts, stage switches and pending cues. A knot stays active until a divert fires, even when its narration condition fails.",
   input: WorldStoryOpInput,
   output: WorldStoryOutput,
   effects: {},

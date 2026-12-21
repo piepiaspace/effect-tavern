@@ -1,11 +1,4 @@
-// Compiles the tavern's own docs into the module the catalog's `docs.search` / `docs.read` read
-// (packages/runtime/src/catalog/docs-corpus.ts), for a player on a phone with no repository: how to play, set up models
-// and hats, and write cards (the site's start, play, cards and reference pages, in both languages, and the card-author
-// skill with all its references, templates and scenarios). Developer pages (dev/, the SDK) and contributor standards stay
-// out. MDX components are reduced to their text, each page split at its `##` / `###` headings. The words are not
-// tokenized here: the host segments them with its own Intl.Segmenter at first search, so the index and the query are
-// always cut by the same ICU. `bun run docs:index` rewrites the module; test/tools/docs-index.test.ts fails while it is
-// stale.
+// Bundle the English handbook and card-author skill for offline docs tools and MCP resources.
 import { readdir, readFile } from "node:fs/promises"
 import { join, posix, relative } from "node:path"
 
@@ -16,14 +9,12 @@ export interface CorpusSection {
 }
 export interface CorpusPage {
   readonly id: string
-  readonly lang: "en" | "zh"
   readonly title: string
   readonly description?: string
   readonly sections: readonly CorpusSection[]
 }
 
-const SITE_GROUPS = new Set(["start", "play", "cards", "reference"])
-const SITE_SKIP = new Set(["reference/sdk.mdx"])
+const HANDBOOK = "docs/handbook"
 const SKILL = "skills/card-author"
 const skillId = (file: string) =>
   file === "SKILL.md"
@@ -41,37 +32,6 @@ const frontmatter = (src: string): { body: string; title?: string; description?:
   const title = field("title")
   const description = field("description")
   return { body: src.slice(m[0].length), ...(title && { title }), ...(description && { description }) }
-}
-
-/** MDX to its text: imports and comments dropped, a component's tags dropped around its children, a label or title
- *  it carries kept as a line of its own. Code fences pass untouched. */
-const plain = (body: string): string => {
-  let fenced = false
-  const out: string[] = []
-  for (const line of body.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced
-    if (fenced || /^\s*(```|~~~)/.test(line)) {
-      out.push(line)
-      continue
-    }
-    if (/^import\s.+from\s/.test(line)) continue
-    const label = [...line.matchAll(/<[A-Z][A-Za-z]*\b[^>]*?\b(?:label|title)="([^"]+)"[^>]*>/g)].map(
-      (m) => `**${m[1]}**`,
-    )
-    const text = line
-      .replace(
-        /\]\(https:\/\/github\.com\/piepiaspace\/effect-tavern\/blob\/main\/skills\/card-author\/([^)#]+)(?:#[^)]*)?\)/g,
-        (_, file: string) => `](${skillId(file)})`,
-      )
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
-      .replace(/<\/?[A-Z][A-Za-z]*(?:\s[^>]*)?\/?>/g, "")
-      .trimEnd()
-    out.push(...label, ...(text.trim() || !label.length ? [text] : []))
-  }
-  return out
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
 }
 
 const slug = (heading: string) =>
@@ -104,31 +64,12 @@ const sections = (text: string, title: string): CorpusSection[] => {
     })
 }
 
-const mdxFiles = async (dir: string) =>
-  (await readdir(dir, { recursive: true }))
-    .map(String)
-    .filter((f) => f.endsWith(".mdx"))
-    .sort()
-
 export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
   const pages: CorpusPage[] = []
-  for (const [lang, dir] of [
-    ["en", "site/src/content/docs"],
-    ["zh", "site/src/content/zh"],
-  ] as const) {
-    for (const file of await mdxFiles(join(root, dir))) {
-      if (!SITE_GROUPS.has(file.split("/")[0]) || SITE_SKIP.has(file)) continue
-      const { body, title, description } = frontmatter(await readFile(join(root, dir, file), "utf8"))
-      const name = file.replace(/\.mdx$/, "").replace(/\/index$/, "")
-      const pageTitle = title ?? name
-      pages.push({
-        id: `${lang}/${name}`,
-        lang,
-        title: pageTitle,
-        ...(description && { description }),
-        sections: sections(plain(body), pageTitle),
-      })
-    }
+  for (const file of (await readdir(join(root, HANDBOOK))).filter((f) => f.endsWith(".md")).sort()) {
+    const { body, title, description } = frontmatter(await readFile(join(root, HANDBOOK, file), "utf8"))
+    if (!title || !description) throw new Error(`Missing title or description in ${HANDBOOK}/${file}`)
+    pages.push({ id: `handbook/${file.slice(0, -3)}`, title, description, sections: sections(body, title) })
   }
   // Resolve relative links to docs.read ids so the model can follow them without a filesystem.
   const examples = new Map<string, string>()
@@ -146,7 +87,6 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
     const pageTitle = title ?? /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? id
     pages.push({
       id,
-      lang: "en",
       title: pageTitle,
       ...(description && { description }),
       sections: sections(linked, pageTitle),
@@ -165,7 +105,6 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
     const title = `${f !== card ? "Test scenario" : "Example card"}: ${f}`
     pages.push({
       id,
-      lang: "en",
       title,
       description: f === card ? `Runnable card. ${summary}` : `Test scenario for ${card}. ${summary}`,
       sections: [{ anchor: "", heading: title, text: `\`\`\`yaml\n${text.trim()}\n\`\`\`` }],
@@ -179,7 +118,7 @@ export const CORPUS_MODULE = "packages/runtime/src/catalog/docs-corpus.ts"
 /** The module's text: one page a line, so the file stays short and a change reads as the pages it touched. */
 export const renderCorpus = (pages: readonly CorpusPage[]): string =>
   [
-    "// Generated by tools/docs-index.ts from site/ and skills/card-author (`bun run docs:index`): do not edit.",
+    "// Generated by tools/docs-index.ts from docs/handbook and skills/card-author (`bun run docs:index`): do not edit.",
     'import type { DocPage } from "./docs.ts"',
     "",
     "export const PAGES: readonly DocPage[] = [",

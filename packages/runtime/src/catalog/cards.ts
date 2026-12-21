@@ -50,7 +50,7 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
   name: "cards.validate",
   title: "Validate a card",
   description:
-    "Check a whole card as the shelf would before installing it: its schema, its rules, its initial world, its code (run in the sandbox), and the lint. Pass the card as a JSON object with the same fields its YAML has, id included: a card without one is refused. Returns every diagnostic with its path, and an info line for what the check did not run; a card with no error-level diagnostic installs. Fix and validate again until it does.",
+    "Validate a complete card JSON object including id against shelf requirements, running card logic in the sandbox. Returns diagnostics by path without installing the card.",
   input: Schema.Struct({ card: Schema.Record(Schema.String, Schema.Json) }),
   output: Schema.Struct({
     ok: Schema.Boolean,
@@ -103,7 +103,7 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
   name: "prompt.preview",
   title: "Preview a card's prompt",
   description:
-    "Preview a shelf card or draft under the player's pack, persona, narrator, hat and wire. Give input for the player's line. Choose opening (index, default first) or scene: pass the full state, events and already active knots from world.act, plus optional history (turns oldest first, increasing ids) instead of a greeting. Without activeKnots, pure diverts settle from the start knots. Returns messages, delivery tool (its description carries wrapped context), settings and sources, token estimates (ceiling applies to transcript only), omissions, wire errors and diagnostics. No model or lookup runs.",
+    "Compile a shelf card or draft under current routing, hat, pack and persona without lookup or model calls. Choose an opening or supply a scene with state, events and activeKnots from world.act. Inspect wire messages, delivery tool, token estimates, omissions and errors.",
   input: Schema.Struct({
     card: Schema.optionalKey(CardId),
     draft: Schema.optionalKey(DraftId),

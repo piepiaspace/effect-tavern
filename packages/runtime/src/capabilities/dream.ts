@@ -138,7 +138,8 @@ export const consolidateDream = (input: DreamInput) =>
 export const dreamOp = /* @__PURE__ */ defineOp({
   name: "dream",
   title: "Dream new notes",
-  description: "the notes the turns since the last kept ones teach",
+  description:
+    "Consolidate supplied turns into note operations and bodies. Returns the last turn as anchor and reasons for refused changes.",
   input: DreamInput,
   output: DreamResult,
   effects: { spendsModel: true },

@@ -66,7 +66,7 @@ export const cardsListOp = /* @__PURE__ */ defineOp({
   name: "cards.list",
   title: "List the shelf and the drafts",
   description:
-    "Shelf cards with id, title, summary, bytes and world parts. Logic exports list callable hooks (world.act requires act). If not indexed, cards.validate reports them. Recent drafts in this conversation follow, newest first, with the card edited or opened. Pass card or draft by id to cards.read, prompt.preview and world operations.",
+    "List shelf cards with world features and indexed logic exports, plus recent drafts. Use card or draft ids for reads, previews and world operations.",
   // no field at all: an empty Struct would let any object through
   input: Schema.Record(Schema.String, Schema.Never),
   output: Schema.Struct({
@@ -101,7 +101,7 @@ export const cardsReadOp = /* @__PURE__ */ defineOp({
   name: "cards.read",
   title: "Read a card",
   description:
-    "A card whole, as a JSON object with the same fields its YAML has: one on the shelf by its id, with its revision (an edit of it, cards.draft, names that revision and points into this object), or a draft by its own id, as drafted.",
+    "Read a complete card as JSON by either shelf card id or draft id. Shelf reads include the revision required to draft edits.",
   input: Schema.Struct({ card: Schema.optionalKey(CardId), draft: Schema.optionalKey(DraftId) }),
   output: Schema.Struct({
     card: Schema.Record(Schema.String, Schema.Json),
@@ -136,7 +136,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
   name: "cards.draft",
   title: "Draft a card for the workshop",
   description:
-    "Hand the player a card to open in the workshop. A new card: pass it whole as card. A change of a shelved card: pass edit with the card's id, the revision cards.read gave, and set: each place to change as a JSON Pointer into the card as read (/summary, /lore/harbour/text) and the value to put there (leave value out to take it out). In an array, name an entry by its id or its index; /fiction/- appends. Only what set names changes. A change of a draft you made here that the player has not opened: pass edit with the draft's id and set, pointing into the card as drafted; the new draft takes its place. The card is checked whole as cards.validate checks it; with an error-level diagnostic nothing is drafted: fix it and draft again. Nothing on the shelf changes until the player opens the draft. Give one line saying what the card is or what the edit does.",
+    "Save a validated workshop draft with a summary. Supply a complete new card, edit a shelf card at its revision with JSON Pointers, or replace your unopened draft here. Validation errors prevent saving and only the player opening a draft changes the shelf.",
   input: Schema.Struct({
     card: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     edit: Schema.optionalKey(
@@ -274,7 +274,7 @@ export const cardsDiscardOp = /* @__PURE__ */ defineOp({
   name: "cards.discard",
   title: "Withdraw a draft",
   description:
-    "Take back a draft you made here that the player has not opened: it leaves the workshop, and nothing on the shelf changes. To fix a draft rather than drop it, draft an edit of it (cards.draft with edit.draft).",
+    "Withdraw an unopened draft you created here without changing the shelf. To revise it, use cards.draft with edit.draft.",
   input: Schema.Struct({ draft: DraftId }),
   output: Schema.Struct({ withdrawn: DraftId }),
   effects: {},

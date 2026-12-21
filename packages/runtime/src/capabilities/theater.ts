@@ -124,7 +124,7 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
 export const theaterGenerateOp = /* @__PURE__ */ defineOp({
   name: "theater.generate",
   title: "Generate a side product",
-  description: "one side product of an established scene",
+  description: "Generate one side product from an established scene and its product specification.",
   input: TheaterInput,
   output: TheaterOutput,
   effects: { spendsModel: true },
@@ -135,7 +135,7 @@ export const theaterGenerateOp = /* @__PURE__ */ defineOp({
 export const theaterJudgeOp = /* @__PURE__ */ defineOp({
   name: "theater.judge",
   title: "Judge side products",
-  description: "the products a decision model reads as unrelated to the scene",
+  description: "Evaluate product judge criteria against a scene with the decision model. Returns product ids to skip.",
   input: TheaterJudgeInput,
   output: TheaterJudgeOutput,
   effects: { spendsModel: true },

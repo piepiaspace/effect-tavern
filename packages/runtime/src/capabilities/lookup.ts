@@ -210,7 +210,8 @@ export const executeLookup = (input: LookupInput) =>
 export const lookupOp = /* @__PURE__ */ defineOp({
   name: "lookup",
   title: "Look up what a turn reads",
-  description: "what the next turn reads: the lore invoked, the gates' offers, the notes recalled",
+  description:
+    "Resolve lore deliveries, disclosures and recalled notes for a turn. Check stages.lookup for degraded results.",
   input: LookupInput,
   output: LookupOutput,
   effects: { spendsModel: true },

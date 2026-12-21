@@ -269,7 +269,8 @@ export const executePolish = (
 export const polishOp = /* @__PURE__ */ defineOp({
   name: "polish",
   title: "Polish prose",
-  description: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
+  description:
+    "Revise prose flagged by lexicon, echo or guard checks. Returns the original alongside changed prose and reports model call count.",
   input: PolishInput,
   output: PolishOutput,
   effects: { spendsModel: true },

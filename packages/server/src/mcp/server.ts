@@ -52,8 +52,22 @@ const CARD = "tavern://cards/"
 const DOC = "tavern://docs/"
 const HOUR = 3_600_000
 
-const INSTRUCTIONS =
-  "Effect Tavern, live: its capability catalog as tools (read the manual with docs.search and docs.read, list the shelf with cards.list, check a card with cards.validate, preview what a shelved card sends with prompt.preview). catalog.search and catalog.inspect find and declare operations without reading them all; code.run runs a script that makes many read, preview and validate calls in one turn. The resource tavern://ui/active says what the player has in front of them; it is never a write's target: a write names its target id and revision itself. A call the player's scope asks about is put to the player; one it denies is refused."
+const INSTRUCTIONS = `Effect Tavern live MCP surface over the unified capability catalog. Discover operations with catalog.search, fetch exact signatures/schemas with catalog.inspect, and batch read/compile/simulate pipelines in QuickJS via code.run.
+
+Handbook pointers (search in English via docs.search; read sections via docs.read or whole pages at tavern://docs/{id}):
+- handbook/runtime — FrozenPlan precedence, direct vs agent execution, StageView tools, replay, transcript Budget, passage boundaries
+- handbook/context-engine — Plane 0 evidence, lore residency, Dreaming consolidation, note dormancy and recall diagnosis
+- handbook/models-and-hats — format-first providers, wire capability matrix, Hat slots/tool delivery/wrap, prefix caching, DecisionModel, Polish
+- handbook/storage — causal Log tree folding, Checkpoint CoW, MutationReceipt vs branch recovery, 200-node Call.trace retention
+- handbook/diagnostics — ProtocolConflict codes, upstream 400/tool-loop decision trees, offline prompt compilers (prompt.preview / prompt.narrate / prompt.offstage)
+- handbook/config-and-writes — config.read → config.propose → config.apply CAS transactions, JSON Pointer algebra, credential boundaries, draft isolation
+- handbook/codemode-and-mcp — surface mapping, QuickJS code.run ceilings and error handling, multi-step world.act simulation, MCP elicitation
+- skill/card-author — Card authoring, SillyTavern remastering, state/logic/storybook design, prose craft and validation workflows
+
+Resource and mutation invariants:
+- tavern://ui/active reports live client focus only and is never an implicit write target; tavern://cards/{id} reads shelf cards; conversations are private.
+- Every settings write names an explicit target and revision from config.read, previews via config.propose, and passes proposal unchanged to config.apply (reversible via receipts.list / receipts.undo).
+- Card mutations stage validated drafts via cards.draft (tested via prompt.preview and world.*); only the player opening a draft modifies the shelf. Calls gated by the player's outside scope elicit approval or refuse.`
 
 const invalid = (message: string, data?: unknown) =>
   new McpError({ code: CODE.invalidParams, message, ...(data !== undefined && { data }) })

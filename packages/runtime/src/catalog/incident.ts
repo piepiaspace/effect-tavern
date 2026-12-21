@@ -146,7 +146,7 @@ export const diagnosticsIncidentOp = /* @__PURE__ */ defineOp({
   name: "diagnostics.incident",
   title: "The failed call",
   description:
-    "The failed model call this conversation was opened on, as frozen when it was: the stage, the model and route, the hat's switches, how many messages of which roles and their total size, the tools sent, and the upstream's error (status, code, masked message and a 4 KiB excerpt of its body). No story text is included. Read it first; diagnostics.messages lists the messages one by one.",
+    "Read the bound incident’s frozen request summary, route, hat switches, tools and masked failure details. Use diagnostics.messages for message structure.",
   input: Schema.Struct({}),
   output: IncidentSummary,
   effects: {},
@@ -163,7 +163,7 @@ export const diagnosticsMessagesOp = /* @__PURE__ */ defineOp({
   name: "diagnostics.messages",
   title: "The failed call's messages",
   description:
-    "The failed call's messages in order, each as its role, its length in characters, and its parts' kinds when it is more than text (reasoning, tool-call:<name>, tool-result:<name>, image). No message text. Useful for a refused prefill (the last message's role), a missing system message, or a tool sent without its result.",
+    "Page through the bound incident’s messages in request order. Returns roles, lengths and part kinds without message text.",
   input: Schema.Struct({
     offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),

@@ -14,24 +14,32 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
   assert.ok(shipped === renderCorpus(pages), `${CORPUS_MODULE} is stale: run \`bun run docs:index\``)
   const ids = pages.map((p) => p.id)
   assert.equal(new Set(ids).size, ids.length)
-  for (const lang of ["en", "zh"] as const) assert.ok(pages.some((p) => p.lang === lang && p.id.includes("play/")))
+  assert.deepEqual(
+    ids.filter((id) => id.startsWith("handbook/")),
+    [
+      "handbook/codemode-and-mcp",
+      "handbook/config-and-writes",
+      "handbook/context-engine",
+      "handbook/diagnostics",
+      "handbook/models-and-hats",
+      "handbook/runtime",
+      "handbook/storage",
+    ],
+  )
+  for (const id of ids) assert.match(id, /^(handbook\/|skill\/card-author(?:\/|$))/)
+  for (const page of pages.filter((p) => p.id.startsWith("handbook/")))
+    for (const section of page.sections)
+      for (const [, id] of section.text.matchAll(/`((?:handbook|skill)\/[^\s`]+)`/g))
+        assert.ok(ids.includes(id), `${page.id} refers to missing page ${id}`)
   const author = pages.find((p) => p.id === "skill/card-author")!
   const links = author.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\((skill\/[^)]+)\)/g), (m) => m[1]))
   assert.ok(links.includes("skill/card-author/schema"))
   assert.ok(links.includes("skill/card-author/workshop-and-testing"))
   assert.ok(links.includes("skill/card-author/examples/interlude.scenario"))
   for (const link of links) assert.ok(ids.includes(link), link)
-  for (const lang of ["en", "zh"]) {
-    const views = pages.find((p) => p.id === `${lang}/cards/views`)!
-    const text = views.sections.map((s) => s.text).join("\n")
-    assert.ok(text.includes("](skill/card-author/views)"))
-    assert.ok(text.includes("](skill/card-author/examples/inline-strip)"))
-    assert.ok(!text.includes("/blob/main/skills/card-author/"))
-  }
   for (const page of pages.filter((p) => p.id.startsWith("skill/card-author/examples/")))
     assert.ok(page.description, page.id)
   assert.match(pages.find((p) => p.id.endsWith("/interlude.scenario"))!.description!, /interlude\.yaml.*tide/)
-  assert.ok(!ids.some((id) => id.includes("/dev/") || id.endsWith("reference/sdk")), "developer pages stay out")
   for (const p of pages)
     assert.ok(
       p.sections.some((s) => s.text.trim()),

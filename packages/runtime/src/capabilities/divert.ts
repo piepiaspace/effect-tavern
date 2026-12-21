@@ -73,7 +73,8 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
 export const divertOp = /* @__PURE__ */ defineOp({
   name: "divert",
   title: "Divert a storybook",
-  description: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
+  description:
+    "Resolve pure diverts and evaluate scene cues with the decision model. Returns active knots and fired cue ids.",
   input: DivertInput,
   output: DivertOutput,
   effects: { spendsModel: true },

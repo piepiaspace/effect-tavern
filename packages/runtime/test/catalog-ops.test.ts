@@ -228,26 +228,38 @@ describe("an incident", () => {
 })
 
 describe("the manual", () => {
-  it("segments Chinese into words and characters, English into folded words", () => {
-    expect(tokens("Hats and Cards")).toEqual(expect.arrayContaining(["hat", "card"]))
-    const zh = tokens("帽子的用法")
-    expect(zh).toEqual(expect.arrayContaining(["帽", "子"]))
+  it("folds plurals and indexes identifiers both whole and by part", () => {
+    expect(tokens("Hats host.config_read StageView")).toEqual([
+      "hat",
+      "host.config_read",
+      "host",
+      "config",
+      "read",
+      "stageview",
+      "stage",
+      "view",
+    ])
   })
 
-  it.effect("finds a section in either language, reads it in parts, and lists its pages", () =>
+  it.effect("rejects obsolete language filters on both docs operations", () =>
     Effect.gen(function* () {
-      const en = yield* run<{
+      const search = yield* refusal("docs.search", { query: "hat", lang: "en" })
+      const list = yield* refusal("docs.list", { lang: "zh" })
+      expect(search.code).toBe("rejected")
+      expect(list.code).toBe("rejected")
+    }),
+  )
+
+  it.effect("searches handbook sections and skill references and reads by id", () =>
+    Effect.gen(function* () {
+      const found = yield* run<{
         hits: { id: string; page: string }[]
-      }>("docs.search", { query: "hat prefill", lang: "en", limit: 3 })
-      expect(en.hits.length).toBeGreaterThan(0)
-      expect(en.hits.every((h) => !h.page.startsWith("zh/"))).toBe(true)
-      const zh = yield* run<{ hits: { id: string; page: string }[] }>("docs.search", { query: "帽子", lang: "zh" })
-      expect(zh.hits[0]?.page).toMatch(/^zh\//)
-      const read = yield* run<{ title: string; text: string }>("docs.read", { id: zh.hits[0].id })
-      expect(read.text.length).toBeGreaterThan(0)
-      const skill = yield* run<{ hits: { page: string }[] }>("docs.search", { query: "x-authority", lang: "zh" })
+      }>("docs.search", { query: "hat prefill", limit: 3 })
+      expect(found.hits[0].page).toMatch(/^handbook\//)
+      const read = yield* run<{ title: string; text: string }>("docs.read", { id: found.hits[0].id })
+      expect(read.text).toMatch(/prefill/i)
+      const skill = yield* run<{ hits: { page: string }[] }>("docs.search", { query: "x-authority" })
       expect(skill.hits.some((h) => h.page.startsWith("skill/card-author/"))).toBe(true)
-      expect(skill.hits.every((h) => !h.page.startsWith("en/"))).toBe(true)
       const schema = yield* run<{ nextOffset?: number }>("docs.read", { id: "skill/card-author/schema" })
       if (schema.nextOffset !== undefined) {
         const next = yield* run<{
@@ -257,11 +269,8 @@ describe("the manual", () => {
       }
       const nowhere = yield* refusal("docs.read", { id: "nowhere" })
       expect(nowhere).toMatchObject({ code: "rejected" })
-      const list = yield* run<{ pages: { id: string }[] }>("docs.list", { lang: "en" })
-      expect(list.pages.map((p) => p.id)).toContain("skill/card-author")
-      const localized = yield* run<{ pages: { id: string }[] }>("docs.list", { lang: "zh" })
-      expect(localized.pages.map((p) => p.id)).toContain("skill/card-author/schema")
-      expect(localized.pages.every((p) => p.id.startsWith("zh/") || p.id.startsWith("skill/"))).toBe(true)
+      const list = yield* run<{ pages: { id: string }[] }>("docs.list", {})
+      expect(list.pages.map((p) => p.id)).toEqual(expect.arrayContaining(["skill/card-author", "handbook/runtime"]))
     }),
   )
 })

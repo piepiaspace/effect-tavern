@@ -21,7 +21,7 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `theater.generate`, `theater.judge` | One side product of a scene; which products a scene has nothing to do with | Record; decision model |
 | `dream` | Notes kept from new turns | Direct |
 | `divert` | Where a storybook goes after a scene | Decision model, for cues only |
-| `docs.search`, `docs.read`, `docs.list` | This manual and the card-author guide, searched in English or Chinese and read by section | None |
+| `docs.search`, `docs.read`, `docs.list` | Search the English internal handbook and card-author guide and read by section | None |
 | `cards.validate` | Check a whole card's schema, rules, initial world, code and lint findings. When logic compiles, `exports` lists its functions. Views never run during validation | None |
 | `prompt.preview` | Preview the narrate request at the opening or a given `scene` by `card` or `draft` ID under the player's routing, hat and wire format. The result includes the source of each `pack` and `persona` selection and the estimated request `size` in tokens. The transcript ceiling applies only to recent history | None |
 | `config.read` | Pass `{}` for the full routing and an index of providers, hats, packs and personas with revisions. Pass a nonempty `ids` array for just those settings in full, including a provider's models. Keys, header values and proxy addresses stay private | None |

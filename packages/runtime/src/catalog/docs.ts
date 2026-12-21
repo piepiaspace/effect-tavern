@@ -1,8 +1,4 @@
-// The tavern's own manual, asked on demand instead of riding along in every conversation: `docs.search` ranks its
-// sections (BM25 over words cut by Intl.Segmenter, so Chinese reads as words and not as one run), `docs.read` returns
-// one section or a whole page, `docs.list` the pages. The corpus is a module compiled by tools/docs-index.ts and loaded
-// at the first call (the app ships it as a lazy file beside its server, web/bundle.ts); its index is built once, here,
-// by the host's own segmenter, so a query and the text it searches are always cut alike.
+// Load the manual on demand. Build the BM25 section index only on first search.
 import { Effect, Schema } from "effect"
 import { foldAscii, snippetAt } from "../context-engine/evidence.ts"
 import { Rejected } from "../rejected.ts"
@@ -15,33 +11,24 @@ export interface DocSection {
 }
 export interface DocPage {
   readonly id: string
-  readonly lang: "en" | "zh"
   readonly title: string
   readonly description?: string
   readonly sections: readonly DocSection[]
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const segmenter =
-  typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined
-
 const fold = (word: string) => {
-  const w = word.normalize("NFKC").toLowerCase()
+  const w = word.toLowerCase()
   // a plural's s, so `cards` finds `card`
   return /^[a-z]{3,}s$/.test(w) && !w.endsWith("ss") ? w.slice(0, -1) : w
 }
 
-/** The words of a text: Intl.Segmenter's word-like segments (a regex split where a host lacks it), folded; a CJK
- *  word also gives its characters, so a word the segmenter cut otherwise in the query still meets the text. */
+/** Keep complete identifiers for precise matches and their parts for natural-language queries. */
 export const tokens = (text: string): string[] => {
-  const words = segmenter
-    ? [...segmenter.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment)
-    : (text.match(/[\p{L}\p{N}_]+/gu) ?? [])
   const out: string[] = []
-  for (const word of words) {
-    const w = fold(word)
-    out.push(w)
-    if (w.length > 1 && CJK.test(w)) for (const ch of w) if (CJK.test(ch)) out.push(ch)
+  for (const word of text.normalize("NFKC").match(/[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g) ?? []) {
+    out.push(fold(word))
+    const parts = word.split(/[._-]|(?<=[a-z])(?=[A-Z])/)
+    if (parts.length > 1) out.push(...parts.map(fold))
   }
   return out
 }
@@ -86,11 +73,10 @@ const indexOf = (pages: readonly DocPage[]): Index => {
 }
 
 /** The ranked sections for a query, best first. */
-const rank = (index: Index, query: string, lang?: "en" | "zh") => {
+const rank = (index: Index, query: string) => {
   const words = [...new Set(tokens(query))]
   const n = index.entries.length
   return index.entries
-    .filter((e) => !lang || e.page.lang === lang || e.page.id.startsWith("skill/"))
     .map((e) => {
       let score = 0
       for (const w of words) {
@@ -125,18 +111,15 @@ const snippet = (text: string, query: string, width = 160): string => {
 const corpus = Effect.promise(async () => (await import("./docs-corpus.ts")).PAGES)
 let loaded: Index | undefined
 
-const Lang = Schema.Literals(["en", "zh"])
 const READ_CHARS = 12_000
 
 export const docsSearchOp = /* @__PURE__ */ defineOp({
   name: "docs.search",
   title: "Search the manual",
   description:
-    "Search Effect Tavern's own manual (playing, models and hats, writing cards and their schema, views, the glossary) in English or Chinese. Returns the best sections with a snippet each; read one whole with docs.read. Use it before answering how the tavern works or how a card field is written.",
+    "Search the English handbook and card-author guide by keyword or identifier. Use docs.read on a ranked section id for the full text.",
   input: Schema.Struct({
     query: Schema.String.check(Schema.isMinLength(1)),
-    /** Filter localized manual pages. Shared skills are searchable in either language. */
-    lang: Schema.optionalKey(Lang),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))),
   }),
   output: Schema.Struct({
@@ -153,9 +136,9 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: ({ query, lang, limit = 5 }) =>
+  run: ({ query, limit = 5 }) =>
     Effect.map(corpus, (pages) => ({
-      hits: rank((loaded ??= indexOf(pages)), query, lang)
+      hits: rank((loaded ??= indexOf(pages)), query)
         .slice(0, limit)
         .map(({ entry, score }) => ({
           id: entry.id,
@@ -171,8 +154,7 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
 export const docsReadOp = /* @__PURE__ */ defineOp({
   name: "docs.read",
   title: "Read the manual",
-  description:
-    "Read a section of the manual by the id docs.search gave (`zh/play/models#帽子`), or a whole page by its id (`skill/card-author/schema`). Long text comes in parts: pass the nextOffset it returns to read on.",
+  description: "Read a page by docs.list id or a section by docs.search id. Continue at nextOffset when present.",
   input: Schema.Struct({
     id: Schema.String,
     offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -210,9 +192,8 @@ export const docsReadOp = /* @__PURE__ */ defineOp({
 export const docsListOp = /* @__PURE__ */ defineOp({
   name: "docs.list",
   title: "The manual's pages",
-  description:
-    "Manual pages by id, title, description and headings. Both languages include the shared English skill/card-author pages. Read any id with docs.read.",
-  input: Schema.Struct({ lang: Schema.optionalKey(Lang) }),
+  description: "List handbook and card-author page ids, titles, summaries and section headings for docs.read.",
+  input: Schema.Record(Schema.String, Schema.Never),
   output: Schema.Struct({
     pages: Schema.Array(
       Schema.Struct({
@@ -225,15 +206,13 @@ export const docsListOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: ({ lang }) =>
+  run: () =>
     Effect.map(corpus, (pages) => ({
-      pages: pages
-        .filter((p) => !lang || p.lang === lang || p.id.startsWith("skill/"))
-        .map((p) => ({
-          id: p.id,
-          title: p.title,
-          ...(p.description && { description: p.description }),
-          sections: p.sections.filter((s) => s.anchor).map((s) => s.heading),
-        })),
+      pages: pages.map((p) => ({
+        id: p.id,
+        title: p.title,
+        ...(p.description && { description: p.description }),
+        sections: p.sections.filter((s) => s.anchor).map((s) => s.heading),
+      })),
     })),
 })

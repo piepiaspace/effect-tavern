@@ -117,7 +117,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
   const search: GuardedOp<CodeSandbox> = {
     name: "catalog.search",
     title: "Search the tavern's operations",
-    description: `Find the tavern's operations by what they do, best first; an empty query lists them all. Each result says how it is called: \`tool\`, the tool to call; \`script\`, its path inside a ${tool("code.run")} script. Before the first call of one, read its input with ${tool("catalog.inspect")}.`,
+    description: `Find operations by task or pass an empty query to browse. Check tool for direct calls and script for ${tool("code.run")} paths, then use ${tool("catalog.inspect")} for signatures.`,
     input: Schema.Struct({
       query: Schema.String,
       limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
@@ -160,7 +160,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     name: "catalog.inspect",
     title: "Declare operations and types",
     description:
-      "Inspect operations by name, tool name or host path for how to call them, TypeScript signatures, examples and shared types. Ask by type name (Card, Storybook, ...) to expand a document listed under documents with all its parts. Unknown names return nearest matches. Set schemas to true for full JSON Schema.",
+      "Inspect operations by name, tool or host path for signatures, examples and shared types. Request document names to expand types or set schemas for JSON Schema. Unknown names return nearest matches.",
     input: Schema.Struct({
       names: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
       schemas: Schema.optionalKey(Schema.Boolean),
@@ -218,7 +218,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
   const run: GuardedOp<CodeSandbox> = {
     name: "code.run",
     title: "Run a script against the tavern",
-    description: `Run an async JavaScript function body in QuickJS and \`return\` its result. \`host\` holds the operations whose ${tool("catalog.search")} or ${tool("catalog.inspect")} entry has a \`script\` path: \`await host.docs.search({ query: "hat" })\`, many calls in one run. A refused call rejects with an Error whose \`code\` says why (\`rejected\`, \`conflict\`, \`denied\`, ... as a direct call's error) and whose \`message\` says what to do; catch it with try/catch, or the script stops there and the error lists the calls made so far. No network, files or clock; up to 32 host calls in 30 seconds. Writes and calls that need the player's approval are tools of their own, outside \`host\`. Returns the value, console lines and host calls.`,
+    description: `Run an async QuickJS body with up to 64 KiB of source, 32 host calls and 30 seconds. Await script paths from ${tool("catalog.inspect")} and return JSON, catching errors by code and message to continue. The sandbox excludes network, files, clock, asset writes and approval prompts.`,
     input: Schema.Struct({ script: Schema.String.check(Schema.isMaxLength(MAX_SCRIPT_BYTES)) }),
     output: Schema.Struct({
       value: Schema.optionalKey(Schema.Json),
