@@ -2,7 +2,7 @@ import { CardId, HatId, ModelId, NodeId, PersonaId, ProviderId, StoryId } from "
 // The reader's play sheet on a phone (#223) in a real browser (test/ui.ts), over a stand-in server: the strip's names
 // are a key with a name of its own and the Inspector is off the strip; the sheet's head names card and story in full;
 // by stage off a model pick writes `default`, by stage on `stages.narrate`, and following main clears it and names what
-// it follows; a review-only template conflict shows by stage off; a running turn holds the menus and the persona only;
+// it follows; Agent preserves the installed template but disables its selector; a running turn holds the menus and the persona only;
 // the persona picker rises over the sheet and leaves it open after a pick, and a system back closes the picker alone;
 // every way to a page closes the sheet. The headless window is 800px wide: a phone to the shell (under 72rem), though
 // its fine pointer keeps the menus' lists as popovers rather than bottom sheets.
@@ -11,6 +11,7 @@ import { createAgent } from "@ui-sdk/solid/agent"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
+import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { cardView, type Routing } from "@effect-tavern/runtime/src/session.ts"
 import { mountBack } from "../src/back.ts"
 import { t } from "../src/i18n.ts"
@@ -79,6 +80,7 @@ const viewOf = () => ({
   local: { id: "local", name: CARD, card: CARD },
   pack: null,
   persona: storyRow.persona,
+  plan: standingPlan({ story: storyRow.policy ?? undefined }),
   personaChoice,
   cardPersonaLabel: "灯塔守夜人",
   follows: null,
@@ -107,7 +109,12 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json(next)
   }
   if (method === "PATCH" && path === "/stories/10") {
-    const { follow, persona } = JSON.parse(body) as { follow?: true; persona?: string | null }
+    const update = JSON.parse(body) as Pick<StoryRow, "policy"> | { follow?: true; persona?: string | null }
+    if ("policy" in update) {
+      storyRow = { ...storyRow, policy: update.policy }
+      return Response.json({ story: storyRow })
+    }
+    const { follow, persona } = update
     personaChoice = follow ? "follow" : persona ? "picked" : "none"
     storyRow = { ...storyRow, persona: persona == null ? null : PersonaId.make(persona) }
     return Response.json({ story: storyRow })
@@ -211,16 +218,24 @@ const run = async () => {
   await pick(t("settings.mainHat"), "Claude 续写")
   check(writes.at(-1)?.hat === "hat-claude", `默认提示词模板 writes hat: ${JSON.stringify(writes.at(-1))}`)
 
-  // a conflict only a review stage has, shown by stage off (mainConflicts covers all four template stages)
-  registry.set(routing, {
-    default: { provider: ProviderId.make("p"), model: ModelId.make("m-notools") },
-    hat: HatId.make("hat-review"),
-  })
-  await quiet()
-  const warns = () => [...(sheet()?.querySelectorAll<HTMLElement>(".play .warn") ?? [])].map((w) => w.textContent)
+  const switchMode = async (mode: "agent" | "direct") => {
+    const result = await agent.act({
+      steps: [{ ref: t("policy.narrate"), action: "setValue", args: [t(`policy.${mode}`)] }],
+    })
+    check(result.ok, `narration pick: ${result.error?.message}`)
+    await quiet()
+  }
+  await switchMode("agent")
   check(
-    warns().length === 1 && warns()[0] === t("settings.hatHandshakeNeedsTools"),
-    `the review-stage conflict shows by stage off: ${warns().join(" | ")}`,
+    storyRow.policy?.narrate === "agent" && triggerOf(t("settings.mainHat"))?.disabled,
+    "Agent disables the template",
+  )
+  await switchMode("direct")
+  check(
+    storyRow.policy === null &&
+      !triggerOf(t("settings.mainHat"))?.disabled &&
+      triggerText(t("settings.mainHat")) === "Claude 续写",
+    "Direct restores the original template and clears the override",
   )
 
   // by stage on: the narrate stage's own rows, each naming what following main resolves to
@@ -241,10 +256,9 @@ const run = async () => {
     triggerText(narrateHat) === t("play.followMainHat", { hat: "Claude 续写" }),
     `叙事提示词模板 names the main template it follows: ${triggerText(narrateHat)}`,
   )
-  check(
-    warns().length === 1 && warns()[0] === t("settings.hatNeedsPrefill"),
-    `the narrate conflict (prefill on a model without it): ${warns().join(" | ")}`,
-  )
+  await switchMode("agent")
+  check(triggerOf(narrateHat)?.disabled && !triggerOf(narrate)?.disabled, "Agent keeps model selection available")
+  await switchMode("direct")
   await pick(narrate, "m-narrate")
   check(
     writes.at(-1)?.stages?.narrate?.model === "m-narrate" && writes.at(-1)?.default?.model === "m-main",

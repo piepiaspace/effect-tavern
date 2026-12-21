@@ -1,5 +1,5 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { PipelinePolicy, PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -14,7 +14,7 @@ import { t } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
-import { policyWith, PolicyRows } from "./policy-fields.tsx"
+import { PolicyRows } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
@@ -110,8 +110,7 @@ export const WritingPage = () => {
   // the story's policy, whole: each pick writes it all, so the newest pick shows until its write has landed
   const policyPending = pendingTable<PipelinePolicy | null>()
   const storyPolicy = (sid: StoryId) => policyPending.shown(String(sid), ownStoryRow()?.policy ?? null)
-  const pickStage = async (sid: StoryId, stage: PipelineStage, value: boolean | undefined) => {
-    const next = policyWith(storyPolicy(sid), stage, value) ?? null
+  const savePolicy = async (sid: StoryId, next: PipelinePolicy | null) => {
     setError("")
     if (!(await policyPending.ask(String(sid), next, () => setStoryPolicy(sid, next)))) failed()
   }
@@ -354,16 +353,21 @@ export const WritingPage = () => {
           <Show when={story()}>
             {(sid) => (
               <section class="flex flex-col flex-none gap-1.5" aria-labelledby="writing-policy">
-                <h3 id="writing-policy">{t("policy.title")}</h3>
+                <div class="flex items-center justify-between min-h-control-sm">
+                  <h3 id="writing-policy">{t("policy.title")}</h3>
+                  <Show when={Object.keys(storyPolicy(sid()) ?? {}).length}>
+                    <Button class="btn sm ghost" onClick={() => void savePolicy(sid(), null)}>
+                      {t("policy.reset")}
+                    </Button>
+                  </Show>
+                </div>
                 <div class="py-2.5 px-4 rounded-card bg-surface-2 shadow-1">
                   <PolicyRows
-                    class="m-0"
-                    layout="grid"
                     label={t("policy.title")}
-                    follow={t("policy.card")}
+                    baseline={view()?.pipeline}
                     policy={storyPolicy(sid())}
                     plan={storyPlan()}
-                    onPick={(stage, value) => void pickStage(sid(), stage, value)}
+                    onPick={(next) => void savePolicy(sid(), next ?? null)}
                   />
                 </div>
               </section>

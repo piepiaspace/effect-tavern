@@ -354,8 +354,8 @@ main.chat-flow {
     background: var(--seg-selected);
   }
   .seg-pill-item {
+    flex: 1;
     min-height: var(--control);
-    font-size: var(--text-body);
   }
 }
 .chat-setting,

@@ -79,8 +79,8 @@ import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
-/** The stages a turn's plan opened (runtime projection.ts `plan`): a turn the pipeline ran, not a static node. */
-const plan = { lookup: true, narrate: true, polish: false, record: true, theater: true, offstage: true, dream: true }
+import { DEFAULT_FROZEN_PLAN } from "@effect-tavern/runtime/src/plan.ts"
+const plan = { ...DEFAULT_FROZEN_PLAN, polish: "off", record: "agent" } as const
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import { Check, Plus } from "../src/icons.tsx"
@@ -691,6 +691,10 @@ const run = async () => {
   registry.set(log, Log.of({ nodes: [missing, settled], head: missing.id }))
   await quiet()
   check(settleButton()?.type === "button", "a head interrupted before its requested record offers settlement")
+  const closed = { ...missing, plan: { ...plan, record: "off" as const } }
+  registry.set(log, Log.of({ nodes: [closed], head: closed.id }))
+  await quiet()
+  check(!settleButton(), "a turn whose frozen plan closed record owes no settlement")
   registry.set(log, Log.of({ nodes: [opening], head: opening.id }))
   await quiet()
   check(!settleButton(), "a static opening, which no plan ran on, owes no record")

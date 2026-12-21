@@ -43,7 +43,7 @@ import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { imeController } from "./ime.ts"
-import { Close, Down, Send, Sliders, Stop, Tool, Warning, Write } from "./icons.tsx"
+import { Close, Down, Send, Sliders, Stop, Bot, Warning, Write } from "./icons.tsx"
 import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
@@ -98,7 +98,7 @@ const Composer = () => {
               onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
             >
               <Show when={assistant()} fallback={<Write />}>
-                <Tool />
+                <Bot />
               </Show>
             </Tip>
           </Show>
@@ -290,7 +290,7 @@ export const ChatPage = () => {
                   aria-label={modeLabel()}
                 >
                   <Show when={m() === "agent"} fallback={<Write trigger="none" aria-hidden="true" />}>
-                    <Tool trigger="none" aria-hidden="true" />
+                    <Bot trigger="none" aria-hidden="true" />
                   </Show>
                 </span>
               )}

@@ -13,7 +13,7 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Send, Tool, Workshop, Write } from "./icons.tsx"
+import { Change, Import, Next, Prev, Send, Bot, Workshop, Write } from "./icons.tsx"
 import { draftSettings, setDraftSettings } from "./chat-state.ts"
 import { sendFirst } from "./chat-pages.ts"
 import { imeController } from "./ime.ts"
@@ -256,7 +256,7 @@ export const Home = () => {
               onClick={() => setDraftSettings(tabId(), { mode: assistant() ? "playground" : "agent" })}
             >
               <Show when={assistant()} fallback={<Write />}>
-                <Tool />
+                <Bot />
               </Show>
             </Tip>
             <textarea

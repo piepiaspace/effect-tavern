@@ -11,13 +11,10 @@ import { openImportCard } from "./cards.tsx"
 import {
   HAT_NONE,
   hatOptions,
-  mainNotes,
   modelOptions,
-  noteText,
   pairKey,
   pairOf,
   stageHatValue,
-  stageNotes,
   withDefaultPair,
   withMainHat,
   withStageHat,
@@ -27,6 +24,7 @@ import { openPicker } from "./dialogs.tsx"
 import { BrandGlyph } from "./home.tsx"
 import { chooseLocale, localePick, t, type Key } from "./i18n.ts"
 import {
+  Bot,
   Card as CardGlyph,
   Chat,
   Import,
@@ -59,7 +57,8 @@ import type { Page } from "./tab-state.ts"
 import { add } from "./tabs.ts"
 import { choose as chooseTheme, pick as themePick } from "./theme.ts"
 import { notify } from "./toast.ts"
-import { putRouting } from "./wire.ts"
+import { narrationMode, policyWith } from "./policy-fields.tsx"
+import { setStoryPolicy, putRouting } from "./wire.ts"
 
 export type Scope = "all" | "context" | "actions" | "stories" | "cards" | "settings"
 export type IconFn = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
@@ -155,21 +154,11 @@ export const buildCommandItems = (input: BuildInput) => {
     : byStage
       ? (stageHatValue(input.route, "narrate") ?? "")
       : (input.route.hat ?? "")
-  const applyRoute = (edit: (r: BuildInput["route"]) => BuildInput["route"]) => {
-    const before = byStage
-      ? stageNotes(input.providers, input.hats, input.route, "narrate")
-      : mainNotes(input.providers, input.hats, input.route)
-    const after = byStage
-      ? stageNotes(input.providers, input.hats, edit(input.route), "narrate")
-      : mainNotes(input.providers, input.hats, edit(input.route))
-    void putRouting(edit).then(
-      () => {
-        for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
-      },
-      () => notify.error(t("common.saveFailed")),
-    )
-  }
-
+  const story = !tab && input.activeStory?.card === input.cid ? input.activeStory : undefined
+  const narration = narrationMode(input.cardView?.plan, story?.policy)
+  const agent = tab ? local?.mode === "agent" : !!story && narration === "agent"
+  const failed = () => notify.error(t("common.saveFailed"))
+  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
   const pickModel = (key: string) => () =>
     tab
       ? patch({ model: pairOf(key) })
@@ -248,7 +237,7 @@ export const buildCommandItems = (input: BuildInput) => {
         items: modelSubItems,
       },
     ),
-    ...(local?.mode === "agent"
+    ...(agent
       ? []
       : [
           put(
@@ -263,6 +252,22 @@ export const buildCommandItems = (input: BuildInput) => {
           ),
         ]),
   ]
+  if (inPlayContext && story) {
+    const next = agent ? "direct" : "agent"
+    contextItems.push(
+      put(
+        "ctx:narrate",
+        {
+          icon: agent ? Write : Bot,
+          run: () => {
+            const policy = policyWith(story.policy, "narrate", next, input.cardView?.pipeline)
+            void setStoryPolicy(story.id, policy ?? null).catch(failed)
+          },
+        },
+        { label: `${t("policy.narrate")} · ${t(`policy.${next}`)}`, disabled: input.busy },
+      ),
+    )
+  }
   if (inPlayContext) {
     if (canPickPersona(input.cardView, input.cid)) {
       contextItems.push(
@@ -445,9 +450,7 @@ export const buildCommandItems = (input: BuildInput) => {
     ? [{ type: "group", label: t("settings.mainModel"), items: modelSubItems }]
     : []
   const directHats: CommandData =
-    local?.mode !== "agent" && hats.length
-      ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
-      : []
+    !agent && hats.length ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }] : []
   const fullData: CommandData =
     input.scope !== "all"
       ? groups[input.scope]

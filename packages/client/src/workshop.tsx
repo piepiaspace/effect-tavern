@@ -11,7 +11,7 @@ import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
-import { policyWith, PolicyRows } from "./policy-fields.tsx"
+import { PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
@@ -571,17 +571,10 @@ export const ManuscriptPage = () => {
                 </div>
                 <div class="mt-1.5 py-2 px-3.5 rounded-card bg-surface-2 shadow-1">
                   <PolicyRows
-                    layout="grid"
                     label={t("policy.title")}
-                    follow={t("policy.default")}
                     policy={manuscript().pipeline}
                     plan={standingPlan({ card: manuscript().pipeline })}
-                    onPick={(stage, value) =>
-                      write(({ pipeline, ...m }) => {
-                        const next = policyWith(pipeline, stage, value)
-                        return next ? { ...m, pipeline: next } : m
-                      })
-                    }
+                    onPick={(next) => write(({ pipeline: _pipeline, ...m }) => (next ? { ...m, pipeline: next } : m))}
                   />
                 </div>
               </section>

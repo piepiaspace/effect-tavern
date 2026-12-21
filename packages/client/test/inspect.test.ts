@@ -214,7 +214,7 @@ test("a row's hits: its request and its prose answer (an object answer is not se
 
 const tool = {
   toolCallId: "t1",
-  name: "run_code",
+  name: "code_run",
   input: { code: 'return { kind: "inspect", value: 1 }' },
   result: { ok: false, code: "stale", message: "refresh" },
   status: "failed" as const,
@@ -322,8 +322,13 @@ test("the digest shows what each record call wrote", () => {
     phase: "lookup",
     out: {
       status: "completed",
-      value: { kind: "commit", value: { deliver: ["x"] } },
-      trace: [step([inspected]), step([committed], 1)],
+      trace: [
+        step([inspected]),
+        step(
+          [{ ...tool, name: "commit", input: { deliver: ["x"] }, result: { ok: true, value: { committed: true } } }],
+          1,
+        ),
+      ],
     },
   })
   assert.deepEqual(digest(lookup, facts), { pills: [{ text: "1" }] })
@@ -354,18 +359,6 @@ test("the digest shows what each record call wrote", () => {
   ])
   assert.deepEqual(digest(row({ phase: "lookup", out: { status: "budget_exhausted", trace: [] } }), facts).pills, [
     { word: "exhausted", tone: "warn" },
-  ])
-  // a last `inspect` taken as the commit reads as one, under the same pill
-  const taken = {
-    status: "completed",
-    degraded: "inspect_as_commit",
-    value: { kind: "commit", value: { deliver: ["card:a"] } },
-    trace: [],
-  }
-  assert.deepEqual(committedValue(taken), { deliver: ["card:a"] })
-  assert.deepEqual(digest(row({ phase: "lookup", out: taken }), facts).pills, [
-    { word: "exhausted", tone: "warn" },
-    { text: "1" },
   ])
   assert.deepEqual(stepOps(step([]) as never), [])
   // a failed call (its `fault`, filed with the node it failed under) is a failed row with the failed pill; a fast pass's
@@ -439,7 +432,7 @@ const step = (calls: unknown[], i = 0) => ({ index: i, messages: [], calls, ms: 
 
 const inspected = {
   toolCallId: "s",
-  name: "run_code",
+  name: "code_run",
   input: { code: 'return { kind: "inspect", value: await host.lore.search("竹林") }' },
   result: {
     ok: true,
@@ -456,12 +449,12 @@ const inspected = {
 
 const committed = {
   toolCallId: "r",
-  name: "run_code",
+  name: "code_run",
   input: { code: 'return { kind: "commit", value: { deliver: ["x"] } }' },
   result: {
     ok: true,
-    value: { kind: "commit", value: { deliver: ["x"] } },
-    detail: { calls: [], console: [] },
+    value: { kind: "commit" },
+    detail: { calls: [], console: [], committed: { patches: [], events: [] } },
   },
   status: "completed" as const,
   replayed: false,
@@ -515,30 +508,28 @@ test("polishPairs extracts target tags, judges, and unescaped hits without dupli
   ])
 })
 
-test("runCodeDetail and stepOps project run_code script, host bridge calls, console, and decide usage", () => {
-  const step = {
+test("runCodeDetail and stepOps project code_run script, host bridge calls, console, and decide usage", () => {
+  const codeStep = {
     index: 0,
     messages: [],
     calls: [
       {
         toolCallId: "tc-1",
-        name: "run_code",
+        name: "code_run",
         input: {
           code: 'const x = await host.lore.read(["card:a"]); return { kind: "commit", value: { deliver: ["card:a"] } }',
         },
         result: {
           ok: true as const,
-          value: {
-            kind: "commit",
-            value: { deliver: ["card:a"] },
-            sandbox: {
-              calls: [
-                { name: "lore.read", status: "ok", ms: 4.2 },
-                { name: "decide", status: "ok", ms: 120.5 },
-              ],
-              console: ["peeked 1"],
-              decideUsage: { input: 50, output: 10, cacheRead: 0, cacheWrite: 0 },
-            },
+          value: { kind: "commit" },
+          detail: {
+            committed: { patches: [], events: [] },
+            calls: [
+              { name: "lore.read", status: "ok", ms: 4.2 },
+              { name: "decide", status: "ok", ms: 120.5 },
+            ],
+            console: ["peeked 1"],
+            decideUsage: { input: 50, output: 10, cacheRead: 0, cacheWrite: 0 },
           },
         },
         status: "completed" as const,
@@ -547,8 +538,8 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
       },
     ],
   }
-  assert.deepEqual(stepOps(step), [{ kind: "code", mode: "commit", calls: 2 }])
-  const detail = runCodeDetail(step.calls[0])
+  assert.deepEqual(stepOps(codeStep), [{ kind: "code", mode: "commit", calls: 2 }])
+  const detail = runCodeDetail(codeStep.calls[0])
   assert.ok(detail)
   assert.equal(detail.kind, "commit")
   assert.equal(detail.calls.length, 2)
@@ -556,10 +547,10 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
   assert.deepEqual(detail.console, ["peeked 1"])
   assert.equal(detail.decideUsage?.input, 50)
 
-  // Failed run_code step retains structured detail (calls, console, decideUsage)
+  // Failed code_run step retains structured detail (calls, console, decideUsage)
   const failedCall = {
     toolCallId: "tc-2",
-    name: "run_code",
+    name: "code_run",
     input: { code: "throw new Error('boom')" },
     result: {
       ok: false as const,
@@ -590,11 +581,18 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
       ...call("record"),
       out: {
         status: "completed",
-        value: {
-          kind: "commit",
-          value: { patches: [{ op: "replace", path: "/mood", value: "calm" }], events: ["E1"] },
-        },
-        trace: [],
+        trace: [
+          step([
+            {
+              ...committed,
+              result: {
+                ok: true,
+                value: { kind: "commit" },
+                detail: { committed: { patches: [{ op: "replace", path: "/mood", value: "calm" }], events: ["E1"] } },
+              },
+            },
+          ]),
+        ],
       },
     },
   }
@@ -645,7 +643,6 @@ test("a direct call filed under a task this client does not know reads by the na
 
 test("raw probe results stay observations, and only the accepted native commit supplies the result", () => {
   const input = { deliver: ["card:a", "card:a"] }
-  const checked = { deliver: ["card:a"] }
   const refused = {
     ...tool,
     name: "commit",
@@ -656,15 +653,14 @@ test("raw probe results stay observations, and only the accepted native commit s
     ...tool,
     name: "commit",
     input,
-    result: { ok: true as const, value: { kind: "commit", value: checked } },
+    result: { ok: true as const, value: { committed: true } },
   }
   const trace = [step([refused]), step([accepted], 1)]
   const out = { status: "completed", trace }
-  assert.deepEqual(committedValue(out), checked)
+  assert.deepEqual(committedValue(out), input)
   assert.equal(recovered(row({ phase: "lookup", out })), 1)
   assert.equal(shownResult(refused), "invalid_commit\nunavailable")
-  assert.match(shownResult(accepted), /card:a/)
-  assert.equal(shownResult({ ...accepted, input: checked }), "")
+  assert.equal(shownResult(accepted), "")
   assert.deepEqual(stepOps({ index: 0, messages: [], calls: [refused, accepted] }), [
     { kind: "op", verb: "commit", error: "invalid_commit" },
     { kind: "op", verb: "commit" },
@@ -689,4 +685,27 @@ test("raw probe results stay observations, and only the accepted native commit s
     },
   }
   assert.deepEqual(runCodeDetail(wrappedInspect)!.value, [{ key: "人物" }])
+})
+
+test("agent prose, edits and theater summaries come from the accepted terminal input", () => {
+  const out = (name: string, input: unknown) => ({
+    status: "completed",
+    trace: [
+      step([
+        { ...tool, name, input, result: { ok: true, value: {} } },
+        { ...tool, name: "lore_read", status: "aborted" },
+      ]),
+    ],
+  })
+  const narrated = row({ phase: "narrate", out: out("deliver", { text: "门开了。风进来。" }) })
+  assert.equal(digest(narrated, facts).line, "门开了。")
+  assert.equal(rowHits(narrated, "风"), 1)
+  const edited = row({
+    phase: "polish",
+    msgs: [usr('<target id="hit-1">甲。</target>')],
+    out: out("commit", { "hit-1": "甲！" }),
+  })
+  assert.equal(polishPairs(edited.call)[0].after, "甲！")
+  const theater = row({ phase: "record", product: "mood", out: out("commit", { mood: "雨停了。" }) })
+  assert.equal(digest(theater, facts).line, "雨停了。")
 })

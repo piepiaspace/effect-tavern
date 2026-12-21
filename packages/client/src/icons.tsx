@@ -10,6 +10,8 @@ import arrowLeft from "kubai-icons/line/icons/arrow-left"
 import arrowRight from "kubai-icons/line/icons/arrow-right"
 import arrowUp from "kubai-icons/line/icons/arrow-up"
 import arrowUpRight from "kubai-icons/line/icons/arrow-up-right"
+import ban from "kubai-icons/line/icons/ban"
+import bot from "kubai-icons/line/icons/bot"
 import bookOpen from "kubai-icons/line/icons/book-open"
 import braces from "kubai-icons/line/icons/braces"
 import brain from "kubai-icons/line/icons/brain"
@@ -183,6 +185,8 @@ export const Tree = /* @__PURE__ */ make(storyFork) // custom: the Timeline — 
 export const Probe = /* @__PURE__ */ make(promptProbe) // custom: the Inspector — looking into the request, not a terminal
 export const Reword = /* @__PURE__ */ make(wand)
 export const Edit = /* @__PURE__ */ make(squarePen)
+export const Ban = /* @__PURE__ */ make(ban)
+export const Bot = /* @__PURE__ */ make(bot)
 export const Write = /* @__PURE__ */ make(feather) // the Writing workbench (side.tsx, shell.tsx), distinct from Edit
 export const Clue = /* @__PURE__ */ make(search)
 export const Read = /* @__PURE__ */ make(bookOpen) // lookup's read of entries (inspector.tsx)

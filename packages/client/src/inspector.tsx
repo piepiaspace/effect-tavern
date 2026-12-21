@@ -259,7 +259,7 @@ const Ops = (props: { ops: readonly Op[] }) => (
                       ? t("inspector.codeCommit")
                       : o().mode === "inspect"
                         ? t("inspector.codeInspect")
-                        : "run_code"}
+                        : "code_run"}
                   </span>
                   <Show when={o().calls > 0}>
                     <span class="font-mono text-caption">×{o().calls}</span>
@@ -461,8 +461,14 @@ const Fault = (props: { call: Call }) => (
 /** What one call answered. */
 const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   const c = () => props.row.call
+  const output = createMemo(() => committedValue(c().out))
+  const incomplete = () => {
+    const trace = nativeTrace(c().out)
+    return trace?.status !== "completed" ? trace : undefined
+  }
   const value = () => {
-    const { product, out } = c()
+    const product = c().product
+    const out = output()
     return product && out && typeof out === "object"
       ? { [product]: (out as Record<string, unknown>)[product] }
       : undefined
@@ -475,16 +481,11 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
       <Switch>
         <Match when={recorded(props.row)}>{(r) => <Draft of={r()} facts={props.facts} />}</Match>
         <Match when={directed(props.row)}>{(d) => <DirectResult of={d()} q={props.q} />}</Match>
-        <Match when={nativeTrace(c().out)}>
+        <Match when={incomplete()}>
           {(trace) => (
-            <>
-              <Show when={trace().status !== "completed"}>
-                <p class="m-0 text-danger wrap-anywhere">
-                  <Pills pills={digest(props.row, props.facts).pills.filter((p) => p.tone)} /> {trace().reason}
-                </p>
-              </Show>
-              <Show when={committedValue(c().out)}>{(cv) => <KeyValues of={cv()} />}</Show>
-            </>
+            <p class="m-0 text-danger wrap-anywhere">
+              <Pills pills={digest(props.row, props.facts).pills.filter((p) => p.tone)} /> {trace().reason}
+            </p>
           )}
         </Match>
         <Match when={c().via === "decision"}>
@@ -523,9 +524,9 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
             <Show when={precheck(c().out, props.row.phase).error}>{(e) => <KeyValues of={{ error: e() }} />}</Show>
           </div>
         </Match>
-        <Match when={typeof c().out === "string"}>
+        <Match when={typeof output() === "string"}>
           <p class={PTEXT}>
-            <Marked text={c().out as string} q={props.q} />
+            <Marked text={output() as string} q={props.q} />
           </p>
         </Match>
         <Match when={props.row.phase === "polish" && c().out}>
@@ -568,7 +569,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
           </For>
         </Match>
         <Match when={value()}>{(v) => <Theaters of={v()} facts={props.facts} />}</Match>
-        <Match when={c().out}>{(out) => <KeyValues of={out()} />}</Match>
+        <Match when={output()}>{(out) => <KeyValues of={out()} />}</Match>
       </Switch>
     </>
   )

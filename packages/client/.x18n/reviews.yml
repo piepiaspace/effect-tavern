@@ -19,6 +19,8 @@ sources:
     en: 796d5317f7d8c
   card.modeParticipant:
     en: 99d69f5b20466
+  chat.call.failed:
+    en: 9977f51625cb1
   composer.closeNote:
     en: 71011493da568
   models.prefill:

@@ -31,7 +31,7 @@ import {
 } from "./connections.ts"
 import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
-import { Close, Edit } from "./icons.tsx"
+import { Bot, Close, Edit, Write } from "./icons.tsx"
 import { hats, nameTable, packs, providers, routing } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
@@ -96,9 +96,17 @@ const ModePicker = (props: { mode: Mode | undefined; locked: boolean; pick: (mod
           {
             value: "playground",
             label: t("chat.mode.playground"),
+            icon: Write,
+            tip: t("chat.mode.playground"),
             disabled: props.locked && active() !== "playground",
           },
-          { value: "agent", label: t("chat.mode.agent"), disabled: props.locked && active() !== "agent" },
+          {
+            value: "agent",
+            label: t("chat.mode.agent"),
+            icon: Bot,
+            tip: t("chat.mode.agent"),
+            disabled: props.locked && active() !== "agent",
+          },
         ]}
         onPick={(mode) => {
           if (!props.locked) props.pick(mode)

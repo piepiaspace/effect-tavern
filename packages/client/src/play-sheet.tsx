@@ -11,19 +11,13 @@
 import { createMemo, For, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import {
-  conflictText,
   HAT_NONE,
   hatLabel,
   hatOptions,
-  mainConflicts,
-  mainNotes,
-  noteText,
   modelOptions,
   pairKey,
   pairLabel,
   pairOf,
-  stageConflicts,
-  stageNotes,
   stageHatValue,
   staleHatOption,
   staleModelOption,
@@ -33,7 +27,7 @@ import {
   withStageHat,
   withStagePair,
 } from "./connections.ts"
-import { dialogHandle, type DialogHandle, Menu } from "./controls.tsx"
+import { dialogHandle, type DialogHandle, Menu, Segment } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
 import { Jump, Probe, Settings, Stack, User, Write } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
@@ -47,10 +41,11 @@ import { card as cardAtom } from "./card-view.ts"
 import { hats, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
 import { focusCard } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
-import { working } from "./turn-state.ts"
+import { working, storyPlan } from "./turn-state.ts"
 import { writingLine } from "./pack.ts"
 import { notify } from "./toast.ts"
-import { putRouting } from "./wire.ts"
+import { executionOptions, narrationMode, policyWith } from "./policy-fields.tsx"
+import { putRouting, setStoryPolicy } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 // the mounted sheet's handle: one per mount, so a sheet the viewport took away (wide again) is not reopened by it
@@ -96,22 +91,10 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const mainModel = () => pairLabel(list(), route().default, read(nameTable)().names) ?? t("settings.unset")
   const mainHat = () => hatLabel(hatList(), route().hat) ?? t("settings.noHat")
   const narrateLabel = () => t("settings.stageNarrate")
-  const conflicts = () =>
-    byStage() ? stageConflicts(list(), hatList(), route(), "narrate") : mainConflicts(list(), hatList(), route())
-  const effectiveNotes = (r: ReturnType<typeof route>) =>
-    r.stages ? stageNotes(list(), hatList(), r, "narrate") : mainNotes(list(), hatList(), r)
-  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => {
-    const cur = route()
-    const next = edit(cur)
-    const before = effectiveNotes(cur)
-    const after = effectiveNotes(next)
-    void putRouting(edit).then(
-      () => {
-        for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
-      },
-      () => notify.error(t("common.saveFailed")),
-    )
-  }
+  const story = () => lib()?.stories.find((s) => s.id === lib()?.current && s.card === at())
+  const narration = () => narrationMode(storyPlan(), story()?.policy)
+  const failed = () => notify.error(t("common.saveFailed"))
+  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
   /** A way to a page: the sheet goes first, so the page is not opened under it. */
   const leave = (go: () => void) => {
     sheet.close()
@@ -235,7 +218,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             </span>
             <Menu
               label={byStage() ? t("settings.stageHat", { stage: narrateLabel() }) : t("settings.mainHat")}
-              disabled={busy()}
+              disabled={busy() || narration() === "agent"}
               value={byStage() ? stageHatValue(route(), "narrate") : (route().hat ?? "")}
               options={
                 byStage()
@@ -250,11 +233,23 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               onPick={(v) => applyRoute(byStage() ? withStageHat("narrate", v) : withMainHat(hatOf(v)))}
             />
           </div>
-          <For each={conflicts()}>
-            {(c) => (
-              <div class="warn py-2 px-3 rounded-base text-footnote bg-warn-soft text-warn">{conflictText(c)}</div>
+          <Show when={story()}>
+            {(row) => (
+              <div class="flex items-center justify-between gap-2">
+                <span class={playLbl}>{t("policy.narrate")}</span>
+                <Segment
+                  label={t("policy.narrate")}
+                  value={narration()}
+                  options={executionOptions(busy())}
+                  onPick={(mode) => {
+                    if (mode === "off") return
+                    const policy = policyWith(row().policy, "narrate", mode, view()?.pipeline)
+                    void setStoryPolicy(row().id, policy ?? null).catch(failed)
+                  }}
+                />
+              </div>
             )}
-          </For>
+          </Show>
         </div>
         <div class="play-story flex flex-col gap-2 pt-3">
           <button type="button" class={playRow} disabled={busy() || !canPickPersona(view(), at())} onClick={openPicker}>

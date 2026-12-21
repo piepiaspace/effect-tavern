@@ -209,6 +209,9 @@ runBrowserFixture(async ({ check, post }) => {
   const auto = () => document.querySelector<HTMLElement>(`[aria-label="${t("chat.set.autoApply")}"]`)
   check(
     modes()[1].getAttribute("aria-checked") === "true" &&
+      modes()[0].querySelector(".sr-only")?.textContent === t("chat.mode.playground") &&
+      modes()[1].querySelector(".sr-only")?.textContent === t("chat.mode.agent") &&
+      Math.abs(modes()[0].offsetWidth - modes()[1].offsetWidth) <= 1 &&
       modes()[0].disabled &&
       !modes()[1].disabled &&
       !button(t("chat.set.stop")) &&
@@ -410,7 +413,12 @@ runBrowserFixture(async ({ check, post }) => {
   button(t("chat.runSettings"))!.click()
   await quiet()
   check(
-    modes()[1].getAttribute("aria-checked") === "true" && !modes()[0].disabled && !modes()[1].disabled,
+    modes()[1].getAttribute("aria-checked") === "true" &&
+      modes()[0].querySelector(".sr-only")?.textContent === t("chat.mode.playground") &&
+      modes()[1].querySelector(".sr-only")?.textContent === t("chat.mode.agent") &&
+      Math.abs(modes()[0].offsetWidth - modes()[1].offsetWidth) <= 1 &&
+      !modes()[0].disabled &&
+      !modes()[1].disabled,
     "draft run settings mirror agent mode and remain unlocked before first send",
   )
   draft.value = "keep this draft"

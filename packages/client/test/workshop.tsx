@@ -627,6 +627,7 @@ const run = async () => {
           id: "s",
           kind: "start",
           title: "盐道启程",
+          pipeline: { narrate: "agent" },
           brief: "开局",
           diverts: [{ to: "e", when: { path: "/warmth", op: "gte", value: 5 } }],
         },
@@ -640,6 +641,23 @@ const run = async () => {
       () => held.get("made")?.storybook?.knots.length === 2 && flat(document.body.textContent).includes("盐道启程"),
     ),
     "workshop mounts valid storybook and displays summary in WorkshopRow",
+  )
+  const setNarration = async (mode: "agent" | "direct") => {
+    const result = await agent.act({
+      steps: [
+        { ref: `${t("policy.title")} · ${t("policy.narrate")}`, action: "setValue", args: [t(`policy.${mode}`)] },
+      ],
+    })
+    check(result.ok, `set card narration: ${result.error?.message}`)
+  }
+  await setNarration("agent")
+  check(await until(() => held.get("made")?.pipeline?.narrate === "agent"), "workshop persists an explicit Agent mode")
+  await setNarration("direct")
+  check(
+    await until(
+      () => !held.get("made")?.pipeline && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === "agent",
+    ),
+    "Direct omits the card default while preserving independent storybook knot overrides",
   )
   await press("管理外挂剧本")
   check(

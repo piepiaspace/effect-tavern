@@ -33,6 +33,7 @@ import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { cards, cardTitle, hats, nameTable, packs, routed, stories } from "./library.ts"
+import { PIPELINE_STAGES } from "@effect-tavern/runtime/src/plan.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 import { TrialEvents, SceneTrial } from "./scene-trial.tsx"
@@ -308,6 +309,10 @@ export const PromptTreePage = () => {
     },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   )
+  const previewPlan = () => {
+    const plan = shown()?.plan
+    return plan && "stages" in plan ? plan : undefined
+  }
   const resultStory = () => {
     const r = result()
     return r?.facet === "story" ? r.story : undefined
@@ -1256,6 +1261,31 @@ export const PromptTreePage = () => {
               />
             </Show>
             <TrialInput id="pt-sandbox-input" label={t("promptTree.playerInput")} />
+          </Show>
+          <Show when={previewPlan()}>
+            {(plan) => (
+              <div class="pt-group flex flex-col gap-1">
+                <span class={LABEL}>{t("policy.title")}</span>
+                <dl class="grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-caption m-0">
+                  <For each={PIPELINE_STAGES}>
+                    {(stage) => {
+                      const mode = () => plan().stages[stage]
+                      const label = () => {
+                        const value = mode()
+                        return typeof value === "boolean" ? t(value ? "policy.on" : "policy.off") : t(`policy.${value}`)
+                      }
+                      return (
+                        <>
+                          <dt>{t(`policy.${stage}`)}</dt>
+                          <dd class="m-0 text-ink-2">{label()}</dd>
+                          <dd class="m-0 text-ink-3">{t(`policy.${plan().from[stage]}`)}</dd>
+                        </>
+                      )
+                    }}
+                  </For>
+                </dl>
+              </div>
+            )}
           </Show>
         </aside>
       </div>

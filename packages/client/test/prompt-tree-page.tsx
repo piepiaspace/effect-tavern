@@ -81,6 +81,7 @@ const storyFor = (nodeId?: number | null) =>
   previewNarrate({
     ...options,
     facet: "story",
+    policy: { lookup: "agent" },
     storyId: StoryId.make(3),
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),
@@ -332,6 +333,9 @@ async function run() {
     // the story's window, in its header beside the turn count: the recent transcript under the player's ceiling of 16
     const shownPreview = storyFor()
     if (shownPreview.facet !== "story") throw Error("a story preview")
+    const planModes = root.querySelector(".pt-group dl")?.textContent
+    if (!planModes?.includes([t("policy.lookup"), t("policy.agent"), t("policy.story")].join("")))
+      throw Error("Story preview must attribute each mode to the source of the selected branch plan")
     const shownWindow = shownPreview.story.window
     const windowTag = [...root.querySelectorAll<HTMLElement>(".tag")].find(
       (el) => el.getAttribute("data-tip") === [t("budget.byPlayer"), t("budget.outside", { n: 2 })].join(" · "),

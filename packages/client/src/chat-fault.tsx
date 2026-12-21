@@ -16,6 +16,10 @@ export const statusText = (turn: Pick<ChatTurn, "status" | "truncation">) => {
   switch (turn.truncation) {
     case "steps":
       return t("chat.limitSteps")
+    case "step_input_tokens":
+      return t("chat.limitStepInput")
+    case "total_input_tokens":
+      return t("chat.limitTotalInput")
     case "output_tokens":
       return t("chat.limitOutput")
     case "content-filter":

@@ -83,7 +83,7 @@ const unsettledHead = Atom.make((get) => {
   const head = tree.head
   if (head === null) return null
   const node = tree.nodes.get(head)
-  if (!node?.plan?.record || node.stages?.record) return null
+  if (!node?.plan || node.plan.record === "off" || node.stages?.record) return null
   const view = storyCard.current
   return view && !compiledOf(view.state).isEmpty ? head : null
 })

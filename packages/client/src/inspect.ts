@@ -7,7 +7,6 @@ import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-
 // per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
-import type { Degraded } from "@effect-tavern/runtime/src/stage-state.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
@@ -229,8 +228,10 @@ export const totals = (calls: readonly Call[]): Totals => {
 const requestHits = (r: Row, q: string): number =>
   r.call.msgs.reduce((n, m) => n + count(textOf(m), q), 0) + (r.call.tool ? count(r.call.tool.description, q) : 0)
 /** A row's matches of the query: its request's messages and its answer when that is prose (marked in the detail too). */
-export const rowHits = (r: Row, q: string): number =>
-  requestHits(r, q) + (typeof r.call.out === "string" ? count(r.call.out, q) : 0)
+export const rowHits = (r: Row, q: string): number => {
+  const value = committedValue(r.call.out)
+  return requestHits(r, q) + (typeof value === "string" ? count(value, q) : 0)
+}
 /** What a step's detail shows of a value: a text as it is, the rest as JSON. */
 export const shownValue = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
 /** A line's own matches, those its detail marks. */
@@ -259,30 +260,21 @@ export const defaultView = (r: Row, q: string): "result" | "prompt" =>
 /** A native tool run's steps, whatever it came to: completed, exhausted, stopped, failed or cancelled. */
 export const nativeTrace = (
   out: unknown,
-):
-  | { steps: readonly LoopStep[]; status: string; reason?: string; degraded?: string; budget?: ToolLoopBudget }
-  | undefined => {
+): { steps: readonly LoopStep[]; status: string; reason?: string; budget?: ToolLoopBudget } | undefined => {
   if (!out || typeof out !== "object" || !("status" in out)) return undefined
   const value = out as {
     status: string
     reason?: string
-    degraded?: Degraded
     budget?: ToolLoopBudget
     trace?: LoopStep[]
   }
   return value.trace ? { ...value, steps: value.trace } : undefined
 }
 
-const commitPayload = (c: LoopStep["calls"][number]): { readonly value: unknown } | undefined =>
-  c.name === "commit" && c.result.ok && isObj(c.result.value) && c.result.value["kind"] === "commit"
-    ? { value: c.result.value["value"] }
-    : undefined
-
 /** A tool call's result as its step shows it: the refusal in full, a write's bare acknowledgement as nothing. */
 export const shownResult = (c: LoopStep["calls"][number]): string => {
   if (!c.result.ok) return `${c.result.code}\n${c.result.message}`
-  const committed = commitPayload(c)
-  if (committed) return JSON.stringify(committed.value) === JSON.stringify(c.input) ? "" : shownValue(committed.value)
+  if (c.name === "commit" || c.name === "deliver") return ""
   const v = c.result.value as { changed?: unknown } | undefined
   return v?.changed === true ? "" : shownValue(c.result.value)
 }
@@ -318,20 +310,18 @@ export interface Recorded {
   state?: unknown
   events: readonly string[]
 }
-/** Unified stage commit payload extractor (covers native and record commits, and historical traces). */
+/** Terminal tools only acknowledge success. The input holds the output, except for sandbox-generated patches. */
 export const committedValue = (out: unknown): unknown => {
   const native = nativeTrace(out)
   if (!native) return out
   if (native.status !== "completed") return undefined
-  if (isObj(out) && isObj(out["value"]) && out["value"]["kind"] === "commit") return out["value"]["value"]
-  for (let i = native.steps.length - 1; i >= 0; i--) {
-    const calls = native.steps[i].calls
-    for (let j = calls.length - 1; j >= 0; j--) {
-      const committed = commitPayload(calls[j])
-      if (committed) return committed.value
-      const rc = runCodeDetail(calls[j])
-      if (rc?.kind === "commit") return rc.value
-    }
+  const calls = native.steps.at(-1)?.calls ?? []
+  for (const call of calls) {
+    if (!call.result.ok) continue
+    if (call.name === "commit") return call.input
+    if (call.name === "deliver" && isObj(call.input)) return call.input["text"]
+    const rc = runCodeDetail(call)
+    if (rc?.kind === "commit") return rc.value
   }
   return undefined
 }
@@ -466,7 +456,7 @@ export const polishPairs = (
       }),
     ),
   )
-  return Object.entries((call.out ?? {}) as Record<string, unknown>).map(([id, after]) => {
+  return Object.entries((committedValue(call.out) ?? {}) as Record<string, unknown>).map(([id, after]) => {
     const meta = sent.get(id)
     return {
       id,
@@ -540,13 +530,14 @@ export const digest = (r: Row, f: Facts): Digest => {
       ],
     }
   }
-  const bad = native ? abnormal(native.degraded ? "budget_exhausted" : native.status) : undefined
+  const bad = native ? abnormal(native.status) : undefined
   const cv = committedValue(out)
   const cvObj = isObj(cv) ? cv : undefined
+  if (bad) return { pills: [bad] }
   switch (r.phase) {
     case "lookup": {
       const n = deliveredCount(cvObj)
-      return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])] }
+      return { pills: n ? [{ text: String(n) }] : [] }
     }
     case "direct": {
       const d = directed(r)
@@ -554,18 +545,18 @@ export const digest = (r: Row, f: Facts): Digest => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []
       })
-      return { pills: [...(bad ? [bad] : []), ...counts] }
+      return { pills: counts }
     }
     case "narrate": {
       return {
         pills: r.status === "stopped" ? [{ word: "stopped", tone: "warn" }] : [],
-        line: firstSentence(typeof out === "string" ? out : ""),
+        line: firstSentence(typeof cv === "string" ? cv : ""),
       }
     }
     case "record": {
       if (!r.call.product) {
         const n = writtenCount(r, f)
-        return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])] }
+        return { pills: n ? [{ text: String(n) }] : [] }
       }
       const value = cvObj?.[r.call.product]
       if (typeof value === "string" && value.trim()) return { pills: [], line: firstSentence(value) }
@@ -574,7 +565,7 @@ export const digest = (r: Row, f: Facts): Digest => {
     case "polish":
       return { pills: [{ word: "sentences", n: polishPairs(r.call).filter((x) => x.before !== x.after).length }] }
     default:
-      return { pills: bad ? [bad] : [] }
+      return { pills: [] }
   }
 }
 
@@ -623,29 +614,24 @@ const parseSandboxMeta = (
   return { calls, console: consoleLines, ...(du && { decideUsage: du }) }
 }
 
-/** Extract structured sandbox script, bridge calls, console output, and decide usage from a `run_code` tool trace. */
+/** Extract structured sandbox script, bridge calls, console output, and decide usage from a `code_run` tool trace. */
 export const runCodeDetail = (c: LoopStep["calls"][number]): RunCodeStepView | undefined => {
-  if (c.name !== "run_code") return undefined
+  if (c.name !== "code_run") return undefined
   const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
   if (!c.result.ok) return { code, ...parseSandboxMeta(c.result.detail), error: c.result.message }
   const val = c.result.value
-  const probe = isObj(c.result.detail) && c.result.detail["probe"] === true
-  const wrapped =
-    isObj(val) &&
-    (probe
-      ? val["kind"] === "inspect" &&
-        Object.hasOwn(val, "value") &&
-        Object.keys(val).every((k) => k === "kind" || k === "value")
-      : val["kind"] === "inspect" || val["kind"] === "commit")
+  const detail = c.result.detail
+  const committed = isObj(detail) && Object.hasOwn(detail, "committed")
+  const wrapped = isObj(val) && val["kind"] === "inspect" && Object.hasOwn(val, "value")
   return {
     code,
-    kind: wrapped && val["kind"] === "commit" ? "commit" : "inspect",
-    value: wrapped ? val["value"] : val,
-    ...parseSandboxMeta(c.result.detail ?? (isObj(val) ? val["sandbox"] : undefined)),
+    kind: committed ? "commit" : "inspect",
+    value: committed ? detail["committed"] : wrapped ? val["value"] : val,
+    ...parseSandboxMeta(detail),
   }
 }
 
-/** One item of a tool step's line: a `run_code` step, or any other tool. */
+/** One item of a tool step's line: a `code_run` step, or any other tool. */
 export type Op =
   | { kind: "code"; mode?: "inspect" | "commit"; calls: number; error?: string }
   | { kind: "op"; verb: string; error?: string }
@@ -653,7 +639,7 @@ export const stepOps = (step: LoopStep): Op[] =>
   step.calls.flatMap((c): Op[] => {
     const error = c.result.ok ? undefined : c.result.code
     const e = error === undefined ? {} : { error }
-    if (c.name === "run_code") {
+    if (c.name === "code_run") {
       const rc = runCodeDetail(c)
       return [{ kind: "code", ...(rc?.kind && { mode: rc.kind }), calls: rc?.calls.length ?? 0, ...e }]
     }

@@ -3,7 +3,7 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { PIPELINE_STAGES, type PipelineStage, standingPlan } from "@effect-tavern/runtime/src/plan.ts"
+import { PIPELINE_STAGES, type PipelineStage, standingLayers } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -32,6 +32,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   let asset: Card = {
     id: CardId.make("blank"),
     title: "渡口",
+    pipeline: { lookup: "agent" },
     fiction: [{ id: "secret-scene", text: "Hidden card fiction." }],
     greetings: [],
     guard: [],
@@ -84,7 +85,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       follows: null,
       // the story's plan as the server resolves it, the story's policy over the card's default
       ...(inStory && {
-        plan: standingPlan({ story: storyRow.policy ?? undefined }),
+        ...standingLayers({ card: asset.pipeline, story: storyRow.policy ?? undefined }),
         window: { budget: windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }), cut: { tokens: 0, outside: 0 } },
       }),
     }
@@ -519,31 +520,42 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await quiet()
     const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
     const row = (stage: PipelineStage) => segment(stage)!.closest("li")!
+    const reset = () => host.querySelector("#writing-policy")?.parentElement?.querySelector("button")
+    const selected = (stage: PipelineStage) => segment(stage)?.querySelector("[data-checked] .sr-only")?.textContent
     check(
-      PIPELINE_STAGES.every((stage) => row(stage).dataset.from === "default" && row(stage).dataset.runs === "true") &&
-        segment("dream")!.textContent.includes(`${t("policy.default")} · ${t("policy.on")}`) &&
-        storyRow.policy === null,
-      "a story's stage policy shows every stage following, each with what decides it and whether it runs",
+      PIPELINE_STAGES.every(
+        (stage) => stage === "offstage" || segment(stage)?.querySelectorAll(".glyph[data-tip] .sr-only").length === 3,
+      ) &&
+        selected("lookup") === t("policy.agent") &&
+        selected("record") === t("policy.direct") &&
+        !reset(),
+      "three named icon choices show the effective modes without redundant story overrides",
     )
-    await act(stageRow("record"), "setValue", t("policy.on"))
-    check(JSON.stringify(storyRow.policy) === '{"record":true}', "forcing record writes the story's policy whole")
-    await act(stageRow("offstage"), "setValue", t("policy.off"))
+    await act(stageRow("lookup"), "setValue", t("policy.direct"))
+    check(JSON.stringify(storyRow.policy) === '{"lookup":"direct"}' && reset(), "Direct overrides an Agent card")
+    await act(stageRow("record"), "setValue", t("policy.agent"))
+    await act(stageRow("lookup"), "setValue", t("policy.agent"))
+    check(JSON.stringify(storyRow.policy) === '{"record":"agent"}', "matching the card releases just that stage")
+    await act(stageRow("dream"), "setValue", t("policy.agent"))
+    await act(stageRow("offstage"), "setChecked", false)
     check(
       row("offstage").dataset.from === "story" &&
         row("dream").dataset.from === "unmet" &&
-        row("dream").dataset.runs === "false" &&
-        segment("dream")!.textContent.includes(`${t("policy.unmet")} · ${t("policy.off")}`),
-      "a closed offstage leaves dream nothing to work on: the row says so as its plan resolves it",
+        selected("dream") === t("policy.off"),
+      "a closed offstage leaves dream off",
     )
-    await act(stageRow("dream"), "setValue", t("policy.on"))
     check(
-      JSON.stringify(storyRow.policy) === '{"record":true,"offstage":false,"dream":true}' &&
-        row("dream").dataset.from === "unmet",
-      "dream stays the player's to pick: forced on with offstage closed, it still reads unmet",
+      JSON.stringify(storyRow.policy) === '{"record":"agent","dream":"agent","offstage":false}' &&
+        segment("dream")?.querySelectorAll(".glyph:disabled").length === 3,
+      "the plan shows the effective mode while the story remembers the player's pick",
     )
-    for (const stage of ["offstage", "record", "dream"] as const)
-      await act(stageRow(stage), "setValue", t("policy.card"))
-    check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
+    await act(stageRow("offstage"), "setChecked", true)
+    check(selected("dream") === t("policy.agent"), "opening offstage restores the selected mode")
+    await act(t("policy.reset"), "press")
+    check(
+      storyRow.policy === null && !reset() && selected("lookup") === t("policy.agent"),
+      "one reset releases the full policy",
+    )
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

@@ -110,17 +110,17 @@ const inspectStep = (n: number, thought = "") =>
     900,
     [
       tool(
-        "run_code",
+        "code_run",
         { code: `return { kind: "inspect", value: { entry: "r${n}" } }` },
         {
           ok: true,
           value: {
             kind: "inspect",
             value: { resourceId: `r${n}`, title: `条目 ${n}`, text: "钥匙有两把，一铜一铁。" },
-            sandbox: {
-              calls: Array.from({ length: n + 1 }, () => ({ name: "lore.read", status: "ok", ms: 2 })),
-              console: [],
-            },
+          },
+          detail: {
+            calls: Array.from({ length: n + 1 }, () => ({ name: "lore.read", status: "ok", ms: 2 })),
+            console: [],
           },
         },
       ),
@@ -129,7 +129,7 @@ const inspectStep = (n: number, thought = "") =>
   )
 const refusedStep = step(1, 900, [
   tool(
-    "run_code",
+    "code_run",
     { code: 'return { kind: "commit", value: { deliver: ["alie"] } }' },
     {
       ok: false,
@@ -142,7 +142,6 @@ const refusedStep = step(1, 900, [
 const trace: Call[] = [
   call("lookup", 0, 4500, {
     status: "completed",
-    value: { kind: "commit", value: { deliver: ["r0"] } },
     trace: [
       inspectStep(0, "钟楼的门在正文里已经开了。"),
       refusedStep,
@@ -153,7 +152,7 @@ const trace: Call[] = [
       inspectStep(6),
       inspectStep(7),
       inspectStep(8),
-      inspectStep(9),
+      step(9, 900, [tool("commit", { deliver: ["r0"] }, { ok: true, value: { committed: true } })]),
     ],
   }),
   call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”", narrated),
@@ -593,7 +592,7 @@ const run = async () => {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  line("run_code")!.click()
+  line("code_run")!.click()
   check(await until(() => body().includes("alie: entity does not exist")), "a refused call shows why")
   if (phone) {
     toPane(t("inspector.pipeline"))
