@@ -9,11 +9,10 @@ import {
   closedBy,
   PIPELINE_STAGES,
   resolvePlan,
-  standingPlan,
+  standingLayers,
   type ExecutionPlan,
   type PipelinePolicy,
   type PlanInput,
-  type StandingPlan,
 } from "../plan.ts"
 import { Rejected } from "../rejected.ts"
 import type { KnotId } from "../storybook.ts"
@@ -22,13 +21,13 @@ import type { StoryLog } from "./story.ts"
 
 const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
 const CLOSED: ExecutionPlan["stages"] = {
-  lookup: false,
-  narrate: false,
-  polish: false,
-  record: false,
-  theater: false,
+  lookup: "off",
+  narrate: "off",
+  polish: "off",
+  record: "off",
+  theater: "off",
   offstage: false,
-  dream: false,
+  dream: "off",
 }
 
 export const plansFor = (
@@ -87,12 +86,12 @@ export const plansFor = (
   /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): the story's closing pass
    *  over it (plan.ts `closedBy`), so what the story's policy has closed since is closed, with what stood on it;
    *  nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
-  const standing = (frozen: Required<PipelinePolicy>): ExecutionPlan["stages"] =>
+  const standing = (frozen: ExecutionPlan["stages"]): ExecutionPlan["stages"] =>
     closedBy({ stages: frozen, from: FROZEN }, layers().story).stages
   /** The plan a player's line at `id` (the head; null, an empty story) would freeze now, before its pre moves
    *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
    *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */
-  const ahead = (id: NodeId | null, policy: PipelinePolicy | undefined): StandingPlan =>
-    standingPlan({ knots: knotsOf(derived.at(story.chain(id)).activeKnots()), ...layersOf(policy) })
+  const ahead = (id: NodeId | null, policy: PipelinePolicy | undefined) =>
+    standingLayers({ knots: knotsOf(derived.at(story.chain(id)).activeKnots()), ...layersOf(policy) })
   return { planOf, planAt, clamped, standing, ahead }
 }

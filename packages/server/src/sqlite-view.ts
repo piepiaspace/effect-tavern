@@ -7,7 +7,8 @@ import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/i
 // open a transaction inside one.
 import type { Origin, Persona, StoredStory } from "@effect-tavern/runtime/src/library.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import { Schema } from "effect"
+import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { STORY_ROW, type Row } from "./sqlite-queries.ts"
@@ -24,7 +25,8 @@ export interface StoryHead {
   cardTitle: string
 }
 /** The stored policy: JSON its PATCH checked whole (api.ts `StoryPatchPayload`), or null. */
-const policyOf = (v: unknown): PipelinePolicy | null => (v == null ? null : (JSON.parse(v as string) as PipelinePolicy))
+const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy)
+const policyOf = (v: unknown): PipelinePolicy | null => (v == null ? null : decodePolicy(JSON.parse(v as string)))
 export const storyHead = (r: Row): StoryHead => ({
   id: StoryId.make(Number(r["id"])),
   card: CardId.make(r["card"] as string, { disableChecks: true }),

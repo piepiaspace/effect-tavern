@@ -329,7 +329,7 @@ export const makeTurn = (
     policyChanged: (): void => {
       const motifs = !!preparing && !s.planAt(preparing.node).offstage && cancelPreparation()
       const plan = keeping && s.planAt(keeping.node)
-      const kept = !!plan && !plan.dream
+      const kept = !!plan && plan.dream === "off"
       if (kept) {
         keeping = undefined
         Effect.runFork(FiberHandle.clear(keepHandle))

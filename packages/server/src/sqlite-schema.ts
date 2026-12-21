@@ -88,6 +88,20 @@ const steps: readonly UpgradeStep[] = [
         else '{}' end)
       where kind = 'chat'`),
   },
+  // v37 -> v38 (#353): freeze executable stages as modes. A policy's false still disables a stage.
+  {
+    run: (db) =>
+      db.exec(`
+      update node set json = json_patch(json, json_object('frozenPlan', (
+        select json_group_object(key, case type when 'true' then 'direct' else 'off' end)
+        from json_each(node.json, '$.frozenPlan')
+        where key in ('lookup','narrate','polish','record','theater','dream') and type in ('true','false')
+      ))) where json_type(json, '$.frozenPlan') = 'object';
+      update story set policy = json_patch(policy, (
+        select json_group_object(key, 'direct') from json_each(story.policy)
+        where key in ('lookup','narrate','polish','record','theater','dream') and type = 'true'
+      )) where policy is not null;`),
+  },
 ]
 
 export const latest = baseline + steps.length

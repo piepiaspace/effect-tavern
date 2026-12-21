@@ -6,7 +6,8 @@ import { test } from "vite-plus/test"
 import { lint } from "../src/lint.ts"
 import {
   closedBy,
-  DEFAULT_RP_POLICY,
+  DEFAULT_FROZEN_PLAN,
+  FrozenPlan,
   mergeKnotPolicies,
   PIPELINE_STAGES,
   PipelinePolicy,
@@ -31,144 +32,170 @@ const refusal = (input: PlanInput): string => {
 
 test("a card with no pipeline plans the default RP turn", () => {
   const plan = planned({})
-  assert.deepEqual(plan.stages, DEFAULT_RP_POLICY)
+  assert.deepEqual(plan.stages, DEFAULT_FROZEN_PLAN)
   assert.ok(PIPELINE_STAGES.every((s) => plan.from[s] === "default"))
 })
 
 test("the boss chapter narrates in the turn its knot becomes active, over a card that narrates nothing", () => {
-  const card = { narrate: false }
+  const card = { narrate: false } as const
   const exploring = planned({ card, knots: [{ id: "explore" }] })
   assert.deepEqual(
     [exploring.stages.narrate, exploring.stages.lookup, exploring.stages.polish, exploring.stages.record],
-    [false, false, false, false],
+    ["off", "off", "off", "off"],
   )
   assert.deepEqual(
     [exploring.from.narrate, exploring.from.lookup, exploring.from.polish, exploring.from.record],
     ["card", "unasked", "unmet", "unmet"],
   )
-  const boss = planned({ card, knots: [{ id: "explore" }, { id: "boss", pipeline: { narrate: true } }] })
-  assert.deepEqual([boss.stages.narrate, boss.from.narrate, boss.stages.record], [true, "knot", true])
+  const boss = planned({ card, knots: [{ id: "explore" }, { id: "boss", pipeline: { narrate: "direct" } }] })
+  assert.deepEqual([boss.stages.narrate, boss.from.narrate, boss.stages.record], ["direct", "knot", "direct"])
 })
 
 test("knots active together that disagree on a stage are refused, naming the pair", () => {
   const knots = [
-    { id: "b", pipeline: { narrate: true } },
+    { id: "b", pipeline: { narrate: "direct" } },
     { id: "c", pipeline: { narrate: false, polish: false } },
     { id: "a", pipeline: { narrate: false } },
-  ]
+  ] as const
   assert.deepEqual(mergeKnotPolicies(knots), {
     policy: { polish: false },
-    conflicts: [{ stage: "narrate", off: "a", on: "b" }],
+    conflicts: [{ stage: "narrate", left: "a", right: "b" }],
   })
   assert.match(refusal({ knots }), /knots a and b .* narrate/)
   // the same value, or a stage only one declares, is no conflict
   assert.deepEqual(
     mergeKnotPolicies([
       { id: "a", pipeline: { record: false } },
-      { id: "b", pipeline: { record: false, theater: true } },
+      { id: "b", pipeline: { record: false, theater: "direct" } },
     ]),
-    { policy: { record: false, theater: true }, conflicts: [] },
+    { policy: { record: false, theater: "direct" }, conflicts: [] },
   )
 })
 
 test("record with no prose or facts: refused when the command asks for it, off when only defaults want it", () => {
   const silent = planned({ command: { narrate: false } })
-  assert.deepEqual([silent.stages.record, silent.from.record], [false, "unmet"])
-  assert.deepEqual([silent.stages.theater, silent.from.theater], [false, "unmet"])
+  assert.deepEqual([silent.stages.record, silent.from.record], ["off", "unmet"])
+  assert.deepEqual([silent.stages.theater, silent.from.theater], ["off", "unmet"])
   assert.match(
-    refusal({ command: { narrate: false, record: true } }),
+    refusal({ command: { narrate: false, record: "direct" } }),
     /record requires established prose or explicit facts/,
   )
-  const facts = planned({ command: { narrate: false, record: true }, supplied: { facts: true } })
-  assert.deepEqual([facts.stages.record, facts.from.record, facts.stages.theater], [true, "command", true])
+  const facts = planned({ command: { narrate: false, record: "direct" }, supplied: { facts: true } })
+  assert.deepEqual([facts.stages.record, facts.from.record, facts.stages.theater], ["direct", "command", "direct"])
   // facts give polish nothing to work on
-  assert.deepEqual([facts.stages.polish, facts.from.polish], [false, "unmet"])
-  assert.match(refusal({ command: { narrate: false, polish: true }, supplied: { facts: true } }), /polish has no prose/)
-  assert.match(refusal({ command: { narrate: true }, supplied: { prose: "caller" } }), /narrate has nothing to write/)
+  assert.deepEqual([facts.stages.polish, facts.from.polish], ["off", "unmet"])
+  assert.match(
+    refusal({ command: { narrate: false, polish: "direct" }, supplied: { facts: true } }),
+    /polish has no prose/,
+  )
+  assert.match(
+    refusal({ command: { narrate: "direct" }, supplied: { prose: "caller" } }),
+    /narrate has nothing to write/,
+  )
 })
 
 test("supplied prose is recorded, and polished when anyone asks: the default leaves a caller's words as given", () => {
   const supplied = planned({ supplied: { prose: "caller" } })
   assert.deepEqual(
     [supplied.stages.narrate, supplied.from.narrate, supplied.stages.record, supplied.stages.theater],
-    [false, "unmet", true, true],
+    ["off", "unmet", "direct", "direct"],
   )
-  assert.deepEqual([supplied.stages.polish, supplied.from.polish], [false, "unasked"])
-  for (const asked of [{ command: { polish: true } }, { card: { polish: true } }, { story: { polish: true } }]) {
+  assert.deepEqual([supplied.stages.polish, supplied.from.polish], ["off", "unasked"])
+  for (const asked of [
+    { command: { polish: "direct" } },
+    { card: { polish: "direct" } },
+    { story: { polish: "direct" } },
+  ] as const) {
     const polished = planned({ ...asked, supplied: { prose: "caller" } })
-    assert.equal(polished.stages.polish, true, JSON.stringify(asked))
+    assert.equal(polished.stages.polish, "direct", JSON.stringify(asked))
   }
 })
 
 test("lookup asked for on its own is honoured; from defaults alone it runs only for narration", () => {
-  const recall = planned({ command: { narrate: false, lookup: true } })
-  assert.deepEqual([recall.stages.lookup, recall.from.lookup, recall.stages.narrate], [true, "command", false])
+  const recall = planned({ command: { narrate: false, lookup: "direct" } })
+  assert.deepEqual([recall.stages.lookup, recall.from.lookup, recall.stages.narrate], ["direct", "command", "off"])
   const quiet = planned({ knots: [{ id: "explore", pipeline: { narrate: false } }] })
-  assert.deepEqual([quiet.stages.lookup, quiet.from.lookup], [false, "unasked"])
-  const declared = planned({ card: { narrate: false, lookup: true } })
-  assert.deepEqual([declared.stages.lookup, declared.from.lookup], [true, "card"])
+  assert.deepEqual([quiet.stages.lookup, quiet.from.lookup], ["off", "unasked"])
+  const declared = planned({ card: { narrate: false, lookup: "direct" } })
+  assert.deepEqual([declared.stages.lookup, declared.from.lookup], ["direct", "card"])
 })
 
 test("dream is a stage of its own, on by default and closed with offstage", () => {
-  assert.deepEqual([planned({}).stages.dream, planned({ card: { dream: false } }).stages.dream], [true, false])
+  assert.deepEqual([planned({}).stages.dream, planned({ card: { dream: false } }).stages.dream], ["direct", "off"])
   const closed = planned({ story: { offstage: false } })
-  assert.deepEqual([closed.stages.dream, closed.from.dream, closed.from.offstage], [false, "unmet", "story"])
-  assert.deepEqual(planned({ card: { offstage: false }, story: { dream: true } }).stages.dream, false)
-  assert.match(refusal({ command: { dream: true, offstage: false } }), /dream is an offstage model call/)
-  assert.match(refusal({ card: { offstage: false }, command: { dream: true } }), /offstage is closed/)
+  assert.deepEqual([closed.stages.dream, closed.from.dream, closed.from.offstage], ["off", "unmet", "story"])
+  assert.deepEqual(planned({ card: { offstage: false }, story: { dream: "direct" } }).stages.dream, "off")
+  assert.match(refusal({ command: { dream: "direct", offstage: false } }), /dream is an offstage model call/)
+  assert.match(refusal({ card: { offstage: false }, command: { dream: "direct" } }), /offstage is closed/)
 })
 
 test("the story's policy clamps from outside: false beats any command, true needs what the stage works on", () => {
-  const clamped = planned({ command: { polish: true, record: true }, story: { polish: false, record: false } })
-  assert.deepEqual([clamped.stages.polish, clamped.from.polish, clamped.stages.record], [false, "story", false])
+  const clamped = planned({ command: { polish: "direct", record: "direct" }, story: { polish: false, record: false } })
+  assert.deepEqual([clamped.stages.polish, clamped.from.polish, clamped.stages.record], ["off", "story", "off"])
   // closing record leaves theater as it is
-  assert.deepEqual([clamped.stages.theater, clamped.from.theater], [true, "default"])
-  const forced = planned({ card: { polish: false }, story: { polish: true } })
-  assert.deepEqual([forced.stages.polish, forced.from.polish], [true, "story"])
-  const ungrounded = planned({ card: { narrate: false }, story: { record: true } })
-  assert.deepEqual([ungrounded.stages.record, ungrounded.from.record], [false, "unmet"])
+  assert.deepEqual([clamped.stages.theater, clamped.from.theater], ["direct", "default"])
+  const forced = planned({ card: { polish: false }, story: { polish: "direct" } })
+  assert.deepEqual([forced.stages.polish, forced.from.polish], ["direct", "story"])
+  const ungrounded = planned({ card: { narrate: false }, story: { record: "direct" } })
+  assert.deepEqual([ungrounded.stages.record, ungrounded.from.record], ["off", "unmet"])
   // the player's closed offstage clamps a command's dream without refusing it
-  const quiet = planned({ command: { dream: true }, story: { dream: false } })
-  assert.deepEqual([quiet.stages.dream, quiet.from.dream], [false, "story"])
+  const quiet = planned({ command: { dream: "direct" }, story: { dream: false } })
+  assert.deepEqual([quiet.stages.dream, quiet.from.dream], ["off", "story"])
 })
 
 test("the story's closing pass never refuses: an ask the story's false leaves without ground is closed, not refused", () => {
   // narrate closed by the story: a command's polish has no prose to work on, and the turn goes on without it
-  const quiet = planned({ command: { polish: true }, story: { narrate: false } })
-  assert.deepEqual([quiet.stages.narrate, quiet.from.narrate], [false, "story"])
-  assert.deepEqual([quiet.stages.polish, quiet.from.polish], [false, "unmet"])
+  const quiet = planned({ command: { polish: "direct" }, story: { narrate: false } })
+  assert.deepEqual([quiet.stages.narrate, quiet.from.narrate], ["off", "story"])
+  assert.deepEqual([quiet.stages.polish, quiet.from.polish], ["off", "unmet"])
   // a view's advance asks record with facts: the story's closed narrate leaves the facts' scene standing
-  const facts = planned({ command: { record: true }, story: { narrate: false }, supplied: { facts: true } })
-  assert.deepEqual([facts.stages.record, facts.from.record], [true, "command"])
+  const facts = planned({ command: { record: "direct" }, story: { narrate: false }, supplied: { facts: true } })
+  assert.deepEqual([facts.stages.record, facts.from.record], ["direct", "command"])
   // without facts, record stood on narration: closed with it
-  const bare = planned({ command: { record: true, theater: true }, story: { narrate: false } })
-  assert.deepEqual([bare.stages.record, bare.stages.theater, bare.from.record], [false, false, "unmet"])
+  const bare = planned({ command: { record: "direct", theater: "direct" }, story: { narrate: false } })
+  assert.deepEqual([bare.stages.record, bare.stages.theater, bare.from.record], ["off", "off", "unmet"])
   // the player's closed offstage takes a command's dream with it
-  const sleep = planned({ command: { dream: true }, story: { offstage: false } })
-  assert.deepEqual([sleep.stages.dream, sleep.from.dream, sleep.from.offstage], [false, "unmet", "story"])
+  const sleep = planned({ command: { dream: "direct" }, story: { offstage: false } })
+  assert.deepEqual([sleep.stages.dream, sleep.from.dream, sleep.from.offstage], ["off", "unmet", "story"])
   // what the command asks on its own ground is still refused
-  assert.match(refusal({ command: { narrate: false, record: true }, story: { polish: false } }), /record requires/)
+  assert.match(refusal({ command: { narrate: false, record: "direct" }, story: { polish: false } }), /record requires/)
 })
 
 test("a frozen plan under the story's closing pass loses what the story closed and what stood on it", () => {
-  const from = Object.fromEntries(Object.keys(DEFAULT_RP_POLICY).map((s) => [s, "command"])) as ExecutionPlan["from"]
-  const frozen = { stages: DEFAULT_RP_POLICY, from }
+  const from = Object.fromEntries(Object.keys(DEFAULT_FROZEN_PLAN).map((s) => [s, "command"])) as ExecutionPlan["from"]
+  const frozen = { stages: DEFAULT_FROZEN_PLAN, from }
   assert.deepEqual(closedBy(frozen, { offstage: false }).stages, {
-    ...DEFAULT_RP_POLICY,
+    ...DEFAULT_FROZEN_PLAN,
     offstage: false,
-    dream: false,
+    dream: "off",
   })
-  assert.deepEqual(closedBy(frozen, { polish: false, dream: true }).stages, { ...DEFAULT_RP_POLICY, polish: false })
+  assert.deepEqual(closedBy(frozen, { polish: false, dream: "direct" }).stages, {
+    ...DEFAULT_FROZEN_PLAN,
+    polish: "off",
+  })
   assert.deepEqual(closedBy(frozen, undefined), frozen)
 })
 
 test("the player's own prose is never polished, though the story forces polish on and the command asks", () => {
-  const edited = planned({ card: { polish: true }, story: { polish: true }, supplied: { prose: "player" } })
-  assert.deepEqual([edited.stages.polish, edited.from.polish, edited.stages.record], [false, "unmet", true])
+  const edited = planned({ card: { polish: "direct" }, story: { polish: "direct" }, supplied: { prose: "player" } })
+  assert.deepEqual([edited.stages.polish, edited.from.polish, edited.stages.record], ["off", "unmet", "direct"])
   assert.match(
-    refusal({ command: { polish: true }, supplied: { prose: "player" } }),
+    refusal({ command: { polish: "direct" }, supplied: { prose: "player" } }),
     /polish never rewrites the player's own prose/,
   )
+})
+
+test("stage switches normalize at decode; explicit story modes win, and differing knot modes conflict", () => {
+  const card = Schema.decodeUnknownSync(PipelinePolicy)({ narrate: true, lookup: false, offstage: true })
+  assert.deepEqual(card, { narrate: "direct", lookup: false, offstage: true })
+  const plan = planned({ card, command: { narrate: "agent" }, story: { narrate: "direct", lookup: "agent" } })
+  assert.deepEqual([plan.stages.narrate, plan.from.narrate, plan.stages.lookup], ["direct", "story", "agent"])
+  const knots = [
+    { id: "a", pipeline: { narrate: "agent" } },
+    { id: "b", pipeline: { narrate: "direct" } },
+  ] as const
+  assert.match(refusal({ knots }), /knots a and b .* narrate/)
+  assert.equal(planned({ card, knots: knots.slice(0, 1) }).stages.narrate, "agent")
 })
 
 // ───────── properties ─────────
@@ -196,16 +223,18 @@ it.prop(
     const r = resolvePlan(input)
     if (Result.isFailure(r)) return
     for (const s of PIPELINE_STAGES)
-      if (input.story[s] === false) assert.deepEqual([r.success.stages[s], r.success.from[s]], [false, "story"])
+      if (input.story[s] === false)
+        assert.deepEqual([r.success.stages[s], r.success.from[s]], [s === "offstage" ? false : "off", "story"])
   },
 )
 
-it.prop("the story's true turns a stage on exactly where its ground holds", inputs, (input) => {
+it.prop("the story selects its mode exactly where the stage has its ground", inputs, (input) => {
   const r = resolvePlan(input)
   if (Result.isFailure(r)) return
   const { stages, from } = r.success
   for (const s of PIPELINE_STAGES)
-    if (input.story[s] === true) assert.equal(stages[s], from[s] === "story", `${s}: on ${stages[s]} from ${from[s]}`)
+    if (input.story[s])
+      assert.equal(stages[s], from[s] === "story" ? input.story[s] : "off", `${s}: on ${stages[s]} from ${from[s]}`)
 })
 
 it.prop(
@@ -230,34 +259,36 @@ it.prop(
 )
 
 it.prop(
-  "a command's explicit true is honoured or refused, never dropped, unless the story's false closes it or its ground",
+  "a command's explicit mode is honoured or refused, never dropped, unless the story's false closes it or its ground",
   inputs,
   (input) => {
     const r = resolvePlan(input)
     if (Result.isFailure(r)) return
     const closes = PIPELINE_STAGES.some((s) => input.story[s] === false)
     for (const s of PIPELINE_STAGES)
-      if (input.command[s] === true && !closes) assert.equal(r.success.stages[s], true, s)
+      if (input.command[s] && !closes) assert.equal(r.success.stages[s], input.story[s] ?? input.command[s], s)
   },
 )
 
 const opening = (story: PlanInput["story"]) =>
-  story && Object.fromEntries(Object.entries(story).filter(([, v]) => v === true))
+  story && Object.fromEntries(Object.entries(story).filter(([, v]) => v !== false))
 
 it.prop(
-  "the story's false only closes: it refuses nothing, and opens nothing its trues alone leave closed",
+  "the story's false only closes: it refuses nothing, and opens nothing its selected modes alone leave closed",
   inputs,
   (input) => {
     const [under, open] = [resolvePlan(input), resolvePlan({ ...input, story: opening(input.story) })]
     if (Result.isFailure(open)) return
     assert.ok(Result.isSuccess(under), Result.isFailure(under) ? under.failure.message : "")
-    for (const s of PIPELINE_STAGES) if (under.success.stages[s]) assert.ok(open.success.stages[s], s)
+    for (const s of PIPELINE_STAGES)
+      if (under.success.stages[s] && under.success.stages[s] !== "off")
+        assert.equal(under.success.stages[s], open.success.stages[s], s)
   },
 )
 
 it.prop("a closed offstage closes dream, whoever asked for it", inputs, (input) => {
   const r = resolvePlan(input)
-  if (Result.isSuccess(r) && !r.success.stages.offstage) assert.equal(r.success.stages.dream, false)
+  if (Result.isSuccess(r) && !r.success.stages.offstage) assert.equal(r.success.stages.dream, "off")
 })
 
 it.prop("a plan is total: every stage has a value and a source, and nothing else", inputs, (input) => {
@@ -265,14 +296,14 @@ it.prop("a plan is total: every stage has a value and a source, and nothing else
   if (Result.isFailure(r)) return
   assert.deepEqual(Object.keys(r.success.stages).sort(), [...PIPELINE_STAGES].sort())
   assert.deepEqual(Object.keys(r.success.from).sort(), [...PIPELINE_STAGES].sort())
-  for (const s of PIPELINE_STAGES) assert.equal(typeof r.success.stages[s], "boolean")
+  assert.ok(Schema.is(FrozenPlan)(r.success.stages))
 })
 
 it.prop("a refusal comes only from conflicting knots or a command asking what the turn cannot do", inputs, (input) => {
   const r = resolvePlan(input)
   if (Result.isSuccess(r)) return
   const conflicted = mergeKnotPolicies(input.knots).conflicts.length > 0
-  const asked = PIPELINE_STAGES.some((s) => input.command[s] === true && input.story[s] !== false)
+  const asked = PIPELINE_STAGES.some((s) => input.command[s] && input.story[s] !== false)
   assert.ok(conflicted || asked, r.failure.message)
 })
 
@@ -332,17 +363,14 @@ test("lint reports knots the graph or a first turn makes active together whose p
     [
       ["error", "storybook.knots.hall.pipeline.narrate"],
       ["error", "storybook.knots.left.pipeline.record"],
-      ["error", "storybook.knots.hall.pipeline.narrate"],
+      ["error", "storybook.knots.gate.pipeline.narrate"],
     ],
   )
-  assert.match(
-    found[0].message,
-    /hall turns narrate off and yard turns it on, and both are active when the story opens/,
-  )
+  assert.match(found[0].message, /hall and yard disagree on narrate, and both are active when the story opens/)
   assert.match(found[1].message, /on entering fork/)
   assert.match(
     found[2].message,
-    /hall turns narrate off and gate turns it on, and both are active on the first turn from greetings\[0\]/,
+    /gate and hall disagree on narrate, and both are active on the first turn from greetings\[0\]/,
   )
   const routed = { ...card, greetings: [chat.greetings[1]] }
   assert.equal(lint(routed).filter((d) => d.rule === "knot-pipeline-conflict").length, 2, "on bond 4 gate has moved on")

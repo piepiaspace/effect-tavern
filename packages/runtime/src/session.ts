@@ -381,7 +381,7 @@ export const makeSession = ({
      *  `window`), under the rows and the budget the caller read. */
     standing: (r: Rows, stages: PipelinePolicy | undefined, budget: WindowBudget) => {
       const S = scope(assembly(r), () => budget)
-      return { plan: S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
+      return { ...S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
      *  `offstage` opens motifs there, its `dream` the story's own dreams. */

@@ -235,7 +235,7 @@ export const WorldStoryOutput = Schema.Struct({
   knots: Schema.Array(KnotReading),
   /** The stage switches the active knots declare together, and the stages where two of them disagree. */
   pipeline: PipelinePolicy,
-  conflicts: Schema.Array(Schema.Struct({ stage: Schema.Literals(PIPELINE_STAGES), off: KnotId, on: KnotId })),
+  conflicts: Schema.Array(Schema.Struct({ stage: Schema.Literals(PIPELINE_STAGES), left: KnotId, right: KnotId })),
   /** The cue diverts that may fire from here: a model reads them over a scene (divert.ts). */
   cues: Schema.Array(CueProbe),
 })

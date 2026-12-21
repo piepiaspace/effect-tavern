@@ -44,7 +44,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       db.exec("pragma foreign_keys = on")
       const modes: string[] = []
       let throughV35 = 0,
-        throughV36 = 0
+        throughV36 = 0,
+        throughV37 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -56,6 +57,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
           const c = JSON.parse(body) as { mode: string; sql: string; params?: never[] }
           modes.push(c.mode)
           if (c.sql === "pragma foreign_keys = on") throughV35 = modes.length
+          if (c.sql === "pragma user_version = 37; commit") throughV37 = modes.length
           if (c.sql === "pragma user_version = 36; commit") throughV36 = modes.length
           try {
             if (c.mode === "exec") {
@@ -93,7 +95,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       // Restoring foreign keys ends the v35 rebuild. The v36 repair needs only begin, DDL and commit.
       assert.ok(throughV35 > 0)
       assert.equal(throughV36 - throughV35, 3)
-      assert.equal(modes.length - throughV36, 3)
+      assert.equal(throughV37 - throughV36, 3)
+      assert.equal(modes.length - throughV37, 3)
       return throughV35
     })
     assert.equal(counts[0], counts[1])

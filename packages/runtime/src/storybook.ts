@@ -451,15 +451,15 @@ export const checkKnotPipelines = (book: StorybookSpec, openings: readonly Openi
     knots.flatMap((a, i) =>
       knots.slice(i + 1).flatMap((b) =>
         mergeKnotPolicies([a, b]).conflicts.flatMap((c): StorybookDiagnostic[] => {
-          const key = `${c.stage}:${c.off}:${c.on}`
+          const key = `${c.stage}:${c.left}:${c.right}`
           if (seen.has(key)) return []
           seen.add(key)
           return [
             {
               rule: "knot-pipeline-conflict",
               level: "error",
-              path: `storybook.knots.${c.off}.pipeline.${c.stage}`,
-              message: `${c.off} turns ${c.stage} off and ${c.on} turns it on, and both are active ${where}`,
+              path: `storybook.knots.${c.left}.pipeline.${c.stage}`,
+              message: `${c.left} and ${c.right} disagree on ${c.stage}, and both are active ${where}`,
               hint: "declare the stage on one of them only, or the same value on both",
             },
           ]

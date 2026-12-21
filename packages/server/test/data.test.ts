@@ -15,7 +15,7 @@ import { library } from "../src/library.ts"
 import type { Call, Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { traced } from "../src/sqlite-calls.ts"
-import { latest } from "../src/sqlite-schema.ts"
+import { latest, upgrade } from "../src/sqlite-schema.ts"
 import { asV34 } from "./v34.ts"
 
 function call(phase: Call["phase"], out: unknown = null): Call {
@@ -475,4 +475,51 @@ test("The lock: one process per library file", async () => {
     assert.ok(!existsSync(`${file}.lock`))
     rmSync(dir, { recursive: true })
   })
+})
+
+test("v38 upgrades frozen execution modes and sparse story policies without changing offstage", () => {
+  const db = new Database(":memory:")
+  try {
+    upgrade(db, 0)
+    db.exec(`pragma user_version = 37;
+      insert into story (id, card, updated, policy) values
+        (1, 'card', 0, '{"lookup":true,"dream":false,"offstage":true}'), (2, 'card', 0, null);
+      insert into node (story, id, json) values
+        (1,0,'{"frozenPlan":{"lookup":true,"narrate":true,"polish":false,"record":false,"theater":true,"dream":false,"offstage":false},"reply":[]}'),
+        (2,0,'{"reply":[]}');`)
+    upgrade(db, 37)
+    assert.equal(db.query("pragma user_version").values()[0][0], latest)
+    assert.deepEqual(
+      db
+        .query("select policy from story order by id")
+        .values()
+        .flat()
+        .map((v) => v && JSON.parse(String(v))),
+      [{ lookup: "direct", dream: false, offstage: true }, null],
+    )
+    assert.deepEqual(
+      db
+        .query("select json from node order by story")
+        .values()
+        .flat()
+        .map((v) => JSON.parse(String(v))),
+      [
+        {
+          frozenPlan: {
+            lookup: "direct",
+            narrate: "direct",
+            polish: "off",
+            record: "off",
+            theater: "direct",
+            dream: "off",
+            offstage: false,
+          },
+          reply: [],
+        },
+        { reply: [] },
+      ],
+    )
+  } finally {
+    db.close()
+  }
 })

@@ -196,7 +196,7 @@ test("a node keeps its action, its facts and its plan through a restart; a swipe
   const kept = reopened.log.nodes.get(t.id)!
   assert.deepEqual(
     [kept.pre?.act?.type, kept.facts, kept.commandStages, kept.frozenPlan?.narrate, kept.proseStatus],
-    ["buy", "The coins ring true.", { narrate: false }, false, "omitted"],
+    ["buy", "The coins ring true.", { narrate: false }, "off", "omitted"],
   )
   const swiped = await Effect.runPromise(outcome(reopened.perform({ kind: "swipe", node: t.id })))
   assert.deepEqual(

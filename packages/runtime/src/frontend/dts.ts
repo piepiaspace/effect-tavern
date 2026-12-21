@@ -97,16 +97,16 @@ interface FieldMeta {
 
 type PlanStage = "lookup" | "narrate" | "polish" | "record" | "theater" | "offstage" | "dream";
 
-/** Each stage on or off, and the layer that decided it; or the two active storybook knots whose disagreement refuses
+/** Each stage mode, and the layer that decided it; or the two active storybook knots whose disagreement refuses
  *  the turn. */
 type StandingPlan =
   | {
-      readonly stages: { readonly [S in PlanStage]: boolean };
+      readonly stages: { readonly [S in PlanStage]: S extends "offstage" ? boolean : "off" | "direct" | "agent" };
       readonly from: {
         readonly [S in PlanStage]: "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked";
       };
     }
-  | { readonly conflict: { readonly stage: PlanStage; readonly off: string; readonly on: string } };
+  | { readonly conflict: { readonly stage: PlanStage; readonly left: string; readonly right: string } };
 
 interface SourceView {
   /** pre: the turn's own command (its action, or its opening); record: the facts read from its prose; act and setField:
@@ -277,7 +277,7 @@ interface TavernClient {
     readonly action?: Action;
     readonly facts?: string;
     readonly prose?: string;
-    readonly stages?: Readonly<Record<string, boolean>>;
+    readonly stages?: { readonly [S in PlanStage]?: S extends "offstage" ? boolean : false | "direct" | "agent" };
   }): Promise<FrontendSnapshot>;
   /** A move through the card's code on the head, in place: a fact of that turn from now on. */
   act(type: string, payload?: unknown): Promise<FrontendSnapshot>;

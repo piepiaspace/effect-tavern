@@ -179,7 +179,7 @@ export const library = ({
     })
   }
   /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row. */
-  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> =>
+  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window" | "pipeline"> =>
     session(story.id, story).standing(
       rows,
       story.policy ?? undefined,

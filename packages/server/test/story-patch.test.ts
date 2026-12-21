@@ -57,7 +57,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     // whole, not merged: the stages it leaves out follow the card again
     [
       { policy: { record: false, lookup: true } },
-      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":true,"record":false}',
+      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":"direct","record":false}',
     ],
     [{ policy: {} }, (s: StoryRow) => s.policy === null], // a policy that declares nothing is none
     [{ policy: { offstage: false } }, (s: StoryRow) => s.policy?.offstage === false],
@@ -102,7 +102,7 @@ test("a story's policy survives a restart and clamps its turns over the card and
   try {
     const before = open(file)
     const lib = library({ data: before })
-    lib.cards.install({ ...chat, pipeline: { record: true } }, { via: "file" })
+    lib.cards.install({ ...chat, pipeline: { record: "direct" } }, { via: "file" })
     const story = lib.stories.create(chat.id)
     lib.stories.patch(story, { policy: { record: false, theater: false } })
     await Effect.runPromise(lib.close)
@@ -117,16 +117,16 @@ test("a story's policy survives a restart and clamps its turns over the card and
       assert.ok(viewed && "stages" in viewed)
       assert.deepEqual(
         [viewed.stages.record, viewed.from.record, viewed.from.theater, viewed.from.narrate],
-        [false, "story", "story", "default"],
+        ["off", "story", "story", "default"],
       )
       assert.equal(again.view(chat.id).plan, undefined, "a card's view with no story has none")
       await collect(again.submit(story, { kind: "greet" }))
       const events = await collect(
-        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: true } }),
+        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: "direct" } }),
       )
       const plan = events.find((e) => e.kind === "plan")
       assert.ok(plan && plan.kind === "plan")
-      assert.deepEqual([plan.plan.stages.record, plan.plan.from.record], [false, "story"])
+      assert.deepEqual([plan.plan.stages.record, plan.plan.from.record], ["off", "story"])
       assert.ok(phases.includes("narrate"))
       assert.ok(!phases.includes("record"), phases.join(" "))
     } finally {

@@ -4,7 +4,7 @@ import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
 import type { NodeId, ResourceId } from "./ids.ts"
 import type { Disclosure } from "./lore.ts"
-import type { PipelinePolicy } from "./plan.ts"
+import type { FrozenPlan, PipelinePolicy } from "./plan.ts"
 import type { ProseStatus, SiblingKind, StageMap } from "./stage-state.ts"
 import type { KnotId } from "./storybook.ts"
 
@@ -67,7 +67,7 @@ export interface Turn {
   input: Input
   facts?: string // what the command set down as having happened: the scene record and the theaters read with no prose
   commandStages?: PipelinePolicy // the stages the turn's command asked for itself: a swipe, reword or edit asks again
-  frozenPlan?: Required<PipelinePolicy> // the stages the turn's plan opened, frozen before its first model call; `laid`
+  frozenPlan?: FrozenPlan // the stages the turn's plan opened, frozen before its first model call; `laid`
   // the facts by source, folded in this order (turn-fold.ts): parent ─pre→ ─record→ ─amendments[0..]→ state
   pre?: PreTurnFact
   record?: RecordFact

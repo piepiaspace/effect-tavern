@@ -76,13 +76,13 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   })
   const root = laid(S, { text: "At the gate." }).node!
   const walk = await played(S.perform({ kind: "advance", action: { type: "move", payload: { to: "field" } } }))
-  assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], [false, "knot"])
+  assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], ["off", "knot"])
   // the plan a line at the head would run, before its pre moves anything: the chapter's, and what it leaves unmet
   const ahead = S.standing(plain, undefined, windowBudget()).plan
   assert.ok("stages" in ahead)
   assert.deepEqual(
     [ahead.from.narrate, ahead.from.lookup, ahead.from.record, ahead.stages.record, ahead.from.offstage],
-    ["knot", "unasked", "unmet", false, "default"],
+    ["knot", "unasked", "unmet", "off", "default"],
   )
   assert.ok(!walk.phases.includes("narrate") && !walk.phases.includes("lookup"))
   assert.deepEqual(
@@ -91,15 +91,16 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   )
 
   const boss = await played(S.perform({ kind: "advance", action: { type: "move", payload: { to: "boss" } } }))
-  assert.deepEqual([boss.plan?.stages.narrate, boss.plan?.from.narrate], [true, "knot"])
+  assert.deepEqual([boss.plan?.stages.narrate, boss.plan?.from.narrate], ["direct", "knot"])
   assert.deepEqual(
     S.standing(plain, undefined, windowBudget()).plan,
     boss.plan,
     "at the boss's node a line would run the plan the boss turn froze",
   )
-  const clamped = S.standing(plain, { narrate: false }, windowBudget()).plan
+  const { plan: clamped, pipeline } = S.standing(plain, { narrate: false }, windowBudget())
+  assert.equal(pipeline?.narrate, "direct", "the card view retains the active knot baseline under a story override")
   assert.ok("stages" in clamped)
-  assert.deepEqual([clamped.stages.narrate, clamped.from.narrate], [false, "story"], "the policy given clamps it")
+  assert.deepEqual([clamped.stages.narrate, clamped.from.narrate], ["off", "story"], "the policy given clamps it")
   assert.ok(boss.phases.includes("narrate"))
   assert.notEqual(prose(boss.node), "")
   assert.equal(boss.node.parent, walk.node.id)
@@ -139,7 +140,7 @@ test("knots active together that disagree on a stage refuse the turn before any 
   assert.equal(S.log.nodes.size, size)
   assert.deepEqual(
     S.standing(plain, undefined, windowBudget()).plan,
-    { conflict: { stage: "narrate", off: "quiet", on: "loud" } },
+    { conflict: { stage: "narrate", left: "loud", right: "quiet" } },
     "the head's plan names them",
   )
 })
@@ -153,7 +154,7 @@ test("with the story's policy closing every stage, no model is asked, in the tur
     theater: false,
     offstage: false,
     dream: false,
-  }
+  } as const
   const S = makeSession({
     card: { ...board, theaters: [{ id: ProductId.make("aside"), text: "aside", on: true }] },
     rows: () => plain,
@@ -167,7 +168,15 @@ test("with the story's policy closing every stage, no model is asked, in the tur
     S.perform({ kind: "advance", input: { text: "Hello." }, action: { type: "move", payload: { to: "field" } } }),
   )
   assert.deepEqual(t.calls, [])
-  assert.deepEqual(t.plan?.stages, closed)
+  assert.deepEqual(t.plan?.stages, {
+    lookup: "off",
+    narrate: "off",
+    polish: "off",
+    record: "off",
+    theater: "off",
+    offstage: false,
+    dream: "off",
+  })
   assert.equal(prose(t.node), "")
   assert.equal(pieceOf(S.node(t.node.id).state).tile, "field")
   assert.equal(
@@ -180,18 +189,18 @@ test("with the story's policy closing every stage, no model is asked, in the tur
 test("a stage the story closes is not run, though the card and the command ask for it", async () => {
   const seen: FakeCall[] = []
   const S = makeSession({
-    card: { ...chat, pipeline: { record: true, polish: true } },
+    card: { ...chat, pipeline: { record: "direct", polish: "direct" } },
     rows: () => plain,
     model: () => scripted(seen),
     storyPolicy: () => ({ record: false, polish: false }),
   })
   laid(S, { text: "Opening." })
   const t = await played(
-    S.perform({ kind: "advance", input: { text: "Wait." }, stages: { record: true, polish: true } }),
+    S.perform({ kind: "advance", input: { text: "Wait." }, stages: { record: "direct", polish: "direct" } }),
   )
   assert.deepEqual(
     [t.plan?.stages.record, t.plan?.from.record, t.plan?.stages.polish, t.plan?.from.polish],
-    [false, "story", false, "story"],
+    ["off", "story", "off", "story"],
   )
   assert.ok(t.phases.includes("narrate"))
   assert.ok(!t.phases.includes("record") && !t.phases.includes("polish"))
@@ -222,14 +231,14 @@ test("an edit keeps the player's own words unpolished, though the story forces p
     card: chat,
     rows: () => plain,
     model: () => scripted(),
-    storyPolicy: () => ({ polish: true }),
+    storyPolicy: () => ({ polish: "direct" }),
   })
   laid(S, { text: "Opening." })
   const first = await played(S.perform({ kind: "advance", input: { text: "Wait." } }))
   const edited = await played(S.perform({ kind: "edit", node: first.node.id, text: "My own words, as I wrote them." }))
   assert.equal(prose(edited.node), "My own words, as I wrote them.")
   assert.ok(!edited.phases.includes("polish") && !edited.phases.includes("narrate"))
-  assert.equal(edited.plan?.stages.polish, false)
+  assert.equal(edited.plan?.stages.polish, "off")
 })
 
 test("reword keeps the move the turn made; swipe makes it again", async () => {
