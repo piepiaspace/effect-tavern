@@ -117,7 +117,7 @@ export const ToolIcon = (props: { name: string }) => (
 
 const phrase = (p: Phrase): string => t(p.key, p.params)
 /** The objects/kinds a line names, as separate chip labels (never glued with middle dots). */
-export const chipsOf = (line: Line): { readonly labels: readonly string[]; readonly more: number } => {
+const chipsOf = (line: Line): { readonly labels: readonly string[]; readonly more: number } => {
   if (line.object) return { labels: [line.object], more: 0 }
   const labels = [...(line.kinds ?? []).map((k) => t(k)), ...(line.items ?? [])]
   return { labels, more: (line.kindsMore ?? 0) + (line.itemsMore ?? 0) }
@@ -128,7 +128,7 @@ const firstChip = (line: Line): string | undefined => chipsOf(line).labels[0]
 export const named = (line: Line): string | undefined =>
   [...(line.kinds ?? []).map((k) => t(k)), ...(line.object ? [line.object] : (line.items ?? []))].join(" ") || undefined
 
-export const Chips = (props: { labels: readonly string[]; more?: number }) => (
+const Chips = (props: { labels: readonly string[]; more?: number }) => (
   <Show when={props.labels.length}>
     <span class="chips">
       <For each={props.labels}>{(label) => <span class="chip">{label}</span>}</For>
