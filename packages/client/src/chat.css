@@ -130,10 +130,25 @@
 }
 .chat-main {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  /* Bottom fade overlay over .scroll above the composer, matching RP .panel::after (#313). */
+  &:has(> .composer)::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+    height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
+    background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+  > .latest {
+    z-index: 2;
+  }
   > .scroll {
     flex: 1;
     min-height: 0;
@@ -176,7 +191,7 @@ main.chat-flow {
   max-width: var(--chat-measure);
   width: 100%;
   margin: 0 auto;
-  padding: var(--space-4) max(var(--space-5), var(--safe-right)) var(--space-6) max(var(--space-5), var(--safe-left));
+  padding: var(--space-4) max(var(--space-5), var(--safe-right)) var(--foot) max(var(--space-5), var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: var(--gap-turn);
