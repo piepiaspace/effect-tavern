@@ -98,7 +98,7 @@ steps:
 | `tavern story show <id>` | 查看时间轴和正文 |
 | `tavern story do <id> <json>` | 对故事执行一条结构化命令（如 `advance`、`act`、`checkout`） |
 | `tavern story export <id> --format md` | 导出为 Markdown；也可以选择 `json` |
-| `tavern story policy <id> [stage=on\|off\|card ...]` | 查看故事的阶段策略及其在当前节点解析出的计划（每个阶段开或关、由谁决定），或把某些阶段强制打开、关闭、交还给卡片 |
+| `tavern story policy <id> [stage=direct\|agent\|off\|card ...]` | 查看生效模式和来源，或设置故事策略。`offstage` 使用 `on`、`off` 或 `card`。例如 `tavern story policy 1 narrate=agent` |
 | `tavern budget [tokens\|none\|default]` | 查看所有故事共用的近期原文上限，或为它们设置 |
 | `tavern story window <id>` | 查看故事下一轮读到的近期原文：上限、它在故事上的切点，以及有几轮更早的原文这一轮不读 |
 | `tavern story remove <id>` | 删除故事 |

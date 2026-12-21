@@ -23,6 +23,7 @@ Each capability subpath offers two faces:
 
 - `@effect-tavern/sdk/polish` (the default subpath) returns standard Promises and async iterables—**using the Promise face requires zero Effect knowledge**.
 - `@effect-tavern/sdk/polish/effect` returns Effects and Streams when your application already runs on Effect.
+- Individual stage calls accept `execution: "agent"` and default to `"direct"`. Agents inspect supplied materials through native tools and finish with `deliver` for prose or `commit` for structured output. They work without WASM. A sandbox adds `code_run` to lookup, record and dream.
 - `quickjs-wasi` is needed **only** when you load `quickjs-wasi/quickjs.wasm` bytes into `@effect-tavern/sdk/sandbox` to run a card's `logic` or Code Mode; no other subpath bundles QuickJS.
 
 ## Where calls run and browser boundaries

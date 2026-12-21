@@ -85,7 +85,11 @@ sidebar:
 
 **剧本。** 节点只能经由跳转进入（`start` 节点从开场起就是活跃的），进入后一轮接一轮保持活跃，直到它自己的某条跳转成立。跳转的 `when` 读每一轮的状态和事件，而事件只在发出它的那一轮成立，所以等待事件的跳转只会从那一轮已经活跃的节点出发。结局节点也一样，只能由跳转到达。节点自己的 `when` 从不推动剧本，只决定活跃节点的提要这一轮是否交给主笔。
 
-**管线。** `pipeline` 可在卡上或剧本节点上开关一回合的阶段（`lookup`、`narrate`、`polish`、`record`、`theater`、`offstage`、`dream`）。计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。玩家给故事定的策略压在这一切之上：故事关闭的阶段一定不跑。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
+**管线。** 卡片和剧本节点可以分别给 `lookup`、`narrate`、`polish`、`record`、`theater`、`dream` 选择 `direct`（直通）、`agent`（自主查阅）或 `false`（关闭）。省略时沿用下层设置，默认直通。`offstage` 只接受布尔值，关闭后也会停掉自动做梦。
+
+例如，`pipeline: { lookup: agent, narrate: direct }` 让模型先查阅线索，再按写作包直接写正文。如果让正文阶段自己查阅，把 `narrate` 改为 `agent`。它会保留卡片与写作包，跳过连接模板，需要支持工具调用的模型。只有 `deliver` 交付的文字会出现在阅读器里。正文阶段查阅设定不会推进披露进度。
+
+计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。玩家给故事定的策略压在这一切之上：故事关闭的阶段一定不跑。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
 
 ## 常见错误
 

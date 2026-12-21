@@ -6,6 +6,8 @@ summary: |-
   2148 年平流层浮空城阿斯加德里平凡的一天，与元气话痨的天文迷陪伴 AI 小派。
 version: "1.0"
 source: v3
+pipeline:
+  record: agent
 names:
   char: 小派
 persona:

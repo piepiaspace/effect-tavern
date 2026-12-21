@@ -23,6 +23,7 @@ cd packages/sdk && bun run build
 
 - `@effect-tavern/sdk/polish`（默认子路径）使用标准 Promise 与异步迭代器，**无需任何 Effect 知识即可调用**。
 - `@effect-tavern/sdk/polish/effect` 返回 Effect 与 Stream，供本身基于 Effect 的程序直接组合。
+- 单独调用六个叙事阶段时，可以传入 `execution: "agent"`，默认值为 `"direct"`。Agent 通过原生工具查阅调用方提供的材料，正文用 `deliver` 交付，结构化结果用 `commit` 提交。无需 WASM。提供沙箱后，查阅、记录和做梦还可使用 `code_run`。
 - `quickjs-wasi` 仅在你通过 `@effect-tavern/sdk/sandbox` 加载 `quickjs-wasi/quickjs.wasm` 运行卡片代码（`card.logic` 或 Code Mode）时才需要；其余子路径均不打包 QuickJS。
 
 ## 在哪里运行与浏览器边界
