@@ -1,79 +1,79 @@
 ---
 title: Format-first providers, routing and hats
-description: Orthogonal decoupling of Provider, WireFormat, model capabilities and Hats; thin AI SDK orchestration, prefix caching, DecisionModel and Polish.
+description: Decoupled Provider, WireFormat, model capabilities and Hats; thin AI SDK orchestration, prefix caching, DecisionModel and Polish.
 ---
 
-## Architectural thesis: format-first thin orchestration over the AI SDK
+## Format-first thin orchestration
 
-Vendor-centric SDK wrappers conflate four independent concerns: **who owns credentials and billing** (`Provider`), **which wire protocol an endpoint speaks** (`Format`), **which protocol primitives a model supports** (`Capabilities`), and **how a prose model is primed into continuation** (`Hat`). That coupling breaks immediately on multi-protocol relays, self-hosted gateways, and mixed-model casts.
+A relay key, a wire dialect, a model's capability flags, and a continuation shell solve four separate problems. Bundling them into vendor presets forces false assumptions onto relays and local endpoints.
 
-Aligned with Cherry Studio's format-first model architecture, Effect Tavern separates all four axes and uses Vercel AI SDK drivers (`@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`) strictly as low-level wire serializers and stream parsers. The harness owns every domain-critical decision:
+Following Cherry Studio's format-first model layout, Effect Tavern keeps all four axes independent and uses Vercel AI SDK drivers (`@ai-sdk/anthropic`, `@ai-sdk/google`, `@ai-sdk/openai-compatible`) solely to serialize requests and parse streams. The harness owns the rest transparently:
 
-- **Deterministic connection resolution:** `Provider` groups credentials, headers, proxy policy, `endpoints[format]`, and `models[]`. Effective wire dialect is `model.format ?? provider.defaultFormat`, resolved directly against `provider.endpoints[format]`. A missing endpoint fails immediately with `provider-no-endpoint`—never falling back across wire dialects.
-- **Explicit preflight over silent degradation:** `checkProtocolCompatibility` rejects impossible wire combinations and knobs an upstream adapter would silently drop (such as Anthropic `temperature` alongside active thinking) before any packet leaves.
-- **Harness-owned tool loops and stream teardown:** `runToolLoop` disables implicit SDK retries so every attempt is accounted for in `ToolLoopBudget` and `Call.trace`. Aborting a stream always calls `ac.abort()` followed by stream `drain`—never a bare loop `break` that leaks sockets or triggers half-streamed tool side effects.
+- **Connection resolution:** `Provider` holds credentials, headers, proxy settings, `endpoints[format]`, and `models[]`. The effective format is `model.format ?? provider.defaultFormat`, looked up in `provider.endpoints[format]`. A missing address fails with `provider-no-endpoint` rather than guessing another protocol.
+- **Honest preflight:** `checkProtocolCompatibility` refuses incompatible wire combinations and settings an adapter would silently drop (such as Anthropic `temperature` during active thinking) before sending.
+- **Explicit loops and stream drain:** `runToolLoop` disables hidden SDK retries so every attempt counts toward `ToolLoopBudget` and `Call.trace`. Stopping a stream always calls `ac.abort()` and drains the reader—never a bare `break`.
 
-## Wire formats and capability matrix
+## Wire formats and capability defaults
 
-Per-model capability overrides take precedence over format defaults. Never infer capabilities from model display names or provider branding.
+Model-level capability overrides take precedence over format defaults. Never guess capabilities from a model's display name or vendor brand.
 
-| `Format`            | `tools` | `prefill` | `structured` | `reasoningBack` | Wire role & replay invariants                                                                                                                                                          |
-| ------------------- | ------- | --------- | ------------ | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openai-compatible` | `true`  | `true`    | `"schema"`   | `true`          | Preserves interleaved `system` roles and assistant prefill where the endpoint honors them.                                                                                             |
-| `anthropic`         | `true`  | `false`   | `"schema"`   | `false`         | Drops unsigned prior reasoning and messages emptied by that filter; rewrites `system` messages appearing after `assistant`/tool results (or without a leading system block) to `user`. |
-| `gemini`            | `true`  | `false`   | `"schema"`   | `true`          | Hoists the initial `system` block and rewrites all subsequent `system` messages to `user`.                                                                                             |
+| `Format`            | `tools` | `prefill` | `structured` | `reasoningBack` | Role normalization                                                                                                                                                    |
+| ------------------- | ------- | --------- | ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai-compatible` | `true`  | `true`    | `"schema"`   | `true`          | Keeps interleaved `system` messages and assistant prefill when supported by the endpoint.                                                                             |
+| `anthropic`         | `true`  | `false`   | `"schema"`   | `false`         | Drops unsigned prior reasoning (and messages emptied by it); rewrites `system` messages after `assistant`/tool results (or without a leading system block) to `user`. |
+| `gemini`            | `true`  | `false`   | `"schema"`   | `true`          | Keeps the leading `system` block and rewrites later `system` messages to `user`.                                                                                      |
 
-- `tools`: Enables native tool calling (required for all `agent` stage runs, `Hat` tool handshakes, and `deliver: "tool"`).
-- `structured`: Selects structured extraction transport for `direct` data stages—native JSON Schema (`"schema"`), forced single-tool schema (`"tool"`), or JSON mode with prompt-injected schema (`"json"`).
-- `prefill`: Permits ending `direct` text requests in an `assistant` message (`narrate.tail`) and enables single-pass continuation when `direct` text narration hits `finishReason: "length"`.
+- `tools`: Native tool calling (required for `agent` stages, `Hat` tool handshakes, and `deliver: "tool"`).
+- `structured`: Transport for `direct` structured outputs—native JSON Schema (`"schema"`), forced tool (`"tool"`), or JSON object mode with prompt schema (`"json"`).
+- `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits one continuation pass when `direct` text narration stops on `finishReason: "length"`.
 
 ## Stage routing vs execution mode
 
-`Routing` binds stage model connections independently of `PipelinePolicy` (`direct` vs `agent` in `handbook/runtime`). `routing.stages[phase]` overrides `routing.default`:
+`Routing` selects model connections independently of `PipelinePolicy` (`direct` vs `agent` in `handbook/runtime`). `routing.stages[phase]` overrides `routing.default`:
 
 - Named phases: `narrate`, `lookup`, `polish`, `record`.
-- Shared phases: `theater` routes through `record`; background `dream` and motif extraction route through `direct`.
-- Connections resolve live per request, whereas `FrozenPlan` locks execution modes (`off | direct | agent`) on the turn node.
+- Shared routes: `theater` uses `record`; background `dream` and motifs use `direct`.
+- Connections resolve live at each request; `FrozenPlan` stays fixed on the turn node.
 
-## `Hat`: continuation protocol shell (`Direct` mode only)
+## `Hat`: continuation shell (`Direct` mode only)
 
-Legacy tavern "jailbreak presets" tangled wire handshakes, style directives, and worldbuilding into one opaque blob. Effect Tavern isolates wire continuation priming into `Hat`—a player-owned protocol shell bound on `Routing.hat` (overridable per phase via `Routing.stageHats[phase]`, or `null` for bare).
+`Hat` isolates wire-level continuation framing from card prose and writing packs. Bound on `Routing.hat` (and overridable per phase in `Routing.stageHats[phase]`, or `null` for bare), it belongs strictly to the player's connection setup.
 
-- **`Hat ⊥ Agent`:** `Hat` applies exclusively to `direct` execution (`narrate`, plus `review.head` on `polish` and `record`/`theater`; `lookup` and `direct` always run bare). `agent` mode strips `Hat` unconditionally, eliminating `Hat × ToolLoop` protocol collisions by construction and using native `deliver({ text })` or `commit` instead.
-- **Five insertion slots:**
-  - `narrate.lead` — Very beginning of the request, before harness framing.
-  - `narrate.head` — After `<standing_context>` and card `fiction`, immediately before the head cache breakpoint and `transcript`.
-  - `narrate.turn` — Immediately before the current turn's player input.
-  - `narrate.tail` — Final entries of the request after `<writing_tail>` (an `assistant` message here forms a prefill).
+- **`Hat` and `Agent` never mix:** Only `direct` stages wear a `Hat` (`narrate`, plus `review.head` on `polish` and `record`/`theater`; `lookup` and `direct` run bare). `agent` stages skip `Hat` and finish through native `deliver({ text })` or `commit`.
+- **Five slots:**
+  - `narrate.lead` — First in the request, before harness framing.
+  - `narrate.head` — After `<standing_context>` and card `fiction`, before the head cache breakpoint and `transcript`.
+  - `narrate.turn` — Immediately before this turn's player input.
+  - `narrate.tail` — Last in the request, after `<writing_tail>` (an `assistant` entry here creates a prefill).
   - `review.head` — After `<standing_context>` on `direct` `polish`, `record`, and `theater`.
-    Each slot entry is either a role message (`system | user | assistant`, optional `reasoning`) or a synthetic `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) emitted as paired `tool-call` + `tool-result` parts.
+    Each entry is a role message (`system | user | assistant`, optional `reasoning`) or a `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) sent as paired `tool-call` and `tool-result` parts.
 - **Tool delivery and `wrap: true` (`normalizeHatDelivery`):**
-  - `deliver: "text"` (default) streams assistant content directly.
-  - `deliver: "tool"` instructs `direct` narration to return prose inside a single tool call (`narrative({ text })` by default; customizable via `hat.tool.{ name, description, param }`, identifier `^[A-Za-z_][A-Za-z0-9_-]{0,63}$`, `toolChoice: "auto" | "force"`), decoded live through `narrativeDecoder()`.
-  - `wrap: true` (valid only under `deliver: "tool"`) keeps only `narrate.lead` and `narrate.tail` in `messages[]` (appending a closing `user` message if neither contains one) and serializes all remaining narration messages as `<message role="…">` blocks (excluding reasoning) into the delivery tool's `description` at `{{context}}` (or appended at the end). Because tool definitions sit ahead of `messages[]` in provider KV order and mutate every turn under `wrap`, **`wrap: true` disables prefix cache breakpoints**.
+  - `deliver: "text"` (default) streams assistant text directly.
+  - `deliver: "tool"` streams `direct` narration through one tool's `text` argument (`narrative` by default; customizable via `hat.tool.{ name, description, param }` matching `^[A-Za-z_][A-Za-z0-9_-]{0,63}$`, `toolChoice: "auto" | "force"`), decoded live by `narrativeDecoder()`.
+  - `wrap: true` (under `deliver: "tool"` only) leaves only `narrate.lead` and `narrate.tail` in `messages[]` (inserting a closing `user` message when neither has one) and packs all other narration messages into the delivery tool's `description` as `<message role="…">` blocks (without reasoning) at `{{context}}` or appended at the end. Because the wrapped tool definition precedes `messages[]` and changes every turn, `wrap: true` omits prefix cache breakpoints.
 
-## KV prefix caching tiers (`cache.ts`)
+## Prefix cache tiers (`cache.ts`)
 
-Prompt zones place static material (`<standing_context>`, `fiction`, `narrate.head`) in the head, stride-aligned history in the middle, and turn-volatile material (recalled lore, `<turn_state>`, player `note`, motifs) in the tail—marking breakpoints at the end of the head and the last prior history turn:
+Static framing (`<standing_context>`, `fiction`, `narrate.head`) sits at the head, stride-cut history in the middle, and turn-specific material (recalled lore, `<turn_state>`, player `note`, motifs) at the tail, with breakpoints after the head and the last prior turn:
 
-- `oneshot`: Requests zero cache writes (single-shot previews and isolated experiments).
-- `burst`: Short-lived prefix reuse across rapid multi-step `runToolLoop` iterations.
-- `session`: Long-lived writer-paced prefix reuse across consecutive story turns (translated to Anthropic TTL breakpoints or Gemini cache controls where supported).
+- `oneshot`: Requests no cache write (isolated previews and single-call checks).
+- `burst`: Short-lived reuse across multi-step `runToolLoop` turns.
+- `session`: Longer reuse across writer-paced story turns where the provider supports TTL breakpoints.
 
-## `DecisionModel` and branch backoff
+## `DecisionModel` and cooldown
 
-Binary and multi-question semantic gates (`lookup` fast pass, `theater.judge`, `storybook` `cue` diverts, `polish` echo/guard prechecks) use `DecisionModel`:
+`DecisionModel` handles low-cost yes/no and scoring checks (`lookup` fast pass, `theater.judge`, `storybook` `cue` diverts, `polish` echo/guard prechecks):
 
-- `native` runs a single-pass token-probability driver (Google, OpenAI, or TypeSafe); `llm` routes semantic questions to an explicit `(provider, model)` pair (native-only prechecks skip `llm`).
-- **Branch cooldown (`backoff:blocked`):** On native full-text probes, a refusal halts remaining full-text probes for that turn. Two consecutive blocked marks on the same `(branch, connection)` trigger a 5-turn cooldown stored in session state; a passing probe or connection change resets the streak. Explicit capability calls bypass ancestor cooldowns.
-- **Safe degradation:** An unsettled `lookup` decision pass hands off cleanly to the stage `lookup` model; `theater.judge` skips zero products without an affirmative skip verdict; `cue` diverts hold the current knot without an affirmative match while pure `when` diverts always advance.
+- `native` uses a token-probability driver (Google, OpenAI, or TypeSafe); `llm` queries a chosen `(provider, model)` pair for semantic judges (native-only prechecks skip `llm`).
+- **Cooldown (`backoff:blocked`):** On native full-text probes, a block halts further full-text probes on that turn. Two consecutive blocked marks on the same `(branch, connection)` start a 5-turn session cooldown; a passing probe or connection switch resets the streak. Explicit capability calls ignore ancestor cooldowns.
+- **Conservative fallback:** Unsettled `lookup` passes fall through to the stage `lookup` model; `theater.judge` skips nothing without a clear verdict; `cue` diverts hold the current knot without a positive verdict while pure `when` diverts still settle.
 
-## `Pack` and `Polish` engine
+## `Pack` and `Polish`
 
-A story mounts at most one `Layer` (`pack`) contributing standing/on-demand `entries`, `theaters`, `lexicon`, `names`, input `snippets`, and `format` keys. Pack `lexicon` entries override card entries sharing the exact trimmed regex `pattern`; distinct patterns compose.
+A story mounts at most one `Layer` (`pack`) supplying `entries`, `theaters`, `lexicon`, `names`, `snippets`, and `format` keys. A pack `lexicon` rule overrides a card rule with the same trimmed `pattern`; other rules coexist.
 
-`polish` runs only on drafts of at least `200` characters (and never on player-authored prose):
+`polish` touches prose only when a concrete check matches—never rewriting player-authored prose and skipping drafts under `200` characters:
 
-1. Deterministic pre-scan checks enabled `lexicon` regex patterns (outside dialogue) and occurrence `max` caps.
-2. Cross-turn `echo` scan runs when ≥ 3 non-empty prose scenes exist among the last 5 turns, excluding whitelisted names and phrases, paired with `DecisionModel` paragraph verification and card `guard` checks.
-3. Adjacent hits merge into sentence groups. When zero targets are flagged, `polish` makes **zero rewrite calls** (`callsMade: 0`, `changed: false`). When targets exist, `direct` rewrites only flagged spans (or `agent` inspects via `polish_scan` / `lore_read` / `history_recent` and `commit`s keyed replacements), preserving original output in `Turn.rawProse`.
+1. Enabled `lexicon` regex patterns (outside dialogue) and occurrence `max` caps are scanned deterministically.
+2. Cross-turn `echo` checks run when at least 3 non-empty scenes exist in the last 5 turns (ignoring whitelisted names and phrases), alongside `DecisionModel` paragraph checks and card `guard` rules.
+3. Adjacent hits merge into sentence groups. With zero flagged targets, `polish` makes no model call (`callsMade: 0`, `changed: false`). When it rewrites flagged spans, the untouched draft remains in `Turn.rawProse`.
