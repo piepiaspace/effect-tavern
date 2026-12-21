@@ -25,7 +25,7 @@ import { engineFor, historyOf } from "./engine.ts"
 import { CodeSandbox, ModelRouter, tryCapability } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
-import { NoteJson, TranscriptTurn } from "./transcript.ts"
+import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
   execution: Schema.optionalKey(ExecutionMode),
@@ -61,7 +61,7 @@ export const LookupOutput = Schema.Struct({
   /** What the turn reads, frozen at its revision. */
   deliveries: Schema.Array(Delivery),
   /** The lore layers disclosed by the reading. */
-  disclosures: Schema.Array(Schema.Struct({ id: Schema.String, layer: Schema.Number })),
+  disclosures: Disclosures,
   /** The notes recalled for the turn, with their bodies. */
   recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
   /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it): recorded, never thrown. */

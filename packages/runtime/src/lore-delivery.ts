@@ -1,4 +1,5 @@
-import { freeze, loreResource, type DeliverySnapshot } from "./context.ts"
+import { parseResourceId } from "./ids.ts"
+import { freeze, layerSeparator, resourcesAt, loreResource, type DeliverySnapshot } from "./context.ts"
 import type { Disclosure } from "./lore.ts"
 
 /** Preserve every delivered version in the journal, while request assembly selects the latest. */
@@ -24,3 +25,27 @@ export const withLoreOffers = (
   })
   return uniqueDeliveries([...delivered, ...opened])
 }
+
+/** A standalone narrator may receive only frozen deliveries. Match their exact authored revision,
+ * checking at most one candidate per entry, without interpreting the delivered prose. */
+export const disclosuresOf = (
+  lore: Parameters<typeof resourcesAt>[0]["lore"],
+  told: readonly DeliverySnapshot[],
+): Disclosure[] =>
+  told.flatMap((snapshot) => {
+    const { source, entry, section } = parseResourceId(snapshot.resourceId)
+    if (source !== "card" || section !== undefined) return []
+    const e = lore.entries.find((candidate) => candidate.id === entry)
+    if (!e || e.position) return []
+    let length = 0
+    for (const [i, layer] of e.layers.entries()) {
+      length += layer.length + (i ? layerSeparator.length : 0)
+      if (length < snapshot.text.length) continue
+      if (length === snapshot.text.length) {
+        const resource = loreResource(e, i + 1)
+        if (resource.revision === snapshot.revision) return resource.disclosures
+      }
+      break
+    }
+    return []
+  })

@@ -47,6 +47,7 @@ export const revision = (value: unknown): string =>
         : v,
     ),
   )
+export const layerSeparator = "\n\n"
 export const loreResource = (
   entry: ContextPolicy & {
     id: string
@@ -60,7 +61,7 @@ export const loreResource = (
   depth: number,
 ): Resource => {
   const source = entry.source ?? "card"
-  const text = entry.layers.slice(0, depth).join("\n\n")
+  const text = entry.layers.slice(0, depth).join(layerSeparator)
   let byDepth = loreRevCache.get(entry.layers)
   let cached = byDepth?.get(depth)
   if (!cached || cached.text !== text) {

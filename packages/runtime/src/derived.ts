@@ -81,8 +81,10 @@ export const floorAt = (unlock: Cond | readonly Cond[] | undefined, s: Paths) =>
   return n
 }
 
-export const gateOf = (id: string, offer: Cond) => ({
-  unlock: (s: Paths) => (s.lore as Record<string, { floor: number }> | undefined)?.[id]?.floor ?? 0,
+export const gateOf = ({ id, offer, unlock }: Assembly["prepared"]["activeLore"][number]) => ({
+  // A standalone caller can supply just a state. A supplied lore scope already carries the branch's floors.
+  unlock: (s: Paths) =>
+    s.lore === undefined ? floorAt(unlock, s) : ((s.lore as Record<string, { floor: number }>)?.[id]?.floor ?? 0),
   offer: (s: Paths, ev: readonly string[]) => holds(offer, s, ev),
 })
 
@@ -380,13 +382,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
     playerCatalog: playerCatalogItems,
   })
 
-  const resourcesOn = (path: readonly Turn[], atState?: Schema.Json, preSettled?: readonly Settled[]): Resource[] => {
-    const s = gated(path, [], atState, preSettled)
-    const seen = deliveredOn(path)
-    return resourcesAt({ lore: L, state: s, seen, packs: entries })
-  }
-
-  const resident = (path: readonly Turn[], start: number, rs: readonly Resource[] = resourcesOn(path)) => {
+  const resident = (path: readonly Turn[], start: number, rs: readonly Resource[]) => {
     const recalled = new Set(rs.filter((r) => !r.position).map((r) => r.resourceId))
     return residentOn(path, start).filter((s) => recalled.has(s.resourceId))
   }
@@ -400,7 +396,14 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
     let all: ReturnType<typeof settledAlong> | undefined
     const along = () => (all ??= settledAlong(path))
     let pathResources: Resource[] | undefined
-    const ownResources = () => (pathResources ??= resourcesOn(path, undefined, along()))
+    const resources = (state?: Schema.Json, extra: readonly Disclosure[] = []) =>
+      resourcesAt({
+        lore: L,
+        state: gated(path, extra, state, along()),
+        seen: deliveredOn(path, extra),
+        packs: entries,
+      })
+    const ownResources = () => (pathResources ??= resources())
     const last = () =>
       along().at(-1) ?? {
         state: compiled.initial,
@@ -428,7 +431,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
         over ? holds(over, gated(path, [], state, along()), events) : false,
       context: (state: Schema.Json = last().state) => gated(path, [], state, along()),
       gated: (extra?: readonly Disclosure[], s?: Schema.Json) => gated(path, extra, s, along()),
-      resources: (state?: Schema.Json) => (state === undefined ? ownResources() : resourcesOn(path, state, along())),
+      resources: (state?: Schema.Json, extra?: readonly Disclosure[]) =>
+        state === undefined && !extra?.length ? ownResources() : resources(state, extra),
       resident: (afterBoundary = false) =>
         resident(path, afterBoundary ? path.length : retained().absolute, ownResources()),
       playerCatalog: () => playerCatalog(ownResources()),

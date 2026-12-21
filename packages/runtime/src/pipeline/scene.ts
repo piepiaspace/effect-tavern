@@ -116,7 +116,10 @@ export const sceneFor = (
       anchorPath: path,
       activeWindowIds: new Set(node.boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
       evidence: contextEngine.evidence,
-      lookup: contextLookup(here.resources(state), latest([...here.resident(node.boundary), ...node.deliveries])),
+      lookup: contextLookup(
+        here.resources(state, node.read),
+        latest([...here.resident(node.boundary), ...node.deliveries]),
+      ),
     })
   }
   const record = (

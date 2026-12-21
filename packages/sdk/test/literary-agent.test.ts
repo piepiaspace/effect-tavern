@@ -1,3 +1,4 @@
+import { lookup } from "@effect-tavern/sdk/context"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
@@ -89,4 +90,38 @@ test("theater can read the supplied branch and repair an invalid product", async
   })
   assert.deepEqual(out, { letter: "I missed the boat." })
   assert.equal(steps, 3)
+})
+
+test("standalone narration sees the layers lookup disclosed now or in the supplied history", async () => {
+  const card = {
+    ...chat,
+    lore: [{ id: "door", title: "Door", layers: ["BASE", "OPEN", "SECRET"], unlock: { all: [] }, offer: { all: [] } }],
+  }
+  const { deliveries, disclosures } = await lookup({
+    card,
+    input: scene.input,
+    model: fake(() => ({ text: '{"deliver":[]}' })),
+  })
+  for (const [snapshot, expected, hidden] of [
+    [{}, /BASE/, /OPEN/],
+    [{ context: { lore: { door: { floor: 0 } } } }, /unavailable_resource/, /BASE/],
+    [{ told: deliveries }, /OPEN/, /SECRET/],
+    [{ disclosures }, /OPEN/, /SECRET/],
+    [{ turns: [{ id: 1, prose: "Outside.", disclosures }] }, /OPEN/, /SECRET/],
+  ] as const) {
+    let step = 0
+    let result = ""
+    await narrate({
+      ...scene,
+      card,
+      ...snapshot,
+      model: fake((o) => {
+        if (!step++) return call("lore_read", { ids: ["card:door"] })
+        result = JSON.stringify(o.prompt.at(-1))
+        return call("deliver", { text: "Through the door." })
+      }),
+    })
+    assert.match(result, expected)
+    assert.doesNotMatch(result, hidden)
+  }
 })

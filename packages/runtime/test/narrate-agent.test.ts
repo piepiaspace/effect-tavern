@@ -96,3 +96,33 @@ it.effect("stopping mid-delivery saves exactly the reader's prefix", () =>
     assert.equal((recorded as { status: string }).status, "stopped")
   }),
 )
+
+it.effect("a literary probe sees this turn's offer without opening another layer", () =>
+  Effect.gen(function* () {
+    let result = ""
+    let step = 0
+    const s = makeSession({
+      card: {
+        ...card,
+        lore: [
+          { id: "door", title: "Door", layers: ["BASE", "OPEN", "SECRET"], unlock: { all: [] }, offer: { all: [] } },
+        ],
+      },
+      rows: () => ({}),
+      model: () =>
+        fake((o) => {
+          if (!step++) return { text: "", toolCalls: [{ name: "lore_read", input: { ids: ["card:door"] } }] }
+          result = JSON.stringify(o.prompt.at(-1))
+          return { text: "", toolCalls: [{ name: "deliver", input: { text: "Through the door." } }] }
+        }),
+    })
+    const root = yield* outcome(s.perform({ kind: "greet", greeting: 0 }))
+    const t = yield* outcome(s.perform({ kind: "advance", parent: root.id, input: { text: "Look." } }))
+    assert.deepEqual(
+      t.read.map((d) => d.layer),
+      [1, 2],
+    )
+    assert.match(result, /OPEN/)
+    assert.doesNotMatch(result, /SECRET/)
+  }),
+)

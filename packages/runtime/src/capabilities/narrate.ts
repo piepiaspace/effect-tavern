@@ -4,6 +4,8 @@ import { observationFields, observeInput } from "./observation.ts"
 import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import { agentCadence } from "../stage-execution.ts"
+import { Disclosures } from "./transcript.ts"
+import { disclosuresOf } from "../lore-delivery.ts"
 import { contextLookup, resourcesAt } from "../context.ts"
 // Narrate: the scene's prose, streamed from the narrate model over the narrate document, which its provider compiles
 // and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once, with
@@ -37,6 +39,8 @@ import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
 export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _wire, ...rest }) => ({
   ...rest,
   ...observationFields,
+  /** Layers already disclosed this turn, as returned by lookup. */
+  disclosures: Schema.optionalKey(Disclosures),
 }))
 export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
@@ -107,9 +111,10 @@ export const executeNarrate = (
     // the output cap and the effort are the model entry's own (provider call.ts `effectiveOptions`)
     const M = yield* router.modelFor("narrate")
     if (input.execution === "agent") {
+      const history = "resolvedTrace" in input ? undefined : input
       const view =
         input.view ??
-        observeInput("resolvedTrace" in input ? {} : input, {
+        observeInput(history ?? {}, {
           compiled: prompt.compiledState,
           state: prompt.state.state as Schema.Json,
           ...(prompt.lore && {
@@ -117,7 +122,10 @@ export const executeNarrate = (
               resourcesAt({
                 lore: prompt.lore,
                 state: prompt.state,
-                seen: [],
+                seen: [
+                  ...(history?.turns?.flatMap((t) => t.disclosures ?? []) ?? []),
+                  ...(history?.disclosures ?? disclosuresOf(prompt.lore, prompt.told)),
+                ],
                 packs: prompt.resolvedTrace.resolved.entries,
               }),
               prompt.told,

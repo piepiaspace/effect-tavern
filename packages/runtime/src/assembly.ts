@@ -139,7 +139,7 @@ export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = pr
   const resolved = trace.resolved
   const lore = makeLore<Paths, readonly string[]>(
     namedLore(
-      prepared.activeLore.map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) })),
+      prepared.activeLore.map((e) => ({ ...e, source: "card" as const, ...gateOf(e) })),
       resolved.names,
     ),
   )

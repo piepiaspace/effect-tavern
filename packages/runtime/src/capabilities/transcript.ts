@@ -8,6 +8,8 @@ import { prose as proseOf, type Turn } from "../journal.ts"
 import { turnTranscript } from "../projection.ts"
 import { hashUtf8 } from "../storage.ts"
 
+export const Disclosures = Schema.Array(Schema.Struct({ id: Schema.String, layer: Schema.Number }))
+
 export const TranscriptTurn = Schema.Struct({
   /** The turn's id: what a note cites (`turnRefs`) and what a store anchors on; increasing along the history. */
   id: Schema.Int,
@@ -16,6 +18,8 @@ export const TranscriptTurn = Schema.Struct({
   /** What the world told on the turn in its creator's words (a game step's narrative, set-down facts): read before the
    *  prose, or alone as an interlude when there is none (projection.ts). */
   told: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Lore layers disclosed on this turn, as returned by lookup. */
+  disclosures: Schema.optionalKey(Disclosures),
   prose: Schema.String,
 })
 export type TranscriptTurn = typeof TranscriptTurn.Type
@@ -27,7 +31,7 @@ export const turnOf = (t: TranscriptTurn, parent: number | null): Turn => ({
   input: { text: t.input ?? "", ...(t.note !== undefined && { note: t.note }) },
   ...(t.told?.length && { pre: { patches: [], events: [], narrative: t.told } }),
   deliveries: [],
-  read: [],
+  read: t.disclosures ?? [],
   proseStatus: t.prose ? "generated" : "omitted",
   reply: t.prose ? [{ type: "text", text: t.prose }] : [],
   theaters: {},
@@ -45,6 +49,7 @@ export const transcriptOf = (t: Turn): TranscriptTurn => {
     input: t.input.text,
     ...(t.input.note !== undefined && { note: t.input.note }),
     ...(told.length && { told }),
+    ...(t.read.length && { disclosures: t.read }),
     prose: proseOf(t),
   }
 }
