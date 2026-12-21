@@ -302,22 +302,25 @@ export const contextLookup = (
   let searchIndex: ReturnType<typeof buildSearchIndex> | undefined
   const search = (query: string, scope: "all" | Source = "all", limit = 8) => {
     const pool = (searchIndex ??= buildSearchIndex()).filter(({ r }) => scope === "all" || r.source === scope)
-    const terms = termsOf(
-      query,
-      pool.flatMap((x) => [x.anchor, x.text]),
-    )
-    // ponytail: substring match ranked by zone (anchor terms, id prefixes, body terms, body occurrences), no BM25 or
-    // embeddings; upgrade when a card outgrows it (thousands of entries, or names that are substrings of common words).
-    const score = ({ name, anchor, text }: (typeof pool)[number]) => [
-      terms.filter((t) => anchor.includes(t)).length,
-      terms.filter((t) => name.startsWith(t)).length,
-      terms.filter((t) => text.includes(t)).length,
-      terms.reduce((n, t) => n + count(text, t), 0),
+    const phrase = query.trim().toLowerCase()
+    const haystacks = pool.flatMap((x) => [x.anchor, x.text])
+    const terms = termsOf(query, haystacks)
+    // Break ties by rarity in the visible pool before counting repeated mentions.
+    const matches = terms.map((t) => new Set(pool.filter((x) => x.anchor.includes(t) || x.text.includes(t))))
+    const score = (x: (typeof pool)[number]) => [
+      terms.filter((t) => x.anchor.includes(t)).length,
+      Number(x.name === phrase || x.r.title.toLowerCase() === phrase),
+      terms.filter((t) => x.name.startsWith(t)).length,
+      Number(x.anchor.includes(phrase)),
+      terms.filter((t) => x.text.includes(t)).length,
+      Number(x.text.includes(phrase)),
+      matches.reduce((n, entries) => n + (entries.has(x) ? 1 / entries.size : 0), 0),
+      terms.reduce((n, t) => n + count(x.text, t), 0),
     ]
     const hit = (x: Resource) => terms.some((t) => `${x.title}\n${x.text}`.toLowerCase().includes(t))
     return pool
+      .filter((x) => matches.some((entries) => entries.has(x)))
       .map((x) => ({ ...x, s: score(x) }))
-      .filter(({ s }) => s[0] + s[2] > 0)
       .sort((a, b) => b.s.reduce((d, n, i) => d || n - a.s[i], 0))
       .slice(0, limit)
       .map(({ r, sections }) => {

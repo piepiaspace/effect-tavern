@@ -382,6 +382,46 @@ const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource =>
   ...patch,
 })
 
+test("Search promotes an exact name without losing single-character substring matches", () => {
+  const lookup = contextLookup(
+    [
+      r("card:friend", "真理看着她。真理没有回答。", { title: "真理" }),
+      r("card:hero", "沉默的船长。", { title: "理" }),
+    ],
+    [],
+  )
+  assert.deepEqual(
+    lookup.search("理").map((x) => x.resourceId),
+    ["card:hero", "card:friend"],
+  )
+  assert.deepEqual(
+    lookup.search("真理").map((x) => x.resourceId),
+    ["card:friend"],
+  )
+})
+
+test("Search prefers a contiguous phrase to scattered repetitions in the same zone", () => {
+  const lookup = contextLookup(
+    [
+      r("card:ore", "Brass is lighter than gold. Brass tarnishes.", { title: "Metals" }),
+      r("card:gift", "She pocketed the brass lighter.", { title: "Inheritance" }),
+    ],
+    [],
+  )
+  assert.equal(lookup.search("Brass Lighter")[0].resourceId, "card:gift")
+})
+
+test("Long Han queries favor a rare name over repeated background words within the visible pool", () => {
+  const resources = [
+    r("card:port", "过去，过去，还是过去。", { title: "旧港" }),
+    r("card:road", "过去这里有一条小路。", { title: "遗迹" }),
+    r("card:crew", "拉毗曾在这里服役。", { title: "船员" }),
+    r("card:secret", "拉毗的过去", { title: "密档" }),
+  ]
+  const lookup = contextLookup(resources, [], new Set(["card:port", "card:road", "card:crew"]))
+  assert.equal(lookup.search("拉毗的过去")[0].resourceId, "card:crew")
+})
+
 test("The old version actually in the request is superseded, not mistaken for the current one", async () => {
   // The old version actually in the request is superseded, not mistaken for the current one.
   {
