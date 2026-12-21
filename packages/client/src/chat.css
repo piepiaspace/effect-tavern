@@ -659,10 +659,10 @@ main.chat-flow {
     }
   }
 }
-/* What a line opens onto: an elevated tonal card. A long reading scrolls inside it. */
+/* What a line opens onto: an elevated tonal card. Vertical scroll only; every child adapts to its width. */
 :is(.chat-tool > .body, .chat-chain[data-kind="thought"] > .kids) {
   max-height: min(28rem, 60dvh);
-  overflow: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   margin-block: var(--space-1) var(--space-2);
   margin-inline-start: calc(var(--icon-sm) + var(--space-2));
@@ -672,11 +672,21 @@ main.chat-flow {
   box-shadow:
     var(--shadow-1),
     inset 0 0 0 1px var(--line);
+  min-width: 0;
+  max-width: 100%;
   &::before {
     display: none;
   }
   &:empty {
     display: none;
+  }
+}
+.chat-batch > .kids .chat-tool > .body {
+  margin-inline-start: 0;
+}
+@media (width < 40rem) {
+  :is(.chat-tool > .body, .chat-chain[data-kind="thought"] > .kids) {
+    margin-inline-start: 0;
   }
 }
 .chat-status {
@@ -704,6 +714,7 @@ main.chat-flow {
     display: inline-flex;
     align-items: center;
     height: 20px;
+    min-width: 0;
     max-width: 14rem;
     padding: 0 var(--space-2);
     border-radius: var(--radius-sm);
@@ -920,6 +931,9 @@ main.chat-flow {
 .chat-think {
   --text-prose: var(--text-footnote);
   --leading-prose: 1.6;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -942,11 +956,16 @@ main.chat-flow {
     color: var(--ink);
   }
   table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
     font-size: inherit;
   }
 }
 /* A manual page a call read: prose at the trace's size, clamped with a soft fade until expanded. */
 .chat-tool .doc-wrap {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -956,6 +975,8 @@ main.chat-flow {
   --text-prose: var(--text-footnote);
   --leading-prose: 1.6;
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -966,7 +987,18 @@ main.chat-flow {
     mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
   }
 }
+.chat-tool .doc table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: inherit;
+}
+:is(.chat-think, .chat-tool .doc, .chat-tool .findings) code {
+  overflow-wrap: anywhere;
+}
 .chat-tool .summary-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -989,6 +1021,8 @@ main.chat-flow {
   gap: var(--space-1);
 }
 .chat-tool .raw-toggle {
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -996,9 +1030,6 @@ main.chat-flow {
   > .io {
     width: 100%;
   }
-}
-.chat-tool .doc table {
-  font-size: inherit;
 }
 .chat-tool :is(.hits, .findings) {
   margin: 0;
@@ -1232,8 +1263,11 @@ main.chat-flow {
 .draft-preview {
   font-size: var(--text-footnote);
 }
-/* Prose-heavy YAML/data previews wrap inside narrow drawers and trace cards instead of clipping sideways. */
-:is(.draft-preview .code, .code.wrap) {
+/* Every code/YAML/data block inside trace bodies, thinking blocks, approval cards and draft drawers adapts to its
+   container width instead of clipping sideways with a horizontal scrollbar. */
+:is(.chat-tool > .body, .chat-chain[data-kind="thought"] > .kids, .chat-ask, .draft-preview) .code {
+  min-width: 0;
+  max-width: 100%;
   pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
