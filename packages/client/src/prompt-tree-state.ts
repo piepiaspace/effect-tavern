@@ -436,6 +436,8 @@ export const toolParts = (
 /** A preview diagnostic in words, read where it is drawn; one with no words of ours shows the runtime's message. */
 export const diagnosticText = (d: PreviewDiagnostic): string => {
   switch (d.code) {
+    case "agent_needs_tools":
+      return t("promptTree.diagAgentNeedsTools")
     case "deliver_needs_tools":
       return t("promptTree.diagDeliverNeedsTools")
     case "hat_needs_tools":

@@ -1321,6 +1321,7 @@ const en: Dict = {
     messageCount: "{n|message|messages}",
     hatActive: "Template: {name}",
     deliverTool: "Deliver: tool calling",
+    diagAgentNeedsTools: "Narration in Agent mode requires a connection that supports tool calling",
     diagDeliverNeedsTools:
       "This template delivers prose via tool calling, which the selected model connection does not support",
     diagDeliverNoPrefill:

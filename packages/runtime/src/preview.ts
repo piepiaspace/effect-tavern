@@ -1,11 +1,8 @@
-import { standingPlan, type StandingPlan, type PipelinePolicy } from "./plan.ts"
+import { type ExecutionMode, standingPlan, type StandingPlan, type PipelinePolicy } from "./plan.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
 import { traceSource } from "./capabilities/prompt-parts.ts"
 import { CardId, type NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
-// The design-time Prompt Tree preview (facets: hat, card, story). Real play and `previewNarrate` assemble the narrate
-// document through PromptCompiler's `compileNarrate` (capabilities/prompt.ts), so head (<standing_context>,
-// <fiction>), hat, history, turn and tail are identical.
 import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
@@ -56,6 +53,7 @@ import {
 export * from "./trace.ts"
 
 export interface PreviewConnectionMeta {
+  execution?: ExecutionMode
   format?: Format
   prefill: boolean
   tools?: boolean
@@ -122,6 +120,7 @@ export interface PreviewDiagnostic {
   level: "info" | "warn" | "error"
   code:
     | "terminal_node"
+    | "agent_needs_tools"
     | "deliver_needs_tools"
     | "hat_needs_tools"
     | "reasoning_unsigned"
@@ -525,7 +524,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       source: { kind: "story", label },
     })
   }
+  const execution = agent ? "agent" : "direct"
   const prepped = compileNarrate({
+    execution,
     card,
     resolvedTrace: RT,
     hat,
@@ -548,10 +549,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     extraOmitted,
   })
 
-  const effectiveDeliver = agent ? "tool" : (hat?.deliver ?? connection.deliver ?? "text")
+  const effectiveDeliver = agent ? undefined : (hat?.deliver ?? connection.deliver ?? "text")
   const effectiveConnection: PreviewConnectionMeta = {
     ...connection,
-    ...(agent && { hatId: undefined, hatName: undefined }),
+    execution,
+    ...(agent && { hatId: undefined, hatName: undefined, toolChoice: undefined, tool: undefined, wrap: undefined }),
     deliver: effectiveDeliver,
     ...(effectiveDeliver === "tool" && { toolChoice: hat?.toolChoice ?? "auto" }),
     ...(prepped.tool && { tool: prepped.tool }),
@@ -559,10 +561,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...(prepped.cache && { cache: prepped.cache }),
   }
 
-  if (effectiveDeliver === "tool" && connection.tools === false) {
+  if ((agent || effectiveDeliver === "tool") && connection.tools === false) {
     diagnostics.push({
       level: "error",
-      code: "deliver_needs_tools",
+      code: agent ? "agent_needs_tools" : "deliver_needs_tools",
       message: agent
         ? "Narrate Agent requires native tools."
         : "hat deliver: tool requires native tool calling on this connection (capabilities.tools is false)",

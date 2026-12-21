@@ -20,6 +20,8 @@ import { labels } from "../phrase.ts"
 import { narratorMessages, projectModelTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { request, requestDetailed, type Ask, type Common } from "../request.ts"
+import { ExecutionMode } from "../plan.ts"
+import { agentCadence } from "../stage-execution.ts"
 import { compileState, type CompiledState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
 import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
@@ -28,6 +30,7 @@ import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDeliv
 import { branchOf, TranscriptTurn } from "./transcript.ts"
 
 export interface NarrateDocumentInput {
+  execution?: ExecutionMode
   card: Card
   compiledState?: CompiledState
   resolvedTrace: ResolvedTrace
@@ -80,7 +83,8 @@ export interface CompiledPrompt extends NarrateDocument {
  *  hands `assembleNarrate`'s document to its provider, which compiles it once. */
 export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
   const { prefill, ...doc } = assembleNarrate(o)
-  const { format, cache: setting, cadence } = o.wire
+  const { format, cache: setting } = o.wire
+  const cadence = o.execution === "agent" ? agentCadence("narrate", o.wire.cadence) : o.wire.cadence
   const sent = compileCache({ format, setting, cadence, wrapped: !!doc.wrap }, doc.messages)
   return {
     ...doc,
@@ -97,7 +101,9 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
 /** The narrate document, assembled the same for a story's turn, a design-time preview and a caller outside any story;
  *  `prefill`: what the wire takes it under (a refused prefill is the document's `wireError`, and goes out as written). */
 export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { prefill?: boolean | undefined } => {
-  const { card, resolvedTrace: RT, hat, wire: w, state } = o
+  const { card, resolvedTrace: RT, wire: w, state } = o
+  const agent = o.execution === "agent"
+  const hat = agent ? undefined : o.hat
   const R = RT.resolved
   const cardId = card.id
   const by = labels(o.compiledState ?? compileState(card.state))
@@ -193,6 +199,7 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
   const useLive = (m: Slotted) => !m.source?.resourceId || !frozen.has(m.source.resourceId)
   const ask: Ask = {
     stage: "narrate",
+    agent,
     fiction: keptFiction,
     history: o.history,
     ...(o.interlude?.length && { interlude: o.interlude }),
@@ -396,6 +403,7 @@ export const TurnInput = Schema.Struct({
  *  history the narrator reads, what was delivered and recalled for this turn, and the player's line. The model's hat
  *  and wire say, when the caller knows them. */
 export const NarratePromptRequest = Schema.Struct({
+  execution: Schema.optionalKey(ExecutionMode),
   card: Card,
   rows: Schema.optionalKey(StoryRows),
   /** The condition scope (`state`, `derived`, `meta`, `lore`) the card's `when`s read; `{ state }` at the
@@ -446,6 +454,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     r.turns !== undefined ? narratorMessages(projectModelTranscript(branchOf(r.turns))) : (r.history ?? [])
   return {
     card: A.prepared.card,
+    ...(r.execution && { execution: r.execution }),
     compiledState: A.prepared.state,
     resolvedTrace: A.trace,
     lore: A.lore,

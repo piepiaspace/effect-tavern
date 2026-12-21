@@ -446,6 +446,21 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
     connection: { prefill: false, reasoningBack: false, tools: false },
     rows: {},
   })
+  const agent = previewNarrate({
+    facet: "card",
+    card: { id: CardId.make("agent"), fiction: [], greetings: [], guard: [], lore: [], pipeline: { narrate: "agent" } },
+    hat: toolCandidate,
+    connection: { prefill: false, reasoningBack: false, tools: false, hatId: toolCandidate.id, deliver: "tool" },
+    rows: {},
+  })
+  assert.equal(agent.connection.execution, "agent")
+  assert.equal(agent.connection.deliver, undefined)
+  assert.equal(agent.connection.hatId, undefined)
+  assert.equal(agent.connection.toolChoice, undefined)
+  assert.deepEqual(
+    agent.diagnostics.filter((d) => d.level === "error").map((d) => d.code),
+    ["agent_needs_tools"],
+  )
   assert.equal(toolDiagPreview.connection.deliver, "tool")
   assert.equal(
     toolDiagPreview.diagnostics.some((d) => d.code === "deliver_needs_tools"),

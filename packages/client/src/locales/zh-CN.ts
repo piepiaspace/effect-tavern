@@ -1315,6 +1315,7 @@ const zh = {
     messageCount: "{n} 条消息",
     hatActive: "模板：{name}",
     deliverTool: "交付：工具调用",
+    diagAgentNeedsTools: "当前连接不支持叙事 Agent 所需的工具调用",
     diagDeliverNeedsTools: "当前模板使用工具调用交付正文，但所选模型连接不支持工具调用",
     diagDeliverNoPrefill: "当前模板使用工具调用交付正文，请求不能以助手消息预填结尾",
     diagHatNeedsTools: "当前模板包含工具握手消息，但所选模型连接不支持工具调用",

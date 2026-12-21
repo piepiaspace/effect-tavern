@@ -36,6 +36,9 @@ it.effect("a prefill hat stays out of Agent preview and play while fiction and t
   Effect.gen(function* () {
     const preview = previewNarrate({ facet: "card", card, rows, hat, connection, input: { text: "Look." } })
     assert.equal(preview.connection.hatId, undefined)
+    assert.equal(preview.connection.execution, "agent")
+    assert.equal(preview.connection.deliver, undefined)
+    assert.ok(preview.traces.some((t) => t.spans.some((s) => s.source.path === "harness.narrate.agent")))
     assert.equal(preview.wireError, undefined)
     let sent = ""
     const s = makeSession({
@@ -55,7 +58,8 @@ it.effect("a prefill hat stays out of Agent preview and play while fiction and t
     assert.equal(prose(t), "Rain.")
     for (const text of [sent, JSON.stringify(preview.messages)]) {
       assert.doesNotMatch(text, /HAT_START/)
-      for (const mark of ["PACK_FRAME", "CARD_FICTION", "PACK_TAIL"]) assert.ok(text.includes(mark), text)
+      for (const mark of ["PACK_FRAME", "CARD_FICTION", "PACK_TAIL", "deliver tool"])
+        assert.ok(text.includes(mark), text)
     }
   }),
 )

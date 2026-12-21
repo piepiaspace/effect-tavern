@@ -1,33 +1,31 @@
-import type { Message } from "@effect-tavern/provider/src/call.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { zoneOf } from "@effect-tavern/provider/src/cache.ts"
 import { Effect, type JsonPatch, type Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"
 import { holds, lookup, type Cond } from "./cond.ts"
 import { compileLookupWith, lookupDocument } from "./capabilities/lookup.ts"
+import { type PolishInput, codeTargets, planPolish, polishDocument } from "./capabilities/polish.ts"
+import { recordDocument } from "./capabilities/record.ts"
+import { standingContextOf } from "./capabilities/prompt.ts"
+import { mergeKnotPolicies, resolvePolicy, type ExecutionMode } from "./plan.ts"
 import { transcriptOf } from "./capabilities/transcript.ts"
 import { contextLookup, latest, resourcesAt } from "./context.ts"
-import { hostApi } from "./context-engine/prompts.ts"
 import { openTurn } from "./context-engine/pre-turn.ts"
-import { utf8Bytes } from "./context-engine/evidence.ts"
-import { RECORD_STATE_SNAPSHOT_MAX_BYTES } from "./context-engine/shared.ts"
 import { floorAt } from "./derived.ts"
-import { head, staged, standingAt, type Hat, type HeadInput } from "./fragment.ts"
+import { head, standingAt, type Hat, type HeadInput } from "./fragment.ts"
 import { entryResourceId, ResourceId } from "./ids.ts"
-import { resolveWithTrace, type Rows } from "./layer.ts"
+import { catalogsOf, resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { expand, fill } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
-import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
-import { prepareHat } from "./capabilities/prompt-parts.ts"
 import { previewNarrate } from "./preview.ts"
 import { staticGreetingTurn } from "./preview-scene.ts"
 import { prepareCard } from "./assembly.ts"
-import { recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
-import { storybookConds } from "./storybook.ts"
+import { startKnots, settlePureDiverts, storybookConds } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
@@ -105,26 +103,28 @@ const lookupView = (
   pin: ResourceId | undefined,
   state: Schema.Json,
   events: readonly string[],
+  execution: ExecutionMode,
+  model: Model,
 ) => {
   const opening = o.greeting === undefined ? {} : staticGreetingTurn(card, names, o.greeting)
   const note = [opening.note, o.note].filter((x) => x?.trim()).join("\n\n")
   const compiled = compileLookupWith(
     {
       card,
-      execution: card.pipeline?.lookup === "agent" ? "agent" : "direct",
+      execution,
       rows,
       turns: opening.turn ? [transcriptOf(opening.turn)] : [],
       state,
       events,
       input: { text: o.input ?? "", ...(note && { note }), ...(pin && { invoke: [pin] }) },
     },
-    () => undefined,
+    () => o.hat,
     o.preparePure,
   )
   const read = Effect.runSync(Effect.result(compiled))
   if (read._tag === "Failure") throw new Error(read.failure.message)
   const document = lookupDocument(read.success, read.success.execution === "agent")
-  return document?.({ format: "openai-compatible", model: "", prefill: true })
+  return document?.(model)
 }
 
 /** The narrate request the turn after this opening sends, as a preview makes it (preview.ts `previewNarrate`, the
@@ -179,7 +179,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     const t = tokens(body)
     return { tokens: t, text: `${name}  ~${t}\n${indent(body)}` }
   }
-  const at = staged(R, context)
   const standing = standingAt(R.standing, context)
   const frags = [
     ...(stage === "narrate" ? layers : R.frame.filter((f) => (f.role ?? "system") === "system")).map((f) =>
@@ -272,59 +271,62 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
-  const inputText = o.input ?? ""
-  const proseText = o.prose ?? ""
-  const polishTargets =
-    stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
-  const recordCode = card.pipeline?.record === "agent"
-  const fullStateJson = compiled.isEmpty ? undefined : JSON.stringify(recordCode ? compiled.visibleState(s) : s)
-  const recordStateInline =
-    fullStateJson === undefined
-      ? undefined
-      : !recordCode || utf8Bytes(fullStateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES
-        ? fullStateJson
-        : undefined
-  const ask: Ask | undefined =
-    stage === "lookup" || stage === "narrate"
-      ? undefined
-      : stage === "polish"
-        ? {
-            stage,
-            guide: guideOf(polishTargets),
-            prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
-          }
-        : stage === "record"
-          ? recordAsk({
-              state: recordStateInline,
-              schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
-              prose: proseText,
-              hostApi: recordCode ? hostApi("record") : undefined,
-            })
-          : undefined
-  const worn = o.hat && prepareHat(o.hat, R.names)
-  const detailed =
-    ask &&
-    requestDetailed(
-      {
-        frame: at.frame,
-        hasPlayerCharacter: card.hasPlayerCharacter,
-        tail: at.tail,
-        input: { text: inputText, ...(o.note !== undefined ? { note: expand(o.note, R.names) } : {}) },
-      },
-      ask,
-      worn ? { hat: worn.hat, hatSources: worn.sources } : {},
-    )
-  // narrate's and lookup's documents are the ones the turn after this opening sends, through the turn's own paths;
-  // lookup's none when that turn asks no model (nothing it may recall)
+  const book = card.storybook
+  const active = book ? settlePureDiverts(book, startKnots(book), gated, events) : []
+  const knot = mergeKnotPolicies(book?.knots.filter((k) => active.includes(k.id)) ?? []).policy
+  const execution = resolvePolicy({ card: card.pipeline, knot }).stages[stage] === "agent" ? "agent" : "direct"
+  const model: Model = {
+    format: "openai-compatible",
+    model: "",
+    prefill: true,
+    ...(execution === "direct" && o.hat && { hat: o.hat.id }),
+  }
   const fields = Object.fromEntries(Object.entries(o.state ?? {}).map(([p, raw]) => [p, coerce(compiled, s, p, raw)]))
   const narrated = stage === "narrate" ? narrateView(card, rows, o, fields) : undefined
-  const doc = narrated
-    ? [...narrated.messages]
-    : detailed
-      ? detailed.messages
-      : (lookupView(card, rows, o, R.names, pin, s, events) ?? [])
-  const tool = narrated ? narrated.connection.tool : detailed?.tool
-  const wrapped = narrated ? narrated.wrap?.sections.length : detailed?.wrap?.sections.length
+  const document = (): Message[] => {
+    if (narrated) return [...narrated.messages]
+    if (stage === "lookup") return lookupView(card, rows, o, R.names, pin, s, events, execution, model) ?? []
+    const prose = o.prose ?? ""
+    const standingContext = standingContextOf(R, card, gated)
+    const hatOf = () => o.hat
+    if (stage === "polish") {
+      const input: PolishInput = {
+        execution,
+        standingContext,
+        prose,
+        minLength: 0,
+        lexicon: R.lexicon,
+        ...(R.polish && { polish: R.polish }),
+      }
+      const plan = planPolish(input, false)
+      const targets = codeTargets(input, plan)
+      return targets.length ? polishDocument(input, plan, targets, hatOf)(model) : []
+    }
+    if (compiled.isEmpty) return []
+    return recordDocument(
+      {
+        execution,
+        standingContext,
+        stateSpec: compiled,
+        priorState: s,
+        catalogs: catalogsOf(card, rows),
+        context: gated,
+        turns: [],
+        notes: [],
+        scene: {
+          kind: "prose",
+          prose,
+          playerLine: o.input ?? "",
+          ...(o.note && { playerNote: expand(o.note, R.names) }),
+        },
+      },
+      hatOf,
+      execution === "agent",
+    )(model)
+  }
+  const doc = document()
+  const tool = narrated?.connection.tool
+  const wrapped = narrated?.wrap?.sections.length
   const total = tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
 
   const readsLore = stage === "narrate" || stage === "lookup"
@@ -341,6 +343,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       tokens: frags.reduce((n, f) => n + f.tokens, 0),
       text: frags.map((f) => f.text).join("\n"),
     },
+    ...(stage === "polish" && !doc.length && o.prose
+      ? [{ name: "draft (no targets)", tokens: tokens(o.prose), text: o.prose }]
+      : []),
     ...(readsLore ? [{ name: "lore", tokens: 0, text: lore.join("\n") }] : []),
     ...(omittedLines.length ? [{ name: "omitted", tokens: 0, text: omittedLines.join("\n") }] : []),
     ...(!compiled.isEmpty
@@ -353,7 +358,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...sections.map((x) => `\n── ${x.name}${x.tokens ? `  ~${x.tokens} tokens` : ""} ──\n${x.text || "(none)"}`),
     doc.length
       ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`
-      : `\n── ${stage} document: none, the turn asks no model (nothing it may recall) ──`,
+      : `\n── ${stage} document: none, the turn asks no model${stage === "lookup" ? " (nothing it may recall)" : ""} ──`,
     ...doc.map(
       (m, i) =>
         // no connection here: the zone a message closes, which each call compiles for its vendor (provider cache.ts)

@@ -6,8 +6,15 @@ export const REVIEW_MOTIFS =
   "List a motif only when a distinctive image or turn of phrase recurs across multiple scenes above. Give one short description per repeated pattern in motifs, or omit it when none recur. Write each motif in the primary language of <recent_scenes>."
 export const RECORD_STATE =
   "Update only the state fields and events explicitly established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Omit unchanged fields."
-export const POLISH =
-  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
+export const NARRATE_AGENT =
+  "Use read-only tools as needed. Reads do not change the story. Submit the complete final prose only in the text field of the deliver tool. Never write prose outside that call."
+const POLISH =
+  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>.'
+export const polishTask = (agent = false) =>
+  POLISH +
+  (agent
+    ? " Call commit with the replacement for each target keyed by its id. Use plain text without marks for each value. Never continue <draft>."
+    : " Answer each target by its id with plain text alone, no marks, and never continue <draft>.")
 
 const HOST_TS = {
   state: `  namespace state {
@@ -79,12 +86,16 @@ Call \`commit\` directly if you have enough information. Before rewriting a note
 export const DREAM_PICK = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The turns in <turns> are new since the story's notes were last kept. From <notes>, pick the notes these turns touch, directly or sideways (another name, an object, a consequence), that should be checked against them or extended.
 Answer with one JSON object and nothing else: {"inspect":string[]}, the keys most relevant first; an empty list when none.`
 
-const LOOKUP_CRITERIA =
-  "Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from."
+const lookupTask = (delivery: string) =>
+  `Choose the context this turn needs. Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from. ${delivery}`
 
 export const CODE_MODE_PROMPTS = {
-  lookupObj: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Return the catalog resource IDs to deliver in \`deliver\` and any note keys from <notes> to recall in \`recallNotes\` (empty arrays when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
-  lookupAgent: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Use the available tools only for missing evidence. Reads deliver nothing. Call \`commit\` with \`deliver\` (an empty array if none) and optional \`recallNotes\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
+  lookupObj: lookupTask(
+    `Return the catalog resource IDs to deliver in \`deliver\` and any note keys from <notes> to recall in \`recallNotes\` (empty arrays when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
+  ),
+  lookupAgent: lookupTask(
+    `Use the available tools only for missing evidence. Reads deliver nothing. Call \`commit\` with \`deliver\` (an empty array if none) and optional \`recallNotes\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
+  ),
   recordAgent:
     "Use state_validate to check a sparse draft if needed. Call commit with only the state changes and events established in <scene>.",
   recordCode:

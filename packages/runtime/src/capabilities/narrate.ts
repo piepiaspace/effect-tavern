@@ -5,7 +5,6 @@ import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import { agentCadence } from "../stage-execution.ts"
 import { contextLookup, resourcesAt } from "../context.ts"
-import type { ExecutionMode } from "../plan.ts"
 // Narrate: the scene's prose, streamed from the narrate model over the narrate document, which its provider compiles
 // and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once, with
 // the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
@@ -42,7 +41,6 @@ export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _
 export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
   readonly view?: StageView
-  readonly execution?: ExecutionMode
   readonly draft?: DraftTarget
   /** A story's request: the window its `history` was cut to (derived.ts `window`), which its call carries; none, an
    *  outside caller's history goes as given. */
@@ -126,7 +124,11 @@ export const executeNarrate = (
             ),
           }),
         })
-      const document = assembleNarrate({ ...prompt, wire: { format: M.format, reasoningBack: M.reasoningBack } })
+      const document = assembleNarrate({
+        ...prompt,
+        execution: "agent",
+        wire: { format: M.format, reasoningBack: M.reasoningBack },
+      })
       let text = ""
       const deliver = loopTool(
         Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) }),

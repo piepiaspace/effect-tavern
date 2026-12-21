@@ -2,6 +2,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
+import { compileNarratePrompt } from "@effect-tavern/sdk/prompt"
 import { polish } from "@effect-tavern/sdk/polish"
 import { theater } from "@effect-tavern/sdk/record"
 import { chat } from "../../runtime/test/cards/index.ts"
@@ -10,10 +11,16 @@ const names = (o: FakeCall) => o.tools?.flatMap((t) => (t.type === "function" ? 
 const call = (name: string, input: Record<string, unknown>): FakeReply => ({ text: "", toolCalls: [{ name, input }] })
 const scene = { card: chat, input: { text: "Cross the bridge." }, execution: "agent" as const }
 test("only deliver reaches the reader, with the card's line intact and absent history and notes omitted", async () => {
+  const compiled = compileNarratePrompt({ ...scene, wire: { format: "anthropic" } })
+  assert.match(JSON.stringify(compiled.messages), /cacheControl/)
+  const contract = compiled.messages.find((m) => JSON.stringify(m).includes("deliver tool"))
+  assert.ok(contract && typeof contract.content === "string")
+  const lead = contract.content
   let steps = 0
   const model = fake((o) => {
     const tools = names(o)
     assert.ok(tools.includes("deliver"))
+    assert.ok(o.prompt.map(fakeText).join(" ").includes(lead))
     assert.ok(!tools.some((k) => /^(history_|notes_|code_run)/.test(k)))
     assert.match(o.prompt.map(fakeText).join(" "), /Cross the bridge/)
     if (!steps++) return { ...call("lore_catalog", {}), text: "Let me check the map." }
@@ -51,6 +58,8 @@ test("polish checks candidates and splices only assigned targets", async () => {
     minLength: 0,
     lexicon: [{ id: "hand", pattern: "指节.{0,18}?白" }],
     model: fake((o) => {
+      assert.match(o.prompt.map(fakeText).join(" "), /Call commit/)
+      assert.doesNotMatch(o.prompt.map(fakeText).join(" "), /plain text alone/)
       assert.ok(names(o).includes("polish_scan"))
       steps++
       if (steps === 1) return call("polish_scan", { text: "他攥住了缰绳。" })
@@ -70,6 +79,7 @@ test("theater can read the supplied branch and repair an invalid product", async
     scene: { kind: "prose", prose: "The ferry has left." },
     turns: [{ id: 1, prose: "A blue boat." }],
     model: fake((o) => {
+      assert.match(o.prompt.map(fakeText).join(" "), /Call commit/)
       assert.ok(names(o).includes("history_read"))
       assert.ok(!names(o).includes("notes_read"))
       if (!steps++) return call("history_read", { nodeIds: [1] })

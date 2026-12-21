@@ -37,7 +37,14 @@ import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
-import { CODE_MODE_PROMPTS, POLISH, recordTask, REVIEW_MOTIFS, STAGE_ROLE } from "./context-engine/prompts.ts"
+import {
+  CODE_MODE_PROMPTS,
+  NARRATE_AGENT,
+  polishTask,
+  recordTask,
+  REVIEW_MOTIFS,
+  STAGE_ROLE,
+} from "./context-engine/prompts.ts"
 import type {
   DeliveryToolTrace,
   MessageSubzone,
@@ -103,6 +110,7 @@ export type Ask =
   | { stage: "direct"; sleep: "dream"; reference: readonly string[]; task: string } // context-engine/dream.ts
   | {
       stage: "narrate"
+      agent?: boolean
       fiction: readonly Slotted[]
       history: readonly Msg[]
       interlude?: readonly string[] // what this turn's own action told before its prose (its pre's narrative)
@@ -111,7 +119,7 @@ export type Ask =
       state?: string // visible world state snapshot when non-empty
       motifs?: readonly string[] // parent node's active motifs projected into Zone 4 (#332)
     }
-  | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
+  | { stage: "polish"; agent?: boolean; guide: readonly string[]; prose: string; motifs?: readonly string[] }
   | {
       stage: "record"
       state?: string // current state JSON snapshot (omitted when > 16 KiB in codeMode)
@@ -757,9 +765,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         for (const hm of item.messages) pushHeadHat("hat-lead", hm)
       }
 
-      if (tool) {
-        const lead = expand(DELIVER, { tool: tool.name })
-        const source = builtIn("narrate.deliver")
+      if (tool || a.agent) {
+        const lead = tool ? expand(DELIVER, { tool: tool.name }) : NARRATE_AGENT
+        const source = builtIn(tool ? "narrate.deliver" : "narrate.agent")
         pushHead("lead", "system", lead, [{ start: 0, end: lead.length, kind: "lead", source }], source)
       }
       const writing = writingBlocks(c)
@@ -926,7 +934,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           tagged(
             "draft",
             a.prose,
-            POLISH,
+            polishTask(a.agent),
             ...(a.motifs?.length
               ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
               : []),
@@ -951,6 +959,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             "scene",
             c.hasPlayerCharacter === false ? a.prose : sceneBody(c.input, a.prose),
             a.asks?.length ? a.asks.join("\n") : recordTask(a),
+            ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
           ),
         ],
         traces: [],

@@ -169,6 +169,12 @@ test("view supports pack/plain, polish stage, input/note, pin section unlock, an
   assert.ok(polishView.text.includes("<guide>"))
   assert.ok(polishView.text.includes("- cliche:"))
 
+  const agent = { ...card, pipeline: { polish: "agent", narrate: "agent" } } as const
+  const polishAgent = view(agent, { pack }, { stage: "polish", prose: "灯火仿佛梦境一般摇晃。" })
+  assert.match(polishAgent.text, /Call commit/)
+  assert.doesNotMatch(polishAgent.text, /plain text alone/)
+  assert.match(view(agent, { pack }).text, /deliver tool/)
+
   const lookupPinned = view(card, { pack }, { stage: "lookup", pin: "pack:noir/guide", input: "雨夜镜头" })
   assert.ok(lookupPinned.text.includes("pack:noir/guide#rain"))
 

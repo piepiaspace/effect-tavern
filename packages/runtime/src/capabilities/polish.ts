@@ -167,6 +167,7 @@ export const polishDocument = (
     hatOf,
   )({
     stage: "polish",
+    agent: input.execution === "agent",
     guide: guideOf(targets),
     motifs: plan.motifs,
     prose: marked(input.prose, targets),

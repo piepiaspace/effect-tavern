@@ -137,6 +137,7 @@ views:
     const vJson = JSON.parse(viewed.out) as { text: string; omitted: unknown[]; holes: string[] }
     assert.ok(vJson.text.includes("Keep sentences crisp."))
     assert.ok(vJson.text.includes("Draft line."))
+    assert.match(vJson.text, /polish document: none/)
     assert.ok(Array.isArray(vJson.omitted))
     assert.ok(Array.isArray(vJson.holes))
 

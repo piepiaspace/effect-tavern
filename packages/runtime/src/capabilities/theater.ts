@@ -57,6 +57,7 @@ export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | un
       hatOf,
     )({
       stage: "record",
+      agent: input.execution === "agent",
       state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
       asks: [`${t.id}: ${theaterAsk(t, context)}`],
       prose,
