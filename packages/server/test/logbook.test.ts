@@ -783,10 +783,6 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
         { lang: "zh", color: false, full: false },
       ),
     )
-  // A last `inspect` taken as the commit is still over budget
-  const taken = { status: "completed", degraded: "inspect_as_commit" }
-  assert.ok(landed(call("lookup", 50, u(0, 0), { out: taken }).e as Call)[0].includes("lookup 超出预算"))
-
   // A decision precheck with verdict "skip" (no downstream fallback) prints `预检` without `转交`
   const skipped = landed(
     call("polish", 50, u(0, 0), { via: "decision", out: { verdict: "skip", error: "blocked:safety" } }).e as Call,

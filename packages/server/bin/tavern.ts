@@ -27,7 +27,7 @@ import {
 } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
-import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import { PIPELINE_STAGES, type PipelineStage, type PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   APP_DEFAULT_RECENT_TOKENS,
   type WindowBudget,
@@ -553,15 +553,17 @@ const tree = (world: World) => {
   )
 
   const storyId = Argument.Int("id").pipe(Argument.withDescription("numeric story id"))
-  const MODES = { on: true, off: false, card: undefined } as const
-  /** One `stage=on|off|card` of `story policy`: the stage and what the story says of it (undefined: the card's). */
-  const stageSetting = (s: string): Option.Option<readonly [PipelineStage, boolean | undefined]> => {
-    const [stage = "", mode = ""] = s.split("=")
-    return (PIPELINE_STAGES as readonly string[]).includes(stage) && Object.hasOwn(MODES, mode)
-      ? Option.some([stage as PipelineStage, MODES[mode as keyof typeof MODES]])
-      : Option.none()
+  type Setting = { [K in PipelineStage]: readonly [K, PipelinePolicy[K]] }[PipelineStage]
+  const stageSetting = (s: string): Option.Option<Setting> => {
+    const [name, mode, extra] = s.split("=")
+    const stage = PIPELINE_STAGES.find((stage) => stage === name)
+    if (!stage || extra !== undefined) return Option.none()
+    if (mode === "card" || mode === "off") return Option.some([stage, mode === "off" ? false : undefined] as Setting)
+    if (stage === "offstage") return mode === "on" ? Option.some([stage, true] as const) : Option.none()
+    return mode === "direct" || mode === "agent" ? Option.some([stage, mode] as const) : Option.none()
   }
-  const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
+  const policyWord = (v: PipelinePolicy[PipelineStage] | "off") =>
+    v === undefined ? "card" : typeof v === "string" ? v : v ? "on" : "off"
   /** A ceiling as typed: tokens, `none` (no ceiling of the player's), or `default` (the app's: undefined). */
   const ceilingOf = (s: string): Option.Option<WindowSetting | undefined> =>
     s === "default"
@@ -654,10 +656,10 @@ const tree = (world: World) => {
         "policy",
         {
           id: storyId,
-          set: Argument.String("stage=on|off|card").pipe(
-            Argument.filterMap(stageSetting, (s) => `${s} is not stage=on|off|card (${PIPELINE_STAGES.join(", ")})`),
+          set: Argument.String("stage=direct|agent|off|card").pipe(
+            Argument.filterMap(stageSetting, (s) => `${s}: use stage=direct|agent|off|card or offstage=on|off|card`),
             Argument.withDescription(
-              `a stage (${PIPELINE_STAGES.join(", ")}) forced on, closed, or following the card`,
+              `a stage (${PIPELINE_STAGES.join(", ")}) direct, agent, off or card (offstage uses on/off/card)`,
             ),
             Argument.variadic(),
           ),
@@ -667,16 +669,17 @@ const tree = (world: World) => {
             const story = StoryId.make(id)
             const row = (await host.list()).find((s) => s.id === story)
             if (!row) throw new Error(`no story ${id}`)
-            const next: { -readonly [K in PipelineStage]?: boolean } = { ...row.policy }
+            const next: { -readonly [K in PipelineStage]?: PipelinePolicy[K] } = { ...row.policy }
             for (const [stage, v] of set) {
               if (v === undefined) delete next[stage]
+              else if (stage === "offstage") next.offstage = v
               else next[stage] = v
             }
             const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
             // the plan a line at the head would run, as the story's view carries it (resolved on the server)
             const { plan } = await host.card(story)
             const runs = (s: PipelineStage) =>
-              plan && "stages" in plan ? [plan.stages[s] ? "on" : "off", plan.from[s]] : []
+              plan && "stages" in plan ? [policyWord(plan.stages[s]), plan.from[s]] : []
             const refused = plan && "conflict" in plan ? [plan.conflict] : []
             out(
               c.json
@@ -684,13 +687,13 @@ const tree = (world: World) => {
                 : [
                     `Story ${id}`,
                     ...PIPELINE_STAGES.map((s) => [s, policyWord(policy?.[s]), ...runs(s)].join("\t")),
-                    ...refused.map((k) => `conflict\t${k.stage}\t${k.off} off\t${k.on} on`),
+                    ...refused.map((k) => `conflict\t${k.stage}\t${k.left}\t${k.right}`),
                   ].join("\n"),
             )
           }),
       ).pipe(
         Command.withDescription(
-          "Show a story's stage policy and the plan a line at its head would run (each stage on or off, and what decided it), or set stages of the policy (stage=on|off|card)",
+          "Show each stage’s policy, resolved mode and source at the story head. Set a mode or use card to clear the override.",
         ),
       ),
       Command.make("window", { id: storyId }, ({ id }) =>

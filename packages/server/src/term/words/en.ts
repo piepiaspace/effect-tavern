@@ -58,7 +58,7 @@ export const en: Table = {
   "protocol-conflict": (f) => ({
     what: "This model cannot take the request as it is set up",
     why: f.message,
-    next: "Change the conversation's Run settings (its tools, hat or sampling), or pick another model.",
+    next: "For an agent stage, choose a model with tools or set the stage to direct. Check the template and sampling settings too.",
   }),
   "port-in-use": (f) => ({
     what: f.port ? `Port ${f.port} is already in use` : "The port is already in use",

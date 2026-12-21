@@ -149,6 +149,12 @@ function capability(error: CapabilityError, message: string): Diagnosis {
   switch (error.code) {
     case "no-model":
       return { facts: { code: "no-model", message }, httpStatus: 400, detail }
+    case "protocol-conflict":
+      return {
+        facts: { code: error.code, message },
+        httpStatus: 409,
+        detail: { ...detail, conflicts: (error.fault as Fault)?.conflicts },
+      }
     case "model-fault": {
       const fault = error.fault as Fault | undefined // asCapabilityError keeps the provider's facts (fault.ts readFault)
       return {
@@ -193,6 +199,7 @@ export const diagnose = (cause: unknown, routeStatus = 400): Diagnosis => {
       return { facts: { code: "no-file", message: e.message, errno: e.code, file: e.path }, httpStatus: 404 }
   }
   const facts = readFault(e)
+  if (facts.code === "protocol-conflict") return { facts, httpStatus: 409, detail: { conflicts: facts.conflicts } }
   return { facts, httpStatus: facts.code === "internal" ? 500 : 502 }
 }
 

@@ -47,7 +47,7 @@ export const zh: Table = {
   "protocol-conflict": (f) => ({
     what: "这个模型接不了按现在设置发出的请求",
     why: f.message,
-    next: "改一下这个对话的运行设置（工具、帽子或采样），或换一个模型。",
+    next: "Agent 阶段请选支持工具的模型，或把该阶段改为 direct。也可检查模板和采样设置。",
   }),
   "port-in-use": (f) => ({
     what: f.port ? `端口 ${f.port} 已被占用` : "端口已被占用",

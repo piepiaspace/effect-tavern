@@ -357,3 +357,25 @@ test("card code a caller sends runs in the host's QuickJS sandbox, under its lim
   )
   assert.deepEqual(((await escape.json()) as { state: unknown }).state, { hp: 0 })
 })
+
+test("an agent on a text-only connection keeps the protocol conflict over HTTP and SSE", async () => {
+  const { handler } = tavern({ data: open(":memory:"), model: () => ({ ...scripted, tools: false }), pinned: true })
+  const reply = await post(handler, "polish", { ...polishInput, execution: "agent" })
+  assert.equal(reply.status, 409)
+  type Failure = { code: string; conflicts: { code: string }[] }
+  const check = (f: Failure) => {
+    assert.equal(f.code, "protocol-conflict")
+    assert.deepEqual(
+      f.conflicts.map((c) => c.code),
+      ["tools-unsupported"],
+    )
+  }
+  check((await reply.json()) as Failure)
+  const stream = await post(handler, "narrate", { card: chat, input: { text: "Knock." }, execution: "agent" })
+  const failures: Failure[] = []
+  await readTurnEvents(stream.body!, (frame: Failure & { kind: string }) => {
+    if (frame.kind === "error") failures.push(frame)
+  })
+  assert.equal(failures.length, 1)
+  check(failures[0])
+})

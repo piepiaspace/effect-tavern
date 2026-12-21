@@ -127,21 +127,24 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const fresh = await told()
     assert.deepEqual(fresh.policy, null)
     assert.ok(
-      Object.values(fresh.plan.stages).every(Boolean) && Object.values(fresh.plan.from).every((s) => s === "default"),
+      Object.entries(fresh.plan.stages).every(([stage, mode]) => mode === (stage === "offstage" ? true : "direct")) &&
+        Object.values(fresh.plan.from).every((s) => s === "default"),
     )
-    const closed = await told("dream=off", "record=on")
-    assert.deepEqual(closed.policy, { dream: false, record: true })
+    const closed = await told("dream=off", "record=agent")
+    assert.deepEqual(closed.policy, { dream: false, record: "agent" })
     assert.deepEqual(
-      [closed.plan.stages.dream, closed.plan.from.dream, closed.plan.from.record],
-      [false, "story", "story"],
+      [closed.plan.stages.dream, closed.plan.from.dream, closed.plan.stages.record, closed.plan.from.record],
+      ["off", "story", "agent", "story"],
     )
-    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: true })
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: "agent" })
     // one stage at a time: the rest stand; `card` hands a stage back to the card
+    assert.deepEqual(await policy("record=direct"), { id, policy: { dream: false, record: "direct" } })
+    assert.equal((await run(["story", "policy", String(id), "offstage=agent"])).code, 2)
     assert.deepEqual(await policy("record=card", "offstage=off"), { id, policy: { dream: false, offstage: false } })
     assert.equal(
       await done("story", "policy", String(id)),
       `Story ${id}\n` +
-        ["lookup", "narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\ton\tdefault\n`).join("") +
+        ["lookup", "narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\tdirect\tdefault\n`).join("") +
         "offstage\toff\toff\tstory\ndream\toff\toff\tstory\n",
     )
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
