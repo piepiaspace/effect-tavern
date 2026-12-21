@@ -1,0 +1,162 @@
+// Conversation-scoped indexing and visual batching for Agent trace (#352): builds the draft/receipt name maps in one
+// pass over the chosen branch's turns, and folds consecutive batchable read/simulation calls into compact groups.
+import type { ChatLivePart, ChatLiveStep, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { TargetKind } from "./chat-activity.ts"
+
+export interface DraftRef {
+  readonly title?: string
+  readonly card?: string
+}
+export interface ReceiptTarget {
+  readonly kind: TargetKind
+  readonly id: string
+}
+/** Conversation-scoped index of drafts and receipts built in one pass over the active branch's turns. */
+export interface ChatIndex {
+  readonly retired: ReadonlyMap<string, "replaced" | "withdrawn">
+  readonly drafts: ReadonlyMap<string, DraftRef>
+  readonly receipts: ReadonlyMap<string, ReceiptTarget>
+}
+
+export const EMPTY_INDEX: ChatIndex = {
+  retired: new Map(),
+  drafts: new Map(),
+  receipts: new Map(),
+}
+
+type Rec = Readonly<Record<string, unknown>>
+const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined)
+const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : [])
+const KINDS = new Set<string>(["routing", "provider", "persona", "hat", "pack", "card"])
+const isKind = (v: unknown): v is TargetKind => typeof v === "string" && KINDS.has(v)
+
+/** Operations safe to visually fold when called consecutively 2+ times in a chain. */
+const BATCHABLE = new Set([
+  "read_output",
+  "docs_read",
+  "cards_read",
+  "docs_search",
+  "cards_validate",
+  "prompt_preview",
+  "world_act",
+  "world_holds",
+  "world_patch",
+  "world_story",
+])
+
+export type TraceEntry =
+  | { readonly type: "reasoning"; readonly text: string }
+  | { readonly type: "tool-call"; readonly call: ChatLiveToolCall }
+  | { readonly type: "batch"; readonly name: string; readonly calls: readonly ChatLiveToolCall[] }
+
+/** Fold consecutive calls of the same batchable read/simulation tool into compact batch entries. */
+export const groupTraceParts = (parts: readonly Exclude<ChatLivePart, { type: "text" }>[]): TraceEntry[] => {
+  const out: TraceEntry[] = []
+  let i = 0
+  while (i < parts.length) {
+    const part = parts[i]
+    if (part.type === "reasoning") {
+      out.push(part)
+      i++
+      continue
+    }
+    const name = part.call.name
+    if (BATCHABLE.has(name)) {
+      let j = i + 1
+      while (
+        j < parts.length &&
+        parts[j].type === "tool-call" &&
+        (parts[j] as { call: ChatLiveToolCall }).call.name === name
+      )
+        j++
+      if (j - i >= 2) {
+        out.push({
+          type: "batch",
+          name,
+          calls: parts.slice(i, j).map((p) => (p as { call: ChatLiveToolCall }).call),
+        })
+        i = j
+        continue
+      }
+    }
+    out.push(part)
+    i++
+  }
+  return out
+}
+
+/** Build the conversation's draft/receipt index in one pass over the chosen branch's turns. */
+export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]): ChatIndex => {
+  const retired = new Map<string, "replaced" | "withdrawn">()
+  const drafts = new Map<string, DraftRef>()
+  const receipts = new Map<string, ReceiptTarget>()
+  const putDraft = (id: string | undefined, ref: DraftRef) => {
+    if (!id || (!ref.title && !ref.card)) return
+    const prev = drafts.get(id)
+    drafts.set(id, {
+      ...(ref.title || prev?.title ? { title: ref.title ?? prev?.title } : {}),
+      ...(ref.card || prev?.card ? { card: ref.card ?? prev?.card } : {}),
+    })
+  }
+  const putReceipt = (id: string | undefined, kind: unknown, targetId: unknown) => {
+    const tid = str(targetId)
+    if (id && isKind(kind) && tid) receipts.set(id, { kind, id: tid })
+  }
+  for (const { steps } of turns)
+    for (const { parts } of steps)
+      for (const part of parts) {
+        if (part.type !== "tool-call") continue
+        const c = part.call
+        if (c.status !== "completed") continue
+        const input = rec(c.input)
+        const output = c.output?.storage === "inline" ? rec(c.output.value) : {}
+        if (c.name === "cards_draft") {
+          const d = rec(output["draft"])
+          const edit = rec(input["edit"])
+          const draftId = c.draftId ?? str(d["id"])
+          // A large diff can put the output in a blob. A new draft id confirms the edit succeeded.
+          const replacedId = str(output["replaced"]) ?? (draftId ? str(edit["draft"]) : undefined)
+          if (replacedId) retired.set(replacedId, "replaced")
+          const prior = replacedId ? drafts.get(replacedId) : undefined
+          putDraft(draftId, {
+            title: str(d["title"]) ?? str(rec(input["card"])["title"]) ?? prior?.title,
+            card: str(d["card"]) ?? str(edit["card"]) ?? str(rec(input["card"])["id"]) ?? prior?.card,
+          })
+        } else if (c.name === "cards_discard") {
+          const id = str(output["withdrawn"])
+          if (id) retired.set(id, "withdrawn")
+        } else if (c.name === "cards_list") {
+          for (const entry of list(output["drafts"]).map(rec)) {
+            putDraft(str(entry["id"]), {
+              title: str(entry["title"]),
+              card: str(entry["edits"]) ?? str(entry["card"]),
+            })
+          }
+        } else if (c.name === "cards_read") {
+          const d = rec(output["draft"])
+          const id = str(d["id"]) ?? str(input["draft"])
+          if (id) {
+            putDraft(id, {
+              title: str(d["title"]) ?? str(rec(output["card"])["title"]),
+              card: str(d["edits"]) ?? str(d["card"]) ?? str(rec(output["card"])["id"]),
+            })
+          }
+        } else if (c.name === "config_apply") {
+          const r = rec(output["receipt"])
+          const t = rec(input["target"])
+          putReceipt(c.receiptId ?? str(r["id"]), r["targetKind"] ?? t["kind"], r["targetId"] ?? t["id"])
+        } else if (c.name === "receipts_list") {
+          for (const view of list(output["receipts"]).map(rec)) {
+            const r = rec(view["receipt"])
+            putReceipt(str(r["id"]), r["targetKind"], r["targetId"])
+          }
+        } else if (c.name === "receipts_undo") {
+          const r = rec(output["receipt"])
+          putReceipt(str(r["id"]) ?? str(input["id"]), r["targetKind"], r["targetId"])
+        }
+      }
+  return { retired, drafts, receipts }
+}
+
+export const retiredDrafts = (turns: readonly { steps: readonly ChatLiveStep[] }[]) => chatIndex(turns).retired

@@ -3,35 +3,25 @@
 // say a call through `describe`, so one call reads the same wherever it shows. No DOM and no words here: verbs,
 // errors and results are dictionary keys, objects are the model's own text or a name the library / conversation gives
 // for an id (`Names`).
-import type { ChatLivePart, ChatLiveToolCall, ChatLiveStep } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatLivePart, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { OrbState } from "thinking-orbs/engine"
 import type { Key } from "./i18n.ts"
+
+export {
+  chatIndex,
+  EMPTY_INDEX,
+  groupTraceParts,
+  retiredDrafts,
+  type ChatIndex,
+  type DraftRef,
+  type ReceiptTarget,
+  type TraceEntry,
+} from "./chat-index.ts"
 
 export type TargetKind = "routing" | "provider" | "persona" | "hat" | "pack" | "card"
 export type NameKind = TargetKind | "setting" | "draft" | "receipt"
 /** A row's name by its kind and id (library assets, settings without a known kind, or conversation drafts/receipts). */
 export type Names = (kind: NameKind, id: string) => string | undefined
-
-export interface DraftRef {
-  readonly title?: string
-  readonly card?: string
-}
-export interface ReceiptTarget {
-  readonly kind: TargetKind
-  readonly id: string
-}
-/** Conversation-scoped index of drafts and receipts built in one pass over the active branch's turns. */
-export interface ChatIndex {
-  readonly retired: ReadonlyMap<string, "replaced" | "withdrawn">
-  readonly drafts: ReadonlyMap<string, DraftRef>
-  readonly receipts: ReadonlyMap<string, ReceiptTarget>
-}
-
-export const EMPTY_INDEX: ChatIndex = {
-  retired: new Map(),
-  drafts: new Map(),
-  receipts: new Map(),
-}
 
 export interface Phrase {
   readonly key: Key
@@ -42,9 +32,13 @@ export interface Line {
   readonly verb: Key
   /** The verb while the model is still writing the call's arguments, when that reads differently. */
   readonly writing?: Key
-  /** What the call touches: a name, a query, a path. The model's or the library's own text, never translated. */
+  /** Single named object (card title, doc title, query). Rendered as one tactile chip. */
   readonly object?: string
-  /** Localized labels (e.g. a kind of setting, or the operations a script ran) when the line has no named object. */
+  /** Multiple distinct named objects, rendered as separate chips (never joined with middle dots). */
+  readonly items?: readonly string[]
+  /** Extra objects beyond `items` when capped. */
+  readonly itemsMore?: number
+  /** Localized labels (e.g. a kind of setting, or the operations a script ran) rendered as separate chips. */
   readonly kinds?: readonly Key[]
   /** Extra entries beyond `kinds` when a list was capped. */
   readonly kindsMore?: number
@@ -114,8 +108,17 @@ const VERB_OF_OP: Readonly<Record<string, Key>> = {
   "diagnostics.messages": "trace.diagnostics",
 }
 
-const few = (items: readonly string[], max = 3): string | undefined =>
-  items.length ? items.slice(0, max).join(" · ") + (items.length > max ? ` +${items.length - max}` : "") : undefined
+const MAX_CHIPS = 2
+const cap = <T>(items: readonly T[], max = MAX_CHIPS): { readonly head: readonly T[]; readonly more: number } => ({
+  head: items.slice(0, max),
+  more: Math.max(0, items.length - max),
+})
+
+/** Normalize an op name from any surface spelling (`world.act`, `world_act`, `host.world.act`). */
+const opVerb = (raw: string): Key | undefined => {
+  const bare = raw.trim().replace(/^host\./, "")
+  return VERB_OF_OP[bare] ?? VERB_OF_OP[bare.replaceAll("_", ".")]
+}
 
 /** A write's target as the reader knows it: the row's name, else its id; the routing is the one row of its kind. */
 const target = (v: unknown, names: Names): { object?: string; kinds?: readonly Key[] } => {
@@ -137,81 +140,6 @@ const draftName = (v: unknown, names: Names): string | undefined => {
   const id = str(v)
   return id ? names("draft", id) : undefined
 }
-
-/** Build the conversation's draft/receipt index in one pass over the chosen branch's turns. */
-export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]): ChatIndex => {
-  const retired = new Map<string, "replaced" | "withdrawn">()
-  const drafts = new Map<string, DraftRef>()
-  const receipts = new Map<string, ReceiptTarget>()
-  const putDraft = (id: string | undefined, ref: DraftRef) => {
-    if (!id || (!ref.title && !ref.card)) return
-    const prev = drafts.get(id)
-    drafts.set(id, {
-      ...(ref.title || prev?.title ? { title: ref.title ?? prev?.title } : {}),
-      ...(ref.card || prev?.card ? { card: ref.card ?? prev?.card } : {}),
-    })
-  }
-  const putReceipt = (id: string | undefined, kind: unknown, targetId: unknown) => {
-    const tid = str(targetId)
-    if (id && isKind(kind) && tid) receipts.set(id, { kind, id: tid })
-  }
-  for (const { steps } of turns)
-    for (const { parts } of steps)
-      for (const part of parts) {
-        if (part.type !== "tool-call") continue
-        const c = part.call
-        if (c.status !== "completed") continue
-        const input = rec(c.input)
-        const output = c.output?.storage === "inline" ? rec(c.output.value) : {}
-        if (c.name === "cards_draft") {
-          const d = rec(output["draft"])
-          const edit = rec(input["edit"])
-          const draftId = c.draftId ?? str(d["id"])
-          // A large diff can put the output in a blob. A new draft id confirms the edit succeeded.
-          const replacedId = str(output["replaced"]) ?? (draftId ? str(edit["draft"]) : undefined)
-          if (replacedId) retired.set(replacedId, "replaced")
-          const prior = replacedId ? drafts.get(replacedId) : undefined
-          putDraft(draftId, {
-            title: str(d["title"]) ?? str(rec(input["card"])["title"]) ?? prior?.title,
-            card: str(d["card"]) ?? str(edit["card"]) ?? str(rec(input["card"])["id"]) ?? prior?.card,
-          })
-        } else if (c.name === "cards_discard") {
-          const id = str(output["withdrawn"])
-          if (id) retired.set(id, "withdrawn")
-        } else if (c.name === "cards_list") {
-          for (const entry of list(output["drafts"]).map(rec)) {
-            putDraft(str(entry["id"]), {
-              title: str(entry["title"]),
-              card: str(entry["edits"]) ?? str(entry["card"]),
-            })
-          }
-        } else if (c.name === "cards_read") {
-          const d = rec(output["draft"])
-          const id = str(d["id"]) ?? str(input["draft"])
-          if (id) {
-            putDraft(id, {
-              title: str(d["title"]) ?? str(rec(output["card"])["title"]),
-              card: str(d["edits"]) ?? str(d["card"]) ?? str(rec(output["card"])["id"]),
-            })
-          }
-        } else if (c.name === "config_apply") {
-          const r = rec(output["receipt"])
-          const t = rec(input["target"])
-          putReceipt(c.receiptId ?? str(r["id"]), r["targetKind"] ?? t["kind"], r["targetId"] ?? t["id"])
-        } else if (c.name === "receipts_list") {
-          for (const view of list(output["receipts"]).map(rec)) {
-            const r = rec(view["receipt"])
-            putReceipt(str(r["id"]), r["targetKind"], r["targetId"])
-          }
-        } else if (c.name === "receipts_undo") {
-          const r = rec(output["receipt"])
-          putReceipt(str(r["id"]) ?? str(input["id"]), r["targetKind"], r["targetId"])
-        }
-      }
-  return { retired, drafts, receipts }
-}
-
-export const retiredDrafts = (turns: readonly { steps: readonly ChatLiveStep[] }[]) => chatIndex(turns).retired
 
 const validated = (out: Rec): Pick<Line, "result" | "amiss"> => {
   if (typeof out["ok"] !== "boolean") return {}
@@ -249,28 +177,51 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         object: str(i["query"]),
         ...(Array.isArray(o["results"]) && { result: count("trace.hits", o["results"].length) }),
       }
-    case "catalog_inspect":
+    case "catalog_inspect": {
+      const raw = list(i["names"]).filter((n): n is string => typeof n === "string" && !!n.trim())
+      const verbs: Key[] = []
+      const docs: string[] = []
+      for (const n of raw) {
+        const v = opVerb(n)
+        if (v) {
+          if (!verbs.includes(v)) verbs.push(v)
+        } else if (!docs.includes(n)) docs.push(n)
+      }
+      const total = verbs.length + docs.length
+      const pickedVerbs = verbs.slice(0, MAX_CHIPS)
+      const pickedDocs = docs.slice(0, Math.max(0, MAX_CHIPS - pickedVerbs.length))
+      const extra = Math.max(0, total - pickedVerbs.length - pickedDocs.length)
       return {
         orb: "searching",
         verb: "trace.catalogInspect",
-        object: few(list(i["names"]).filter((n) => typeof n === "string")),
+        ...(pickedVerbs.length && { kinds: pickedVerbs }),
+        ...(pickedDocs.length && { items: pickedDocs }),
+        ...(extra > 0 && { kindsMore: extra }),
       }
+    }
     case "config_read": {
       // The settings it names, by the names its answer or the library gives them; with none named it reads them all.
       const ids = list(i["ids"]).filter((v): v is string => typeof v === "string")
       const read = list(o["targets"]).map(rec)
-      const named = ids
-        .filter((id) => id !== "routing")
-        .map((id) => {
-          const t = read.find((r) => r["id"] === id)
-          const kind = t?.["kind"]
-          return str(t?.["name"]) ?? (isKind(kind) ? names(kind, id) : undefined) ?? names("setting", id) ?? id
-        })
+      const named = [
+        ...new Set(
+          ids
+            .filter((id) => id !== "routing")
+            .map((id) => {
+              const t = read.find((r) => r["id"] === id)
+              const kind = t?.["kind"]
+              return str(t?.["name"]) ?? (isKind(kind) ? names(kind, id) : undefined) ?? names("setting", id) ?? id
+            }),
+        ),
+      ]
+      const hasRouting = ids.includes("routing")
+      const { head, more } = cap(named, hasRouting ? Math.max(1, MAX_CHIPS - 1) : MAX_CHIPS)
       return {
         orb: "searching",
         verb: "trace.configRead",
-        ...(named.length && { object: few(named) }),
-        ...(ids.includes("routing") && { kinds: [KIND.routing] }),
+        ...(head.length && { items: head }),
+        ...(more > 0 && { itemsMore: more }),
+        ...(hasRouting && { kinds: [KIND.routing] }),
       }
     }
     case "config_propose": {
@@ -382,17 +333,19 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         ...new Set(
           list(o["calls"]).flatMap((c) => {
             const name = str(rec(c)["name"])
-            return name && VERB_OF_OP[name] ? [VERB_OF_OP[name]] : []
+            const v = name ? opVerb(name) : undefined
+            return v ? [v] : []
           }),
         ),
       ]
+      const { head, more } = cap(verbs)
       const failed = list(o["calls"]).filter((c) => rec(c)["status"] === "error").length
       return {
         orb: "solving",
         verb: "trace.codeRun",
         writing: "trace.codeRunWriting",
-        ...(verbs.length && { kinds: verbs.slice(0, 3) }),
-        ...(verbs.length > 3 && { kindsMore: verbs.length - 3 }),
+        ...(head.length && { kinds: head }),
+        ...(more > 0 && { kindsMore: more }),
         ...(failed && { result: count("trace.failedCalls", failed), amiss: true }),
       }
     }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { test } from "vite-plus/test"
-import { chatIndex, describe, errorKey, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
+import { chatIndex, describe, errorKey, groupTraceParts, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
 
 const table: Record<string, string> = {
   "card:ferry": "渡口",
@@ -107,8 +107,10 @@ test("a call names what it touches by the library's name, and what came of it", 
     verb: "trace.cardsRead",
     object: "渡口",
   })
-  // config_read resolves setting ids via names("setting", id) even before output arrives
-  assert.equal(describe(call("config_read", { ids: ["pack-1"] }, undefined, "running"), names).object, "默认写作包")
+  // config_read resolves setting ids via names("setting", id) into chips even before output arrives
+  assert.deepEqual(describe(call("config_read", { ids: ["pack-1"] }, undefined, "running"), names).items, [
+    "默认写作包",
+  ])
   const read = describe(
     call(
       "config_read",
@@ -123,7 +125,7 @@ test("a call names what it touches by the library's name, and what came of it", 
     ),
     names,
   )
-  assert.deepEqual([read.object, read.kinds], ["默认写作包 · 旧帽", ["settings.routing"]])
+  assert.deepEqual([read.kinds, read.items, read.itemsMore], [["settings.routing"], ["默认写作包"], 1])
   const applied = describe(
     call("config_apply", { target: { kind: "pack", id: "pack-1" }, changes: [{ path: "/a", from: 1, to: 2 }] }),
     names,
@@ -141,7 +143,7 @@ test("a finding against the model is amiss, a clean one is not", () => {
   assert.deepEqual([good.result, good.amiss], [{ key: "trace.passed" }, undefined])
 })
 
-test("a script summarizes its host calls as localized verb keys, capped at three", () => {
+test("a script and catalog_inspect summarize ops as localized verb keys, capped at two", () => {
   const ran = describe(
     call(
       "code_run",
@@ -159,9 +161,39 @@ test("a script summarizes its host calls as localized verb keys, capped at three
     ),
     names,
   )
-  assert.deepEqual(ran.kinds, ["trace.worldAct", "trace.worldPatch", "trace.worldHolds"])
-  assert.equal(ran.kindsMore, 2)
+  assert.deepEqual(ran.kinds, ["trace.worldAct", "trace.worldPatch"])
+  assert.equal(ran.kindsMore, 3)
   assert.deepEqual(ran.result, { key: "trace.failedCalls", params: { n: 1 } })
+
+  const inspected = describe(
+    call("catalog_inspect", { names: ["world.act", "world.story", "prompt.narrate", "Card"] }),
+    names,
+  )
+  assert.deepEqual(inspected.kinds, ["trace.worldAct", "trace.worldStory"])
+  assert.equal(inspected.kindsMore, 2)
+})
+
+test("groupTraceParts folds consecutive batchable calls without touching single or non-batchable calls", () => {
+  const part = (c: never) => ({ type: "tool-call" as const, call: c })
+  const think = { type: "reasoning" as const, text: "hmm" }
+  const grouped = groupTraceParts([
+    part(call("docs_read", { id: "a" })),
+    part(call("docs_read", { id: "b" })),
+    part(call("docs_read", { id: "c" })),
+    think,
+    part(call("read_output", { hash: "1" })),
+    part(call("read_output", { hash: "2" })),
+    part(call("cards_draft", { card: { id: "x" } })),
+    part(call("cards_draft", { card: { id: "y" } })),
+  ])
+  assert.equal(grouped.length, 5)
+  assert.equal(grouped[0].type, "batch")
+  if (grouped[0].type === "batch") assert.equal(grouped[0].calls.length, 3)
+  assert.equal(grouped[1].type, "reasoning")
+  assert.equal(grouped[2].type, "batch")
+  if (grouped[2].type === "batch") assert.equal(grouped[2].calls.length, 2)
+  assert.equal(grouped[3].type, "tool-call")
+  assert.equal(grouped[4].type, "tool-call")
 })
 
 test("structured tool error codes map to short localized phrases", () => {

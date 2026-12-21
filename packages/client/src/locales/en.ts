@@ -99,6 +99,7 @@ const en: Dict = {
     withdrawn: "Withdrawn",
     thought: "Reasoned",
     steps: "{n|action|actions}",
+    doneSteps: "Completed {n|action|actions}",
   },
   trace: {
     docsList: "Browsing the guide",
@@ -151,6 +152,12 @@ const en: Dict = {
     failed: "{n} failed",
     newCard: "New card",
     editCard: "Card edit",
+    showRaw: "Show raw data",
+    hideRaw: "Hide raw data",
+    expandDoc: "Show full page",
+    collapseDoc: "Collapse",
+    tokens: "{n} tokens",
+    batchCount: "×{n}",
   },
   chat: {
     mode: {

@@ -7,11 +7,23 @@ import type { ChatLiveToolCall, ChatLiveTurn } from "@effect-tavern/runtime/src/
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-import { describe, now, type Now } from "./chat-activity.ts"
+import { groupTraceParts, now, type Now } from "./chat-activity.ts"
 import { segmentTurnParts, type Chain, type Segment } from "./chat-segments.ts"
 import type { Ask } from "./chat-state.ts"
 import { ApprovalCard, DraftCard, ReceiptCard } from "./chat-surfaces.tsx"
-import { amiss, Body, NowLine, RowFace, ThinkRow, Ticker, ToolIcon, ToolRow, took, useNames } from "./chat-trace.tsx"
+import {
+  amiss,
+  BatchRow,
+  Body,
+  NowLine,
+  RowFace,
+  ThinkRow,
+  Ticker,
+  ToolIcon,
+  ToolRow,
+  took,
+  useNames,
+} from "./chat-trace.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Model } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
@@ -82,11 +94,7 @@ const Group = (props: {
   )
   const [seen, setSeen] = createSignal(false)
   const one = () => (shape() === "one" ? props.chain.calls[0] : undefined)
-  /** The calls by what they did, each verb once, the first two said. */
-  const verbs = () => {
-    const all = [...new Set(props.chain.calls.map((c) => t(describe(c, names).verb)))]
-    return all.slice(0, 2).join(t("trace.sep")) + (all.length > 2 ? "…" : "")
-  }
+  const entries = createMemo(() => groupTraceParts(props.chain.parts))
   const thought = () =>
     props.chain.parts
       .map((p) => (p.type === "reasoning" ? p.text.trim() : ""))
@@ -123,8 +131,7 @@ const Group = (props: {
                 <span class="lead">
                   <ToolIcon name={props.chain.calls[0].name} />
                 </span>
-                <span class="summary">{verbs()}</span>
-                <span class="count">{t("chain.steps", { n: props.chain.calls.length })}</span>
+                <span class="summary">{t("chain.doneSteps", { n: props.chain.calls.length })}</span>
                 <Show when={failed()}>{(n) => <span class="state">{t("trace.failed", { n: n() })}</span>}</Show>
                 <Show when={spent()}>{(time) => <span class="took">{time()}</span>}</Show>
               </Match>
@@ -157,10 +164,26 @@ const Group = (props: {
               </div>
             </Match>
             <Match when={shape() === "many"}>
-              <For each={props.chain.parts} keyed={false}>
-                {(part) => (
+              <For each={entries()} keyed={false}>
+                {(entry) => (
                   <Switch>
-                    <Match when={part().type === "tool-call" && (part() as { call: ChatLiveToolCall }).call}>
+                    <Match
+                      when={
+                        entry().type === "batch" && (entry() as { name: string; calls: readonly ChatLiveToolCall[] })
+                      }
+                    >
+                      {(batch) => (
+                        <BatchRow
+                          name={batch().name}
+                          calls={batch().calls}
+                          conv={props.conv}
+                          names={names}
+                          held={props.held}
+                          onExpand={props.onExpand}
+                        />
+                      )}
+                    </Match>
+                    <Match when={entry().type === "tool-call" && (entry() as { call: ChatLiveToolCall }).call}>
                       {(call) => (
                         <ToolRow
                           call={call()}
@@ -171,7 +194,7 @@ const Group = (props: {
                         />
                       )}
                     </Match>
-                    <Match when={part().type === "reasoning" && (part() as { text: string }).text}>
+                    <Match when={entry().type === "reasoning" && (entry() as { text: string }).text}>
                       {(text) => <ThinkRow text={text()} onExpand={props.onExpand} />}
                     </Match>
                   </Switch>

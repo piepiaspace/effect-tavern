@@ -98,6 +98,7 @@ const zh = {
     withdrawn: "已撤回",
     thought: "已思考",
     steps: "{n} 步操作",
+    doneSteps: "完成 {n} 步操作",
   },
   trace: {
     docsList: "翻看手册目录",
@@ -150,6 +151,12 @@ const zh = {
     failed: "{n} 步未成功",
     newCard: "新卡片",
     editCard: "修改卡片",
+    showRaw: "查看原始数据",
+    hideRaw: "收起原始数据",
+    expandDoc: "展开全文",
+    collapseDoc: "收起全文",
+    tokens: "{n} tokens",
+    batchCount: "×{n}",
   },
   chat: {
     mode: {
