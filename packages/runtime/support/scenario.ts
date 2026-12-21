@@ -143,18 +143,8 @@ export const playScenario = async (
         }
         if (isObject(reply) && typeof reply.search === "string") {
           lookupCalled = true
-          return doc.tools.includes("run_code")
-            ? {
-                text: "",
-                toolCalls: [
-                  {
-                    name: "run_code",
-                    input: {
-                      code: `return await host.lore.search(${JSON.stringify(reply.search)})`,
-                    },
-                  },
-                ],
-              }
+          return doc.tools.includes("lore_search")
+            ? { text: "", toolCalls: [{ name: "lore_search", input: { query: reply.search } }] }
             : { text: '{"deliver":[]}' }
         }
         return { text: typeof reply === "string" ? reply : JSON.stringify(reply) }
@@ -163,9 +153,13 @@ export const playScenario = async (
       const reply = queue.shift()
       if (doc.phase === "narrate") {
         if (typeof reply !== "string") throw new Error("narrate reply must be text")
-        return { text: reply }
+        return doc.tools.includes("deliver")
+          ? { text: "", toolCalls: [{ name: "deliver", input: { text: reply } }] }
+          : { text: reply }
       }
-      return { text: JSON.stringify(reply) }
+      return doc.tools.includes("commit")
+        ? { text: "", toolCalls: [{ name: "commit", input: reply }] }
+        : { text: JSON.stringify(reply) }
     }
     return defaultAnswer(doc, { state: {}, events: [], options: [] })
   })

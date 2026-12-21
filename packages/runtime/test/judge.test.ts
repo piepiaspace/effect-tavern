@@ -324,7 +324,7 @@ it.effect(
           },
         ],
       }
-      // 1) Blocked native decision -> single-step calls.obj (no run_code), receives adjacent scene + [judge] + section, delivers both
+      // 1) Blocked native decision -> single-step calls.obj (no code_run), receives adjacent scene + [judge] + section, delivers both
       const blockedLookupCalls: FakeCall[] = []
       const blockedSession = makeSession({
         card: { ...chat, lore: [], theaters: [] },
@@ -347,7 +347,7 @@ it.effect(
       assert.equal(blockedLookupCalls.length, 1)
       assert.ok(
         !blockedLookupCalls[0].tools?.length,
-        "small catalog with section should use single-step obj, not run_code",
+        "small catalog with section should use single-step obj, not code_run",
       )
       const prompt1 = JSON.stringify(blockedLookupCalls[0].prompt)
       assert.ok(
@@ -385,7 +385,7 @@ it.effect(
 )
 
 it.effect(
-  "incomplete catalog Matching <input> carries [judge], and Phase 1 decision block disables host.decide in Phase 3 run_code",
+  "incomplete catalog Matching <input> carries [judge], and Phase 1 decision block disables host.decide in Phase 3 code_run",
   () =>
     Effect.gen(function* () {
       // 1) Incomplete catalog (`complete: false`) preserves `judge` on search matches
@@ -405,11 +405,12 @@ it.effect(
       assert.equal(view.complete, false)
       assert.ok(catalogBlock(view).includes("[judge: 亲密古风戏码时启用]"))
 
-      // 2) Phase 1 decision block disables `host.decide` in Phase 3 `run_code` (returns null, zero retry)
+      // 2) Phase 1 decision block disables `host.decide` in Phase 3 `code_run` (returns null, zero retry)
       let decideCalls = 0
       const S = makeSession({
         card: {
           ...chat,
+          pipeline: { lookup: "agent" },
           // an incomplete catalog is what sends lookup to Code Mode
           lore: [lore("j", "亲密古风戏码时启用"), ...Array.from({ length: 260 }, (_, i) => lore(`e${i}`))],
           theaters: [],
@@ -422,7 +423,7 @@ it.effect(
                 text: "",
                 toolCalls: [
                   {
-                    name: "run_code",
+                    name: "code_run",
                     input: {
                       code: 'const ans = await host.decide({ q: { type: "boolean", instructions: "test?" } }, "ctx"); if (ans !== null) throw new Error("expected null"); return ans',
                     },
@@ -442,11 +443,11 @@ it.effect(
       })
       const g = laid(S, { text: "开场。" }).node!
       const { t } = yield* run(S, g.id)
-      assert.equal(decideCalls, 1, "Phase 3 run_code must not re-invoke a blocked decision model")
+      assert.equal(decideCalls, 1, "Phase 3 code_run must not re-invoke a blocked decision model")
       assert.deepEqual(
         t.stages?.lookup,
         { status: "committed" },
-        "run_code must observe host.decide() === null and commit cleanly",
+        "code_run must observe host.decide() === null and commit cleanly",
       )
     }),
 )

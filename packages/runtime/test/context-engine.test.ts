@@ -42,7 +42,7 @@ const collect = async (stream: Stream.Stream<Event, unknown>) => {
   return { node, calls }
 }
 
-test("run_code forwards the live TurnSignal and cancels a pending host call", async () => {
+test("code_run forwards the live TurnSignal and cancels a pending host call", async () => {
   const stop = makeSignal()
   const entered = Promise.withResolvers<void>()
   const aborted = Promise.withResolvers<void>()
@@ -51,7 +51,7 @@ test("run_code forwards the live TurnSignal and cancels a pending host call", as
       assert.equal(signal, stop.signal)
       return bunRunCodeModeEffect(code, tools, signal, policy)
     },
-    host: {
+    host: () => ({
       snapshot: { state: {}, derived: {} },
       tools: {
         wait: (_args, signal) =>
@@ -67,7 +67,7 @@ test("run_code forwards the live TurnSignal and cancels a pending host call", as
             entered.resolve()
           }),
       },
-    },
+    }),
     signal: stop.signal,
     seed: 1,
     decideUsage: emptyDecideUsage(),
@@ -100,6 +100,7 @@ test("Code Mode validates normalized catalog changes while retaining closed hist
     const S = makeSession({
       card: {
         ...chat,
+        pipeline: { record: "agent" },
         theaters: [],
         state: {
           schema: {
@@ -136,7 +137,7 @@ test("Code Mode validates normalized catalog changes while retaining closed hist
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: {
                   code: `
         const s = structuredClone(host.state.get());
@@ -163,6 +164,7 @@ test("record never takes a look at the state on its last step as a commit", asyn
   const S = makeSession({
     card: {
       ...chat,
+      pipeline: { record: "agent" },
       theaters: [],
       state: {
         schema: { type: "object", properties: { mood: { type: "string" } }, required: ["mood"] },
@@ -179,7 +181,7 @@ test("record never takes a look at the state on its last step as a commit", asyn
           ? {
               text: "",
               toolCalls: [
-                { name: "run_code", input: { code: 'return { kind: "inspect", value: { state: host.state.get() } }' } },
+                { name: "code_run", input: { code: 'return { kind: "inspect", value: { state: host.state.get() } }' } },
               ],
             }
           : defaultAnswer(readStage(o)),
@@ -247,6 +249,7 @@ test("Shared lore search ranks authored names above body mentions across Chinese
 test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {
   const card: Card = {
     ...chat,
+    pipeline: { lookup: "agent" },
     lore: [
       lore("a", "Entry A", "Secret A body."),
       lore("b", "Entry B", "Secret B body."),
@@ -270,7 +273,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
               text: "",
               toolCalls: [
                 {
-                  name: "run_code",
+                  name: "code_run",
                   input: {
                     code: `
                       const texts = await host.lore.read(["card:a", "card:b", "card:c"]);
@@ -288,7 +291,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: {
                   code: `
                     const cat = await host.lore.catalog();
@@ -326,6 +329,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
 test("host.history.search & window are anchored to explicit parent branch, never story.head", async () => {
   const card: Card = {
     ...chat,
+    pipeline: { lookup: "agent" },
     lore: [lore("dock", "Dock", "Dock info."), ...filler],
     theaters: [],
   }
@@ -346,7 +350,7 @@ test("host.history.search & window are anchored to explicit parent branch, never
               text: "",
               toolCalls: [
                 {
-                  name: "run_code",
+                  name: "code_run",
                   input: {
                     code: `
                       const bad = await host.history.search("CRIMSON_BRANCH_B");
@@ -395,6 +399,7 @@ test("host.history.search & window are anchored to explicit parent branch, never
 test("host.decide enforces concurrency cap 4 and aggregates small-model usage into StageTrace/Call", async () => {
   const card: Card = {
     ...chat,
+    pipeline: { lookup: "agent" },
     lore: [lore("a", "A", "A body."), ...filler],
     theaters: [],
   }
@@ -427,7 +432,7 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: {
                   code: `
                     const qs = { q: { type: "boolean", instructions: "Is this urgent?" } };
@@ -499,6 +504,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   const existing = "arrived".repeat(2600)
   const card: Card = {
     ...chat,
+    pipeline: { record: "agent" },
     state: {
       schema: {
         type: "object",
@@ -556,7 +562,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
               text: "",
               toolCalls: [
                 {
-                  name: "run_code",
+                  name: "code_run",
                   input: {
                     code: `
                       const s = structuredClone(host.state.get());
@@ -575,7 +581,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: {
                   code: `
                     const s = structuredClone(host.state.get());
@@ -602,7 +608,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   assert.ok(recordPrompts.every((r) => !JSON.stringify(r.prompt).includes(existing)))
   assert.deepEqual(
     recordPrompts[0].tools?.map((t) => t.name),
-    ["run_code"],
+    ["history_recent", "notes_read", "state_read", "state_diff", "state_validate", "code_run", "commit"],
   )
   assert.deepEqual(S.node(node.id).state, {
     day: 2,
@@ -617,6 +623,8 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
     stepTimeoutMs: 60000,
     timeoutMs: 90000,
     maxTotalOutputTokens: 8192,
+    maxStepInputTokens: 131072,
+    maxTotalInputTokens: 524288,
   })
   const trace = (recCall.out as { trace: { calls: { result: { detail?: { calls: unknown[] } } }[] }[] }).trace
   assert.equal(trace[1].calls[0].result.detail?.calls.length, 0)
@@ -633,6 +641,7 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
   })
   const card: Card = {
     ...chat,
+    pipeline: { lookup: "agent" },
     lore: [withSection("e1"), withSection("e2"), withSection("e3"), withSection("e4"), withSection("e5"), ...filler],
     theaters: [],
   }
@@ -662,7 +671,7 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
               text: "",
               toolCalls: [
                 {
-                  name: "run_code",
+                  name: "code_run",
                   input: {
                     code: `
                       const cat = await host.lore.catalog();

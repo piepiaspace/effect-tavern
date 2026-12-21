@@ -292,11 +292,11 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     const model = fake((o) => {
       asked.push(o)
       return asked.length === 1
-        ? { text: "", toolCalls: [{ name: "run_code", input: { code: probe } }] }
+        ? { text: "", toolCalls: [{ name: "code_run", input: { code: probe } }] }
         : { text: "", toolCalls: [{ name: "commit", input: { deliver: [] } }] }
     })
     yield* routed(
-      lookupOp.run({ ...alone, input: { text: "" }, turnNarrative: [PIER] }, IN_PROCESS),
+      lookupOp.run({ ...alone, execution: "agent", input: { text: "" }, turnNarrative: [PIER] }, IN_PROCESS),
       { model },
       { preparePure: bunPreparePure, runCodeMode: bunRunCodeModeEffect },
     )

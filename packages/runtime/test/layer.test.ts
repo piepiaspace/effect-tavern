@@ -590,12 +590,12 @@ const model = () =>
     if (doc.phase === "lookup") {
       const refs = o.prompt.some((m) => m.role === "tool") ? [] : (picks.shift() ?? [])
       const ids = refs.map((r) => `pack:${r}`)
-      return doc.tools.includes("run_code")
+      return doc.tools.includes("code_run")
         ? {
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }` },
               },
             ],

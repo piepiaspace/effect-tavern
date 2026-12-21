@@ -305,15 +305,15 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
     [
       chat,
       undefined,
-      [{ policy: { dream: true } }, { policy: null }, { policy: { lookup: false } }, { title: "雾港" }],
+      [{ policy: { dream: "direct" } }, { policy: null }, { policy: { lookup: false } }, { title: "雾港" }],
       false,
     ],
     [chat, undefined, [{ policy: { dream: false } }], true],
     // a closed offstage closes dream with it (plan.ts)
     [chat, undefined, [{ policy: { offstage: false } }], true],
     // the story dreams over its card's no; handed back to the card, it stops
-    [off, { dream: true }, [{ policy: { dream: true, record: false } }], false],
-    [off, { dream: true }, [{ policy: null }], true],
+    [off, { dream: "direct" }, [{ policy: { dream: "direct", record: false } }], false],
+    [off, { dream: "direct" }, [{ policy: null }], true],
   ]
   for (const [card, own, patches, ends] of cases) {
     const d = await dreaming({ card, ...(own && { policy: own }) })
@@ -339,7 +339,7 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
 })
 
 test("a window cut past its ceiling asks nothing in the background: a story that does not dream asks nothing at all", async () => {
-  for (const own of [false, true]) {
+  for (const own of [false, "direct"] as const) {
     const asked: string[] = []
     const model = fake((call) => {
       if (isDream(call))
@@ -380,9 +380,9 @@ test("a window cut past its ceiling asks nothing in the background: a story that
 test("saving a card whose pipeline closes dream stops an active dream on stories that do not open it themselves", async () => {
   for (const [pipeline, own, stops] of [
     [{ dream: false }, undefined, true],
-    [{ dream: false }, { dream: true }, false],
+    [{ dream: false }, { dream: "direct" }, false],
     [{ offstage: false }, undefined, true],
-    [{ offstage: false }, { dream: true }, true], // the story's dream needs an open offstage
+    [{ offstage: false }, { dream: "direct" }, true], // the story's dream needs an open offstage
     [{ record: false }, undefined, false],
   ] as const) {
     const d = await dreaming({ card: chat, ...(own && { policy: own }) })

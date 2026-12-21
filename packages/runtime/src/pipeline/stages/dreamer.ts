@@ -5,7 +5,7 @@
 // it stays in the log, the search index and the notes, and comes back word for word when the window grows. A dream is
 // an offstage call: a plan whose `offstage` is closed at the node starts none, nor one whose `dream` is (run.ts
 // `planAt`). It asks direct's model with the standing context and its own reference, outside any turn: each request is
-// a one-shot and writes no cache (provider cache.ts), its sandbox loop a burst (sandbox-session.ts). It is not ended by
+// a one-shot and writes no cache (provider cache.ts), its agent loop a burst (stage-execution.ts). It is not ended by
 // a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
 import { Effect } from "effect"
 import { DREAM_AFTER_TOKENS, freshTokens, freshTurns } from "../../context-engine/dream.ts"
@@ -37,7 +37,7 @@ export const dreamerFor = (
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
    *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
    *  policy closed since (story-turn.ts `policyChanged`). */
-  const dreams = (base: NodeId) => planAt(base).dream
+  const dreams = (base: NodeId) => planAt(base).dream !== "off"
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
 
@@ -74,7 +74,13 @@ export const dreamerFor = (
           const kept = yield* dreamOn(
             contextEngine,
             slice,
-            { pre: here.context(), state: here.state, derived: here.derived, notes: here.notes() },
+            {
+              execution: planAt(base).dream === "agent" ? "agent" : "direct",
+              pre: here.context(),
+              state: here.state,
+              derived: here.derived,
+              notes: here.notes(),
+            },
             { stands, now: () => scene.derived.at(story.chain(anchor)).notes() },
           ).pipe(bound(calls, emit, unsignalled()))
           if (!kept) {

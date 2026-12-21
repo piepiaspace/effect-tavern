@@ -1,13 +1,14 @@
 // Record: the state a scene leaves behind, read from what is established (narrated or supplied prose, or facts set down
 // by the caller), never from what the player only meant to do. The model answers a sparse draft of the state, or, in
-// the code sandbox on a model with tools, runs code over a whole clone of it (Code Mode, for a complex state or a card
-// whose code normalizes); either is baked by the same code into JSON patches over the prior state. A story's record and
+// agent mode with a sandbox, runs code over a visible clone. Both settle as JSON patches over the prior state. A story's record and
 // an outside caller's are this one call: the story hands in its compiled handles, a caller JSON compiled here.
-import { Effect, Option, Schema } from "effect"
+import { ExecutionMode } from "../plan.ts"
+import { Effect, JsonPatch, Option, Schema } from "effect"
 import { holds, type Cond, type State as Paths } from "../cond.ts"
 import { utf8Bytes } from "../context-engine/evidence.ts"
-import { sandboxSessionFor } from "../context-engine/sandbox-session.ts"
-import { isRecord, RECORD_STATE_SNAPSHOT_MAX_BYTES, shouldUseRecordCodeMode } from "../context-engine/shared.ts"
+import { hostApi } from "../context-engine/prompts.ts"
+import { dataStageFor } from "../context-engine/data-stage.ts"
+import { isRecord, RECORD_STATE_SNAPSHOT_MAX_BYTES } from "../context-engine/shared.ts"
 import type { Hat } from "../fragment.ts"
 import { expand } from "../names.ts"
 import { recordAsk } from "../request.ts"
@@ -57,6 +58,7 @@ export const sceneOf = (scene: EstablishedScene) =>
     : { prose: scene.facts, input: { text: "" } }
 
 export const RecordInput = Schema.Struct({
+  execution: Schema.optionalKey(ExecutionMode),
   stateSpec: StateSpec,
   priorState: Schema.Json,
   scene: EstablishedScene,
@@ -103,20 +105,6 @@ const gateOf = (input: RecordInput) => {
   return (when: unknown) => holds(when as Cond, context)
 }
 
-/** Whether Record runs as Code Mode: a code sandbox, a model with tools, and a state the sparse draft cannot carry
- *  (a complex shape, or code that normalizes it). */
-export const recordInCode = (
-  input: Pick<RecordInput, "stateSpec">,
-  logic: Pick<CompiledLogic, "hasNormalize"> | undefined,
-  on: { readonly tools?: boolean | undefined; readonly sandbox: boolean },
-) =>
-  shouldUseRecordCodeMode({
-    compiledState: compiledOf(input.stateSpec),
-    ...(logic && { compiledLogic: logic }),
-    model: on.tools === undefined ? {} : { tools: on.tools },
-    hasSandbox: on.sandbox,
-  })
-
 /** Record's document for the model that reads it: the prior state (in Code Mode, inline only when small: the sandbox
  *  reads it), the shape it may write (in Code Mode with the catalogs' open items named, as no schema holds them), and
  *  the scene. */
@@ -124,19 +112,26 @@ export const recordDocument = (input: RecordInput, hatOf: (id: string) => Hat | 
   const compiled = compiledOf(input.stateSpec)
   const { prose, input: line } = sceneOf(input.scene)
   const schema = expand(compiled.tsSignature, input.standingContext?.names ?? {})
-  const state = JSON.stringify(input.priorState)
+  const state = JSON.stringify(input.execution === "agent" ? compiled.visibleState(input.priorState) : input.priorState)
   return offstageFor(
     { ...input.standingContext, input: line },
     hatOf,
   )(
-    codeMode
+    input.execution === "agent"
       ? recordAsk({
           state: utf8Bytes(state) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? state : undefined,
           schema: [schema, catalogSelectionHints(compiled, input.catalogs ?? [], gateOf(input))]
             .filter(Boolean)
             .join("\n"),
           prose,
-          codeMode: true,
+          hostApi: codeMode
+            ? hostApi("record", {
+                state: true,
+                history: "history" in input || input.turns !== undefined,
+                notes: "history" in input || input.notes !== undefined,
+              })
+            : undefined,
+          agent: true,
         })
       : recordAsk({ state, schema, prose }),
   )
@@ -174,48 +169,48 @@ export function executeRecord(
     }
     const model = yield* router.modelFor("record")
     const { path, notes, evidence, runCodeModeEffect = Option.getOrUndefined(sandbox)?.runCodeMode } = historyIn(input)
-    if (runCodeModeEffect && recordInCode(input, logic, { tools: model.tools, sandbox: true })) {
-      return yield* sandboxSessionFor({ evidence, runCodeModeEffect })<RecordOutput>({
-        phase: "record",
-        messages: recordDocument(input, router.hat, true),
-        model,
-        seed: input.seed ?? 0,
-        host: {
-          anchorNodeId: path.at(-1)?.id ?? null,
-          anchorPath: path,
-          notes,
-          state: base,
-          compiled,
-          derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-        },
-        // a script returns the whole next state from a clone (never through `mergeDraft`, which would double an
-        // `x-fold: "append"` array or bring back a dynamic key it deleted)
-        validateCommit: (value) => {
-          if (!isRecord(value)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
-          const events = value["events"]
-          if (events !== undefined && (!Array.isArray(events) || !events.every((x) => typeof x === "string")))
-            return { ok: false, message: "`events` must be an array of strings" }
-          try {
-            return {
-              ok: true,
-              value: bake((value["state"] as Schema.Json | undefined) ?? base, events ?? []),
-            }
-          } catch (cause) {
-            return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
-          }
-        },
-      })
+    const schema = recordOutputSchema(compiled, input.catalogs ?? [], gate) as Schema.Codec<{
+      state?: Schema.Json
+      events?: readonly string[]
+    }>
+    const settle = (value: unknown, clone = false) => {
+      if (!isRecord(value))
+        return { ok: false as const, message: "commit value must be an object `{ state?, events? }`" }
+      const events = value["events"]
+      if (events !== undefined && (!Array.isArray(events) || !events.every((x) => typeof x === "string")))
+        return { ok: false as const, message: "`events` must be an array of strings" }
+      try {
+        const draft = value["state"] as Schema.Json | undefined
+        // Replay only what the visible clone changed. Hidden fields survive and append arrays land once.
+        const next =
+          draft === undefined
+            ? base
+            : clone
+              ? applyPatch(base, JsonPatch.get(compiled.visibleState(base), draft))
+              : mergeDraft(base, draft, compiled)
+        return { ok: true as const, value: bake(next, events ?? []) }
+      } catch (cause) {
+        return { ok: false as const, message: cause instanceof Error ? cause.message : String(cause) }
+      }
     }
-    let settled: RecordOutput = { patches: [], events: [] }
-    const schema = recordOutputSchema(compiled, input.catalogs ?? [], gate)
-    yield* router.object("record", schema as Schema.Codec<unknown>, recordDocument(input, router.hat), {
-      resolved: model,
-      validate: (value) => {
-        const raw = value as { state?: Schema.Json; events?: readonly string[] }
-        settled = bake(raw.state !== undefined ? mergeDraft(base, raw.state, compiled) : base, raw.events ?? [])
+    return yield* dataStageFor({ evidence, runCodeModeEffect })({
+      phase: "record",
+      execution: input.execution,
+      model,
+      seed: input.seed ?? 0,
+      messages: recordDocument(input, router.hat, !!runCodeModeEffect),
+      direct: () => Effect.succeed(recordDocument(input, router.hat)),
+      host: {
+        anchorPath: "history" in input || input.turns !== undefined ? path : undefined,
+        notes: "history" in input || input.notes !== undefined ? notes : undefined,
+        state: base,
+        compiled,
+        derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
       },
+      schema,
+      validateCommit: settle,
+      validateClone: (value) => settle(value, true),
     })
-    return settled
   })
 }
 

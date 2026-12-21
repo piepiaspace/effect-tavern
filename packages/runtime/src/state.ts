@@ -1,6 +1,5 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
 import { withoutLogicOwned } from "./partial-json-schema.ts"
-import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
 import { childOf, diffValue, fieldsOf, placesAt, visibleValue, type Place } from "./state-walk.ts"
 import { bandIn } from "./state-meta.ts"
@@ -129,7 +128,6 @@ export interface CompiledState {
   readonly initial: Schema.Json
   readonly tsSignature: string
   readonly isEmpty: boolean
-  readonly isComplex: boolean
   readonly validate: (value: unknown) => Schema.Json
   readonly validateEffect: (value: unknown) => Effect.Effect<Schema.Json, StateError>
   /** The place a path names, read on `state` when given (the branch each union on the way holds there; state-walk.ts). */
@@ -205,7 +203,6 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked 
       ? rootRep.indexSignatures.filter((s) => deref(s.type, representation.references)._tag !== "Never")
       : []
   const isEmpty = rootRep._tag === "Objects" && rootRep.propertySignatures.length === 0 && openKeys.length === 0
-  const isComplex = isComplexRepresentation(representation.representation, representation.references)
 
   // A path read on a state goes through the branch each union on the way holds there (state-walk.ts): a write resolves
   // on the state it lands on. Read on the schema alone, a place several branches hold stands for what any of them
@@ -327,7 +324,6 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked 
     initial,
     tsSignature,
     isEmpty,
-    isComplex,
     validate,
     validateEffect,
     resolvePointer,

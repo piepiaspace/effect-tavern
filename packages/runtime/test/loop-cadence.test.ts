@@ -1,4 +1,4 @@
-// A tool loop's cadence (context-engine/sandbox-session.ts): its steps come seconds apart, so a Code Mode lookup
+// A tool loop's cadence (stage-execution.ts): its steps come seconds apart, so a Code Mode lookup
 // called alone, outside any story, still caches each step for the next, where a single call alone writes nothing.
 import { it } from "@effect/vitest"
 import { IN_PROCESS } from "../src/catalog/op.ts"
@@ -37,11 +37,11 @@ it.effect("a Code Mode lookup called alone caches every step for the next: a loo
     const model = anthropic((o) => {
       asked.push(o)
       return asked.length === 1
-        ? { text: "", toolCalls: [{ name: "run_code", input: { code: "return 1" } }] }
+        ? { text: "", toolCalls: [{ name: "code_run", input: { code: "return 1" } }] }
         : { text: "", toolCalls: [{ name: "commit", input: { deliver: [] } }] }
     })
     yield* routed(
-      lookupOp.run({ card, turns: [], input: { text: "What is on the bridge?" } }, IN_PROCESS),
+      lookupOp.run({ execution: "agent", card, turns: [], input: { text: "What is on the bridge?" } }, IN_PROCESS),
       { model },
       sandbox,
     )

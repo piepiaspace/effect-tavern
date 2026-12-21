@@ -6,7 +6,7 @@ import { fake, fakeDecision, type BoundDecision, type FakeCall, type FakeReply }
 import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import {
-  CATALOG_CHARS,
+  AGENT_CATALOG_CHARS,
   catalogBlock,
   catalogEntry,
   contextLookup,
@@ -54,7 +54,7 @@ const fixture = (
   })
   const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
   const S = makeSession({
-    card: { ...chat, lore: codeMode ? [...entries, ...filler] : entries, theaters: [] },
+    card: { ...chat, pipeline: { lookup: "agent" }, lore: codeMode ? [...entries, ...filler] : entries, theaters: [] },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision,
@@ -79,7 +79,7 @@ const deliver = (ids: readonly string[]): FakeReply => ({
   text: "",
   toolCalls: [{ name: "commit", input: { deliver: ids } }],
 })
-const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "run_code", input: { code } }] })
+const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "code_run", input: { code } }] })
 const done = deliver([])
 const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c."), lore("c"), lore("d")]
 // A standing card face exposes sections on turn one. Disabling its parent and a layered entry
@@ -130,7 +130,7 @@ test("A standing card face exposes sections on turn one", async () => {
   assert.deepEqual(replay.deliveries, first.deliveries)
 })
 
-test("Multi-hop follows run_code inspect then commit", async () => {
+test("Multi-hop follows code_run inspect then commit", async () => {
   const f = fixture(
     entries,
     (o, n) => {
@@ -253,7 +253,7 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
 
 test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
   const title = "x".repeat(150)
-  const n = Math.floor(CATALOG_CHARS / `card:wide000 ${title}.\n`.length)
+  const n = Math.floor(AGENT_CATALOG_CHARS / `card:wide000 ${title}.\n`.length)
   const wide = Array.from({ length: n }, (_, i) => ({
     ...lore(`wide${String(i).padStart(3, "0")}`),
     title: `${title}.`,
@@ -289,28 +289,35 @@ test("lookup can commit directly against the native schema even with a complete 
   const tools = f.lookup[0].tools
   assert.deepEqual(
     tools?.map((t) => t.name),
-    ["run_code", "commit"],
+    ["lore_search", "lore_read", "history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
   )
-  assert.match(JSON.stringify(tools?.[1]), /recallNotes/)
+  assert.match(JSON.stringify(tools?.at(-1)), /recallNotes/)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:a"],
   )
   const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
-  assert.deepEqual(out["value"], { kind: "commit", value: { deliver: ["card:a"] } })
-  assert.deepEqual(out["budget"], { maxSteps: 4, stepTimeoutMs: 60000, timeoutMs: 90000, maxTotalOutputTokens: 8192 })
+  assert.deepEqual(out["value"], { committed: true })
+  assert.deepEqual(out["budget"], {
+    maxSteps: 4,
+    stepTimeoutMs: 60000,
+    timeoutMs: 90000,
+    maxTotalOutputTokens: 8192,
+    maxStepInputTokens: 131072,
+    maxTotalInputTokens: 524288,
+  })
 })
 
-test("the last step keeps run_code on the wire and says it will not run, even after text and a rejected commit", async () => {
+test("the last step keeps code_run on the wire and says it will not run, even after text and a rejected commit", async () => {
   const f = fixture(entries, (o, n) => {
     if (n === 0) return { text: "thinking" }
     if (n === 1) return deliver(["card:none"])
     if (n === 2) return runCode('return {deliver:["card:b"]}')
     assert.match(JSON.stringify(o.prompt), /invalid_commit/)
-    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: run_code will not run.*Call commit/)
+    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: .*code_run will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["run_code", "commit"],
+      ["lore_search", "lore_read", "history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
     )
     return deliver(["card:a"])
   })
@@ -897,7 +904,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   let refs: string[] = []
   const requests: { phase: string; text: string }[] = []
   const S = makeSession({
-    card: chat,
+    card: { ...chat, pipeline: { lookup: "agent" } },
     rows: () => ({
       pack: { id: PackId.make("craft"), name: "Craft", entries: mounted },
     }),

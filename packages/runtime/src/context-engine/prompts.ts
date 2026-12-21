@@ -46,9 +46,19 @@ const HOST_TS = {
 const hostDeclaration = (spaces: readonly (keyof typeof HOST_TS)[]) =>
   `declare namespace host {\n${spaces.map((k) => HOST_TS[k]).join("\n")}\n}`
 
-export const HOST_TS_DECLARATION = hostDeclaration(["state", "lore", "history", "notes", "decide"])
-/** What a dream reads with: the notes, the turns they rest on, and what the state already tracks. */
-export const DREAM_HOST_TS_DECLARATION = hostDeclaration(["state", "history", "notes"])
+/** Describe only the namespaces mounted for this stage and supplied by the caller. */
+export const hostApi = (
+  stage: "lookup" | "record" | "dream",
+  sources?: { state: boolean; history: boolean; notes: boolean },
+) => {
+  const spaces: (keyof typeof HOST_TS)[] = []
+  if (sources?.state !== false) spaces.push("state")
+  if (stage === "lookup") spaces.push("lore")
+  if (sources?.history !== false) spaces.push("history")
+  if (sources?.notes !== false) spaces.push("notes")
+  if (stage === "lookup") spaces.push("decide")
+  return hostDeclaration(spaces)
+}
 
 const DREAM_CORE = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. Keep the story's long-term notes: what later scenes will need once the turns in <turns> are out of the narrator's sight.
 1. Verify. Check the notes the new turns touch, directly or sideways (another name, an object, a consequence), against what the turns now show. When a note was wrong or the story has turned it, rewrite it and keep the turn: what was believed, and what is known now. What one character claims, or a question the story leaves open, stays open: keep both sides rather than settle it.
@@ -62,8 +72,8 @@ Do not rewrite an existing note unless its body is in <note_bodies>.
 Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when nothing needs keeping.`
 
 /** A dream in the sandbox: it reads what it needs, and rewrites only notes it read whole. */
-export const DREAM_CODE = `${DREAM_CORE}
-Call \`commit\` directly if you have enough information. Use \`run_code\` only for missing evidence. When <notes> is complete it lists every key. Before rewriting a note read its whole body in this session, e.g. \`return await host.notes.read(["key"])\`. Use host.notes.list/search for omitted entries, host.history.search/window for earlier turns and host.state for details. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`
+export const DREAM_AGENT = `${DREAM_CORE}
+Call \`commit\` directly if you have enough information. Before rewriting a note read its whole body in this session with \`notes_read\`. Use the available tools to verify earlier turns. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`
 
 /** The first of a dream's two answers, when the notes are too many to show whole: which to open. */
 export const DREAM_PICK = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The turns in <turns> are new since the story's notes were last kept. From <notes>, pick the notes these turns touch, directly or sideways (another name, an object, a consequence), that should be checked against them or extended.
@@ -72,12 +82,14 @@ Answer with one JSON object and nothing else: {"inspect":string[]}, the keys mos
 const LOOKUP_CRITERIA =
   "Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from."
 
-const LOOKUP_SANDBOX_PROTOCOL =
-  'Call `commit` directly when the catalog and notes suffice. Otherwise use `run_code` to query host.lore, host.history, host.notes, host.state or host.decide. Return the data directly, e.g. `return await host.lore.read(["id"])`. Reads deliver nothing.'
-
 export const CODE_MODE_PROMPTS = {
   lookupObj: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Return the catalog resource IDs to deliver in \`deliver\` and any note keys from <notes> to recall in \`recallNotes\` (empty arrays when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
-  lookupCode: `Choose the context this turn needs. ${LOOKUP_CRITERIA} ${LOOKUP_SANDBOX_PROTOCOL} Call \`commit\` with \`deliver\` (an empty array if none) and optional \`recallNotes\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
+  lookupAgent: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Use the available tools only for missing evidence. Reads deliver nothing. Call \`commit\` with \`deliver\` (an empty array if none) and optional \`recallNotes\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
+  recordAgent:
+    "Use state_validate to check a sparse draft if needed. Call commit with only the state changes and events established in <scene>.",
   recordCode:
-    'Use `run_code` to update world state from <scene>. Clone `host.state.get()` synchronously (via `structuredClone(host.state.get())`) or read paths with `host.state.pointer(path)`, mutate only fields explicitly established in <scene>, and return `{ kind: "commit", value: { state: nextState, events?: string[] } }` with the full updated state object. Return `{ kind: "inspect", value }` only if you need to inspect large state slices first. Never invent events beyond <scene>.',
+    'Call `commit` with a sparse state draft and events, or use `code_run` for a complete state update from <scene>. Clone `host.state.get()` synchronously (via `structuredClone(host.state.get())`) or read paths with `host.state.pointer(path)`, mutate only fields explicitly established in <scene>, and return `{ kind: "commit", value: { state: nextState, events?: string[] } }` with the full updated state object. Return `{ kind: "inspect", value }` only if you need to inspect large state slices first. Never invent events beyond <scene>.',
 } as const
+
+export const recordTask = (ask: { agent?: boolean; hostApi?: string }) =>
+  ask.hostApi ? CODE_MODE_PROMPTS.recordCode : ask.agent ? CODE_MODE_PROMPTS.recordAgent : RECORD_STATE

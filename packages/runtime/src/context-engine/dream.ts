@@ -8,7 +8,6 @@ import { Rejected } from "../rejected.ts"
 import { tag, worldInterlude } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
-import { DREAM_HOST_TS_DECLARATION } from "./prompts.ts"
 import { MAX_LISTED_NOTES, noteDirectory } from "./notes-host.ts"
 import {
   cleanKey,
@@ -111,22 +110,22 @@ export const dreamReference = (
     state,
     derived,
     bodies,
-    codeMode = false,
+    hostApi,
   }: {
     readonly state?: string | undefined
     readonly derived?: Readonly<Record<string, unknown>> | undefined
     readonly bodies?: string | undefined
-    readonly codeMode?: boolean
+    readonly hostApi?: string
   } = {},
 ): readonly string[] => [
   ...(state ? [tag("state", state)] : []),
-  ...(!codeMode && derived && Object.keys(derived).length ? [tag("derived", JSON.stringify(derived))] : []),
+  ...(!hostApi && derived && Object.keys(derived).length ? [tag("derived", JSON.stringify(derived))] : []),
   notes.size === 0
     ? '<notes count="0" complete="true" />'
-    : `<notes count="${notes.size}" complete="${!codeMode || notes.size <= MAX_LISTED_NOTES}">\n${noteDirectory(notes, { grouped: codeMode }).join("\n")}\n</notes>`,
+    : `<notes count="${notes.size}" complete="${!hostApi || notes.size <= MAX_LISTED_NOTES}">\n${noteDirectory(notes, { grouped: !!hostApi }).join("\n")}\n</notes>`,
   ...(bodies ? [bodies] : []),
   tag("turns", fresh.map(whole).join("\n\n")),
-  ...(codeMode ? [tag("host_api", DREAM_HOST_TS_DECLARATION)] : []),
+  ...(hostApi ? [tag("host_api", hostApi)] : []),
 ]
 
 /** What an answer does to the notes at the end of `path`. Each change is judged alone: one that cites a turn off the

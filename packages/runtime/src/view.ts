@@ -6,13 +6,10 @@ import { holds, lookup, type Cond } from "./cond.ts"
 import { compileLookupWith, lookupDocument } from "./capabilities/lookup.ts"
 import { transcriptOf } from "./capabilities/transcript.ts"
 import { contextLookup, latest, resourcesAt } from "./context.ts"
+import { hostApi } from "./context-engine/prompts.ts"
 import { openTurn } from "./context-engine/pre-turn.ts"
 import { utf8Bytes } from "./context-engine/evidence.ts"
-import {
-  RECORD_STATE_SNAPSHOT_MAX_BYTES,
-  shouldUseLookupCodeMode,
-  shouldUseRecordCodeMode,
-} from "./context-engine/shared.ts"
+import { RECORD_STATE_SNAPSHOT_MAX_BYTES } from "./context-engine/shared.ts"
 import { floorAt } from "./derived.ts"
 import { head, staged, standingAt, type Hat, type HeadInput } from "./fragment.ts"
 import { entryResourceId, ResourceId } from "./ids.ts"
@@ -99,7 +96,7 @@ export const overrides = (
 
 /** The lookup document the turn after the opening sends (the capability's own, lookup.ts `compileLookup` and
  *  `lookupDocument`, as the prompt compiler builds it): the static greeting as its history, a greeting's note before
- *  the player's, the pinned entry invoked, as Code Mode, a tavern having a sandbox. None when it asks no model. */
+ *  the player's, the pinned entry invoked, using the card’s execution mode. None when it asks no model. */
 const lookupView = (
   card: Card,
   rows: Rows,
@@ -114,6 +111,7 @@ const lookupView = (
   const compiled = compileLookupWith(
     {
       card,
+      execution: card.pipeline?.lookup === "agent" ? "agent" : "direct",
       rows,
       turns: opening.turn ? [transcriptOf(opening.turn)] : [],
       state,
@@ -125,7 +123,7 @@ const lookupView = (
   )
   const read = Effect.runSync(Effect.result(compiled))
   if (read._tag === "Failure") throw new Error(read.failure.message)
-  const document = lookupDocument(read.success, shouldUseLookupCodeMode({ model: {}, hasSandbox: true }))
+  const document = lookupDocument(read.success, read.success.execution === "agent")
   return document?.({ format: "openai-compatible", model: "", prefill: true })
 }
 
@@ -278,13 +276,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const proseText = o.prose ?? ""
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
-  const recordCode = shouldUseRecordCodeMode({
-    compiledState: compiled,
-    compiledLogic: logic,
-    model: {},
-    hasSandbox: true,
-  })
-  const fullStateJson = compiled.isEmpty ? undefined : JSON.stringify(s)
+  const recordCode = card.pipeline?.record === "agent"
+  const fullStateJson = compiled.isEmpty ? undefined : JSON.stringify(recordCode ? compiled.visibleState(s) : s)
   const recordStateInline =
     fullStateJson === undefined
       ? undefined
@@ -305,7 +298,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               state: recordStateInline,
               schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
               prose: proseText,
-              codeMode: recordCode,
+              hostApi: recordCode ? hostApi("record") : undefined,
             })
           : undefined
   const worn = o.hat && prepareHat(o.hat, R.names)

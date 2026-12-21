@@ -3,6 +3,7 @@
 // (`anchor`). A change that cites a turn off the branch, or rewrites a note it did not read whole, is refused. A story's
 // dream and an outside caller's are this one call (`dreamSlice`, `dreamOn`): the story hands in its engine and
 // what its branch folds to, a caller JSON compiled here.
+import { ExecutionMode } from "../plan.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
@@ -23,6 +24,7 @@ import { OffstageContext, offstageFor } from "./prompt.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
 
 export const DreamInput = Schema.Struct({
+  execution: Schema.optionalKey(ExecutionMode),
   /** The branch, oldest first, up to the newest turn there is. */
   turns: Schema.Array(TranscriptTurn),
   /** The last turn the notes already cover; none when absent. */
@@ -62,6 +64,7 @@ export type DreamSlice = NonNullable<ReturnType<typeof dreamSlice>>
 /** Where a dream stands at its anchor: the scope its standing context reads, the state and what is derived from it
  *  (what the notes need not repeat), and the notes in force. */
 export interface DreamScope {
+  readonly execution?: ExecutionMode
   readonly pre: Paths
   readonly state: Schema.Json
   readonly derived: Readonly<Record<string, Schema.Json>>
@@ -99,11 +102,16 @@ const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined)
     const derived = input.derived ?? {}
     const deps: Omit<ContextEngineDeps, "runCodeModeEffect"> = {
       compiledState,
+      sources: {
+        history: true,
+        notes: input.notes !== undefined,
+        state: input.state !== undefined || input.stateSpec !== undefined,
+      },
       // the caller's standing context stands as it is: it is already the one at this state
       ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line }, hatOf)(ask),
       evidence: historyPort(slice.path, bodies),
     }
-    const scope: DreamScope = { pre: { state, derived }, state, derived, notes }
+    const scope: DreamScope = { execution: input.execution, pre: { state, derived }, state, derived, notes }
     return { deps, slice, scope }
   })
 

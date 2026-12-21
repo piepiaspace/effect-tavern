@@ -1,5 +1,4 @@
 // Shared types, constants, and routing predicates for Context Engine (Stage A).
-import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { prose as proseOf, textOf, type Turn } from "../journal.ts"
 import { projectModelTranscript } from "../projection.ts"
@@ -7,7 +6,6 @@ import type { SceneEntry } from "../request.ts"
 import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
-import type { CompiledLogic } from "../state-check.ts"
 import type { StoryContextPort } from "./evidence.ts"
 
 export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
@@ -16,6 +14,8 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
 
 export interface ContextEngineDeps {
+  /** SDK callers can omit dimensions a story always supplies. */
+  readonly sources?: { readonly history: boolean; readonly notes: boolean; readonly state: boolean }
   readonly compiledState: CompiledState
   /** A stage's document over the standing context the engine runs in. */
   readonly ask: OffstageAsk
@@ -79,28 +79,3 @@ export const lastScene = (path: readonly Turn[]): SceneEntry[] => {
         : { kind: "exchange", line: line.get(e.nodeId) ?? "", told: e.lines, prose: textOf(e.assistant) },
     )
 }
-
-/** Auto-enable predicate for post-turn `record` Code Mode. */
-export const shouldUseRecordCodeMode = ({
-  compiledState,
-  compiledLogic,
-  model,
-  hasSandbox,
-}: {
-  readonly compiledState: CompiledState
-  readonly compiledLogic?: Pick<CompiledLogic, "hasNormalize">
-  readonly model: Pick<Model, "tools">
-  readonly hasSandbox: boolean
-}): boolean => {
-  if (!hasSandbox || model.tools === false) return false
-  return compiledState.isComplex || Boolean(compiledLogic?.hasNormalize)
-}
-
-/** The card preview follows the same tool capability check as sandboxSessionFor. */
-export const shouldUseLookupCodeMode = ({
-  model,
-  hasSandbox,
-}: {
-  readonly model: Pick<Model, "tools">
-  readonly hasSandbox: boolean
-}): boolean => hasSandbox && model.tools !== false

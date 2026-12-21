@@ -15,7 +15,7 @@ import { compileOffstagePrompt, type OffstageCompileInput } from "@effect-tavern
 import { divert, record, theater } from "@effect-tavern/sdk/record"
 import { act, patch, story } from "@effect-tavern/sdk/world"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { DREAM_CODE } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { DREAM_AGENT } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { lint } from "@effect-tavern/runtime/src/lint.ts"
 import { compileState } from "@effect-tavern/runtime/src/state.ts"
@@ -74,13 +74,13 @@ test("record runs in Code Mode for an outside caller as for a story: a card's no
   const logic = "export function normalize(next) { return { ...next, hp: Math.max(next.hp, 2) } }"
   let read: string | undefined
   const model = fake((o): FakeReply => {
-    assert.ok(o.tools?.some((t) => t.type === "function" && t.name === "run_code"))
+    assert.ok(o.tools?.some((t) => t.type === "function" && t.name === "code_run"))
     read = said(o)
     const code =
       "const s = structuredClone(host.state.get()); s.hp = 0; return { kind: 'commit', value: { state: s, events: ['hurt'] } }"
-    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
+    return { text: "", toolCalls: [{ name: "code_run", input: { code } }] }
   })
-  const out = await record({ stateSpec, priorState: { hp: 3 }, scene, logic, model, sandbox })
+  const out = await record({ execution: "agent", stateSpec, priorState: { hp: 3 }, scene, logic, model, sandbox })
   assert.match(read!, /A blade bites/)
   // the card's normalize bakes what the code wrote, as it does a draft
   assert.deepEqual(out, { patches: [{ op: "replace", path: "/hp", value: 2 }], events: ["hurt"] })
@@ -135,13 +135,14 @@ test("standalone lookup reads the catalog in Code Mode when the caller provides 
   let n = 0
   const model = fake((o): FakeReply => {
     if (n++ === 0) {
-      assert.ok(o.tools?.some((t) => t.type === "function" && t.name === "run_code"))
-      return { text: "", toolCalls: [{ name: "run_code", input: { code: 'return await host.lore.search("well")' } }] }
+      assert.ok(o.tools?.some((t) => t.type === "function" && t.name === "code_run"))
+      return { text: "", toolCalls: [{ name: "code_run", input: { code: 'return await host.lore.search("well")' } }] }
     }
     assert.match(JSON.stringify(o.prompt.filter((m) => m.role === "tool")), /card:a/)
     return { text: "", toolCalls: [{ name: "commit", input: { deliver: ["card:a"] } }] }
   })
   const out = await lookup({
+    execution: "agent",
     card,
     turns: [{ id: 0, prose: "The square is empty." }],
     input: { text: "the well" },
@@ -161,9 +162,10 @@ test("standalone dream keeps notes through the sandbox, and a store decodes what
     { id: 1, input: "Ask the captain.", prose: "The captain lies about the cargo." },
   ]
   const out = await consolidateDream({
+    execution: "agent",
     turns,
     model: fake((o): FakeReply => {
-      assert.ok(o.prompt.some((m) => fakeText(m).includes(DREAM_CODE)))
+      assert.ok(o.prompt.some((m) => fakeText(m).includes(DREAM_AGENT)))
       const notes = [{ key: "人物/船长", summary: "a liar", body: "He lied about the cargo.", turnRefs: [1] }]
       return { text: "", toolCalls: [{ name: "commit", input: { notes } }] }
     }),
@@ -211,7 +213,7 @@ test("the world settles a storybook with no model: pure diverts, the knots' swit
       ["flight", "unreached", false],
     ],
   )
-  assert.deepEqual(at.conflicts, [{ stage: "theater", off: "duel", on: "crowd" }])
+  assert.deepEqual(at.conflicts, [{ stage: "theater", left: "crowd", right: "duel" }])
   assert.deepEqual(
     at.cues.map((c) => [c.from, c.to, c.cue]),
     [["duel", "flight", "she runs from the fight"]],
@@ -360,12 +362,12 @@ test("the prompt compiler gives the document a stage would send, from that stage
     }),
   })
   assert.equal(textOf(compiled.messages), said(sent!))
-  // the card's code only decides whether record runs as Code Mode, which needs a sandbox: with none, the document is
-  // the one a card without code gets, and nothing asks for a sandbox
+  // Normalization and a sandbox do not change the declared execution mode.
   const coded = { ...input, logic: "export function normalize(state) { return state }" }
   assert.deepEqual(compileOffstagePrompt({ stage: "record", input: coded }), compiled)
+  assert.deepEqual(compileOffstagePrompt({ stage: "record", input: coded, sandbox }), compiled)
   assert.notDeepEqual(
-    compileOffstagePrompt({ stage: "record", input: coded, wire: { tools: true }, sandbox }),
+    compileOffstagePrompt({ stage: "record", input: { ...coded, execution: "agent" }, wire: { tools: true }, sandbox }),
     compiled,
   )
   const polished = compileOffstagePrompt({
@@ -467,7 +469,7 @@ test("a context engine writes a dream's notes back to a store that answers later
       return { text: "", toolCalls: [{ name: "commit", input: { notes } }] }
     }),
   })
-  assert.equal((await engine.consolidate(1)).anchor, 1)
+  assert.equal((await engine.consolidate(1, { execution: "agent" })).anchor, 1)
   const notes = [...store.readNotes(1).values()]
   assert.deepEqual(
     notes.map((n) => n.key),

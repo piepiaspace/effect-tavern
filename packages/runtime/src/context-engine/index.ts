@@ -11,7 +11,7 @@ export * from "./notes-host.ts"
 export * from "./notes.ts"
 export * from "./post-turn.ts"
 export * from "./pre-turn.ts"
-export * from "./sandbox-session.ts"
+export * from "./stage-view.ts"
 export * from "./shared.ts"
 
 export const createContextEngine = (deps: ContextEngineDeps) => {

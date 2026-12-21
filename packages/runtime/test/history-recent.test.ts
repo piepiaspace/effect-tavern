@@ -1,3 +1,4 @@
+import { stageView } from "../src/context-engine/stage-view.ts"
 // Code Mode's `host.history.recent()` reads the model transcript, as the narrator does: a run of steps with no prose is
 // one entry of what they told, so it never pushes the dialogue out, and a turn that never ran shows no line.
 import assert from "node:assert/strict"
@@ -29,16 +30,18 @@ test("ten steps with no prose and a failed turn leave the dialogue in host.histo
     node(12, { text: "Climb down" }, "", { proseStatus: "failed" }),
   ]
   const { tools } = createOffstageHost({
-    anchorNodeId: NodeId.make(12),
-    anchorPath: path,
-    evidence: {
-      searchHistory: () => assert.fail(),
-      readHistoryWindow: () => assert.fail(),
-      readNoteBodies: () => new Map(),
-    },
-    notes: new Map(),
-    state: {},
-    derived: {},
+    view: stageView({
+      anchorNodeId: NodeId.make(12),
+      anchorPath: path,
+      evidence: {
+        searchHistory: () => assert.fail(),
+        readHistoryWindow: () => assert.fail(),
+        readNoteBodies: () => new Map(),
+      },
+      notes: new Map(),
+      state: {},
+      derived: {},
+    }),
   })
   const recent = (tools["history.recent"] as (a: readonly unknown[]) => unknown)([3]) as {
     nodeId: number

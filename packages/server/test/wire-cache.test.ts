@@ -36,7 +36,7 @@ const answerFor = (o: FakeCall): Answer => {
     if (kept && !o.prompt.some((m) => m.role === "tool"))
       return {
         text: "",
-        toolCalls: [{ name: "run_code", input: { code: 'return await host.notes.read(["地点/雾港"])' } }],
+        toolCalls: [{ name: "code_run", input: { code: 'return await host.notes.read(["地点/雾港"])' } }],
       }
     return { text: "", toolCalls: [{ name: "commit", input: notes }] }
   }
@@ -229,7 +229,11 @@ const scenario = async (
     return { ...real, model: wrapped }
   }
   const data = open(":memory:")
-  shelf(data).install(full, { via: "file" }, { replace: true })
+  shelf(data).install(
+    variant === "sandbox" ? { ...full, pipeline: { ...full.pipeline, dream: "agent" } } : full,
+    { via: "file" },
+    { replace: true },
+  )
   data.packs.put(player.pack!)
   for (const h of hats) data.hats.put(h)
   const sandbox = variant === "sandbox" ? await prepareBunSandbox() : undefined
@@ -260,7 +264,7 @@ const laterStep = (body: string) => /"tool_result"|"functionResponse"|"role":"to
 /** Which call a body is, by its phase and what it asks. */
 const kindOf = (c: { phase: string; body: string }) => {
   if (c.phase !== "direct") return c.phase
-  if (c.body.includes("run_code")) return "dream-loop"
+  if (c.body.includes("code_run")) return "dream-loop"
   if (c.body.includes('"motifs"')) return "motifs"
   return "dream"
 }
@@ -281,7 +285,7 @@ const expected = (
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
   const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
-  if (c.body.includes("run_code")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
+  if (c.body.includes("code_run")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 

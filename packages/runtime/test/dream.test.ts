@@ -1,3 +1,4 @@
+import { stageView } from "../src/context-engine/stage-view.ts"
 import { committed as wrote, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import {
@@ -18,13 +19,7 @@ import { dreamReference, noteBodies, planDream } from "../src/context-engine/dre
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, MAX_NOTE_BODY_BYTES, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
-import {
-  DREAM,
-  DREAM_CODE,
-  DREAM_HOST_TS_DECLARATION,
-  DREAM_PICK,
-  HOST_TS_DECLARATION,
-} from "../src/context-engine/prompts.ts"
+import { DREAM, DREAM_AGENT, hostApi, DREAM_PICK } from "../src/context-engine/prompts.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
@@ -264,16 +259,18 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
     ["地点/塔", '"'.repeat(40_000)],
   ])
   const { tools } = createOffstageHost({
-    anchorNodeId: turn.id,
-    anchorPath: [turn],
-    evidence: {
-      searchHistory: () => assert.fail(),
-      readHistoryWindow: () => assert.fail(),
-      readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
-    },
-    notes,
-    state: {},
-    derived: {},
+    view: stageView({
+      anchorNodeId: turn.id,
+      anchorPath: [turn],
+      evidence: {
+        searchHistory: () => assert.fail(),
+        readHistoryWindow: () => assert.fail(),
+        readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
+      },
+      notes,
+      state: {},
+      derived: {},
+    }),
   })
   const call = (name: string, ...args: unknown[]) => {
     const tool = tools[name] as (args: readonly unknown[]) => unknown
@@ -516,20 +513,20 @@ test("the story's policy stands over its card's pipeline; a stage it leaves out 
   const quietStage: Card = { ...chat, pipeline: { offstage: false } }
   for (const [card, story, dreams] of [
     [chat, { dream: false }, false],
-    [off, { dream: true }, true],
+    [off, { dream: "direct" }, true],
     [off, { record: false }, false],
     [chat, {}, true],
     [chat, undefined, true],
     // a closed offstage closes dream with it, at either layer
     [chat, { offstage: false }, false],
-    [quietStage, { dream: true }, false],
+    [quietStage, { dream: "direct" }, false],
     [quietStage, { offstage: true }, true],
   ] as const) {
     const t = stage(() => ({}), {}, { card, ...(story && { storyPolicy: () => story }) })
     const root = laid(t.s, { text: "Fog." }).node!.id
     const first = await t.act("Wait.", root)
     assert.equal(!!t.s.prepareDream(first), dreams, JSON.stringify([card.pipeline, story]))
-    assert.equal(t.s.planAt(first).dream, dreams)
+    assert.equal(t.s.planAt(first).dream, dreams ? "direct" : "off")
   }
   // read on every trigger: a policy changed between turns is in force at the next one
   let policy: PipelinePolicy | undefined = { dream: false }
@@ -642,16 +639,18 @@ test("host.notes.read records the notes it gave back whole, never a cut one", ()
   ])
   const readNotes = new Set<string>()
   const { tools } = createOffstageHost({
-    anchorNodeId: turn.id,
-    anchorPath: [turn],
-    evidence: {
-      searchHistory: () => assert.fail(),
-      readHistoryWindow: () => assert.fail(),
-      readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
-    },
-    notes,
-    state: {},
-    derived: {},
+    view: stageView({
+      anchorNodeId: turn.id,
+      anchorPath: [turn],
+      evidence: {
+        searchHistory: () => assert.fail(),
+        readHistoryWindow: () => assert.fail(),
+        readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
+      },
+      notes,
+      state: {},
+      derived: {},
+    }),
     readNotes,
   })
   const read = (keys: string[]) => (tools["notes.read"] as (a: readonly unknown[]) => { truncated?: boolean }[])([keys])
@@ -673,30 +672,30 @@ test("the full host declaration keeps all five namespaces in order; a dream's na
     /namespace notes \{/,
     /function decide\(/,
   ]
-  const where = order.map((re) => at(HOST_TS_DECLARATION, re))
+  const where = order.map((re) => at(hostApi("lookup"), re))
   assert.ok(where.every((i) => i > 0))
   assert.deepEqual(
     where,
     [...where].sort((x, y) => x - y),
   )
-  assert.match(HOST_TS_DECLARATION, /^declare namespace host \{\n[\s\S]*\n\}$/)
-  assert.match(DREAM_HOST_TS_DECLARATION, /^declare namespace host \{\n[\s\S]*\n\}$/)
+  assert.match(hostApi("lookup"), /^declare namespace host \{\n[\s\S]*\n\}$/)
+  assert.match(hostApi("dream"), /^declare namespace host \{\n[\s\S]*\n\}$/)
   const dream = [/namespace state \{/, /namespace history \{/, /namespace notes \{/].map((re) =>
-    at(DREAM_HOST_TS_DECLARATION, re),
+    at(hostApi("dream"), re),
   )
   assert.ok(dream.every((i) => i > 0))
   assert.deepEqual(
     dream,
     [...dream].sort((x, y) => x - y),
   )
-  assert.doesNotMatch(DREAM_HOST_TS_DECLARATION, /namespace lore|decide/)
+  assert.doesNotMatch(hostApi("dream"), /namespace lore|decide/)
 })
 
 // --- keepNotes: in the sandbox, or by what it is shown
 
-const isDreamCode = (call: FakeCall) => call.prompt.some((m) => fakeText(m).includes(DREAM_CODE))
+const isDreamCode = (call: FakeCall) => call.prompt.some((m) => fakeText(m).includes(DREAM_AGENT))
 const isPick = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM_PICK)
-const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "run_code", input: { code } }] })
+const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "code_run", input: { code } }] })
 const asText = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
 
 /** A story whose dream answers come from `script` (the n-th dream call, from 0), every other stage the default. */
@@ -718,7 +717,7 @@ const dreamer = (
     ...model,
   }
   const s = makeSession({
-    card: chat,
+    card: { ...chat, pipeline: { dream: sandbox && model.tools !== false ? "agent" : "direct" } },
     rows: () => ({}),
     model: () => bound,
     ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
@@ -736,7 +735,7 @@ const commit = (input: unknown): FakeReply => ({ text: "", toolCalls: [{ name: "
 const readThen = (keys: string[], input: unknown): FakeReply => ({
   text: "",
   toolCalls: [
-    { name: "run_code", input: { code: `return await host.notes.read(${JSON.stringify(keys)})` } },
+    { name: "code_run", input: { code: `return await host.notes.read(${JSON.stringify(keys)})` } },
     { name: "commit", input },
   ],
 })
@@ -768,7 +767,7 @@ test("in the sandbox a dream reads a note, then rewrites it", async () => {
   assert.doesNotMatch(ask, /namespace lore|function decide/)
   assert.doesNotMatch(ask, /<note_bodies>/, "the sandbox reads bodies; none are shown")
   assert.match(ask, /<notes count="1" complete="true">\n人物\/林晚 — trusting/)
-  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
+  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "code_run"))
 })
 
 test("a sandbox rewrite of a note it did not read comes back as invalid_commit, and lands once read", async () => {
@@ -867,15 +866,22 @@ test("a first dream can commit on step one without starting QuickJS", async () =
   assert.match(asText(t.dreams[0]), /<notes count="0" complete="true" \/>/)
   assert.deepEqual(
     t.dreams[0].tools?.map((t) => t.name),
-    ["run_code", "commit"],
+    ["history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
   )
   const out = calls[0].out as { budget: unknown; trace: { calls: { name: string }[] }[] }
   assert.deepEqual(
     out.trace[0].calls.map((c) => c.name),
     ["commit"],
   )
-  assert.deepEqual(out.budget, { maxSteps: 8, stepTimeoutMs: 120000, timeoutMs: 300000, maxTotalOutputTokens: 24576 })
-  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
+  assert.deepEqual(out.budget, {
+    maxSteps: 8,
+    stepTimeoutMs: 120000,
+    timeoutMs: 300000,
+    maxTotalOutputTokens: 24576,
+    maxStepInputTokens: 131072,
+    maxTotalInputTokens: 524288,
+  })
+  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "code_run"))
   assert.deepEqual(
     calls.map((c) => [c.phase, c.task]),
     [["direct", "dream"]],
@@ -1109,7 +1115,7 @@ test("step 4 decision model: dormant note joins lookupQuestions and delivers bod
 })
 
 test("lookup can read dormant notes in the sandbox and commit recallNotes", async () => {
-  const freeCard = { ...chat, lore: [], state: undefined }
+  const freeCard: Card = { ...chat, pipeline: { lookup: "agent" }, lore: [], state: undefined }
   let sawRunCode = false
   const seenNarrate: string[] = []
   const s = makeSession({
@@ -1120,7 +1126,7 @@ test("lookup can read dormant notes in the sandbox and commit recallNotes", asyn
       fake((call) => {
         const doc = readStage(call)
         if (doc.phase === "lookup") {
-          if (call.tools?.some((t) => t.type === "function" && t.name === "run_code")) sawRunCode = true
+          if (call.tools?.some((t) => t.type === "function" && t.name === "code_run")) sawRunCode = true
           return readThen(["笔记/n17"], { deliver: [], recallNotes: ["笔记/n17"] })
         }
         if (doc.phase === "narrate") {
@@ -1155,7 +1161,7 @@ test("lookup can read dormant notes in the sandbox and commit recallNotes", asyn
 test("dream directories describe whether every key is listed", () => {
   for (const count of [0, 64, 65]) {
     const { notes } = notesOf(Array.from({ length: count }, (_, i) => [`人物/${i}`, "body"] as const))
-    const ref = dreamReference([turn], notes, { codeMode: true }).join("\n")
+    const ref = dreamReference([turn], notes, { hostApi: hostApi("dream") }).join("\n")
     assert.ok(ref.includes(`<notes count="${count}" complete="${count <= 64}"`))
     assert.equal(ref.includes("人物/63 —"), count === 64)
     assert.ok(dreamReference([turn], notes).join("\n").includes(`<notes count="${count}" complete="true"`))
@@ -1176,12 +1182,12 @@ test("a probe assembling a valid nonempty DreamOutput from whole notes never adv
   const next = laid(t.s, { text: LONG }, t.root).node!.id
   await assert.rejects(drain(t.s.prepareDream(next)), /budget_exhausted: steps/)
   assert.equal(t.dreams.length, 8)
-  // the last step reads the probe before it, keeps every tool, and its own closing words say run_code will not run
+  // the last step reads the probe before it, keeps every tool, and its own closing words say code_run will not run
   assert.match(JSON.stringify(t.dreams[7].prompt.at(-2)), /She knows/)
-  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: run_code will not run.*Call commit/)
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: .*code_run will not run.*Call commit/)
   assert.deepEqual(
     t.dreams[7].tools?.map((t) => t.name),
-    ["run_code", "commit"],
+    ["history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
   )
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)

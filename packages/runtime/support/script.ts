@@ -60,19 +60,22 @@ export const readStage = (o: FakeCall): StageDoc => {
   const recordTask = last.split("\n</scene>\n\n")[1]?.split("\n") ?? []
   const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
   const tools = fnTools.map((t) => t.name)
-  const rootSchema = o.responseFormat?.type === "json" ? o.responseFormat.schema : undefined
+  const rootSchema =
+    o.responseFormat?.type === "json" ? o.responseFormat.schema : fnTools.find((t) => t.name === "commit")?.inputSchema
   const schemas = isRecord(rootSchema) && isRecord(rootSchema.properties) ? rootSchema.properties : undefined
-  const hasRunCode = tools.includes("run_code") || tools.includes("commit")
-  const runCodePhase: Phase = last.startsWith("<scene>")
-    ? "record"
-    : msgs.some((m) => m.includes("Available ("))
-      ? "lookup"
-      : "direct"
+  const hasCommit = tools.includes("commit")
+  const agentPhase: Phase = tools.includes("polish_scan")
+    ? "polish"
+    : last.startsWith("<scene>")
+      ? "record"
+      : msgs.some((m) => m.includes("Available ("))
+        ? "lookup"
+        : "direct"
   return {
     tools,
     subject: unwrap(last),
-    phase: (hasRunCode
-      ? runCodePhase
+    phase: (hasCommit
+      ? agentPhase
       : last.includes(DREAM)
         ? "direct"
         : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
@@ -90,46 +93,25 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
   const json = (v: unknown) => ({ text: JSON.stringify(v) })
   const submit = (input: unknown): FakeReply =>
     doc.tools.includes("commit") ? { text: "", toolCalls: [{ name: "commit", input }] } : json(input)
-  const commitCode = (value: unknown): FakeReply => ({
-    text: "",
-    toolCalls: [{ name: "run_code", input: { code: `return { kind: "commit", value: ${JSON.stringify(value)} }` } }],
-  })
   switch (doc.phase) {
     case "lookup":
       return submit({ deliver: [] })
     case "direct":
       return submit({})
     case "polish":
-      return json(Object.fromEntries(doc.targets))
+      return submit(Object.fromEntries(doc.targets))
     case "record": {
-      if (doc.tools.includes("run_code")) {
-        const events = canned.events !== undefined ? `, events: ${JSON.stringify(canned.events)}` : ""
-        if (canned.state !== undefined) {
-          const code = [
-            "const merge = (a, b) => {",
-            "  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return b;",
-            "  const out = { ...a };",
-            "  for (const [k, v] of Object.entries(b)) out[k] = merge(out[k], v);",
-            "  return out;",
-            "};",
-            `const next = merge(structuredClone(host.state.get()), ${JSON.stringify(canned.state)});`,
-            `return { kind: "commit", value: { state: next${events} } };`,
-          ].join("\n")
-          return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
-        }
-        return commitCode({
-          ...(canned.events !== undefined && { events: canned.events }),
-        })
-      }
       const ids = [...new Set([...doc.asked, ...Object.keys(doc.schemas ?? {})])]
-      return json(
+      return submit(
         Object.fromEntries(
           ids.map((id) => [id, Object.hasOwn(canned, id) ? canned[id] : enumTableFallback(doc.schemas?.[id])]),
         ),
       )
     }
     case "narrate":
-      return { text: "hello world" }
+      return doc.tools.includes("deliver")
+        ? { text: "", toolCalls: [{ name: "deliver", input: { text: "hello world" } }] }
+        : { text: "hello world" }
   }
 }
 

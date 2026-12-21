@@ -394,9 +394,12 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   assert.equal(noteDirectory(manyNotes, { grouped: false }).length, 70)
 
   // Non-sandbox dreamReference includes <derived>
-  const ref = dreamReference([dummyTurn], new Map(), { derived: { danger: "high" }, codeMode: false }).join("\n")
+  const ref = dreamReference([dummyTurn], new Map(), { derived: { danger: "high" } }).join("\n")
   assert.match(ref, /<derived>\n\{"danger":"high"\}\n<\/derived>/)
-  const refCode = dreamReference([dummyTurn], new Map(), { derived: { danger: "high" }, codeMode: true }).join("\n")
+  const refCode = dreamReference([dummyTurn], new Map(), {
+    derived: { danger: "high" },
+    hostApi: "declare namespace host {}",
+  }).join("\n")
   assert.doesNotMatch(refCode, /<derived>/)
 })
 
@@ -466,7 +469,13 @@ test("Seam 5: a turn that alone outgrows the ceiling leaves no history rather th
 })
 
 test("Seam 5: closing the live card's pipeline.dream while prepareDream is in flight aborts commit cleanly", async () => {
-  let cardDoc: Card = { ...chat, id: CardId.make("live-dream"), lore: [], state: undefined, pipeline: { dream: true } }
+  let cardDoc: Card = {
+    ...chat,
+    id: CardId.make("live-dream"),
+    lore: [],
+    state: undefined,
+    pipeline: { dream: "direct" },
+  }
   let prepared = prepareCard(cardDoc, 1)
   let flipCard: (() => void) | undefined
   const s = makeSession({

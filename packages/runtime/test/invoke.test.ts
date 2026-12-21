@@ -81,12 +81,12 @@ test("the retired manual invoke is refused", async () => {
       doc.phase === "lookup" &&
       o.prompt.some((m) => typeof m.content === "string" && m.content.includes("pack:p/manual#s1"))
     ) {
-      return doc.tools.includes("run_code")
+      return doc.tools.includes("code_run")
         ? {
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: { code: 'return { kind: "commit", value: { deliver: ["pack:p/manual#s1"] } }' },
               },
             ],

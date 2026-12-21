@@ -273,7 +273,7 @@ it.effect(
       // prose the command sets down is the scene the turn already is: a lookup it asks for reads it, the line beside it
       const walkedOn = "她独自走上旧栈桥，木板在脚下吱呀作响。"
       const supplied = yield* outcome(
-        S.perform({ kind: "advance", parent: ch2, prose: walkedOn, stages: { lookup: true } }),
+        S.perform({ kind: "advance", parent: ch2, prose: walkedOn, stages: { lookup: "direct" } }),
       )
       assert.deepEqual(
         supplied.recalledNotes?.map((n) => n.key),

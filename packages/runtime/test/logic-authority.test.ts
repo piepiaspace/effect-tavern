@@ -57,20 +57,20 @@ test("record in Code Mode is refused a commit that writes a field card.logic own
       },
       initial: { gold: 10, rolls: [] },
     },
-    // a normalize puts record in Code Mode when a sandbox is there
+    pipeline: { record: "agent" },
     logic: "export function normalize(next) { return next }",
   }
   const commits: string[] = []
   const model = fake((o): FakeReply => {
-    // record's Code Mode loop is the call that holds run_code
-    if (!o.tools?.some((t) => t.type === "function" && t.name === "run_code")) {
+    // record's Code Mode loop is the call that holds code_run
+    if (!o.tools?.some((t) => t.type === "function" && t.name === "code_run")) {
       const doc = readStage(o)
       return doc.phase === "narrate" ? { text: "She pays." } : defaultAnswer(doc)
     }
     commits.push(JSON.stringify(o.prompt.filter((m) => m.role === "tool")))
     const rolls = commits.length === 1 ? "[6]" : "state.rolls"
     const code = `const state = structuredClone(host.state.get()); return { kind: "commit", value: { state: { ...state, gold: 5, rolls: ${rolls} } } }`
-    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
+    return { text: "", toolCalls: [{ name: "code_run", input: { code } }] }
   })
   const S = makeSession({
     card,

@@ -6,8 +6,9 @@ import { ModelRouter, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
 import { DreamOutput, DreamPick, dreamReference, noteBodies, validateDreamCommit } from "./dream.ts"
 import type { Notes } from "./notes.ts"
-import { DREAM, DREAM_CODE, DREAM_PICK } from "./prompts.ts"
-import { sandboxSessionFor } from "./sandbox-session.ts"
+import { DREAM, DREAM_AGENT, DREAM_PICK, hostApi } from "./prompts.ts"
+import type { ExecutionMode } from "../plan.ts"
+import { dataStageFor } from "./data-stage.ts"
 import { recentScenes, type ContextEngineDeps } from "./shared.ts"
 
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
@@ -19,6 +20,7 @@ export interface PrepareMotifsInput {
 }
 
 export interface RunDreamInput {
+  readonly execution?: ExecutionMode
   /** The branch up to the node the dream stands on. */
   readonly path: readonly Turn[]
   readonly pre: Paths
@@ -34,7 +36,12 @@ export interface RunDreamInput {
 /** A dream's documents: in the sandbox, the one it probes from; without, the one showing every body when they fit the
  *  evidence budget, the one asking which to open when they do not, and the one over the bodies it opened. */
 const dreamDocuments =
-  ({ compiledState, ask: askAt, evidence }: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence">) =>
+  ({
+    compiledState,
+    ask: askAt,
+    evidence,
+    sources,
+  }: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence" | "sources">) =>
   (args: RunDreamInput) => {
     const { path, pre, fresh, notes, state, derived } = args
     const stateText = compiledState.newsStateText(state)
@@ -43,7 +50,15 @@ const dreamDocuments =
     const shown = (opened: ReturnType<typeof noteBodies>) =>
       ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: opened.block }), DREAM)
     return {
-      code: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
+      agent: (codeMode: boolean) =>
+        ask(
+          dreamReference(fresh, notes, {
+            state: stateText,
+            derived,
+            hostApi: codeMode ? hostApi("dream", sources) : undefined,
+          }),
+          DREAM_AGENT,
+        ),
       /** Every body, when they fit. */
       whole: () => {
         const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
@@ -56,16 +71,17 @@ const dreamDocuments =
 
 /** The first document a dream sends (the prompt compiler's): it needs no engine. */
 export const dreamStageDocument =
-  (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence">) => (args: RunDreamInput, codeMode: boolean) => {
+  (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence" | "sources">) =>
+  (args: RunDreamInput, codeMode: boolean) => {
     const d = dreamDocuments(deps)(args)
-    if (codeMode) return d.code
+    if (args.execution === "agent") return d.agent(codeMode)
     const whole = d.whole()
     return whole ? d.shown(whole) : d.pick
   }
 
 export const makePostTurn = (deps: ContextEngineDeps) => {
   const { compiledState, ask: askAt, evidence } = deps
-  const sandbox = sandboxSessionFor(deps)
+  const runStage = dataStageFor(deps)
 
   /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
   const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], ModelFailure, ModelRouter> =>
@@ -94,7 +110,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const d = dreamDocuments(deps)(args)
       const model = yield* router.modelFor("direct", { task: "dream" })
       const read = new Set<string>()
-      const fallback = () =>
+      const direct = () =>
         Effect.gen(function* () {
           let opened = d.whole()
           if (!opened) {
@@ -104,25 +120,25 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           for (const key of opened.shown) read.add(key)
           return d.shown(opened)
         })
-      const out = yield* sandbox({
+      const out = yield* runStage({
+        execution: args.execution,
         phase: "direct",
-        messages: d.code,
+        messages: d.agent(!!deps.runCodeModeEffect),
         model,
         seed: node.seed ?? node.id,
         host: {
           anchorNodeId: node.id,
           anchorPath: path,
-          notes,
-          state: compiledState.visibleState(state),
+          notes: deps.sources?.notes === false ? undefined : notes,
+          state: deps.sources?.state === false ? undefined : state,
           compiled: compiledState,
-          projectState: compiledState.visibleState,
           derived,
-          readNotes: read,
         },
+        readNotes: read,
         decided: "off",
         schema: DreamOutput,
         validateCommit: (value) => validateDreamCommit(path, notes, read, value),
-        fallback,
+        direct,
       })
       return { out, read }
     })

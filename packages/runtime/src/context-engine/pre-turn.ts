@@ -6,6 +6,7 @@
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Option, Schema } from "effect"
 import {
+  AGENT_CATALOG_CHARS,
   catalogBlock,
   contextLookup,
   freeze,
@@ -20,7 +21,7 @@ import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
-import type { OffstageAsk } from "../capabilities/prompt.ts"
+import { hostApi } from "./prompts.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../stage-state.ts"
 import { untilStop } from "../pipeline/signal.ts"
@@ -30,7 +31,9 @@ import type { ObjectId } from "../storage.ts"
 import type { CompiledState } from "../state.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
-import { sandboxSessionFor, type CommitCheck } from "./sandbox-session.ts"
+import type { ExecutionMode } from "../plan.ts"
+import type { CommitCheck } from "../stage-execution.ts"
+import { dataStageFor } from "./data-stage.ts"
 import { lastScene, type ContextEngineDeps } from "./shared.ts"
 
 const LookupOutput = Schema.Struct({
@@ -80,6 +83,7 @@ export const openTurn = (
 }
 
 export interface PrepareTurnInput {
+  readonly execution?: ExecutionMode
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
   readonly seed: number
@@ -185,7 +189,7 @@ type Reading = ReturnType<typeof readingOf>
 /** The lookup stage's document: what the turn already reads, the state, where the story stands, the directory of the
  *  notes it may recall, and the catalog of what it may still read, judged entries with their criterion. */
 const documentOf = (
-  ask: OffstageAsk,
+  { ask, sources }: Pick<ContextEngineDeps, "ask" | "sources">,
   args: PrepareTurnInput,
   r: Reading,
   told: readonly DeliverySnapshot[],
@@ -197,21 +201,24 @@ const documentOf = (
     lookupAsk({
       context: told.map(r.lookup.told),
       state: r.stateText,
-      derived: codeMode ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+      agent: args.execution === "agent",
+      derived:
+        args.execution === "agent" ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
       history: r.standing,
-      codeMode,
+      hostApi: codeMode ? hostApi("lookup", sources) : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
-      catalog: catalogBlock(r.lookup.catalog(r.queryText)),
+      catalog: catalogBlock(r.lookup.catalog(r.queryText, codeMode ? AGENT_CATALOG_CHARS : undefined)),
     }),
   )
 
 /** The document a turn's lookup sends when no decision model settles it first (the prompt compiler's): none when it
  *  asks no model. */
 export const lookupStageDocument =
-  (deps: Pick<ContextEngineDeps, "compiledState" | "ask">) => (args: PrepareTurnInput, codeMode: boolean) => {
+  (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "sources">) =>
+  (args: PrepareTurnInput, codeMode: boolean) => {
     const r = readingOf(deps.compiledState, args)
     return r.skipped === undefined
-      ? { document: documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), codeMode) }
+      ? { document: documentOf(deps, args, r, latest([...args.resident, ...args.deliveries]), codeMode) }
       : { skipped: r.skipped }
   }
 
@@ -249,9 +256,9 @@ export const makeRecalled =
   }
 
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, ask, evidence, runCodeModeEffect } = deps
+  const { compiledState, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
-  const sandbox = sandboxSessionFor(deps)
+  const runStage = dataStageFor(deps)
   const bindRecalled = makeRecalled(deps)
 
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
@@ -284,7 +291,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // Snapshot the recallable notes' bodies from CAS before any async LLM call so a concurrent background dream
       // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
       const noteBodies = noteList.length ? evidence.readNoteBodies(noteList.map((n) => n.bodyHash)) : undefined
-      const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
 
       const recalledKeys: string[] = []
       const snapshotNotes = (keys: readonly string[]): NoteRecallSnapshot[] => {
@@ -339,7 +345,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               return {
                 lines: s.lines,
                 ...(settles &&
-                  !(hasSandbox && r.value.some((item) => "sections" in item && item.sections?.length)) && {
+                  !(
+                    args.execution === "agent" && r.value.some((item) => "sections" in item && item.sections?.length)
+                  ) && {
                     value: delivered,
                   }),
                 delivered,
@@ -400,7 +408,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const llmStep = Effect.gen(function* () {
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
-          documentOf(ask, args, reading, latest([...resident, ...deliveries]), codeMode)
+          documentOf(deps, args, reading, latest([...resident, ...deliveries]), codeMode)
         const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)
@@ -412,25 +420,26 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             if (!recallNotes.has(key)) return { ok: false, message: `"${key}": not a note in <notes>` }
           return { ok: true, value: { deliver, ...(keys.length && { recallNotes: keys }) } }
         }
-        const result = yield* sandbox({
+        const result = yield* runStage({
+          execution: args.execution,
           phase: "lookup",
           model,
           seed,
-          messages: messages(true),
+          messages: messages(hasSandbox && args.execution === "agent"),
           host: {
             anchorNodeId,
-            anchorPath: path,
-            state: visibleState ?? {},
+            anchorPath: deps.sources?.history === false ? undefined : path,
+            activeWindowIds: args.activeWindowIds,
+            state: deps.sources?.state === false ? undefined : openState,
             compiled: compiledState,
-            projectState: compiledState.visibleState,
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-            notes: recallNotes,
+            notes: deps.sources?.notes === false ? undefined : recallNotes,
             lookup,
           },
           decided: decisionFailed ? "off" : decider,
           schema: LookupOutput,
           validateCommit,
-          fallback: () => Effect.succeed(messages(false)),
+          direct: () => Effect.succeed(messages(false)),
         })
         const res = lookup.read(result.deliver)
         if (!res.ok) return yield* modelError(new Error(res.message))
@@ -441,7 +450,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const beforeDisclosures = lookup.disclosures.length
       const done = yield* untilStop(signal, Effect.result(llmStep))
       if (Option.isNone(done)) return undefined
-      if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
+      if (done.value._tag === "Failure") {
+        const failure = failed(done.value.failure)
+        if (failure.code === "protocol-conflict") return yield* Effect.fail(done.value.failure)
+        stages.lookup = failure
+      }
 
       if (lookup.delivered.length > beforeDelivered) deliveries.push(...lookup.delivered.slice(beforeDelivered))
       if (lookup.disclosures.length > beforeDisclosures) looked.push(...lookup.disclosures.slice(beforeDisclosures))

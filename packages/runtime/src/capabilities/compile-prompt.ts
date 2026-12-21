@@ -1,8 +1,8 @@
 // The prompt compiler: the exact document a stage would send, with no model asked. Narrate's from its request; an
 // off-stage stage's from a stage name and that stage's own input, through the document function the stage itself
 // sends (each capability's), so the two cannot drift. No decision model is bound, so the document is the one a caller
-// with none would send (lookup's choice of what to read, polish over its lexicon and echo hits); in a code sandbox, on a
-// model that takes tools, lookup, record and dream send their Code Mode documents. A divert asks only the decision
+// with none would send (lookup's choice of what to read, polish over its lexicon and echo hits); in agent mode, a
+// sandbox adds a host reference to lookup, record and dream. A divert asks only the decision
 // model and has no document of its own.
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
@@ -10,15 +10,15 @@ import { Hat } from "../fragment.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected } from "../rejected.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
-import { CapabilityError, CodeSandbox, sandboxedLogic } from "./env.ts"
+import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
 import { narrateDocument, NarratePromptRequest } from "./prompt.ts"
-import { compiledOf, recordDocument, recordInCode, RecordInput } from "./record.ts"
+import { compiledOf, recordDocument, RecordInput } from "./record.ts"
 import { theaterCall, TheaterInput } from "./theater.ts"
 
-/** The model the document is for: its hat, and what of its connection shapes the document (its format and tool
- *  support decide whether a stage runs as Code Mode when a code sandbox is provided). */
+/** The model the document is for: its hat, and what of its connection shapes the document (its format and
+ *  prefill support). */
 const ForModel = {
   hat: Schema.optionalKey(Hat),
   wire: Schema.optionalKey(
@@ -63,8 +63,8 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     }
     const service = yield* Effect.serviceOption(CodeSandbox)
     const sandbox = Option.isSome(service)
-    const codeMode = sandbox && model.tools !== false
-    const hatOf = () => input.hat
+    const codeMode = sandbox && input.input.execution === "agent"
+    const hatOf = () => (input.input.execution === "agent" ? undefined : input.hat)
     const on = (slot: string, document: (model: Model) => Message[]) => ({ slot, messages: document(model) })
     switch (input.stage) {
       case "lookup": {
@@ -90,9 +90,7 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
       case "record": {
         const record = input.input
         if (compiledOf(record.stateSpec).isEmpty) return skip("The state declares no fields.")
-        const logic = sandbox && record.logic !== undefined ? yield* sandboxedLogic("record", record.logic) : undefined
-        const inCode = recordInCode(record, logic, { tools: model.tools, sandbox })
-        return on("record", recordDocument(record, hatOf, inCode))
+        return on("record", recordDocument(record, hatOf, codeMode))
       }
       case "theater": {
         const call = theaterCall(input.input, hatOf)

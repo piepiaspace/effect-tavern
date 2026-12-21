@@ -92,12 +92,12 @@ test("A session: known and unknown names at each entry point", async () => {
     if (doc.phase === "lookup") {
       const refs = o.prompt.some((m) => m.role === "tool") ? [] : (picks.shift() ?? [])
       const ids = refs.map((id) => `${id.includes("/") ? "pack" : "card"}:${id}`)
-      return doc.tools.includes("run_code")
+      return doc.tools.includes("code_run")
         ? {
             text: "",
             toolCalls: [
               {
-                name: "run_code",
+                name: "code_run",
                 input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }` },
               },
             ],

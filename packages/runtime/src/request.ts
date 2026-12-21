@@ -37,14 +37,7 @@ import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
-import {
-  CODE_MODE_PROMPTS,
-  HOST_TS_DECLARATION,
-  POLISH,
-  RECORD_STATE,
-  REVIEW_MOTIFS,
-  STAGE_ROLE,
-} from "./context-engine/prompts.ts"
+import { CODE_MODE_PROMPTS, POLISH, recordTask, REVIEW_MOTIFS, STAGE_ROLE } from "./context-engine/prompts.ts"
 import type {
   DeliveryToolTrace,
   MessageSubzone,
@@ -101,7 +94,8 @@ export type Ask =
       state?: string
       derived?: Readonly<Record<string, unknown>>
       history?: readonly SceneEntry[]
-      codeMode?: boolean
+      agent?: boolean
+      hostApi?: string
       notes?: readonly string[] // the branch's notes as a directory (notes-host.ts)
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
@@ -124,7 +118,8 @@ export type Ask =
       schema?: string // compact TS State signature with @x-prompt annotations
       asks?: readonly string[] // companion theater prompts
       prose: string
-      codeMode?: boolean
+      agent?: boolean
+      hostApi?: string
     }
 
 /** Shared stage Ask builders for both the live pipeline and offline `card view --stage`. */
@@ -658,10 +653,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
             ...lines("notes", a.notes ?? []),
             a.catalog,
-            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
+            ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
             ...noteLine(c.input),
           ),
-          tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.lookupCode : CODE_MODE_PROMPTS.lookupObj),
+          tagged("input", inputText(c.input), a.agent ? CODE_MODE_PROMPTS.lookupAgent : CODE_MODE_PROMPTS.lookupObj),
         ],
         traces: [],
         omitted,
@@ -950,12 +945,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),
             ...lines("stage_directions", direction ? [direction] : []),
-            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
+            ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
           ),
           tagged(
             "scene",
             c.hasPlayerCharacter === false ? a.prose : sceneBody(c.input, a.prose),
-            a.asks?.length ? a.asks.join("\n") : a.codeMode ? CODE_MODE_PROMPTS.recordCode : RECORD_STATE,
+            a.asks?.length ? a.asks.join("\n") : recordTask(a),
           ),
         ],
         traces: [],
