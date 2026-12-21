@@ -2,16 +2,17 @@
 // search hits, diffs, scripts) with raw data tucked behind an explicit toggle.
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { Button } from "@ui-sdk/solid/button"
 import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { Changes, changesOf } from "./chat-diff.tsx"
 import { bytes } from "./chat-view.ts"
 import { blob } from "./chat-wire.ts"
 import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
+import { Caret, Expand, Template } from "./icons.tsx"
 import { outline } from "./outline.ts"
 import { Prose } from "./prose.tsx"
 import { notify } from "./toast.ts"
+import { Tip } from "./tooltip.tsx"
 
 type Rec = Readonly<Record<string, unknown>>
 const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
@@ -70,13 +71,17 @@ const Findings = (props: { items: readonly Rec[] }) => (
 
 const Whole = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
   const [whole, setWhole] = createSignal<string>()
+  const [busy, setBusy] = createSignal(false)
   const load = async () => {
     const o = props.call.output
-    if (o?.storage !== "blob") return
+    if (o?.storage !== "blob" || busy()) return
+    setBusy(true)
     try {
       setWhole(await blob(props.conv, o.hash))
     } catch {
       notify.error(t("common.loadFailed"))
+    } finally {
+      setBusy(false)
     }
   }
   return (
@@ -85,9 +90,14 @@ const Whole = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
         <>
           <Code class="io" chrome={false} text={whole() ?? `${b().head}\n⋯\n${b().tail}`} />
           <Show when={whole() === undefined}>
-            <Button class="btn sm ghost" pendingAnnouncement={t("common.loading")} onClick={load}>
-              {t("chat.showWhole", { lines: b().totalLines, size: bytes(b().byteLength) })}
-            </Button>
+            <Tip
+              class="icon sm"
+              label={t("chat.showWhole", { lines: b().totalLines, size: bytes(b().byteLength) })}
+              disabled={busy()}
+              onClick={() => void load()}
+            >
+              <Expand />
+            </Tip>
           </Show>
         </>
       )}
@@ -100,9 +110,14 @@ const RawToggle = (props: { value: unknown }) => {
   return (
     <Show when={!blank(props.value)}>
       <div class="raw-toggle">
-        <Button class="btn sm ghost" onClick={() => setOpen((v) => !v)}>
-          {t(open() ? "trace.hideRaw" : "trace.showRaw")}
-        </Button>
+        <Tip
+          class="icon sm"
+          label={t(open() ? "trace.hideRaw" : "trace.showRaw")}
+          aria-pressed={open() ? "true" : "false"}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Template />
+        </Tip>
         <Show when={open()}>
           <Data value={props.value} />
         </Show>
@@ -120,9 +135,14 @@ const DocPreview = (props: { text: string }) => {
         <Prose text={props.text} />
       </div>
       <Show when={long()}>
-        <Button class="btn sm ghost" onClick={() => setExpanded((v) => !v)}>
-          {t(expanded() ? "trace.collapseDoc" : "trace.expandDoc")}
-        </Button>
+        <Tip
+          class="icon sm doc-toggle"
+          label={t(expanded() ? "trace.collapseDoc" : "trace.expandDoc")}
+          aria-expanded={expanded() ? "true" : "false"}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <Caret />
+        </Tip>
       </Show>
     </div>
   )

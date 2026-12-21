@@ -1020,6 +1020,15 @@ main.chat-flow {
   align-items: center;
   gap: var(--space-1);
 }
+.chat-tool .doc-toggle {
+  align-self: center;
+  svg {
+    transition: rotate var(--dur-2) var(--ease);
+  }
+  &[aria-expanded="true"] svg {
+    rotate: 180deg;
+  }
+}
 .chat-tool .raw-toggle {
   width: 100%;
   min-width: 0;
@@ -1027,6 +1036,10 @@ main.chat-flow {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
+  > .icon[aria-pressed="true"] {
+    background: var(--alpha-1);
+    color: var(--ink);
+  }
   > .io {
     width: 100%;
   }
