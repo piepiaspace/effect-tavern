@@ -1195,3 +1195,15 @@ main.chat-flow {
 .draft-preview {
   font-size: var(--text-footnote);
 }
+/* Prose-heavy YAML/data previews wrap inside narrow drawers and trace cards instead of clipping sideways. */
+:is(.draft-preview .code, .code.wrap) {
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+  }
+  pre > code {
+    width: auto;
+    min-width: 0;
+  }
+}

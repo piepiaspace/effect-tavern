@@ -23,7 +23,7 @@ const blank = (v: unknown) =>
 const Data = (props: { value: unknown }) => (
   <Show when={!blank(props.value)}>
     <Code
-      class="io"
+      class="io wrap"
       chrome={false}
       lang={typeof props.value === "string" ? undefined : "yaml"}
       text={outline(props.value)}
