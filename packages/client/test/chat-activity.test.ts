@@ -125,7 +125,7 @@ test("a call names what it touches by the library's name, and what came of it", 
     ),
     names,
   )
-  assert.deepEqual([read.kinds, read.items, read.itemsMore], [["settings.routing"], ["默认写作包"], 1])
+  assert.deepEqual([read.kinds, read.items, read.itemsMore], [["settings.routing"], undefined, 2])
   const applied = describe(
     call("config_apply", { target: { kind: "pack", id: "pack-1" }, changes: [{ path: "/a", from: 1, to: 2 }] }),
     names,
@@ -143,7 +143,7 @@ test("a finding against the model is amiss, a clean one is not", () => {
   assert.deepEqual([good.result, good.amiss], [{ key: "trace.passed" }, undefined])
 })
 
-test("a script and catalog_inspect summarize ops as localized verb keys, capped at two", () => {
+test("a script and catalog_inspect summarize ops as localized verb keys, capped at one", () => {
   const ran = describe(
     call(
       "code_run",
@@ -161,16 +161,16 @@ test("a script and catalog_inspect summarize ops as localized verb keys, capped 
     ),
     names,
   )
-  assert.deepEqual(ran.kinds, ["trace.worldAct", "trace.worldPatch"])
-  assert.equal(ran.kindsMore, 3)
+  assert.deepEqual(ran.kinds, ["trace.worldAct"])
+  assert.equal(ran.kindsMore, 4)
   assert.deepEqual(ran.result, { key: "trace.failedCalls", params: { n: 1 } })
 
   const inspected = describe(
     call("catalog_inspect", { names: ["world.act", "world.story", "prompt.narrate", "Card"] }),
     names,
   )
-  assert.deepEqual(inspected.kinds, ["trace.worldAct", "trace.worldStory"])
-  assert.equal(inspected.kindsMore, 2)
+  assert.deepEqual(inspected.kinds, ["trace.worldAct"])
+  assert.equal(inspected.kindsMore, 3)
 })
 
 test("groupTraceParts folds consecutive batchable calls without touching single or non-batchable calls", () => {

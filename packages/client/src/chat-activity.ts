@@ -108,7 +108,7 @@ const VERB_OF_OP: Readonly<Record<string, Key>> = {
   "diagnostics.messages": "trace.diagnostics",
 }
 
-const MAX_CHIPS = 2
+const MAX_CHIPS = 1
 const cap = <T>(items: readonly T[], max = MAX_CHIPS): { readonly head: readonly T[]; readonly more: number } => ({
   head: items.slice(0, max),
   more: Math.max(0, items.length - max),
@@ -215,7 +215,7 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         ),
       ]
       const hasRouting = ids.includes("routing")
-      const { head, more } = cap(named, hasRouting ? Math.max(1, MAX_CHIPS - 1) : MAX_CHIPS)
+      const { head, more } = hasRouting ? { head: [] as string[], more: named.length } : cap(named, MAX_CHIPS)
       return {
         orb: "searching",
         verb: "trace.configRead",

@@ -117,26 +117,29 @@ export const ToolIcon = (props: { name: string }) => (
 )
 
 const phrase = (p: Phrase): string => t(p.key, p.params)
-/** The objects/kinds a line names, as separate chip labels (never glued with middle dots). */
-const chipsOf = (line: Line): { readonly labels: readonly string[]; readonly more: number } => {
-  if (line.object) return { labels: [line.object], more: 0 }
+/** The first object/kind a line names as one concise chip, with every remaining item folded into `+N`. */
+const chipsOf = (line: Line): { readonly label?: string; readonly more: number } => {
+  if (line.object) return { label: line.object, more: 0 }
   const labels = [...(line.kinds ?? []).map((k) => t(k)), ...(line.items ?? [])]
-  return { labels, more: (line.kindsMore ?? 0) + (line.itemsMore ?? 0) }
+  const extra = (line.kindsMore ?? 0) + (line.itemsMore ?? 0)
+  return { label: labels[0], more: Math.max(0, labels.length - 1) + extra }
 }
 /** A single concise label for inline prose templates (e.g. `NowLine` afterObject). */
-const firstChip = (line: Line): string | undefined => chipsOf(line).labels[0]
+const firstChip = (line: Line): string | undefined => chipsOf(line).label
 /** The same with its kind said first, for a standalone card title (a receipt, a question). */
 export const named = (line: Line): string | undefined =>
   [...(line.kinds ?? []).map((k) => t(k)), ...(line.object ? [line.object] : (line.items ?? []))].join(" ") || undefined
 
-const Chips = (props: { labels: readonly string[]; more?: number }) => (
-  <Show when={props.labels.length}>
-    <span class="chips">
-      <For each={props.labels}>{(label) => <span class="chip">{label}</span>}</For>
-      <Show when={(props.more ?? 0) > 0}>
-        <span class="more">+{props.more}</span>
-      </Show>
-    </span>
+const Chips = (props: { label?: string; more?: number }) => (
+  <Show when={props.label}>
+    {(label) => (
+      <span class="chips">
+        <span class="chip">{label()}</span>
+        <Show when={(props.more ?? 0) > 0}>
+          <span class="more">+{props.more}</span>
+        </Show>
+      </span>
+    )}
   </Show>
 )
 
@@ -228,7 +231,7 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
       <span class={["name", { "live-text": live() }]}>
         {t(props.call.status === "input" ? (line().writing ?? line().verb) : line().verb)}
       </span>
-      <Chips labels={chips().labels} more={chips().more} />
+      <Chips label={chips().label} more={chips().more} />
       <Show when={outcome()}>{(text) => <span class="state">{text()}</span>}</Show>
       <Show when={took(props.call.ms)}>{(time) => <span class="took">{time()}</span>}</Show>
     </>
@@ -319,13 +322,17 @@ export const BatchRow = (props: {
   const [seen, setSeen] = createSignal(false)
   const summary = createMemo(() => {
     const lines = props.calls.map((c) => describe(c, props.names))
-    const labels = [...new Set(lines.flatMap((l) => chipsOf(l).labels))]
+    const chips = lines.map(chipsOf)
+    const labels = [...new Set(chips.flatMap((c) => (c.label ? [c.label] : [])))]
+    const extraMore = chips.reduce((sum, c) => sum + c.more, 0)
+    const more = Math.max(0, labels.length - 1) + extraMore
     const failed = props.calls.filter((c) => c.status === "failed").length
     const ms = props.calls.reduce((sum, c) => sum + (c.ms ?? 0), 0) || undefined
     return {
       verb: lines[0]?.verb ?? ("trace.tool" as const),
-      labels: labels.slice(0, 2),
-      more: Math.max(0, labels.length - 2),
+      label: labels[0],
+      more,
+      showCount: more !== props.calls.length - 1,
       failed,
       ms,
     }
@@ -346,8 +353,10 @@ export const BatchRow = (props: {
           <Caret class="caret" aria-hidden="true" />
         </span>
         <span class="name">{t(summary().verb)}</span>
-        <Chips labels={summary().labels} more={summary().more} />
-        <span class="count">{t("trace.batchCount", { n: props.calls.length })}</span>
+        <Chips label={summary().label} more={summary().more} />
+        <Show when={summary().showCount}>
+          <span class="count">{t("trace.batchCount", { n: props.calls.length })}</span>
+        </Show>
         <Show when={summary().failed}>{(n) => <span class="state">{t("trace.failed", { n: n() })}</span>}</Show>
         <Show when={took(summary().ms)}>{(time) => <span class="took">{time()}</span>}</Show>
       </CollapsibleTrigger>
