@@ -568,7 +568,7 @@ export const ManuscriptPage = () => {
                 <div class="workshop-head flex items-center min-h-control-sm pl-0.5">
                   <h2 id="workshop-pipeline">{t("policy.title")}</h2>
                 </div>
-                <div class="mt-1.5 py-2 px-3.5 rounded-card bg-surface-2 shadow-1">
+                <div class="mt-1.5">
                   <PolicyRows
                     label={t("policy.title")}
                     policy={manuscript().pipeline}

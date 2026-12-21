@@ -88,20 +88,9 @@ export const PolicyRows = (props: {
             : undefined
     }
     return (
-      <li
-        class={[
-          "flex items-center justify-between gap-2 min-w-0 transition-opacity",
-          stage === "lookup" && "policy-lead",
-          unmet() && "opacity-40 hover:opacity-80 focus-within:opacity-80",
-        ]}
-        data-from={from()}
-        data-runs={String(state())}
-      >
+      <li class="policy-stage" data-from={from()} data-runs={String(state())}>
         <span
-          class={[
-            "text-footnote font-medium truncate",
-            at() ? "text-warn" : mode() === "off" ? "text-ink-2" : "text-ink",
-          ]}
+          class={["policy-stage-label", at() ? "text-warn" : mode() === "off" ? "text-ink-2" : "text-ink"]}
           data-tip={tip()}
         >
           {t(`policy.${stage}`)}
@@ -128,19 +117,19 @@ export const PolicyRows = (props: {
     )
   }
   return (
-    <div class="policy-groups flex flex-col gap-2" role="group" aria-label={props.label}>
-      <For each={POLICY_GROUPS}>
-        {(group) => (
-          <div class="flex flex-col gap-1.5 min-w-0">
-            <span class="inline-flex self-start items-center px-1.5 py-0.5 rounded-sm bg-alpha-1 text-[11px] font-semibold leading-none text-ink-3">
-              {t(group.label)}
-            </span>
-            <ul class="policy-grid grid gap-y-1.5 gap-x-5 p-0 m-0 list-none">
-              <For each={group.stages}>{renderStage}</For>
-            </ul>
-          </div>
-        )}
-      </For>
+    <div class="policy-scope" role="group" aria-label={props.label}>
+      <div class="policy-groups">
+        <For each={POLICY_GROUPS}>
+          {(group) => (
+            <div class="policy-group">
+              <span class="policy-group-label">{t(group.label)}</span>
+              <ul class="policy-row" data-count={group.stages.length}>
+                <For each={group.stages}>{renderStage}</For>
+              </ul>
+            </div>
+          )}
+        </For>
+      </div>
     </div>
   )
 }

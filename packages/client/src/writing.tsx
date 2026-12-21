@@ -358,15 +358,13 @@ export const WritingPage = () => {
                     </Button>
                   </Show>
                 </div>
-                <div class="py-2.5 px-4 rounded-card bg-surface-2 shadow-1">
-                  <PolicyRows
-                    label={t("policy.title")}
-                    baseline={view()?.pipeline}
-                    policy={storyPolicy(sid(), ownStoryRow()?.policy)}
-                    plan={view()?.plan}
-                    onPick={(next) => void savePolicy(sid(), next ?? null)}
-                  />
-                </div>
+                <PolicyRows
+                  label={t("policy.title")}
+                  baseline={view()?.pipeline}
+                  policy={storyPolicy(sid(), ownStoryRow()?.policy)}
+                  plan={view()?.plan}
+                  onPick={(next) => void savePolicy(sid(), next ?? null)}
+                />
               </section>
             )}
           </Show>
