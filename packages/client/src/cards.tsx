@@ -203,7 +203,7 @@ export const ImportCardDialog = () => (
           </div>
         )}
       </Show>
-      <Refusal note={refusedImport()} />
+      <Refusal class="setting-card none refusal" note={refusedImport()} />
     </div>
   </Modal>
 )
@@ -373,7 +373,7 @@ export const Cards = (props: Pane) => {
                 </button>
               </header>
               <div class="detail-scroll scroller gap-3">
-                <Refusal note={note()} />
+                <Refusal class="setting-card none refusal" note={note()} />
                 <For each={shelf()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
                   {(c) => (
                     <CardRow
@@ -434,7 +434,7 @@ export const Cards = (props: Pane) => {
               </header>
               <div class="detail-scroll scroller gap-3">
                 <p class="hint m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
-                <Refusal note={note()} />
+                <Refusal class="setting-card none refusal" note={note()} />
                 <Show when={view()?.failed}>
                   <div class="setting-card none" role="alert">
                     <span>{t("cards.unreadable")}</span>
