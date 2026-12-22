@@ -129,41 +129,36 @@ export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
   under(log, id)
     .slice(1)
     .map((n) => n.id)
-/** How many nodes follow a node: what a checkout away from it leaves behind. */
-export const below = <T extends Noded>(log: Log<T>, id: Id): number => {
+const visitSubtree = <T extends Noded>(log: Log<T>, id: Id, visit: (kids: readonly T[]) => void): void => {
   get(log, id)
   const idx = childrenIndex(log)
   const first = idx.get(id)
-  if (!first) return 0
-  let count = 0
+  if (!first) return
   const stack: (readonly T[])[] = [first]
   while (stack.length) {
     const kids = stack.pop()!
-    count += kids.length
+    visit(kids)
     for (let i = 0; i < kids.length; i++) {
       const grand = idx.get(kids[i].id)
       if (grand) stack.push(grand)
     }
   }
+}
+/** How many nodes follow a node: what a checkout away from it leaves behind. */
+export const below = <T extends Noded>(log: Log<T>, id: Id): number => {
+  let count = 0
+  visitSubtree(log, id, (kids) => {
+    count += kids.length
+  })
   return count
 }
 /** The newest leaf in a node's subtree (the node itself when childless): the greatest id there. */
 export const leaf = <T extends Noded>(log: Log<T>, id: Id): Id => {
-  get(log, id)
-  const idx = childrenIndex(log)
-  const first = idx.get(id)
-  if (!first) return id
   let max = id
-  const stack: (readonly T[])[] = [first]
-  while (stack.length) {
-    const kids = stack.pop()!
+  visitSubtree(log, id, (kids) => {
     const lastId = kids[kids.length - 1].id
     if (lastId > max) max = lastId
-    for (let i = 0; i < kids.length; i++) {
-      const grand = idx.get(kids[i].id)
-      if (grand) stack.push(grand)
-    }
-  }
+  })
   return max
 }
 

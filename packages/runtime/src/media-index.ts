@@ -1,3 +1,4 @@
+import type { Assembly } from "./assembly.ts"
 import { catalogOfTheater, type Catalog, type Theater } from "./theater.ts"
 
 export interface MediaIndex {
@@ -27,6 +28,16 @@ export const indexMedia = (theaters: readonly Theater[], catalogs: readonly Cata
     }
   }
   return { theatersById, theaterCatalogId, catalogsById, catalogItemIds }
+}
+
+const assemblyMediaIndexes = new WeakMap<Assembly, MediaIndex>()
+export const mediaIndexOf = (a: Assembly): MediaIndex => {
+  let hit = assemblyMediaIndexes.get(a)
+  if (!hit) {
+    hit = indexMedia(a.resolved.theaters, a.catalogs)
+    assemblyMediaIndexes.set(a, hit)
+  }
+  return hit
 }
 
 export const resolveTheaterCatalog = (

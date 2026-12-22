@@ -234,7 +234,8 @@ const RECORD_DESCRIPTION =
 
 const PROBE_DESCRIPTION =
   "Read data in isolated QuickJS with async/await and host. Return any JSON value. Only the separate commit tool can finish the stage."
-const RunCodeInput = Schema.Struct({ code: Schema.String })
+let cachedRunCodeInput: Schema.Struct<{ readonly code: typeof Schema.String }> | undefined
+const getRunCodeInput = () => (cachedRunCodeInput ??= Schema.Struct({ code: Schema.String }))
 export const createRunCodeTool = <T>({
   runCodeModeEffect,
   host,
@@ -255,7 +256,7 @@ export const createRunCodeTool = <T>({
   readonly decideUsage: DecideUsageAccumulator
 }): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
-  const tool = loopTool(RunCodeInput, description, async ({ code }, ctx) => {
+  const tool = loopTool(getRunCodeInput(), description, async ({ code }, ctx) => {
     const penultimate = ctx.maxSteps !== undefined && ctx.step === ctx.maxSteps - 2
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()

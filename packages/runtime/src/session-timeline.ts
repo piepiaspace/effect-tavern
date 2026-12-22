@@ -9,6 +9,7 @@ import type { NodeId } from "./ids.ts"
 import type { Turn } from "./journal.ts"
 import type * as Log from "./log.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
+import { mediaIndexOf } from "./media-index.ts"
 import { sourcesAt, timelineNode, type TimelineNode } from "./projection.ts"
 import type { TurnFold } from "./turn-fold.ts"
 
@@ -76,7 +77,7 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
             media: card.media,
             theaters,
             catalogs,
-            index: A.mediaIndex,
+            index: mediaIndexOf(A),
             turnTheaters: n.turn.theaters,
             state: n.state,
             events: n.events,

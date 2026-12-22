@@ -404,15 +404,24 @@ export const catalogCacheKey = (
   isOpen: (when: unknown) => boolean = () => true,
 ): string => {
   if (!refIds.length || !catalogs.length) return ""
-  const entries: [string, readonly string[] | null][] = []
-  for (const id of refIds) {
-    const cat = catalogs.find((c) => c.id === id)
-    entries.push([
-      id,
-      cat ? cat.items.filter((it) => it.when === undefined || isOpen(it.when)).map((it) => it.id) : null,
-    ])
+  return JSON.stringify(
+    refIds.map((id) => {
+      const cat = catalogs.find((c) => c.id === id)
+      return [id, cat ? cat.items.filter((it) => it.when === undefined || isOpen(it.when)).map((it) => it.id) : null]
+    }),
+  )
+}
+
+/** Bounded per-lifecycle schema variant cache (max 64 variants). */
+export const memoSchemaVariant = <V>(variants: Map<string, V>, key: string, make: () => V): V => {
+  if (variants.has(key)) return variants.get(key)!
+  const value = make()
+  if (variants.size >= 64) {
+    const oldest = variants.keys().next().value
+    if (oldest !== undefined) variants.delete(oldest)
   }
-  return JSON.stringify(entries)
+  variants.set(key, value)
+  return value
 }
 
 export const compileJsonSchema = (schema: Record<string, unknown>): Schema.Top => {

@@ -3,7 +3,7 @@
 // (`jsonTool`): a foreign tool, an MCP server's, and a catalog operation of the runtime, which decodes exactly itself.
 import { jsonSchema, type FlexibleSchema, type JSONSchema7 } from "ai"
 import { Effect, Option, type Schema } from "effect"
-import { standard } from "./call.ts"
+import { standard } from "./standard-schema.ts"
 import type { ToolResult } from "./tool-result.ts"
 
 export interface ToolContext {

@@ -9,6 +9,7 @@ import {
   compileJsonSchema,
   deref,
   hasAtPointer,
+  memoSchemaVariant,
   mergeAnnotations,
   normalizePointer,
   partialJsonSchema,
@@ -34,6 +35,7 @@ export {
   deref,
   getAtPointer,
   hasAtPointer,
+  memoSchemaVariant,
   mergeAnnotations,
   normalizePointer,
   partialJsonSchema,
@@ -351,13 +353,14 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked 
   }
 }
 
-const MAX_RECORD_SCHEMA_VARIANTS = 64
-interface RecordSchemaCache {
-  readonly partial: Record<string, unknown>
-  readonly refIds: readonly string[]
-  readonly variants: Map<string, Schema.Top>
-}
-const recordSchemaCaches = new WeakMap<CompiledState, RecordSchemaCache>()
+const recordSchemaCaches = new WeakMap<
+  CompiledState,
+  {
+    readonly partial: Record<string, unknown>
+    readonly refIds: readonly string[]
+    readonly variants: Map<string, Schema.Top>
+  }
+>()
 
 export const recordOutputSchema = (
   compiled: CompiledState,
@@ -370,27 +373,20 @@ export const recordOutputSchema = (
     entry = { partial, refIds: referencedCatalogIds(partial), variants: new Map() }
     recordSchemaCaches.set(compiled, entry)
   }
-  const key = catalogCacheKey(entry.refIds, catalogs, isOpen)
-  const hit = entry.variants.get(key)
-  if (hit) return hit
-  const resolved =
-    catalogs.length && entry.refIds.length
-      ? (resolveCatalogsInJsonSchema(entry.partial, catalogs, isOpen) ?? {
-          type: "object",
-          properties: {},
-          additionalProperties: false,
-        })
-      : entry.partial
-  const out = Schema.Struct({
-    state: Schema.optionalKey(compileJsonSchema(resolved)),
-    events: Schema.optionalKey(Schema.Array(Schema.String)),
+  return memoSchemaVariant(entry.variants, catalogCacheKey(entry.refIds, catalogs, isOpen), () => {
+    const resolved =
+      catalogs.length && entry.refIds.length
+        ? (resolveCatalogsInJsonSchema(entry.partial, catalogs, isOpen) ?? {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          })
+        : entry.partial
+    return Schema.Struct({
+      state: Schema.optionalKey(compileJsonSchema(resolved)),
+      events: Schema.optionalKey(Schema.Array(Schema.String)),
+    })
   })
-  if (entry.variants.size >= MAX_RECORD_SCHEMA_VARIANTS) {
-    const oldest = entry.variants.keys().next().value
-    if (oldest !== undefined) entry.variants.delete(oldest)
-  }
-  entry.variants.set(key, out)
-  return out
 }
 
 export const applyPatch = (base: Schema.Json, patch: JsonPatch.JsonPatch): Schema.Json =>
