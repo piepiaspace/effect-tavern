@@ -1,10 +1,12 @@
 // The stage's reads over the real server (test/ui.ts mounts tavern() on an in-memory library): the whole App on a story
 // whose card draws a view with a stylesheet. While the manuscript autosaves the card (its stylesheet changed too) or
 // the settings page edits the story's pack, the covered reader asks for neither `/api/card` nor `/api/nodes`; closing
-// back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts).
+// back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts). Last, a
+// history window the view declares under the reader is there on the way back.
 import { render } from "@solidjs/web"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
+import { updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
 import { boot, close, editCard, openStory } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
@@ -85,6 +87,8 @@ const run = async () => {
   check(hudHasColor("rgb(10, 20, 30)"), "the view wears its stylesheet")
 
   // The manuscript: an edit autosaves, then the card is saved whole with a new stylesheet; the reader under it sleeps.
+  updateComposition({ text: "船家，等一等" }) // typed since the view's last snapshot
+  await quiet()
   const atManuscript = reads.length
   await editCard(CardId.make("stage_sync"))
   check(await until(() => registry.get(page) === "manuscript"), "the manuscript opens")
@@ -121,6 +125,7 @@ const run = async () => {
     `one card read and one nodes read on the way back: ${JSON.stringify(count(back))}`,
   )
   check(await until(() => hudHasColor("rgb(40, 50, 60)")), "the new stylesheet is in effect")
+  check(hudFrame()!.srcdoc.includes("船家，等一等"), "the new document starts from the line in the box as it stands")
 
   // The settings page edits the story's pack (a name the timeline reads); the reader under it sleeps.
   const atSettings = reads.length
@@ -152,6 +157,19 @@ const run = async () => {
     Boolean(frameBefore && hudFrame() === frameBefore),
     "the mounted view keeps its iframe instance across a card read that left it unchanged",
   )
+
+  // A view's document is written from more than its markup: a history window declared under the reader is there on the
+  // way back.
+  check(!hudFrame()!.srcdoc.includes('"history":['), "the view reads no history yet")
+  await editCard(CardId.make("stage_sync"))
+  check(await until(() => registry.get(page) === "manuscript"), "the manuscript opens again")
+  await quiet()
+  const again = await wholeCard("stage_sync")
+  await saveCard({ ...again.card, views: again.card.views!.map((v) => ({ ...v, history: "all" as const })) }, again.rev)
+  await quiet()
+  close()
+  check(await until(() => registry.get(page) === "reader"), "close returns to the reader once more")
+  check(await until(() => hudFrame()?.srcdoc.includes('"history":[')), "the view has the history it now declares")
 }
 
 void run()
