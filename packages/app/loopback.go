@@ -323,8 +323,14 @@ func (Host) ServeLoopback(ctx context.Context, inbox *mygo.Channel[LoopbackMessa
 	}
 }
 
-// AnswerLoopback is the page's answer to the outside request id: head, then the body as the page sends it. The
-// page's close of body is the answer's whole end; its abort of the call, or its going away, cuts it short.
+// AnswerLoopback is the page's streaming answer to the outside request id: head, then the body as the page sends it.
+// The page's close of body is the answer's whole end; its abort of the call, or its going away, cuts it short.
 func (Host) AnswerLoopback(ctx context.Context, id string, head LoopbackHead, body *mygo.Source[[]byte]) error {
 	return getLoopback().bridge.answer(id, head, body.Recv, body.Close)
+}
+
+// AnswerLoopbackInline is the page's single-shot answer to the outside request id: head and the whole body together,
+// without opening a streaming source.
+func (Host) AnswerLoopbackInline(ctx context.Context, id string, head LoopbackHead) error {
+	return getLoopback().bridge.answerInline(id, head)
 }

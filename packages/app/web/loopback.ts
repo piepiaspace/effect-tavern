@@ -10,9 +10,25 @@ import { fromBase64, toBase64 } from "./base64.ts"
 
 /** Go's LoopbackMessage: a request for the page to run, or the cancel of one. */
 export type LoopbackMessage =
-  | { kind: "request"; id: string; method: string; target: string; headers?: [string, string][]; body?: string }
+  | {
+      kind: "request"
+      id: string
+      method: string
+      target: string
+      headers?: [string, string][]
+      bodyText?: string
+      body?: string
+    }
   | { kind: "cancel"; id: string }
-type Head = { status: number; headers: [string, string][] }
+
+export type LoopbackHead = {
+  status: number
+  headers: [string, string][]
+  inline?: boolean
+  bodyText?: string
+  body?: string
+}
+
 type Wire = (r: Request) => Promise<Response>
 /** MyGo's runtime in the page, as far as the loopback uses it. */
 export type LoopbackRuntime = {
@@ -22,6 +38,29 @@ export type LoopbackRuntime = {
   source<T>(): { send(value: T): Promise<void>; close(): void }
 }
 
+const INLINE_LIMIT = 2 * 1024 * 1024
+const PENDING = Symbol("pending")
+const fatalDecoder = new TextDecoder("utf-8", { fatal: true })
+
+const mediaType = (contentType: string | null): string => (contentType ?? "").split(";", 1)[0].trim().toLowerCase()
+
+const isEventStream = (contentType: string | null): boolean => mediaType(contentType) === "text/event-stream"
+
+const isTextContent = (contentType: string | null): boolean => {
+  const media = mediaType(contentType)
+  return (
+    media === "" ||
+    media.startsWith("text/") ||
+    media === "application/json" ||
+    media.endsWith("+json") ||
+    media === "application/yaml" ||
+    media === "application/javascript"
+  )
+}
+
+const microticks = (): Promise<typeof PENDING> =>
+  new Promise((resolve) => queueMicrotask(() => queueMicrotask(() => resolve(PENDING))))
+
 const failure = (status: number, text: string): Response =>
   new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
 
@@ -30,30 +69,123 @@ const failure = (status: number, text: string): Response =>
 export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, base: string): Promise<void> => {
   const live = new Map<string, AbortController>()
 
-  const answer = async (id: string, ac: AbortController, response: Response) => {
+  const inlineAnswer = async (
+    id: string,
+    ac: AbortController,
+    head: LoopbackHead,
+    contentType: string | null,
+    bytes?: Uint8Array,
+  ) => {
+    const payload: LoopbackHead = { ...head, inline: true }
+    if (bytes && bytes.byteLength > 0) {
+      let asText = false
+      if (isTextContent(contentType)) {
+        try {
+          payload.bodyText = fatalDecoder.decode(bytes)
+          asText = true
+        } catch {
+          // Non-UTF-8 bytes: fall back to base64 binary encoding.
+        }
+      }
+      if (!asText) payload.body = toBase64(bytes)
+    }
+    const call = mygo.callWith("Host.AnswerLoopbackInline", [id, payload], { signal: ac.signal })
+    call.catch(() => ac.abort())
+    await call
+  }
+
+  const streamAnswer = async (
+    id: string,
+    ac: AbortController,
+    head: LoopbackHead,
+    reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>,
+    firstChunk?: Uint8Array,
+    firstPending?: ReturnType<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>["read"]>,
+  ) => {
     const body = mygo.source<string>()
-    const head: Head = { status: response.status, headers: [...response.headers] }
     // Go refusing the answer (its client gone) settles the call: the handler has no one to answer any more
     const call = mygo.callWith("Host.AnswerLoopback", [id, head, body], { signal: ac.signal })
     call.catch(() => ac.abort())
-    if (response.body) {
-      const reader = response.body.getReader()
-      const stop = () => void reader.cancel().catch(() => {})
-      ac.signal.addEventListener("abort", stop, { once: true })
-      try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done || ac.signal.aborted) break
-          if (value.byteLength) await body.send(toBase64(value))
-        }
-      } finally {
-        ac.signal.removeEventListener("abort", stop)
+    const stop = () => void reader.cancel().catch(() => {})
+    ac.signal.addEventListener("abort", stop, { once: true })
+    try {
+      if (firstChunk && firstChunk.byteLength && !ac.signal.aborted) await body.send(toBase64(firstChunk))
+      let pending = firstPending
+      for (;;) {
+        const { done, value } = pending ? await pending : await reader.read()
+        pending = undefined
+        if (done || ac.signal.aborted) break
+        if (value.byteLength) await body.send(toBase64(value))
       }
+    } finally {
+      ac.signal.removeEventListener("abort", stop)
     }
     // an abort is never closed as if whole: the call's own abort cuts the response short
     if (ac.signal.aborted) return
     body.close()
     await call
+  }
+
+  const answer = async (id: string, ac: AbortController, response: Response) => {
+    const head: LoopbackHead = { status: response.status, headers: [...response.headers] }
+    const contentType = response.headers.get("content-type")
+    if (!response.body) {
+      if (isEventStream(contentType)) {
+        const body = mygo.source<string>()
+        const call = mygo.callWith("Host.AnswerLoopback", [id, head, body], { signal: ac.signal })
+        call.catch(() => ac.abort())
+        if (ac.signal.aborted) return
+        body.close()
+        await call
+        return
+      }
+      await inlineAnswer(id, ac, head, contentType)
+      return
+    }
+    const reader = response.body.getReader()
+    if (isEventStream(contentType)) {
+      await streamAnswer(id, ac, head, reader)
+      return
+    }
+    // Probe whether a non-SSE body is already buffered without blocking open streams.
+    const firstRead = reader.read()
+    const first = await Promise.race([firstRead, microticks()])
+    if (ac.signal.aborted) {
+      firstRead.catch(() => {})
+      void reader.cancel().catch(() => {})
+      return
+    }
+    if (first === PENDING) {
+      await streamAnswer(id, ac, head, reader, undefined, firstRead)
+      return
+    }
+    if (first.done) {
+      await inlineAnswer(id, ac, head, contentType)
+      return
+    }
+    if (first.value.byteLength <= INLINE_LIMIT) {
+      const secondRead = reader.read()
+      const second = await Promise.race([secondRead, microticks()])
+      if (ac.signal.aborted) {
+        secondRead.catch(() => {})
+        void reader.cancel().catch(() => {})
+        return
+      }
+      if (second === PENDING) {
+        await streamAnswer(id, ac, head, reader, first.value, secondRead)
+        return
+      }
+      if (second.done) {
+        await inlineAnswer(id, ac, head, contentType, first.value)
+        return
+      }
+      const combined = new Uint8Array(first.value.byteLength + second.value.byteLength)
+      combined.set(first.value, 0)
+      combined.set(second.value, first.value.byteLength)
+      await streamAnswer(id, ac, head, reader, combined)
+      return
+    }
+    await streamAnswer(id, ac, head, reader, first.value)
   }
 
   const run = async (m: Extract<LoopbackMessage, { kind: "request" }>) => {
@@ -65,11 +197,12 @@ export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, 
       headers.set(VIA_HEADER, VIA_LOOPBACK)
       try {
         const handler = await wire()
+        const body = m.bodyText ? m.bodyText : m.body ? fromBase64(m.body) : undefined
         const request = new Request(new URL(m.target, base), {
           method: m.method,
           headers,
           signal: ac.signal,
-          ...(m.body && { body: fromBase64(m.body) }),
+          ...(body !== undefined && { body }),
         })
         response = await handler(request)
       } catch (e) {

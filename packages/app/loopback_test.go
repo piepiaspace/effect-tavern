@@ -161,6 +161,11 @@ func (p *fakePage) answer(id string, head LoopbackHead, pieces <-chan piece) <-c
 	return result
 }
 
+// answerInline delivers a single-shot answer without opening a streaming source.
+func (p *fakePage) answerInline(id string, head LoopbackHead) error {
+	return p.b.answerInline(id, head)
+}
+
 func whole(parts ...string) <-chan piece {
 	c := make(chan piece, len(parts))
 	for _, s := range parts {
@@ -234,7 +239,8 @@ func TestLoopbackStreams(t *testing.T) {
 	for _, h := range m.Headers {
 		headers[h[0]] = h[1]
 	}
-	if m.Method != "POST" || m.Target != "/mcp?probe=1" || string(m.Body) != `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` ||
+	if m.Method != "POST" || m.Target != "/mcp?probe=1" || m.BodyText != `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` ||
+		len(m.Body) != 0 ||
 		headers["Mcp-Method"] != "tools/list" || headers["Accept"] != "application/json, text/event-stream" ||
 		headers["Authorization"] != "" || headers["Cookie"] != "" || headers["Host"] != "" {
 		t.Fatalf("the page got %+v", m)
@@ -435,9 +441,9 @@ func TestLoopbackBesideTheLibrary(t *testing.T) {
 	for i := len(got) - 1; i >= 0; i-- { // the last first
 		m := got[i]
 		answers.Go(func() {
-			db(fmt.Sprintf(`{"mode":"run","sql":"insert into seen values (?)","params":[%s]}`, m.Body))
+			db(fmt.Sprintf(`{"mode":"run","sql":"insert into seen values (?)","params":[%s]}`, m.BodyText))
 			count := db(`{"mode":"rows","sql":"select count(*) from seen"}`)
-			<-page.answer(m.ID, LoopbackHead{Status: 200}, whole("request "+string(m.Body)+" saw "+count))
+			<-page.answer(m.ID, LoopbackHead{Status: 200}, whole("request "+m.BodyText+" saw "+count))
 		})
 	}
 	answers.Wait()
@@ -633,5 +639,159 @@ func TestLoopbackUnavailable(t *testing.T) {
 	k := newLoopback(true, loopbackPrefs{}, func(loopbackPrefs) error { return errors.New("disk full") })
 	if s, err := k.setEnabled(true); err == nil || s.Enabled || s.Listening {
 		t.Fatalf("unsaved: %+v, %v", s, err)
+	}
+}
+
+// UTF-8 requests cross as BodyText, invalid UTF-8 bytes fall back to binary Body, and non-streaming answers can
+// return inline (BodyText, binary Body, or empty 202) without opening a streaming source or taking dbMu.
+func TestLoopbackTextAndInlineFastPath(t *testing.T) {
+	l, request, _ := listening(t)
+	page := openPage(t, l.bridge)
+
+	// 1. UTF-8 JSON request -> BodyText; inline UTF-8 JSON answer
+	done := make(chan *http.Response, 1)
+	go func() {
+		r, err := http.DefaultClient.Do(request("POST", `{"hello":"世界"}`))
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	m := page.next(LoopbackRequest)
+	if m.BodyText != `{"hello":"世界"}` || len(m.Body) != 0 {
+		t.Fatalf("utf-8 request: BodyText=%q Body=%x", m.BodyText, m.Body)
+	}
+	if err := page.answerInline(m.ID, LoopbackHead{
+		Status:   200,
+		Headers:  [][2]string{{"Content-Type", "application/json"}},
+		BodyText: `{"ok":"你好"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res := <-done
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(body) != `{"ok":"你好"}` || res.Header.Get("Content-Length") != fmt.Sprint(len(`{"ok":"你好"}`)) {
+		t.Fatalf("inline text: %d %q cl=%s", res.StatusCode, body, res.Header.Get("Content-Length"))
+	}
+
+	// 2. Non-UTF-8 binary request -> Body fallback; inline binary answer
+	rawBin := []byte{0xff, 0xfe, 0x00, 0x80}
+	go func() {
+		s := l.state()
+		req, _ := http.NewRequest("POST", s.URL, strings.NewReader(string(rawBin)))
+		req.Header.Set("Authorization", "Bearer "+s.Token)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	m = page.next(LoopbackRequest)
+	if m.BodyText != "" || string(m.Body) != string(rawBin) {
+		t.Fatalf("binary request: BodyText=%q Body=%x", m.BodyText, m.Body)
+	}
+	replyBin := []byte{0x89, 0x50, 0x4e, 0x47, 0xff}
+	if err := page.answerInline(m.ID, LoopbackHead{
+		Status:  200,
+		Headers: [][2]string{{"Content-Type", "application/octet-stream"}},
+		Body:    replyBin,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res = <-done
+	body, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(body) != string(replyBin) {
+		t.Fatalf("inline binary: %d %x", res.StatusCode, body)
+	}
+
+	// 3. Empty inline 202 response
+	go func() {
+		r, err := http.DefaultClient.Do(request("POST", "{}"))
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	m = page.next(LoopbackRequest)
+	if err := page.answerInline(m.ID, LoopbackHead{Status: 202}); err != nil {
+		t.Fatal(err)
+	}
+	res = <-done
+	body, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 202 || len(body) != 0 {
+		t.Fatalf("inline 202: %d %q", res.StatusCode, body)
+	}
+
+	// 4. Late inline answer after client left returns errLoopbackGone
+	ctx, leave := context.WithCancel(context.Background())
+	go func() { _, _ = http.DefaultClient.Do(request("POST", "{}").WithContext(ctx)) }()
+	m = page.next(LoopbackRequest)
+	leave()
+	if c := page.next(LoopbackCancel); c.ID != m.ID {
+		t.Fatalf("cancelled %s, want %s", c.ID, m.ID)
+	}
+	leaveAll(t, l)
+	if err := page.answerInline(m.ID, LoopbackHead{Status: 200, BodyText: "late"}); !errors.Is(err, errLoopbackGone) {
+		t.Fatalf("late inline answer: %v", err)
+	}
+
+	// 5. Inline answer succeeds while dbMu is held (deadlock-free invariant)
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	go func() {
+		r, err := http.DefaultClient.Do(request("POST", "inline-under-lock"))
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	m = page.next(LoopbackRequest)
+	if err := page.answerInline(m.ID, LoopbackHead{Status: 200, BodyText: "ok-under-lock"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case res = <-done:
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if string(b) != "ok-under-lock" {
+			t.Fatalf("under dbMu: %q", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("inline request waited on dbMu")
+	}
+}
+
+// Buffered streaming chunks (capacity 16) are drained completely even when io.EOF arrives immediately after them.
+func TestLoopbackBufferedChunksDrained(t *testing.T) {
+	l, request, _ := listening(t)
+	page := openPage(t, l.bridge)
+	parts := make([]string, 12)
+	for i := range parts {
+		parts[i] = fmt.Sprintf("chunk-%02d|", i)
+	}
+	want := strings.Join(parts, "")
+	for range 8 {
+		done := make(chan string, 1)
+		go func() {
+			r, err := http.DefaultClient.Do(request("POST", "{}"))
+			if err != nil {
+				t.Error(err)
+				done <- ""
+				return
+			}
+			b, _ := io.ReadAll(r.Body)
+			r.Body.Close()
+			done <- string(b)
+		}()
+		m := page.next(LoopbackRequest)
+		if err := <-page.answer(m.ID, LoopbackHead{Status: 200, Headers: [][2]string{{"Content-Type", "text/plain"}}}, whole(parts...)); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-done; got != want {
+			t.Fatalf("drained %q, want %q", got, want)
+		}
 	}
 }

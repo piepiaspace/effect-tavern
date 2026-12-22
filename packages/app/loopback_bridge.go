@@ -16,8 +16,10 @@ import (
 	"net/http"
 	"net/textproto"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // LoopbackKind tells what a message of the page's inbox is.
@@ -34,17 +36,28 @@ const (
 type LoopbackMessage struct {
 	Kind LoopbackKind `json:"kind"`
 	ID   string       `json:"id"`
-	// Method, Target (the path and the query), Headers and Body are a request's.
-	Method  string      `json:"method,omitempty"`
-	Target  string      `json:"target,omitempty"`
-	Headers [][2]string `json:"headers,omitempty"`
-	Body    []byte      `json:"body,omitempty"`
+	// Method, Target (the path and the query), Headers, BodyText (UTF-8 fast-path) and Body (binary fallback) are a request's.
+	Method   string      `json:"method,omitempty"`
+	Target   string      `json:"target,omitempty"`
+	Headers  [][2]string `json:"headers,omitempty"`
+	BodyText string      `json:"bodyText,omitempty"`
+	Body     []byte      `json:"body,omitempty"`
 }
 
 // LoopbackHead is the status and the headers of the page's answer, ahead of its body.
+// Single-shot non-streaming answers carry their whole body inline (BodyText for UTF-8 text, Body for binary) so no
+// streaming source needs to be opened.
 type LoopbackHead struct {
-	Status  int         `json:"status"`
-	Headers [][2]string `json:"headers"`
+	Status   int         `json:"status"`
+	Headers  [][2]string `json:"headers"`
+	Inline   bool        `json:"inline,omitempty"`
+	BodyText string      `json:"bodyText,omitempty"`
+	Body     []byte      `json:"body,omitempty"`
+}
+
+func isEventStream(contentType string) bool {
+	media, _, _ := strings.Cut(contentType, ";")
+	return strings.EqualFold(strings.TrimSpace(media), "text/event-stream")
 }
 
 // loopbackPageWait is how long a request waits for a page to run it: the page opens its inbox once its server is up,
@@ -166,7 +179,7 @@ func (b *loopbackBridge) exchange(w http.ResponseWriter, r *http.Request, body [
 		inbox:  in,
 		heads:  make(chan LoopbackHead, 1),
 		end:    make(chan error, 1),
-		chunks: make(chan []byte),
+		chunks: make(chan []byte, 16),
 		gone:   make(chan struct{}),
 	}
 	b.mu.Lock()
@@ -195,7 +208,14 @@ func (b *loopbackBridge) exchange(w http.ResponseWriter, r *http.Request, body [
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
-	request := LoopbackMessage{Kind: LoopbackRequest, ID: id, Method: r.Method, Target: target, Headers: loopbackHeaders(r.Header), Body: body}
+	request := LoopbackMessage{Kind: LoopbackRequest, ID: id, Method: r.Method, Target: target, Headers: loopbackHeaders(r.Header)}
+	if len(body) > 0 {
+		if utf8.Valid(body) {
+			request.BodyText = string(body)
+		} else {
+			request.Body = body
+		}
+	}
 	if err := in.send(request); err != nil {
 		http.Error(w, "Effect Tavern's window went away.", http.StatusServiceUnavailable)
 		return
@@ -220,9 +240,29 @@ func (b *loopbackBridge) exchange(w http.ResponseWriter, r *http.Request, body [
 			out.Add(h[0], h[1])
 		}
 	}
+	if head.Inline {
+		var payload []byte
+		if head.BodyText != "" {
+			payload = []byte(head.BodyText)
+		} else {
+			payload = head.Body
+		}
+		if len(payload) > 0 {
+			out.Set("Content-Length", strconv.Itoa(len(payload)))
+		}
+		w.WriteHeader(head.Status)
+		if len(payload) > 0 {
+			_, _ = w.Write(payload)
+		}
+		return
+	}
+	streaming := isEventStream(out.Get("Content-Type"))
 	w.WriteHeader(head.Status)
-	flush := http.NewResponseController(w)
-	_ = flush.Flush() // the head goes out now: an event stream's client starts listening
+	var flush *http.ResponseController
+	if streaming {
+		flush = http.NewResponseController(w)
+		_ = flush.Flush() // the head goes out now: an event stream's client starts listening
+	}
 	for {
 		select {
 		case chunk := <-ex.chunks:
@@ -230,12 +270,28 @@ func (b *loopbackBridge) exchange(w http.ResponseWriter, r *http.Request, body [
 				cancel()
 				return
 			}
-			_ = flush.Flush()
+			if flush != nil {
+				_ = flush.Flush()
+			}
 		case err := <-ex.end:
 			if err != nil {
 				panic(http.ErrAbortHandler) // cut short, never ended as if whole
 			}
-			return
+			// Drain any chunks already buffered before io.EOF arrived on ex.end.
+			for {
+				select {
+				case chunk := <-ex.chunks:
+					if _, werr := w.Write(chunk); werr != nil {
+						cancel()
+						return
+					}
+					if flush != nil {
+						_ = flush.Flush()
+					}
+				default:
+					return
+				}
+			}
 		case <-in.done:
 			panic(http.ErrAbortHandler)
 		case <-ctx.Done():
@@ -243,6 +299,22 @@ func (b *loopbackBridge) exchange(w http.ResponseWriter, r *http.Request, body [
 			return
 		}
 	}
+}
+
+// answerInline delivers a complete non-streaming answer (head + optional inline BodyText/Body) in a single call,
+// without opening a streaming source.
+func (b *loopbackBridge) answerInline(id string, head LoopbackHead) error {
+	b.mu.Lock()
+	ex := b.pending[id]
+	if ex == nil || ex.answered {
+		b.mu.Unlock()
+		return errLoopbackGone
+	}
+	ex.answered = true
+	b.mu.Unlock()
+	head.Inline = true
+	ex.heads <- head // its buffer's one place, never taken before
+	return nil
 }
 
 // answer is the page's answer to request id: its head, then its body by next until io.EOF (the whole of it) or an

@@ -104,7 +104,11 @@ class WebKitRequest extends Request {
 /** The desktop loopback as the page meets it (loopback_bridge.go): the inbox each load opens, and the answers it gives. */
 type Loopback = {
   inboxes: { push(m: unknown): void }[]
-  answers: { id: string; head: { status: number }; body: { sent: string[]; closed: boolean } }[]
+  answers: {
+    id: string
+    head: { status: number; inline?: boolean; bodyText?: string; body?: string }
+    body?: { sent: string[]; closed: boolean }
+  }[]
   /** settles as an answer's body is closed whole */
   answered: ReturnType<typeof Promise.withResolvers<void>>
 }
@@ -175,7 +179,15 @@ const makeMyGo = (
       },
     })
   },
-  async callWith(method: string, [id, head, body]: [string, { status: number }, Loopback["answers"][0]["body"]]) {
+  async callWith(
+    method: string,
+    [id, head, body]: [string, Loopback["answers"][0]["head"], Loopback["answers"][0]["body"]],
+  ) {
+    if (method === "Host.AnswerLoopbackInline") {
+      loopback.answers.push({ id, head })
+      loopback.answered.resolve()
+      return
+    }
     assert.equal(method, "Host.AnswerLoopback")
     loopback.answers.push({ id, head, body })
   },
@@ -1047,11 +1059,17 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
 
   // The desktop loopback: every load opens its inbox once, the reloaded page too, and a request on it runs through
   // that page's own server. Drive the inbox directly, then exercise the route Go admits.
+  const readLoopbackBody = (a: Loopback["answers"][0]) =>
+    a.head.bodyText !== undefined
+      ? a.head.bodyText
+      : a.head.body !== undefined
+        ? Buffer.from(a.head.body, "base64").toString()
+        : (a.body?.sent ?? []).map((s) => Buffer.from(s, "base64").toString()).join("")
   assert.equal(loopback.inboxes.length, opened + 1)
   loopback.inboxes.at(-1)!.push({ kind: "request", id: "7", method: "GET", target: "/host", headers: [] })
   await loopback.answered.promise
   const [hosted] = loopback.answers.splice(0)
-  const hostedBody = hosted.body.sent.map((s) => Buffer.from(s, "base64").toString()).join("")
+  const hostedBody = readLoopbackBody(hosted)
   assert.deepEqual([hosted.id, hosted.head.status, JSON.parse(hostedBody).page], ["7", 200, true])
   loopback.answered = Promise.withResolvers()
   const version = "2026-07-28"
@@ -1074,13 +1092,14 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       ["mcp-method", request.method],
       ["mcp-protocol-version", version],
     ],
-    body: Buffer.from(JSON.stringify(request)).toString("base64"),
+    bodyText: JSON.stringify(request),
   })
   await loopback.answered.promise
   const [responseTools] = loopback.answers.splice(0)
   assert.equal(responseTools.head.status, 200)
-  const payload = Buffer.concat(responseTools.body.sent.map((s) => Buffer.from(s, "base64")))
-  assert.ok(JSON.parse(payload.toString()).result.tools.some((t: { name: string }) => t.name === "code.run"))
+  assert.ok(
+    JSON.parse(readLoopbackBody(responseTools)).result.tools.some((t: { name: string }) => t.name === "code.run"),
+  )
   // the settings' loopback is Go's, by name
   for (const call of [
     () => tavernHost.loopback!.state(),

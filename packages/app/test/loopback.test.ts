@@ -7,12 +7,13 @@
 import assert from "node:assert/strict"
 import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
-import { type LoopbackMessage, type LoopbackRuntime, serveLoopback } from "../web/loopback.ts"
+import { type LoopbackHead, type LoopbackMessage, type LoopbackRuntime, serveLoopback } from "../web/loopback.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
 type Answer = {
   id: string
-  head: { status: number; headers: [string, string][] }
+  method: "Host.AnswerLoopback" | "Host.AnswerLoopbackInline"
+  head: LoopbackHead
   sent: string[]
   closed: boolean
   signal: AbortSignal
@@ -25,6 +26,7 @@ type Answer = {
 const standInGo = () => {
   let push: ((m: LoopbackMessage) => void) | undefined
   let endInbox!: () => void
+  let sourcesCreated = 0
   const answers: Answer[] = []
   const waiting: (() => void)[] = []
   const tick = () => waiting.splice(0).forEach((w) => w())
@@ -39,6 +41,7 @@ const standInGo = () => {
       return new Promise<void>((resolve) => (endInbox = resolve))
     },
     source: <T>() => {
+      sourcesCreated++
       let refused = false
       const s = {
         sent: [] as string[],
@@ -57,8 +60,24 @@ const standInGo = () => {
       return s
     },
     callWith: (method, args, options) => {
+      if (method === "Host.AnswerLoopbackInline") {
+        const [id, head] = args as [string, LoopbackHead]
+        const settled = Promise.resolve(undefined)
+        answers.push({
+          id,
+          method,
+          head,
+          sent: [],
+          closed: true,
+          signal: options!.signal!,
+          refuse: () => {},
+          settled,
+        })
+        tick()
+        return settled
+      }
       assert.equal(method, "Host.AnswerLoopback")
-      const [id, head, source] = args as [string, Answer["head"], ReturnType<LoopbackRuntime["source"]> & Answer]
+      const [id, head, source] = args as [string, LoopbackHead, ReturnType<LoopbackRuntime["source"]> & Answer]
       let refuse!: () => void
       const settled = new Promise((resolve, reject) => {
         refuse = () => {
@@ -71,6 +90,7 @@ const standInGo = () => {
       settled.catch(() => {})
       answers.push({
         id,
+        method,
         head,
         get sent() {
           return source.sent
@@ -93,6 +113,9 @@ const standInGo = () => {
   return {
     runtime,
     answers,
+    get sourcesCreated() {
+      return sourcesCreated
+    },
     until,
     send: (m: LoopbackMessage) => push!(m),
     endInbox: () => endInbox(),
@@ -101,7 +124,14 @@ const standInGo = () => {
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
-const text = (a: Answer) => a.sent.map((s) => dec.decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))).join("")
+const text = (a: Answer) => {
+  if (a.method === "Host.AnswerLoopbackInline") {
+    if (a.head.bodyText !== undefined) return a.head.bodyText
+    if (a.head.body !== undefined) return dec.decode(Uint8Array.from(atob(a.head.body), (c) => c.charCodeAt(0)))
+    return ""
+  }
+  return a.sent.map((s) => dec.decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))).join("")
+}
 const request = (id: string, body?: string, target = "/mcp"): LoopbackMessage => ({
   kind: "request",
   id,
@@ -112,7 +142,7 @@ const request = (id: string, body?: string, target = "/mcp"): LoopbackMessage =>
     ["Mcp-Method", "tools/call"],
     ["X-Tavern-Via", "forged"],
   ],
-  ...(body !== undefined && { body: btoa(body) }),
+  ...(body !== undefined && { bodyText: body }),
 })
 
 /** A body the test writes as it pleases, and whether the page stopped reading it. */
@@ -299,4 +329,82 @@ test("requests run side by side, each between the synchronous library calls of t
   } finally {
     Object.assign(globalThis, { XMLHttpRequest: original })
   }
+})
+
+test("non-streaming buffered responses inline directly without creating a source, while binary falls back to base64", async () => {
+  const go = standInGo()
+  const received: Uint8Array[] = []
+  const rawBinary = new Uint8Array([0xff, 0xfe, 0x00, 0x80])
+  void serveLoopback(
+    go.runtime,
+    async () => async (r) => {
+      const path = new URL(r.url).pathname
+      received.push(new Uint8Array(await r.arrayBuffer()))
+      if (path === "/json")
+        return new Response(JSON.stringify({ ok: "你好" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      if (path === "/bin")
+        return new Response(rawBinary, {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        })
+      if (path === "/bad-utf8")
+        return new Response(rawBinary, {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        })
+      return new Response(null, { status: 202 })
+    },
+    "mygo://localhost/",
+  )
+
+  // 1. UTF-8 bodyText request -> inline bodyText JSON response (zero source created)
+  go.send(request("j1", '{"msg":"世界"}', "/json"))
+  await go.until(() => go.answers.length === 1)
+  assert.equal(go.sourcesCreated, 0)
+  assert.equal(go.answers[0].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[0].head.inline, true)
+  assert.equal(go.answers[0].head.bodyText, '{"ok":"你好"}')
+  assert.equal(go.answers[0].head.body, undefined)
+  assert.equal(dec.decode(received[0]), '{"msg":"世界"}')
+
+  // 2. Binary base64 request fallback -> inline base64 binary response (zero source created)
+  go.send({
+    kind: "request",
+    id: "b1",
+    method: "POST",
+    target: "/bin",
+    body: btoa(String.fromCharCode(...rawBinary)),
+  })
+  await go.until(() => go.answers.length === 2)
+  assert.equal(go.sourcesCreated, 0)
+  assert.equal(go.answers[1].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[1].head.bodyText, undefined)
+  assert.deepEqual(
+    Uint8Array.from(atob(go.answers[1].head.body!), (c) => c.charCodeAt(0)),
+    rawBinary,
+  )
+  assert.deepEqual(received[1], rawBinary)
+
+  // 3. Invalid UTF-8 under text/plain falls back cleanly to base64 body inline
+  go.send(request("b2", "x", "/bad-utf8"))
+  await go.until(() => go.answers.length === 3)
+  assert.equal(go.sourcesCreated, 0)
+  assert.equal(go.answers[2].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[2].head.bodyText, undefined)
+  assert.deepEqual(
+    Uint8Array.from(atob(go.answers[2].head.body!), (c) => c.charCodeAt(0)),
+    rawBinary,
+  )
+
+  // 4. Body-less 202 uses inline without creating a source
+  go.send(request("n1", "{}", "/notify"))
+  await go.until(() => go.answers.length === 4)
+  assert.equal(go.sourcesCreated, 0)
+  assert.equal(go.answers[3].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[3].head.status, 202)
+  assert.equal(go.answers[3].head.bodyText, undefined)
+  assert.equal(go.answers[3].head.body, undefined)
 })
