@@ -304,6 +304,7 @@ export default defineConfig({
           "tavern/no-raw-html-controls": "error",
           "tavern/no-ui-mono": ["error", { allow: MONO_TECHNICAL_FILES }],
           "tavern/no-hairline-divider": "error",
+          "tavern/no-kept-translation": "error",
           "no-restricted-imports": [
             "error",
             {

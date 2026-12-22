@@ -8,6 +8,7 @@ import { noRawHtmlControls } from "./rules/no-raw-html-controls.ts"
 
 import { documentedIdAssertion, documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
 import { noIdAssertion } from "./rules/no-id-assertion.ts"
+import { noKeptTranslation } from "./rules/no-kept-translation.ts"
 import { noRecordStringAny } from "./rules/no-record-string-any.ts"
 import { noConstantPin, noSourceTextAssertions, noWeakOnlyAssertions } from "./rules/test-quality.ts"
 import { noHairlineDivider, noUiMono } from "./rules/ui-craft.ts"
@@ -32,5 +33,6 @@ export default eslintCompatPlugin({
     "no-weak-only-assertions": noWeakOnlyAssertions,
     "no-ui-mono": noUiMono,
     "no-hairline-divider": noHairlineDivider,
+    "no-kept-translation": noKeptTranslation,
   },
 })
