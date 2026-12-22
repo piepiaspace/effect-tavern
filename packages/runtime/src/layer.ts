@@ -14,7 +14,7 @@ import { Schema } from "effect"
 import { normalizeLore, personaName, wornPersona, type CardPersona, type Card } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
-import { expand, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
+import { expand, INVALID_NAME, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
 import { Theater, validateTheater, type Catalog } from "./theater.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
@@ -123,7 +123,7 @@ export const packTheaterProblem = (t: Theater): string | undefined => {
 }
 
 export const nameProblem = (key: string, value: string): string | undefined =>
-  isManagedName(key) ? "user is supplied by persona.name" : nameOk(value) ? undefined : "a name is one line with no {{"
+  isManagedName(key) ? "user is supplied by persona.name" : nameOk(value) ? undefined : INVALID_NAME
 
 export const entryTexts = (e: PackEntry): string[] =>
   [e.title, e.summary, e.judge, e.text, ...(e.sections ?? []).flatMap((s) => [s.title, s.text])].filter(
@@ -279,14 +279,7 @@ export const resolveWithTrace = (
   const boundName = personaName(persona)
   if (boundName) pairs.push([USER_NAME, boundName])
   else if (rawName?.trim())
-    rejectName(
-      useCard ? "card" : "persona",
-      personaFrom,
-      USER_NAME,
-      rawName,
-      "a name is one line with no {{",
-      "persona.name",
-    )
+    rejectName(useCard ? "card" : "persona", personaFrom, USER_NAME, rawName, INVALID_NAME, "persona.name")
   const names: Names = Object.fromEntries(pairs)
 
   const frameEntries: { item: Item<Fragment>; source: SourceRef }[] = []

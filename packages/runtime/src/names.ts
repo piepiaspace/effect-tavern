@@ -3,7 +3,8 @@ import { Schema } from "effect"
 
 /** A value's lock: one line, no `{{`. The schema holds it at a boundary, layer.ts again over whatever a row holds. */
 export const nameOk = (v: string) => !/[\r\n]|\{\{/.test(v)
-export const Name = Schema.String.check(Schema.makeFilter((v) => nameOk(v) || "a name is one line with no {{"))
+export const INVALID_NAME = "a name is one line with no {{"
+export const Name = Schema.String.check(Schema.makeFilter((v) => nameOk(v) || INVALID_NAME))
 export const Names = Schema.Record(Schema.String, Name)
 export type Names = typeof Names.Type
 
