@@ -7,14 +7,13 @@ import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-t
 import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createSignal, Show } from "solid-js"
 import { dialogHandle, Modal } from "./controls.tsx"
-import { locale, t, type Words, words } from "./i18n.ts"
+import { locale, t, words } from "./i18n.ts"
 import { Export, Next, Trash } from "./icons.tsx"
 import { cardOf, type Manuscript } from "./manuscript.ts"
-import { StructuredFileDrop } from "./structured-file-drop.tsx"
+import { Refusal, type RefusalNote, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { notify } from "./toast.ts"
 import { parseStorybook, saveFile } from "./wire.ts"
 
-type RefusalNote = Words & { lines?: string }
 const INVALID = words(() => t("workshop.storybookInvalid"))
 
 const parseStorybookFile = async (file: File): Promise<StorybookSpec | null> => {
@@ -190,18 +189,7 @@ export const StorybookFields = (props: {
             onFile={(f) => void importFile(f)}
             onReject={setRefused}
           />
-          <Show when={shownRefusal()}>
-            {(note) => (
-              <div class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
-                <span>{note().text()}</span>
-                <Show when={note().lines}>
-                  {(lines) => (
-                    <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{lines()}</pre>
-                  )}
-                </Show>
-              </div>
-            )}
-          </Show>
+          <Refusal note={shownRefusal()} class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" />
         </div>
       </Modal>
     </>

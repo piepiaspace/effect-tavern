@@ -172,7 +172,7 @@ export const Stepper = (props: {
   </NumberInput>
 )
 /** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows
- *  what is typed, then the name kept once `onCommit` has settled: the record's own after an empty or refused edit, and
+ *  what is typed, then the name kept once `onCommit` has settled: the record's own after an empty edit, and
  *  the numbered one of a template renamed onto another's name. */
 export const Name = (props: {
   record: string
@@ -181,11 +181,13 @@ export const Name = (props: {
   allowEmpty?: boolean
   placeholder?: string
   inputRef?: (el: HTMLInputElement) => void
-  onCommit: (v: string) => Promise<unknown> | void
+  onCommit: (v: string) => Promise<unknown>
+  onFailed?: () => void
 }) => {
   const name = createTyped({
     record: () => props.record,
     saved: () => props.value,
+    failed: () => props.onFailed?.(),
     write: async (text) => {
       const typed = text.trim()
       if (typed || props.allowEmpty) await props.onCommit(typed)

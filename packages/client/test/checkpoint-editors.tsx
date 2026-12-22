@@ -369,8 +369,8 @@ const run = async () => {
   change(newName, "{{foo}}")
   newName.dispatchEvent(new Event("change", { bubbles: true }))
   check(
-    await until(() => newName.value === "阿青" && !!document.querySelector(".detail-header [role=alert]")),
-    "a rejected name restores the saved name",
+    await until(() => newName.value === "{{foo}}" && !!document.querySelector(".detail-header [role=alert]")),
+    "a rejected name remains available for correction",
   )
   const profile = el<HTMLTextAreaElement>(".persona-text")
   change(profile, "你是行脚僧。途经此地。")

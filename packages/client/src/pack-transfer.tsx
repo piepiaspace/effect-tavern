@@ -81,8 +81,7 @@ export const PackImport = (props: {
         body !== null && typeof body === "object" && "name" in body && typeof body.name === "string"
           ? body.name.trim()
           : ""
-      const named = name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() || t("packs.newPack") // the pack's own from here
-      setFile({ body, name: named })
+      setFile({ body, name: name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() })
       setTarget("")
       setError(null)
       void modal.open()
@@ -99,7 +98,7 @@ export const PackImport = (props: {
       const result = await transferPackItems({
         action: "import",
         file: imported.body,
-        name: imported.name,
+        name: imported.name || t("packs.newPack"),
         target: target() || null,
       })
       modal.close()

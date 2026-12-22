@@ -49,9 +49,8 @@ test("a failed write keeps the text, and leaving the field again retries it", as
   f.leave("new")
   await f.writes[0].refuse()
   assert.deepEqual([f.field.text(), f.failures()], ["new", 1])
-  f.type("new!")
-  f.type("new")
-  f.field.onBlur() // typed back to what the field held: the browser fires no change
+  f.field.onBlur() // refocus and leave without typing: no input or change event
+  assert.equal(f.writes[1].text, "new")
   await f.writes[1].land()
   assert.equal(f.field.text(), "new")
 })

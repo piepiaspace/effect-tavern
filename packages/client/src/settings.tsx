@@ -4,18 +4,7 @@ import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { type JSX } from "@solidjs/web"
-import {
-  createContext,
-  createEffect,
-  createMemo,
-  createSignal,
-  flush,
-  For,
-  onSettled,
-  Show,
-  untrack,
-  useContext,
-} from "solid-js"
+import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import {
@@ -433,32 +422,10 @@ const withReasoning = (x: HatEntry, reasoning: string, trimBlank = false): HatEn
   const keep = trimBlank ? Boolean(reasoning.trim()) : Boolean(reasoning)
   return keep ? { ...rest, reasoning } : rest
 }
-/** The same message, whichever copy of the template holds it: the server's answer to a save brings new objects. */
-const sameEntry = (a: HatEntry, b: HatEntry): boolean =>
-  a.text === b.text &&
-  a.reasoning === b.reasoning &&
-  (a.role === "tool"
-    ? b.role === "tool" && a.toolName === b.toolName && (a.toolInput ?? "{}") === (b.toolInput ?? "{}")
-    : a.role === b.role)
 const sameArray = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
-const HatFields = createContext<{ invalid: Set<() => void>; resetSeq: () => number } | null>(null)
-function reportHatInput(clear: () => void) {
-  const fields = useContext(HatFields)
-  if (fields)
-    createEffect(fields.resetSeq, (seq, previous) => {
-      if (previous !== undefined && seq !== previous) clear()
-    })
-  return (valid: boolean) => {
-    if (fields && !valid) {
-      fields.invalid.add(clear)
-      return () => {
-        fields.invalid.delete(clear)
-      }
-    }
-  }
-}
+type ToolDraft = { slot: Slot; index: number; raw: string }
 
 const Templates = (props: Pane) => {
   const list = read(hats)
@@ -466,7 +433,7 @@ const Templates = (props: Pane) => {
   const route = read(routing)
   const savedHat = () => list().find((h) => h.id === props.picked) ?? list()[0]
   const [draft, setDraft] = createSignal<Hat | null>(null)
-  const [failure, setFailure] = createSignal<{ id: string; message: string } | null>(null)
+  const [failure, setFailure] = createSignal<{ id: string; error: unknown } | null>(null)
   const [importError, setImportError] = createSignal<Words | null>(null)
   const [editingMsg, setEditingMsg] = createSignal<MsgDraft | null>(null)
   const msgDlg = dialogHandle()
@@ -474,15 +441,27 @@ const Templates = (props: Pane) => {
   let modalReasonBox: HTMLTextAreaElement | undefined
   let fileInput!: HTMLInputElement
   const hat = () => (draft()?.id === savedHat()?.id ? (draft() ?? savedHat()) : savedHat())
+  const hatId = createMemo(() => savedHat()?.id)
+  const empty: readonly ToolDraft[] = []
+  const [unfinished, setUnfinished] = createSignal(() => (hatId(), empty))
+  const toolDraft = (slot: Slot, index: number) => unfinished().find((d) => d.slot === slot && d.index === index)?.raw
+  const stageTool = (slot: Slot, index: number, raw?: string) => {
+    setUnfinished((all) => {
+      const rest = all.filter((d) => d.slot !== slot || d.index !== index)
+      if (raw === undefined) return rest.length === all.length ? all : rest
+      return [...rest, { slot, index, raw }]
+    })
+  }
   let mounted = true
-  let queued: Hat | undefined
+  let queued: { hat: Hat; write: Promise<void> } | undefined
   let saving = Promise.resolve(true)
   // A blur immediately followed by Preview shares one write. A later edit waits its turn (wire.ts queues the writes, and
   // queues them at once: a preview read after this page is gone waits for the write this page left behind).
-  const save = (next: Hat): Promise<boolean> => {
-    if (queued === next) return saving
-    queued = next
-    saving = putHat(next)
+  const save = (next: Hat): Promise<void> => {
+    if (queued?.hat === next) return queued.write
+    const write = putHat(next)
+    queued = { hat: next, write }
+    saving = write
       .then(
         () => {
           setDraft((current) => (current === next ? null : current))
@@ -490,14 +469,14 @@ const Templates = (props: Pane) => {
           return true
         },
         (error: unknown) => {
-          setFailure({ id: next.id, message: error instanceof Error ? error.message : String(error) })
+          setFailure({ id: next.id, error })
           return false
         },
       )
       .finally(() => {
-        if (queued === next) queued = undefined
+        if (queued?.write === write) queued = undefined
       })
-    return saving
+    return write
   }
   onSettled(() => () => {
     mounted = false
@@ -521,7 +500,19 @@ const Templates = (props: Pane) => {
   const editSlot = (s: Slot, f: (said: HatEntry[]) => HatEntry[], commit = true) => {
     const h = hat()
     if (!h) return
-    const next = withSlot(h, s, f([...slotOf(h, s)]))
+    const before = slotOf(h, s)
+    const after = f([...before])
+    // Reordering and deletion move the existing objects. A field edit replaces its row in place.
+    if (unfinished().length)
+      setUnfinished((all) =>
+        all.flatMap((d) => {
+          if (d.slot !== s) return [d]
+          const index = after.indexOf(before[d.index])
+          if (index >= 0) return [{ ...d, index }]
+          return after.length === before.length && after[d.index]?.role === "tool" ? [d] : []
+        }),
+      )
+    const next = withSlot(h, s, after)
     pin(h.id)
     setDraft(next)
     if (commit) void save(next)
@@ -532,18 +523,19 @@ const Templates = (props: Pane) => {
     const after = hatTemplateNotes(providerList(), route(), next)
     pin(next.id)
     setDraft(next)
-    void save(next).then((ok) => ok && toastNewNotes(before, after))
+    void save(next)
+    void saving.then((ok) => ok && toastNewNotes(before, after))
   }
   /** A rename onto another template's name keeps a numbered one (`uniqueAssetName`), which may be its own: no write then. */
-  const rename = (raw: string) => {
+  const rename = async (raw: string) => {
     const h = hat()
     if (!h) return
     const name = uniqueAssetName(list(), raw, h.id)
-    if (name === h.name) return
+    if (name === h.name) return draft() === h ? save(h) : undefined
     const next = { ...h, name }
     pin(h.id)
     setDraft(next)
-    void save(next)
+    return save(next)
   }
   const toggleMount = (id: HatId, stage?: HatStage) => {
     const cur = route(),
@@ -569,7 +561,7 @@ const Templates = (props: Pane) => {
       reasoning: cur?.reasoning ?? "",
       showReasoning: Boolean(cur?.reasoning),
       toolName: cur?.role === "tool" ? cur.toolName : "",
-      toolInput: cur?.role === "tool" ? (cur.toolInput ?? "{}") : "{}",
+      toolInput: cur?.role === "tool" && index !== null ? (toolDraft(s, index) ?? cur.toolInput ?? "{}") : "{}",
       toolCallId: cur?.role === "tool" ? cur.toolCallId : undefined,
     })
     void msgDlg.open()
@@ -579,6 +571,7 @@ const Templates = (props: Pane) => {
     if (!d || !canCommitModal(d)) return
     if (hat()?.id !== d.hatId) return msgDlg.close()
     const item = draftToEntry(d)
+    if (d.index !== null) stageTool(d.slot, d.index)
     editSlot(d.slot, (l) => (d.index === null ? [...l, item] : l.map((x, i) => (i === d.index ? item : x))))
     msgDlg.close()
   }
@@ -596,7 +589,10 @@ const Templates = (props: Pane) => {
     await Promise.resolve() // let the blur commit its edit before reading the draft
     const h = hat()
     if (!h || !mounted || activeOf(registry.get(tabs)) !== origin) return
-    if (draft() === h && !(await save(h))) return
+    if (draft() === h) {
+      void save(h)
+      if (!(await saving)) return
+    }
     if (!mounted || activeOf(registry.get(tabs)) !== origin || hat()?.id !== h.id) return
     const editing = draft()
     if (!editing || editing.id !== h.id || editing === h) openPromptTree({ owner: "hat", hatId: h.id })
@@ -635,16 +631,15 @@ const Templates = (props: Pane) => {
     const h = hat()
     if (!h) return
     void saveFile(new Blob([serializeHat(h)], { type: "application/json" }), `${h.name}.hat.json`).catch((e: unknown) =>
-      setFailure({ id: h.id, message: e instanceof Error ? e.message : String(e) }),
+      setFailure({ id: h.id, error: e }),
     )
   }
   const [resetSeq, setResetSeq] = createSignal(0)
-  const invalid = new Set<() => void>()
   const hatSession = (id: string): CheckpointSession => ({
     async flush() {
       commitPending()
       await saving
-      return { state: failure()?.id === id || invalid.size ? "invalid" : "clean" }
+      return { state: failure()?.id === id || unfinished().length ? "invalid" : "clean" }
     },
     async quiesce() {
       await saving
@@ -652,6 +647,7 @@ const Templates = (props: Pane) => {
     disarm() {
       setDraft(null)
       setFailure(null)
+      setUnfinished(empty)
       setResetSeq((n) => n + 1)
       flush()
     },
@@ -661,7 +657,7 @@ const Templates = (props: Pane) => {
     },
   })
   return (
-    <HatFields value={{ invalid, resetSeq }}>
+    <>
       <aside class="master-card" aria-label={t("settings.templates")}>
         <div class="master-list scroller top">
           <For each={list()} keyed={(h) => h.id}>
@@ -731,6 +727,19 @@ const Templates = (props: Pane) => {
       <section class="detail-card" aria-label={t("settings.hatDetail")}>
         <Show when={hat()} fallback={<div class="empty">{t("settings.noHats")}</div>}>
           {(h) => {
+            const slot = (s: Slot) => (
+              <SlotEditor
+                label={t(SLOT_KEYS[s])}
+                said={slotOf(h(), s)}
+                muted={s === "tail" && h().deliver === "tool" && slotOf(h(), s).length === 0}
+                conflictIndex={s === "tail" ? tailConflictIdx() : undefined}
+                toolDraft={(i) => toolDraft(s, i)}
+                stageTool={(i, raw) => stageTool(s, i, raw)}
+                onOpenModal={(i) => openModal(s, i)}
+                onStage={(f) => editSlot(s, f, false)}
+                onEdit={(f) => editSlot(s, f)}
+              />
+            )
             const mounts = () => hatMounts(route(), h().id)
             const mountTargets = createMemo(
               () => [
@@ -753,7 +762,12 @@ const Templates = (props: Pane) => {
               <>
                 <header class="detail-header hat-detail-header flex-wrap">
                   <ToList onBack={props.onBack} />
-                  <Name record={h().id} value={h().name} label={t("settings.hatName")} onCommit={rename} />
+                  <Name
+                    record={`${h().id}:${resetSeq()}`}
+                    value={savedHat()?.name ?? ""}
+                    label={t("settings.hatName")}
+                    onCommit={rename}
+                  />
                   <span class="spacer" />
                   <Popover>
                     <PopoverTrigger
@@ -819,7 +833,7 @@ const Templates = (props: Pane) => {
                 <div class="detail-scroll scroller hat-scroll gap-4">
                   <Show when={failure()?.id === h().id}>
                     <p class="warn" role="alert">
-                      {failure()?.message}
+                      {errorText(failure()?.error)}
                     </p>
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
@@ -848,13 +862,7 @@ const Templates = (props: Pane) => {
                     </Show>
                   </div>
                   <div class="hat-stack flex flex-col gap-3">
-                    <SlotEditor
-                      label={t("settings.slotLead")}
-                      said={slotOf(h(), "lead")}
-                      onOpenModal={(i) => openModal("lead", i)}
-                      onStage={(f) => editSlot("lead", f, false)}
-                      onEdit={(f) => editSlot("lead", f)}
-                    />
+                    {slot("lead")}
                     {/* under the wrap, head and turn travel inside the tool's description: they sit in its frame, between
                         lead and tail, which stay the outer messages; the frame is always here so a flip moves no field */}
                     <div
@@ -868,13 +876,7 @@ const Templates = (props: Pane) => {
                           <span>{hatToolName(h())}</span>
                         </div>
                       </Show>
-                      <SlotEditor
-                        label={t("settings.slotHead")}
-                        said={slotOf(h(), "head")}
-                        onOpenModal={(i) => openModal("head", i)}
-                        onStage={(f) => editSlot("head", f, false)}
-                        onEdit={(f) => editSlot("head", f)}
-                      />
+                      {slot("head")}
                       <div class="hat-seam">
                         <button type="button" class="btn sm hat-seam-btn" onClick={() => void previewHat()}>
                           <Stack aria-hidden="true" />
@@ -882,30 +884,10 @@ const Templates = (props: Pane) => {
                           <Jump aria-hidden="true" />
                         </button>
                       </div>
-                      <SlotEditor
-                        label={t("settings.slotTurn")}
-                        said={slotOf(h(), "turn")}
-                        onOpenModal={(i) => openModal("turn", i)}
-                        onStage={(f) => editSlot("turn", f, false)}
-                        onEdit={(f) => editSlot("turn", f)}
-                      />
+                      {slot("turn")}
                     </div>
-                    <SlotEditor
-                      label={t("settings.slotTail")}
-                      said={slotOf(h(), "tail")}
-                      muted={h().deliver === "tool" && slotOf(h(), "tail").length === 0}
-                      conflictIndex={tailConflictIdx()}
-                      onOpenModal={(i) => openModal("tail", i)}
-                      onStage={(f) => editSlot("tail", f, false)}
-                      onEdit={(f) => editSlot("tail", f)}
-                    />
-                    <SlotEditor
-                      label={t("settings.slotReview")}
-                      said={slotOf(h(), "review")}
-                      onOpenModal={(i) => openModal("review", i)}
-                      onStage={(f) => editSlot("review", f, false)}
-                      onEdit={(f) => editSlot("review", f)}
-                    />
+                    {slot("tail")}
+                    {slot("review")}
                   </div>
                 </div>
               </>
@@ -981,7 +963,7 @@ const Templates = (props: Pane) => {
           </Show>
         </Modal>
       </section>
-    </HatFields>
+    </>
   )
 }
 
@@ -1152,6 +1134,8 @@ const MessageFields = (props: {
 /** One message or tool-handshake capsule inside a template slot. */
 const SlotCapsule = (props: {
   entry: HatEntry
+  unfinished?: string
+  stageTool: (raw?: string) => void
   index: number
   total: number
   conflict: boolean
@@ -1160,22 +1144,12 @@ const SlotCapsule = (props: {
   onEdit: (f: (said: HatEntry[]) => HatEntry[]) => void
 }) => {
   const [showReasoning, setShowReasoning] = createSignal(false)
-  const [badToolInput, setBadToolInput] = createSignal<{ entry: HatEntry; raw: string } | null>(null)
   let reasonBox: HTMLTextAreaElement | undefined
   const reasoningOpen = () =>
     (props.entry.role === "assistant" || props.entry.role === "tool") &&
     (Boolean(props.entry.reasoning) || showReasoning())
   const toolName = () => (props.entry.role === "tool" ? props.entry.toolName : "")
-  const savedToolInput = () => (props.entry.role === "tool" ? (props.entry.toolInput ?? "{}") : "{}")
-  const toolInput = () => {
-    const bad = badToolInput()
-    return bad && sameEntry(bad.entry, props.entry) ? bad.raw : savedToolInput()
-  }
-  const toolInputOk = () => validToolInput(toolInput())
-  createEffect(
-    toolInputOk,
-    reportHatInput(() => setBadToolInput(null)),
-  )
+  const toolInput = () => (props.entry.role === "tool" ? (props.unfinished ?? props.entry.toolInput ?? "{}") : "{}")
 
   const swapWith = (delta: -1 | 1) => {
     const idx = props.index
@@ -1201,12 +1175,12 @@ const SlotCapsule = (props: {
         text={props.entry.text}
         toolName={toolName()}
         toolInput={toolInput()}
-        toolInputOk={toolInputOk()}
+        toolInputOk={validToolInput(toolInput())}
         onReasonRef={(el) => (reasonBox = el)}
         onPickRole={(role) => {
           const idx = props.index
           if (role !== "assistant" && role !== "tool") setShowReasoning(false)
-          if (role !== "tool") setBadToolInput(null)
+          if (role !== "tool") props.stageTool()
           props.onEdit((l) => l.map((x, j) => (j === idx ? switchEntryRole(x, role) : x)))
         }}
         onToggleReasoning={() => {
@@ -1255,17 +1229,17 @@ const SlotCapsule = (props: {
         onToolInputInput={(nextInput) => {
           const idx = props.index
           if (!validToolInput(nextInput)) {
-            setBadToolInput({ entry: props.entry, raw: nextInput })
+            props.stageTool(nextInput)
             return
           }
-          setBadToolInput(null)
+          props.stageTool()
           props.onStage((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
         }}
         onToolInputChange={(raw) => {
           const idx = props.index
           if (!validToolInput(raw)) return
           const nextInput = raw.trim() || "{}"
-          setBadToolInput(null)
+          props.stageTool()
           props.onEdit((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
         }}
         onKeyDown={leaveArea}
@@ -1319,6 +1293,8 @@ const SlotCapsule = (props: {
 const SlotEditor = (props: {
   label: string
   said: readonly HatEntry[]
+  toolDraft: (index: number) => string | undefined
+  stageTool: (index: number, raw?: string) => void
   muted?: boolean
   conflictIndex?: number
   onOpenModal: (index: number | null) => void
@@ -1362,6 +1338,8 @@ const SlotEditor = (props: {
             {(m, i) => (
               <SlotCapsule
                 entry={m()}
+                unfinished={props.toolDraft(i)}
+                stageTool={(raw) => props.stageTool(i, raw)}
                 index={i}
                 total={props.said.length}
                 conflict={props.conflictIndex === i}

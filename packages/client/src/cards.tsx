@@ -20,13 +20,14 @@ import { removeCard } from "./pages.ts"
 import { cards, depots, stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
-import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
-import { errorText } from "./response.ts"
+import { fileMb, STRUCTURED_MB, StructuredFileDrop, Refusal, type RefusalNote } from "./structured-file-drop.tsx"
+import { cardDiagnostics, errorText } from "./response.ts"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
 const INSTALLED = "installed"
 const REFUSED: Record<string, Key> = {
+  "no-card": "cards.missing",
   "card-exists": "cards.exists",
   "card-invalid": "cards.invalid",
   "depot-unreadable": "cards.unreadable",
@@ -36,19 +37,22 @@ const REFUSED: Record<string, Key> = {
   "media-missing": "cards.mediaMissing",
   "too-large": "cards.tooLarge",
 }
-type Note = Words & { lines?: string }
 const limitMbOf = (e: unknown): number | undefined =>
   e instanceof Error && "limit" in e && typeof e.limit === "number" && Number.isFinite(e.limit) && e.limit > 0
     ? Math.max(1, Math.round(e.limit / (1024 * 1024)))
     : undefined
 /** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on (a
  *  bundle's too: its unreadable .zip, a file it names and lacks). Uses the server's `limit` when present. */
-const worded = (e: unknown, mb = STRUCTURED_MB): Note => {
+const worded = (e: unknown, mb = STRUCTURED_MB): RefusalNote => {
   const code = codeOf(e)
-  const key = code === undefined ? undefined : REFUSED[code]
+  const key = code && Object.hasOwn(REFUSED, code) ? REFUSED[code] : undefined
   return {
     text: () => (key ? t(key, { n: limitMbOf(e) ?? mb }) : errorText(e)),
-    ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
+    ...(code === "card-invalid" && {
+      lines: cardDiagnostics(e)
+        .map((d) => [d.level, d.rule, d.path].filter(Boolean).join(" ") + ": " + d.message)
+        .join("\n"),
+    }),
   }
 }
 /** One card on its way in, from a file or a link: what to call it when asking, the import itself, and the ceiling a
@@ -87,7 +91,7 @@ export const askRemoveCard = (
 const importer = dialogHandle()
 const [importUrl, setImportUrl] = createSignal("")
 const [asking, setAsking] = createSignal<Arrival | null>(null)
-const [refusedImport, setRefusedImport] = createSignal<Note | null>(null)
+const [refusedImport, setRefusedImport] = createSignal<RefusalNote | null>(null)
 const [importing, setImporting] = createSignal(false)
 let importBusy = false
 let onImportedCard: ((card: ShelfCard) => void) | undefined
@@ -209,7 +213,7 @@ export const Cards = (props: Pane) => {
   const libs = read(depots)
   const depot = () => libs().find((d) => d.id === props.picked)
   /** What the last action on this page was refused for. */
-  const [note, setNote] = createSignal<Note | null>(null)
+  const [note, setNote] = createSignal<RefusalNote | null>(null)
   const fail = (e: unknown) => setNote(worded(e))
   const done = () => setNote(null)
   const pick = (id: string) => (done(), props.onPick(id))
@@ -489,16 +493,3 @@ const hostOf = (url: string | undefined): string => {
     return url ?? ""
   }
 }
-
-const Refusal = (props: { note: Note | null }) => (
-  <Show when={props.note}>
-    {(n) => (
-      <div class="setting-card none refusal" role="alert">
-        <span>{n().text()}</span>
-        <Show when={n().lines}>
-          {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
-        </Show>
-      </div>
-    )}
-  </Show>
-)

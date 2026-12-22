@@ -1,8 +1,23 @@
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { Show } from "solid-js"
 import { FileInput } from "@ui-sdk/solid/file-input"
 import { ImportDropStage } from "./empty-art.tsx"
 import { type Key, t, type Words, words } from "./i18n.ts"
 import { coarse } from "./viewport.ts"
+
+export type RefusalNote = Words & { lines?: string }
+export const Refusal = (props: { note: RefusalNote | null; class?: string }) => (
+  <Show when={props.note}>
+    {(n) => (
+      <div class={props.class ?? "setting-card none refusal"} role="alert">
+        <span>{n().text()}</span>
+        <Show when={n().lines}>
+          {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
+        </Show>
+      </div>
+    )}
+  </Show>
+)
 
 const MiB = 1024 * 1024
 const STRUCTURED_ACCEPT = [".yaml", ".yml", ".json"] as const

@@ -855,7 +855,6 @@ const ProviderDetail = (props: {
   const failed = (s: Slot<Probe>) => (result(s)?.ok === false ? result(s) : undefined)
   const endpoints = (x: Provider) => FORMATS.filter((f) => x.endpoints[f]?.url.trim()).length
   const models = (x: Provider) => x.models.map((m) => m.id).filter((id) => hit(id, mq()))
-
   return (
     <Show when={p()}>
       {(x) => (
@@ -866,7 +865,8 @@ const ProviderDetail = (props: {
               record={x().id}
               value={x().name}
               label={t("providers.name")}
-              onCommit={(name) => patchProvider(x().id, (y) => ({ ...y, name })).catch(saveFail)}
+              onCommit={(name) => patchProvider(x().id, (y) => ({ ...y, name }))}
+              onFailed={saveFail}
             />
             <span class="spacer" />
             <Tip

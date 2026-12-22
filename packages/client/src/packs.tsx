@@ -28,7 +28,7 @@ import { createTyped } from "./typed.ts"
 import { Tip } from "./tooltip.tsx"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
-const PACK_TABS: [PackTab, Key][] = [
+export const PACK_TABS: [PackTab, Key][] = [
   ["prompts", "prompts.tab"],
   ["lexicon", "packs.lexicon"],
   ["products", "packs.tabProducts"],
@@ -43,7 +43,7 @@ export const Packs = (props: Pane) => {
   const [tab, setTab] = createSignal<PackTab>("prompts")
   const packId = createMemo(() => pack()?.id)
   const [notice, setNotice] = createSignal<(PackNotice & { id: string }) | null>(() => (packId(), null))
-  const told = (id: string, renamed: readonly RenamedItem[]) => {
+  const showRenamedSlots = (id: string, renamed: readonly RenamedItem[]) => {
     const slots = slotNotice(renamed)
     setNotice(slots && { id, ...slots })
   }
@@ -167,7 +167,7 @@ export const Packs = (props: Pane) => {
             packs={list()}
             onImported={(id, renamed) => {
               props.onPick(id)
-              told(id, renamed)
+              showRenamedSlots(id, renamed)
             }}
           />
         </div>
@@ -185,9 +185,8 @@ export const Packs = (props: Pane) => {
                     record={p().id}
                     value={p().name}
                     label={t("packs.packName")}
-                    onCommit={(name) =>
-                      savePack(p().id, (x) => ({ ...x, name })).catch(() => notify.error(t("common.saveFailed")))
-                    }
+                    onCommit={(name) => savePack(p().id, (x) => ({ ...x, name }))}
+                    onFailed={() => notify.error(t("common.saveFailed"))}
                   />
                   <For each={onCards(p().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
                   <span class="spacer" />
@@ -289,24 +288,24 @@ export const Packs = (props: Pane) => {
                         reload={promptReload()}
                         focusItem={focusPrompt()}
                         onSave={(edit) => savePack(id, edit)}
-                        onTransferred={told}
+                        onTransferred={showRenamedSlots}
                       />
                     )}
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="lexicon" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "lexicon"}>
-                    <PolishTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
+                    <PolishTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="products" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "products"}>
-                    <ProductsTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
+                    <ProductsTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="inputs" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "inputs"}>
-                    <InputsTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
+                    <InputsTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
                   </Show>
                 </TabsPanel>
               </Tabs>

@@ -3,7 +3,7 @@ import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/i
 // sends `PUT /routing` with `stages.author`, clears it on 跟随主模型, and marks a stale author model.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { chooseLocale } from "../src/i18n.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/connections.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
@@ -55,6 +55,7 @@ const routingHolds: { gate: Promise<void>; fail: boolean }[] = []
 let hatResponse: Promise<Response>
 /** Holds the next write of any other template open. */
 let otherHatHold: Promise<void> | undefined
+let refuseHat = false
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -83,6 +84,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       ...JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
     } as Hat
     otherHatWrites.push(written)
+    if (refuseHat) return Response.json({ message: "raw failure" }, { status: 500 })
     const held = otherHatHold
     otherHatHold = undefined
     await held
@@ -773,6 +775,7 @@ const run = async () => {
     )
     inlineToolOut.dispatchEvent(new Event("change", { bubbles: true }))
     await quiet()
+    check(inlineToolArgs.value === "{bad", "editing the result keeps unfinished arguments in the same capsule")
     const afterInlinePut = hatWrites.at(-1)
     const afterTurn = afterInlinePut?.narrate?.turn?.[0]
     check(
@@ -789,7 +792,7 @@ const run = async () => {
   const swapHat: Hat = {
     id: HatId.make("swap-tools"),
     name: "Swap",
-    narrate: { turn: ["first", "second"].map((toolName) => ({ role: "tool", toolName, text: "ok" })) },
+    narrate: { turn: ["second", "second"].map((toolName) => ({ role: "tool", toolName, text: "ok" })) },
   }
   registry.set(hats, [...beforeSwap, swapHat])
   openSettings("templates", swapHat.id)
@@ -805,6 +808,10 @@ const run = async () => {
   check(
     moved?.role === "tool" && moved.toolName === "second" && firstArgs().value === "{}",
     "reordering keeps the second handshake's own arguments",
+  )
+  check(
+    document.querySelectorAll<HTMLTextAreaElement>("textarea.hat-tool-input")[1].value === "{",
+    "the draft follows its row even when the two entries are identical",
   )
   // The answer to one field's save brings the messages back as new objects while another field is half typed.
   const answered = Promise.withResolvers<void>()
@@ -1011,11 +1018,22 @@ const run = async () => {
   unpick()
   await quiet()
   check(nameBox()?.value === "新模板", `with nothing picked the first template shows: ${nameBox()?.value}`)
-  const first = nameBox()
-  if (first) {
-    first.value = "终稿模板"
-    first.dispatchEvent(new Event("change", { bubbles: true }))
-  }
+  const first = nameBox()!
+  refuseHat = true
+  first.focus()
+  first.value = "终稿模板"
+  first.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  first.dispatchEvent(new Event("change", { bubbles: true }))
+  first.blur()
+  await quiet()
+  check(first.value === "终稿模板" && listed()[0] === "新模板", "a refused rename preserves the name being typed")
+  check(
+    document.querySelector(".hat-scroll [role=alert]")?.textContent === t("common.actionFailed"),
+    "a refusal is localized",
+  )
+  refuseHat = false
+  first.focus()
+  first.blur()
   await quiet()
   check(
     JSON.stringify(listed()) === JSON.stringify(["新模板 2", "终稿模板"]) &&

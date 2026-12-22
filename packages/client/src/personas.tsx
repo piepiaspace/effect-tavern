@@ -37,8 +37,9 @@ export const Personas = (props: Pane) => {
     setNameFailure(null)
     try {
       await putPersona(id, (p) => ({ ...p, name }))
-    } catch {
+    } catch (error) {
       if (edit === nameEdit) setNameFailure(id)
+      throw error
     }
   }
   const [reloads, setReloads] = createSignal(0)
@@ -113,7 +114,7 @@ export const Personas = (props: Pane) => {
               <header class="detail-header">
                 <ToList onBack={props.onBack} />
                 <Name
-                  record={x().id}
+                  record={`${x().id}:${reloads()}`}
                   value={x().name}
                   label={t("settings.personaName")}
                   allowEmpty

@@ -28,6 +28,7 @@ export function createTyped(field: {
       await field.write(text)
       if (edit === sent) put(null)
     } catch {
+      if (edit === sent) put({ ...sent, sent: false })
       field.failed?.()
     }
   }
