@@ -41,6 +41,8 @@ const SESSION_TTL = 7 * 24 * 3_600_000
 const KEEPALIVE_MS = 15_000
 const SESSION = "mcp-session-id"
 const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+const fatalDecoder = new TextDecoder("utf-8", { fatal: true })
 
 const json = (status: number, body: unknown, headers?: Record<string, string>) =>
   new Response(JSON.stringify(body), {
@@ -66,7 +68,7 @@ const headerValue = (raw: string | null): string | undefined => {
   const m = /^=\?base64\?([A-Za-z0-9+/=]*)\?=$/.exec(raw)
   if (!m) return raw
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)))
+    return fatalDecoder.decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)))
   } catch {
     return undefined
   }
@@ -92,7 +94,7 @@ const checkHeaders = (request: Request, method: string, params: Params, caller: 
   return undefined
 }
 
-/** The body, read up to the limit. */
+/** The body, read up to the limit in a single decode pass without copying chunks into an intermediate buffer. */
 const bodyOf = async (request: Request): Promise<string | undefined> => {
   if (Number(request.headers.get("content-length") ?? 0) > BODY_LIMIT) return undefined
   if (!request.body) return ""
@@ -107,12 +109,14 @@ const bodyOf = async (request: Request): Promise<string | undefined> => {
       await reader.cancel()
       return undefined
     }
-    parts.push(value)
+    if (value.byteLength) parts.push(value)
   }
-  const all = new Uint8Array(size)
-  let at = 0
-  for (const p of parts) all.set(p, (at += p.byteLength) - p.byteLength)
-  return new TextDecoder().decode(all)
+  if (parts.length === 0) return ""
+  if (parts.length === 1) return decoder.decode(parts[0])
+  const streamDecoder = new TextDecoder()
+  let out = ""
+  for (const p of parts) out += streamDecoder.decode(p, { stream: true })
+  return out + streamDecoder.decode()
 }
 
 const frame = (message: unknown) => encoder.encode(`data: ${JSON.stringify(message)}\n\n`)
