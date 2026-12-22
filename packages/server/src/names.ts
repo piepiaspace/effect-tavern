@@ -51,6 +51,18 @@ export const names = (data: Data): NameTable => {
   return { version: versionOf(etag), names }
 }
 
+/** Reader for the model-name table cached per `data.configVersion()`, reloading immediately after any write. */
+export const cachedNames = (data: Data): (() => NameTable) => {
+  let cache: { version: number; value: NameTable } | undefined
+  return () => {
+    const version = data.configVersion()
+    if (cache && cache.version === version) return cache.value
+    const value = names(data)
+    cache = { version, value }
+    return value
+  }
+}
+
 /** Brings the table up to models.dev's and answers it; throws when models.dev cannot be read, the table untouched. */
 export const pull = async (data: Data, fetch?: typeof outbound): Promise<NameTable> => {
   const had = current(data)

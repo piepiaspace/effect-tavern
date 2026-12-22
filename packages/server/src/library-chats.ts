@@ -195,15 +195,18 @@ export const chatLibrary = ({
     return h
   }
 
-  /** A chat's holder, opened on its first request and kept after; a chat that is not here is a 404. */
-  const open = (id: StoryId): Holder => {
+  /** A chat's holder, opened on its first request and kept after; a chat that is not here is a 404. Returns the
+   *  freshly read row on cold open so `chats.get` avoids a duplicate SQL query. */
+  const openWithRow = (id: StoryId): { holder: Holder; row?: StoredChat } => {
     const had = held.get(id)
-    if (had) return had
-    if (!data.chats.get(id)) throw notFound(id)
+    if (had) return { holder: had }
+    const found = data.chats.get(id)
+    if (!found) throw notFound(id)
     const h = holder(id, () => data.chatStore(id, logbook.traceLost))
     held.set(id, h)
-    return h
+    return { holder: h, row: found }
   }
+  const open = (id: StoryId): Holder => openWithRow(id).holder
 
   /** What a reader decodes: the gate's and the session's frames, the logbook's events (each exchange, each call) left
    *  out. */
@@ -259,8 +262,8 @@ export const chatLibrary = ({
     },
     /** `GET /chats/:id`: the conversation read whole, with its row. */
     get: (id: StoryId): ChatView => {
-      const h = open(id)
-      const r = data.chats.get(id)
+      const { holder: h, row: pre } = openWithRow(id)
+      const r = pre ?? data.chats.get(id)
       if (!r) throw notFound(id)
       return { ...h.session.timeline(), chat: row(r) }
     },

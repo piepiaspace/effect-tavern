@@ -19,7 +19,7 @@ export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} and s.id = ?`
 /** One story row constrained to a card (uses `story` PK). */
 export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} and s.id = ? and s.card = ?`
 const CHAT_LIST_COLS =
-  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last, (select json_extract(n.json, '$.input') from node n join node_text x on x.story = n.story and x.node = n.id where n.story = s.id and x.is_turn = 1 order by n.id limit 1) as first, json_extract(s.chat_grant, '$.conversationId') as grantStory, json_extract(s.chat_grant, '$.nodeId') as grantNode from story s where s.kind = 'chat'"
+  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last, s.first_input as first, json_extract(s.chat_grant, '$.conversationId') as grantStory, json_extract(s.chat_grant, '$.nodeId') as grantNode from story s where s.kind = 'chat'"
 /** All free chats in display order (uses `story_kind_updated`). */
 export const CHAT_LIST = `${CHAT_LIST_COLS} order by s.updated desc, s.id desc`
 /** One free chat's row by primary key. */
@@ -59,3 +59,73 @@ export function gcHashesSteps(hashes: readonly string[], pages = 64): Step[] {
   if (Number.isSafeInteger(pages) && pages > 0) steps.push({ mode: "exec", sql: `pragma incremental_vacuum(${pages})` })
   return steps
 }
+
+/** Collect candidate blob hashes into a connection-local temp table inside the caller's single write `batch()` before
+ *  deleting the entity that referenced them, then probe only those candidates against `blob` PK + full reachability. */
+export const gcCollectSteps = (collectors: readonly Step[]): Step[] => [
+  { mode: "exec", sql: "create temp table if not exists _gc_cand(hash text primary key)" },
+  run("delete from temp._gc_cand"),
+  ...collectors,
+]
+
+export const gcFinishSteps = (pages = 64, unreachable_ = unreachable): Step[] => {
+  const steps: Step[] = [
+    run(`delete from blob where hash in (select hash from temp._gc_cand) and ${unreachable_}`),
+    run("delete from temp._gc_cand"),
+  ]
+  if (Number.isSafeInteger(pages) && pages > 0) steps.push({ mode: "exec", sql: `pragma incremental_vacuum(${pages})` })
+  return steps
+}
+
+export const gcCheckpointCollector = (kind: string, id: string): Step =>
+  run("insert or ignore into temp._gc_cand(hash) select hash from checkpoint where kind=?1 and entity_id=?2", kind, id)
+
+export const gcTargetCollector = (kind: string, id: string): Step =>
+  run(
+    kind === "card"
+      ? `insert or ignore into temp._gc_cand(hash)
+         select before_hash from mutation_receipt where target_kind=?1 and target_id=?2
+         union select after_hash from mutation_receipt where target_kind=?1 and target_id=?2
+         union select hash from card_draft where base_card=?2`
+      : `insert or ignore into temp._gc_cand(hash)
+         select before_hash from mutation_receipt where target_kind=?1 and target_id=?2
+         union select after_hash from mutation_receipt where target_kind=?1 and target_id=?2`,
+    kind,
+    id,
+  )
+
+export const gcStoryCollector = (story: number): Step =>
+  run(
+    `insert or ignore into temp._gc_cand(hash)
+     select r.hash from call c join call_ref r on r.seq=c.seq where c.story=?1
+     union select hash from note_ref where story=?1
+     union select hash from tool_ref where story=?1
+     union select hash from card_draft where conversation=?1`,
+    story,
+  )
+
+export const gcStoriesCollector = (idsJson: string, kind: "story" | "chat", card: string | null): Step =>
+  run(
+    `with doomed(id) as (
+       select id from story where id in (select value from json_each(?1)) and kind=?2 and (?3 is null or card=?3)
+     )
+     insert or ignore into temp._gc_cand(hash)
+     select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
+     union select hash from note_ref where story in (select id from doomed)
+     union select hash from tool_ref where story in (select id from doomed)
+     union select hash from card_draft where conversation in (select id from doomed)`,
+    idsJson,
+    kind,
+    card,
+  )
+
+export const gcCardStoriesCollector = (card: string): Step =>
+  run(
+    `with doomed(id) as (select id from story where card=?1)
+     insert or ignore into temp._gc_cand(hash)
+     select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
+     union select hash from note_ref where story in (select id from doomed)
+     union select hash from tool_ref where story in (select id from doomed)
+     union select hash from card_draft where conversation in (select id from doomed)`,
+    card,
+  )

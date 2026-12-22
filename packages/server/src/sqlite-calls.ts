@@ -3,7 +3,7 @@ import { NodeId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // store (sqlite-stories.ts `store`), in the batch that writes the node change they ride on; this module reads them and builds
 // the filing steps.
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
+import { readBatch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 import { dehydrateCall, hydrateCall } from "./stored-call.ts"
 import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
@@ -17,7 +17,7 @@ export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story:
   function entries(node?: NodeId): { node: NodeId; seq: number; call: C }[] {
     const scope = node === undefined ? "story=?" : "story=? and node=?"
     const params = node === undefined ? [story] : [story, node]
-    const [calls, dictionary] = batch(db, [
+    const [calls, dictionary] = readBatch(db, [
       rows(`select node,seq,json from call where ${scope} order by seq`, ...params),
       rows(
         `select hash,encoding,body from blob where hash in
@@ -64,28 +64,24 @@ export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story:
       const objects = new Map<ObjectId, string>()
       for (const call of packed) for (const [hash, body] of call.objects) objects.set(hash, body)
 
-      const [missing, expired, expiredHashes] = batch(db, [
+      const [missing, expired] = readBatch(db, [
         rows(
           "select value from json_each(?) where value not in (select hash from blob)",
           JSON.stringify([...objects.keys()]),
         ),
         rows(
-          "select node from call where story=? and node<>? group by node order by max(seq) desc limit -1 offset ?",
+          `with expired(node) as (
+             select node from call where story=?1 and node<>?2 group by node order by max(seq) desc limit -1 offset ?3
+           )
+           select distinct e.node, r.hash
+           from expired e
+           left join call c on c.story=?1 and c.node=e.node
+           left join call_ref r on r.seq=c.seq`,
           story,
           node,
           traced - 1,
         ),
-        rows(
-          `select distinct r.hash from call c join call_ref r on r.seq=c.seq
-           where c.story=? and c.node in (
-             select node from call where story=? and node<>? group by node order by max(seq) desc limit -1 offset ?
-           )`,
-          story,
-          story,
-          node,
-          traced - 1,
-        ),
-      ]) as [{ rows: [ObjectId][] }, { rows: [NodeId][] }, { rows: [ObjectId][] }]
+      ]) as [{ rows: [ObjectId][] }, { rows: [NodeId, ObjectId | null][] }]
 
       const standing = (s: string, n: string) => `exists (select 1 from node where story=${s} and id=${n})`
       const steps: Step[] = []
@@ -125,8 +121,14 @@ export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story:
           )
       }
       if (expired.rows.length) {
-        for (const [id] of expired.rows) steps.push(run("delete from call where story=? and node=?", story, id))
-        steps.push(...gcHashesSteps(expiredHashes.rows.map(([hash]) => hash)))
+        const expiredNodes = new Set<NodeId>()
+        const expiredHashes = new Set<ObjectId>()
+        for (const [id, hash] of expired.rows) {
+          expiredNodes.add(id)
+          if (hash !== null) expiredHashes.add(hash)
+        }
+        for (const id of expiredNodes) steps.push(run("delete from call where story=? and node=?", story, id))
+        steps.push(...gcHashesSteps([...expiredHashes], 0))
       }
       return steps
     },

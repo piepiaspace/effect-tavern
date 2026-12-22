@@ -55,12 +55,32 @@ export const decodeHat = Schema.decodeUnknownSync(Hat)
 export type EnvModel = (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
 
 export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel | undefined; pinned: boolean }) => {
+  /** The recent transcript's budget (runtime budget.ts) off the routing row's ceiling, the app's default when it keeps
+   *  none: the player's alone, whatever model narrate runs on. The routing row as the caller read it. */
+  const budgetIn = (r: Routing): WindowBudget =>
+    windowBudget({ install: r.budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
+  let networkCache: { version: number; value: string | false | undefined } | undefined
+  const installProxy = () => {
+    const version = data.configVersion()
+    if (networkCache && networkCache.version === version) return networkCache.value
+    const value = data.network.read() ?? undefined
+    networkCache = { version, value }
+    return value
+  }
   /** The fetch a connection goes out through: its own proxy, else the install's (proxy-host.ts). */
   const network =
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
-      outbound(input, init, c.proxy ?? data.network.read() ?? undefined)
-  const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
+      outbound(input, init, c.proxy ?? installProxy())
+  let routingCache: { version: number; value: Routing; budget: WindowBudget } | undefined
+  const routingEntry = () => {
+    const version = data.configVersion()
+    if (routingCache && routingCache.version === version) return routingCache
+    const value = (data.routing.read() as Routing | undefined) ?? {}
+    routingCache = { version, value, budget: budgetIn(value) }
+    return routingCache
+  }
+  const routing = (): Routing => routingEntry().value
   const providerOf = (id: string): Provider => {
     const p = data.providers.get(id)
     if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
@@ -185,10 +205,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }
-  /** The recent transcript's budget (runtime budget.ts) off the routing row's ceiling, the app's default when it keeps
-   *  none: the player's alone, whatever model narrate runs on. The routing row as the caller read it. */
-  const budgetIn = (r: Routing): WindowBudget =>
-    windowBudget({ install: r.budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
   /** The routing row without the pairs `keep` refuses; written only when something went. */
   const prune = (keep: (pair: Pair) => boolean) => {
     const r = routing()
@@ -304,8 +320,8 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     boundDecision,
     capabilityModels,
     budgetIn,
-    /** The budget as the routing row holds it now, read on every request. */
-    budget: (): WindowBudget => budgetIn(routing()),
+    /** The budget as the routing row holds it now, cached per configVersion. */
+    budget: (): WindowBudget => routingEntry().budget,
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
      *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
     defaultModel: (): string | undefined => {

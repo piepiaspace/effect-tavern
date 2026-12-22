@@ -20,7 +20,7 @@ import { checkpointStore } from "./sqlite-checkpoints.ts"
 import { createSqliteContextPort } from "./sqlite-context.ts"
 import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
-import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
+import { gcCollectSteps, gcFinishSteps, gcSteps, gcTargetCollector, parse, type Row } from "./sqlite-queries.ts"
 import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
@@ -50,53 +50,74 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     throw e
   }
   let closed = false
+  let configVer = 0
+  const bumpConfig = () => {
+    configVer++
+  }
   const q = (sql: string) => db.query(sql)
   const { checkpoints, media, released } = mediaPointers(db, checkpointStore(db))
   return {
+    /** Monotonic version incremented on every config, asset, name-table or story-metadata write. SQLite stays the sole
+     *  source of truth; readers tag cached projections with this counter and reload immediately when it advances. */
+    configVersion: () => configVer,
     checkpoints,
     gc: (pages?: number) => void batch(db, gcSteps(pages)),
     media, // a card's bundle files as pointers (sqlite-media.ts); the bytes are the MediaCas's
     /** The file open: the one asked for, or this process's own when another process holds that one. */
     file,
-    ...assetStores(db),
+    ...assetStores(db, bumpConfig),
     themes: themesStore(db),
-    secrets: named<Secret>(db, "secret", SecretId),
+    secrets: named<Secret>(db, "secret", SecretId, bumpConfig),
     providers: {
-      ...named<Provider>(db, "provider", ProviderId),
+      ...named<Provider>(db, "provider", ProviderId, bumpConfig),
       /** Gone with its write receipts. */
-      del: (id: string) =>
-        void batch(db, [
+      del: (id: string) => {
+        batch(db, [
+          ...gcCollectSteps([gcTargetCollector("provider", id)]),
           run("delete from provider where id = ?", id),
           ...targetGoneSteps("provider", id),
-          ...gcSteps(),
-        ]),
+          ...gcFinishSteps(),
+        ])
+        bumpConfig()
+      },
     },
     /** The catalog's writes: targets, receipts, card drafts (sqlite-writes.ts). */
-    writes: writeStore(db),
+    writes: writeStore(db, bumpConfig),
     /** Which (provider, model) runs each stage, one row; what it holds is decoded by the caller. */
     routing: {
       read: (): unknown => parse<unknown>(q("select json from routing where id = 1").get() as Row | null),
-      write: (r: unknown) => void q("insert or replace into routing (id, json) values (1, ?)").run(JSON.stringify(r)),
+      write: (r: unknown) => {
+        q("insert or replace into routing (id, json) values (1, ?)").run(JSON.stringify(r))
+        bumpConfig()
+      },
     },
     network: {
       read: () => parse<string | false | null>(q("select json from network where id = 1").get() as Row | null) ?? null,
-      write: (proxy: string | false | null) =>
-        void q("insert or replace into network (id, json) values (1, ?)").run(JSON.stringify(proxy)),
+      write: (proxy: string | false | null) => {
+        q("insert or replace into network (id, json) values (1, ?)").run(JSON.stringify(proxy))
+        bumpConfig()
+      },
     },
     /** The decision model's connection, one row; what it holds is decoded by the caller. */
     decision: {
       read: (): unknown => parse<unknown>(q("select json from decision where id = 1").get() as Row | null),
-      write: (c: unknown) => void q("insert or replace into decision (id, json) values (1, ?)").run(JSON.stringify(c)),
+      write: (c: unknown) => {
+        q("insert or replace into decision (id, json) values (1, ?)").run(JSON.stringify(c))
+        bumpConfig()
+      },
     },
     /** What outside agents may do (runtime outside.ts `OutsideSettings`), one row; decoded by the caller. */
     outside: {
       read: (): unknown => parse<unknown>(q("select json from outside where id = 1").get() as Row | null),
-      write: (s: unknown) => void q("insert or replace into outside (id, json) values (1, ?)").run(JSON.stringify(s)),
+      write: (s: unknown) => {
+        q("insert or replace into outside (id, json) values (1, ?)").run(JSON.stringify(s))
+        bumpConfig()
+      },
     },
-    names: nameStore(db),
-    cards: cardStore(db, released),
+    names: nameStore(db, bumpConfig),
+    cards: cardStore(db, released, bumpConfig),
     depots: named<DepotRow>(db, "depot", DepotId),
-    ...storyStore(db, () => closed),
+    ...storyStore(db, () => closed, bumpConfig),
     ...chatStore(db, () => closed),
     calls: (story: StoryId) => storyCalls(db, story),
     /** A free chat's calls, read as `ChatCall`s (sqlite-calls.ts). */

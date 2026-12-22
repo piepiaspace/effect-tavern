@@ -12,8 +12,13 @@ import { removeAssetSteps } from "./sqlite-assets.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { cardSnapshot, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
-import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
+import { gcCheckpointCollector, gcCollectSteps, gcFinishSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects } from "./sqlite-view.ts"
+
+const utf8 = new TextEncoder()
+const utf8Bytes = (s: string) => utf8.encode(s).byteLength
+const WORLD_PARTS = ["state", "logic", "storybook"] as const
+const worldJson = (card: Card): string => JSON.stringify(WORLD_PARTS.filter((part) => card[part] !== undefined))
 
 /** What a card write stored: the json's length (the shelf weighs its prepared card by it), and the shelf row as a
  *  read of it would answer (`cardRow`), so a write needs no read after it. */
@@ -31,27 +36,27 @@ const cardWritten = (card: Card, json: string, projected: Facets, origin: Origin
     origin,
   },
 })
-function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origin: Origin) {
+function cardWrite(card: Card, json: string, projected: Facets, origin: Origin) {
   return run(
     // an upsert, never `insert or replace`: a replace deletes the row, and the delete would cascade to its media pointers
-    `insert into card (id,title,json,updated,summary,facets,origin) values (?,?,?,?,?,?,?) on conflict(id) do update set
+    `insert into card (id,title,json,updated,summary,facets,origin,bytes,world) values (?,?,?,?,?,?,?,?,?) on conflict(id) do update set
       title=excluded.title, json=excluded.json, updated=excluded.updated, summary=excluded.summary,
-      facets=excluded.facets, origin=excluded.origin`,
-    id,
-    card.title ?? id,
+      facets=excluded.facets, origin=excluded.origin, bytes=excluded.bytes, world=excluded.world`,
+    card.id,
+    card.title ?? card.id,
     json,
     Date.now(),
     card.summary ?? null,
     JSON.stringify(projected),
     JSON.stringify(origin),
+    utf8Bytes(json),
+    worldJson(card),
   )
 }
 const cardColumns = "id, title, summary, facets, origin"
 const cardListSql = `select ${cardColumns} from card order by title`
-const WORLD_PARTS = ["state", "logic", "storybook"] as const
-const cardIndexSql = `select id, title, summary, json_extract(facets, '$.exports') as exports, length(cast(json as blob)) as bytes, ${WORLD_PARTS.map(
-  (part) => `json_type(json, '$.${part}') is not null as ${part}`,
-).join(", ")} from card order by title`
+const cardIndexSql =
+  "select id, title, summary, json_extract(facets, '$.exports') as exports, bytes, world from card order by title"
 const cardRow = (r: Row): CardRow => ({
   id: CardId.make(r["id"] as string, { disableChecks: true }),
   title: r["title"] as string,
@@ -69,8 +74,9 @@ const removeCardSteps = (id: string) => [
 ]
 
 /** `released`: what a batch's media GC let go, handed to the pool once committed (sqlite-media.ts `mediaPointers`). */
-export const cardStore = (db: Database, released: (result: unknown) => void) => {
+export const cardStore = (db: Database, released: (result: unknown) => void, onConfigWrite?: () => void) => {
   const q = (sql: string) => db.query(sql)
+  const bump = () => onConfigWrite?.()
   const putCard = (
     card: Card,
     projected: Facets,
@@ -89,14 +95,18 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
     const mediaSteps = putMediaSteps(card.id, media, anchored)
     if (!list && !anchored && !mediaSteps.length) {
       q(write.sql).run(...write.params!)
+      bump()
       return { written: cardWritten(card, json, projected, origin), cards: [] as CardRow[] }
     }
-    const steps: Step[] = [write]
+    const steps: Step[] = []
+    if (anchored && gc) steps.push(...gcCollectSteps([gcCheckpointCollector("card", card.id)]))
+    steps.push(write)
     if (anchored) {
       steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
-      if (gc) steps.push(...gcSteps())
+      if (gc) steps.push(...gcFinishSteps())
     }
     const results = batch(db, list ? [...steps, ...mediaSteps, rows(cardListSql)] : [...steps, ...mediaSteps])
+    bump()
     if (mediaSteps.length) released(results.at(list ? -2 : -1))
     return {
       written: cardWritten(card, json, projected, origin),
@@ -115,7 +125,7 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
       const { id: _id, ...body } = card
       const json = JSON.stringify(body)
       const written = q(
-        "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=? where id=? and json=? and origin is ?",
+        "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=?,bytes=?,world=? where id=? and json=? and origin is ?",
       ).run(
         json,
         card.title ?? id,
@@ -123,10 +133,13 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
         JSON.stringify(projected),
         JSON.stringify(origin),
         Date.now(),
+        utf8Bytes(json),
+        worldJson(card),
         id,
         previous.json,
         previous.origin,
       ).changes
+      if (written) bump()
       return written ? cardWritten(card, json, projected, origin) : undefined // none when the row moved under it
     },
     /** A card written over its row after `steps`, in their batch (a catalog write: the held row's check, the receipt). */
@@ -135,30 +148,33 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
       batch(db, [
         ...steps,
         run(
-          "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=? where id=?",
+          "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=?,bytes=?,world=? where id=?",
           json,
           card.title ?? card.id,
           card.summary ?? null,
           JSON.stringify(projected),
           JSON.stringify(origin),
           Date.now(),
+          utf8Bytes(json),
+          worldJson(card),
           card.id,
         ),
       ])
+      bump()
       return cardWritten(card, json, projected, origin)
     },
     /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
      *  in the json column left unread. */
     list: (): CardRow[] => (q(cardListSql).all() as Row[]).map(cardRow),
     /** The shelf as the catalog lists it (runtime catalog/op.ts `ShelfEntry`): each card's id, title and summary, its
-     *  json's size in bytes and the parts of a world it declares, read off the json in the one query. */
+     *  json's size in bytes and the parts of a world it declares, read without touching `card.json`. */
     index: (): ShelfEntry[] =>
       (q(cardIndexSql).all() as Row[]).map((r) => ({
         id: CardId.make(r["id"] as string, { disableChecks: true }),
         title: r["title"] as string,
         ...(r["summary"] ? { summary: r["summary"] as string } : {}),
-        bytes: r["bytes"] as number,
-        world: WORLD_PARTS.filter((part) => r[part]),
+        bytes: (r["bytes"] as number) ?? 0,
+        world: r["world"] ? (JSON.parse(r["world"] as string) as ShelfEntry["world"]) : [],
         ...(typeof r["exports"] === "string" && {
           exports: JSON.parse(r["exports"]) as NonNullable<ShelfEntry["exports"]>,
         }),
@@ -182,9 +198,14 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
     /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
     get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),
     /** The card, its stories (with their nodes and calls via cascade), and the player's local row on it. */
-    del: (id: string) => released(batch(db, removeCardSteps(id)).at(-1)),
+    del: (id: string) => {
+      const res = batch(db, removeCardSteps(id))
+      bump()
+      released(res.at(-1))
+    },
     delWithList: (id: string): CardRow[] => {
       const results = batch(db, [...removeCardSteps(id), rows(cardListSql)])
+      bump()
       released(results.at(-2))
       return objects(results.at(-1)).map(cardRow)
     },

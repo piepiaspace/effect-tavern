@@ -11,7 +11,15 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { initialAnchor } from "./sqlite-checkpoints.ts"
 import { editPacks, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
-import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
+import {
+  gcCardStoriesCollector,
+  gcCheckpointCollector,
+  gcCollectSteps,
+  gcFinishSteps,
+  gcTargetCollector,
+  parse,
+  type Row,
+} from "./sqlite-queries.ts"
 import { objects, packRow, personaRow } from "./sqlite-view.ts"
 import { targetGoneSteps } from "./sqlite-writes.ts"
 
@@ -35,6 +43,7 @@ export const named = <T extends { id: string; name: string }>(
   db: Database,
   table: string,
   idSchema: { make: (s: string, options: { disableChecks: true }) => T["id"] },
+  onWrite?: () => void,
 ) => {
   const q = (sql: string) => db.query(sql)
   return {
@@ -57,23 +66,33 @@ export const named = <T extends { id: string; name: string }>(
           } as T)
         : undefined
     },
-    put: ({ id, name, ...rest }: T) =>
-      void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
-    del: (id: T["id"]) => void q(`delete from ${table} where id = ?`).run(id),
+    put: ({ id, name, ...rest }: T) => {
+      q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest))
+      onWrite?.()
+    },
+    del: (id: T["id"]) => {
+      q(`delete from ${table} where id = ?`).run(id)
+      onWrite?.()
+    },
   }
 }
 /** An asset's row gone, with its checkpoint, its write receipts and what `related` takes along, and the objects nothing
- *  holds now. */
+ *  holds now (scoped GC over the deleted asset's candidate hashes). */
 export const removeAssetSteps = (
   kind: "card" | "hat" | "pack" | "persona",
   id: string,
   related: Step[] = [],
 ): Step[] => [
+  ...gcCollectSteps([
+    gcCheckpointCollector(kind, id),
+    gcTargetCollector(kind, id),
+    ...(kind === "card" ? [gcCardStoriesCollector(id)] : []),
+  ]),
   ...related,
   run(`delete from ${kind} where id=?`, id),
   run("delete from checkpoint where entity_id=? and kind=?", id, kind),
   ...targetGoneSteps(kind, id),
-  ...gcSteps(),
+  ...gcFinishSteps(),
 ]
 const removeEmptyLocals = () =>
   run("delete from local where not exists (select 1 from json_each(local.json) where key not in ('id','name','card'))")
@@ -101,19 +120,34 @@ const putPackSteps = (pack: Layer, mark?: unknown): Step[] => {
   return steps
 }
 
-export const assetStores = (db: Database) => {
+export const assetStores = (db: Database, onConfigWrite?: () => void) => {
   const q = (sql: string) => db.query(sql)
+  const bump = () => onConfigWrite?.()
   const removeAsset = (kind: "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
     batch(db, removeAssetSteps(kind, id, related))
+    bump()
   }
   const putNamed = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown) => {
     batch(db, putNamedSteps(kind, id, name, json, value))
+    bump()
   }
   return {
     /** The player on each card, a row a card, decoded at the wire (serve.ts). */
     locals: {
-      edit: writeLocal.bind(null, db),
-      del: (card: string) => void q("delete from local where card=?").run(card),
+      edit: (
+        card: Parameters<typeof writeLocal>[1],
+        fields: Parameters<typeof writeLocal>[2],
+        keys: Parameters<typeof writeLocal>[3],
+        reuseStory?: Parameters<typeof writeLocal>[4],
+      ) => {
+        const res = writeLocal(db, card, fields, keys, reuseStory)
+        bump()
+        return res
+      },
+      del: (card: string) => {
+        q("delete from local where card=?").run(card)
+        bump()
+      },
       get: (card: string): Local | undefined =>
         parse<Local>(q("select json from local where card=?").get(card) as Row | null),
       list: (): Local[] => (q("select json from local").all() as Row[]).map((r) => parse<Local>(r)!),
@@ -127,8 +161,10 @@ export const assetStores = (db: Database) => {
         }
         return out
       },
-      put: (l: Local) =>
-        void q("insert or replace into local (card, json) values (?, ?)").run(l.card, JSON.stringify(l)),
+      put: (l: Local) => {
+        q("insert or replace into local (card, json) values (?, ?)").run(l.card, JSON.stringify(l))
+        bump()
+      },
     },
     personas: {
       list: (): Persona[] => (q("select id, name, json from persona order by name, id").all() as Row[]).map(personaRow),
@@ -151,13 +187,18 @@ export const assetStores = (db: Database) => {
         if (mark === true) steps.push(run("insert or replace into persona_default(id, persona) values(1, ?)", p.id))
         else if (mark === false) steps.push(run("delete from persona_default where id = 1 and persona = ?", p.id))
         const list = batch(db, [...steps, rows(personaListMarkedSql)]).at(-1)
+        bump()
         return objects(list).map(markedPersonaRow)
       },
       del: (id: string) => removeAsset("persona", id, personaDelRelated(id)),
-      delAndList: (id: string): Persona[] =>
-        objects(
-          batch(db, [...removeAssetSteps("persona", id, personaDelRelated(id)), rows(personaListMarkedSql)]).at(-1),
-        ).map(markedPersonaRow),
+      delAndList: (id: string): Persona[] => {
+        const list = batch(db, [
+          ...removeAssetSteps("persona", id, personaDelRelated(id)),
+          rows(personaListMarkedSql),
+        ]).at(-1)
+        bump()
+        return objects(list).map(markedPersonaRow)
+      },
       fallback: (): PersonaId | null => {
         const row = db.query<{ persona: string }, []>("select persona from persona_default where id = 1").get()
         return row ? PersonaId.make(row.persona, { disableChecks: true }) : null
@@ -165,6 +206,7 @@ export const assetStores = (db: Database) => {
       mark: (id: string | null) => {
         if (id === null) q("delete from persona_default").run()
         else q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)
+        bump()
       },
     },
     hats: {
@@ -180,25 +222,36 @@ export const assetStores = (db: Database) => {
       putAndList: (hat: Hat): Hat[] => {
         const { id, name, ...body } = hat
         const list = batch(db, [...putNamedSteps("hat", id, name, JSON.stringify(body), hat), rows(hatListSql)]).at(-1)
+        bump()
         return objects(list).map(hatRow)
       },
       del: (id: string) => removeAsset("hat", id),
     },
     packs: {
-      edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) =>
-        editPacks(db, ids, names, build),
+      edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) => {
+        const res = editPacks(db, ids, names, build)
+        bump()
+        return res
+      },
       list: named<Layer>(db, "pack", PackId).list,
       listMarked: (): (Layer & { default?: true })[] => (q(packListMarkedSql).all() as Row[]).map(markedPackRow),
       get: (id: string): Layer | undefined => {
         const r = q("select id,name,json from pack where id=?").get(id) as Row | null
         return r ? packRow(r) : undefined
       },
-      put: (pack: Layer, mark?: unknown) => void batch(db, putPackSteps(pack, mark)),
-      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] =>
-        objects(batch(db, [...putPackSteps(pack, mark), rows(packListMarkedSql)]).at(-1)).map(markedPackRow),
+      put: (pack: Layer, mark?: unknown) => {
+        batch(db, putPackSteps(pack, mark))
+        bump()
+      },
+      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] => {
+        const list = batch(db, [...putPackSteps(pack, mark), rows(packListMarkedSql)]).at(-1)
+        bump()
+        return objects(list).map(markedPackRow)
+      },
       del: (id: string) => removeAsset("pack", id, packDelRelated(id)),
       delAndList: (id: string): (Layer & { default?: true })[] => {
         const list = batch(db, [...removeAssetSteps("pack", id, packDelRelated(id)), rows(packListMarkedSql)]).at(-1)
+        bump()
         return objects(list).map(markedPackRow)
       },
       /** The pack marked the install's default, or none. */
@@ -210,6 +263,7 @@ export const assetStores = (db: Database) => {
       mark: (id: string | null) => {
         if (id === null) q("delete from pack_default").run()
         else q("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
+        bump()
       },
     },
   }

@@ -2,9 +2,10 @@
 // default pack and persona, a story's own picks over both. The rules read through `Picks` from one batched read
 // (`fetchedPicks`, sqlite-view.ts `viewRows` or `pickRows`), the same rules either way.
 import { hasCardPersona, type Card } from "@effect-tavern/runtime/src/card.ts"
-import type { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer, Local, Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { storyPersona, type Persona } from "@effect-tavern/runtime/src/library.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Data } from "./data.ts"
 import type { PickRows } from "./sqlite-view.ts"
 
@@ -65,5 +66,24 @@ export const picks = (data: Data) => {
     const picked = personaOf(on.id, on.yields, p.persona)
     return { on, picked, rows: rowsFrom(p, picked, story?.pack, local) }
   }
-  return { personaOf, personaFor, rowsOf, resolveRows }
+  /** Per-session reader for `(rows, policy)` cached against `data.configVersion()`: 0 SQL queries and identical
+   *  `Rows` references while unchanged, immediate reload on any config/asset/story-meta write. */
+  const storyRows = (cardId: CardId, storyId: StoryId) => {
+    let cache: { version: number; rows: Rows; policy: PipelinePolicy | undefined } | undefined
+    return () => {
+      const version = data.configVersion()
+      if (cache && cache.version === version) return cache
+      const picked = data.pickRows({ cardId, storyId })
+      const p = fetchedPicks(picked)
+      const rows = rowsOf(
+        cardId,
+        personaOf(picked.story?.persona, picked.story?.yields, p.persona),
+        picked.story?.pack,
+        p,
+      )
+      cache = { version, rows, policy: picked.story?.policy ?? undefined }
+      return cache
+    }
+  }
+  return { personaOf, personaFor, rowsOf, resolveRows, storyRows }
 }

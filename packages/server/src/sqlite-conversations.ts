@@ -33,6 +33,7 @@ export const storyTableSql = (name: string) => `create table if not exists ${nam
   pack text,
   turns integer not null default 0,
   last_input text,
+  first_input text,
   policy text,
   chat text,
   chat_grant text,

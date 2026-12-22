@@ -7,17 +7,21 @@ import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
-import { batch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
+import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { releasedHashes } from "./sqlite-notes.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
-import { upsertNodeTextStep } from "./sqlite-search.ts"
+import { extractNodeText, nodeTextStep, type NodeText } from "./sqlite-search.ts"
 
 /** Advance the shelf order and Inspector revision even for trace-only writes in the same tick. */
 export const nextStoryUpdate = "max(?, coalesce((select max(updated) from story), 0) + 1)"
 
-/** The head line's turns and the input of its last, as the row keeps them (the listings). */
-const storySummary = <T extends Noded>(log: Log<T>): { turns: number; lastInput: string | null } => {
+/** The head line's turns and the input of its last, as the row keeps them (the listings); for chats also the earliest
+ *  turn input across the log tree (`first_input`). */
+const storySummary = <T extends Noded>(
+  log: Log<T>,
+  withFirst: boolean,
+): { turns: number; lastInput: string | null; firstInput: string | null } => {
   let turns = 0
   let lastId = -1
   let lastInput: unknown = undefined
@@ -35,7 +39,31 @@ const storySummary = <T extends Noded>(log: Log<T>): { turns: number; lastInput:
       }
     }
   }
-  return { turns, lastInput: lastInput === undefined ? null : JSON.stringify(lastInput) }
+  let firstInput: unknown = undefined
+  if (withFirst) {
+    let firstId = Number.POSITIVE_INFINITY
+    for (const n of log.nodes.values()) {
+      if (n.id < firstId && isTurnInput((n as { input?: unknown }).input)) {
+        firstId = n.id
+        firstInput = (n as { input?: unknown }).input
+        if (firstId === 0) break
+      }
+    }
+  }
+  return {
+    turns,
+    lastInput: lastInput === undefined ? null : JSON.stringify(lastInput),
+    firstInput: firstInput === undefined ? null : JSON.stringify(firstInput),
+  }
+}
+
+const sameNodeText = (a: NodeText, b: NodeText): boolean =>
+  a.isTurn === b.isTurn && a.text === b.text && a.note === b.note && a.prose === b.prose && a.told === b.told
+
+const sameSet = (a: ReadonlySet<ObjectId>, b: ReadonlySet<ObjectId>): boolean => {
+  if (a.size !== b.size) return false
+  for (const x of a) if (!b.has(x)) return false
+  return true
 }
 
 /** What a holder files beside a change (runtime session.ts `Filed`, chat-store.ts `ChatFiled`). */
@@ -62,17 +90,17 @@ export const logStore = <T extends Noded, M extends Filing>(
     closed: () => boolean
     decode: (json: string) => T
     edges: (story: StoryId, landed: readonly T[], bodies?: ReadonlyMap<ObjectId, string>) => Step[]
-    /** A chat checkpoints the same node at each tool step. Its previous edges are known after the first write. */
+    /** Referenced blob hashes per node (story notes, chat tool/prompt blobs) so amends compute exact deltas in memory. */
     hashes?: (node: T) => readonly ObjectId[]
     lost?: (cause: unknown) => void
   },
 ): Store<T, M> => {
   // Track existing node IDs in SQLite for this story so brand-new appends can skip releasedHashes().
   let existingIds: Set<NodeId> | undefined
-  let last: { id: NodeId; refs: Set<ObjectId> } | undefined
+  let last: { id: NodeId; text: NodeText; refs?: Set<ObjectId> } | undefined
   return {
     read: (): Snapshot<T> => {
-      const [storyRes, nodeRes] = batch(db, [
+      const [storyRes, nodeRes] = readBatch(db, [
         requireRow(`no ${kind} ${story}`, "select head, next from story where id = ? and kind = ?", story, kind),
         rows("select json from node where story = ? order by id", story),
       ])
@@ -91,7 +119,11 @@ export const logStore = <T extends Noded, M extends Filing>(
       const dropped = c.dropped ?? []
       const steps = dropped.map((id) => run("delete from node where story=? and id=?", story, id))
       const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
-      for (const node of landed)
+      const single = !dropped.length && landed.length === 1 ? landed[0] : undefined
+      const sameNode = single !== undefined && last?.id === single.id
+      const allNew = existingIds !== undefined && dropped.length === 0 && landed.every((n) => !existingIds!.has(n.id))
+      let nextText: NodeText | undefined
+      for (const node of landed) {
         // REPLACE deletes the row and cascades to the trace that an amendment must keep.
         steps.push(
           run(
@@ -102,36 +134,59 @@ export const logStore = <T extends Noded, M extends Filing>(
             node.parent,
             JSON.stringify(node),
           ),
-          upsertNodeTextStep(story, node.id, node),
         )
-      const single = hashes && !dropped.length && landed.length === 1 ? landed[0] : undefined
-      const prior = single && last?.id === single.id ? last.refs : undefined
-      const next = single && hashes && { id: single.id, refs: new Set(hashes(single)) }
-      const bodies = filed?.bodies
+        const extracted = extractNodeText(node)
+        if (single === node) nextText = extracted
+        if (!(sameNode && single === node && sameNodeText(last!.text, extracted)))
+          steps.push(nodeTextStep(story, node.id, extracted))
+      }
+      const priorRefs = sameNode ? last!.refs : undefined
+      const nextRefs = single && hashes ? new Set(hashes(single)) : undefined
+      const refsUnchanged =
+        (priorRefs !== undefined && nextRefs !== undefined && sameSet(priorRefs, nextRefs)) ||
+        (allNew && nextRefs !== undefined && nextRefs.size === 0)
+      if (!refsUnchanged) {
+        const bodies = filed?.bodies
+        steps.push(
+          ...edges(
+            story,
+            landed,
+            priorRefs && bodies ? new Map([...bodies].filter(([id]) => !priorRefs.has(id))) : bodies,
+          ),
+        )
+      }
+      const { turns, lastInput, firstInput } = storySummary(log, kind === "chat")
       steps.push(
-        ...edges(story, landed, prior && bodies ? new Map([...bodies].filter(([id]) => !prior.has(id))) : bodies),
+        kind === "chat"
+          ? run(
+              `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=?`,
+              log.head,
+              log.next,
+              Date.now(),
+              turns,
+              lastInput,
+              firstInput,
+              story,
+            )
+          : run(
+              `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
+              log.head,
+              log.next,
+              Date.now(),
+              turns,
+              lastInput,
+              story,
+            ),
       )
-      const { turns, lastInput } = storySummary(log)
-      steps.push(
-        run(
-          `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
-          log.head,
-          log.next,
-          Date.now(),
-          turns,
-          lastInput,
-          story,
-        ),
-      )
-      const allNew = existingIds !== undefined && dropped.length === 0 && landed.every((n) => !existingIds!.has(n.id))
-      // Replacing a node preserves its calls. Only the tool refs it ceased to name can become garbage.
-      const gc = gcHashesSteps(
-        prior && next
-          ? [...prior].filter((id) => !next.refs.has(id))
+      // Replacing a node preserves its calls. Only refs it ceased to name can become garbage; skip vacuum on turn commits.
+      const released = refsUnchanged
+        ? []
+        : priorRefs && nextRefs
+          ? [...priorRefs].filter((id) => !nextRefs.has(id))
           : allNew
             ? []
-            : releasedHashes(db, story, dropped, landed),
-      )
+            : releasedHashes(db, story, dropped, landed)
+      const gc = gcHashesSteps(released, 0)
       let trace: Step[] = []
       if (filed?.calls.length)
         try {
@@ -139,9 +194,15 @@ export const logStore = <T extends Noded, M extends Filing>(
         } catch (cause) {
           lost?.(cause)
         }
+      const nextLast =
+        single && nextText
+          ? { id: single.id, text: nextText, ...(nextRefs && { refs: nextRefs }) }
+          : dropped.length === 0 && landed.length === 0
+            ? last
+            : undefined
       const commit = (batchSteps: Step[]) => {
         batch(db, batchSteps)
-        last = next
+        last = nextLast
         if (existingIds !== undefined) {
           for (const id of dropped) existingIds.delete(id)
           for (const n of landed) existingIds.add(n.id)

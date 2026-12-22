@@ -9,8 +9,14 @@ import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabil
 import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
-import { receiptView, undoReceipt, writePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  receiptView,
+  undoReceipt,
+  writePorts,
+  type TargetState,
+  type WritePorts,
+} from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { type ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Effect, Schema } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -37,7 +43,7 @@ const conversationOf = (raw: string | undefined) => {
 const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not-found", message }, { status: 404 })
 
 /** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
-const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside">) => {
+const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside" | "writeBlobs">) => {
   const ctx: OpContext = { surface: "http", ports: lib.ports }
   const run = <A>(e: Effect.Effect<A, CapabilityError>) =>
     Effect.runPromise(lib.sandbox ? Effect.provideService(e, CodeSandbox, lib.sandbox) : e)
@@ -74,7 +80,33 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
             ...(query.target !== undefined && { target: targetOf(query.target) }),
             limit: 100,
           })
-          return { receipts: yield* Effect.forEach(found, (r) => receiptView(p, r)) }
+          if (!found.length) return { receipts: [] }
+          // Pre-fetch every unique before/after blob in ONE query and deduplicate target reads per request.
+          const hashes = new Set<ObjectId>()
+          for (const r of found) {
+            hashes.add(r.beforeHash)
+            hashes.add(r.afterHash)
+          }
+          const rawBlobs = lib.writeBlobs([...hashes])
+          const parsedBlobs = new Map<ObjectId, Schema.Json>()
+          for (const [h, body] of rawBlobs) parsedBlobs.set(h, JSON.parse(body) as Schema.Json)
+          const targetCache = new Map<string, TargetState | undefined>()
+          const batched: WritePorts = {
+            ...p,
+            blob: (h) => Effect.succeed(parsedBlobs.get(h)),
+            targets: {
+              ...p.targets,
+              read: (t) => {
+                const key = `${t.kind}:${t.id}`
+                if (targetCache.has(key)) return Effect.succeed(targetCache.get(key))
+                return Effect.map(p.targets.read(t), (state) => {
+                  targetCache.set(key, state)
+                  return state
+                })
+              },
+            },
+          }
+          return { receipts: yield* Effect.forEach(found, (r) => receiptView(batched, r)) }
         }),
       ),
     receipt: (id: string) =>

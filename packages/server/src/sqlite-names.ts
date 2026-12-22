@@ -12,13 +12,17 @@ export interface FetchedNames {
   names: Names
 }
 
-export const nameStore = (db: Database) => ({
+export const nameStore = (db: Database, onWrite?: () => void) => ({
   read: (): FetchedNames | undefined => {
     const r = db.query<{ etag: string | null; at: number; json: string }, []>("select etag, at, json from names").get()
     return r ? { etag: r.etag, at: r.at, names: JSON.parse(r.json) as Names } : undefined
   },
-  write: (t: FetchedNames) =>
-    void db
-      .query("insert or replace into names (id, etag, at, json) values (1, ?, ?, ?)")
-      .run(t.etag, t.at, JSON.stringify(t.names)),
+  write: (t: FetchedNames) => {
+    db.query("insert or replace into names (id, etag, at, json) values (1, ?, ?, ?)").run(
+      t.etag,
+      t.at,
+      JSON.stringify(t.names),
+    )
+    onWrite?.()
+  },
 })

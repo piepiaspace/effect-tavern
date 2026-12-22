@@ -32,7 +32,7 @@ create table if not exists network (id integer primary key check (id = 1), json 
 create table if not exists decision (id integer primary key check (id = 1), json text not null);
 ${OUTSIDE_TABLE_SQL};
 create table if not exists depot (id text primary key, name text not null, json text not null);
-create table if not exists card (id text primary key, title text not null, json text not null, updated integer not null, summary text, facets text, origin text);
+create table if not exists card (id text primary key, title text not null, json text not null, updated integer not null, summary text, facets text, origin text, bytes integer not null default 0, world text not null default '[]');
 ${storyTableSql("story")};
 ${STORY_INDEXES_SQL};
 create table if not exists node (story integer not null references story (id) on delete cascade, id integer not null,
@@ -40,6 +40,7 @@ create table if not exists node (story integer not null references story (id) on
 create table if not exists call (seq integer primary key autoincrement, story integer not null, node integer not null,
   json text not null, foreign key (story, node) references node (story, id) on delete cascade);
 create index if not exists call_node on call (story, node);
+create index if not exists call_story_seq on call (story, seq desc);
 ${CHECKPOINT_TABLES_SQL}
 ${NOTE_REF_SQL};
 ${TOOL_REF_SQL};
@@ -112,6 +113,41 @@ const steps: readonly UpgradeStep[] = [
         json_set(json_extract(json, '$.frozenPlan'), '$.offstage',
           json(case json_extract(json_extract(json, '$.frozenPlan'), '$.dream') when 'direct' then 'true' else 'false' end)))
       where json_type(json, '$.frozenPlan') = 'text';`),
+  },
+  // v39 -> v40: index call(story, seq desc) for trace eviction, materialize card.bytes & card.world so cards.index
+  // never reads card.json, and materialize story.first_input so CHAT_LIST avoids a correlated subquery per row.
+  {
+    run: (db) => {
+      const cols = new Set(
+        (
+          db
+            .query(
+              "select 'card.' || name as col from pragma_table_info('card') union all select 'story.' || name from pragma_table_info('story')",
+            )
+            .all() as { col: string }[]
+        ).map((r) => r.col),
+      )
+      const ddl: string[] = []
+      if (!cols.has("card.bytes")) ddl.push("alter table card add column bytes integer not null default 0")
+      if (!cols.has("card.world")) ddl.push("alter table card add column world text not null default '[]'")
+      if (!cols.has("story.first_input")) ddl.push("alter table story add column first_input text")
+      db.exec(`
+      ${ddl.length ? `${ddl.join(";\n")};` : ""}
+      create index if not exists call_story_seq on call (story, seq desc);
+      update card set
+        bytes = length(cast(json as blob)),
+        world = coalesce((
+          select json_group_array(value)
+          from json_each('["state","logic","storybook"]')
+          where json_type(card.json, '$.' || value) is not null
+        ), '[]');
+      update story set first_input = (
+        select json_extract(n.json, '$.input')
+        from node n join node_text x on x.story = n.story and x.node = n.id
+        where n.story = story.id and x.is_turn = 1
+        order by n.id limit 1
+      ) where kind = 'chat';`)
+    },
   },
 ]
 

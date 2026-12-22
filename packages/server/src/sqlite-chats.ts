@@ -28,7 +28,10 @@ import {
   CHAT_LIST_BOUND,
   CHAT_LIST_BY_ID,
   CHAT_LIST_NEWEST,
-  gcSteps,
+  gcCollectSteps,
+  gcFinishSteps,
+  gcStoriesCollector,
+  gcStoryCollector,
   type Row,
 } from "./sqlite-queries.ts"
 import { extractNodeText, searchStories } from "./sqlite-search.ts"
@@ -95,16 +98,18 @@ export const chatStore = (db: Database, closed: () => boolean) => {
     ): { chat: StoredChat; node: ChatTurn } => {
       const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
       const text = extractNodeText(node)
+      const firstInput = isTurnInput(node.input) ? JSON.stringify(node.input) : null
       const newest = "(select max(id) from story)"
       const [row] = objects(
         batch(db, [
           run(
-            `insert into story (kind, card, updated, chat, head, next, turns, last_input)
-               values ('chat', null, ${nextStoryUpdate}, ?, 0, 1, ?, ?)`,
+            `insert into story (kind, card, updated, chat, head, next, turns, last_input, first_input)
+               values ('chat', null, ${nextStoryUpdate}, ?, 0, 1, ?, ?, ?)`,
             Date.now(),
             JSON.stringify(storedChatSettings(settings)),
-            isTurnInput(node.input) ? 1 : 0,
-            isTurnInput(node.input) ? JSON.stringify(node.input) : null,
+            firstInput !== null ? 1 : 0,
+            firstInput,
+            firstInput,
           ),
           run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, JSON.stringify(node)),
           run(
@@ -180,20 +185,25 @@ export const chatStore = (db: Database, closed: () => boolean) => {
     /** Gone with its nodes, their calls and edges (by cascade) and every blob no other edge keeps; false when the id
      *  is no chat. */
     del: (id: StoryId): boolean => {
-      const [result] = batch(db, [rows("delete from story where id=? and kind='chat' returning id", id), ...gcSteps()])
-      return (result as { rows: unknown[] }).rows.length > 0
+      const collect = gcCollectSteps([gcStoryCollector(id)])
+      const results = batch(db, [
+        ...collect,
+        rows("delete from story where id=? and kind='chat' returning id", id),
+        ...gcFinishSteps(),
+      ])
+      return (results[collect.length] as { rows: unknown[] }).rows.length > 0
     },
     /** Several at once, one transaction: the chats among `ids` go, a story's id or no row is skipped. The ids
      *  deleted are answered. */
     delMany: (ids: readonly StoryId[]): StoryId[] => {
-      const [result] = batch(db, [
-        rows(
-          "delete from story where id in (select value from json_each(?)) and kind='chat' returning id",
-          JSON.stringify(ids),
-        ),
-        ...gcSteps(),
+      const idsJson = JSON.stringify(ids)
+      const collect = gcCollectSteps([gcStoriesCollector(idsJson, "chat", null)])
+      const results = batch(db, [
+        ...collect,
+        rows("delete from story where id in (select value from json_each(?)) and kind='chat' returning id", idsJson),
+        ...gcFinishSteps(),
       ])
-      return (result as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
+      return (results[collect.length] as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
     },
     /** The chats whose head's line holds `q` in a line, a note or the text of a step, one Hit per chat, as the
      *  stories' search reads (sqlite-search.ts). */

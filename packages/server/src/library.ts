@@ -36,7 +36,7 @@ import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { depots, type LocalDepotProvider } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
-import { names, pull } from "./names.ts"
+import { cachedNames, pull } from "./names.ts"
 import { readHttpsBytes } from "./remote.ts"
 import { bytesSource } from "./read-source-https.ts"
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
@@ -121,7 +121,7 @@ export const library = ({
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
     ...pureOpt,
   })
-  const { personaOf, rowsOf, resolveRows } = picks(data)
+  const { rowsOf, resolveRows, storyRows } = picks(data)
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   /** A persona id not of the current form (one an older library stored) names a persona only when that row is here. */
   const storedOnly = (id: PersonaId | null | undefined): id is PersonaId =>
@@ -221,22 +221,18 @@ export const library = ({
     const cardId = cards.prepared(r.card).card.id
     const store = data.store<Logged>(id, logbook.traceLost)
     const upstream = `${epoch}-${id}`
+    const readStory = storyRows(cardId, id)
     const session = makeSession({
-      // the card as the shelf holds it now, and the player's rows as they stand: read on every request (runtime
-      // session.ts `assemble`), so a workshop save or a pack toggle needs no new session
+      // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
-      rows: () => {
-        const picked = data.pickRows({ cardId, storyId: id })
-        const p = fetchedPicks(picked)
-        return rowsOf(cardId, personaOf(picked.story?.persona, picked.story?.yields, p.persona), picked.story?.pack, p)
-      },
+      rows: () => readStory().rows,
       model: (phase, onExchange) => conn.model(phase, onExchange, upstream),
       decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
       hat: conn.hat,
       budget: conn.budget,
       evidence: data.evidence(id),
-      storyPolicy: () => row(id)?.policy ?? undefined,
+      storyPolicy: () => readStory().policy,
       revision: clocks.of(id),
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })
@@ -279,6 +275,7 @@ export const library = ({
     )
   const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session })
   const ports = catalogPorts(cards, resolveRows, data.writes, preview)
+  const currentNames = cachedNames(data)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
   const shared = { data, conn, ports, sandbox, logbook }
@@ -292,6 +289,7 @@ export const library = ({
     capabilityModels: conn.capabilityModels,
     sandbox, // the code sandbox card code runs in (QuickJS, with its limits), when the host has one
     ports,
+    writeBlobs: data.writes.blobs,
     chats, // the free chats (library-chats.ts), a holder each beside the stories'
     outside,
     /** The model a stage runs on, as every session reads it on its next request. */
@@ -470,8 +468,8 @@ export const library = ({
     /** The install's recent transcript budget as resolved; a story's window rides its view (`CardView.window`). */
     budget: conn.budget,
     decision: conn.decision,
-    /** The model-name table in force (names.ts). */
-    names: () => names(data),
+    /** The model-name table in force (names.ts), cached per configVersion. */
+    names: currentNames,
     /** The same, brought up to models.dev's first; throws when it cannot be read. */
     pullNames: () => pull(data),
     /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */

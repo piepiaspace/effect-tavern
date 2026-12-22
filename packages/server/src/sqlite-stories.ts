@@ -2,6 +2,11 @@
 // (sqlite-search.ts), and its log tree as log.ts's Store (sqlite-log.ts): a node a row, a Change written in one batch
 // with the nodes' searchable text, the notes they name and the calls they file. The row keeps the head line's turns and
 // last input, so a listing never walks a line. A free chat's rows are sqlite-chats.ts's.
+import {
+  turnNoteHashes,
+  type NoteDeltaOp,
+  type NoteRecallSnapshot,
+} from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Hit, StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -18,7 +23,10 @@ import {
   STORY_LIST_BY_CARD_AND_ID,
   STORY_LIST_BY_ID,
   STORY_ROW,
-  gcSteps,
+  gcCollectSteps,
+  gcFinishSteps,
+  gcStoriesCollector,
+  gcStoryCollector,
   type Row,
 } from "./sqlite-queries.ts"
 import { searchStories } from "./sqlite-search.ts"
@@ -30,8 +38,9 @@ const known = <T>(n: T): T => {
   return reply ? { ...n, reply: reply.filter((p) => p.type === "text" || p.type === "reasoning") } : n
 }
 /** `closed`: the file is closed, and a late write lands nowhere. */
-export const storyStore = (db: Database, closed: () => boolean) => {
+export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: () => void) => {
   const q = (sql: string) => db.query(sql)
+  const bump = () => onConfigWrite?.()
   return {
     /** Stories, a card's or every card's, newest first, each with its title (the player's, or none), its star, its turns and the
      *  last of them. The turns are on the head's line (head, its parent, up to the root): the nodes with a player
@@ -41,8 +50,16 @@ export const storyStore = (db: Database, closed: () => boolean) => {
      *  `last` is its input: what the manager previews, since every story of a card opens on the same greeting. Every
      *  line is walked once, each node read by its key and only its input extracted. */
     stories: {
-      new: newStory.bind(null, db),
-      useCardPack: useCardPack.bind(null, db),
+      new: (card: CardId) => {
+        const id = newStory(db, card)
+        bump()
+        return id
+      },
+      useCardPack: (story: StoryId) => {
+        const changed = useCardPack(db, story)
+        if (changed) bump()
+        return changed
+      },
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */
       get: (id: StoryId): StoryHead | undefined => {
@@ -63,15 +80,27 @@ export const storyStore = (db: Database, closed: () => boolean) => {
         return (result as Row[]).map(storyRow)
       },
       /** A name the player gave, or none; `updated` untouched, so a rename never reorders the list. */
-      title: (id: StoryId, title: string | null) =>
-        void q("update story set title = ? where id = ? and kind = 'story'").run(title, id),
+      title: (id: StoryId, title: string | null) => {
+        q("update story set title = ? where id = ? and kind = 'story'").run(title, id)
+        bump()
+      },
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */
-      star: (id: StoryId, starred: boolean) =>
-        void q("update story set starred = ? where id = ? and kind = 'story'").run(starred ? 1 : 0, id),
+      star: (id: StoryId, starred: boolean) => {
+        q("update story set starred = ? where id = ? and kind = 'story'").run(starred ? 1 : 0, id)
+        bump()
+      },
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
-      patch: patchStory.bind(null, db),
-      create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId =>
-        StoryId.make(
+      patch: (
+        id: StoryId,
+        change: Parameters<typeof patchStory>[2],
+        checkPersona: Parameters<typeof patchStory>[3],
+      ) => {
+        const res = patchStory(db, id, change, checkPersona)
+        bump()
+        return res
+      },
+      create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId => {
+        const id = StoryId.make(
           Number(
             q(`insert into story (card, updated, persona, yields, pack) values (?, ${nextStoryUpdate}, ?, ?, ?)`).run(
               card,
@@ -81,22 +110,34 @@ export const storyStore = (db: Database, closed: () => boolean) => {
               pack,
             ).lastInsertRowid,
           ),
-        ),
+        )
+        bump()
+        return id
+      },
       del: (id: StoryId) => {
-        batch(db, [run("delete from story where id = ? and kind = 'story'", id), ...gcSteps()])
+        batch(db, [
+          ...gcCollectSteps([gcStoryCollector(id)]),
+          run("delete from story where id = ? and kind = 'story'", id),
+          ...gcFinishSteps(),
+        ])
+        bump()
       },
       /** Several at once, one transaction: the batch cleanup. Only the card's own go (any card's when it is absent);
        *  another card's, or no story, is skipped. The ids deleted are answered. */
       delMany: (card: string | undefined, ids: readonly StoryId[]): StoryId[] => {
-        const [result] = batch(db, [
+        const idsJson = JSON.stringify(ids)
+        const collect = gcCollectSteps([gcStoriesCollector(idsJson, "story", card ?? null)])
+        const results = batch(db, [
+          ...collect,
           rows(
             "delete from story where id in (select value from json_each(?1)) and kind = 'story' and (?2 is null or card=?2) returning id",
-            JSON.stringify(ids),
+            idsJson,
             card ?? null,
           ),
-          ...gcSteps(),
+          ...gcFinishSteps(),
         ])
-        return (result as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
+        bump()
+        return (results[collect.length] as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
       },
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note,
        *  the prose (the text parts of the reply) or what a node told (runtime history.ts `historyOf`), one Hit per
@@ -116,6 +157,13 @@ export const storyStore = (db: Database, closed: () => boolean) => {
         closed,
         decode: (json) => known(JSON.parse(json) as T),
         edges: noteSteps,
+        hashes: (node) =>
+          turnNoteHashes(
+            node as {
+              readonly noteOps?: readonly NoteDeltaOp[]
+              readonly recalledNotes?: readonly NoteRecallSnapshot[]
+            },
+          ),
         ...(lost && { lost }),
       }),
   }

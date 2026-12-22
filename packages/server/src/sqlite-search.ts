@@ -50,9 +50,8 @@ export const extractNodeText = (node: unknown): NodeText => {
   }
 }
 
-export const upsertNodeTextStep = (story: StoryId, nodeId: number, node: unknown): Step => {
-  const { text, note, prose, told, isTurn } = extractNodeText(node)
-  return run(
+export const nodeTextStep = (story: StoryId, nodeId: number, { text, note, prose, told, isTurn }: NodeText): Step =>
+  run(
     `insert into node_text (story, node, text, note, prose, told, is_turn) values (?, ?, ?, ?, ?, ?, ?)
      on conflict (story, node) do update set
        text = excluded.text,
@@ -68,7 +67,9 @@ export const upsertNodeTextStep = (story: StoryId, nodeId: number, node: unknown
     told,
     isTurn,
   )
-}
+
+export const upsertNodeTextStep = (story: StoryId, nodeId: number, node: unknown): Step =>
+  nodeTextStep(story, nodeId, extractNodeText(node))
 
 /** Extracted plain-text projection + external-content FTS5 trigram index over story lines. */
 export const SEARCH_TABLES_SQL = `

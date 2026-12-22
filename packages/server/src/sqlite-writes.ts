@@ -108,7 +108,7 @@ const draftOf = (r: Row): CardDraft => ({
 
 const NAMED = new Set<TargetRef["kind"]>(["hat", "pack", "persona", "provider"])
 
-export const writeStore = (db: Database) => {
+export const writeStore = (db: Database, onConfigWrite?: () => void) => {
   const q = (sql: string) => db.query(sql)
   const one = (sql: string, ...params: (string | number | null)[]) => q(sql).get(...params) as Row | null
   const all = (sql: string, ...params: (string | number | null)[]) => q(sql).all(...params) as Row[]
@@ -242,26 +242,56 @@ export const writeStore = (db: Database) => {
     list,
     markSteps,
     /** A write of anything but a card, in one batch held to the row as read. Throws `TARGET_MOVED` when it moved. */
-    land: (w: TargetWrite, stored: StoredTarget) =>
-      void batch(db, [stored.held, ...markSteps(w), ...valueSteps(w.target, w.value, stored)]),
+    land: (w: TargetWrite, stored: StoredTarget) => {
+      batch(db, [stored.held, ...markSteps(w), ...valueSteps(w.target, w.value, stored)])
+      onConfigWrite?.()
+    },
     blob: (hash: string): Json | undefined => {
       const r = one("select body from blob where hash = ?", hash)
       return r ? (JSON.parse(r["body"] as string) as Json) : undefined
+    },
+    /** Batch blob read for receipt listings: returns raw UTF-8 bodies keyed by hash in one query. */
+    blobs: (hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => {
+      if (!hashes.length) return new Map()
+      const rows = all(
+        "select hash, body from blob where hash in (select value from json_each(?))",
+        JSON.stringify(hashes),
+      )
+      const out = new Map<ObjectId, string>()
+      for (const r of rows) out.set(ObjectId.make(r["hash"] as string, { disableChecks: true }), r["body"] as string)
+      return out
     },
     receipts: {
       get: (id: string) => {
         const r = one("select * from mutation_receipt where id = ?", id)
         return r ? receiptOf(r) : undefined
       },
-      list: ({ conversation, target, limit = 50 }: { conversation?: StoryId; target?: TargetRef; limit?: number }) =>
-        all(
-          `select * from mutation_receipt where (?1 is null or conversation = ?1) and (?2 is null or (target_kind = ?2 and target_id = ?3))
-           order by created_at desc, rowid desc limit ?4`,
-          conversation ?? null,
-          target?.kind ?? null,
-          target?.id ?? null,
-          limit,
-        ).map(receiptOf),
+      list: ({ conversation, target, limit = 50 }: { conversation?: StoryId; target?: TargetRef; limit?: number }) => {
+        const rows =
+          conversation !== undefined && target !== undefined
+            ? all(
+                "select * from mutation_receipt where conversation = ?1 and target_kind = ?2 and target_id = ?3 order by created_at desc, rowid desc limit ?4",
+                conversation,
+                target.kind,
+                target.id,
+                limit,
+              )
+            : conversation !== undefined
+              ? all(
+                  "select * from mutation_receipt where conversation = ?1 order by created_at desc, rowid desc limit ?2",
+                  conversation,
+                  limit,
+                )
+              : target !== undefined
+                ? all(
+                    "select * from mutation_receipt where target_kind = ?1 and target_id = ?2 order by created_at desc, rowid desc limit ?3",
+                    target.kind,
+                    target.id,
+                    limit,
+                  )
+                : all("select * from mutation_receipt order by created_at desc, rowid desc limit ?1", limit)
+        return rows.map(receiptOf)
+      },
     },
     drafts: {
       put: (d: CardDraft, card: Json) => {
@@ -307,10 +337,13 @@ export const writeStore = (db: Database) => {
         return r ? draftOf(r) : undefined
       },
       list: ({ conversation, limit = 50 }: { conversation?: StoryId; limit?: number }) =>
-        all(
-          "select * from card_draft where (?1 is null or conversation = ?1) order by created_at desc, rowid desc limit ?2",
-          conversation ?? null,
-          limit,
+        (conversation !== undefined
+          ? all(
+              "select * from card_draft where conversation = ?1 order by created_at desc, rowid desc limit ?2",
+              conversation,
+              limit,
+            )
+          : all("select * from card_draft order by created_at desc, rowid desc limit ?1", limit)
         ).map(draftOf),
       opened: (id: string, card: string, at: number) =>
         void q("update card_draft set opened_at=?, opened_card=? where id=? and opened_at is null").run(at, card, id),
