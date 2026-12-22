@@ -11,6 +11,9 @@ import { openCalls, sendFirst } from "../src/chat-pages.ts"
 import { held, running } from "../src/chat-state.ts"
 import { boot, CARD_TABS, editCard, open, openStory, requestCardTab, toHome, WORKSHOP_TABS } from "../src/pages.ts"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
+import { req } from "../src/route.ts"
+import { t } from "../src/i18n.ts"
+import { wide } from "../src/viewport.ts"
 import { openSettings, SECTION_GROUPS } from "../src/settings-navigation.ts"
 import { kindOf, PAGE_TIER, type PageKind } from "../src/stage-sync.ts"
 import { page, type Page } from "../src/tab-state.ts"
@@ -42,6 +45,12 @@ runBrowserFixture(
     await send("/", JSON.stringify({ kind: "advance", input: { text: "上船。" } }), story)
 
     globalThis.fetch = tracked(post)
+    await req("PUT /personas/:id", { params: { id: "tour" }, payload: { name: "船客", text: "渡河。" } })
+    await req("PUT /hats/:id", {
+      params: { id: "tour" },
+      payload: { name: "渡口", narrate: { head: [{ role: "system", text: "继续。" }] } },
+    })
+    await req("PUT /packs/:id", { params: { id: "tour" }, payload: { name: "渡口" } })
     await boot()
     render(() => <App />, document.getElementById("root")!)
     touch()
@@ -56,6 +65,7 @@ runBrowserFixture(
     const ways: Ways = {
       home: toHome,
       reader: () => {},
+      settings: () => openSettings(),
       chat,
       calls: async () => {
         await chat()
@@ -75,10 +85,25 @@ runBrowserFixture(
       await quiet()
       visited.push(name)
     }
-    for (const kind of Object.keys(PAGE_TIER) as PageKind[])
+    for (const kind of Object.keys(PAGE_TIER) as PageKind[]) {
       await visit(kind, kind, ways[kind] ?? (() => open(kind as Extract<Page, string>)))
+      if (kind === "settings" && !wide())
+        check(!!document.querySelector('.settings[data-pane="nav"]'), "settings index")
+    }
     for (const section of SECTION_GROUPS.flat())
       await visit("settings", `settings/${section}`, () => openSettings(section))
+    const { DECISION } = await import("../src/providers.tsx")
+    const { PACK_TABS } = await import("../src/packs.tsx")
+    await visit("settings", "settings/providers/decision", () => openSettings("providers", DECISION))
+    check(document.querySelector(".settings .detail-header h2")?.textContent === t("decision.title"), "decision editor")
+    await visit("settings", "settings/personas/detail", () => openSettings("personas", "tour"))
+    check(!!document.querySelector(".settings .detail-header input"), "persona name")
+    await visit("settings", "settings/templates/detail", () => openSettings("templates", "tour"))
+    check(!!document.querySelector(".settings .msg-capsule"), "template message")
+    for (const [tab, key] of PACK_TABS) {
+      await visit("settings", `settings/packs/${tab}`, () => openSettings("packs", "tour", { tab }))
+      check(document.querySelector('.pack-tabs [aria-selected="true"]')?.textContent === t(key), `pack tab ${tab}`)
+    }
     for (const tab of WORKSHOP_TABS) await visit("manuscript", `manuscript/${tab}`, () => editCard(FERRY, tab))
     for (const tab of CARD_TABS)
       await visit("card", `card/${tab}`, () => {
