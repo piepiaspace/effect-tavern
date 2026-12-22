@@ -1,4 +1,4 @@
-import { assembleFrontendDocument } from "@effect-tavern/runtime/src/frontend/assemble.ts"
+import { assembleFrontendDocument, frontendCsp } from "@effect-tavern/runtime/src/frontend/assemble.ts"
 import { eligibleNodeViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   FrontendControlSignal,
@@ -17,7 +17,7 @@ import {
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { openLightbox } from "../lightbox.tsx"
 import { updateComposition } from "../composition.ts"
 import { registry } from "../atom.ts"
@@ -61,10 +61,11 @@ const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
 /** What a view's document is written from (runtime assemble.ts): another one of these is another document. */
 interface ViewSource {
   readonly view: Pick<ViewSpec, "id" | "html" | "css" | "script" | "consumes" | "history">
-  /** `view.script` as the server compiled it, so it moves with it. */
+  readonly csp: string
   readonly compiledScript: string | undefined
 }
-const sameSource = (a: ViewSource, b: ViewSource) => JSON.stringify(a.view) === JSON.stringify(b.view)
+const sameSource = (a: ViewSource, b: ViewSource) =>
+  a.compiledScript === b.compiledScript && a.csp === b.csp && JSON.stringify(a.view) === JSON.stringify(b.view)
 
 /**
  * Sandboxed `<iframe>` host for a single `ViewSpec`.
@@ -74,25 +75,15 @@ const sameSource = (a: ViewSource, b: ViewSource) => JSON.stringify(a.view) === 
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
-  /** The run in flight as it stands now, its text with it: what a snapshot sent carries. */
-  const draftNow = (): InFlightDraftView | null =>
-    untrack(() => (props.draft ? { ...props.draft, text: props.draftText ?? "" } : null))
-  /** A snapshot as it is sent. The run, the status and the composer move without a new one (each has its effect below),
-   *  so it carries them as they stand now. */
-  const live = (snap: FrontendSnapshot): FrontendSnapshot =>
-    untrack(() => ({
-      ...snap,
-      draft: draftNow(),
-      status: props.status ?? snap.status,
-      composer: props.composer ?? snap.composer,
-    }))
-
+  // The app's mygo://localhost has origin "null", so use the URL to retain the media scheme.
+  const mediaOrigin = typeof window !== "undefined" ? window.location.href : undefined
   const mountHost = (
     el: HTMLIFrameElement,
     { view, compiledScript }: ViewSource,
-    given: FrontendSnapshot,
+    snap: FrontendSnapshot,
+    onRpc: FrontendSandboxProps["onRpc"],
+    onDiagnostic: FrontendSandboxProps["onDiagnostic"],
   ): FrontendHostSession => {
-    const snap = live(given)
     const host = mountFrontendHost(el, {
       viewId: view.id,
       initialSnapshot: snap,
@@ -112,18 +103,15 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
         const hit = props.snapshot.media.catalogs[catalog]?.[item]
         if (hit?.src) openLightbox({ src: hit.src, label: hit.label })
       },
-      onRpc: props.onRpc,
-      onDiagnostic: props.onDiagnostic,
+      onRpc,
+      onDiagnostic,
     })
-    const mediaOrigin = typeof window !== "undefined" ? window.location.href : undefined
     const rawScript = view.script
     if (compiledScript !== undefined || !rawScript) {
       el.srcdoc = assembleFrontendDocument({
         view,
         compiledScript,
         snapshot: snap,
-        // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
-        // the scheme its /__media files come from
         mediaOrigin,
       })
     } else {
@@ -158,6 +146,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       return {
         view: { id, html, css, script, consumes: consumes && [...consumes], history },
         compiledScript: props.compiledScript,
+        csp: frontendCsp(props.snapshot, mediaOrigin),
       }
     },
     { equals: sameSource },
@@ -171,49 +160,38 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       snap: props.snapshot,
       reason: props.snapshotReason ?? "update",
       draft: props.draft,
+      text: props.draftText,
+      status: props.status,
+      composer: props.composer,
+      onRpc: props.onRpc,
+      onDiagnostic: props.onDiagnostic,
     }),
     (next, prev) => {
       if (!iframeEl) return
+      const draft = () => (next.draft ? { ...next.draft, text: next.text ?? "" } : null)
+      const snapshot = () => ({
+        ...next.snap,
+        draft: draft(),
+        status: next.status ?? next.snap.status,
+        composer: next.composer ?? next.snap.composer,
+      })
       if (!session || next.source !== prev?.source) {
         session?.close()
-        session = mountHost(iframeEl, next.source, next.snap)
+        session = mountHost(iframeEl, next.source, snapshot(), next.onRpc, next.onDiagnostic)
         return
       }
-      if (next.snap !== prev.snap) session.pushSnapshot(next.reason, live(next.snap))
-      if (next.draft !== prev.draft) session.pushDraft(draftNow())
+      if (next.snap !== prev.snap) session.pushSnapshot(next.reason, snapshot())
+      if (next.draft !== prev.draft) session.pushDraft(draft())
+      else if (next.draft && next.text !== prev.text && next.text !== undefined)
+        session.pushDraftText(next.draft.runId, next.text)
+      if (next.status && next.status !== prev.status) session.pushStatus(next.status)
+      if (next.composer && next.composer !== prev.composer) session.pushComposer(next.composer.text, next.composer.note)
     },
   )
-  onCleanup(() => {
+  onSettled(() => () => {
     session?.close()
     session = undefined
   })
-
-  createEffect(
-    () => props.draftText,
-    (text) => {
-      const d = untrack(() => props.draft)
-      if (session && d && text !== undefined) session.pushDraftText(d.runId, text)
-    },
-    { defer: true },
-  )
-
-  createEffect(
-    () => props.status,
-    (next) => {
-      if (!session || !next) return
-      session.pushStatus(next)
-    },
-    { defer: true },
-  )
-
-  createEffect(
-    () => props.composer,
-    (next) => {
-      if (!session || !next) return
-      session.pushComposer(next.text, next.note)
-    },
-    { defer: true },
-  )
 
   return (
     <div

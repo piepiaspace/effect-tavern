@@ -392,6 +392,7 @@ const run = async () => {
       told: [],
     }
 
+    const [compiled, setCompiled] = createSignal<string>()
     const [snap, setSnap] = createSignal(baseSnap)
     const [inFlight, setInFlight] = createSignal<InFlightDraftView | null>(null)
     const [draftText, setDraftText] = createSignal("")
@@ -405,6 +406,7 @@ const run = async () => {
       () => (
         <FrontendSandbox
           view={probeView}
+          compiledScript={compiled()}
           snapshot={snap()}
           draft={inFlight()}
           draftText={draftText()}
@@ -493,6 +495,21 @@ const run = async () => {
       "ENDED:0",
     ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:")).join(", ")})`)
 
+    setCompiled('tavern.fill("RECOMPILED")')
+    require(await until(() => fills.includes("RECOMPILED")), "a new compilation replaces the running script")
+    const mediaAt = (src: string) =>
+      setSnap((s) => ({
+        ...s,
+        media: { ...s.media, bgm: { id: "song", label: "Song", src } },
+      }))
+    mediaAt("https://music.example/one")
+    require(await until(
+      () => !!frame?.srcdoc.includes("media-src data: blob:") && !!frame.srcdoc.includes("https://music.example/one"),
+    ), "a new media origin rewrites the document")
+    const withMusic = frame?.srcdoc
+    mediaAt("https://music.example/two")
+    await quiet()
+    require(frame?.srcdoc === withMusic, "a new song at the same origin keeps the document")
     dispose()
     host.remove()
   }

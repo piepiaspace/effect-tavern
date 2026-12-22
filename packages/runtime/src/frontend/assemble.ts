@@ -30,7 +30,7 @@ export const buildFrontendCsp = (mediaOrigins?: string | readonly string[]): str
 
 export const FRONTEND_CSP = buildFrontendCsp()
 
-const collectMediaOrigins = (snapshot: FrontendSnapshot, mediaOrigin?: string): readonly string[] => {
+export const frontendCsp = (snapshot: FrontendSnapshot, mediaOrigin?: string): string => {
   const origins: string[] = []
   if (mediaOrigin) origins.push(mediaOrigin)
   if (snapshot.media.bgm?.src) origins.push(snapshot.media.bgm.src)
@@ -42,7 +42,7 @@ const collectMediaOrigins = (snapshot: FrontendSnapshot, mediaOrigin?: string): 
       if (item.src) origins.push(item.src)
     }
   }
-  return origins
+  return buildFrontendCsp(origins)
 }
 
 const escapeScriptText = (text: string): string => text.replace(/<\/script/gi, "<\\/script")
@@ -377,7 +377,7 @@ export const assembleFrontendDocument = ({
     whole.history && view.history !== undefined
       ? { ...whole, history: historyWindow(whole.history, view.history) }
       : whole
-  const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
+  const csp = frontendCsp(snapshot, mediaOrigin)
   const host = [
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
