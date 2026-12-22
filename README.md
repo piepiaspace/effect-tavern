@@ -40,6 +40,26 @@ Effect Tavern 刻意不兼容 SillyTavern。我们从一张白纸出发，回到
 - **无损时间轴分支。** 每一轮都是不可变树上的节点。随时回溯、重抽、改写或分叉，世界状态、分支笔记与设定解锁在每条分支上严格同步。
 - **一套运行时，随处运行。** 桌面与 Android 应用开箱即用，无需终端；命令行、Termux、无头自托管服务与独立 SDK 共享完全等价的底层引擎。
 
+---
+
+## 架构
+
+模型会即兴，世界不能。整套架构围绕这条分界展开：代码从头到尾走完一轮，模型只在约定的位置被请进来，带着只读的上下文出发，交回经过校验的结果。
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/architecture-zh-dark.webp" />
+  <img src=".github/assets/architecture-zh-light.webp" width="900" alt="架构剖面图：地面是一条不断的粗线，代表代码走完一轮；地上五扇拱门 lookup、narrate、polish、record、theater 是模型即兴的地方；地下的根系是分支，一条深色主路径通向当前节点" />
+</picture>
+</div>
+
+- **先定计划，再问模型。** 每轮开始时，故事、指令与卡片的设置合成一份 `FrozenPlan`，中途不再改变。掷骰与动作结果也先存盘，模型调用失败后可以在原处重试，不必重掷。
+- **怎么执行，与交付什么无关。** 每个阶段都可以选 `direct`（一次请求）或 `agent`（带工具的循环）。两种方式经过同一套校验，交出同一种结果；中间的推理与工具调用只留在诊断记录里，不进入故事。
+- **只存发生过的事。** 节点记录这一轮带来的变化，不存世界快照。状态、设定解锁、笔记与近期原文都从根节点沿当前分支算出，所以换一条分支，就换了一个完整的世界。
+- **记忆不是规则。** 原文逐字保留，笔记可以反复修订，规则只写在 `state` 与 `logic` 里。笔记能提醒叙事者谁许过什么诺，但不能替卡片打开一扇门。
+
+设计细节见工程手册（英文）：[回合管线](docs/handbook/runtime.md) · [Context Engine](docs/handbook/context-engine.md) · [日志树与存储](docs/handbook/storage.md) · [模型与 Provider](docs/handbook/models-and-hats.md)
+
 ### 以 Effect 为灵魂
 
 名字即架构。系统以 **Effect v4** 为底座，结合 **Solid 2.0**、**UI SDK**（`@ui-sdk`）、**Bun** 与极薄的 **MyGo** 原生宿主——每一处阶段接缝、状态迁移与流式边界都有类型约束与确定性保障，拒绝靠运气运转的拼贴代码。

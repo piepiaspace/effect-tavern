@@ -40,6 +40,26 @@ Effect Tavern is deliberately incompatible with SillyTavern. We started from a c
 - **Lossless branching timelines.** Every turn is an immutable node in a tree. Rewind, reroll, reword, edit, or fork at any point—world state, branch notes, and unlocked lore stay in lockstep on every branch.
 - **One runtime everywhere.** Run the desktop or Android app with no terminal, or drive the exact same engine through the CLI, Termux, a headless self-hosted server, or the standalone SDK.
 
+---
+
+## Architecture
+
+Models improvise; the world must not. The architecture follows from that line. Code runs the whole turn, and a model is called in only at set points: it leaves with read-only context and returns a result that code validates.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/architecture-en-dark.webp" />
+  <img src=".github/assets/architecture-en-light.webp" width="900" alt="Architecture in cross-section: an unbroken ground line is the code that runs the whole turn; five arches above it, lookup, narrate, polish, record and theater, are where models improvise; the roots below are branches, with one dark path leading to the current node" />
+</picture>
+</div>
+
+- **Plan first, then ask a model.** Story, command, and card settings resolve into one `FrozenPlan` that holds for the whole turn. Dice and action results are saved before the first model call, so a failed narration retries in place without a reroll.
+- **How a stage runs is separate from what it delivers.** Each stage can run `direct` (one request) or `agent` (a tool loop). Both pass the same validation and return the same kind of result. Reasoning and tool calls stay in the diagnostic trace and never enter the story.
+- **Store what happened, derive the rest.** A node records what its turn changed, never a snapshot of the world. State, unlocked lore, notes, and the recent transcript are all computed from the root along the current branch, so switching branches switches the whole world.
+- **Memory is not authority.** The original text is kept word for word, notes stay open to revision, and rules live only in `state` and `logic`. A note can remind the narrator who made a promise; it cannot unlock a door.
+
+Read the engineering handbook for the details: [Turn pipeline](docs/handbook/runtime.md) · [Context Engine](docs/handbook/context-engine.md) · [Log tree and storage](docs/handbook/storage.md) · [Models and providers](docs/handbook/models-and-hats.md)
+
 ### Powered by Effect
 
 The name is the architecture. Built on **Effect v4**, with **Solid 2.0**, **UI SDK** (`@ui-sdk`), **Bun**, and a thin **MyGo** native host—every stage seam, state transition, and stream boundary is typed, deterministic, and verifiable, rather than stitched together by guesswork.
