@@ -252,7 +252,7 @@
 }
 
 @media (max-width: 639px) {
-  .docs-content :where(table:not([class]):has(> colgroup)) {
+  .docs-content :where(table:not([class]):has(> colgroup > col:nth-child(3))) {
     min-width: 34rem;
   }
 }

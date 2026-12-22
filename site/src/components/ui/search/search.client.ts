@@ -1,6 +1,7 @@
 import { mount, onShortcut } from "@cloudflare/nimbus-docs/client";
 import { shortcuts } from "@/lib/shortcuts";
 import type { SearchProvider, SearchResult } from "@cloudflare/nimbus-docs/types";
+import { wordsHere } from "@/lib/words";
 import { provider } from "./providers/pagefind";
 
 export interface SearchConfig {
@@ -122,7 +123,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
     } catch {
       emptyState.textContent = import.meta.env.DEV
         ? "Search is available after a production build."
-        : "Search could not load. Check your connection and reload the page. If it persists, ask the site owner to rebuild and deploy the search index.";
+        : wordsHere().searchFailed;
       return false;
     }
   }
@@ -133,7 +134,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
     const signal = activeController.signal;
 
     emptyState.style.display = "";
-    emptyState.textContent = "Searching…";
+    emptyState.textContent = wordsHere().searching;
     clearResults();
 
     if (!(await ensureInitialized()) || signal.aborted) return;
@@ -147,7 +148,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
 
       if (results.length === 0) {
         emptyState.style.display = "";
-        emptyState.textContent = "No results found.";
+        emptyState.textContent = wordsHere().searchNone;
         return;
       }
 
@@ -159,7 +160,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       if (signal.aborted) return;
       clearResults();
       emptyState.style.display = "";
-      emptyState.textContent = "Search is temporarily unavailable.";
+      emptyState.textContent = wordsHere().searchFailed;
     }
   }
 
@@ -171,7 +172,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       if (!query) {
         clearResults();
         emptyState.style.display = "";
-        emptyState.textContent = "Type to search…";
+        emptyState.textContent = wordsHere().searchStart;
         return;
       }
       void runSearch(query);
@@ -211,7 +212,7 @@ export function initSearch(config: SearchConfig): SearchInstance {
       activeIndex = -1;
       clearResults();
       emptyState.style.display = "";
-      emptyState.textContent = "Type to search…";
+      emptyState.textContent = wordsHere().searchStart;
       await ensureInitialized();
     },
     destroy() {

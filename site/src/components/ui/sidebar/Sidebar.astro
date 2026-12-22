@@ -1,8 +1,8 @@
 ---
 /**
  * Sidebar — recursive navigation tree from a `SidebarItem[]`. Composes
- * SidebarGroup + SidebarLink. Pass `persist` to opt into sessionStorage
- * for open/scroll state (desktop only).
+ * SidebarGroup + SidebarLink. Pass `persist` to keep its scroll across pages
+ * (desktop only).
  */
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
@@ -13,7 +13,7 @@ import { sidebarHash } from "@cloudflare/nimbus-docs/runtime";
 
 interface Props extends HTMLAttributes<"div"> {
   items: SidebarItem[];
-  /** Persist open/scroll state to sessionStorage. Desktop sidebar only. */
+  /** Keep the scroll in sessionStorage. Desktop sidebar only. */
   persist?: boolean;
 }
 
@@ -29,20 +29,11 @@ const hash = sidebarHash(items);
   class={cn(className)}
   {...attrs}
 >
-  <ul class="top-level flex list-none flex-col gap-0.5 p-0">
+  <ul class="top-level flex list-none flex-col gap-5 p-0">
     {items.map((item) =>
       item.type === "group" ? (
         <li>
-          <SidebarGroup
-            label={item.label}
-            items={item.children}
-            collapsed={item.collapsed}
-            badge={item.badge}
-            icon={item.icon}
-            indexHref={item.indexHref}
-            indexIsCurrent={item.indexIsCurrent}
-            indexIsExternal={item.indexIsExternal}
-          />
+          <SidebarGroup label={item.label} items={item.children} />
         </li>
       ) : item.type === "external" ? (
         <li>
@@ -60,7 +51,3 @@ const hash = sidebarHash(items);
 <script>
   import "./sidebar.client";
 </script>
-
-<style is:global>
-  [data-nb-sidebar-hidden] { display: none; }
-</style>

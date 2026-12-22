@@ -9,13 +9,13 @@
  * `prevNext`: it then gets no sidebar (unless it fills the `sidebar` slot),
  * no table of contents, no breadcrumbs and no previous/next links.
  */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import BaseLayout from "./BaseLayout.astro";
 import Header from "@/components/Header.astro";
 import Logo from "@/components/Logo.astro";
 import { config } from "virtual:nimbus/config";
 import { Banner } from "@/components/ui/banner";
-import { Sidebar, SidebarFilter } from "@/components/ui/sidebar";
+import { Sidebar } from "@/components/ui/sidebar";
 import { TOC, MobileTOC } from "@/components/ui/toc";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Pagination } from "@/components/ui/pagination";
@@ -23,6 +23,7 @@ import { ImageZoom } from "@/components/ui/image-zoom";
 import { PageActions } from "@/components/ui/page-actions";
 import ConnectMcp from "@/components/ConnectMcp.astro";
 import { capabilities } from "virtual:nimbus/agent-capabilities";
+import { wordsAt } from "@/lib/words";
 import { Badge } from "@/components/ui/badge";
 import type { DocsPageProps } from "@cloudflare/nimbus-docs/types";
 import { getVersionStatus, getVersionAlternates, withBase } from "@cloudflare/nimbus-docs/runtime";
@@ -79,12 +80,7 @@ if (!effectiveSearchable || versionStatus?.isHidden) {
   }
 }
 
-// The filter earns its place only once the sidebar is long enough to search.
-const countLinks = (items: typeof sidebar): number =>
-  Array.isArray(items)
-    ? items.reduce((n, item) => n + (item.type === "group" ? countLinks(item.children) + (item.indexHref ? 1 : 0) : 1), 0)
-    : 0;
-const showFilter = countLinks(sidebar) >= 12;
+const words = wordsAt(Astro.url);
 
 // Below xl the On this page bar's own borders separate the header from the
 // content, so the header rule only draws where that bar is hidden.
@@ -107,12 +103,12 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
         <slot />
       </main>
     ) : (
-      <div class="docs-shell flex-1 mx-auto w-full px-3 sm:px-4 pb-8 pt-1">
+      <div class="docs-shell flex-1 mx-auto w-full px-3 sm:px-4">
         <div class="docs-shell-row flex items-start gap-3 lg:gap-4">
           {/* The page's content comes first in source order, so agents and
               text readers reach it before the sidebar; `order-first` keeps
               the sidebar on the left. */}
-          <main id="main-content" tabindex="-1" transition:name="nb-content" class="flex-1 min-w-0 rounded-2xl border border-border bg-card shadow-sm">
+          <main id="main-content" tabindex="-1" transition:name="nb-content" class="mt-1 mb-8 flex-1 min-w-0 rounded-2xl border border-border bg-card shadow-sm">
             <div class="mx-auto max-w-(--nb-content-max) px-5 sm:px-8 md:px-10 pt-7 pb-12">
               {versionStatus?.isDeprecated && (
                 <Banner
@@ -172,8 +168,8 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
                 ) : editUrl && (
                   <div class="mt-8 mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <a href={editUrl} class="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors no-underline" target="_blank" rel="noopener">
-                      <Icon name="ph:pencil-simple" class="w-3.5 h-3.5" />
-                      Edit this page
+                      <Icon name="square-pen" class="w-3.5 h-3.5" />
+                      {words.edit}
                     </a>
                   </div>
                 )}
@@ -183,16 +179,15 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
           </main>
 
           {showSidebar && (
-            <aside id="desktop-sidebar" aria-label="Sidebar" data-nb-desktop-sidebar class="docs-desktop-sidebar order-first hidden md:flex w-60 lg:w-(--nb-sidebar-width) shrink-0 bg-transparent sticky top-14 h-[calc(100vh-4rem)] flex-col relative overflow-hidden">
+            <aside id="desktop-sidebar" aria-label={words.sidebar} data-nb-desktop-sidebar class="docs-desktop-sidebar order-first hidden md:flex w-60 lg:w-(--nb-sidebar-width) shrink-0 bg-transparent sticky top-14 h-[calc(100dvh-3.5rem)] flex-col relative overflow-hidden">
               {/* One tree per page: this node moves into the mobile drawer
                   while it is open and comes back on close. It owns the
-                  scroll, so open-group and scroll state follow it. */}
+                  scroll, so its scroll follows it. */}
               <div data-nb-sidebar-tree class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 {hasSidebar ? (
                   <slot name="sidebar" />
                 ) : (
-                  <nav class="px-2 pb-12 pt-3">
-                    {showFilter && <SidebarFilter />}
+                  <nav class="px-2 pb-6 pt-4">
                     <Sidebar items={sidebar ?? []} persist />
                   </nav>
                 )}
@@ -200,11 +195,11 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
             </aside>
           )}
 
-          {/* Sidebar state restore — sets open groups and scroll before
-              the sidebar module loads so state survives navigation.
+          {/* Sidebar scroll restore — runs before
+              the sidebar module loads, so the scroll survives navigation.
               The `aria-hidden` attribute keeps Astro from bundling this as a
-              deferred module: it MUST stay inline to run before the disclosure
-              mounts, else the first click sees stale state.
+              deferred module: it MUST stay inline to run before the rail
+              paints, else the rail jumps.
               Only emit when the sidebar is rendered; otherwise the script is
               dead code (the `desktop-sidebar` element doesn't exist). */}
           {showSidebar && (
@@ -214,10 +209,6 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
               const sr = sidebar.getBoundingClientRect();
               const ar = active.getBoundingClientRect();
               sidebar.scrollTop += ar.top - sr.top - sr.height / 2 + ar.height / 2;
-            }
-
-            function setGroupOpen(group, open) {
-              group.open = open;
             }
 
             function restore() {
@@ -230,36 +221,16 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
                 // State saved for a different sidebar is ignored entirely.
                 const raw = JSON.parse(sessionStorage.getItem("sidebar-state") || "null");
                 const state = raw && content.dataset.nbSidebarHash === raw.hash ? raw : null;
-                if (state) {
-                  const groups = content.querySelectorAll("details");
-                  for (let i = 0; i < groups.length; i++) {
-                    if (typeof state.open[i] === "boolean") {
-                      setGroupOpen(groups[i], state.open[i]);
-                    }
-                  }
-                }
-
                 const active = sidebar.querySelector("[aria-current='page']");
-                if (active) {
-                  let d = active.closest("details");
-                  while (d) {
-                    setGroupOpen(d, true);
-                    d = d.parentElement && d.parentElement.closest("details");
-                  }
-                }
-
                 // Scroll only applies while the tree is visible (the rail
                 // on desktop); the drawer restores it again when it opens.
                 if (sidebar.clientHeight === 0) return;
-                if (state && typeof state.scroll === "number") {
-                  sidebar.scrollTop = state.scroll;
-                  if (active) {
-                    const sr = sidebar.getBoundingClientRect();
-                    const ar = active.getBoundingClientRect();
-                    if (ar.top < sr.top || ar.bottom > sr.bottom) centerActive(sidebar, active);
-                  }
-                } else if (active) {
-                  centerActive(sidebar, active);
+                if (state && typeof state.scroll === "number") sidebar.scrollTop = state.scroll;
+                // Move only when the current page is out of sight.
+                if (active) {
+                  const sr = sidebar.getBoundingClientRect();
+                  const ar = active.getBoundingClientRect();
+                  if (ar.top < sr.top || ar.bottom > sr.bottom) centerActive(sidebar, active);
                 }
               } catch (_) {}
             }
@@ -278,8 +249,8 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
 
 
           {showToc && (
-            <aside aria-label="On this page" data-nb-toc-scroll-host class="hidden xl:block w-(--nb-toc-width) shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto">
-              <div class="pt-6 pb-8 ps-8 pe-6">
+            <aside aria-label={words.onThisPage} data-nb-toc-scroll-host class="hidden xl:block w-(--nb-toc-width) shrink-0 sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto">
+              <div class="pt-7 pb-8 ps-8 pe-6">
                 {hasToc ? <slot name="toc" /> : <TOC headings={headings} />}
               </div>
             </aside>
@@ -298,7 +269,7 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
       data-mobile-sidebar
       data-state="closed"
       class="group fixed inset-0 m-0 h-full w-full max-h-full max-w-full border-0 bg-transparent p-0 transition-[background-color] duration-250 ease-out data-[state=open]:bg-black/40 motion-reduce:transition-none [&::backdrop]:bg-transparent"
-      aria-label="Site navigation"
+      aria-label={words.sidebar}
     >
       <div data-mobile-sidebar-panel class="flex h-full w-(--nb-sidebar-width) max-w-[85vw] -translate-x-full flex-col border-e border-border bg-card transition-transform duration-250 ease-out group-data-[state=open]:translate-x-0 rtl:translate-x-full rtl:group-data-[state=open]:translate-x-0 motion-reduce:transition-none">
         <div class="sticky top-0 z-[1] flex items-center justify-between border-b border-border bg-card px-4 py-3">
@@ -307,8 +278,8 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
             <Logo class="h-5 w-8 shrink-0" />
             <span class="sr-only">{config.title}</span>
           </a>
-          <button data-close-sidebar class="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors" aria-label="Close sidebar">
-            <Icon name="ph:x" class="w-5 h-5" />
+          <button data-close-sidebar class="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors" aria-label={words.closeMenu}>
+            <Icon name="x" class="w-5 h-5" />
           </button>
         </div>
         {/* The rail's tree is moved here while the drawer is open. */}

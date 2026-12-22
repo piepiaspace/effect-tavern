@@ -68,7 +68,7 @@ Content here. The page H1 comes from `title` — don't repeat it in the body.
 Rules:
 
 - **Components are PascalCase.** Register one in `src/components.ts` to use it in every `.mdx` without an import, or import it in the file that uses it. A pre-build validator catches unresolved names with a "did you mean" hint.
-- **Icons use Nimbus's `Icon` + Phosphor.** `<Icon name="ph:<glyph>" class="w-4 h-4" />` from `@cloudflare/nimbus-docs/components/Icon.astro`. Glyphs: [phosphoricons.com](https://phosphoricons.com).
+- **Icons use Kubai Line.** `<Icon name="<icon>" class="size-4" />` from `@/components/Icon.astro`. Names: `src/lib/icons.ts`.
 - **Don't remove `<AgentDirective />` from `BaseLayout.astro`.** It points agents at `/llms.txt`.
 
 ### Bold next to CJK punctuation

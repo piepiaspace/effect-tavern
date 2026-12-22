@@ -1,22 +1,22 @@
 ---
 /**
  * DocsLanding — visual product home page (mode: custom) for Effect Tavern Docs.
- * Full-bleed warm archival paper + architectural drafting grid, Geist Serif hero,
- * spinning Cosmic Noir Vinyl Cosmos platter, flicker-free 6-card docs map, and
- * a calm quick-start terminal strip.
+ * The hero is a designed piece, not decoration to trim: a grotesque line lit by a 118° beam that follows the pointer,
+ * over a serif line at rest, beside a framed record that turns. Below it, the docs map and the install line.
  */
-import BrandIcon, { type BrandIconName } from "./BrandIcon.astro";
+import Icon from "@/components/Icon.astro";
+import type { IconName } from "@/lib/icons";
+import { isZhPath, wordsAt } from "@/lib/words";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
 
 interface CardItem {
   title: string;
   description: string;
-  icon: BrandIconName;
+  icon: IconName;
   href: string;
 }
 
 interface Props {
-  lang: "en" | "zh";
   kicker: string;
   headlineTop: string;
   headlineBottom: string;
@@ -33,7 +33,6 @@ interface Props {
 }
 
 const {
-  lang,
   kicker,
   headlineTop,
   headlineBottom,
@@ -49,6 +48,7 @@ const {
   quickStartSub,
 } = Astro.props;
 
+const words = wordsAt(Astro.url);
 const base = import.meta.env.BASE_URL;
 const resolve = (href: string) => withBase(href, base);
 ---
@@ -68,7 +68,7 @@ const resolve = (href: string) => withBase(href, base);
           <h1 class="mt-5 mb-0 leading-[1.06] tracking-[-0.03em] text-foreground">
             <span
               data-aperture-line
-              class="landing-aperture-line block font-sans font-semibold text-[2.45rem] sm:text-[3.25rem] lg:text-[3.75rem] tracking-[-0.04em]"
+              class="landing-aperture-line block w-fit font-sans font-semibold text-[2.45rem] sm:text-[3.25rem] lg:text-[3.75rem] tracking-[-0.04em]"
             >
               {headlineTop}
             </span>
@@ -93,7 +93,7 @@ const resolve = (href: string) => withBase(href, base);
               class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-primary-foreground no-underline shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <span>{primaryLabel}</span>
-              <span aria-hidden="true">→</span>
+              <Icon name="arrow-right" class="size-4" />
             </a>
             <a
               href={resolve(secondaryHref)}
@@ -121,23 +121,23 @@ const resolve = (href: string) => withBase(href, base);
                 <button
                   type="button"
                   data-vinyl-toggle
-                  aria-label={lang === "zh" ? "暂停旋转" : "Pause turntable"}
-                  class="inline-flex size-5 items-center justify-center rounded-full border border-border bg-background/80 text-[0.5625rem] text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground cursor-pointer"
+                  aria-label={words.pause}
+                  class="inline-flex size-6 items-center justify-center rounded-full border border-border bg-background/80 text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground cursor-pointer motion-reduce:hidden"
                 >
-                  <span data-vinyl-icon-pause aria-hidden="true">❚❚</span>
-                  <span data-vinyl-icon-play class="hidden" aria-hidden="true">▶</span>
+                  <Icon name="pause" class="size-3" data-vinyl-icon-pause />
+                  <Icon name="play" class="hidden size-3" data-vinyl-icon-play />
                 </button>
               </div>
             </div>
-            <div class="my-4 flex items-center justify-center">
+            <div class="my-4 grid text-foreground *:col-start-1 *:row-start-1">
+              {/* A layer of its own, so turning it only moves pixels already drawn. */}
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                class="block w-full h-auto text-foreground"
+                class="landing-vinyl-platter block w-full h-auto"
                 viewBox="0 0 1024 1024"
                 fill="none"
                 aria-hidden="true"
               >
-                <g class="landing-vinyl-platter">
                   <circle cx="501" cy="515" r="404" fill="currentColor" />
                   <circle cx="501.3" cy="514.9" r="126.9" fill="var(--nb-brand)" stroke="var(--nb-card)" stroke-width="5" />
                   <circle cx="500.7" cy="515.7" r="19.38" fill="currentColor" />
@@ -171,7 +171,14 @@ const resolve = (href: string) => withBase(href, base);
                   <path d="m367.2 253.7c-27.26-3.584-51.84 20.35-51.84 47.36 0 24.19 20.1 43.26 41.6 43.26 18.94 0 36.61-13.06 41.98-27.65-6.912 7.808-17.54 12.42-27.52 12.42-19.97 0-34.94-16.26-34.94-35.84 0-19.2 13.44-36.1 30.72-39.55z" fill="var(--nb-card)" />
                   <path d="m667.3 341.4c-3.456 23.55-3.584 23.81-19.2 26.88 17.02 3.328 15.87 2.688 19.2 25.34 3.456-23.42 2.304-22.27 19.97-25.34-18.94-3.328-17.54-3.84-19.97-26.88z" fill="var(--nb-card)" />
                   <path d="m236.7 440.8c-1.92 22.02-1.664 21.12-16 24.45 15.87 3.584 13.95 2.048 15.62 22.27 3.84-20.35 2.56-20.35 15.87-22.27-14.72-3.072-13.31-6.528-15.49-24.45z" fill="var(--nb-card)" />
-                </g>
+              </svg>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="relative block w-full h-auto"
+                viewBox="0 0 1024 1024"
+                fill="none"
+                aria-hidden="true"
+              >
                 <path d="m639.6 655.5c-4.096 34.43-3.456 31.87-29.82 37.12 27.9 5.376 25.09 2.56 29.44 32.9 5.12-29.82 1.536-29.18 30.85-32.9-28.67-6.016-25.34-1.28-30.46-37.12z" fill="var(--nb-card)" />
                 <g>
                   <circle cx="888" cy="173" r="90" fill="currentColor" />
@@ -221,7 +228,7 @@ const resolve = (href: string) => withBase(href, base);
         >
           <div class="flex h-full flex-col rounded-2xl bg-card p-6 shadow-sm ring ring-border transition-[transform,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-default group-hover:ring-border-strong motion-reduce:group-hover:translate-y-0">
             <div class="mb-4 inline-flex size-12 items-center justify-center rounded-2xl border border-border bg-background/85 text-foreground">
-              <BrandIcon name={card.icon} class="size-7" />
+              <Icon name={card.icon} class="size-6" />
             </div>
             <div class="text-base font-semibold leading-snug text-foreground">
               {card.title}
@@ -247,13 +254,13 @@ const resolve = (href: string) => withBase(href, base);
             {quickStartSub}
           </p>
           <div class="mt-4 font-mono text-xs text-muted-foreground/85">
-            {lang === "zh"
+            {isZhPath(Astro.url.pathname)
               ? "全站每页均提供净版 Markdown（/<slug>/index.md）与 /llms.txt"
               : "Every page publishes a clean Markdown twin (/<slug>/index.md) and /llms.txt"}
           </div>
         </div>
         <div class="overflow-x-auto rounded-2xl border border-border bg-background/85 px-5 py-4 font-mono text-[0.8125rem] leading-7 text-foreground">
-          <div><span class="select-none text-muted-foreground mr-2">$</span>brew install piepiaspace/tavern/tavern</div>
+          <div><span class="select-none text-muted-foreground mr-2">$</span>curl -fsSL https://tavern.piepia.space/install.sh | sh</div>
           <div><span class="select-none text-muted-foreground mr-2">$</span>tavern start</div>
         </div>
       </div>
@@ -271,58 +278,53 @@ const resolve = (href: string) => withBase(href, base);
     opacity: 0.7;
   }
 
-  /* Glyph-as-Aperture Portal (Line 1): predominantly neutral charcoal ink with a
-     restrained, cursor-driven 118° terracotta light sliver + subtle orbital contours. */
+  /* The lit line: ink, crossed by a 118° sliver of terracotta. --beam is where the light stands, 0 at the line's
+     start and 1 at its end; the script moves it, and without one it rests. */
   .landing-aperture-line {
-    --beam-x: 28%;
-    --topo-x: 42%;
-    --topo-y: 52%;
+    --beam: 0.42;
+    --contour-y: 52%;
+    --ink: #151515;
+    --ember: #5e2b18;
+    --flame: #c8522a;
+    --glow: #e58442;
+    --contour: rgb(255 255 255 / 0.22);
     color: transparent;
-    -webkit-text-stroke: 0.6px rgb(21 21 21 / 0.22);
     background-image:
       repeating-radial-gradient(
-        ellipse 140% 75% at var(--topo-x) var(--topo-y),
-        transparent 0 11px,
-        rgb(255 255 255 / 0.24) 11px 12px,
-        transparent 12px 22px
+        ellipse 140% 75% at calc(30% + var(--beam) * 30%) var(--contour-y),
+        transparent 0 10.5px,
+        var(--contour) 11.5px,
+        transparent 12.5px 22px
       ),
       linear-gradient(
         118deg,
-        #151515 0%,
-        #151515 36%,
-        #5e2b18 46%,
-        #c8522a 52%,
-        #e58442 56%,
-        #5e2b18 62%,
-        #151515 72%,
-        #151515 100%
+        var(--ink) 36%,
+        var(--ember) 45%,
+        var(--flame) 51%,
+        var(--glow) 55%,
+        var(--ember) 62%,
+        var(--ink) 72%
       );
-    background-size: 160% 160%, 240% 100%;
-    background-position: var(--topo-x) var(--topo-y), var(--beam-x) 50%;
+    /* the gradient is 2.4 lines wide with its light at 54%: this offset puts that light at --beam */
+    background-size: 100% 100%, 240% 100%;
+    background-position: 0 0, calc((1.296 - var(--beam)) / 1.4 * 100%) 0;
     -webkit-background-clip: text;
     background-clip: text;
   }
 
   :global([data-mode="dark"]) .landing-aperture-line {
-    -webkit-text-stroke: 0.6px rgb(245 245 245 / 0.2);
-    background-image:
-      repeating-radial-gradient(
-        ellipse 140% 75% at var(--topo-x) var(--topo-y),
-        transparent 0 11px,
-        rgb(255 255 255 / 0.18) 11px 12px,
-        transparent 12px 22px
-      ),
-      linear-gradient(
-        118deg,
-        #e8e8e6 0%,
-        #e8e8e6 36%,
-        #c46b45 47%,
-        #f08d4d 53%,
-        #f7be83 56%,
-        #c46b45 62%,
-        #e8e8e6 72%,
-        #e8e8e6 100%
-      );
+    --ink: #e8e8e6;
+    --ember: #c46b45;
+    --flame: #f08d4d;
+    --glow: #f7be83;
+    --contour: rgb(255 255 255 / 0.18);
+  }
+
+  @media (forced-colors: active) {
+    .landing-aperture-line {
+      color: CanvasText;
+      background: none;
+    }
   }
 
   .landing-aperture-dash {
@@ -334,7 +336,7 @@ const resolve = (href: string) => withBase(href, base);
   }
 
   .landing-vinyl-platter {
-    transform-origin: 501px 515px;
+    transform-origin: 48.93% 50.29%;
   }
 
   .landing-vinyl-tonearm {
@@ -350,6 +352,7 @@ const resolve = (href: string) => withBase(href, base);
   @media (prefers-reduced-motion: no-preference) {
     .landing-vinyl-platter {
       animation: landing-vinyl-spin 24s linear infinite;
+      will-change: transform;
     }
 
     [data-vinyl-card][data-paused="true"] .landing-vinyl-platter {
@@ -377,53 +380,51 @@ const resolve = (href: string) => withBase(href, base);
 
 <script>
   import { mount } from "@cloudflare/nimbus-docs/client";
+  import { wordsHere } from "@/lib/words";
 
-  // Horizontal pointer-interactive aperture beam across Line 1
+  // The light stands under the pointer, and goes back to rest when it leaves.
+  const REST = { x: 0.42, y: 52 };
   mount("[data-landing-hero]", (hero) => {
     const line = hero.querySelector<HTMLElement>("[data-aperture-line]");
-    if (!line || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
-
-    let targetX = 28;
-    let targetY = 52;
-    let curX = 28;
-    let curY = 52;
+    if (!line) return () => {};
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const target = { ...REST };
+    const now = { ...REST };
     let raf = 0;
+    let last = 0;
 
-    const tick = () => {
-      raf = 0;
-      curX += (targetX - curX) * 0.14;
-      curY += (targetY - curY) * 0.14;
-      line.style.setProperty("--beam-x", `${curX.toFixed(2)}%`);
-      line.style.setProperty("--topo-x", `${(30 + curX * 0.4).toFixed(2)}%`);
-      line.style.setProperty("--topo-y", `${curY.toFixed(2)}%`);
-      if (Math.abs(targetX - curX) > 0.08 || Math.abs(targetY - curY) > 0.08) {
-        raf = requestAnimationFrame(tick);
-      }
+    const tick = (time: number) => {
+      // the same glide on a 60 Hz and a 120 Hz screen
+      const step = 1 - Math.exp(-(last ? Math.min(time - last, 64) : 16) / 110);
+      last = time;
+      now.x += (target.x - now.x) * step;
+      now.y += (target.y - now.y) * step;
+      line.style.setProperty("--beam", now.x.toFixed(4));
+      line.style.setProperty("--contour-y", `${now.y.toFixed(2)}%`);
+      const moving = Math.abs(target.x - now.x) > 0.001 || Math.abs(target.y - now.y) > 0.1;
+      raf = moving ? requestAnimationFrame(tick) : 0;
+      if (!moving) last = 0;
     };
-
-    const kick = () => {
+    const aim = (x: number, y: number) => {
+      target.x = x;
+      target.y = y;
       if (!raf) raf = requestAnimationFrame(tick);
     };
 
     const onMove = (e: PointerEvent) => {
-      const rect = hero.getBoundingClientRect();
-      const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-      targetX = 88 - nx * 76;
-      targetY = 38 + ny * 28;
-      kick();
+      if (e.pointerType === "touch" || still.matches) return;
+      const text = line.getBoundingClientRect();
+      const box = hero.getBoundingClientRect();
+      const x = (e.clientX - text.left) / text.width;
+      // past either end it waits on the last letters instead of leaving the line dark
+      aim(Math.max(0.04, Math.min(0.96, x)), 38 + ((e.clientY - box.top) / box.height) * 28);
     };
-
-    const onLeave = () => {
-      targetX = 28;
-      targetY = 52;
-      kick();
-    };
+    const onLeave = () => aim(REST.x, REST.y);
 
     hero.addEventListener("pointermove", onMove, { passive: true });
     hero.addEventListener("pointerleave", onLeave);
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf);
       hero.removeEventListener("pointermove", onMove);
       hero.removeEventListener("pointerleave", onLeave);
     };
@@ -433,9 +434,8 @@ const resolve = (href: string) => withBase(href, base);
   mount("[data-vinyl-card]", (card) => {
     const btn = card.querySelector<HTMLButtonElement>("[data-vinyl-toggle]");
     if (!btn) return () => {};
-    const pauseIcon = btn.querySelector<HTMLElement>("[data-vinyl-icon-pause]");
-    const playIcon = btn.querySelector<HTMLElement>("[data-vinyl-icon-play]");
-    const isZh = document.documentElement.lang.startsWith("zh");
+    const pauseIcon = btn.querySelector("[data-vinyl-icon-pause]");
+    const playIcon = btn.querySelector("[data-vinyl-icon-play]");
 
     const onClick = () => {
       const paused = card.getAttribute("data-paused") !== "true";
@@ -445,7 +445,7 @@ const resolve = (href: string) => withBase(href, base);
       playIcon?.classList.toggle("hidden", !paused);
       btn.setAttribute(
         "aria-label",
-        paused ? (isZh ? "继续旋转" : "Play turntable") : (isZh ? "暂停旋转" : "Pause turntable"),
+        paused ? wordsHere().play : wordsHere().pause,
       );
     };
 

@@ -5,7 +5,7 @@
  * an inline custom element restores the saved tab before paint.
  */
 import { createHash } from "node:crypto";
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { getTabs } from "@cloudflare/nimbus-docs/lib/pkgm";
 import type { CommandType, CommandOptions } from "@cloudflare/nimbus-docs/lib/pkgm";
 import { LayerCard, LayerCardHeader } from "@/components/ui/layer-card";
@@ -113,7 +113,7 @@ const uid =
               aria-label="Copy to clipboard"
               class="m-0 flex shrink-0 cursor-pointer items-center justify-center border-0 border-s border-solid border-border bg-transparent px-3 text-muted-foreground transition-colors hover:text-foreground"
             >
-              <Icon name="ph:copy" class="w-[18px] h-[18px]" />
+              <Icon name="copy" class="w-[18px] h-[18px]" />
             </button>
           </div>
         </div>
@@ -121,9 +121,9 @@ const uid =
     })}
     <nb-pm-restore style="display:contents"></nb-pm-restore>
   </LayerCard>
-  <template data-nb-pm-icon-copy><Icon name="ph:copy" class="w-[18px] h-[18px]" /></template>
-  <template data-nb-pm-icon-check><Icon name="ph:check" class="w-[18px] h-[18px]" /></template>
-  <template data-nb-pm-icon-fail><Icon name="ph:x" class="w-[18px] h-[18px]" /></template>
+  <template data-nb-pm-icon-copy><Icon name="copy" class="w-[18px] h-[18px]" /></template>
+  <template data-nb-pm-icon-check><Icon name="check" class="w-[18px] h-[18px]" /></template>
+  <template data-nb-pm-icon-fail><Icon name="x" class="w-[18px] h-[18px]" /></template>
 </div>
 
 <script>

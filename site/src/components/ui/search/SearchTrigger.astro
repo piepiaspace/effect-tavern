@@ -1,8 +1,11 @@
 ---
 /** Button that opens the search dialog, with its shortcut from `src/lib/shortcuts.ts`. */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { shortcutLabel } from "@cloudflare/nimbus-docs/client";
+import { wordsAt } from "@/lib/words";
 import { shortcuts } from "@/lib/shortcuts";
+
+const words = wordsAt(Astro.url);
 
 // Rendered for other platforms; the client swaps in ⌘ on macOS and names the
 // key in `aria-keyshortcuts`.
@@ -16,8 +19,8 @@ const key = shortcuts.search;
   class="flex items-center gap-2 rounded-full border border-border bg-card text-sm leading-5 text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground p-2 sm:px-3.5 sm:py-1.5"
   data-nb-shortcut-for={key || undefined}
 >
-  <Icon name="ph:magnifying-glass" class="h-4 w-4" />
-  <span class="sr-only md:not-sr-only">Search</span><span class="sr-only"> documentation</span>
+  <Icon name="search" class="h-4 w-4" />
+  <span class="sr-only md:not-sr-only">{words.search}</span>
   {key && (
     <kbd aria-hidden="true" dir="ltr" data-nb-shortcut-hint={key} class="hidden sm:inline-flex items-center gap-0.5 rounded-full border border-border bg-muted px-2 py-0.5 text-[0.625rem] leading-4 font-medium text-muted-foreground">
       {shortcutLabel(key)}

@@ -1,12 +1,13 @@
 ---
 import Logo from "./Logo.astro";
 import type { SidebarSection } from "@cloudflare/nimbus-docs/types";
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { Button } from "./ui/button";
 import { LinkButton } from "./ui/link-button";
 import { ThemeToggle } from "./ui/theme-toggle";
 import SearchTrigger from "./ui/search/SearchTrigger.astro";
 import { ShortcutsToggle } from "./ui/shortcuts";
+import { wordsAt } from "@/lib/words";
 import { config } from "virtual:nimbus/config";
 import { getCollectionUrl, getSidebarSections, stripBase, withBase } from "@cloudflare/nimbus-docs/runtime";
 
@@ -66,24 +67,12 @@ const langSwitchHref = withBase(
   import.meta.env.BASE_URL,
 );
 const langSwitchLabel = isZh ? "EN" : "中文";
-const docsHref = withBase(isZh ? "/zh/start/" : "/start/", import.meta.env.BASE_URL);
-const isHome = currentSlug === "/" || currentSlug === "/zh";
-const isDocs = !isHome;
+const words = wordsAt(Astro.url);
 ---
 
 <header class="sticky top-0 z-30 bg-background/85 backdrop-blur-md">
   <div class="mx-auto flex items-center justify-between gap-3 h-14 px-4 lg:px-6">
     <div class="flex items-center gap-2.5 min-w-0">
-      {showSidebar && (
-        <button
-          type="button"
-          data-sidebar-toggle
-          aria-label={isZh ? "折叠或展开侧边栏" : "Toggle sidebar"}
-          class="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-        >
-          <Icon name="ph:sidebar-simple" class="w-4 h-4" />
-        </button>
-      )}
       <slot name="brand">
         <a href={homeHref} class="flex shrink-0 items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-75">
           <Logo class="h-5 w-5 shrink-0" />
@@ -94,28 +83,16 @@ const isDocs = !isHome;
         </a>
       </slot>
 
-      <nav aria-label="Primary" class="hidden md:flex items-center gap-1 ms-3 min-w-0">
-        <a
-          href={homeHref}
-          aria-current={isHome ? "page" : undefined}
-          class:list={[
-            "px-3 py-1 rounded-full text-[0.8125rem] font-medium no-underline transition-colors shrink-0",
-            isHome ? "text-foreground bg-accent" : "text-muted-foreground hover:text-foreground hover:bg-accent/70",
-          ]}
+      {showSidebar && (
+        <button
+          type="button"
+          data-sidebar-toggle
+          aria-label={words.toggleSidebar}
+          class="hidden md:inline-flex items-center justify-center w-8 h-8 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
         >
-          {isZh ? "首页" : "Home"}
-        </a>
-        <a
-          href={docsHref}
-          aria-current={isDocs ? "page" : undefined}
-          class:list={[
-            "px-3 py-1 rounded-full text-[0.8125rem] font-medium no-underline transition-colors shrink-0",
-            isDocs ? "text-foreground bg-accent" : "text-muted-foreground hover:text-foreground hover:bg-accent/70",
-          ]}
-        >
-          {isZh ? "文档" : "Docs"}
-        </a>
-      </nav>
+          <Icon name="sidebar" class="w-4 h-4" />
+        </button>
+      )}
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
@@ -143,7 +120,7 @@ const isDocs = !isHome;
           rel="noopener"
           class="text-muted-foreground"
         >
-          <Icon name="ph:github-logo" class="w-4 h-4" />
+          <Icon name="github" class="w-4 h-4" />
         </LinkButton>
       )}
       <ThemeToggle />
@@ -152,8 +129,8 @@ const isDocs = !isHome;
           variant="ghost"
           shape="square"
           size="sm"
-          icon="ph:list"
-          aria-label="Open navigation"
+          icon="menu"
+          aria-label={words.openMenu}
           data-menu-btn
           class="md:hidden text-muted-foreground"
         />

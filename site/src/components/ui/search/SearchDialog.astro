@@ -1,14 +1,17 @@
 ---
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { ShortcutsToggle } from "@/components/ui/shortcuts";
+import { wordsAt } from "@/lib/words";
+
+const words = wordsAt(Astro.url);
 ---
 
-<Dialog data-slot="search-dialog" aria-label="Search documentation" data-search-dialog>
+<Dialog data-slot="search-dialog" aria-label={words.search} data-search-dialog>
   <DialogContent class="max-w-xl bg-muted shadow-xl ring-border">
     <div class="flex flex-col overflow-hidden rounded-t-lg bg-card border-b border-border">
       <div class="flex items-center gap-3 border-b border-border px-4 py-3">
-        <Icon name="ph:magnifying-glass" class="h-4 w-4 shrink-0 text-muted-foreground" />
+        <Icon name="search" class="h-4 w-4 shrink-0 text-muted-foreground" />
         <input
           data-search-input
           role="combobox"
@@ -17,7 +20,7 @@ import { ShortcutsToggle } from "@/components/ui/shortcuts";
           aria-autocomplete="list"
           aria-controls="search-listbox"
           type="text"
-          placeholder="Search documentation…"
+          placeholder={words.searchPlaceholder}
           class="min-w-0 flex-1 border-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
           autocomplete="off"
           spellcheck="false"
@@ -31,17 +34,17 @@ import { ShortcutsToggle } from "@/components/ui/shortcuts";
 
       <div class="min-h-40 overflow-y-auto p-2">
         <p data-search-empty role="status" class="py-8 text-center text-sm text-muted-foreground">
-          Type to search…
+          {words.searchStart}
         </p>
         <!-- Hidden while it has no options: an empty listbox is invalid. -->
-        <div data-search-results role="listbox" id="search-listbox" aria-label="Results" aria-orientation="vertical" hidden></div>
+        <div data-search-results role="listbox" id="search-listbox" aria-label={words.results} aria-orientation="vertical" hidden></div>
       </div>
     </div>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-xs text-muted-foreground">
-      <span>↑↓ navigate</span>
-      <span>↵ select</span>
-      <span>Esc close</span>
+      <span class="inline-flex items-center gap-1"><Icon name="arrow-up" class="size-3" /><Icon name="arrow-down" class="size-3" />{words.move}</span>
+      <span class="inline-flex items-center gap-1"><Icon name="corner-down-left" class="size-3" />{words.open}</span>
+      <span>Esc {words.close}</span>
       <ShortcutsToggle class="ms-auto" />
     </div>
   </DialogContent>

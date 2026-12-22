@@ -7,7 +7,7 @@
  *   <LinkButton href="#" variant="minimal" icon>Learn more</LinkButton>
  *   <LinkButton href="/x" shape="square" aria-label="Open"> … </LinkButton>
  *
- * The `icon` prop appends a right-caret that nudges on hover.
+ * The `icon` prop appends a right-caret.
  *
  * Styling is delegated to the shared `ui/button/variants`, so LinkButton and
  * Button stay visually identical. The original props are preserved (used by
@@ -15,7 +15,7 @@
  * `minimal → ghost`, `md → base`.
  */
 import { cn } from "@/lib/cn";
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import type { HTMLAttributes } from "astro/types";
 import {
   buttonVariants,
@@ -33,7 +33,7 @@ interface Props extends HTMLAttributes<"a"> {
   size?: ButtonSize | "md";
   /** `base` (default) · `square` · `circle` (icon-only — pass `aria-label`). */
   shape?: ButtonShape;
-  /** Append a caret-right that nudges on hover. */
+  /** Append a right-caret. */
   icon?: boolean;
 }
 
@@ -66,9 +66,8 @@ const resolvedSize: ButtonSize = size === "md" ? "base" : size;
   {
     icon && (
       <Icon
-        name="ph:caret-right"
+        name="chevron-right"
         class={cn(
-          "transition-transform group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5",
           buttonIconSize[resolvedSize],
         )}
        

@@ -400,9 +400,19 @@ pre.astro-code span {
 	color: var(--nb-foreground);
 	background: var(--nb-muted);
 }
+/* The package draws its own glyphs in here; the site's (src/lib/icons.ts) stand over them. */
 .nb-code-copy svg {
+	display: none;
+}
+.nb-code-copy::before {
+	content: "";
 	width: 0.875rem;
 	height: 0.875rem;
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3Cmask id='k-m0' maskUnits='userSpaceOnUse' x='-6' y='-6' width='36' height='36'%3E%3Crect x='-6' y='-6' width='36' height='36' fill='%23fff'/%3E%3Cg%3E%3Cpath d='M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z' fill='%23000' stroke='%23000' stroke-width='5.5' stroke-linejoin='round'/%3E%3C/g%3E%3C/mask%3E%3C/defs%3E%3Cg%3E%3Cg mask='url(%23k-m0)'%3E%3Cg%3E%3Cpath d='M4 8.05C4 6.378 4 5.318 4.659 4.659C5.318 4 6.378 4 8.05 4L10.95 4C12.622 4 13.682 4 14.341 4.659C15 5.318 15 6.378 15 8.05L15 10.95C15 12.622 15 13.682 14.341 14.341C13.682 15 12.622 15 10.95 15L8.05 15C6.378 15 5.318 15 4.659 14.341C4 13.682 4 12.622 4 10.95Z' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/g%3E%3Cg%3E%3Cpath d='M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+}
+.nb-code-copy[data-state="copied"]::before {
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg%3E%3Cg%3E%3Cpath d='M4 11.785L9.617 17.402L20 5.998' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
 }
 .nb-code-copy[data-state="copied"] {
 	color: var(--nb-success);
@@ -624,119 +634,43 @@ pre.astro-code .highlighted-word {
 
 /* ---- Sidebar rows ---- */
 
-/* Rows are styled by position, not by class: a large sidebar repeats a row
-   thousands of times, so rows carry no class or data attribute. A link row is
-   any `li > a` in a sidebar, a group row its `details > summary`, and a
-   group's list its `details > ul`. The `.nb-sidebar-*` classes still work for
-   a row placed elsewhere. In the components layer so Tailwind utilities on a
-   row (a `line-through`) still win. */
+/* Rows are styled by position (`li > a`), so they carry no class. In the
+   components layer so Tailwind utilities on a row still win. */
 @layer components {
-	:is(.nb-sidebar-link, :is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a),
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary) {
+	[data-nb-sidebar] li > a {
 		display: flex;
 		min-height: 2rem;
 		align-items: center;
 		gap: 0.5rem;
 		border-radius: var(--nb-radius);
 		padding: 0.25rem 0.75rem;
-		font-size: 0.8125rem;
-		font-weight: 500;
-		color: var(--nb-muted-foreground);
-		overflow-wrap: break-word;
-	}
-	:is(.nb-sidebar-link, :is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a) {
-		text-decoration: none;
-	}
-	/* Operation rows: the method chip sits closer to the edge. */
-	:is([data-nb-api-nav], [data-nb-nav-results]) li > a:has(> i[data-m]) {
-		padding-inline: 0.25rem;
-	}
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary) {
-		cursor: pointer;
-		user-select: none;
-		list-style: none;
-	}
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary)::-webkit-details-marker {
-		display: none;
-	}
-	:is(.nb-sidebar-link, :is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a):hover,
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary):hover {
-		background-color: var(--nb-accent);
-		color: var(--nb-foreground);
-	}
-	/* You are here: the one place the sidebar uses the brand. */
-	:is(.nb-sidebar-link, :is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a)[aria-current="page"] {
-		background-color: var(--nb-brand-wash);
-		color: var(--nb-brand);
-	}
-	:is(.nb-sidebar-link, :is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a):focus-visible,
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary):focus-visible {
-		outline-offset: -2px;
-	}
-	/* The group holds the current page. */
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary)[data-nb-active] {
-		color: var(--nb-foreground);
-	}
-	/* The caret, drawn once as a mask instead of an inline SVG per group. */
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary)::after {
-		content: "";
-		flex-shrink: 0;
-		width: 1rem;
-		height: 1rem;
-		margin-inline: auto -1px;
-		background-color: currentColor;
-		opacity: 0.4;
-		mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M96 48l80 80-80 80' fill='none' stroke='black' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-			no-repeat center / contain;
-	}
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary):hover::after {
-		opacity: 1;
-	}
-	details[open] > :is(.nb-sidebar-row, summary)::after {
-		rotate: 90deg;
-	}
-	/* Right to left, the closed caret points the other way and opens downward. */
-	:is(.nb-sidebar-row, :is([data-nb-sidebar], [data-nb-api-nav]) details > summary):dir(rtl)::after {
-		rotate: 180deg;
-	}
-	details[open] > :is(.nb-sidebar-row, summary):dir(rtl)::after {
-		rotate: 90deg;
-	}
-	:is(.nb-sidebar-list, :is([data-nb-sidebar], [data-nb-api-nav]) details > ul) {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-		margin: 0.125rem 0 0;
-		margin-inline-start: 0.75rem;
-		border-inline-start: 1px solid var(--nb-border);
-		padding: 0;
-		padding-inline-start: 0.5rem;
-		list-style: none;
-	}
-	/* Safari still lays out closed <details> content in large trees. */
-	:is([data-nb-sidebar], [data-nb-api-nav]) details:not([open]) > ul {
-		display: none;
-	}
-	/* 14px rows to sit with the 16px body, in the docs and API sidebars alike,
-	   so rows land on the same pixels on both. An on-demand API sidebar and its
-	   filter results have no data-nb-sidebar wrapper, so they're named too. */
-	:is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) :is(li > a, details > summary) {
 		font-size: 0.875rem;
 		line-height: 1.25rem;
 		font-weight: 450;
-	}
-	:is([data-nb-sidebar], [data-nb-api-nav], [data-nb-nav-results]) li > a[aria-current="page"] {
-		font-weight: 500;
-	}
-	/* A top-level group reads as a section heading, set apart from the loose
-	   pages above it; consecutive groups keep the row spacing. */
-	[data-nb-sidebar] .top-level > li:not(:has(> details)) + li:has(> details) {
-		margin-top: 0.75rem;
-	}
-	[data-nb-sidebar] .top-level > li > details > summary {
 		color: var(--nb-foreground);
+		text-decoration: none;
+		overflow-wrap: break-word;
+	}
+	[data-nb-sidebar] li > a:hover {
+		background-color: var(--nb-accent);
+	}
+	[data-nb-sidebar] li > a:focus-visible {
+		outline-offset: -2px;
+	}
+	/* You are here: the one place the sidebar uses the brand. */
+	[data-nb-sidebar] li > a[aria-current="page"] {
+		background-color: var(--nb-brand-wash);
+		color: var(--nb-brand);
 		font-weight: 500;
 	}
+}
+
+/* ---- Search matches ---- */
+
+[data-search-results] mark {
+	background: none;
+	color: var(--nb-brand);
+	font-weight: 500;
 }
 
 /* ---- Mobile sidebar toggle ---- */

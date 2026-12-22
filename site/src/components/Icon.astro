@@ -1,0 +1,27 @@
+---
+/** Icon — a Kubai Line icon from src/lib/icons.ts, moving when its button or link is hovered or focused. */
+import { icons, markupOf, type IconName } from "@/lib/icons";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"svg"> {
+  name: IconName;
+}
+
+const { name, ...attrs } = Astro.props;
+---
+
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox={icons[name].viewBox ?? "0 0 24 24"}
+  width="1em"
+  height="1em"
+  fill="none"
+  overflow="visible"
+  aria-hidden="true"
+  data-kubai={name}
+  {...attrs}
+><Fragment set:html={markupOf(name)} /></svg>
+
+<script>
+  import "../lib/icon.client";
+</script>

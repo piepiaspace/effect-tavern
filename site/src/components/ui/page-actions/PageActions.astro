@@ -1,7 +1,8 @@
 ---
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
 import { cn } from "@/lib/cn";
+import { isZhPath, wordsAt } from "@/lib/words";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"div"> {
@@ -14,6 +15,8 @@ const resolvedMarkdownUrl = markdownUrl
   ? withBase(markdownUrl, import.meta.env.BASE_URL)
   : undefined;
 
+const words = wordsAt(Astro.url);
+
 const baseBtn =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2 py-1 text-muted-foreground no-underline transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
 
@@ -22,7 +25,7 @@ const baseBtn =
 const extra = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
 
 const formattedDate = lastUpdated
-  ? new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(lastUpdated)
+  ? new Intl.DateTimeFormat(isZhPath(Astro.url.pathname) ? "zh-CN" : "en", { year: "numeric", month: "short", day: "numeric" }).format(lastUpdated)
   : null;
 ---
 
@@ -30,7 +33,7 @@ const formattedDate = lastUpdated
     they skip the sidebar, while its controls stay in the tab order. */}
 {(markdownUrl || lastUpdated || extra) && (
   <nav
-    aria-label="Page actions"
+    aria-label={words.pageActions}
     data-nb-page-actions
     data-slot="page-actions"
     data-pagefind-ignore
@@ -41,8 +44,8 @@ const formattedDate = lastUpdated
     {/* Phones get the short forms ("Oct 12, 2026", "Markdown"), so the row stays on one line. */}
     {lastUpdated && (
       <span class="inline-flex items-center gap-1.5 px-2 py-1 text-muted-foreground">
-        <Icon name="ph:clock" class="w-3.5 h-3.5" />
-        <span class="sr-only sm:not-sr-only">Updated</span> <time datetime={lastUpdated.toISOString()}>{formattedDate}</time>
+        <Icon name="clock" class="w-3.5 h-3.5" />
+        <span class="sr-only sm:not-sr-only">{words.updated}</span> <time datetime={lastUpdated.toISOString()}>{formattedDate}</time>
       </span>
     )}
 
@@ -53,9 +56,9 @@ const formattedDate = lastUpdated
     {markdownUrl && (
       <>
         <button type="button" data-nb-page-actions-copy class={baseBtn}>
-          <Icon name="ph:copy" class="w-3.5 h-3.5" data-nb-page-actions-copy-icon />
-          <Icon name="ph:check" class="hidden w-3.5 h-3.5 text-success" data-nb-page-actions-check-icon />
-          <span data-nb-page-actions-label aria-live="polite">Copy page</span>
+          <Icon name="copy" class="w-3.5 h-3.5" data-nb-page-actions-copy-icon />
+          <Icon name="check" class="hidden w-3.5 h-3.5 text-success" data-nb-page-actions-check-icon />
+          <span data-nb-page-actions-label aria-live="polite">{words.copyPage}</span>
         </button>
 
         <span aria-hidden="true" data-slot="page-actions-separator" class="hidden select-none text-muted-foreground/40 sm:inline">|</span>
@@ -64,12 +67,12 @@ const formattedDate = lastUpdated
           href={resolvedMarkdownUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="View as Markdown"
+          aria-label={words.viewMarkdown}
           class={baseBtn}
         >
-          <Icon name="ph:markdown-logo" class="w-3.5 h-3.5" />
+          <Icon name="file-text" class="w-3.5 h-3.5" />
           <span class="sm:hidden" aria-hidden="true">Markdown</span>
-          <span class="hidden sm:inline" aria-hidden="true">View as Markdown</span>
+          <span class="hidden sm:inline" aria-hidden="true">{words.viewMarkdown}</span>
         </a>
       </>
     )}

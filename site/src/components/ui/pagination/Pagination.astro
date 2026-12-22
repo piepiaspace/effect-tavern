@@ -11,6 +11,7 @@
  *   </Pagination>
  */
 import { cn } from "@/lib/cn";
+import { wordsAt } from "@/lib/words";
 import type { HTMLAttributes } from "astro/types";
 import type { PrevNext } from "@cloudflare/nimbus-docs/types";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
@@ -30,10 +31,11 @@ interface Props extends HTMLAttributes<"nav"> {
   keys?: boolean;
 }
 
+const words = wordsAt(Astro.url);
 const {
   prevNext,
-  prevLabel = "Previous",
-  nextLabel = "Next",
+  prevLabel = words.previous,
+  nextLabel = words.next,
   keys = true,
   class: className,
   ...attrs
@@ -44,7 +46,7 @@ const next = composed ? undefined : prevNext?.next;
 ---
 
 {(composed || prev || next) && (
-  <nav aria-label="Pagination" data-slot="pagination" class={cn("mt-12", className)} {...attrs}>
+  <nav aria-label={words.pagination} data-slot="pagination" class={cn("mt-12", className)} {...attrs}>
     <div
       data-nb-pagination
       data-slot="pagination-bar"
@@ -99,10 +101,6 @@ const next = composed ? undefined : prevNext?.next;
   }
   .nb-pagination-highlight[data-state="visible"] {
     opacity: 1;
-  }
-
-  .nb-pagination-bar[data-keys="false"] :global([data-slot="pagination-key"]) {
-    display: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

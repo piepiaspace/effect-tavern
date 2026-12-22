@@ -61,14 +61,13 @@ function initPagination(root: HTMLElement): () => void {
   });
   resize.observe(root);
 
-  // The previous/next keys (src/lib/shortcuts.ts) press the matching cap, then
+  // The previous/next keys (src/lib/shortcuts.ts) light their half, then
   // go. A bar built from `prevNext` (`data-nb-page-nav`, the first one on the
   // page) answers them anywhere while the reader has single keys on and the
   // page offers the switch to turn them off (WCAG 2.1.4); any bar answers them
   // while focus is in it.
   const press = (item: HTMLAnchorElement) => {
     warm(item.href);
-    item.querySelector("[data-slot='pagination-key']")?.setAttribute("data-down", "");
     show(item);
     window.setTimeout(() => item.click(), 140);
   };

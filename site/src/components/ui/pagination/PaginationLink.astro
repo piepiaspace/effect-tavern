@@ -1,12 +1,12 @@
 ---
 /**
  * PaginationLink — one half of the pagination bar: a caption, the page title
- * (the default slot), and the key that reaches it.
+ * (the default slot), and an arrow. Its key ([ or ]) works without being drawn.
  */
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
-import PaginationKey from "./PaginationKey.astro";
-import { shortcutLabel } from "@cloudflare/nimbus-docs/client";
+import Icon from "@/components/Icon.astro";
+import { wordsAt } from "@/lib/words";
 import { shortcuts } from "@/lib/shortcuts";
 
 interface Props extends Omit<HTMLAttributes<"a">, "rel"> {
@@ -18,7 +18,8 @@ interface Props extends Omit<HTMLAttributes<"a">, "rel"> {
 
 const { rel, href, label, class: className, ...attrs } = Astro.props;
 const isNext = rel === "next";
-const caption = label ?? (isNext ? "Next" : "Previous");
+const words = wordsAt(Astro.url);
+const caption = label ?? (isNext ? words.next : words.previous);
 // The key that reaches this page; `false` in src/lib/shortcuts.ts means none.
 const key = isNext ? shortcuts.nextPage : shortcuts.previousPage;
 ---
@@ -32,17 +33,17 @@ const key = isNext ? shortcuts.nextPage : shortcuts.previousPage;
   class={cn(
     "nb-pagination-link relative flex min-w-0 flex-1 items-center gap-3 rounded-full py-1 no-underline",
     "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-    isNext ? "justify-end pe-2.5 ps-5 text-end" : "pe-5 ps-2.5",
+    isNext ? "justify-end pe-4 ps-5 text-end" : "pe-5 ps-4",
     className,
   )}
   {...attrs}
 >
-  {!isNext && key && <PaginationKey data-nb-shortcut-hint={key}>{shortcutLabel(key)}</PaginationKey>}
+  {!isNext && <Icon name="arrow-left" class="size-4 shrink-0 text-muted-foreground" />}
   <span class="min-w-0">
     <span data-slot="pagination-label" class="block text-[0.6875rem] leading-4 text-muted-foreground">{caption}</span>
     <span data-slot="pagination-title" class="nb-pagination-title block text-sm leading-5 font-medium text-foreground"><slot /></span>
   </span>
-  {isNext && key && <PaginationKey data-nb-shortcut-hint={key}>{shortcutLabel(key)}</PaginationKey>}
+  {isNext && <Icon name="arrow-right" class="size-4 shrink-0 text-muted-foreground" />}
 </a>
 
 <style>

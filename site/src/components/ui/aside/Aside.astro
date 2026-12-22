@@ -8,25 +8,26 @@
  * Each type's colour comes from CSS keyed on `data-type`, so a site can add
  * its own type with a rule and an icon.
  */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { cn } from "@/lib/cn";
+import type { IconName } from "@/lib/icons";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"aside"> {
   // Uses `type` (not `variant`) to match the conventional <Aside type="…"> authoring API.
   type?: "note" | "tip" | "caution" | "danger";
   title?: string;
-  /** Iconify name; replaces the type's icon. */
-  icon?: string;
+  /** Replaces the type's icon. */
+  icon?: IconName;
 }
 
 const { type = "note", title, icon, class: className, ...attrs } = Astro.props;
 
-const defaults: Record<string, { label: string; icon: string }> = {
-  note:    { label: "Note",    icon: "ph:info" },
-  tip:     { label: "Tip",     icon: "ph:lightbulb" },
-  caution: { label: "Caution", icon: "ph:warning" },
-  danger:  { label: "Danger",  icon: "ph:warning-circle" },
+const defaults: Record<string, { label: string; icon: IconName }> = {
+  note:    { label: "Note",    icon: "info" },
+  tip:     { label: "Tip",     icon: "lightbulb" },
+  caution: { label: "Caution", icon: "triangle-alert" },
+  danger:  { label: "Danger",  icon: "circle-alert" },
 };
 
 const d = defaults[type] ?? defaults.note;

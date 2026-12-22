@@ -4,8 +4,9 @@
  * applies to `<html data-mode="dark">` via the inline script in BaseLayout
  * (no FOUC).
  */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { cn } from "@/lib/cn";
+import { wordsAt } from "@/lib/words";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"button"> {}
@@ -22,12 +23,12 @@ const { class: className, ...attrs } = Astro.props;
     className,
   )}
   {...attrs}
-  aria-label="Dark mode"
+  aria-label={wordsAt(Astro.url).theme}
   aria-pressed="false"
 >
   {/* The icons follow `<html data-mode>`, which BaseLayout sets before first paint. */}
-  <Icon name="ph:sun" class="w-[1.125rem] h-[1.125rem] hidden dark:block" />
-  <Icon name="ph:moon" class="w-[1.125rem] h-[1.125rem] dark:hidden" />
+  <Icon name="sun" class="w-[1.125rem] h-[1.125rem] hidden dark:block" />
+  <Icon name="moon" class="w-[1.125rem] h-[1.125rem] dark:hidden" />
 </button>
 
 <script>

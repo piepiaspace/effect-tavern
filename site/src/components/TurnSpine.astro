@@ -4,6 +4,8 @@
  * Tavern's multi-stage turn spine. Neutral ink-on-paper surfaces with surgical
  * terracotta markers for LLM seams, zero runtime JS.
  */
+import Icon from "@/components/Icon.astro";
+
 interface Props {
   lang?: "en" | "zh";
 }
@@ -74,7 +76,7 @@ const row2: Stage[] = [
           <span class="text-[0.75rem] leading-tight text-muted-foreground">{s.role}</span>
         </div>
         {idx < row1.length - 1 && (
-          <span class="ts-arrow hidden sm:inline-block" aria-hidden="true">→</span>
+          <Icon name="arrow-right" class="ts-arrow hidden sm:block" />
         )}
       </div>
     ))}
@@ -82,9 +84,9 @@ const row2: Stage[] = [
 
   <!-- Connector between Row 1 and Row 2 -->
   <div class="my-2 hidden sm:flex items-center justify-between px-4 font-mono text-[0.625rem] text-muted-foreground/75" aria-hidden="true">
-    <span>{isZh ? "↑ 正文前" : "↑ Before narration"}</span>
+    <span>{isZh ? "正文前" : "Before narration"}</span>
     <span class="flex-1 mx-3 h-px bg-border"></span>
-    <span>{isZh ? "↓ 正文与结算" : "↓ Narration & commit"}</span>
+    <span>{isZh ? "正文与结算" : "Narration & commit"}</span>
   </div>
 
   <!-- Row 2: Narration, settlement and background upkeep -->
@@ -118,7 +120,7 @@ const row2: Stage[] = [
           <span class="text-[0.75rem] leading-tight text-muted-foreground">{s.role}</span>
         </div>
         {idx < row2.length - 1 && (
-          <span class="ts-arrow hidden sm:inline-block" aria-hidden="true">→</span>
+          <Icon name="arrow-right" class="ts-arrow hidden sm:block" />
         )}
       </div>
     ))}
@@ -129,14 +131,13 @@ const row2: Stage[] = [
   .ts-cell {
     gap: 0.25rem;
   }
-  .ts-arrow {
+  .ts-cell :global(.ts-arrow) {
     position: absolute;
     right: -0.78rem;
     top: 50%;
     transform: translateY(-50%);
     z-index: 2;
-    font-family: var(--nb-font-mono);
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     color: var(--nb-muted-foreground);
     opacity: 0.65;
     pointer-events: none;

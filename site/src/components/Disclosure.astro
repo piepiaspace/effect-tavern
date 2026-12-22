@@ -3,7 +3,7 @@
  * Disclosure — styled collapsible panel for MDX pages built on Nimbus's
  * Collapsible primitive (`grid-template-rows: 0fr → 1fr`).
  */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 
 interface Props {
@@ -31,7 +31,7 @@ const { title, meta, open = false } = Astro.props;
       )}
     </span>
     <Icon
-      name="ph:caret-down"
+      name="chevron-down"
       class="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-aria-expanded:rotate-180"
     />
   </CollapsibleTrigger>

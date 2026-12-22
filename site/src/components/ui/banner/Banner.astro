@@ -3,7 +3,7 @@
  * Banner — announcement strip. Pass `dismissible: { id, days? }` to
  * show a close button that persists to localStorage.
  */
-import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import Icon from "@/components/Icon.astro";
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 
@@ -51,7 +51,7 @@ const c = config[variant] ?? config.note;
       class="-my-1 -me-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-current opacity-60 transition-[background-color,opacity] hover:bg-card/60 hover:opacity-100"
       aria-label="Dismiss banner"
     >
-      <Icon name="ph:x" class="w-3.5 h-3.5" />
+      <Icon name="x" class="w-3.5 h-3.5" />
     </button>
   )}
 </div>
