@@ -139,7 +139,16 @@ export const Passage = Schema.Struct({
 })
 export type Passage = typeof Passage.Type
 
-export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
+/** An opening as a player picks it. One with a note is `narrated`: the model writes its prose from the note when the
+ *  story begins, so its text is only a caption, the note's first line when the author wrote none. */
+export const shownGreeting = ({ title, text, note }: Greeting) => {
+  const narrated = !!note?.trim()
+  return {
+    ...(title?.trim() && { title: title.trim() }),
+    text: text?.trim() || !narrated ? (text ?? "") : note!.trim().split("\n")[0],
+    ...(narrated && { narrated }),
+  }
+}
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 
 export const Card = Schema.Struct({

@@ -37,6 +37,7 @@ const zh = {
     gallery: "画廊",
     modeAuthor: "作者模式",
     modeParticipant: "参与模式",
+    narrated: "现场生成",
     nextOpening: "下一个开场白",
     noOpening: "无开场白",
     noOpeningMatch: "没有匹配的开场白",

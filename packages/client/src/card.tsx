@@ -18,7 +18,7 @@ import { askRemoveCard } from "./cards.tsx"
 import { Segment, Switch } from "./controls.tsx"
 import { Back, Change, Clue, Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
-import { admitsOpening, chips, firstLine, openingTags } from "./manifest.ts"
+import { admitsOpening, chips, lead } from "./manifest.ts"
 import { galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
@@ -60,8 +60,12 @@ const catalogTitle = (c: CardView, catalogId: string): string => {
   return catalogId
 }
 
-/** A size readout: the word, then `~N tokens`. */
-const Size = (props: { label: string; n: number; full?: boolean }) => (
+/** What an opening runs to: its size, or that the model writes it once the story begins. */
+const lengthOf = (g: Greeting, unit = ""): string =>
+  g.narrated ? t("card.narrated") : `~${compact.format(tokens(g.text))}${unit}`
+
+/** A size readout: the word, then `~N tokens` or what stands in for it. */
+const Size = (props: { label: string; value: string; full?: boolean }) => (
   <span
     class={[
       "items-baseline gap-1 text-ink-3 text-footnote whitespace-nowrap",
@@ -69,26 +73,22 @@ const Size = (props: { label: string; n: number; full?: boolean }) => (
     ]}
   >
     {props.label}
-    <span class="text-ink-2 text-footnote font-medium tabular-nums">
-      ~{compact.format(props.n)} {t("card.tokens")}
-    </span>
+    <span class="text-ink-2 text-footnote font-medium tabular-nums">{props.value}</span>
   </span>
 )
 
-/** One opening in a list (the desktop column, the phone's sheet): its index, what it sets and its size on the top
- *  row, and its opening lines below. */
-const Line = (props: { c: CardView; g: Greeting; i: number }) => (
+/** One opening in a list (the desktop column, the phone's sheet), one height for all: its number, its name when it has
+ *  one and its length on the top row, and two lines of its prose below. */
+const Line = (props: { g: Greeting; i: number }) => (
   <>
-    <span class="flex items-center justify-between gap-2 min-w-0">
-      <span class="below">{String(props.i + 1).padStart(2, "0")}</span>
-      <span class="inline-flex items-center flex-wrap justify-end gap-1 min-w-0">
-        <For each={openingTags(props.c, props.g)} keyed={false}>
-          {(tag) => <span class="tag">{tag()}</span>}
-        </For>
-        <span class="flex-none text-caption text-ink-3 tabular-nums">~{compact.format(tokens(props.g.text))}</span>
-      </span>
+    <span class="flex items-baseline gap-2 min-w-0">
+      <span class="flex-none text-ink-3 tabular-nums">{String(props.i + 1).padStart(2, "0")}</span>
+      <span class="flex-1 min-w-0 truncate font-semibold text-ink">{props.g.title}</span>
+      <span class="flex-none text-caption font-normal text-ink-3 tabular-nums">{lengthOf(props.g)}</span>
     </span>
-    <span class="first whitespace-normal leading-[1.55]">{firstLine(expand(props.g.text, props.c.layer.names))}</span>
+    <span class="line-clamp-2 [block-size:2lh] leading-[1.55] font-normal whitespace-normal wrap-anywhere">
+      {lead(props.g.text)}
+    </span>
   </>
 )
 
@@ -207,16 +207,17 @@ export const CardPage = () => {
     return !inStory() && cur?.card === view()?.id ? cur : undefined
   }
   const isFresh = () => starting()?.fresh ?? !!fresh()
-  const openings = () => view()?.greetings ?? []
-  const opening = () => openings()[at()]
-  const listed = createMemo(() => {
+  /** The openings as they read, the names in force; a hole still unfilled stays literal, marked (prose.tsx). */
+  const openings = createMemo(() => {
     const c = view()
-    const q = oq()
-    if (!c) return []
-    return openings()
-      .map((g, i) => ({ g, i }))
-      .filter(({ g }) => admitsOpening(c, g, q))
+    return c ? c.greetings.map((g) => ({ ...g, text: expand(g.text.trim(), c.layer.names) })) : []
   })
+  const opening = () => openings()[at()]
+  const listed = createMemo(() =>
+    openings()
+      .map((g, i) => ({ g, i }))
+      .filter(({ g }) => admitsOpening(g, oq())),
+  )
   const begin = async () => {
     if (starting()) return
     const story = fresh()
@@ -382,7 +383,7 @@ export const CardPage = () => {
                   {t("app.goDefaultModel")}
                 </button>
               </Show>
-              <Size label={t("card.prompt")} n={c().tokens.head} full />
+              <Size label={t("card.prompt")} value={`~${compact.format(c().tokens.head)} ${t("card.tokens")}`} full />
               <Show when={cardHasGallery()}>
                 <div class="flex items-center gap-2 pt-1">
                   <Segment
@@ -417,7 +418,7 @@ export const CardPage = () => {
                         aria-selected={x().i === at() ? "true" : "false"}
                         onClick={() => setAt(x().i)}
                       >
-                        <Line c={c()} g={x().g} i={x().i} />
+                        <Line g={x().g} i={x().i} />
                       </li>
                     )}
                   </For>
@@ -440,8 +441,14 @@ export const CardPage = () => {
                   {(g) => (
                     <div class="well min-h-0 flex flex-col">
                       <div class="wscroll flex flex-col flex-1 min-h-0 w-full overscroll-contain gap-(--gap-item) font-prose text-prose leading-prose wrap-anywhere">
-                        {/* the names in force; a hole still unfilled stays literal, marked (prose.tsx) */}
-                        <Prose text={expand(g().text.trim(), view()?.layer.names)} />
+                        <Show when={g().title}>
+                          {(title) => (
+                            <h2 class="m-0 font-sans text-heading leading-tight font-[650] text-ink">{title()}</h2>
+                          )}
+                        </Show>
+                        <Show when={g().narrated} fallback={<Prose text={g().text} />}>
+                          <p class="m-0 font-sans text-body leading-body text-ink-2">{g().text}</p>
+                        </Show>
                       </div>
                     </div>
                   )}
@@ -486,7 +493,7 @@ export const CardPage = () => {
                                   openingsPop.close()
                                 }}
                               >
-                                <Line c={c()} g={x().g} i={x().i} />
+                                <Line g={x().g} i={x().i} />
                               </button>
                             )}
                           </For>
@@ -505,7 +512,9 @@ export const CardPage = () => {
                       </button>
                     </span>
                   </Show>
-                  <Show when={opening()}>{(g) => <Size label={t("card.opening")} n={tokens(g().text)} />}</Show>
+                  <Show when={opening()}>
+                    {(g) => <Size label={t("card.opening")} value={lengthOf(g(), " " + t("card.tokens"))} />}
+                  </Show>
                   <Show when={startFailed()}>
                     <span class="warn" role="alert">
                       {t("card.startFailed")}

@@ -38,6 +38,7 @@ const en: Dict = {
     gallery: "Gallery",
     modeAuthor: "author",
     modeParticipant: "participant",
+    narrated: "Written live",
     nextOpening: "Next opening",
     noOpening: "No opening",
     noOpeningMatch: "No opening matches",

@@ -90,7 +90,6 @@
 .manager .card .preview,
 .drawer .shelf-item .summary,
 #snippets .asset .hint,
-.manifest .version .first,
 .workshop-card .summary,
 .workshop-open .gist {
   display: -webkit-box;
