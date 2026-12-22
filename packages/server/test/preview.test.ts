@@ -210,7 +210,9 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
     const act = async (body: unknown) => {
       const res = await post(base, "/", body, { "x-tavern-story": String(storyId) })
       assert.equal(res.status, 200)
-      return (sse(await res.text()).at(-1)!.data as Extract<TimelineEvent, { kind: "change" }>).node!
+      return (
+        sse(await res.text()).findLast((e) => e.event === "change")!.data as Extract<TimelineEvent, { kind: "change" }>
+      ).node!
     }
     const rootNode = await act({ kind: "greet" })
     const branchA = await act({ kind: "advance", parent: rootNode.id, input: { text: "Branch A move" } })

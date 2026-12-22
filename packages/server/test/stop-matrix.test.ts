@@ -266,7 +266,10 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     })
     assert.throws(() => lib.submit(id, { kind: "skipStage", node: turn.id, stage: "polish" }), { _tag: "tavern/Busy" })
     const skipped = await collect(lib.submit(id, { kind: "skipStage", node: turn.id, stage: "record" }))
-    assert.equal(skipped.at(-1)?.kind, "change")
+    assert.deepEqual(
+      skipped.slice(-2).map((e) => e.kind),
+      ["change", "synced"],
+    )
     assert.equal(s.log.nodes.get(turn.id)!.stages?.record?.status, "skipped")
     theater.open()
     const events = await run
@@ -468,7 +471,10 @@ test("a stop or skip naming a run reaches that run alone: late after it ended, l
     await again.entered
     const its = s.log.head!
     const skipped = await collect(lib.submit(id, { kind: "skipStage", node: its, stage: "record", runId: c }))
-    assert.equal(skipped.at(-1)?.kind, "change")
+    assert.deepEqual(
+      skipped.slice(-2).map((e) => e.kind),
+      ["change", "synced"],
+    )
     again.open()
     await third.events
     assert.equal(s.log.nodes.get(its)!.stages?.record?.status, "skipped")
@@ -534,7 +540,13 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       assert.deepEqual(await stop(run1), { stopped: "halted" })
       narrate.open()
       const [a, b] = await Promise.all([rest(mine), rest(attached)])
-      assert.deepEqual([a.at(-1)?.data.node?.proseStatus, b.at(-1)?.data.node?.proseStatus], ["stopped", "stopped"])
+      assert.deepEqual(
+        [
+          a.findLast((e) => e.event === "change")?.data.node?.proseStatus,
+          b.findLast((e) => e.event === "change")?.data.node?.proseStatus,
+        ],
+        ["stopped", "stopped"],
+      )
       delete gates.narrate
 
       const record = (gates.record = gate())
@@ -547,7 +559,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       assert.notEqual(lib.turn(id).busy, null)
       record.open()
       const next = await rest(theirs)
-      assert.equal(next.at(-1)?.data.node?.proseStatus, "generated")
+      assert.equal(next.findLast((e) => e.event === "change")?.data.node?.proseStatus, "generated")
       assert.equal(lib.session(id).log.nodes.get(head)!.stages?.record?.status, "committed")
       // unnamed, a stop is whatever runs now: nothing, idle
       assert.deepEqual(await stop(), { stopped: null })

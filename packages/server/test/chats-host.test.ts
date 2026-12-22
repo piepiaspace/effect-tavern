@@ -171,7 +171,10 @@ test("the chat list: search, star, rename, export; a command that asks no model;
     const moved = await frames(await post(`${base}/chats/${a}/commands`, { kind: "drop", node: 1 }))
     assert.deepEqual(
       moved.map((f) => [f.kind, f.kind === "change" && f.head, f.kind === "change" && f.dropped]),
-      [["change", 0, [1]]],
+      [
+        ["change", 0, [1]],
+        ["synced", false, false],
+      ],
     )
     // a checkout naming no node of the chat is refused
     assert.equal((await post(`${base}/chats/${a}/commands`, { kind: "checkout", node: 9 })).status, 400)

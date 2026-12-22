@@ -307,7 +307,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       .trim()
       .split("\n")
       .map((s) => JSON.parse(s).kind as string)
-    assert.ok(through.includes("delta") && through.at(-1) === "change", through.join())
+    assert.ok(through.includes("delta") && through.at(-2) === "change" && through.at(-1) === "synced", through.join())
     const now = JSON.parse(await ok("story", "show", String(story), "--json"))
     assert.equal(now.nodes.length, before.nodes.length + 1)
     // a second serve on the same directory is not an error: it says one runs, and where

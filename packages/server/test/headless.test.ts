@@ -66,9 +66,14 @@ test("a host without a page serves the API alone", async () => {
       const greeting = { kind: "greet" }
       const localEvents = await collect(lib.submit(direct, greeting))
       const remoteEvents = sse(await (await http(remote, "/", "POST", greeting)).text())
-      // each run its own id, the rest the same
+      // each run its own id, each story its own row id & updated timestamp; the rest identical
       const unnamed = (es: unknown) =>
-        JSON.parse(JSON.stringify(es).replace(/"runId":"[^"]+"/g, '"runId":"*"')) as unknown
+        JSON.parse(
+          JSON.stringify(es)
+            .replace(/"runId":"[^"]+"/g, '"runId":"*"')
+            .replace(/"story":\{"kind":"story","id":\d+/g, '"story":{"kind":"story","id":0')
+            .replace(/"updated":\d+/g, '"updated":0'),
+        ) as unknown
       assert.deepEqual(unnamed(wired(localEvents)), unnamed(remoteEvents))
       assert.ok(!JSON.stringify(localEvents).includes("PRIVATE FICTION"))
 

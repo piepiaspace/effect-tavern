@@ -300,6 +300,8 @@ test("Installation-level checkpoints through the wire, without a story header", 
 })
 
 const sse = (text: string) => parseSse<Event & { message?: string; code?: string }>(text)
+const lastChange = (evs: ReturnType<typeof sse>) =>
+  evs.findLast((e) => e.event === "change")!.data as Extract<Event, { kind: "change" }>
 
 test("the HTTP API over a real listener", () =>
   withServer(lib, async (base) => {
@@ -390,8 +392,8 @@ test("the HTTP API over a real listener", () =>
     const evs = sse(await r.text())
     assert.deepEqual(
       evs.map((e) => e.event).filter((event, i) => event !== evs[i - 1]?.event),
-      // the node written pending before the first call, then with its prose, then its record
-      ["run", "plan", "change", "stage", "delta", "change", "stage", "change"],
+      // the node written pending before the first call, then with its prose, then its record, then synced summary
+      ["run", "plan", "change", "stage", "delta", "change", "stage", "change", "synced"],
     )
     assert.equal(
       evs
@@ -399,7 +401,7 @@ test("the HTTP API over a real listener", () =>
         .join(""),
       "hello world",
     )
-    const node = (evs.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    const node = (evs.findLast((e) => e.event === "change")!.data as Extract<Event, { kind: "change" }>).node!
     assert.equal(node.input.text, "hi")
     assert.deepEqual(node, wired(lib.session(story).timelineNode(node.id))) // the wire carries the projection whole
     assert.equal(lib.session(story).log.head, node.id)
@@ -440,14 +442,14 @@ test("the HTTP API over a real listener", () =>
 
     // an option sent as the next act under its node (the client fills the box; there is no pick action)
     const picked = sse(await (await post({ kind: "advance", parent: node.id, input: { text: "B" } })).text())
-    assert.equal((picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.input.text, "B")
-    const childId = (picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id
+    assert.equal(lastChange(picked).node!.input.text, "B")
+    const childId = lastChange(picked).node!.id
     const adjusted = sse(
       await (
         await post({ kind: "setField", node: node.id, patches: [{ op: "replace", path: "/bond", value: 3 }] })
       ).text(),
     )
-    const update = adjusted.at(-1)!.data as Extract<Event, { kind: "change" }>
+    const update = lastChange(adjusted)
     assert.ok(update.updated?.some((n) => n.id === childId))
     assert.ok(update.updated?.every((n) => !("turn" in n) && !("state" in n)))
 
@@ -460,7 +462,7 @@ test("the HTTP API over a real listener", () =>
         })
       ).text(),
     )
-    const repair = repaired.at(-1)!.data as Extract<Event, { kind: "change" }>
+    const repair = lastChange(repaired)
     assert.ok(repair.updated?.some((n) => n.id === childId))
     const corrected = await (await fetch(`${base}/nodes/${node.id}/detail`)).json()
     assert.deepEqual(corrected.patches.at(-1), { op: "replace", path: "/scene/place", value: "corrected" })
@@ -497,14 +499,14 @@ test("the HTTP API over a real listener", () =>
       [attached[0].event, snap.phase, snap.draft.parent, snap.draft.input, snap.draft.text.length > 0],
       ["attach", "narrate", null, { text: "slow" }, true],
     )
-    const finished = (attached.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    const finished = lastChange(attached).node!
     assert.deepEqual([finished.input.text, finished.proseStatus, finished.prose.length], ["slow", "generated", 240])
     assert.equal((await fetch(`${base}/turn`)).status, 204)
 
     // POST /stop after the first character: the prose halts and the same stream carries the `stopped` node to its end
     const cut = await until(await post({ kind: "advance", parent: null, input: { text: "slow" } }), /event: delta/)
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST" })).json(), { stopped: "halted" })
-    const stopped = ((await rest(cut)).at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    const stopped = lastChange(await rest(cut)).node!
     const kept = stopped.prose
     assert.deepEqual(
       [stopped.input.text, stopped.proseStatus, kept.length > 0 && kept.length < 240],
@@ -552,22 +554,22 @@ test("the HTTP API over a real listener", () =>
 
     // a new thread is a greeting root; dropping a root takes its subtree, the trace with it, and ids never come back
     const greeted = sse(await (await post({ kind: "greet" })).text())
-    const g = (greeted.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    const g = lastChange(greeted).node!
     assert.deepEqual([g.parent, g.input.text, g.prose], [null, "", "G"])
     const noSuch = sse(await (await post({ kind: "greet", greeting: 3 })).text())
     assert.deepEqual([noSuch.length, noSuch[1].event], [2, "error"])
     const tree = [...lib.session(story).log.nodes.keys()]
     // checkout: head to a version's newest leaf (its follow-up comes back); act without a parent lands under head
     const back = sse(await (await post({ kind: "checkout", node: node.id })).text())
-    const moved = back.at(-1)!.data as { revision: string }
-    assert.deepEqual(back.at(-1)!.data, { kind: "change", head: node.id + 1, revision: moved.revision }) // "hi" → its child "B"
+    const moved = lastChange(back)
+    assert.deepEqual(moved, { kind: "change", head: node.id + 1, revision: moved.revision }) // "hi" → its child "B"
     // the story stands at the revision its last change carried (GET /nodes)
     assert.equal(((await (await fetch(`${base}/nodes`)).json()) as { revision: string }).revision, moved.revision)
     const under = sse(await (await post({ kind: "advance", input: { text: "under head" } })).text())
-    const u = (under.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    const u = lastChange(under).node!
     assert.deepEqual([u.parent, lib.session(story).log.head], [node.id + 1, u.id])
     assert.ok(lib.calls(story).get(node.id).length > 0)
-    const c = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!.data as unknown as {
+    const c = lastChange(sse(await (await post({ kind: "drop", node: node.id })).text())) as unknown as {
       dropped: number[]
       head: number | null
     }
@@ -580,7 +582,7 @@ test("the HTTP API over a real listener", () =>
     const gone = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!
     assert.deepEqual([gone.event, gone.data.code], ["error", "rejected"])
     const again = sse(await (await post({ kind: "advance", parent: null, input: { text: "hi" } })).text())
-    assert.equal((again.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id, u.id + 1) // one past every id ever handed out, the dropped tail's included
+    assert.equal(lastChange(again).node!.id, u.id + 1) // one past every id ever handed out, the dropped tail's included
 
     // The library on the wire. A persona is the player's, picked per card on the local row: the pick puts its text in
     // the narrator's head (seen when inspecting) from the next request on, an edit of the persona too, no new story;
@@ -611,7 +613,7 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes, [])
     const headOf = async (text: string) => {
       const got = sse(await (await post({ kind: "advance", parent: null, input: { text } })).text())
-      const id = (got.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id
+      const id = lastChange(got).node!.id
       const trace = (await (await fetch(`${base}/nodes/${id}/trace`)).json()) as Extract<
         RuntimeEvent,
         { kind: "call" }
@@ -882,7 +884,11 @@ test("Many cards, one process (#116)", async () => {
       fetch(
         base,
         on(id, { method: "POST", body: JSON.stringify({ kind: "advance", input: { text: `on ${id}` } }) }),
-      ).then(async (r) => sse(await r.text()).at(-1)!)
+      ).then(async (r) => {
+        const list = sse(await r.text())
+        assert.equal(list.at(-1)?.event, "synced")
+        return list.findLast((e) => e.event === "change")!
+      })
     const ends = await Promise.all([a, b, c].map(act))
     assert.deepEqual(
       ends.map((e) => [e.event, (e.data as Extract<Event, { kind: "change" }>).node?.input.text]),

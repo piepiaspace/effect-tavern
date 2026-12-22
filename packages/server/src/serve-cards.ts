@@ -16,21 +16,26 @@ type ReplyResponse = (
 
 const encoder = new TextEncoder()
 
-export const cardFileRoutes = (lib: Library, replyResponse: ReplyResponse, cardId: (raw: string) => CardId) => [
+export const cardFileRoutes = (
+  lib: Library,
+  replyResponse: ReplyResponse,
+  cardId: (raw: string) => CardId,
+  takeBody?: (request: HttpServerRequest.HttpServerRequest) => Uint8Array | undefined,
+) => [
   HttpRouter.route("POST", "/cards", (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
       const url = new URL(request.url, "http://tavern")
       if (url.search && url.search !== "?replace=1")
         return HttpServerResponse.jsonUnsafe({ code: "not-found", message: "not found" }, { status: 404 })
-      const body = yield* request.arrayBuffer.pipe(Effect.orElseSucceed(() => new ArrayBuffer(0)))
+      let bytes = takeBody?.(request)
+      if (!bytes) {
+        const buf = yield* request.arrayBuffer.pipe(Effect.orElseSucceed(() => new ArrayBuffer(0)))
+        bytes = new Uint8Array(buf)
+      }
       const replace = url.search === "?replace=1"
       return yield* replyResponse(async () =>
         HttpServerResponse.jsonUnsafe(
-          await lib.cards.installFromWithList(
-            bytesSource(new Uint8Array(body), "card.yaml"),
-            { via: "file" },
-            { replace },
-          ),
+          await lib.cards.installFromWithList(bytesSource(bytes, "card.yaml"), { via: "file" }, { replace }),
         ),
       )
     }),

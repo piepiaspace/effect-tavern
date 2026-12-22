@@ -16,6 +16,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { InvalidRequest } from "./errors.ts"
 import { disposition } from "./export.ts"
+import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { Library } from "./library.ts"
 
 type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
@@ -119,13 +120,22 @@ export const chatDoors = (
       route("GET", "/chats/:id/run", (request, params) =>
         onChat(params["id"], (id) => streamed(request, () => chats.attach(id, answers(request.url)))),
       ),
-      route("GET", "/chats/:id/blobs/:hash", (_request, params) =>
+      route("GET", "/chats/:id/blobs/:hash", (request, params) =>
         onChat(params["id"], (id) =>
           reply(() => {
             const hash = params["hash"] ?? ""
-            const body = Schema.is(ObjectId)(hash) ? chats.blob(id, hash) : undefined
+            if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no blob ${hash}`)
+            const etag = `"${hash}"`
+            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
+            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
+              if (!chats.hasBlob(id, hash)) return notFound(`chat ${id} names no blob ${hash}`)
+              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
+            }
+            const body = chats.blob(id, hash)
             if (body === undefined) return notFound(`chat ${id} names no blob ${hash}`)
-            return HttpServerResponse.text(body, { headers: { "content-type": "text/plain; charset=utf-8" } })
+            return HttpServerResponse.text(body, {
+              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
+            })
           }),
         ),
       ),

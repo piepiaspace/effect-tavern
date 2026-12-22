@@ -35,7 +35,7 @@ import {
   type Row,
 } from "./sqlite-queries.ts"
 import { extractNodeText, searchStories } from "./sqlite-search.ts"
-import { NEW_CHAT, readToolBlobs, toolRefSteps } from "./sqlite-tool-refs.ts"
+import { hasToolBlob, NEW_CHAT, readToolBlobs, toolRefSteps } from "./sqlite-tool-refs.ts"
 import { objects } from "./sqlite-view.ts"
 
 /** A row of the chat listing (sqlite-queries.ts `CHAT_LIST`). */
@@ -208,6 +208,8 @@ export const chatStore = (db: Database, closed: () => boolean) => {
     /** The chats whose head's line holds `q` in a line, a note or the text of a step, one Hit per chat, as the
      *  stories' search reads (sqlite-search.ts). */
     search: (query: string): Hit[] => searchStories(db, { kind: "chat" }, query),
+    /** Whether this chat's own nodes name `hash` (without reading the blob body). */
+    hasBlob: (id: StoryId, hash: ObjectId): boolean => hasToolBlob(db, id, hash),
     /** The bodies of the blobs this chat's nodes name, by hash (a tool card opened in full); a hash it does not
      *  name is left out. */
     blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => readToolBlobs(db, id, hashes),

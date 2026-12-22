@@ -371,6 +371,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     },
     providers: {
       list: data.providers.list,
+      get: data.providers.get,
       /** Written; a routing pair on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
        *  switched back on). */
       put: (p: Provider) => {

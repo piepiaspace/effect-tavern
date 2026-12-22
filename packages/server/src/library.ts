@@ -2,7 +2,6 @@
 import { CardId, NodeId, PackId, PersonaId, type RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { turnNoteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
-import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
@@ -26,9 +25,7 @@ import {
   type Session,
   type Turn as Logged,
 } from "@effect-tavern/runtime/src/session.ts"
-import { Effect, Schema, Stream } from "effect"
-import type { Code } from "./term/index.ts"
-import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
+import { Effect, Schema, type Stream } from "effect"
 import type { Data } from "./data.ts"
 import type { StoryHead, ViewRows } from "./sqlite-view.ts"
 import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
@@ -43,10 +40,11 @@ import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused, shelf } from "./shelf.ts"
 import type { Activity } from "@effect-tavern/runtime/src/library.ts"
 import { Busy } from "@effect-tavern/runtime/src/run-gate.ts"
-import { makeTurn, timelineChange, type Out, type Turn } from "@effect-tavern/runtime/src/story-turn.ts"
+import { makeTurn, type Out, type Turn } from "@effect-tavern/runtime/src/story-turn.ts"
 import { revisionClocks } from "./revisions.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 import { connections } from "./library-connections.ts"
+import { projectStoryEvents, type PublicError, type PublicEvent } from "./library-events.ts"
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
@@ -54,8 +52,7 @@ import { chatLibrary } from "./library-chats.ts"
 import { outsideOf } from "./outside-live.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
-export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
-export type PublicEvent = TimelineEvent | PublicError | RunStart
+export type { PublicError, PublicEvent }
 
 export const library = ({
   data,
@@ -93,7 +90,10 @@ export const library = ({
   const conn = connections({ data, env, pinned })
   const fetch = cardFetch ?? conn.network({})
   const liveCards = new Map<CardId, number>()
-  const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
+  const sessions = sessionCache<
+    StoryId,
+    { session: Session; turn: Turn; card: CardId; readStory: ReturnType<typeof storyRows> }
+  >({
     capacity: sessionCap,
     pinned: (s) => s.turn.pinned,
     dropped: (s) => {
@@ -247,7 +247,7 @@ export const library = ({
       () => sessions.evict(),
       () => void conn.model("direct"),
     )
-    const opened = { session, turn, card: cardId }
+    const opened = { session, turn, card: cardId, readStory }
     liveCards.set(cardId, (liveCards.get(cardId) ?? 0) + 1)
     sessions.set(id, opened)
     return opened
@@ -255,24 +255,21 @@ export const library = ({
   const session = (id: StoryId, pre?: StoryHead): Session => open(id, pre).session
   const activity = (id: StoryId): Activity => sessions.peek(id)?.turn.activity ?? { busy: null }
   // Capture the session which produced the stream, even when its card is replaced before consumption.
-  const events = (story: StoryId, s: Session, stream: Stream.Stream<Out>): Stream.Stream<PublicEvent> =>
-    stream.pipe(
-      Stream.filter((e) => e.kind !== "call" && e.kind !== "exchange"),
-      Stream.map((e): PublicEvent => {
-        if (e.kind === "error") {
-          const failure = diagnose(e.cause)
-          return {
-            kind: "error",
-            phase: e.phase,
-            ...publicFailure(failure),
-            code: failure.facts.code,
-            ...(failure.facts.code === "internal" && { story, at: e.at }),
-          }
-        }
-        if (e.kind !== "change") return e
-        return { kind: "change", ...timelineChange(s, e) }
-      }),
-    )
+  const events = (
+    story: StoryId,
+    s: Session,
+    readStory: ReturnType<typeof storyRows>,
+    stream: Stream.Stream<Out>,
+  ): Stream.Stream<PublicEvent> =>
+    projectStoryEvents({
+      story,
+      session: s,
+      stream,
+      storedRow: () => data.stories.list(undefined, story)[0],
+      readStory,
+      budget: conn.budget,
+      activity: () => activity(story),
+    })
   const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session })
   const ports = catalogPorts(cards, resolveRows, data.writes, preview)
   const currentNames = cachedNames(data)
@@ -285,6 +282,7 @@ export const library = ({
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
     )
   return {
+    configVersion: data.configVersion,
     reportDefect: logbook.defect,
     capabilityModels: conn.capabilityModels,
     sandbox, // the code sandbox card code runs in (QuickJS, with its limits), when the host has one
@@ -308,13 +306,13 @@ export const library = ({
     turn: (id: StoryId): Turn => open(id).turn,
     /** One command through the story's door (runtime story-turn.ts `start`), decoded there once. */
     submit: (id: StoryId, action: unknown) => {
-      const { session, turn } = open(id)
-      return events(id, session, readInput(turn.start, action, "Invalid turn action"))
+      const { session, turn, readStory } = open(id)
+      return events(id, session, readStory, readInput(turn.start, action, "Invalid turn action"))
     },
     attach: (id: StoryId) => {
-      const { session, turn } = open(id)
+      const { session, turn, readStory } = open(id)
       const at = turn.attach()
-      return at && { ...at, events: events(id, session, at.events) }
+      return at && { ...at, events: events(id, session, readStory, at.events) }
     },
     stop: (id: StoryId, runId?: RunId) => open(id).turn.stop(runId),
     trace: (id: StoryId, node: NodeId) => {

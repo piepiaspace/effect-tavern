@@ -18,56 +18,31 @@ import { writesDoors } from "./serve-writes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
-import { Duration, Effect, Fiber, FileSystem, Layer, Path, Schedule, Schema, Stream } from "effect"
+import { Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { version } from "./cli/config.ts"
 import { InvalidRequest, Refused } from "./errors.ts"
 import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
-import type { Library, PublicEvent } from "./library.ts"
+import { ifNoneMatchMatches } from "./http-etag.ts"
+import type { Library } from "./library.ts"
 import { readInput } from "./request-input.ts"
+import {
+  attachPreReadBody,
+  clearPreReadBody,
+  KEEPALIVE_MS,
+  readLimitedBytes,
+  SLACK,
+  sseFrames,
+  streamResponse,
+  takePreReadBody,
+} from "./serve-body.ts"
 import { RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { Wire } from "./wire.ts"
 
-/** A request's body as bytes, up to `limit` bytes: 1 MB for what is a setting or an action, the card ceiling
- *  (`CARD_BYTES`) on a route that carries a card. A body over its limit is not kept but is heard out, so the answer is
- *  a 413 `too-large` the client can read and word; one that keeps coming far past it (`SLACK` more) is given up on
- *  (its stream cancelled: over a socket, `node` cuts the connection). */
-export const SLACK = 8 << 20
-const readLimitedBytes = async (request: Request, limit = 1 << 20): Promise<Uint8Array> => {
-  if (!request.body) return new Uint8Array(0)
-  const over = () =>
-    new Refused({ code: "too-large", message: `body over ${Math.floor(limit / (1 << 20))} MB`, status: 413, limit })
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size <= limit) chunks.push(value)
-    else {
-      chunks.length = 0
-      if (size > limit + SLACK) {
-        await reader.cancel().catch(() => {})
-        throw over()
-      }
-    }
-  }
-  if (size > limit) throw over()
-  if (chunks.length === 0) return new Uint8Array(0)
-  if (chunks.length === 1) return chunks[0]
-  const out = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return out
-}
+export { KEEPALIVE_MS, SLACK, sseFrames }
 
 const isCardBodyRoute = (method: string, pathname: string): boolean =>
   (method === "POST" &&
@@ -93,10 +68,6 @@ const json = (status: number, v: unknown) => {
     headers: { "content-type": "application/json", "content-length": String(bytes.byteLength) },
   })
 }
-
-export const KEEPALIVE_MS = 15_000
-const END_FRAME = encoder.encode(TURN_END_FRAME)
-const KEEPALIVE_FRAME = encoder.encode(": keepalive\n\n")
 
 export interface HandleOptions {
   /** A local directory may be added as a card library: only where the caller is the person at the terminal (a
@@ -151,67 +122,6 @@ const notFoundResponse = (message = "not found", code = "not-found") =>
 const storyRoute = <A, E, R>(raw: string, handle: (id: StoryId) => Effect.Effect<A, E, R>) => {
   const id = Number(raw)
   return Schema.is(StoryId)(id) ? handle(id) : Effect.succeed(notFoundResponse("Invalid story ID"))
-}
-
-/** SSE frames as an Effect Stream: optional `first` frame, each event, then `TURN_END_FRAME`,
- *  interleaved with `: keepalive\n\n` every `keepaliveMs` on the Effect `Clock`. Halts as soon as `events` completes. */
-export const sseFrames = <E extends { readonly kind: string }>(
-  events: Stream.Stream<E>,
-  first?: [string, unknown],
-  keepaliveMs = KEEPALIVE_MS,
-): Stream.Stream<Uint8Array> => {
-  const frame = (name: string, v: unknown) => encoder.encode(`event: ${name}\ndata: ${JSON.stringify(v)}\n\n`)
-  const render = (e: E) => frame(e.kind, e)
-  const main = Stream.concat(
-    first ? Stream.make(frame(...first)) : Stream.empty,
-    Stream.concat(Stream.map(events, render), Stream.make(END_FRAME)),
-  )
-  if (keepaliveMs <= 0) return main
-  const heartbeats = Stream.fromSchedule(Schedule.spaced(Duration.millis(keepaliveMs))).pipe(
-    Stream.map(() => KEEPALIVE_FRAME),
-  )
-  return Stream.merge(main, heartbeats, { haltStrategy: "left" })
-}
-
-/** `events` as SSE, after `first` when given, one `event:` per kind. The subscription starts now, whoever reads; the
- *  body's cancel (the reader went away) unsubscribes, nothing more: the turn is the story's. */
-const streamResponse = <E extends { readonly kind: string } = PublicEvent>(
-  events: Stream.Stream<E>,
-  first?: [string, unknown],
-  keepaliveMs = KEEPALIVE_MS,
-  detach?: () => void,
-): HttpServerResponse.HttpServerResponse => {
-  let closed = false
-  let fiber: Fiber.Fiber<void, unknown> | undefined
-  const body = new ReadableStream<Uint8Array>({
-    start(c) {
-      fiber = Effect.runFork(
-        Stream.runForEach(sseFrames(events, first, keepaliveMs), (chunk) =>
-          Effect.sync(() => {
-            if (!closed) c.enqueue(chunk)
-          }),
-        ).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              if (closed) return
-              closed = true
-              c.close()
-            }),
-          ),
-        ),
-      )
-    },
-    cancel() {
-      if (closed) return
-      closed = true
-      detach?.()
-      if (fiber) Effect.runFork(Fiber.interrupt(fiber))
-    },
-  })
-  return HttpServerResponse.raw(body, {
-    status: 200,
-    headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
-  })
 }
 
 export const handle = (
@@ -445,14 +355,14 @@ export const handle = (
       .handle("models", ({ params }) =>
         reply(async () => {
           const id = routeId(ProviderId, params.id, lib.providers.list)
-          if (!lib.providers.list().some((p) => p.id === id)) return notFoundResponse(`no provider ${id}`)
+          if (!lib.providers.get(id)) return notFoundResponse(`no provider ${id}`)
           return await lib.providers.models(id)
         }, 502),
       )
       .handle("test", ({ params, payload }) =>
         reply(async () => {
           const id = routeId(ProviderId, params.id, lib.providers.list)
-          if (!lib.providers.list().some((p) => p.id === id)) return notFoundResponse(`no provider ${id}`)
+          if (!lib.providers.get(id)) return notFoundResponse(`no provider ${id}`)
           return await lib.providers.test(id, payload.model)
         }),
       ),
@@ -460,7 +370,17 @@ export const handle = (
 
   const SettingsLive = HttpApiBuilder.group(TavernApi, "settings", (h) =>
     h
-      .handle("modelNames", () => reply(() => lib.names()))
+      .handle("modelNames", ({ request }) =>
+        reply(() => {
+          const table = lib.names()
+          if (!table.version) return table
+          const etag = `"names-${table.version}"`
+          const cacheHeaders = { etag, "cache-control": "no-cache" }
+          if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
+            return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
+          return HttpServerResponse.jsonUnsafe(table, { headers: cacheHeaders })
+        }),
+      )
       .handle("pullModelNames", () => reply(() => lib.pullNames(), 502))
       .handle("proxy", () => reply(() => lib.network.read()))
       .handle("setProxy", ({ payload }) => reply(() => (lib.network.write(payload), lib.network.read())))
@@ -566,7 +486,16 @@ export const handle = (
       .handle("context", ({ headers, query }) =>
         onStory(headers, (_, s) => s().activeContext(query.node === "root" ? null : readNode(query.node)), 404),
       )
-      .handle("nodes", ({ headers }) => onStory(headers, (_, s) => s().timeline()))
+      .handle("nodes", ({ headers, request }) =>
+        onStory(headers, (_, session) => {
+          const s = session()
+          const etag = `"rev-${s.revision()}-v${lib.configVersion()}"`
+          const cacheHeaders = { etag, "cache-control": "no-cache", vary: "x-tavern-story" }
+          if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
+            return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
+          return HttpServerResponse.jsonUnsafe(s.timeline(), { headers: cacheHeaders })
+        }),
+      )
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
@@ -622,13 +551,18 @@ export const handle = (
       Effect.sync(() => {
         const story = requireStory(request.headers["x-tavern-story"])
         if (typeof story !== "number") return story
+        let s: ReturnType<typeof lib.session>
         try {
-          lib.session(story)
+          s = lib.session(story)
         } catch (e) {
           return badHttp(e)
         }
         const at = lib.attach(story)
-        if (!at) return HttpServerResponse.empty({ status: 204 })
+        if (!at)
+          return HttpServerResponse.empty({
+            status: 204,
+            headers: { "x-tavern-revision": s.revision() },
+          })
         const { events, detach, ...snapshot } = at // the run's id, its phase, its node once on one, its draft
         return streamResponse(events, ["attach", snapshot], keepaliveMs, detach)
       }),
@@ -636,7 +570,7 @@ export const handle = (
     exportStoryRoute("md", "text/markdown; charset=utf-8", markdown),
     exportStoryRoute("json", "application/json", (x) => JSON.stringify(backup(x), null, 2)),
     storybookParseRoute(reply),
-    ...cardFileRoutes(lib, reply, (raw) => routeId(CardId, raw)),
+    ...cardFileRoutes(lib, reply, (raw) => routeId(CardId, raw), takePreReadBody),
     ...Capabilities.routes,
     ...Chats.routes,
   ])
@@ -688,13 +622,10 @@ export const handle = (
       }
       const method = request.method
       let forwarded = request
+      let preRead = false
       if (method !== "GET" && method !== "HEAD") {
-        const limit =
-          method === "POST" && at.pathname === "/cards"
-            ? BUNDLE_UPLOAD_BYTES
-            : isCardBodyRoute(method, at.pathname)
-              ? CARD_BYTES
-              : 1 << 20
+        const isCardUpload = method === "POST" && at.pathname === "/cards"
+        const limit = isCardUpload ? BUNDLE_UPLOAD_BYTES : isCardBodyRoute(method, at.pathname) ? CARD_BYTES : 1 << 20
         const bytes = await readLimitedBytes(request, limit)
         const headers = new Headers(request.headers)
         const bodyBytes =
@@ -703,14 +634,25 @@ export const handle = (
           headers.set("content-type", "application/json")
         }
         headers.set("content-length", String(bodyBytes.byteLength))
-        forwarded = new Request(request.url, {
-          method,
-          headers,
-          ...(bodyBytes.byteLength > 0 ? { body: bodyBytes as BodyInit } : {}),
-          signal: request.signal,
-        })
+        if (isCardUpload) {
+          // Pass the single buffered Uint8Array directly to POST /cards without cloning it into a new Request body.
+          forwarded = new Request(request.url, { method, headers, signal: request.signal })
+          attachPreReadBody(forwarded, bodyBytes)
+          preRead = true
+        } else {
+          forwarded = new Request(request.url, {
+            method,
+            headers,
+            ...(bodyBytes.byteLength > 0 ? { body: bodyBytes as BodyInit } : {}),
+            signal: request.signal,
+          })
+        }
       }
-      const response = await handler(forwarded)
+      const response = preRead
+        ? await handler(forwarded).finally(() => {
+            clearPreReadBody(forwarded)
+          })
+        : await handler(forwarded)
       const isJson = response.headers.get("content-type")?.includes("application/json") ?? false
       if (!isJson && (response.status === 404 || response.status === 405)) {
         return json(404, { code: "not-found", message: "not found" })
