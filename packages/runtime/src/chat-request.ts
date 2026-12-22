@@ -98,17 +98,25 @@ const turnMessages = (t: ChatTurn, reasoningBack: boolean): Message[] => {
   return out
 }
 
+const turnTokensCache = new WeakMap<ChatTurn, number>()
+
 /** What a turn costs as it goes back, by the estimate every window reads (tokens.ts): its line, its text, its tool
  *  calls and results; reasoning is the connection's to send or not and is not counted. */
-const turnTokens = (t: ChatTurn): number =>
-  tokens(userText(t.input)) +
-  t.steps
-    .flatMap((s) => s.parts)
-    .reduce((n, p) => {
-      if (p.type === "text") return n + tokens(p.text)
-      if (p.type === "reasoning") return n
-      return n + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
-    }, 0)
+export const turnTokens = (t: ChatTurn): number => {
+  let hit = turnTokensCache.get(t)
+  if (hit !== undefined) return hit
+  hit =
+    tokens(userText(t.input)) +
+    t.steps
+      .flatMap((s) => s.parts)
+      .reduce((n, p) => {
+        if (p.type === "text") return n + tokens(p.text)
+        if (p.type === "reasoning") return n
+        return n + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
+      }, 0)
+  turnTokensCache.set(t, hit)
+  return hit
+}
 
 /** The path under the conversation's ceiling: whole turns from a cut on, by the window law of a story's transcript. */
 const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {

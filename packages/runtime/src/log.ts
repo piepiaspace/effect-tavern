@@ -75,6 +75,29 @@ export const get = <T extends Noded>(log: Log<T>, id: Id): T => {
   if (!n) throw missing(id)
   return n
 }
+
+const childrenIndexCache = new WeakMap<ReadonlyMap<Id, Noded>, ReadonlyMap<Id | null, readonly Noded[]>>()
+const childrenIndex = <T extends Noded>(log: Log<T>): ReadonlyMap<Id | null, readonly T[]> => {
+  let idx = childrenIndexCache.get(log.nodes)
+  if (!idx) {
+    const map = new Map<Id | null, Noded[]>()
+    for (const n of log.nodes.values()) {
+      let list = map.get(n.parent)
+      if (!list) {
+        list = []
+        map.set(n.parent, list)
+      }
+      list.push(n)
+    }
+    for (const list of map.values()) {
+      if (list.length > 1) list.sort((a, b) => a.id - b.id)
+    }
+    idx = map
+    childrenIndexCache.set(log.nodes, idx)
+  }
+  return idx as ReadonlyMap<Id | null, readonly T[]>
+}
+
 /** Root → id, inclusive; [] for null. */
 export const chain = <T extends Noded>(log: Log<T>, id: Id | null): T[] => {
   const out: T[] = []
@@ -85,15 +108,21 @@ export const chain = <T extends Noded>(log: Log<T>, id: Id | null): T[] => {
 /** The reading line: root → head. */
 export const path = <T extends Noded>(log: Log<T>): T[] => chain(log, log.head)
 /** A parent's children in id order: the versions of a turn; `null` gives the roots, the threads. */
-export const children = <T extends Noded>(log: Log<T>, parent: Id | null): T[] =>
-  [...log.nodes.values()].filter((n) => n.parent === parent).sort((a, b) => a.id - b.id)
-/** The subtree, the node itself first. One pass in id order: a child's id is greater than its parent's, so a node's
- *  parent is already known to be inside (or not) when the node is reached. */
+export const children = <T extends Noded>(log: Log<T>, parent: Id | null): T[] => {
+  const list = childrenIndex(log).get(parent)
+  return list ? [...list] : []
+}
+/** The subtree, the node itself first, in ascending id order. Traverses only the subtree via the adjacency index. */
 const under = <T extends Noded>(log: Log<T>, id: Id): T[] => {
-  const inside = new Set([get(log, id).id]) // `add` returns the set: a node under an inside parent is marked and kept
-  return [...log.nodes.values()]
-    .sort((a, b) => a.id - b.id)
-    .filter((n) => inside.has(n.id) || (n.parent !== null && inside.has(n.parent) && inside.add(n.id)))
+  const root = get(log, id)
+  const idx = childrenIndex(log)
+  const out: T[] = [root]
+  for (let i = 0; i < out.length; i++) {
+    const kids = idx.get(out[i].id)
+    if (kids) for (const k of kids) out.push(k)
+  }
+  if (out.length > 1) out.sort((a, b) => a.id - b.id)
+  return out
 }
 /** Every descendant of `id` in id order (excluding `id` itself). */
 export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
@@ -101,9 +130,42 @@ export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
     .slice(1)
     .map((n) => n.id)
 /** How many nodes follow a node: what a checkout away from it leaves behind. */
-export const below = <T extends Noded>(log: Log<T>, id: Id): number => under(log, id).length - 1
+export const below = <T extends Noded>(log: Log<T>, id: Id): number => {
+  get(log, id)
+  const idx = childrenIndex(log)
+  const first = idx.get(id)
+  if (!first) return 0
+  let count = 0
+  const stack: (readonly T[])[] = [first]
+  while (stack.length) {
+    const kids = stack.pop()!
+    count += kids.length
+    for (let i = 0; i < kids.length; i++) {
+      const grand = idx.get(kids[i].id)
+      if (grand) stack.push(grand)
+    }
+  }
+  return count
+}
 /** The newest leaf in a node's subtree (the node itself when childless): the greatest id there. */
-export const leaf = <T extends Noded>(log: Log<T>, id: Id): Id => under(log, id).at(-1)!.id
+export const leaf = <T extends Noded>(log: Log<T>, id: Id): Id => {
+  get(log, id)
+  const idx = childrenIndex(log)
+  const first = idx.get(id)
+  if (!first) return id
+  let max = id
+  const stack: (readonly T[])[] = [first]
+  while (stack.length) {
+    const kids = stack.pop()!
+    const lastId = kids[kids.length - 1].id
+    if (lastId > max) max = lastId
+    for (let i = 0; i < kids.length; i++) {
+      const grand = idx.get(kids[i].id)
+      if (grand) stack.push(grand)
+    }
+  }
+  return max
+}
 
 // ───────── Writes: each decides a Change and returns the log after it; `apply` is the only mutation ─────────
 export const apply = <T extends Noded>(log: Log<T>, c: Change<T>): Log<T> => {
