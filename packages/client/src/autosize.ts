@@ -13,19 +13,39 @@ const scrollHost = (el: HTMLElement): HTMLElement | null => {
 // input and whenever `value` changes from outside (a send clearing it, a draft restored); min-height and max-height in
 // the sheet still bound it. Border-box only, as every textarea that uses it is.
 export const autosize = (value: () => unknown): ((el: HTMLTextAreaElement) => void) => {
-  if (CSS.supports("field-sizing", "content")) return () => {}
+  if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) return () => {}
   let box: HTMLTextAreaElement | undefined
+  let host: HTMLElement | null | undefined
+  let fitted: string | undefined
+  const getHost = (el: HTMLTextAreaElement): HTMLElement | null => {
+    if (host === undefined || (host !== null && !host.isConnected)) {
+      host = el.isConnected ? scrollHost(el) : undefined
+    }
+    return host ?? null
+  }
   const fit = () => {
     if (!box) return
-    const host = scrollHost(box)
-    const top = host?.scrollTop ?? 0
+    fitted = box.value
+    const scroller = getHost(box)
+    const top = scroller?.scrollTop ?? 0
     box.style.height = "auto"
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`
-    if (host) host.scrollTop = top
+    if (scroller) scroller.scrollTop = top
   }
-  createEffect(value, fit)
+  const onInput = () => {
+    if (!box || box.value === fitted) return
+    fit()
+  }
+  createEffect(value, (v) => {
+    if (!box) return
+    const next = typeof v === "string" ? v : v == null ? "" : undefined
+    if (fitted !== undefined && next !== undefined && next === fitted && box.value === fitted) return
+    fit()
+  })
   return (el) => {
     box = el
-    el.addEventListener("input", fit)
+    host = undefined
+    fitted = undefined
+    el.addEventListener("input", onInput)
   }
 }

@@ -32,7 +32,7 @@ import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
-import { Back, Check, Close, Copy, Down, Edit, Warning } from "./icons.tsx"
+import { Back, Check, Close, Copy, Edit, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
@@ -46,21 +46,10 @@ import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
-import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
+import { drawn, path, prose, siblingsOf } from "./reading-line.ts"
 import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
-import {
-  editing,
-  error,
-  isEditing,
-  log,
-  lost,
-  settling,
-  stage,
-  type Draft as DraftState,
-  type Id,
-  working,
-} from "./turn-state.ts"
+import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
 import { activeOf, page, tabs } from "./tab-state.ts"
 import { chatRows, fetchChats } from "./chat-state.ts"
 import {
@@ -87,7 +76,7 @@ import { outsideEnabled, loadHost } from "./host-facts.ts"
 import { OutsideLive } from "./outside.tsx"
 import { mountBack } from "./back.ts"
 import { close, onKey } from "./pages.ts"
-import { scroll } from "./tabs.ts"
+import { anchor, follow, Latest, scroller } from "./reader-follow.tsx"
 import { t } from "./i18n.ts"
 
 const paragraphs = blocks // the reader's own cut, so the editor opens on the paragraphs the reader drew
@@ -142,347 +131,6 @@ const Editor = (props: { text: string; onDone: (text?: string) => void }) => {
         </Tip>
       </div>
     </>
-  )
-}
-
-/** Following the live edge the way every chat reader does (Cherry Studio's state, open-claude-ui's constants): one
- *  state that only the user's intent flips. A scroll event the program did not cause is the user's (content growing
- *  under the viewport fires none): past 40px from the bottom they are reading, back within it they follow again;
- *  growth while following sticks to the bottom unless their hand was on the column within 150ms (wheel, touch or
- *  pointer inside it, or a key outside a field; anchoring a turn clears it); the way back shows past 120px. The one
- *  deviation is the anchor: a new turn lands at its own top, where the last section's min-height puts the column's
- *  end at the scroller's bottom, so following holds from there. Programmatic scrolls are instant: a smooth one fires
- *  many events no one could attribute. The scroller is the column (.scroll), never the page. */
-const follow = {
-  on: true,
-  ours: null as number | null,
-  touched: -Infinity,
-  landing: false,
-  checkout: null as { index: number; top: number | "start" } | null,
-}
-const scroller = () => document.querySelector<HTMLElement>(".scroll")!
-const gap = () => scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop
-const lastEl = () => {
-  const tail = document.querySelector("main > .head-actions") ?? document.querySelector("main > section:last-of-type")
-  let last = tail?.lastElementChild
-  if (last && !last.getClientRects().length) last = last.previousElementSibling // .actions is display: none while editing
-  return last ?? document.querySelector("main > .frontend-latest-slot")
-}
-/** How much of the latest turn's content is below the viewport. The last section is at least a screen tall so a
- *  turn can land at its top; that filler is not something to jump to, so the way-back button reads the content's end. */
-const hidden = () => {
-  const last = lastEl()
-  return last ? last.getBoundingClientRect().bottom - scroller().getBoundingClientRect().bottom : gap()
-}
-/** Tracks how far the composer's box rises above its one-line slot into `.scroll` (`--lift`), and hides any turn's
- *  action row the raised box reaches so outer keys never hang beside the narrower box on a wide stage. Strictly
- *  read-before-write: O(1) when the box sits at rest (`lift === 0`), and O(log N) binary search on the ordered
- *  sections when raised, avoiding forced layouts across off-screen `content-visibility: auto` turns. */
-let lastLift = -1
-let lastFoot: string | null = null
-let coveredActions = new Set<HTMLElement>()
-const syncLift = () => {
-  const s = scroller()
-  const box = document.querySelector<HTMLElement>(".composer .box")
-  if (!s || !box) return
-  // ── Read phase ──
-  const sb = s.getBoundingClientRect().bottom
-  const bt = box.getBoundingClientRect().top
-  const lift = Math.max(0, Math.round(sb - bt))
-  const nextCovered: HTMLElement[] = []
-  if (lift > 0) {
-    const sections = s.firstElementChild?.children
-    if (sections && sections.length > 0) {
-      // Sections are strictly ordered top-to-bottom; binary-search the first section whose bottom clears `bt - 6`.
-      let lo = 0
-      let hi = sections.length
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if (sections[mid].getBoundingClientRect().bottom <= bt - 6) lo = mid + 1
-        else hi = mid
-      }
-      for (let i = lo; i < sections.length; i++) {
-        const sec = sections[i]
-        const sr = sec.getBoundingClientRect()
-        if (sr.top >= sb) break
-        if (sr.bottom > bt - 6) {
-          const a = sec.querySelector<HTMLElement>(":scope > .actions")
-          if (a) {
-            const ar = a.getBoundingClientRect()
-            if (ar.bottom > bt - 6 && ar.top < sb) nextCovered.push(a)
-          }
-        }
-      }
-    }
-  }
-  // ── Write phase ──
-  if (lift !== lastLift) {
-    lastLift = lift
-    const v = `${lift}px`
-    s.style.setProperty("--lift", v)
-    s.parentElement?.style.setProperty("--lift", v)
-  }
-  if (nextCovered.length === 0) {
-    if (coveredActions.size > 0) {
-      for (const a of coveredActions) a.removeAttribute("data-covered")
-      coveredActions.clear()
-    }
-  } else {
-    const nextSet = new Set(nextCovered)
-    for (const a of coveredActions) {
-      if (!nextSet.has(a)) a.removeAttribute("data-covered")
-    }
-    for (const a of nextSet) {
-      if (!coveredActions.has(a)) a.setAttribute("data-covered", "")
-    }
-    coveredActions = nextSet
-  }
-}
-/** Clamps `--foot` when the whole story down to its last action row already fits in `.scroll` with at least 12px to
- *  spare, so the 40px reserve for a two-row composer never causes a ghost scroll on a single-screen opening. */
-const applyFoot = () => {
-  const s = scroller()
-  const main = document.querySelector("main")
-  if (!s || !main) return
-  const last = lastEl()
-  const room =
-    last && !main.querySelector(":scope > .draft")
-      ? s.clientHeight - (last.getBoundingClientRect().bottom - main.getBoundingClientRect().top)
-      : 0
-  const nextFoot = room >= 12 && room < 40 ? `${Math.floor(room)}px` : null
-  if (nextFoot !== lastFoot) {
-    lastFoot = nextFoot
-    if (nextFoot !== null) {
-      s.style.setProperty("--foot", nextFoot)
-      s.parentElement?.style.setProperty("--foot", nextFoot)
-    } else {
-      s.style.removeProperty("--foot")
-      s.parentElement?.style.removeProperty("--foot")
-    }
-  }
-}
-const anchor = () => {
-  follow.on = true
-  follow.touched = -Infinity
-  applyFoot()
-  document.querySelector("main > section:last-of-type")?.scrollIntoView({ block: "start", behavior: "instant" })
-  follow.ours = scroller().scrollTop
-  syncLift()
-}
-const stick = () => {
-  applyFoot()
-  scroller().scrollTo({ top: scroller().scrollHeight, behavior: "instant" })
-  follow.ours = scroller().scrollTop
-  syncLift()
-}
-const hasSelection = () => {
-  const sel = document.getSelection?.()
-  return Boolean(sel && !sel.isCollapsed)
-}
-const Latest = () => {
-  const [away, setAway] = createSignal(false)
-  const lib = read(stories)
-  const all = read(log)
-  const shown = read(shownDraft)
-  const open = createMemo(() => shown() !== null)
-  let settledHead: Id | null = null
-  // another story opened: the reader lands at its live edge whatever the hand was doing (the row was just clicked):
-  // following is on when its nodes arrive, and that arrival sticks by itself (two stories of one opening are the same
-  // height, so the growth the observer would see may never come)
-  createEffect(
-    () => lib()?.current,
-    (cur, prev) => {
-      if (prev !== undefined && cur !== prev) {
-        follow.on = true
-        follow.touched = -Infinity
-        follow.landing = true
-        follow.checkout = null
-        settledHead = null
-      }
-    },
-  )
-  createEffect(
-    () => {
-      const curLog = all()
-      const settled = curLog.head !== null && !working() && !open()
-      return { curLog, settled }
-    },
-    ({ curLog, settled }, prev) => {
-      if (follow.landing) {
-        if (curLog === prev?.curLog) return
-        follow.landing = false
-        settledHead = settled ? curLog.head : null
-        if (!hasSelection()) stick()
-        return
-      }
-      if (!follow.checkout) {
-        if (settled && settledHead !== curLog.head) {
-          const target = curLog.head
-          const frame = requestAnimationFrame(() => {
-            if (all().head !== target || settledHead === target) return
-            settledHead = target
-            if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) stick()
-          })
-          return () => cancelAnimationFrame(frame) // the reader may be left before it comes
-        }
-        return
-      }
-      if (curLog === prev?.curLog) return
-      const { index, top } = follow.checkout
-      follow.checkout = null
-      settledHead = curLog.head
-      follow.touched = performance.now()
-      const sec = document.querySelectorAll("main > section")[index]
-      if (!sec) return
-      if (top === "start") sec.scrollIntoView({ block: "start", behavior: "instant" })
-      else scroller().scrollTop += sec.getBoundingClientRect().top - scroller().getBoundingClientRect().top - top
-      follow.ours = scroller().scrollTop
-      follow.on = gap() <= 2
-      setAway(!follow.on && hidden() > 120)
-    },
-  )
-  onSettled(() => {
-    const mainEl = document.querySelector<HTMLElement>("main")
-    const scrollEl = document.querySelector<HTMLElement>(".scroll")
-    if (!mainEl || !scrollEl) return
-    // Keep the selected text at its viewport position when a settled illustration is inserted above it.
-    // The main element can keep its min-height through the insertion, so ResizeObserver alone misses it.
-    let selection: { range: Range; top: number } | undefined
-    const rememberSelection = () => {
-      const sel = document.getSelection()
-      selection = undefined
-      if (!sel || sel.isCollapsed || !sel.rangeCount) return
-      const range = sel.getRangeAt(0)
-      if (mainEl.contains(range.commonAncestorContainer)) selection = { range, top: range.getBoundingClientRect().top }
-    }
-    const mediaChanges = new MutationObserver((changes) => {
-      if (!selection || !mainEl.contains(selection.range.commonAncestorContainer)) return
-      const isIllustration = (node: globalThis.Node) => node instanceof Element && node.matches(".illust")
-      if (!changes.some((change) => [...change.addedNodes, ...change.removedNodes].some(isIllustration))) return
-      const delta = selection.range.getBoundingClientRect().top - selection.top
-      if (Math.abs(delta) <= 0.5) return
-      const scroll = scroller()
-      const top = scroll.scrollTop + delta
-      // A short last turn can still fit the viewport after the insertion. Give its selected line
-      // enough trailing space to reach its previous position before clamping scrollTop.
-      const missing = Math.ceil(top - (scroll.scrollHeight - scroll.clientHeight))
-      if (missing > 0) {
-        const reserve = Number.parseFloat(scroll.style.getPropertyValue("--selection-foot")) || 0
-        scroll.style.setProperty("--selection-foot", `${reserve + missing}px`)
-      }
-      scroll.scrollTop = top
-    })
-    const onSelectionChange = () => {
-      rememberSelection()
-      mediaChanges.disconnect()
-      if (!selection) scroller().style.removeProperty("--selection-foot")
-      if (selection) mediaChanges.observe(mainEl, { childList: true, subtree: true })
-    }
-    document.addEventListener("selectionchange", onSelectionChange)
-    let booted = false
-    let lastMainHeight = 0
-    let syncFrame: number | undefined
-    const scheduleSync = () => {
-      if (syncFrame !== undefined) return
-      syncFrame = requestAnimationFrame(() => {
-        syncFrame = undefined
-        // Read hidden() before syncLift() writes `--lift` / `data-covered` to avoid a forced layout.
-        const isAway = !follow.on && hidden() > 120
-        syncLift()
-        setAway(isAway)
-      })
-    }
-    const onScroll = () => {
-      if (selection) rememberSelection()
-      const s = scroller()
-      const g = s.scrollHeight - s.clientHeight - s.scrollTop
-      const t = follow.ours
-      follow.ours = null
-      if (t === null || Math.abs(s.scrollTop - t) > 2) follow.on = g <= 40
-      scheduleSync()
-    }
-    const onInput = (e: Event) => {
-      const t = e.target as HTMLElement
-      const field = t.isContentEditable || t.matches?.("input, textarea")
-      if (e.type === "keydown" ? !field : t.closest?.(".scroll")) follow.touched = performance.now()
-    }
-    // opening included: the first growth is the story loading, and following from the start lands at its live edge;
-    // the scroller shrinking is the same event from the other side. Late record/demand amendments on an already-landed
-    // turn (no draft and `head === settledHead`) or an active text selection never yank scroll: CSS overflow-anchor
-    // keeps the visible prose paragraph stationary.
-    const ro = new ResizeObserver(() => {
-      // Read phase first: avoid forcing synchronous layout after mutating `--foot` / `--lift`.
-      const s = scroller()
-      const mainHeight = mainEl.offsetHeight
-      const mainChanged = booted && mainHeight !== lastMainHeight
-      lastMainHeight = mainHeight
-      const head = all().head
-      const amendedSettledTurn = booted && !open() && mainChanged && head !== null && head === settledHead
-      booted = true
-      applyFoot()
-      if (amendedSettledTurn) {
-        follow.on = gap() <= 40
-      } else if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) {
-        s.scrollTo({ top: s.scrollHeight, behavior: "instant" })
-        follow.ours = s.scrollTop
-      }
-      // Read hidden() before syncLift() mutates `--lift` / `data-covered`.
-      const isAway = !follow.on && hidden() > 120
-      syncLift()
-      setAway(isAway)
-    })
-    ro.observe(mainEl)
-    ro.observe(scroller())
-    const boxRo = new ResizeObserver(scheduleSync)
-    const box = document.querySelector(".composer .box")
-    if (box) boxRo.observe(box)
-    // a tab's scroll (tabs.ts): read when it is left; put back on the way in once the story has rendered (after the
-    // landing's stick), where following holds only when that is within reach of the end
-    scroll.get = () => (scrollEl.isConnected ? scrollEl.scrollTop : 0)
-    scroll.set = (top) =>
-      void requestAnimationFrame(() => {
-        if (!scrollEl.isConnected) return
-        follow.landing = false
-        follow.checkout = null
-        applyFoot()
-        scrollEl.scrollTop = top
-        follow.ours = scrollEl.scrollTop
-        follow.on = gap() <= 40
-        syncLift()
-        setAway(!follow.on && hidden() > 120)
-      })
-    const inputs = ["wheel", "touchmove", "keydown", "pointerdown"] as const
-    scrollEl.addEventListener("scroll", onScroll, { passive: true })
-    for (const e of inputs) addEventListener(e, onInput, { passive: true })
-    return () => {
-      scroll.get = () => 0
-      scroll.set = () => {}
-      if (syncFrame !== undefined) cancelAnimationFrame(syncFrame)
-      lastLift = -1
-      lastFoot = null
-      coveredActions.clear()
-      document.removeEventListener("selectionchange", onSelectionChange)
-      mediaChanges.disconnect()
-      ro.disconnect()
-      boxRo.disconnect()
-      scrollEl.removeEventListener("scroll", onScroll)
-      for (const e of inputs) removeEventListener(e, onInput)
-    }
-  })
-  return (
-    <Show when={away()}>
-      <button
-        type="button"
-        class="icon latest"
-        aria-label={t("app.jumpToLatest")}
-        onClick={() => {
-          follow.on = true
-          stick()
-        }}
-      >
-        <Down />
-      </button>
-    </Show>
   )
 }
 
@@ -637,9 +285,7 @@ const TurnFooter = (props: {
   consumedIds?: ReadonlySet<string>
 }) => {
   const busy = read(working)
-  const all = read(log)
-  const byParent = read(childrenByParent)
-  const vs = createMemo(() => versions(all(), props.node, byParent().get(props.node.parent)), {
+  const vs = createMemo(() => versions(undefined, props.node, siblingsOf(props.node.parent)), {
     equals: (a, b) =>
       a.index === b.index &&
       a.varied === b.varied &&
@@ -898,11 +544,22 @@ export const App = () => {
   const covered = createMemo(() => pg() !== "reader")
   // Refresh the shelf while any foreground turn, motifs pass or dream is running.
   onSettled(() => {
-    const id = setInterval(() => {
+    const poll = () => {
       if (registry.get(stories)?.stories.some(isRunning)) fetchStories().catch(() => {}) // the dots stay until a read succeeds
       if (registry.get(chatRows).some((r) => r.busy)) fetchChats().catch(() => {}) // a conversation running elsewhere
+    }
+    const id = setInterval(() => {
+      if (document.visibilityState === "hidden") return
+      poll()
     }, 5000)
-    return () => clearInterval(id)
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") poll()
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
   })
   // one Escape rule for every page over the reader, and the system's back one step out of what is on top (back.ts)
   onSettled(() => {
