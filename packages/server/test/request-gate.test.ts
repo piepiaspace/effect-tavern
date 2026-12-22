@@ -19,7 +19,7 @@ import { open } from "../src/data.ts"
 import { Answered } from "../src/errors.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
-import type { Gate } from "../src/request-gate.ts"
+import { prepareGate, refuse, type Gate } from "../src/request-gate.ts"
 import { handle } from "../src/serve.ts"
 import { app, listen } from "../src/listener.ts"
 import { explain } from "../src/term/explain.ts"
@@ -387,4 +387,62 @@ test("TAVERN_HOSTS: bare names, comma-separated, checked", () => {
   assert.deepEqual(config({}, world({ TAVERN_HOSTS: "a.example,b.example" })).hosts, ["a.example", "b.example"])
   assert.deepEqual(config({}, world({})).hosts, [])
   assert.throws(() => config({}, world({ TAVERN_HOSTS: "https://a.example" })), /TAVERN_HOSTS=https:\/\/a\.example/)
+})
+
+test("prepareGate and fast-path Host/Origin parsing preserve exact security parity", async () => {
+  const req = (headers: Record<string, string>, method = "GET") =>
+    new Request("http://127.0.0.1/api/host", { method, headers })
+  const loop = prepareGate({ bind: "127.0.0.1", hosts: ["tavern.example.com"], lang: "en" })
+  const ipv6Loop = prepareGate({ bind: "::1", hosts: [], lang: "en" })
+  const mappedLoop = prepareGate({ bind: "::ffff:127.0.0.2", hosts: [], lang: "en" })
+  const lanGate = prepareGate({ bind: "0.0.0.0", hosts: ["tavern.example.com"], lang: "en" })
+
+  assert.equal(loop.isLoopbackBind, true)
+  assert.equal(ipv6Loop.isLoopbackBind, true)
+  assert.equal(mappedLoop.isLoopbackBind, true)
+  assert.equal(lanGate.isLoopbackBind, false)
+
+  // Default port 80 normalization & uppercase Host/Origin parity
+  const validCases: Record<string, string>[] = [
+    { host: "127.0.0.1:80", origin: "http://127.0.0.1" },
+    { host: "127.0.0.1:080", origin: "http://127.0.0.1" },
+    { host: "LOCALHOST:80", origin: "http://localhost" },
+    { host: "[::1]:80", origin: "http://[::1]" },
+    { host: "[::1]:4123", origin: "http://[::1]:4123" },
+    { host: "Tavern.Example.COM:443", origin: "https://tavern.example.com" },
+    { host: "127.0.0.1:4123", origin: "https://tavern.example.com", "sec-fetch-site": "same-origin" },
+    { host: "tavern.example.com.", origin: "https://tavern.example.com." },
+    { host: "[2001:db8::1]:8080", origin: "http://[2001:db8::1]:8080" },
+  ]
+  for (const headers of validCases) {
+    assert.equal(refuse(req(headers, "POST"), "api", loop), undefined, JSON.stringify(headers))
+  }
+
+  // https:// default port 443 does NOT match http Host with explicit :443 when unlisted
+  const port443 = refuse(req({ host: "127.0.0.1:443", origin: "https://127.0.0.1:443" }, "POST"), "api", loop)
+  assert.equal(port443?.status, 403)
+
+  // Invalid IPv4 octets, invalid ports, and unlisted hosts are always refused
+  for (const badHost of [
+    "192.168.1.256",
+    "127.0.0.1:65536",
+    "[::1]:65536",
+    "127.0.0.1:",
+    "127.0.0.1:abc",
+    "a..b",
+    "",
+  ]) {
+    const res = refuse(req({ host: badHost }), "api", loop)
+    assert.equal(res?.status, 403, `badHost=${badHost}`)
+  }
+
+  // Single-label and .local refused on loopback, allowed on LAN bind
+  for (const host of ["studio", "box.local", "box.local."]) {
+    assert.equal(refuse(req({ host }), "api", loop)?.status, 403, `loop ${host}`)
+    assert.equal(refuse(req({ host }), "api", lanGate), undefined, `lan ${host}`)
+  }
+
+  // Non-canonical IPv4 spellings still resolve through URL fallback and are allowed as addresses
+  assert.equal(refuse(req({ host: "0177.0.0.1:4123" }), "api", loop), undefined)
+  assert.equal(refuse(req({ host: "127.1:4123" }), "api", loop), undefined)
 })
