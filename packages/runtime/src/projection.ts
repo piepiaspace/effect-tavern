@@ -11,7 +11,9 @@ import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
 import type { CompiledState } from "./state.ts"
 import { visibleOps } from "./state-walk.ts"
-import type { WindowBudgetPolicy } from "./budget.ts"
+import type { WindowBudgetPolicy, WindowView } from "./budget.ts"
+import type { StoryRow } from "./library.ts"
+import type { PipelinePolicy, StandingPlan } from "./plan.ts"
 import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
@@ -248,6 +250,17 @@ export interface Draft {
 export type Attach = { kind: "attach"; runId: RunId | null; phase: Phase | null; node?: NodeId; draft: Draft | null }
 /** The first event of an action's answer: the id of the run it started (run-gate.ts). */
 export type RunStart = { kind: "run"; runId: RunId }
+
+/** Emitted on clean completion of a story SSE stream so clients can patch the story row and standing plan/window
+ *  in place without re-fetching `GET /stories` and full `GET /card`. */
+export interface StorySync {
+  readonly kind: "synced"
+  readonly story: StoryRow
+  readonly revision: Revision
+  readonly plan?: StandingPlan
+  readonly window?: WindowView
+  readonly pipeline?: PipelinePolicy
+}
 
 export interface Failure {
   message: string

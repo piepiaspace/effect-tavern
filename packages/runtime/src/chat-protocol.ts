@@ -231,10 +231,25 @@ export const chatFailure = (cause: Cause.Cause<unknown>): ChatFailure => {
   return { message: e instanceof Error ? e.message : String(e), ...(code && { code }) }
 }
 
+const ChatRowFrame = Schema.Struct({
+  kind: Schema.Literal("chat"),
+  id: StoryId,
+  card: Schema.Null,
+  title: Schema.NullOr(Schema.String),
+  starred: Schema.Boolean,
+  settings: ChatSettings,
+  updated: Schema.Number,
+  turns: Schema.Number,
+  last: Schema.NullOr(ChatInput),
+  first: Schema.NullOr(ChatInput),
+  incident: Schema.NullOr(Schema.Struct({ conversation: StoryId, node: NodeId })),
+  busy: Schema.Boolean,
+})
+
 /** Every frame a reader of a conversation's stream decodes: the events, and the frames of the gate and the host around
  *  them (run-gate.ts `GateOut`): `created` opens a conversation, `run` names the run started, `attach` is a late
  *  reader's snapshot with the questions open, `ask` and `answered` open and close a question, `error` is the failure
- *  that ended a run. */
+ *  that ended a run, `synced` carries the settled row and revision on clean completion. */
 export const ChatFrame = Schema.Union([
   ...ChatStreamEvent.members,
   LibraryChanged,
@@ -249,6 +264,12 @@ export const ChatFrame = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("ask"), runId: RunId, ask: Schema.String, question: ChatQuestion }),
   Schema.Struct({ kind: Schema.Literal("answered"), runId: RunId, ask: Schema.String, answered: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("error"), ...ChatFailure.fields }),
+  Schema.Struct({
+    kind: Schema.Literal("synced"),
+    chat: ChatRowFrame,
+    revision: Revision,
+    inherited: Schema.optionalKey(ChatInherited),
+  }),
 ])
 export type ChatFrame = typeof ChatFrame.Type
 export const decodeChatFrame = Schema.decodeUnknownSync(ChatFrame)

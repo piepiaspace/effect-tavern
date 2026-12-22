@@ -19,7 +19,7 @@ import { checkRevision } from "./revision.ts"
 import { commandAt, decodeCommand } from "./session-command.ts"
 import { type Change, type SessionCommand, type Event, type Events, type Phase, type Session } from "./session.ts"
 import { skipAddress, turnSignal } from "./pipeline/signal.ts"
-import { Busy, type GateOut, makeRunGate, RunOver } from "./run-gate.ts"
+import { Busy, type GateOut, makeRunGate, RunOver, SUBSCRIBER_QUEUE_CAPACITY } from "./run-gate.ts"
 import { Cause, Effect, Exit, FiberHandle, Queue, Scope, Stream } from "effect"
 
 /** A turn's failure as its subscribers read it: the phase it failed in. */
@@ -113,9 +113,11 @@ interface Background {
 
 /** A background command's caller (the player's dream): its events, a failure last; closing it stops nothing. */
 const listener = () => {
-  const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
+  const q = Effect.runSync(Queue.bounded<Out, Cause.Done>(SUBSCRIBER_QUEUE_CAPACITY))
   return {
-    offer: (e: Out) => void Queue.offerUnsafe(q, e),
+    offer: (e: Out) => {
+      if (!Queue.offerUnsafe(q, e)) Queue.shutdownUnsafe(q)
+    },
     end: () => Queue.endUnsafe(q),
     events: Stream.fromQueue(q),
   }

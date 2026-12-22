@@ -31,7 +31,7 @@ const until = (what: string, ok: () => boolean, left = 500): Effect.Effect<void>
       ? Effect.sync(() => assert.fail(`never: ${what}`))
       : tick.pipe(Effect.andThen(Effect.suspend(() => until(what, ok, left - 1))))
 
-const toy = () => {
+const toy = (options?: { readonly subscriberCapacity?: number }) => {
   const store = { next: 0, nodes: new Map<number, { text: string; status: string }>() }
   const permits = Effect.runSync(Queue.unbounded<void>())
   const step = Queue.take(permits)
@@ -96,6 +96,7 @@ const toy = () => {
     () => {
       settles++
     },
+    options,
   )
   return {
     gate,
@@ -403,5 +404,38 @@ it.effect("abort ends the run in flight at once; close ends it and awaits its fi
     yield* t.gate.close
     assert.deepEqual([t.gate.current, t.ends], [undefined, ["aborted", "aborted"]])
     yield* closing.done
+  }),
+)
+
+it.effect("a stalled slow subscriber is evicted without blocking the producer or healthy subscribers", () =>
+  Effect.gen(function* () {
+    const t = toy({ subscriberCapacity: 3 })
+    const parts = ["a", "b", "c", "d", "e", "f"]
+    // Stalled subscriber: never pulls from its stream, and claims `answers: true`.
+    const stalled = t.gate.begin({ parts, ask: "still there?" }, { answers: true })
+    // Healthy concurrent subscriber: drains every event as it arrives (read-only, answers: false).
+    const healthy = t.read(t.gate.follow())
+    yield* Effect.forEach(
+      Array.from({ length: 2 + parts.length }),
+      () => Effect.sync(() => t.release(1)).pipe(Effect.andThen(tick)),
+      { discard: true },
+    )
+    const seen = yield* healthy.done
+    // Producer finished cleanly, healthy subscriber saw every part + fail-closed ask + landed!
+    assert.deepEqual(t.store.nodes.get(0), { text: "abcdef", status: "done" })
+    assert.deepEqual(t.ends, ["done"])
+    assert.ok(
+      seen.some((e) => e.kind === "asked" && e.answer === null),
+      "evicted answerer must fail closed",
+    )
+    assert.deepEqual(
+      seen.filter((e) => e.kind === "part").map((e) => e.text),
+      parts,
+    )
+    // Reading the evicted slow subscriber terminates with interrupt rather than pretending clean completion.
+    const stalledFiber = yield* Effect.forkChild(Stream.runCollect(stalled))
+    const exit = yield* Fiber.await(stalledFiber)
+    assert.equal(exit._tag, "Failure")
+    assert.equal(Cause.hasInterruptsOnly(exit.cause), true)
   }),
 )

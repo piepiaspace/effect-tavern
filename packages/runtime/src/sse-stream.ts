@@ -1,7 +1,7 @@
 // Schema-free, browser-safe SSE byte-stream decoder shared by the web client and runtime/CLI.
-import type { Attach, Failure, RunStart, TimelineEvent } from "./projection.ts"
+import type { Attach, Failure, RunStart, StorySync, TimelineEvent } from "./projection.ts"
 
-export type TurnStreamEvent = TimelineEvent | ({ kind: "error" } & Failure) | Attach | RunStart
+export type TurnStreamEvent = TimelineEvent | ({ kind: "error" } & Failure) | Attach | RunStart | StorySync
 
 /** A data-less SSE frame after the last turn event, including for actions with no events. */
 export const TURN_END_FRAME = "event: end\n\n"

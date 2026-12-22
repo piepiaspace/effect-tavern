@@ -101,10 +101,14 @@ interface Run<Cmd, Snap, Out, Q, A> {
   over: boolean
 }
 
+export const SUBSCRIBER_QUEUE_CAPACITY = 2048
+
 export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
   adapter: RunAdapter<Cmd, Ev, Snap, Fault, S, Q, A>,
   settled: () => void = () => {}, // the conversation may be idle now: its run ended, or its unheard failure was heard
+  { subscriberCapacity = SUBSCRIBER_QUEUE_CAPACITY }: { readonly subscriberCapacity?: number } = {},
 ) => {
+  const queueCapacity = Math.max(1, subscriberCapacity)
   type Out = GateOut<Ev, Fault, Q>
   type R = Run<Cmd, Snap, Out, Q, A>
   const scope = Effect.runSync(Scope.make())
@@ -112,12 +116,13 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
   let run: R | undefined
   let failed: { readonly snapshot: Snap; readonly fault: Fault } | undefined
   let asked = 0
-  /** Offered to every subscriber still there; how many took it. */
+  /** Offered to every subscriber still there; how many took it. A stalled subscriber whose bounded queue is full is
+   *  evicted and shut down without blocking the producer or healthy subscribers; its client recovers via reconnect. */
   const broadcast = (r: R, e: Out) => {
     let heard = 0
     for (const q of r.subs.keys()) {
       if (Queue.offerUnsafe(q, e)) heard++
-      else leave(r, q)
+      else evict(r, q)
     }
     return heard
   }
@@ -139,8 +144,15 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
     Queue.endUnsafe(q)
     if (answers) r.answerers--
   }
+  const evict = (r: R, q: Queue.Queue<Out, Cause.Done>) => {
+    const answers = r.subs.get(q)
+    if (answers === undefined) return
+    r.subs.delete(q)
+    Queue.shutdownUnsafe(q)
+    if (answers) r.answerers--
+  }
   const subscribe = (r: R, { answers = false }: Subscribing, first?: Out) => {
-    const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
+    const q = Effect.runSync(Queue.bounded<Out, Cause.Done>(queueCapacity))
     r.subs.set(q, answers)
     if (answers) r.answerers++
     if (first) Queue.offerUnsafe(q, first)
