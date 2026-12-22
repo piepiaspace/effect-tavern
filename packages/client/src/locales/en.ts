@@ -351,8 +351,6 @@ const en: Dict = {
     saveFailed: "Failed to save.",
     deleteFailed: "Failed to delete.",
     actionFailed: "Action failed.",
-    saving: "Saving…",
-    saved: "Saved",
     confirmDeleteItem: "Delete “{name}”?",
     clearSearch: "Clear search",
   },

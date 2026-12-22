@@ -251,6 +251,9 @@ const settled = async () => {
   await quiet()
 }
 const last = () => saves.at(-1)!
+/** The toast standing over the page while its text is not on the shelf. */
+const unsaved = () =>
+  Boolean(document.querySelector('.app-toast[aria-describedby*="workshop:unsaved"]:not([data-ending-style])'))
 
 const run = async () => {
   const openingsHost = document.createElement("div")
@@ -442,31 +445,28 @@ const run = async () => {
   await press("进阶设置")
   await press("关闭")
 
-  // Gate refusal on prompt text shows header error button + diagnostic modal, and Play stays on the page
+  // Gate refusal on prompt text shows a toast + diagnostic modal, and Play stays on the page
   const beforeRefuse = saves.length
   document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
   await quiet()
   await type("提示词正文", "盐帮。{{setvar::x::1}}")
   await settled()
-  check(
-    Boolean(document.querySelector(".workshop-error-btn")) && saves.length === beforeRefuse,
-    "a refused save shows the header error button",
-  )
+  check(unsaved() && saves.length === beforeRefuse, "a refused save says so in a toast")
   await press("关闭")
-  await press("保存失败")
+  await press(t("inspector.detail"))
   const notice = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
   check(notice.includes("没有保存") && notice.includes("unsupported-macro"), `a refused save modal says why: ${notice}`)
   await press("关闭")
+  check(unsaved(), "closing the diagnostics leaves the refused save said")
+  await press(t("common.dismiss"))
+  check(!unsaved(), "the toast can be put away")
   await press("去游玩")
-  check(Boolean(document.querySelector(".workshop-error-btn")), "Play stays on a refused save")
+  check(unsaved(), "Play stays on a refused save")
   document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
   await quiet()
   await type("提示词正文", "盐帮是城里最大的帮会。")
   await settled()
-  check(
-    !document.querySelector(".workshop-error-btn") && saves.length === beforeRefuse,
-    "text put back clears the error button",
-  )
+  check(!unsaved() && saves.length === beforeRefuse, "text put back takes the toast away")
   await press("关闭")
 
   // Check accessible names on Tab 2
@@ -700,9 +700,7 @@ const run = async () => {
   await press("关闭")
   await settled()
   check(
-    Boolean(document.querySelector(".workshop-error-btn")) &&
-      saves.length === stood &&
-      held.get("made")!.title === "终端装的",
+    unsaved() && saves.length === stood && held.get("made")!.title === "终端装的",
     "a card changed elsewhere is not written over",
   )
   await press("源码")
@@ -712,11 +710,8 @@ const run = async () => {
     "an unsaved draft is named over the shelf's source",
   )
   await press("请求预览")
-  check(
-    pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn")),
-    "a conflict keeps Preview on the manuscript",
-  )
-  await press("保存失败")
+  check(pg() === "manuscript" && unsaved(), "a conflict keeps Preview on the manuscript")
+  await press(t("inspector.detail"))
   const stale = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
   check(stale.includes("在别处被改过了"), `conflict modal explains why: ${stale}`)
   await press("重新读取")
@@ -728,9 +723,7 @@ const run = async () => {
   check(
     await until(
       () =>
-        fields("卡片名")[0]?.value === "终端装的" &&
-        flat(key("一句话简介")?.innerText) === "一句话简介" &&
-        !document.querySelector(".workshop-error-btn"),
+        fields("卡片名")[0]?.value === "终端装的" && flat(key("一句话简介")?.innerText) === "一句话简介" && !unsaved(),
     ),
     `read again, the page is the shelf's card: ${fields("卡片名")[0]?.value}`,
   )
@@ -758,7 +751,7 @@ const run = async () => {
     await until(
       () =>
         pg() === "manuscript" &&
-        !document.querySelector(".workshop-error-btn") &&
+        !unsaved() &&
         document.querySelector(".app-toast")?.textContent?.includes(t("workshop.removeFailed")),
     ),
     "failed delete notifies via toast without polluting autosave standing on ManuscriptPage",

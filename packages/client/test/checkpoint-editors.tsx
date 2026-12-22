@@ -15,6 +15,7 @@ import { cards, packs, personas } from "../src/library.ts"
 import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
+import { AppToasts } from "../src/toast.tsx"
 import { ManuscriptPage } from "../src/workshop.tsx"
 import { quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
@@ -47,6 +48,7 @@ const at = read(page)
 render(
   () => (
     <>
+      <AppToasts />
       <Show when={at() === "settings"}>
         <Settings />
       </Show>
@@ -491,7 +493,7 @@ const run = async () => {
     "a rejected workshop revision blocks snapshot actions",
   )
   await click(t("checkpoint.title"))
-  await click(t("workshop.failed"))
+  await click(t("inspector.detail"))
   await click(t("workshop.reread"))
   check(title().value === "Editor B", "reread shows the other editor's saved text")
 
@@ -539,7 +541,7 @@ const run = async () => {
   )
   check(
     !document.querySelector('[aria-labelledby="workshop-openings"] .workshop-block') &&
-      !document.querySelector(".workshop-error-btn") &&
+      !document.querySelector('.app-toast[aria-describedby*="workshop:unsaved"]:not([data-ending-style])') &&
       title().value === "Baseline" &&
       trigger.dataset.status === "clean" &&
       trigger.title !== t("checkpoint.reloadFailed") &&

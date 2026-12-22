@@ -21,8 +21,9 @@ export const WorkshopDiagnosticsModal = (props: {
   notice: UnsavedStanding | null
   onRetry: () => void
   onReread: () => void
+  onClose: () => void
 }) => (
-  <Modal title={t("workshop.errorDetails")} controller={props.controller}>
+  <Modal title={t("workshop.errorDetails")} controller={props.controller} onClose={props.onClose}>
     <Show when={props.notice}>
       {(n) => (
         <>

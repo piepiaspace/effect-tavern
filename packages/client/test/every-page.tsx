@@ -112,6 +112,26 @@ runBrowserFixture(
         requestCardTab(tab)
         open("card")
       })
+    // an edit saves itself, and says so by nothing: no part of the page moves from the edit to the shelf holding it
+    await visit("manuscript", "manuscript/autosave", () => editCard(FERRY))
+    const parts = [".workshop-page > header", ".workshop-end", ".wtabs", ".policy-scope"]
+    const places = () =>
+      JSON.stringify(parts.map((part) => document.querySelector(part)?.getBoundingClientRect().toJSON() as unknown))
+    const [stood, moved] = [places(), new Set<string>()]
+    let watching = true
+    const watch = () => {
+      if (places() !== stood) moved.add(places())
+      if (watching) requestAnimationFrame(watch)
+    }
+    watch()
+    const title = document.querySelector<HTMLTextAreaElement>(".workshop-title")!
+    title.value += "夜"
+    title.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    const shelved = async () => (await req("GET /cards")).some((c) => c.title === title.value)
+    check(await until(shelved), "the edit saves itself")
+    await quiet()
+    watching = false
+    check(moved.size === 0, `an autosave moves the page: ${stood} to ${[...moved].join(", ")}`)
   },
   { snapshot: () => visited },
 )

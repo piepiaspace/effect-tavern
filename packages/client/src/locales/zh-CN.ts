@@ -350,8 +350,6 @@ const zh = {
     saveFailed: "保存失败。",
     deleteFailed: "删除失败。",
     actionFailed: "操作失败。",
-    saving: "保存中…",
-    saved: "已保存",
     confirmDeleteItem: "删除「{name}」？",
     clearSearch: "清除搜索",
   },

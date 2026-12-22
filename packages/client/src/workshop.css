@@ -413,11 +413,6 @@
   }
 }
 
-.workshop-error-btn {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 /* Desktop fixed-viewport two-column desk */
 @media (height > 36rem) {
   @container stage (width >= 56rem) {

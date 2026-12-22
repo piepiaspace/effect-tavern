@@ -53,7 +53,8 @@ import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
 
 export const DELAY = 800
-type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
+/** What the page has to say of its saves: nothing, unless one did not go through. */
+type Standing = { is: "clean" } | UnsavedStanding
 const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const standingOf = (e: unknown): Standing => {
   const code = e instanceof Error && "code" in e ? e.code : undefined
@@ -83,16 +84,15 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
         if (letGone) return true
         const next = cardOf(read, manuscript)
         if (same(next, shelf)) {
-          if (failed) say({ is: "saved" }) // text put back as the shelf holds it takes the notice with it
+          if (failed) say({ is: "clean" }) // text put back as the shelf holds it takes the notice with it
           failed = false
           return true
         }
-        say({ is: "saving" })
         try {
           rev = await saveCard(next, rev, last)
           shelf = next
+          if (failed) say({ is: "clean" })
           failed = false
-          say({ is: "saved" })
           wrote()
         } catch (e) {
           failed = true
@@ -107,7 +107,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
     manuscript: () => manuscript,
     write: (next: Manuscript) => {
       manuscript = next
-      if (!failed) say({ is: "clean" })
       clearTimeout(timer)
       timer = setTimeout(() => void save(), DELAY)
     },
@@ -243,9 +242,22 @@ export const ManuscriptPage = () => {
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
   const errorDialog = dialogHandle()
+  // a save that went through says nothing; one that did not says so over the page, never in its layout, and stays said
+  // until it goes through or the author puts it away
+  const UNSAVED = "workshop:unsaved"
+  const sayUnsaved = (s: UnsavedStanding) =>
+    notify.error(t(NOTICE[s.is]), {
+      id: UNSAVED,
+      duration: Infinity,
+      action: { label: t("inspector.detail"), onAction: () => void errorDialog.open() },
+    })
+  let said: Standing = { is: "clean" } // as last reported: the signal's read is one flush behind it
   const reportStanding = (next: Standing) => {
+    said = next
     setStanding(next)
-    if (!unsaved(next)) errorDialog.close()
+    if (unsaved(next)) return sayUnsaved(next)
+    notify.dismiss(UNSAVED)
+    errorDialog.close()
   }
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
@@ -268,8 +280,7 @@ export const ManuscriptPage = () => {
     )
     setManuscript(owner.desk.manuscript())
     setInstalls((n) => n + 1)
-    setStanding({ is: "clean" })
-    errorDialog.close()
+    reportStanding({ is: "clean" })
     if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
   }
@@ -316,8 +327,13 @@ export const ManuscriptPage = () => {
       )
       return () => {
         active = undefined
-        dismissDraft()
-        void owner.desk?.save()
+        said = { is: "clean" }
+        // the toaster flushes, which an effect may not do
+        queueMicrotask(() => {
+          dismissDraft()
+          notify.dismiss(UNSAVED)
+        })
+        void owner.desk?.save().then((ok) => ok || notify.error(t("common.saveFailed")))
       }
     },
   )
@@ -452,16 +468,6 @@ export const ManuscriptPage = () => {
           </TabsList>
         </Show>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
-          <Show when={standing().is === "saving" || standing().is === "saved"}>
-            <span class="text-caption text-ink-3" role="status">
-              {t(standing().is === "saving" ? "common.saving" : "common.saved")}
-            </span>
-          </Show>
-          <Show when={notice()}>
-            <button type="button" class="btn sm workshop-error-btn" onClick={() => void errorDialog.open()}>
-              {t("workshop.failed")}
-            </button>
-          </Show>
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
@@ -638,6 +644,9 @@ export const ManuscriptPage = () => {
         notice={notice()}
         onRetry={() => void here()?.desk?.save()}
         onReread={reread}
+        onClose={() => {
+          if (unsaved(said)) sayUnsaved(said)
+        }}
       />
     </Tabs>
   )

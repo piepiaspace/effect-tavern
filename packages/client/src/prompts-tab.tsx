@@ -585,28 +585,21 @@ export const PromptsTab = (props: PromptsTabProps) => {
         addDisabled={!ready()}
         onAdd={createPrompt}
         transfer={
-          <>
-            <Show when={saving()}>
-              <span class="text-caption text-ink-3" role="status">
-                {t("common.saving")}
-              </span>
-            </Show>
-            <Show when={props.source === "pack" ? props : undefined}>
-              {(packProps) => (
-                <TabTransferMenu
-                  pack={packProps().pack}
-                  sections={["entries"]}
-                  canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
-                  fileTag="prompts"
-                  beforeTransfer={flushSave}
-                  onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
-                  onNotice={(n) => {
-                    if (n.error) setSaveError(n)
-                  }}
-                />
-              )}
-            </Show>
-          </>
+          <Show when={props.source === "pack" ? props : undefined}>
+            {(packProps) => (
+              <TabTransferMenu
+                pack={packProps().pack}
+                sections={["entries"]}
+                canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
+                fileTag="prompts"
+                beforeTransfer={flushSave}
+                onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
+                onNotice={(n) => {
+                  if (n.error) setSaveError(n)
+                }}
+              />
+            )}
+          </Show>
         }
       />
 
@@ -746,12 +739,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     </Show>
 
                     <div class="flex items-center gap-2 min-h-[46px] ms-auto min-[72rem]:gap-3">
-                      <Show when={saving()}>
-                        <span class="text-caption text-ink-3" role="status">
-                          {t("common.saving")}
-                        </span>
-                      </Show>
-
                       <Show when={showAdvanced()}>
                         <Popover>
                           <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
