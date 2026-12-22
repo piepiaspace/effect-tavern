@@ -112,7 +112,7 @@ export const Sidebar = (props: {
   const offered = createMemo(() => spare(allTags(), at() ?? "", tq()), { equals: sameStrings })
   const tagsOf = (f: (ws: readonly string[]) => readonly string[]) => {
     const c = at()
-    if (c !== null) void putLocalMetadata(c, (l) => withTags(l, f))
+    if (c !== null) void putLocalMetadata(c, (l) => withTags(l, f)).catch(() => notify.error(t("common.saveFailed")))
   }
   const attach = (w: string) => tagsOf((ws) => [...ws, w])
   let tagBox: HTMLInputElement | undefined

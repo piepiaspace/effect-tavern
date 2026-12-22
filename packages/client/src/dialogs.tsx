@@ -141,7 +141,9 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     openSettings("personas")
   }
   /** Resetting a story re-resolves the card or library default on the server. */
-  const pick = async (id: PersonaId | null | undefined) => {
+  const pick = (id: PersonaId | null | undefined) =>
+    void writePick(id).catch(() => notify.error(t("common.saveFailed")))
+  const writePick = async (id: PersonaId | null | undefined) => {
     const c = cardId()
     if (c === null || !enabled()) return
     const tab = activeOf(allTabs())
@@ -385,7 +387,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                     if (choice !== null) {
                       e.preventDefault()
                       picker.close()
-                      void pick(pickOf(choice))
+                      pick(pickOf(choice))
                     }
                   }
                 }}
@@ -409,7 +411,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                 onValueChange={(value) => {
                   const choice = value ?? picked()
                   picker.close()
-                  if (choice !== null) void pick(pickOf(choice))
+                  if (choice !== null) pick(pickOf(choice))
                 }}
               >
                 <Show when={showFollow()}>
