@@ -124,6 +124,7 @@
     height: 22px;
     aspect-ratio: 1 / 1;
     border-radius: var(--radius-pill);
+    corner-shape: round;
     background: var(--surface-2);
     box-shadow:
       0 0 0 1.5px var(--surface-1),
@@ -385,7 +386,8 @@
     min-width: 156px;
     max-width: 100%;
     padding: var(--space-4) var(--space-4) var(--space-3);
-    border-radius: var(--radius-card);
+    border-radius: var(--smooth-card);
+    corner-shape: var(--corner);
     &:active {
       scale: 0.97;
     }
@@ -401,6 +403,7 @@
     width: 100%;
     padding: var(--space-5) var(--space-4) var(--space-4);
     border-radius: inherit;
+    corner-shape: inherit;
     --stack-spread: 1.18;
     &:active:not(:disabled) {
       scale: 0.985;
@@ -743,6 +746,7 @@
     width: 100%;
     padding: var(--space-2);
     border-radius: var(--radius);
+    corner-shape: round;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -1058,7 +1062,8 @@
   }
   .portrait-card-frame {
     aspect-ratio: 3 / 4;
-    border-radius: var(--radius-card);
+    border-radius: var(--smooth-card);
+    corner-shape: var(--corner);
     background: var(--surface-2);
     > .media-img {
       object-position: 50% 20%;
@@ -1348,7 +1353,8 @@
   }
   .stage-card {
     --head: var(--strip);
-    border-radius: var(--radius-dialog);
+    border-radius: var(--smooth-dialog);
+    corner-shape: var(--corner);
     box-shadow: var(--shadow-2);
   }
   /* a minimal stage on the reader (shell.tsx `bare`): no strip, no sidebar, the stage card the whole window */
@@ -1428,7 +1434,8 @@
     inset: 0 auto 8px 0;
     width: var(--side-w);
     z-index: 1;
-    border-radius: 0 var(--radius-dialog) var(--radius-dialog) 0;
+    border-radius: 0 var(--smooth-dialog) var(--smooth-dialog) 0;
+    corner-shape: var(--corner);
     translate: 0 0;
     opacity: 1;
     overflow: hidden;
@@ -1609,7 +1616,8 @@
       max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2 * var(--space-5));
       margin: auto;
       padding: 0;
-      border-radius: var(--radius-dialog);
+      border-radius: var(--smooth-dialog);
+      corner-shape: var(--corner);
     }
   }
 }
@@ -1636,7 +1644,8 @@
       max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2 * var(--space-5));
       margin: auto;
       padding: 0;
-      border-radius: var(--radius-dialog);
+      border-radius: var(--smooth-dialog);
+      corner-shape: var(--corner);
     }
   }
 }
@@ -1647,7 +1656,8 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   border: 1px dashed var(--line-strong);
   background: var(--surface-1);
   color: var(--ink-2);
@@ -1896,6 +1906,7 @@
 .update-progress-fill {
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--ink);
   transition: width var(--dur-1) var(--ease);
   &[data-indeterminate] {

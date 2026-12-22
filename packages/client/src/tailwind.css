@@ -74,13 +74,6 @@
   --leading-body: var(--leading-body);
   --leading-prose: var(--leading-prose);
 
-  /* Radius */
-  --radius-sm: var(--radius-sm);
-  --radius-base: var(--radius);
-  --radius-card: var(--radius-card);
-  --radius-dialog: var(--radius-dialog);
-  --radius-pill: var(--radius-pill);
-
   /* Shadows */
   --shadow-1: var(--shadow-1);
   --shadow-2: var(--shadow-2);
@@ -93,6 +86,24 @@
   --spacing-control-lg: var(--control-lg);
   --container-measure: var(--measure);
   --container-measure-max: var(--measure-max);
+}
+
+/* Corners: radius and shape together (tokens.css), so a utility over a component's corner replaces both. */
+@utility rounded-card {
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+}
+@utility rounded-base {
+  border-radius: var(--radius);
+  corner-shape: round;
+}
+@utility rounded-sm {
+  border-radius: var(--radius-sm);
+  corner-shape: round;
+}
+@utility rounded-pill {
+  border-radius: var(--radius-pill);
+  corner-shape: round;
 }
 
 /* Retina-aware inset hairlines (0.5px on >=2x displays, 1px under prefers-contrast: more; outside the box model). */

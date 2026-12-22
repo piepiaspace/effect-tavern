@@ -195,7 +195,8 @@
         justify-self: center;
         gap: var(--space-3);
         .well {
-          border-radius: var(--radius-card);
+          border-radius: var(--smooth-card);
+          corner-shape: var(--corner);
           background: var(--alpha-1);
         }
         .wscroll {

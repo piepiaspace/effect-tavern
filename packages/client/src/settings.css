@@ -177,7 +177,8 @@
     .nav-group {
       display: flex;
       flex-direction: column;
-      border-radius: var(--radius-card);
+      border-radius: var(--smooth-card);
+      corner-shape: var(--corner);
       background: var(--surface-2);
       box-shadow: var(--shadow-1);
       overflow: hidden;
@@ -473,7 +474,8 @@
 }
 .setting-card {
   padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   display: flex;
@@ -901,7 +903,8 @@
 }
 .hat-inner.wrapped {
   padding: var(--space-3);
-  border-radius: calc(var(--radius-card) + var(--space-1));
+  border-radius: calc((var(--radius-card) + var(--space-1)) * var(--smooth));
+  corner-shape: var(--corner);
   background: var(--alpha-1);
   box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
 }
@@ -970,7 +973,8 @@
 .msg-capsule {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   transition: box-shadow var(--dur-2) var(--ease);
@@ -1156,7 +1160,8 @@
   order: 1;
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   padding: var(--space-4);
@@ -1228,7 +1233,8 @@
   order: 2;
 }
 .general-group {
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   overflow: hidden;
@@ -1316,7 +1322,8 @@
   gap: var(--space-2);
   height: 46px;
   padding: 0 var(--space-4);
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   color: var(--ink);
@@ -1390,7 +1397,8 @@
       flex-direction: column;
       gap: var(--space-4);
       padding: var(--space-5) var(--space-3);
-      border-radius: var(--radius-dialog);
+      border-radius: var(--smooth-dialog);
+      corner-shape: var(--corner);
       background: var(--surface-1);
       box-shadow: var(--shadow-1);
       .nav-group {
@@ -1399,7 +1407,8 @@
     }
     &[data-pane] :is(.master-card, .detail-card) {
       display: flex;
-      border-radius: var(--radius-dialog);
+      border-radius: var(--smooth-dialog);
+      corner-shape: var(--corner);
       box-shadow: var(--shadow-1);
     }
     .detail-card {

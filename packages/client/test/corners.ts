@@ -23,10 +23,16 @@ const key = (el: Element) => el.matches("button, a[href], [role=button], [role=o
 const clips = (style: CSSStyleDeclaration) => style.overflowX !== "visible"
 const name = (el: Element) => [el.tagName.toLowerCase(), ...[...el.classList].slice(0, 3)].join(".")
 
+const continuous = (style: CSSStyleDeclaration, corner: string) => {
+  const shape = style.getPropertyValue(corner.replace("radius", "shape").replace("border", "corner"))
+  return shape !== "" && shape !== "round" && shape !== "superellipse(1)"
+}
+/** The corner on the ruler: a continuous one is drawn longer by `--smooth` (tokens.css). */
 const radius = (style: CSSStyleDeclaration, corner: string, box: DOMRect) => {
   const value = style.getPropertyValue(corner).split(" ")[0]
   const length = value.endsWith("%") ? (parseFloat(value) / 100) * box.width : parseFloat(value) || 0
-  return Math.min(length, box.width / 2, box.height / 2)
+  const smooth = continuous(style, corner) ? parseFloat(style.getPropertyValue("--smooth")) : 1
+  return Math.min(length / smooth, box.width / 2, box.height / 2)
 }
 
 export const strayCorners = (root: ParentNode = document): string[] => {
@@ -37,6 +43,13 @@ export const strayCorners = (root: ParentNode = document): string[] => {
     if (!drawn(el, style) && !key(el)) continue
     const box = el.getBoundingClientRect()
     if (box.width < 8 || box.height < 8) continue
+    for (const [corner] of CORNERS) {
+      const length = style.getPropertyValue(corner).split(" ")[0]
+      if (!continuous(style, corner) || length === "0px") continue
+      const ruler = parseFloat(length) / parseFloat(style.getPropertyValue("--smooth"))
+      if (length.endsWith("%") || ruler < 12 || ruler % 4 !== 0)
+        stray.add(`${name(el)}: ${length} drawn with a card's continuous corner`)
+    }
     let outer = el.parentElement
     let clipped = false
     let around: CSSStyleDeclaration | undefined

@@ -50,6 +50,22 @@ const ruled =
 
 const literal = /(?<![\w.-])-?(\d*\.)?\d+(px|rem)\b/
 
+/** A continuous corner is a radius and a shape: one without the other is a rounder card, or a dented one. */
+test("a card's and a dialog's radius come with their shape", () => {
+  const bare: string[] = []
+  for (const f of readdirSync(src)) {
+    if (f === "tokens.css" || !f.endsWith(".css")) continue
+    const text = readFileSync(join(src, f), "utf8")
+    for (const m of text.matchAll(/border-radius:\s*([^;]*);\s*([^;]*;)?/g)) {
+      const shape = m[1] === "inherit" ? "inherit" : /--smooth|--radius-(card|dialog)/.test(m[1]) ? "var(--corner)" : ""
+      if (!shape || (m[2]?.startsWith(`corner-shape: ${shape}`) && (shape === "inherit" || m[1].includes("--smooth"))))
+        continue
+      bare.push(`${f}:${text.slice(0, m.index).split("\n").length} ${m[0]}`)
+    }
+  }
+  assert.deepEqual(bare, [], `corners without their shape:\n${bare.join("\n")}`)
+})
+
 const off: string[] = []
 
 // Color literals live in tokens.css only (exempting alpha-only mask / mask-image declarations).

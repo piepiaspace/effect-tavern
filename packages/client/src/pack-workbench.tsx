@@ -20,7 +20,7 @@ export const ROW_CLS = {
 
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
-  palBox: "prompt-palette-box mb-1 p-1 rounded-[calc(var(--radius-card)+var(--space-1))] bg-alpha-1",
+  palBox: "prompt-palette-box mb-1 p-1 bg-alpha-1",
   palHead:
     "prompt-palette-head w-full flex items-center gap-3 min-h-[40px] py-2 px-3 rounded-card text-ink text-start cursor-pointer",
   palTrig:

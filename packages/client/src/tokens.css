@@ -171,6 +171,17 @@
   --composer-foot: calc(var(--space-4) + var(--safe-bottom));
   --radius-dialog: 16px;
   --radius-pill: 999px;
+  /* a card's and a dialog's corner is continuous where the browser draws one: the curve starts earlier along the edge and
+     its apex stays where the ruler's own arc has it, so the ruler and its gaps hold. Radius and shape go together
+     (test/tokens.test.ts); a pill, a disc and the small radii stay arcs */
+  --smooth: 1;
+  --corner: round;
+  @supports (corner-shape: superellipse(1.67)) {
+    --smooth: 1.5;
+    --corner: superellipse(1.67);
+  }
+  --smooth-card: calc(var(--radius-card) * var(--smooth));
+  --smooth-dialog: calc(var(--radius-dialog) * var(--smooth));
 
   /* controls */
   --control: 32px;

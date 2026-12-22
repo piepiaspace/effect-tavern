@@ -41,7 +41,8 @@
   color: inherit;
   font-size: var(--text-body);
   line-height: var(--leading-body);
-  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  border-radius: var(--smooth-dialog) var(--smooth-dialog) 0 0;
+  corner-shape: var(--corner);
   box-shadow: var(--shadow-sheet);
   outline: none;
   @media (width < 72rem) {
@@ -443,7 +444,8 @@
 
 .options {
   padding: var(--space-1) 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-3);
   box-shadow: var(--shadow-1);
 }
@@ -556,7 +558,8 @@
   );
   padding: var(--space-1);
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   color: inherit;
   box-shadow: var(--shadow-pop);
   overflow-y: auto;
@@ -702,7 +705,8 @@
     max-width: none;
     max-height: calc(100dvh - 3 * var(--space-6));
     padding-bottom: max(var(--safe-bottom), var(--space-4));
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    border-radius: var(--smooth-card) var(--smooth-card) 0 0;
+    corner-shape: var(--corner);
     background: var(--surface-3);
     box-shadow: var(--shadow-sheet);
     transition: opacity var(--dur-3) ease-out;
@@ -728,7 +732,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
-  border-radius: var(--radius-dialog);
+  border-radius: var(--smooth-dialog);
+  corner-shape: var(--corner);
   background: var(--surface-3);
   color: inherit;
   box-shadow: var(--shadow-pop);
@@ -794,7 +799,8 @@ textarea.field {
 }
 
 .tile {
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   transition:
@@ -858,7 +864,8 @@ textarea.field {
     height: fit-content;
     max-height: 80dvh;
     margin: auto;
-    border-radius: var(--radius-dialog);
+    border-radius: var(--smooth-dialog);
+    corner-shape: var(--corner);
     box-shadow: var(--shadow-pop);
     transition:
       opacity var(--dur-2) ease-out,
