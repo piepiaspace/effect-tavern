@@ -799,3 +799,30 @@ test("dead fields and band gaps are reported", () => {
   )
   assert.ok(diagnostics.some((d) => d.rule === "band-gap" && d.message.includes("3..5")))
 })
+
+test("unwired-condition: a condition in words is said until a gate carries it out", () => {
+  const never = { any: [] }
+  const card: Card = {
+    ...base,
+    state: bondState,
+    fiction: [
+      { id: "wish", text: "a", condition: "熟络以后", when: never },
+      { id: "bare", text: "b", condition: "熟络以后" },
+      { id: "done", text: "c", condition: "熟络以后", when: { path: "bond", op: "gte", value: 8 } },
+      { id: "off", text: "d", condition: "熟络以后", when: never, enabled: false },
+      { id: "parked", text: "e", when: never },
+    ],
+    lore: [
+      { id: "wish", title: "一", text: "a", condition: "告白以后", unlock: never },
+      { id: "bare", title: "二", text: "b", condition: "告白以后" },
+      { id: "done", title: "三", text: "c", condition: "告白以后", unlock: { path: "bond", op: "gte", value: 8 } },
+    ],
+  }
+  assert.deepEqual(said(card, "unwired-condition"), [
+    'warn fiction.wish.when: "熟络以后" is not wired yet: the entry stays out of play',
+    'warn fiction.bare.when: "熟络以后" has no gate: the entry is in play whatever the state',
+    'warn lore.wish.unlock: "告白以后" is not wired yet: the entry stays out of play',
+    'warn lore.bare.unlock: "告白以后" has no gate: the entry is in play whatever the state',
+  ])
+  assert.ok(!lint(card).some((d) => d.rule === "band-gap" || d.level === "error"))
+})

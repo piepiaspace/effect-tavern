@@ -356,7 +356,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // Determine path, opening state, and initial state
   const greetingsMeta = card.greetings.map((g, index) => ({
     index,
-    label: shownGreeting(g).text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
+    label: g.title?.trim() || shownGreeting(g).text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
     noteOnly: !!g.note?.trim(),
   }))
   const scene = opening?.scene && previewScene(opening.scene, opening, card, compiledState)

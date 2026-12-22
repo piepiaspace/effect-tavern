@@ -60,6 +60,9 @@ export const lookup = (s: State, path: string): unknown => {
   return hasAtPointer(root, pointer) ? getAtPointer(root, pointer) : undefined
 }
 
+/** `{ any: [] }`: the card's way of saying "not in play". */
+export const isNever = (c: Cond): boolean => "any" in c && c.any.length === 0
+
 export const holds = (c: Cond, s: State, events: readonly string[] = []): boolean => {
   if ("all" in c) return c.all.every((x) => holds(x, s, events))
   if ("any" in c) return c.any.some((x) => holds(x, s, events))

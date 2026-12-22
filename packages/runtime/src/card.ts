@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Cond } from "./cond.ts"
-import { Fragment } from "./fragment.ts"
+import { conditionNotes, Fragment } from "./fragment.ts"
 import { CardId } from "./ids.ts"
 import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeMisplaced } from "./lore.ts"
 import { Media } from "./media.ts"
@@ -55,6 +55,7 @@ export const drawn = (node: ResolvedNode, whens: readonly (Cond | undefined)[] =
 
 export const LoreEntry = Schema.Struct({
   ...entryFields,
+  ...conditionNotes,
   text: Schema.optionalKey(Schema.String),
   layers: Schema.optionalKey(Schema.Array(Schema.String)),
   unlock: Schema.optionalKey(Schema.Union([Cond, Schema.Array(Cond)])),
@@ -118,16 +119,20 @@ export const wornPersona = <W extends { readonly yields?: boolean | undefined }>
 
 // ───────── Greetings, Passages, Card ─────────
 
-export const Greeting = Schema.Struct({
+const nodeFields = {
   text: Schema.optionalKey(Schema.String),
   note: Schema.optionalKey(Schema.String),
   patches: Schema.optionalKey(JsonPatchSchema),
   events: Schema.optionalKey(Schema.Array(Schema.String)),
+}
+export const Greeting = Schema.Struct({
+  title: Schema.optionalKey(Schema.String), // the opening's name where a player picks one; never sent
+  ...nodeFields,
 })
 export type Greeting = typeof Greeting.Type
 
 export const Passage = Schema.Struct({
-  ...Greeting.fields,
+  ...nodeFields,
   when: Cond,
   boundary: Schema.optionalKey(Schema.Boolean), // opens a new transcript window (a chapter break); state folds on
   end: Schema.optionalKey(Schema.Boolean),

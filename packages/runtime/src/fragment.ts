@@ -16,6 +16,13 @@ import { Cond, holds, expandState, type State } from "./cond.ts"
 import type { CardPersona } from "./card.ts"
 import type { SourceRef } from "./trace.ts"
 
+/** What an author says of a gated entry in plain words: read by people and by the agent that wires the gate, never by
+ *  the runtime and never sent to a model in play. An entry still waiting for its gate carries `{ any: [] }`. */
+export const conditionNotes = {
+  condition: Schema.optionalKey(Schema.String), // when the author wants it in play
+  group: Schema.optionalKey(Schema.String), // the family it is shown under (`理的态度`); order and gates are its own
+}
+
 export const Fragment = Schema.Struct({
   id: Schema.String,
   text: Schema.optionalKey(Schema.String),
@@ -23,6 +30,7 @@ export const Fragment = Schema.Struct({
   role: Schema.optionalKey(Schema.Literals(["system", "user", "assistant"])),
   enabled: Schema.optionalKey(Schema.Boolean),
   when: Schema.optionalKey(Cond),
+  ...conditionNotes,
   // GLOSSARY Head / Tail: no depth, only head or tail. head (absent) = the shared prefix; tail = the end of the narrate request,
   // after this turn's directives and before the hat's tail (request.ts); no other stage reads a tail fragment
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),

@@ -6,7 +6,8 @@ import { Schema, SchemaIssue } from "effect"
 import type { Card } from "./card.ts"
 import { normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
-import { type Cond, holds, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
+import { conditionLint } from "./condition-lint.ts"
+import { type Cond, holds, isNever, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
 import {
   classifyCatalogBase,
   isMediaCatalog,
@@ -238,7 +239,6 @@ const satisfiable = (c: Cond, compiled: CompiledState): boolean => {
     return subsets.some((es) => safely(c, scope, es))
   })
 }
-const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: the card's way of saying "not in play"
 
 // ───────── prose: the lexicon matcher (polish.ts) over the card's own text ─────────
 const loreTexts = loreTextSlots
@@ -685,7 +685,7 @@ const rules: Rule[] = [
   (card, compiled) =>
     card.lore.map(normalizeLore).flatMap((e): Diagnostic[] => {
       const cs = unlocks(e)
-      if (cs[0] && NEVER(cs[0])) return [] // deliberately out of play
+      if (cs[0] && isNever(cs[0])) return [] // deliberately out of play
       let floor = 0
       while (floor < cs.length && satisfiable({ all: cs.slice(0, floor + 1) }, compiled)) floor++
       const out: Diagnostic[] = []
@@ -710,6 +710,7 @@ const rules: Rule[] = [
         })
       return out
     }),
+  conditionLint,
   // The narrator never sees a number: a field next to a digit or a comparison in the text is a band written as prose.
   (card, compiled) =>
     prose(
