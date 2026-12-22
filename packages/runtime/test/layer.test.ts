@@ -409,17 +409,20 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       }),
     })
     assert.deepEqual(reworded.theaters.find((p) => p.id === "q")!.text, "Q {{x}}")
-    // An ensemble card can run a theater with an unbound character name.
+    // An ensemble card cannot bind the user hole brought in by a pack.
     const ensemble = resolve(
-      { ...chat, greetings: [], lore: [] },
+      { ...chat, hasPlayerCharacter: false, greetings: [], lore: [] },
       {
+        persona: { name: "阿青", text: "" },
+        local: here({ names: { user: "local" } }),
         pack: row("base", {
-          theaters: [{ id: ProductId.make("aside"), text: "{{char}} 的旁白" }],
+          names: { user: "pack" },
+          theaters: [{ id: ProductId.make("aside"), text: "{{char}} 对 {{user}} 的旁白" }],
         }),
       },
     )
-    assert.deepEqual(ensemble.holes, ["char"])
-    assert.equal(ensemble.theaters.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
+    assert.deepEqual(ensemble.holes, ["char", "user"])
+    assert.equal(ensemble.theaters.find((p) => p.id === "aside")!.text, "{{char}} 对 {{user}} 的旁白")
   }
   // The shared frame sees the resolved identity and card-owned standing text.
   {

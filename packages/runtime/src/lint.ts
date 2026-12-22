@@ -4,7 +4,7 @@
 // the text). Rules are the list at the bottom; there is no plugin system and no config.
 import { Schema, SchemaIssue } from "effect"
 import type { Card } from "./card.ts"
-import { hasCardPersona, normalizeLore } from "./card.ts"
+import { normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
 import { type Cond, holds, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
 import {
@@ -16,7 +16,8 @@ import {
   mediaFileError,
   mediaFocusError,
 } from "./media.ts"
-import { HOLE, unfilled } from "./names.ts"
+import { lintNames } from "./lint-names.ts"
+import { HOLE } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
 import {
@@ -349,28 +350,7 @@ const bgmShapeOk = (t: Theater) => {
 // ───────── the rules ─────────
 
 const rules: Rule[] = [
-  (card) =>
-    card.persona && !hasCardPersona(card)
-      ? [
-          {
-            rule: "empty-persona",
-            level: "error",
-            path: "persona",
-            message: "give the player character a name or a profile",
-          },
-        ]
-      : [],
-  (card) =>
-    card.names && Object.hasOwn(card.names, "user")
-      ? [
-          {
-            rule: "reserved-name",
-            level: "error",
-            path: "names.user",
-            message: "move the player character's name to persona.name",
-          },
-        ]
-      : [],
+  lintNames,
   // `state`, `lore`, `derived` and `meta` are the namespaces a Cond reads (cond.ts): a field so named is never reached.
   (card) =>
     Object.keys(obj(card.state?.schema.properties) ?? {})
@@ -513,19 +493,6 @@ const rules: Rule[] = [
         level: "error" as const,
         path: `${zone}.${id}`,
         message: `${id} is declared twice`,
-      })),
-    ),
-  // A hole with no default: it goes out as the literal `{{key}}` (names.ts) until a pack or the player names it, so a
-  // typo (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. The
-  // effective persona supplies `user`.
-  (card) =>
-    named(card).flatMap(([path, t]) =>
-      unfilled(t.replace(STATE_HOLE, ""), { user: "", ...card.names }).map((k) => ({
-        rule: "unfilled-name",
-        level: "warn" as const,
-        path,
-        message: `{{${k}}} has no default in the card's names`,
-        hint: "give it in `names`; a pack or the player can still override it",
       })),
     ),
   // The ecosystem's scripted macros are not holes: nothing expands them, so the model would read them as written.

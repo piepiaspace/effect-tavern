@@ -7,6 +7,10 @@ export const Name = Schema.String.check(Schema.makeFilter((v) => nameOk(v) || "a
 export const Names = Schema.Record(Schema.String, Name)
 export type Names = typeof Names.Type
 
+/** Only the active persona can bind this name. Static names maps may not declare it. */
+export const USER_NAME = "user"
+export const isManagedName = (key: string): boolean => key === USER_NAME
+
 export const HOLE = /\{\{\s*([A-Za-z_]\w*)\s*\}\}/g
 /** The holes in a text: deduplicated, in order of appearance. */
 export const holes = (text: string): string[] => [...new Set(Array.from(text.matchAll(HOLE), (m) => m[1]))]

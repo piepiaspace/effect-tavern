@@ -16,7 +16,7 @@ import {
 import { cardTextSlots } from "@effect-tavern/runtime/src/card-slots.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
-import { holes } from "@effect-tavern/runtime/src/names.ts"
+import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
@@ -158,11 +158,11 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
     .join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)
-  return found.filter((k) => k !== "user")
+  return found.filter((k) => !isManagedName(k))
 }
 
 const NAME_KEY_RE = /^[A-Za-z_]\w*$/
-export const validNameKey = (key: string): boolean => NAME_KEY_RE.test(key) && key !== "user"
+export const validNameKey = (key: string): boolean => NAME_KEY_RE.test(key) && !isManagedName(key)
 
 export const withCardName = (m: Manuscript, nameKey: string, value: string): Manuscript => {
   if (value === "") {

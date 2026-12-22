@@ -316,7 +316,28 @@ test("catalogs: an item's `when` is checked; a theater naming no catalog and dup
   assert.ok(lint({ ...base, names: { user: "张三" } }).some((d) => d.path === "names.user" && d.level === "error"))
 })
 
-test("unfilled-name: a hole the card gives no default, wherever its text is; `user` needs none", () => {
+test("user binding depends on the active persona, with one warning per unnamed default", () => {
+  const addressed = { ...base, greetings: [{ text: "你好，{{user}}" }], guard: ["{{ user }}"] }
+  const persona = { text: "无名剑客" }
+  assert.deepEqual(of(addressed), [])
+  assert.deepEqual(of({ ...addressed, persona: { name: "阿青" } }), [])
+  assert.deepEqual(of({ ...base, persona }), [])
+  for (const name of ["", "  ", "bad\nname"]) {
+    assert.deepEqual(of({ ...addressed, persona: { ...persona, name } }), ["warn unnamed-persona persona"])
+  }
+  assert.deepEqual(of({ ...addressed, persona }), ["warn unnamed-persona persona"])
+  assert.deepEqual(of({ ...addressed, hasPlayerCharacter: false }), [
+    "error unbound-user greetings[0].text",
+    "error unbound-user guard[0]",
+  ])
+  for (const profile of [persona, {}]) {
+    assert.deepEqual(of({ ...base, hasPlayerCharacter: false, persona: profile }), [
+      "error persona-without-player persona",
+    ])
+  }
+})
+
+test("unfilled-name: a non-managed hole the card gives no default, wherever its text is", () => {
   const holed: Card = {
     ...base,
     names: { char: "依瑞丝" },

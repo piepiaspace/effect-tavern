@@ -14,7 +14,7 @@ import { Schema } from "effect"
 import { normalizeLore, wornPersona, type CardPersona, type Card } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
-import { expand, nameOk, Names, unfilled } from "./names.ts"
+import { expand, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
 import { Theater, validateTheater, type Catalog } from "./theater.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
@@ -123,15 +123,12 @@ export const packTheaterProblem = (t: Theater): string | undefined => {
 }
 
 export const nameProblem = (key: string, value: string): string | undefined =>
-  key === "user" ? "user is supplied by persona.name" : nameOk(value) ? undefined : "a name is one line with no {{"
+  isManagedName(key) ? "user is supplied by persona.name" : nameOk(value) ? undefined : "a name is one line with no {{"
 
-export const entryTexts = (e: PackEntry): string[] => [
-  ...(e.title !== undefined ? [e.title] : []),
-  ...(e.summary !== undefined ? [e.summary] : []),
-  ...(e.judge !== undefined ? [e.judge] : []),
-  e.text,
-  ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
-]
+export const entryTexts = (e: PackEntry): string[] =>
+  [e.title, e.summary, e.judge, e.text, ...(e.sections ?? []).flatMap((s) => [s.title, s.text])].filter(
+    (text) => text !== undefined,
+  )
 
 const decodeRow = Schema.decodeUnknownSync(Layer)
 const decodeStoredRow = Schema.decodeUnknownSync(Layer.mapFields((fields) => ({ ...fields, id: StoredPackId })))
@@ -280,12 +277,12 @@ export const resolveWithTrace = (
   bindNames("local", "local", rows.local?.names)
   const rawName = persona?.name
   if (rawName?.trim()) {
-    if (nameOk(rawName)) pairs.push(["user", rawName.trim()])
+    if (nameOk(rawName)) pairs.push([USER_NAME, rawName.trim()])
     else
       rejectName(
         useCard ? "card" : "persona",
         personaFrom,
-        "user",
+        USER_NAME,
         rawName,
         "a name is one line with no {{",
         "persona.name",
@@ -464,7 +461,7 @@ export const resolveWithTrace = (
       snippets: quick,
       format: pack?.format?.map((item) => ({ ...item, from: pack.id })) ?? [],
       names,
-      holes: unfilled(out.join("\n"), names).filter((k) => k !== "user" || card?.hasPlayerCharacter !== false),
+      holes: unfilled(out.join("\n"), names),
       dropped,
     },
     omitted,

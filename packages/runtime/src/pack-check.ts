@@ -14,7 +14,7 @@ import {
 } from "./layer.ts"
 import { schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { assetIdIssues, checkContextPolicies } from "./lore.ts"
-import { unfilled } from "./names.ts"
+import { isManagedName, unfilled } from "./names.ts"
 import { isValidPattern } from "./polish.ts"
 import { tokens } from "./tokens.ts"
 
@@ -173,7 +173,7 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     ...(pack.snippets ?? []).flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]
-  const holes = unfilled(texts.join("\n"), validNames).filter((h) => h !== "user")
+  const holes = unfilled(texts.join("\n"), validNames).filter((h) => !isManagedName(h))
   for (const hole of holes) {
     diagnostics.push({
       rule: "unfilled-name",

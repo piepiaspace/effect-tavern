@@ -5,7 +5,7 @@ import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
-import { holes } from "@effect-tavern/runtime/src/names.ts"
+import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -131,7 +131,7 @@ export const packHoles = (p: Partial<Layer>): string[] => {
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(p.names ?? {})) if (!found.includes(k)) found.push(k)
-  return found.filter((key) => key !== "user")
+  return found.filter((key) => !isManagedName(key))
 }
 
 export const withPackName = <R extends { names?: Layer["names"] }>(p: R, key: string, value: string): R => {

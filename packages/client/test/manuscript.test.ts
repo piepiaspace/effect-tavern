@@ -102,6 +102,7 @@ test("A new standing entry is visible to background stages unless its author sel
   })
   m = added.opening(m)
   assert.deepEqual(cardOf(blank, m), blank)
+  assert.deepEqual(cardOf(blank, { ...m, hasPlayerCharacter: false }), { ...blank, hasPlayerCharacter: false })
   const newStanding: PromptItem = {
     id: "prompt-1",
     title: "盐 帮",
@@ -130,7 +131,6 @@ test("A new standing entry is visible to background stages unless its author sel
     ...m,
     title: " 雨夜 ",
     summary: "",
-    hasPlayerCharacter: false,
     personaName: " 阿客 ",
     personaText: " 初来乍到的客商 ",
     names: { char: " 裴青舟 " },
@@ -141,7 +141,6 @@ test("A new standing entry is visible to background stages unless its author sel
   assert.deepEqual(card, {
     ...blank,
     title: "雨夜",
-    hasPlayerCharacter: false,
     persona: { name: "阿客", text: "初来乍到的客商" },
     names: { char: "裴青舟" },
     fiction: [],
