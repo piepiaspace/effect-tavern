@@ -20,10 +20,23 @@ const MODE_LABEL: Record<PromptShelf, () => string> = {
 }
 export const modeLabel = (m: PromptShelf) => MODE_LABEL[m]()
 
-export const charCountOf = (item: PromptItem) => {
+const charCountOf = (item: PromptItem) => {
   let total = isMultiLayer(item) ? item.layers!.reduce((sum, l) => sum + l.trim().length, 0) : item.body.trim().length
   for (const s of item.sections) total += s.body.trim().length
   return total
+}
+
+/** Where an entry stands, or how many sections it has, and its length. */
+export const sizeOf = (item: PromptItem): string[] => {
+  const chars = charCountOf(item)
+  return [
+    ...(item.position === "tail"
+      ? [t("prompts.positionTail")]
+      : item.sections.length > 0
+        ? [t("packs.sectionsCount", { n: item.sections.length })]
+        : []),
+    ...(chars > 0 ? [t("common.chars", { n: chars })] : []),
+  ]
 }
 
 const firstLineOf = (text: string) =>
@@ -65,13 +78,8 @@ export interface RowHandlers {
 
 export const PromptRow = (props: { item: PromptItem } & RowHandlers) => {
   const displayTitle = () => displayTitleOf(props.item)
-  const chars = () => charCountOf(props.item)
-  const secondaryCol = () =>
-    props.item.position === "tail"
-      ? t("prompts.positionTail")
-      : props.item.sections.length > 0
-        ? t("packs.sectionsCount", { n: props.item.sections.length })
-        : ""
+  const meta = () =>
+    [...sizeOf(props.item), ...(awaitsGate(props.item) ? [] : [modeLabel(shelfOf(props.item))])].join(" · ")
   const microSummary = () => {
     const cur = props.item
     if (cur.condition?.trim()) return cur.condition.trim()
@@ -92,7 +100,7 @@ export const PromptRow = (props: { item: PromptItem } & RowHandlers) => {
             <span
               class={[
                 "prompt-row-title truncate text-body leading-tight",
-                displayTitle() === t("prompts.untitled") ? "text-ink-3 font-[450]" : "text-ink font-[550]",
+                displayTitle() === t("prompts.untitled") ? "text-ink-3 font-[450]" : "text-ink",
               ]}
             >
               {displayTitle()}
@@ -102,15 +110,9 @@ export const PromptRow = (props: { item: PromptItem } & RowHandlers) => {
             </Show>
           </span>
 
-          <span class="prompt-row-cols flex-none items-center text-caption text-ink-3 tabular-nums">
-            <span class="truncate text-ink-2 max-[44rem]:empty:hidden">{secondaryCol()}</span>
-            <span class="whitespace-nowrap tabular-nums max-[44rem]:empty:hidden">
-              {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
-            </span>
-            <Show
-              when={awaitsGate(props.item)}
-              fallback={<span class="whitespace-nowrap text-ink-2">{modeLabel(shelfOf(props.item))}</span>}
-            >
+          <span class="flex-none inline-flex items-center gap-2 whitespace-nowrap text-caption text-ink-3 tabular-nums">
+            <Show when={meta()}>{(line) => <span>{line()}</span>}</Show>
+            <Show when={awaitsGate(props.item)}>
               <span class="prompt-waiting">{t("prompts.waiting")}</span>
             </Show>
           </span>
@@ -183,8 +185,8 @@ export const PromptGroup = (
   } & RowHandlers,
 ) => (
   <Collapsible class={[C.palCard, "prompt-group"]} open={props.open} onOpenChange={(open) => props.onOpen(open)}>
-    <div class="prompt-group-head">
-      <CollapsibleTrigger class="prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-[44px] py-2 ps-4 pe-3 rounded-none text-ink text-start cursor-pointer">
+    <div class="prompt-fold-head">
+      <CollapsibleTrigger class={C.palTrig}>
         <span class="inline-flex items-baseline min-w-0 gap-1.5">
           <span class="min-w-0 truncate text-body font-semibold text-ink">{props.name}</span>
           <span class="flex-none text-caption text-ink-3 tabular-nums">{props.items.length}</span>
