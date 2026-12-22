@@ -1,20 +1,14 @@
 // What the prompts workbench (prompts-tab.tsx) draws an entry with: its row, the group it folds into, and the fields a
 // card's entry has and a pack's has not (the group's name, the condition in the author's words).
-import {
-  Autocomplete,
-  AutocompleteContent,
-  AutocompleteInput,
-  AutocompleteItem,
-  AutocompleteList,
-} from "@ui-sdk/solid/autocomplete"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import type { JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { Switch } from "./controls.tsx"
+import { Menu, type Option, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Bot, Caret, Edit } from "./icons.tsx"
-import { leaveArea } from "./layer-tabs.tsx"
+import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { PROMPT_CLS as C } from "./pack-workbench.tsx"
 import { awaitsGate, isMultiLayer, shelfOf, type PromptItem, type PromptShelf } from "./pack.ts"
 
@@ -207,49 +201,23 @@ export const PromptGroup = (
   </Collapsible>
 )
 
-export const GroupField = (props: {
+/** What an entry carries beside its prose, one row each: the label in the first column, the words in the second. */
+export const PromptFields = (props: { children: JSX.Element }) => <div class="prompt-fields">{props.children}</div>
+
+export const TextField = (props: {
+  label: string
   value: string
-  names: readonly string[]
   onInput: (value: string) => void
   onLeave: () => void
 }) => (
-  <div class="prompt-group-field">
-    <Autocomplete value={props.value} openOnFocus onValueChange={(v) => props.onInput(v)}>
-      <AutocompleteInput
-        class="prompt-group-input"
-        enterkeyhint="done"
-        placeholder={t("prompts.group")}
-        aria-label={t("prompts.group")}
-        onBlur={() => props.onLeave()}
-      />
-      <AutocompleteContent
-        class="popup-list framed prompt-group-names"
-        align="start"
-        sideOffset={4}
-        collisionPadding={8}
-      >
-        <AutocompleteList class="rows">
-          <For each={props.names}>
-            {(name) => (
-              <AutocompleteItem class="item" value={name}>
-                {name}
-              </AutocompleteItem>
-            )}
-          </For>
-        </AutocompleteList>
-      </AutocompleteContent>
-    </Autocomplete>
-  </div>
-)
-
-export const ConditionField = (props: { value: string; onInput: (value: string) => void; onLeave: () => void }) => (
-  <label class="prompt-condition">
-    <span class="text-caption font-medium text-ink-3">{t("prompts.condition")}</span>
+  <label class="prompt-field">
+    <span class="prompt-field-label">{props.label}</span>
     <textarea
-      class="prompt-condition-input"
+      class="prompt-field-text"
       rows="1"
       ref={autosize(() => props.value)}
-      aria-label={t("prompts.condition")}
+      placeholder={t("prompts.unwritten")}
+      aria-label={props.label}
       value={props.value}
       onInput={(e) => props.onInput(e.currentTarget.value)}
       onBlur={() => props.onLeave()}
@@ -257,6 +225,95 @@ export const ConditionField = (props: { value: string; onInput: (value: string) 
     />
   </label>
 )
+
+export const PickField = <T extends string>(props: {
+  label: string
+  value: T
+  options: readonly Option<T>[]
+  empty: boolean
+  onPick: (value: T) => void
+  onClosed?: () => void
+}) => (
+  <div class="prompt-field" data-empty={props.empty ? "true" : undefined}>
+    <span class="prompt-field-label" aria-hidden="true">
+      {props.label}
+    </span>
+    <Menu
+      label={props.label}
+      value={props.value}
+      options={props.options}
+      onPick={(v) => props.onPick(v)}
+      onOpenChangeComplete={(open) => !open && props.onClosed?.()}
+    />
+  </div>
+)
+
+/** The group an entry folds into: one the card has, none, or a new one named in the row itself. */
+export const GroupField = (props: {
+  value: string
+  names: readonly string[]
+  onInput: (value: string) => void
+  onLeave: () => void
+}) => {
+  const [naming, setNaming] = createSignal(false)
+  let wanted = false
+  let before = ""
+  const options = (): Option<string>[] => [
+    { value: "none", label: t("prompts.noGroup") },
+    ...props.names.map((name) => ({ value: `=${name}`, label: name })),
+    { value: "new", label: t("prompts.newGroup") },
+  ]
+  return (
+    <Show
+      when={naming()}
+      fallback={
+        <PickField
+          label={t("prompts.group")}
+          value={props.value ? `=${props.value}` : "none"}
+          options={options()}
+          empty={!props.value}
+          onPick={(v) => {
+            if (v === "new") wanted = true
+            else {
+              props.onInput(v === "none" ? "" : v.slice(1))
+              props.onLeave()
+            }
+          }}
+          onClosed={() => {
+            if (!wanted) return
+            wanted = false
+            before = props.value
+            setNaming(true)
+          }}
+        />
+      }
+    >
+      <label class="prompt-field">
+        <span class="prompt-field-label">{t("prompts.group")}</span>
+        <input
+          type="text"
+          class="prompt-field-text"
+          enterkeyhint="done"
+          placeholder={t("prompts.groupName")}
+          aria-label={t("prompts.groupName")}
+          ref={(el) => queueMicrotask(() => el.focus())}
+          onInput={(e) => props.onInput(e.currentTarget.value)}
+          onBlur={() => {
+            props.onLeave()
+            setNaming(false)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation()
+              props.onInput(before)
+              e.currentTarget.blur()
+            } else leaveInput(e)
+          }}
+        />
+      </label>
+    </Show>
+  )
+}
 
 export const HandOver = (props: { count: number; onPress: () => void }) => (
   <button type="button" class="prompt-hand-over" onClick={() => props.onPress()}>

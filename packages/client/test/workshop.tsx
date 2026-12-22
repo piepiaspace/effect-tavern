@@ -582,7 +582,25 @@ const run = async () => {
   await type("提示词标题", "微醺")
   await type(t("prompts.condition"), "喝了酒的时候")
   await type("提示词正文", "她的脸有些红。")
-  await type(t("prompts.group"), "态度")
+  const pickGroup = async (name: string) => {
+    document.querySelector<HTMLElement>(`.prompt-fields [aria-label="${t("prompts.group")}"]`)?.click()
+    await quiet()
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (o) => flat(o.textContent) === name,
+    )
+    check(option, `no group option "${name}"`)
+    option?.click()
+    await quiet()
+  }
+  await pickGroup(t("prompts.newGroup"))
+  check(
+    await until(() => document.activeElement === fields(t("prompts.groupName"))[0]),
+    "a new group is named in its row",
+  )
+  await type(t("prompts.groupName"), "态度")
+  fields(t("prompts.groupName"))[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  await quiet()
+  check(!fields(t("prompts.groupName")).length, "Enter settles the group's name")
   await shelve("常驻")
   check(fields(t("prompts.condition")).length === 0, "常驻 takes the condition off")
   await shelve("条件")

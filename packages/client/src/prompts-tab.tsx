@@ -19,7 +19,7 @@ import {
   untrack,
 } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, dialogHandle, Menu, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
@@ -27,9 +27,11 @@ import { isVoiced } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import {
   charCountOf,
-  ConditionField,
   displayTitleOf,
   GroupField,
+  PickField,
+  PromptFields,
+  TextField,
   HandOver,
   modeLabel,
   PromptGroup,
@@ -684,7 +686,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       <Dialog controller={editor} onOpenChangeComplete={(open) => !open && onEditorClosed()}>
         <DialogContent
           class="modal prompt-modal"
-          initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse())}
+          initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse()) ?? "content"}
         >
           <Show when={editingItem()}>
             {(item) => {
@@ -930,77 +932,28 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           onKeyDown={leaveInput}
                         />
 
-                        <Show when={source() === "card"}>
-                          <GroupField
-                            value={item().group ?? ""}
-                            names={groupNames().filter((name) => name !== groupOf(item()))}
-                            onInput={(v) =>
-                              updateItem(
-                                item().id,
-                                (draft) => {
-                                  draft.group = v || undefined
-                                },
-                                "debounced",
-                              )
-                            }
-                            onLeave={flushSave}
-                          />
-                        </Show>
-
-                        <Show when={conditional()}>
-                          <ConditionField
-                            value={item().condition ?? ""}
-                            onInput={(v) =>
-                              updateItem(
-                                item().id,
-                                (draft) => {
-                                  draft.condition = v || undefined
-                                },
-                                "debounced",
-                              )
-                            }
-                            onLeave={flushSave}
-                          />
-                        </Show>
-
-                        <Show when={source() === "pack"}>
-                          <div
-                            class="prompt-tag-field flex items-center flex-wrap gap-2 mt-2"
-                            data-empty={item().tag ? undefined : "true"}
-                          >
-                            <span class="flex-none whitespace-nowrap text-caption font-medium text-ink-3">
-                              {t("prompts.standTag")}
-                            </span>
-                            <Menu
-                              small
-                              label={t("prompts.standTag")}
-                              value={item().tag ?? "none"}
-                              options={paletteOptions(item().tag)}
-                              onPick={(tag) =>
-                                updateItem(item().id, (draft) => {
-                                  draft.tag = tag === "none" ? undefined : tag
-                                })
+                        <PromptFields>
+                          <Show when={conditional()}>
+                            <TextField
+                              label={t("prompts.condition")}
+                              value={item().condition ?? ""}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.condition = v || undefined
+                                  },
+                                  "debounced",
+                                )
                               }
+                              onLeave={flushSave}
                             />
-                          </div>
-                        </Show>
-
-                        <div
-                          class="prompt-hint-collapse"
-                          data-open={item().mode !== "always" ? "true" : "false"}
-                          aria-hidden={item().mode === "always" ? "true" : "false"}
-                        >
-                          <div class="overflow-hidden">
-                            <textarea
-                              class={C.hint}
-                              rows="1"
-                              tabindex={item().mode === "always" ? -1 : 0}
-                              ref={autosize(() => item().hint)}
-                              placeholder={t("prompts.hintPlaceholder")}
-                              aria-label={t("prompts.hintLabel")}
+                          </Show>
+                          <Show when={item().mode !== "always"}>
+                            <TextField
+                              label={t("prompts.hintLabel")}
                               value={item().hint}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value
+                              onInput={(v) =>
                                 updateItem(
                                   item().id,
                                   (draft) => {
@@ -1008,28 +961,15 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   },
                                   "debounced",
                                 )
-                              }}
-                              onBlur={flushSave}
-                              onKeyDown={leaveArea}
+                              }
+                              onLeave={flushSave}
                             />
-                          </div>
-                        </div>
-                        <div
-                          class="prompt-hint-collapse"
-                          data-open={item().mode === "auto" ? "true" : "false"}
-                          aria-hidden={item().mode === "auto" ? "false" : "true"}
-                        >
-                          <div class="overflow-hidden">
-                            <input
-                              type="text"
-                              class={C.hint}
-                              enterkeyhint="done"
-                              tabindex={item().mode === "auto" ? 0 : -1}
-                              placeholder={t("prompts.judgeLabel")}
-                              aria-label={t("prompts.judgeLabel")}
+                          </Show>
+                          <Show when={item().mode === "auto"}>
+                            <TextField
+                              label={t("prompts.judgeLabel")}
                               value={item().judge ?? ""}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value
+                              onInput={(v) =>
                                 updateItem(
                                   item().id,
                                   (draft) => {
@@ -1037,12 +977,42 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   },
                                   "debounced",
                                 )
-                              }}
-                              onBlur={flushSave}
-                              onKeyDown={leaveInput}
+                              }
+                              onLeave={flushSave}
                             />
-                          </div>
-                        </div>
+                          </Show>
+                          <Show
+                            when={source() === "card"}
+                            fallback={
+                              <PickField
+                                label={t("prompts.standTag")}
+                                value={item().tag ?? "none"}
+                                options={paletteOptions(item().tag)}
+                                empty={!item().tag}
+                                onPick={(tag) =>
+                                  updateItem(item().id, (draft) => {
+                                    draft.tag = tag === "none" ? undefined : tag
+                                  })
+                                }
+                              />
+                            }
+                          >
+                            <GroupField
+                              value={groupOf(item())}
+                              names={groupNames()}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.group = v || undefined
+                                  },
+                                  "debounced",
+                                )
+                              }
+                              onLeave={flushSave}
+                            />
+                          </Show>
+                        </PromptFields>
 
                         <Show when={multiLayer()}>
                           <SegmentedControl
