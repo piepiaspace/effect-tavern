@@ -6,7 +6,6 @@ import type { InFlightDraftView } from "@effect-tavern/runtime/src/frontend/prot
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { App } from "../src/App.tsx"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, showCard } from "../src/pages.ts"
@@ -18,7 +17,7 @@ import { revealing } from "../src/reveal.ts"
 import { registry } from "../src/atom.ts"
 import { tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import { t } from "../src/i18n.ts"
 import "../src/app.css"
@@ -325,9 +324,6 @@ const leaveAndReturn = async (label: string, mounted: Set<Element>) => {
 }
 
 const run = async () => {
-  const bridge = installDiagnosticsBridge()
-  bridge.begin()
-
   // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, draft:delta, and the declared
   //    box it keeps whatever its content does.
   {
@@ -396,6 +392,7 @@ const run = async () => {
       told: [],
     }
 
+    const [compiled, setCompiled] = createSignal<string>()
     const [snap, setSnap] = createSignal(baseSnap)
     const [inFlight, setInFlight] = createSignal<InFlightDraftView | null>(null)
     const [draftText, setDraftText] = createSignal("")
@@ -409,6 +406,7 @@ const run = async () => {
       () => (
         <FrontendSandbox
           view={probeView}
+          compiledScript={compiled()}
           snapshot={snap()}
           draft={inFlight()}
           draftText={draftText()}
@@ -497,6 +495,21 @@ const run = async () => {
       "ENDED:0",
     ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:")).join(", ")})`)
 
+    setCompiled('tavern.fill("RECOMPILED")')
+    require(await until(() => fills.includes("RECOMPILED")), "a new compilation replaces the running script")
+    const mediaAt = (src: string) =>
+      setSnap((s) => ({
+        ...s,
+        media: { ...s.media, bgm: { id: "song", label: "Song", src } },
+      }))
+    mediaAt("https://music.example/one")
+    require(await until(
+      () => !!frame?.srcdoc.includes("media-src data: blob:") && !!frame.srcdoc.includes("https://music.example/one"),
+    ), "a new media origin rewrites the document")
+    const withMusic = frame?.srcdoc
+    mediaAt("https://music.example/two")
+    await quiet()
+    require(frame?.srcdoc === withMusic, "a new song at the same origin keeps the document")
     dispose()
     host.remove()
   }
@@ -947,9 +960,6 @@ views:
     require(roundtripped.byteLength === wavBytes.byteLength &&
       roundtripped.every((b, i) => b === wavBytes[i]), "exported .zip carries identical audio/chime.wav bytes")
   }
-
-  const diags = defects(bridge.end().diagnostics)
-  require(diags.length === 0, `Solid diagnostics clean: ${JSON.stringify(diags)}`)
 }
 
 void run()

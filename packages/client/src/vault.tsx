@@ -10,6 +10,7 @@ import { providers, secrets } from "./library.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
+import { createTyped } from "./typed.ts"
 
 const AUTH: { value: SecretView["type"]; label: string }[] = [
   { value: "api_key", label: "API Key Header" },
@@ -107,6 +108,15 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
           {(s) => {
             const [plain, setPlain] = createSignal<string | null>(null) // read on the eye's click, dropped on the next
             const [copied, setCopied] = createSignal(false)
+            const name = createTyped({
+              record: () => s().id,
+              saved: () => s().name,
+              write: async (text) => {
+                const typed = text.trim()
+                if (typed) await setSecret(s().id, { name: typed, type: s().type })
+              },
+              failed: () => notify.error(t("common.saveFailed")),
+            })
             const flip = async () => {
               if (plain() !== null) return setPlain(null)
               try {
@@ -122,15 +132,11 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                     <input
                       type="text"
                       enterkeyhint="done"
-                      value={s().name}
+                      value={name.text()}
                       aria-label={t("vault.keyName")}
-                      onChange={(e) => {
-                        const name = e.currentTarget.value.trim()
-                        if (name)
-                          void setSecret(s().id, { name, type: s().type }).catch(() =>
-                            notify.error(t("common.saveFailed")),
-                          )
-                      }}
+                      onInput={name.onInput}
+                      onChange={name.onChange}
+                      onBlur={name.onBlur}
                     />
                   </div>
                   <Menu

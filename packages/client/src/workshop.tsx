@@ -34,12 +34,13 @@ import {
   showCard,
   takeWorkshopTarget,
   toReader,
+  WORKSHOP_TABS,
   type WorkshopTab,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { handOverLine } from "./prompt-parts.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
-import type { CardDiagnostic } from "./response.ts"
+import { cardDiagnostics } from "./response.ts"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { cards } from "./library.ts"
 import { registry } from "./atom.ts"
@@ -56,13 +57,7 @@ type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
 const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const standingOf = (e: unknown): Standing => {
   const code = e instanceof Error && "code" in e ? e.code : undefined
-  if (code === "card-invalid") {
-    const diagnostics =
-      e instanceof Error && "diagnostics" in e && Array.isArray(e.diagnostics)
-        ? (e.diagnostics as readonly CardDiagnostic[])
-        : []
-    return { is: "refused", diagnostics }
-  }
+  if (code === "card-invalid") return { is: "refused", diagnostics: cardDiagnostics(e) }
   return code === "card-changed" ? { is: "changed" } : { is: "failed" }
 }
 
@@ -136,7 +131,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
 }
 type Desk = ReturnType<typeof desk>
 
-const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts", "source"]
 const TAB_LABEL: Record<WorkshopTab, Key> = {
   card: "workshop.tabCard",
   prompts: "prompts.tab",

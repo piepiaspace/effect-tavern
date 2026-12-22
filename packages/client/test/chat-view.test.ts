@@ -76,6 +76,7 @@ test("chat refusals translate the structured HTTP protocol error", async () => {
   assert.equal(chatFailure(error), t("chat.conflict.tools-unsupported"))
   assert.equal(chatFailure({ code: "stale-revision", message: "stale" }), t("chat.stale"))
   assert.equal(chatFailure({ code: "rejected", message: "rejected" }), t("chat.rejected"))
+  assert.equal(chatFailure({ code: "connectionLost", message: "" }), t("app.connectionLost"))
 })
 
 test("a turn's summary gives the figures of its run, and only the rows it has figures for", () => {

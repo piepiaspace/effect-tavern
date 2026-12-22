@@ -47,6 +47,11 @@ const requests: string[] = []
 /** What each card upload's body was: bytes, never a File or Blob (WebKit drops those under the app's scheme). */
 const uploads: string[] = []
 const ZIP_HEAD = "PK\x03\x04"
+const invalidCard = (rule: string, path: string, message: string) =>
+  Response.json(
+    { code: "card-invalid", message: "internal detail", diagnostics: [{ level: "error", rule, path, message }] },
+    { status: 400 },
+  )
 const refuse = (status: number, code: string, message: string) => Response.json({ message, code }, { status })
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -74,9 +79,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     uploads.push(init?.body instanceof ArrayBuffer ? "bytes" : init?.body instanceof Blob ? "blob" : typeof init?.body)
     // a .zip bundle, told by its first bytes as the server does: one whose card names a file it lacks fails the gate
     if (body.startsWith(ZIP_HEAD) && body.includes("missing"))
-      return refuse(400, "card-invalid", "error bundle-missing-asset catalogs: images/a.png is not in the bundle")
+      return invalidCard("bundle-missing-asset", "catalogs", "images/a.png is not in the bundle")
     const id = /^id: (\S+)/m.exec(body.startsWith(ZIP_HEAD) ? body.slice(ZIP_HEAD.length) : body)?.[1]
-    if (!id) return refuse(400, "card-invalid", "error schema $: no id\nerror schema $: not a card")
+    if (!id) return invalidCard("schema", "$", "no id")
     if (shelf.some((c) => c.id === id) && !path.includes("replace=1"))
       return refuse(409, "card-exists", `card ${id} is already installed`)
     return put({ id: CardId.make(id), title: /^title: (.+)/m.exec(body)?.[1] ?? id, origin: { via: "file" } })
@@ -409,7 +414,7 @@ const run = async () => {
   shelf = shelf.filter((c) => c.id !== "alpha")
   await press("导出卡片", row("甲二"))
   check(
-    saved.length === 0 && text(".refusal span")[0] === "nocardalpha",
+    saved.length === 0 && text(".refusal span")[0] === "找不到这张卡片",
     `a 404 export never reaches save and shows its error: ${text(".refusal").join(" | ")}`,
   )
   shelf = [missing, ...shelf]

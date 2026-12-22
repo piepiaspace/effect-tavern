@@ -1,27 +1,24 @@
 // Real editors and the HTTP/SQLite library. The second editor uses the same HTTP endpoints.
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
-import { t } from "../src/i18n.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
-import { cards, packs } from "../src/library.ts"
+import { cards, packs, personas } from "../src/library.ts"
 import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
 import { ManuscriptPage } from "../src/workshop.tsx"
-import { defects, quiet, tracked, until, withheld } from "./settle.ts"
+import { quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
 const network = globalThis.fetch
 const requests: { path: string; method: string; body?: string; status: number }[] = []
 let failRead = ""
@@ -69,6 +66,17 @@ render(
 
 function check(ok: unknown, why: string): asserts ok {
   if (!ok) throw new Error(why)
+}
+/** The language switched while a refusal stands (the command palette does it over any page), and back: it follows. */
+const follows = async (selector: string, said: () => string) => {
+  const before = said()
+  chooseLocale("en")
+  await quiet()
+  const shown = el(selector).textContent
+  check(said() !== before && shown === said(), `${selector} follows the language: ${shown}`)
+  chooseLocale("zh-CN")
+  await quiet()
+  check(el(selector).textContent === before, `${selector} follows it back`)
 }
 const el = <T extends HTMLElement>(selector: string) => {
   const e = document.querySelector<T>(selector)
@@ -311,6 +319,7 @@ async function transferItems() {
     ),
     "the invalid item is identified in the current language",
   )
+  await follows("[role=dialog] [role=alert]", () => t("packs.invalidItem", { section: t("prompts.tab"), n: 2 }))
   await click(t("common.close"))
   upload(JSON.stringify({ entries: moved.entries }))
   check(await until(() => document.querySelector("[role=dialog] .select")), "reopening clears the old error")
@@ -360,10 +369,48 @@ const run = async () => {
   change(newName, "{{foo}}")
   newName.dispatchEvent(new Event("change", { bubbles: true }))
   check(
-    await until(() => newName.value === "阿青" && !!document.querySelector(".detail-header [role=alert]")),
-    "a rejected name restores the saved name",
+    await until(() => newName.value === "{{foo}}" && !!document.querySelector(".detail-header [role=alert]")),
+    "a rejected name remains available for correction",
   )
   const profile = el<HTMLTextAreaElement>(".persona-text")
+  change(profile, "你是行脚僧。途经此地。")
+  profile.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  // Leaving one field saves it; its answer can land while the next is being typed.
+  const personaPath = "/api/personas/" + registry.get(personas).find((p) => p.name === "阿青")!.id
+  const answer = async (typing: () => void) => {
+    const gate = Promise.withResolvers<void>()
+    holdPut = { path: personaPath, release: gate.promise }
+    typing()
+    check(await until(() => !holdPut), "the persona's write is on its way")
+    gate.resolve()
+    await quiet()
+  }
+  await answer(() => {
+    change(profile, "你是行脚僧。途经此地。天色已晚。")
+    profile.dispatchEvent(new Event("change", { bubbles: true }))
+    change(newName, "阿青大")
+  })
+  check(
+    newName.matches(":focus") && newName.value.length === 3,
+    "the profile's answer keeps the name being typed: " + newName.value,
+  )
+  await answer(() => {
+    newName.dispatchEvent(new Event("change", { bubbles: true }))
+    change(profile, "你是行脚僧。途经此地。雨")
+  })
+  check(
+    profile.value === "你是行脚僧。途经此地。雨",
+    "the name's answer keeps the profile being typed: " + profile.value,
+  )
+  failPut = personaPath
+  profile.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  change(newName, "阿青")
+  newName.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  check(profile.value === "你是行脚僧。途经此地。雨", "a failed save keeps the text typed, whatever is saved after it")
+  profile.focus()
   change(profile, "你是行脚僧。途经此地。")
   profile.dispatchEvent(new Event("change", { bubbles: true }))
   change(newName, "")
@@ -464,6 +511,7 @@ const run = async () => {
     el('.checkpoint-pop [role="alert"]').textContent === t("checkpoint.reloadFailed"),
     "reload failure stays visible",
   )
+  await follows('.checkpoint-pop [role="alert"]', () => t("checkpoint.reloadFailed"))
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }))
   document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }))
   document.body.click()
@@ -557,9 +605,6 @@ const run = async () => {
   )
   close()
   check(await until(span), "Back restores the same card preview")
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
 void run()

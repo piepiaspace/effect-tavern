@@ -250,7 +250,7 @@ const follow = async (
     const origin = strip.list.find((t) => t.id === tab)
     if (origin && !registry.get(homeDrafts)[tab]) setHomeDraft(tab, text)
     if (strip.active === tab && origin?.chat === "draft") {
-      registry.set(failure, refusedOpening ?? { message: t("app.connectionLost") })
+      registry.set(failure, refusedOpening ?? { code: "connectionLost", message: "" })
       registry.set(live, null)
       registry.set(outgoing, null)
     }

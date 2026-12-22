@@ -35,6 +35,7 @@ const BARE_TOOLBAR = "no-bare-toolbar-text"
 const NO_ENV = "no-env-outside-config"
 const UI_MONO = "no-ui-mono"
 const HAIRLINE = "no-hairline-divider"
+const KEPT = "no-kept-translation"
 const cases: { name: string; code: string; rule: string; caught: boolean; ext?: string }[] = []
 const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>, ext = "ts") => {
   for (const [form, code] of Object.entries(codes))
@@ -159,6 +160,29 @@ add(
   },
   "tsx",
 )
+add(KEPT, true, "a translated string kept", {
+  signal: 'setError(t("a.b"))',
+  updater: 'setError(() => t("a.b"))',
+  "atom updater": 'registry.update(atom, s => ({ ...s, msg: t("a.b") }))',
+  "signal initializer": 'createSignal(t("a.b"))',
+  "atom initializer": 'Atom.make(t("a.b"))',
+  local: 'const name = file || t("a.b"); setFile({ name })',
+  "in a record": 'setNote({ text: ok ? t("a.b") : "" })',
+  atom: 'registry.set(failure, { message: t("a.b") })',
+  error: 'throw new Error(t("a.b"))',
+  "an element's text": 'el.textContent = t("a.b")',
+  "an element's attribute": 'el.setAttribute("aria-label", t("a.b"))',
+})
+add(KEPT, false, "words read where they are drawn, and moments", {
+  words: 'setError(words(() => t("a.b")))',
+  "words inside updater": 'setError(() => words(() => t("a.b")))',
+  "derived signal": 'createSignal(() => t("a.b"))',
+  "local toast": 'const msg = t("a.b"); notify.error(msg)',
+  "shadowed local": 'const msg = t("a.b"); function set(msg) { setError(msg) }',
+  key: 'setError("a.b")',
+  toast: 'notify.error(t("a.b"))',
+  "a toast in an updater's reach": 'setOpen(() => (notify.info(t("a.b")), true))',
+})
 add(NO_ENV, true, "env reads", {
   "process.env": "export const x = process.env.FOO",
   "Bun.env": "export const x = Bun.env.FOO",
@@ -182,6 +206,7 @@ beforeAll(() => {
       [`tavern/${NO_ENV}`]: "error",
       [`tavern/${UI_MONO}`]: "error",
       [`tavern/${HAIRLINE}`]: "error",
+      [`tavern/${KEPT}`]: "error",
     },
   }
   mkdirSync(join(dir, "cases"))

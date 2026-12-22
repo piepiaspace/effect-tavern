@@ -10,7 +10,7 @@ import { HairlineFrame, type DirtyCheck, type FigureRig, type HomeFigure, type S
 import { DEFAULT_SOUND_PROFILE, type MechanicalSound } from "./home-sound.ts"
 import { active } from "./host.ts"
 import { Pause, Play, SoundOff, SoundOn } from "./icons.tsx"
-import { locale, t } from "./i18n.ts"
+import { phrase, t } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
 import { hovers } from "./viewport.ts"
 
@@ -22,10 +22,18 @@ const IDLE_INTERVAL_MS = 1000 / 24 // 24fps cinema cadence while idling (~60% le
 // The idle tier's frame gate on a touch screen. It rounds up to whole display frames: about 20 drawn a second at 60 Hz.
 const TOUCH_INTERVAL_MS = 1000 / 30
 
-const defaultReadout = (s: StageState) => {
+type Readout = (s: StageState) => string
+const defaultReadout: Readout = (s) => {
   const normAngle = (((s.theta % 360) + 360) % 360).toFixed(1).padStart(5, "0")
   const aperture = (1 + s.iris * 0.35).toFixed(2)
   return `${normAngle}° · ${aperture}×`
+}
+/** A figure's readout, its words in the locale in force (a tracked read) and its numbers the frame's. */
+const readoutOf = (figure: HomeFigure | null): Readout => {
+  if (!figure?.readout) return defaultReadout
+  const { message, values } = figure.readout
+  const say = phrase(message)
+  return (s) => say(values(s))
 }
 
 export const HomeMechanism = (props: {
@@ -156,10 +164,18 @@ export const HomeMechanism = (props: {
   let bindFigure: ((fig: HomeFigure | null) => void) | undefined
 
   const shouldRun = () => !phys.paused && phys.watched && !document.hidden
+  // The readout is written by hand on the frames, so its words come tracked: another figure or language brings another
+  let readout = defaultReadout
   const updateReadout = () => {
-    if (readoutEl) readoutEl.textContent = activeRig?.readout?.(phys) ?? defaultReadout(phys)
+    if (readoutEl) readoutEl.textContent = readout(phys)
   }
-  createEffect(locale, updateReadout)
+  createEffect(
+    () => readoutOf(props.figure),
+    (next) => {
+      readout = next
+      updateReadout()
+    },
+  )
 
   const syncAudio = () => {
     if (shouldRun()) props.sound.resume()
@@ -257,7 +273,6 @@ export const HomeMechanism = (props: {
       const svg = frameEl?.querySelector<SVGSVGElement>("svg.home-emblem")
       activeRig = svg && reticleSvg ? fig.createRig(svg, reticleSvg) : null
       applyStage()
-      updateReadout()
     }
 
     const stopLoop = () => {

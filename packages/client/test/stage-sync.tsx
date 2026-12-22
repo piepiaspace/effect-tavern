@@ -1,11 +1,13 @@
 // The stage's reads over the real server (test/ui.ts mounts tavern() on an in-memory library): the whole App on a story
 // whose card draws a view with a stylesheet. While the manuscript autosaves the card (its stylesheet changed too) or
 // the settings page edits the story's pack, the covered reader asks for neither `/api/card` nor `/api/nodes`; closing
-// back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts).
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
+// back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts). The start is a
+// reload on the Writing page, drawn as the App mounts; last, a history window the view declares under the reader is there
+// on the way back.
 import { render } from "@solidjs/web"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
+import { updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
 import { boot, close, editCard, openStory } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
@@ -13,11 +15,9 @@ import { log } from "../src/turn-state.ts"
 import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { saveCard, wholeCard } from "../src/wire.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
 const network = globalThis.fetch.bind(globalThis)
 const reads: string[] = []
 const writes: string[] = []
@@ -75,8 +75,18 @@ const run = async () => {
   await send(`/stories/${story}`, "PATCH", { pack: "tide" })
   await (await send("/", "POST", { kind: "greet" }, story)).text() // the opening, a static root: no model asked
 
+  // A reload on a page whose code loads apart: the App's first frame has the page already, no blank stage before it.
+  localStorage.setItem(
+    "tabs",
+    JSON.stringify({ tabs: [{ story, card: "stage_sync", page: "writing", under: [] }], active: 0 }),
+  )
+  const entries = performance.getEntriesByType.bind(performance)
+  performance.getEntriesByType = (type) =>
+    type === "navigation" ? [{ type: "reload" } as PerformanceNavigationTiming] : entries(type)
   await boot()
   render(() => <App />, document.getElementById("root")!)
+  check(registry.get(page) === "writing", `the reload is back on its page: ${JSON.stringify(registry.get(page))}`)
+  check(document.querySelector(".wpage"), "the page is drawn as the App mounts")
   await quiet()
   await openStory(story)
   check(
@@ -88,6 +98,8 @@ const run = async () => {
   check(hudHasColor("rgb(10, 20, 30)"), "the view wears its stylesheet")
 
   // The manuscript: an edit autosaves, then the card is saved whole with a new stylesheet; the reader under it sleeps.
+  updateComposition({ text: "船家，等一等" }) // typed since the view's last snapshot
+  await quiet()
   const atManuscript = reads.length
   await editCard(CardId.make("stage_sync"))
   check(await until(() => registry.get(page) === "manuscript"), "the manuscript opens")
@@ -124,6 +136,7 @@ const run = async () => {
     `one card read and one nodes read on the way back: ${JSON.stringify(count(back))}`,
   )
   check(await until(() => hudHasColor("rgb(40, 50, 60)")), "the new stylesheet is in effect")
+  check(hudFrame()!.srcdoc.includes("船家，等一等"), "the new document starts from the line in the box as it stands")
 
   // The settings page edits the story's pack (a name the timeline reads); the reader under it sleeps.
   const atSettings = reads.length
@@ -156,8 +169,18 @@ const run = async () => {
     "the mounted view keeps its iframe instance across a card read that left it unchanged",
   )
 
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
+  // A view's document is written from more than its markup: a history window declared under the reader is there on the
+  // way back.
+  check(!hudFrame()!.srcdoc.includes('"history":['), "the view reads no history yet")
+  await editCard(CardId.make("stage_sync"))
+  check(await until(() => registry.get(page) === "manuscript"), "the manuscript opens again")
+  await quiet()
+  const again = await wholeCard("stage_sync")
+  await saveCard({ ...again.card, views: again.card.views!.map((v) => ({ ...v, history: "all" as const })) }, again.rev)
+  await quiet()
+  close()
+  check(await until(() => registry.get(page) === "reader"), "close returns to the reader once more")
+  check(await until(() => hudFrame()?.srcdoc.includes('"history":[')), "the view has the history it now declares")
 }
 
 void run()

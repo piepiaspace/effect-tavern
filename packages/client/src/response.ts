@@ -6,7 +6,7 @@ import {
   type PackSection,
   type TransferReason,
 } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 
 export interface PackTransferFailure extends Error {
   readonly _tag: "tavern/PackTransferError"
@@ -29,6 +29,11 @@ export interface CardDiagnostic {
   readonly path?: string
   readonly message: string
 }
+
+export const cardDiagnostics = (e: unknown): readonly CardDiagnostic[] =>
+  e instanceof Error && "diagnostics" in e && Array.isArray(e.diagnostics)
+    ? (e.diagnostics as readonly CardDiagnostic[])
+    : []
 
 interface FailureDetails {
   code?: string
@@ -84,11 +89,22 @@ export const responseError = async (response: Response): Promise<Error & Failure
         })
       }
     }
-    if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
-    if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")
-    if (body.code === "pack-palette-active") error.message = t("packs.paletteActive")
   }
   return error
+}
+/** A stream that ended, or never began, before saying what it was asked for: worded by its code (failure.ts). */
+export const streamLost = () => Object.assign(new Error("connectionLost"), { code: "connectionLost" })
+const REFUSED: Record<string, Key> = {
+  connectionLost: "app.connectionLost",
+  "pack-palette-full": "packs.paletteFull",
+  "pack-palette-tag": "packs.paletteInvalid",
+  "pack-palette-active": "packs.paletteActive",
+}
+/** What a thrown error says to a reader: only the client's words, even for a proxy or parse failure. */
+export const errorText = (e: unknown): string => {
+  const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : ""
+  if (Object.hasOwn(REFUSED, code)) return t(REFUSED[code])
+  return t("common.actionFailed")
 }
 export const responseValue = async <T>(response: Response): Promise<T> => {
   if (!response.ok) throw await responseError(response)

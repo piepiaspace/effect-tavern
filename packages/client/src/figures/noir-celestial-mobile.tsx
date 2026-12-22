@@ -3,7 +3,6 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import { svgArtwork, type HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
-import { t } from "../i18n.ts"
 import artworkRaw from "./noir-celestial-mobile.svg?raw"
 
 const CX = 512
@@ -45,6 +44,13 @@ export const noirCelestialMobile: HomeFigure = {
     cornerY: 576,
     axisX: [568, 636],
     axisY: [556, 620],
+  },
+  readout: {
+    message: "home.tiltReadout",
+    values: (s) => {
+      const tilt = (Math.sin(((s.theta * Math.PI) / 180) * 0.7) * 3.0 + s.px * 9.5).toFixed(1)
+      return { angle: tilt.startsWith("-") ? tilt : `+${tilt}`, scale: (1 + s.iris * 0.3).toFixed(2) }
+    },
   },
   ExtraHairline,
   Artwork,
@@ -104,13 +110,6 @@ export const noirCelestialMobile: HomeFigure = {
         if (orbitInner && dirty("dash", dash, 0.15)) {
           orbitInner.style.strokeDashoffset = dash.toFixed(1)
         }
-      },
-      readout: (s) => {
-        const tilt = (Math.sin(((s.theta * Math.PI) / 180) * 0.7) * 3.0 + s.px * 9.5).toFixed(1)
-        return t("home.tiltReadout", {
-          angle: tilt.startsWith("-") ? tilt : `+${tilt}`,
-          scale: (1 + s.iris * 0.3).toFixed(2),
-        })
       },
     }
   },

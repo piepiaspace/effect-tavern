@@ -3,8 +3,9 @@ import { createPopoverController, Popover, PopoverContent, PopoverTitle, Popover
 import { createEffect, createSignal, Show } from "solid-js"
 import { formatTime } from "./clock.ts"
 import { blurField } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { t, type Words, words } from "./i18n.ts"
 import { Anchor, Pin, Restore } from "./icons.tsx"
+import { errorText } from "./response.ts"
 import {
   fetchCheckpoint,
   mutateCheckpoint,
@@ -54,7 +55,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
   const [observed, setObserved] = createSignal<Observed | null>(null)
   const [local, setLocal] = createSignal<FlushOutcome["state"]>("clean")
   const [confirming, setConfirming] = createSignal(false)
-  const [alert, setAlert] = createSignal<string | null>(null)
+  const [alert, setAlert] = createSignal<Words | null>(null)
   const [busy, setBusy] = createSignal(false)
   const [reloadPending, setReloadPending] = createSignal(false)
   let badgeRead: AbortController | undefined
@@ -124,7 +125,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
       if (read.signal.aborted) return
       setLocal(result.state)
       if (result.state === "stale") {
-        setAlert(t("checkpoint.conflictChanged"))
+        setAlert(words(() => t("checkpoint.conflictChanged")))
         return
       }
       const status = await fetchCheckpoint(kind, id, read.signal)
@@ -133,7 +134,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
         setBadge(status)
       }
     } catch (error) {
-      if (!read.signal.aborted) setAlert(error instanceof Error ? error.message : String(error))
+      if (!read.signal.aborted) setAlert(words(() => errorText(error)))
     } finally {
       if (opening === read) setBusy(false)
     }
@@ -153,7 +154,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
     } catch {
       if (current(asset)) {
         setReloadPending(true)
-        setAlert(t("checkpoint.reloadFailed"))
+        setAlert(words(() => t("checkpoint.reloadFailed")))
       }
     }
   }
@@ -187,14 +188,15 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
       }
       setConfirming(false)
       if (!outcome.ok && outcome.code === "checkpoint-conflict") {
-        setAlert(formatConflict(outcome.conflict))
+        const { conflict } = outcome
+        setAlert(words(() => formatConflict(conflict)))
         return
       }
       const next = { kind, id, standing: outcome.standing, rev: outcome.rev }
       setObserved(next)
       if (!outcome.ok) {
         setBadge(next)
-        setAlert(t("checkpoint.conflictChanged"))
+        setAlert(words(() => t("checkpoint.conflictChanged")))
       } else if (action === "revert") {
         editor.disarm()
         setLocal("clean")
@@ -204,7 +206,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
         pop.close()
       }
     } catch (error) {
-      if (current(asset)) setAlert(error instanceof Error ? error.message : String(error))
+      if (current(asset)) setAlert(words(() => errorText(error)))
     } finally {
       if (current(asset)) setBusy(false)
     }
@@ -318,7 +320,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
               class="checkpoint-alert m-0 overflow-hidden rounded-base bg-warn-soft px-3 py-2 text-caption leading-body text-warn"
               role="alert"
             >
-              {message()}
+              {message().text()}
             </p>
           )}
         </Show>

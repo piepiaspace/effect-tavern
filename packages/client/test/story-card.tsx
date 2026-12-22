@@ -13,7 +13,7 @@ import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App } from "../src/App.tsx"
-import { showCard } from "../src/pages.ts"
+import { pageCode, showCard } from "../src/pages.ts"
 import { reading } from "../src/reading.ts"
 import { card, storyCard } from "../src/card-view.ts"
 import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
@@ -26,7 +26,7 @@ import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const fixture = createBrowserFixture({ begin: { attribution: { fallbackFlashes: false } } })
+const fixture = createBrowserFixture()
 const { failures, check } = fixture
 const agent = createAgent({ allow: () => true })
 
@@ -165,8 +165,6 @@ const reruns = new Map<string, string[]>()
 const counted = () => WATCHED.map((w) => `${w} ${reruns.get(w)?.length ?? 0}`).join(", ")
 const total = () => WATCHED.reduce((n, w) => n + (reruns.get(w)?.length ?? 0), 0)
 
-render(() => <App />, document.getElementById("root")!)
-
 const output = (name: string) => {
   const row = [...document.querySelectorAll(".wprod-row")].find(
     (n) => n.querySelector(".wprod-title")?.textContent === name,
@@ -182,6 +180,8 @@ const act = async (ref: string | undefined, action: string, ...args: unknown[]) 
 const storyProduct = (id: string) => storyCard.current?.layer.theaters.find((p) => p.id === id)
 
 const run = async () => {
+  await pageCode.ready() // the first page's code is here before the App mounts, as boot leaves it
+  render(() => <App />, document.getElementById("root")!)
   // the story read in as a start reads it (boot): open, its nodes, its card, its turn
   await reading.activate(story.id)
   await until(

@@ -1,5 +1,5 @@
-// Build the browser fixtures without starting or touching a dev server: all that a run needs in one Vite build (two
-// when it has fixtures under Solid's dev checks), or, from the command line, one as a page that opens on its own.
+// Build the browser fixtures without starting or touching a dev server: all that a run needs in one Vite build,
+// or, from the command line, one as a page that opens on its own.
 import { build, type InlineConfig } from "vite-plus"
 import solid from "@solidjs/vite-plugin"
 import tailwindcss from "@tailwindcss/vite"
@@ -11,16 +11,25 @@ import { basename, join, resolve } from "node:path"
 
 const clientRoot = resolve(import.meta.dirname, "..")
 const lobeIconsDir = join(clientRoot, "node_modules/@lobehub/icons-static-svg/icons")
-const DEV = new Set(["test/gallery-dev.tsx", "test/inspector.tsx", "test/workshop.tsx"])
 /** Where the runner serves what a build wrote (its chunks, fonts and style sheets). */
 export const BUILT = "/__build/"
 
-const config = (dev: boolean): InlineConfig => ({
+/** Every fixture's first import, whoever writes it: its diagnostics are the runner's to read (test/diagnostics.ts). */
+const gate = {
+  name: "fixture-diagnostics",
+  enforce: "pre" as const,
+  transform: (code: string, id: string) =>
+    fixtures.has(id) ? { code: `import "${join(clientRoot, "test/diagnostics.ts")}";${code}`, map: null } : undefined,
+}
+const fixtures = new Set<string>()
+/** Solid's own dev build: the strict reads and lost input it reports are what a person sees in the console. */
+const config: InlineConfig = {
   configFile: false,
   root: clientRoot,
   plugins: [
+    gate,
     tailwindcss(),
-    solid(dev ? { dev: true } : { observe: true }),
+    solid({ dev: true }),
     Icons({
       compiler: "solid",
       customCollections: {
@@ -29,7 +38,7 @@ const config = (dev: boolean): InlineConfig => ({
     }),
   ],
   logLevel: "error",
-})
+}
 // A fixture runs in the source locale whatever language the machine's browser speaks (its assertions are the Chinese
 // words): the pick is the device's (src/i18n.ts reads localStorage before the browser's language), made here before
 // the fixture's script loads. The dev gallery is for a person and keeps the browser's.
@@ -47,44 +56,40 @@ export async function buildBrowserFixtures(
 ): Promise<{ dir: string; pages: Map<string, string> }> {
   const dir = await mkdtemp(join(tmpdir(), "tavern-ui-"))
   const pages = new Map<string, string>()
-  for (const dev of [false, true]) {
-    const inputs = entries.filter((entry) => DEV.has(entry) === dev)
-    if (inputs.length === 0) continue
-    const name = dev ? "dev" : "observe"
-    await build({
-      ...config(dev),
-      base: `${BUILT}${name}/`,
-      build: {
-        outDir: join(dir, name),
-        minify: false,
-        manifest: "manifest.json",
-        rollupOptions: {
-          input: Object.fromEntries(inputs.map((entry) => [basename(entry, ".tsx"), entry])),
-          // a fixture's stand-ins are imported first so they run first; chunks alone would run the app's modules before
-          output: { strictExecutionOrder: true },
-        },
+  for (const entry of entries) fixtures.add(join(clientRoot, entry))
+  await build({
+    ...config,
+    base: BUILT,
+    build: {
+      outDir: dir,
+      minify: false,
+      manifest: "manifest.json",
+      rollupOptions: {
+        input: Object.fromEntries(entries.map((entry) => [basename(entry, ".tsx"), entry])),
+        // a fixture's stand-ins are imported first so they run first; chunks alone would run the app's modules before
+        output: { strictExecutionOrder: true },
       },
-    })
-    const manifest = JSON.parse(await readFile(join(dir, name, "manifest.json"), "utf8")) as Record<string, Chunk>
-    for (const entry of inputs) {
-      // everything the fixture can reach, the pages it opens lazily too, is fetched up front: a page's chunk on its way
-      // is nothing `quiet` could see
-      const reached = new Set<Chunk>()
-      const reach = (key: string) => {
-        const chunk = manifest[key]
-        if (!chunk || reached.has(chunk)) return
-        reached.add(chunk)
-        for (const next of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) reach(next)
-      }
-      reach(entry)
-      const url = (file: string) => `${BUILT}${name}/${file}`
-      const css = new Set([...reached].flatMap((chunk) => chunk.css ?? []))
-      const head = [
-        ...[...css].map((file) => `<link rel="stylesheet" href="${url(file)}">`),
-        ...[...reached].map((chunk) => `<link rel="modulepreload" href="${url(chunk.file)}">`),
-      ].join("")
-      pages.set(entry, html(entry, head, `<script type="module" src="${url(manifest[entry].file)}"></script>`))
+    },
+  })
+  const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")) as Record<string, Chunk>
+  for (const entry of entries) {
+    // everything the fixture can reach, the pages it opens lazily too, is fetched up front: a page's chunk on its way
+    // is nothing `quiet` could see
+    const reached = new Set<Chunk>()
+    const reach = (key: string) => {
+      const chunk = manifest[key]
+      if (!chunk || reached.has(chunk)) return
+      reached.add(chunk)
+      for (const next of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) reach(next)
     }
+    reach(entry)
+    const url = (file: string) => `${BUILT}${file}`
+    const css = new Set([...reached].flatMap((chunk) => chunk.css ?? []))
+    const head = [
+      ...[...css].map((file) => `<link rel="stylesheet" href="${url(file)}">`),
+      ...[...reached].map((chunk) => `<link rel="modulepreload" href="${url(chunk.file)}">`),
+    ].join("")
+    pages.set(entry, html(entry, head, `<script type="module" src="${url(manifest[entry].file)}"></script>`))
   }
   return { dir, pages }
 }
@@ -92,8 +97,9 @@ export async function buildBrowserFixtures(
 /** One fixture in one file, script and style inline. */
 async function buildStandalone(entry: string): Promise<string> {
   const outDir = await mkdtemp(join(tmpdir(), "tavern-ui-"))
+  fixtures.add(join(clientRoot, entry))
   await build({
-    ...config(DEV.has(entry)),
+    ...config,
     build: {
       lib: {
         entry,

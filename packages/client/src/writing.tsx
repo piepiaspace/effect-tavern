@@ -10,7 +10,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
-import { t } from "./i18n.ts"
+import { t, type Words, words } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
@@ -108,7 +108,7 @@ export const WritingPage = () => {
   const ownStory = () => ownStoryRow()?.id
   const story = () => (onCardPage(current()) ? undefined : ownStory())
   const savePolicy = async (sid: StoryId, next: PipelinePolicy | null) => {
-    setError("")
+    setError(null)
     if (!(await saveStoryPolicy(sid, next))) failed()
   }
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
@@ -117,8 +117,8 @@ export const WritingPage = () => {
   const groups = createMemo(() => palette(selected()?.entries ?? []), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   })
-  const [error, setError] = createSignal("")
-  const failed = () => setError(t("writing.saveFailed"))
+  const [error, setError] = createSignal<Words | null>(null)
+  const failed = () => setError(words(() => t("writing.saveFailed")))
   const pending = pendingTable<string | null>()
   const groupKey = (tag: PaletteTag) => JSON.stringify([selected()?.id, tag])
   const activeId = (group: { tag: PaletteTag; items: readonly PackEntry[] }): string | null =>
@@ -131,7 +131,7 @@ export const WritingPage = () => {
     const targetId = nextId ?? prevId
     if (!targetId) return
     const source = selected()!.id
-    setError("")
+    setError(null)
     const ok = await pending.ask(groupKey(group.tag), nextId, () =>
       toggleAsset("packs", source, "entries", targetId, nextId !== null),
     )
@@ -144,13 +144,13 @@ export const WritingPage = () => {
     const on = !outputOn(p)
     const owner = p.from === "card" ? "cards" : "packs"
     const source = p.from === "card" ? cid()! : p.from
-    setError("")
+    setError(null)
     if (!(await outputs.ask(outputKey(p), on, () => toggleAsset(owner, source, "products", p.id, on)))) failed()
   }
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
   const act = (write: Promise<unknown>) => {
-    setError("")
+    setError(null)
     write.catch(failed)
   }
   const picker = createPopoverController()
@@ -286,7 +286,7 @@ export const WritingPage = () => {
           <Show when={error()}>
             {(message) => (
               <p class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
-                {message()}
+                {message().text()}
               </p>
             )}
           </Show>

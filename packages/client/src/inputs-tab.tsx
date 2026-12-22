@@ -99,7 +99,7 @@ export const InputsTab = (props: {
   }
 
   const removeEditing = async (e: InputEditing) => {
-    const finish = ed.beginSave(t("common.deleteFailed"))
+    const finish = ed.beginSave("common.deleteFailed")
     if (!finish) return
     const work = e.snippet
       ? setSnips((list) => list.filter((item) => item.id !== e.draft.id))
@@ -354,7 +354,7 @@ export const InputsTab = (props: {
                 <Show when={formError()}>
                   {(msg) => (
                     <p class="tag warn self-start" role="alert">
-                      {msg()}
+                      {msg().text()}
                     </p>
                   )}
                 </Show>

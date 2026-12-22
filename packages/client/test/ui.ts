@@ -2,11 +2,12 @@
 // through the agent bridge (test/controls.tsx), then the settings page's 卡片 section over a stand-in server
 // (test/cards.tsx), then the workshop's two pages the same way (test/workshop.tsx); the reader's phone play sheet
 // (test/play-sheet.tsx), the system's back over the whole app (test/back.tsx), and the reader on a touch screen and on a
-// mouse (test/touch.tsx, run once on each pointer) among the others. Not in `verify`: it
-// needs a browser. CHROME names the binary when it is not the macOS default. Fixtures named as arguments run alone:
+// mouse (test/touch.tsx, run once on each pointer) among the others. Every
+// page the app has is opened by test/every-page.tsx, and whatever Solid or an uncaught error says in any fixture's
+// console fails it (test/diagnostics.ts). CHROME names the binary when it is not the system's own. Fixtures named as arguments run alone:
 // `bun test/ui.ts test/back.tsx`.
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
@@ -495,7 +496,19 @@ const fixtures: FixtureEntry[] = [
     ["--window-size=1280,800"],
     createMediaUiHost,
   ],
-  ["test/gallery-dev.tsx", () => "gallery and lightbox open under Solid development checks", [], createMediaUiHost],
+  ["test/gallery-dev.tsx", () => "gallery and lightbox open", [], createMediaUiHost],
+  [
+    "test/every-page.tsx",
+    (s) => `every page opens clean on a desktop: ${s.join(", ")}`,
+    ["--window-size=1280,800", FINE],
+    createMediaUiHost,
+  ],
+  [
+    "test/every-page.tsx",
+    (s) => `every page opens clean on a phone: ${s.join(", ")}`,
+    ["--window-size=390,844", COARSE],
+    createMediaUiHost,
+  ],
   [
     "test/media-ui.tsx",
     (s) =>
@@ -718,7 +731,12 @@ const WINDOW = { width: 756, height: 469 }
 
 type Cdp = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<Record<string, unknown>>
 type Browser = { cdp: Cdp; downloads: string; close: () => Promise<void> }
-type Page = { waits: () => Promise<string[]>; input: (cmd: InputCommand) => Promise<void>; close: () => Promise<void> }
+type Page = {
+  waits: () => Promise<string[]>
+  found: () => Promise<string[]>
+  input: (cmd: InputCommand) => Promise<void>
+  close: () => Promise<void>
+}
 /** What a fixture asks the browser to do as a person would (`POST /__input`): a real left click at a point of the
  *  page, which reaches whatever document is under it (a card view's sandboxed frame included), a key pressed where the
  *  focus is, or the window resized. */
@@ -836,6 +854,15 @@ async function openPage(
   await cdp("Browser.setDownloadBehavior", { behavior: "allow", browserContextId, downloadPath: downloads })
   // In the blank page's place, not after it: a step back too many then stays in the fixture, to fail in its words
   await cdp("Runtime.evaluate", { expression: `location.replace(${JSON.stringify(url)})` }, sessionId)
+  const strings = async (expression: string): Promise<string[]> => {
+    const { result, exceptionDetails } = (await cdp(
+      "Runtime.evaluate",
+      { expression, returnByValue: true },
+      sessionId,
+    )) as { result?: { value?: string[] }; exceptionDetails?: unknown }
+    if (exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(exceptionDetails)}`)
+    return result?.value ?? []
+  }
   return {
     input: async (cmd) => {
       if (cmd.kind === "size") {
@@ -855,14 +882,9 @@ async function openPage(
         await cdp("Input.dispatchMouseEvent", { type, x: cmd.x, y: cmd.y, button: "left", clickCount: 1 }, sessionId)
     },
     /** The waits that ran out in the page (settle.ts), for a fixture that never got to report. */
-    waits: async () => {
-      const { result } = (await cdp(
-        "Runtime.evaluate",
-        { expression: "globalThis.ranOut ?? []", returnByValue: true },
-        sessionId,
-      )) as { result?: { value?: string[] } }
-      return result?.value ?? []
-    },
+    waits: () => strings("globalThis.ranOut ?? []"),
+    /** The Solid defects and uncaught errors the page has raised (test/diagnostics.ts). */
+    found: () => strings("found()"),
     close: async () => {
       await cdp("Target.disposeBrowserContext", { browserContextId })
     },
@@ -896,6 +918,7 @@ async function runFixture(
   const media = createMediaTransportServer()
   const result = Promise.withResolvers<{ failures: string[]; snapshot: unknown[] }>()
   const opened = Promise.withResolvers<Page>()
+  const raised: string[] = [] // by the documents the fixture reloaded away from
   const server = Bun.serve({
     port: 0,
     idleTimeout: 0,
@@ -911,6 +934,10 @@ async function runFixture(
       if (req.method === "POST" && pathname === "/__input") {
         const cmd = (await req.json()) as InputCommand
         await (await opened.promise).input(cmd)
+        return new Response()
+      }
+      if (req.method === "POST" && pathname === "/__diagnostics") {
+        raised.push(...((await req.json()) as string[]))
         return new Response()
       }
       if (req.method === "POST" && pathname === "/__result") {
@@ -965,7 +992,7 @@ async function runFixture(
     await Promise.race([opened.promise, result.promise])
     page = await opened.promise
     const { failures, snapshot } = await result.promise
-    assert.deepEqual(failures, [], fixture)
+    assert.deepEqual([...failures, ...raised, ...(await page.found())], [], fixture)
     return passed(snapshot)
   } finally {
     clearTimeout(timer)
@@ -977,8 +1004,20 @@ async function runFixture(
 }
 
 if (import.meta.main) {
-  const chrome = process.env["CHROME"] ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  assert.ok(existsSync(chrome), `no Chrome at ${chrome}; set CHROME`)
+  const chrome =
+    process.env["CHROME"] ??
+    (process.platform === "darwin"
+      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      : (Bun.which("google-chrome") ?? Bun.which("chromium")))
+  assert.ok(chrome && existsSync(chrome), `no Chrome${chrome ? ` at ${chrome}` : ""}; set CHROME`)
+  // a fixture nobody lists would pass by never running
+  const sources = readdirSync(import.meta.dirname).filter((name) => name.endsWith(".tsx"))
+  const texts = await Promise.all(sources.map((name) => Bun.file(join(import.meta.dirname, name)).text()))
+  const idle = sources.filter(
+    (name) =>
+      !fixtures.some(([file]) => file === `test/${name}`) && !texts.some((text) => text.includes(`"./${name}"`)),
+  )
+  assert.deepEqual(idle, [], "fixtures missing from the list above")
   const only = process.argv.slice(2)
   const unknown = only.filter((name) => !fixtures.some(([file]) => file === name))
   assert.deepEqual(unknown, [], "no such fixture")

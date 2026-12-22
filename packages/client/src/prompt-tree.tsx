@@ -110,7 +110,7 @@ export const PromptTreePage = () => {
   const [cacheRevision, cacheChanged] = createSignal(0)
   let lastShown: { context: string; value: PreviewNarrateResult } | undefined
   const [slowContext, setSlowContext] = createSignal<string | null>(null)
-  const [errMsg, setErrMsg] = createSignal<string | null>(null)
+  const [failed, setFailed] = createSignal(false)
   const [fetchedStory, setFetchedStory] = createSignal<{
     id: number
     nodes: readonly Node[]
@@ -262,7 +262,7 @@ export const PromptTreePage = () => {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   })
   const shown = createMemo<PreviewNarrateResult | null>(() => {
-    if (errMsg() !== null) return null
+    if (failed()) return null
     const r = result()
     return !r || !play() ? r : scrubPlayPreview(r)
   })
@@ -335,7 +335,7 @@ export const PromptTreePage = () => {
         cacheChanged((n) => n + 1)
       }
     } catch {
-      if (!controller.signal.aborted && key === requestEntry().key) setErrMsg(t("promptTree.previewError"))
+      if (!controller.signal.aborted && key === requestEntry().key) setFailed(true)
     } finally {
       clearTimeout(busyTimer)
       if (!controller.signal.aborted) {
@@ -353,7 +353,7 @@ export const PromptTreePage = () => {
       timing = "immediate"
       clearTimeout(wake)
       pending = undefined
-      setErrMsg(null)
+      setFailed(false)
       if (active && active.entry.context !== entry.context) {
         active.controller.abort()
         active = undefined
@@ -575,21 +575,16 @@ export const PromptTreePage = () => {
 
       <div class="cols">
         <section class="pane pipeline pt-main" aria-label={t("promptTree.paneOutline")} data-selectable>
-          <Show when={loading() && !shown() && !errMsg()}>
+          <Show when={loading() && !shown() && !failed()}>
             <span class="pt-meta-item text-ink-3" role="status">
               {t("promptTree.updating")}
             </span>
           </Show>
-          <Show when={errMsg()}>
-            {(msg) => (
-              <div class={[ALERT, "bg-danger-soft text-danger"]} role="alert">
-                <Warning class="shrink-0 size-4" aria-hidden="true" />
-                <div>
-                  <strong>{t("promptTree.previewError")}</strong>
-                  <pre class="mt-1 mb-0 whitespace-pre-wrap wrap-anywhere font-mono text-caption">{msg()}</pre>
-                </div>
-              </div>
-            )}
+          <Show when={failed()}>
+            <div class={[ALERT, "bg-danger-soft text-danger"]} role="alert">
+              <Warning class="shrink-0 size-4" aria-hidden="true" />
+              <strong>{t("promptTree.previewError")}</strong>
+            </div>
           </Show>
 
           <Show when={shown()}>

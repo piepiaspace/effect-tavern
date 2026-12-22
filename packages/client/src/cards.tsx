@@ -15,17 +15,19 @@ import { read } from "./bridge.ts"
 import { CardRow } from "./card-row.tsx"
 import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
-import { type Key, t } from "./i18n.ts"
+import { type Key, t, type Words } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
 import { cards, depots, stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
-import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
+import { fileMb, STRUCTURED_MB, StructuredFileDrop, Refusal, type RefusalNote } from "./structured-file-drop.tsx"
+import { cardDiagnostics, errorText } from "./response.ts"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
 const INSTALLED = "installed"
 const REFUSED: Record<string, Key> = {
+  "no-card": "cards.missing",
   "card-exists": "cards.exists",
   "card-invalid": "cards.invalid",
   "depot-unreadable": "cards.unreadable",
@@ -35,19 +37,22 @@ const REFUSED: Record<string, Key> = {
   "media-missing": "cards.mediaMissing",
   "too-large": "cards.tooLarge",
 }
-type Note = { text: string; lines?: string }
 const limitMbOf = (e: unknown): number | undefined =>
   e instanceof Error && "limit" in e && typeof e.limit === "number" && Number.isFinite(e.limit) && e.limit > 0
     ? Math.max(1, Math.round(e.limit / (1024 * 1024)))
     : undefined
 /** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on (a
  *  bundle's too: its unreadable .zip, a file it names and lacks). Uses the server's `limit` when present. */
-const worded = (e: unknown, mb = STRUCTURED_MB): Note => {
+const worded = (e: unknown, mb = STRUCTURED_MB): RefusalNote => {
   const code = codeOf(e)
-  const key = code === undefined ? undefined : REFUSED[code]
+  const key = code && Object.hasOwn(REFUSED, code) ? REFUSED[code] : undefined
   return {
-    text: key ? t(key, { n: limitMbOf(e) ?? mb }) : e instanceof Error ? e.message : String(e),
-    ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
+    text: () => (key ? t(key, { n: limitMbOf(e) ?? mb }) : errorText(e)),
+    ...(code === "card-invalid" && {
+      lines: cardDiagnostics(e)
+        .map((d) => [d.level, d.rule, d.path].filter(Boolean).join(" ") + ": " + d.message)
+        .join("\n"),
+    }),
   }
 }
 /** One card on its way in, from a file or a link: what to call it when asking, the import itself, and the ceiling a
@@ -86,7 +91,7 @@ export const askRemoveCard = (
 const importer = dialogHandle()
 const [importUrl, setImportUrl] = createSignal("")
 const [asking, setAsking] = createSignal<Arrival | null>(null)
-const [refusedImport, setRefusedImport] = createSignal<Note | null>(null)
+const [refusedImport, setRefusedImport] = createSignal<RefusalNote | null>(null)
 const [importing, setImporting] = createSignal(false)
 let importBusy = false
 let onImportedCard: ((card: ShelfCard) => void) | undefined
@@ -145,11 +150,11 @@ export const ImportCardDialog = () => (
       <StructuredFileDrop
         disabled={importing()}
         bundle
-        invalidMessage={t("cards.invalid")}
+        invalid="cards.invalid"
         onFile={importFromFile}
-        onReject={(text) => {
+        onReject={(why) => {
           setAsking(null)
-          setRefusedImport({ text })
+          setRefusedImport(why)
         }}
       />
       <div class="import-link-group">
@@ -198,7 +203,7 @@ export const ImportCardDialog = () => (
           </div>
         )}
       </Show>
-      <Refusal note={refusedImport()} />
+      <Refusal class="setting-card none refusal" note={refusedImport()} />
     </div>
   </Modal>
 )
@@ -208,7 +213,7 @@ export const Cards = (props: Pane) => {
   const libs = read(depots)
   const depot = () => libs().find((d) => d.id === props.picked)
   /** What the last action on this page was refused for. */
-  const [note, setNote] = createSignal<Note | null>(null)
+  const [note, setNote] = createSignal<RefusalNote | null>(null)
   const fail = (e: unknown) => setNote(worded(e))
   const done = () => setNote(null)
   const pick = (id: string) => (done(), props.onPick(id))
@@ -217,7 +222,7 @@ export const Cards = (props: Pane) => {
   // `isCard`: the address was one card's own link, kept so the import is one press away
   const [url, setUrl] = createSignal("")
   const [adding, setAdding] = createSignal(false)
-  const [refusedUrl, setRefusedUrl] = createSignal<{ text: string; isCard?: string } | null>(null)
+  const [refusedUrl, setRefusedUrl] = createSignal<(Words & { isCard?: string }) | null>(null)
   const add = () => {
     const location = url().trim()
     if (adding() || !location) return
@@ -337,7 +342,7 @@ export const Cards = (props: Pane) => {
           <Show when={refusedUrl()}>
             {(m) => (
               <div class="row self-stretch flex-wrap" role="alert">
-                <span class="tag warn">{m().text}</span>
+                <span class="tag warn">{m().text()}</span>
                 <Show when={m().isCard}>
                   {(at) => (
                     <button
@@ -368,7 +373,7 @@ export const Cards = (props: Pane) => {
                 </button>
               </header>
               <div class="detail-scroll scroller gap-3">
-                <Refusal note={note()} />
+                <Refusal class="setting-card none refusal" note={note()} />
                 <For each={shelf()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
                   {(c) => (
                     <CardRow
@@ -429,7 +434,7 @@ export const Cards = (props: Pane) => {
               </header>
               <div class="detail-scroll scroller gap-3">
                 <p class="hint m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
-                <Refusal note={note()} />
+                <Refusal class="setting-card none refusal" note={note()} />
                 <Show when={view()?.failed}>
                   <div class="setting-card none" role="alert">
                     <span>{t("cards.unreadable")}</span>
@@ -488,16 +493,3 @@ const hostOf = (url: string | undefined): string => {
     return url ?? ""
   }
 }
-
-const Refusal = (props: { note: Note | null }) => (
-  <Show when={props.note}>
-    {(n) => (
-      <div class="setting-card none refusal" role="alert">
-        <span>{n().text}</span>
-        <Show when={n().lines}>
-          {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
-        </Show>
-      </div>
-    )}
-  </Show>
-)

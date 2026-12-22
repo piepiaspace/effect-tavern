@@ -39,7 +39,8 @@ export const reached = async (go: () => unknown): Promise<boolean> => {
   return mine()
 }
 
-export type CardTab = "opening" | "gallery"
+export const CARD_TABS = ["opening", "gallery"] as const
+export type CardTab = (typeof CARD_TABS)[number]
 let pendingCardTab: { card: CardId | "*"; tab: CardTab } | null = null
 export const cardTabReq = Atom.make(0).pipe(Atom.keepAlive)
 export const peekCardTab = () => pendingCardTab
@@ -218,7 +219,8 @@ export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => 
 export const editCard = (id: CardId, tab: WorkshopTab = "card", draft?: DraftUndo): Promise<void> =>
   onCard(id, "manuscript", () => false, { tab, draft })
 
-export type WorkshopTab = "card" | "prompts" | "source"
+export const WORKSHOP_TABS = ["card", "prompts", "source"] as const
+export type WorkshopTab = (typeof WORKSHOP_TABS)[number]
 type DraftUndo = { id: string; summary: string }
 type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
 let workshopTarget: WorkshopTarget | undefined
@@ -290,7 +292,8 @@ const reloaded = (): boolean => {
     return false // no Performance API (tests): a fresh start
   }
 }
-/** First load: snapshot + settings before opening the reader or home. */
+/** First load: every snapshot, then the tab it lands on, its page's code included: the App mounts on a page it can draw
+ *  at once (main.tsx). */
 export const boot = async (): Promise<void> => {
   await Promise.all([
     wire.fetchStories(),
@@ -306,7 +309,7 @@ export const boot = async (): Promise<void> => {
   ])
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
-  await (resumed ? load(resumed) : home(kept))
+  await reached(() => (resumed ? load(resumed) : home(kept)))
 }
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>

@@ -6,6 +6,7 @@
 //   fields (vel, px, py, hovered, focused, hasPointer) stay at rest: a rig needs no case of its own for a touch screen.
 import type { JSX } from "@solidjs/web"
 import type { SoundProfile } from "./home-sound.ts"
+import type { Key } from "./i18n.ts"
 
 export interface StageState {
   /** Primary continuous drive angle in degrees. */
@@ -33,8 +34,6 @@ export type DirtyCheck = (key: string, value: number, eps: number) => boolean
 export interface FigureRig {
   /** Mutate this figure's SVG transforms directly on each rendered frame. */
   apply(state: StageState, dirty: DirtyCheck): void
-  /** Optional custom telemetry readout (defaults to `${angle}° · ${aperture}×`). */
-  readout?(state: StageState): string
 }
 
 export interface HairlineSpec {
@@ -64,6 +63,11 @@ export interface HomeFigure {
   /** Optional musical theme/timbre profile for this figure (falls back to DEFAULT_SOUND_PROFILE). */
   readonly sound?: SoundProfile
   readonly frame: HairlineSpec
+  /** Optional telemetry readout: its message, and what fills it on a frame (defaults to `${angle}° · ${aperture}×`). */
+  readonly readout?: {
+    readonly message: Key
+    readonly values: (state: StageState) => Record<string, string | number>
+  }
   /** Optional figure-specific blueprint paths rendered inside the shared HairlineFrame SVG. */
   ExtraHairline?: () => JSX.Element
   /** Inline SVG artwork for the figure (must carry class="home-emblem" and data-brand={id}). */

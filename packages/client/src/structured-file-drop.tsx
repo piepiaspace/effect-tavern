@@ -1,8 +1,23 @@
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { Show } from "solid-js"
 import { FileInput } from "@ui-sdk/solid/file-input"
 import { ImportDropStage } from "./empty-art.tsx"
-import { t } from "./i18n.ts"
+import { type Key, t, type Words, words } from "./i18n.ts"
 import { coarse } from "./viewport.ts"
+
+export type RefusalNote = Words & { lines?: string }
+export const Refusal = (props: { note: RefusalNote | null; class: string }) => (
+  <Show when={props.note}>
+    {(n) => (
+      <div class={props.class} role="alert">
+        <span>{n().text()}</span>
+        <Show when={n().lines}>
+          {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
+        </Show>
+      </div>
+    )}
+  </Show>
+)
 
 const MiB = 1024 * 1024
 const STRUCTURED_ACCEPT = [".yaml", ".yml", ".json"] as const
@@ -29,9 +44,10 @@ export const StructuredFileDrop = (props: {
   disabled?: boolean
   label?: string
   bundle?: boolean
-  invalidMessage: string
+  /** What a file of another kind is refused with. */
+  invalid: Key
   onFile: (file: File) => void
-  onReject: (message: string) => void
+  onReject: (why: Words) => void
 }) => (
   <FileInput
     accept={coarse() || isAndroid() ? undefined : [...(props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT)]}
@@ -44,11 +60,9 @@ export const StructuredFileDrop = (props: {
     }}
     onReject={(rejected) => {
       const first = rejected[0]
-      props.onReject(
-        first?.reasons.includes("file-too-large")
-          ? t("cards.tooLarge", { n: fileMb(first.file) })
-          : props.invalidMessage,
-      )
+      const { invalid } = props
+      const mb = first?.reasons.includes("file-too-large") ? fileMb(first.file) : undefined
+      props.onReject(words(() => (mb === undefined ? t(invalid) : t("cards.tooLarge", { n: mb }))))
     }}
   >
     <ImportDropStage accept={props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT} label={props.label} />

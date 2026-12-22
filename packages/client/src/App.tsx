@@ -318,11 +318,12 @@ const Latest = () => {
       if (!follow.checkout) {
         if (settled && settledHead !== curLog.head) {
           const target = curLog.head
-          requestAnimationFrame(() => {
+          const frame = requestAnimationFrame(() => {
             if (all().head !== target || settledHead === target) return
             settledHead = target
             if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) stick()
           })
+          return () => cancelAnimationFrame(frame) // the reader may be left before it comes
         }
         return
       }

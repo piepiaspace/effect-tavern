@@ -3,7 +3,6 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import { svgArtwork, type HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
-import { t } from "../i18n.ts"
 import artworkRaw from "./noir-vinyl-cosmos.svg?raw"
 
 const CX = 501
@@ -43,6 +42,13 @@ export const noirVinylCosmos: HomeFigure = {
     cornerY: 590,
     axisX: [560, 632],
     axisY: [560, 632],
+  },
+  readout: {
+    message: "home.vinylReadout",
+    values: (s) => ({
+      rpm: (33.3 + Math.min(12, Math.abs(s.vel) * 0.04)).toFixed(1),
+      angle: ((((s.theta * 0.85) % 360) + 360) % 360).toFixed(1).padStart(5, "0"),
+    }),
   },
   ExtraHairline,
   Artwork,
@@ -84,11 +90,6 @@ export const noirVinylCosmos: HomeFigure = {
         if (orbitInner && dirty("dash", dash, 0.15)) {
           orbitInner.style.strokeDashoffset = dash.toFixed(1)
         }
-      },
-      readout: (s) => {
-        const rpm = (33.3 + Math.min(12, Math.abs(s.vel) * 0.04)).toFixed(1)
-        const deg = (((s.theta * 0.85) % 360) + 360) % 360
-        return t("home.vinylReadout", { rpm, angle: deg.toFixed(1).padStart(5, "0") })
       },
     }
   },

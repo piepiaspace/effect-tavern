@@ -7,14 +7,14 @@ import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-t
 import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createSignal, Show } from "solid-js"
 import { dialogHandle, Modal } from "./controls.tsx"
-import { locale, t } from "./i18n.ts"
+import { locale, t, words } from "./i18n.ts"
 import { Export, Next, Trash } from "./icons.tsx"
 import { cardOf, type Manuscript } from "./manuscript.ts"
-import { StructuredFileDrop } from "./structured-file-drop.tsx"
+import { Refusal, type RefusalNote, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { notify } from "./toast.ts"
 import { parseStorybook, saveFile } from "./wire.ts"
 
-type RefusalNote = { text: string; lines?: string }
+const INVALID = words(() => t("workshop.storybookInvalid"))
 
 const parseStorybookFile = async (file: File): Promise<StorybookSpec | null> => {
   if (!/\.(?:ya?ml|json)$/i.test(file.name)) return null
@@ -87,7 +87,7 @@ export const StorybookFields = (props: {
   )
 
   const shownRefusal = (): RefusalNote | null =>
-    refused() ?? (attachedLines() ? { text: t("workshop.storybookInvalid"), lines: attachedLines() } : null)
+    refused() ?? (attachedLines() ? { ...INVALID, lines: attachedLines() } : null)
 
   const importFile = async (file: File) => {
     if (busy) return
@@ -99,19 +99,19 @@ export const StorybookFields = (props: {
       const spec = await parseStorybookFile(file)
       if (run !== seq) return
       if (!spec) {
-        setRefused({ text: t("workshop.storybookInvalid") })
+        setRefused(INVALID)
         return
       }
       const errors = await storybookErrors(cardOf(baseCard(), { ...props.manuscript, storybook: spec }))
       if (run !== seq) return
       if (errors.length) {
-        setRefused({ text: t("workshop.storybookInvalid"), lines: formatDiagnostics(errors) })
+        setRefused({ ...INVALID, lines: formatDiagnostics(errors) })
         return
       }
       props.write((m) => ({ ...m, storybook: spec }))
       modal.close()
     } catch {
-      if (run === seq) setRefused({ text: t("workshop.storybookInvalid") })
+      if (run === seq) setRefused(INVALID)
     } finally {
       if (run === seq) {
         busy = false
@@ -185,22 +185,11 @@ export const StorybookFields = (props: {
           <StructuredFileDrop
             disabled={importing()}
             label={t("workshop.storybookDrop")}
-            invalidMessage={t("workshop.storybookInvalid")}
+            invalid="workshop.storybookInvalid"
             onFile={(f) => void importFile(f)}
-            onReject={(text) => setRefused({ text })}
+            onReject={setRefused}
           />
-          <Show when={shownRefusal()}>
-            {(note) => (
-              <div class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
-                <span>{note().text}</span>
-                <Show when={note().lines}>
-                  {(lines) => (
-                    <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{lines()}</pre>
-                  )}
-                </Show>
-              </div>
-            )}
-          </Show>
+          <Refusal note={shownRefusal()} class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" />
         </div>
       </Modal>
     </>

@@ -20,7 +20,6 @@ import {
   copyKey,
   Drawer,
   FORMAT,
-  grouped,
   Menu,
   Modal,
   Name,
@@ -46,7 +45,6 @@ import {
   Key,
   Lightning,
   Minus,
-  Next,
   Settings as Gear,
   Play,
   Plus,
@@ -54,8 +52,7 @@ import {
   Sync,
   Trash,
 } from "./icons.tsx"
-import { KeepTail } from "./keep-tail.tsx"
-import { sharedNames } from "./model-name.ts"
+import { ModelGroups, ModelName } from "./model-groups.tsx"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import {
   modelOptions,
@@ -77,7 +74,9 @@ import { registry } from "./atom.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
-import { type Key as I18nKey, t } from "./i18n.ts"
+import { type Key as I18nKey, t, type Words, words } from "./i18n.ts"
+import { errorText } from "./response.ts"
+import { createTyped } from "./typed.ts"
 import {
   addSecret,
   deleteProvider,
@@ -121,18 +120,6 @@ const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).
 /** A model id matches a search by itself or by its resolved display name. */
 const hit = (id: string, q: string) =>
   `${id} ${identify(read(nameTable)().names, id).displayName}`.toLowerCase().includes(q.toLowerCase())
-/** A model row's single-line text: the resolved display name, with an inline path/bare detail only where two rows in
- *  the same group share a display name (`twin`). */
-const ModelName = (props: { id: string; twin: boolean }) => {
-  const model = createMemo(() => identify(read(nameTable)().names, props.id))
-  const detail = () => (props.twin ? model().path || model().bare : undefined)
-  return (
-    <span class="m-name">
-      <KeepTail text={model().displayName} />
-      <Show when={detail()}>{(d) => <span class="detail">{d()}</span>}</Show>
-    </span>
-  )
-}
 /** A button inside a group's summary: it acts, the summary does not fold. */
 const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
 const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
@@ -340,35 +327,6 @@ const EndpointFormats = (props: {
   </For>
 )
 
-/** Shared grouped model accordion used by both ProviderDetail and SyncDrawer. */
-const ModelGroups = <T extends string>(props: {
-  ids: readonly T[]
-  open: boolean
-  fallback: JSX.Element
-  badge?: (ids: readonly T[]) => JSX.Element
-  actions: (ids: readonly T[]) => JSX.Element
-  row: (id: () => T, twin: () => boolean) => JSX.Element
-}) => (
-  <For each={grouped(props.ids)} keyed={(g) => g[0]} fallback={props.fallback}>
-    {(g) => {
-      const shared = createMemo(() => sharedNames(g()[1], read(nameTable)().names))
-      return (
-        <details class="group" open={props.open}>
-          <summary>
-            <Next class="chev" />
-            <span>{g()[0]}</span>
-            {props.badge?.(g()[1])}
-            <span class="acts">{props.actions(g()[1])}</span>
-          </summary>
-          <For each={g()[1]} keyed={(id) => id}>
-            {(id) => <>{props.row(id, () => shared().has(identify(read(nameTable)().names, id()).displayName))}</>}
-          </For>
-        </details>
-      )
-    }}
-  </For>
-)
-
 const ProxyAddress = (props: { value: string; onInput: (value: string) => void; onBlur?: (value: string) => void }) => (
   <div class="input-box sm">
     <UrlInput
@@ -388,7 +346,7 @@ export const SavedProxy = (props: {
   save: (v?: string | false) => Promise<void>
 }) => {
   const [draft, setDraft] = createSignal<string>()
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const savedMode = () => proxyMode(props.value ?? (props.global ? "system" : undefined))
   const mode = () => (draft() === undefined ? savedMode() : "custom")
   const address = () => draft() ?? (typeof props.value === "string" && savedMode() === "custom" ? props.value : "")
@@ -397,7 +355,7 @@ export const SavedProxy = (props: {
   let revision = 0
   const save = (v?: string | false) => {
     const mine = ++revision
-    setError("")
+    setError(null)
     pending = pending
       .then(() => props.save(v))
       .then(
@@ -405,7 +363,7 @@ export const SavedProxy = (props: {
           if (mine === revision) setDraft(undefined)
         },
         (e: unknown) => {
-          if (mine === revision) setError(e instanceof Error ? e.message : String(e))
+          if (mine === revision) setError(words(() => errorText(e)))
         },
       )
   }
@@ -420,7 +378,7 @@ export const SavedProxy = (props: {
           if (v === "custom") {
             revision++
             setDraft(address())
-            setError("")
+            setError(null)
             return
           }
           save(v === "inherit" || (props.global && v === "system") ? undefined : v === "direct" ? false : v)
@@ -432,18 +390,18 @@ export const SavedProxy = (props: {
           onInput={(v) => {
             revision++
             setDraft(v)
-            setError("")
+            setError(null)
           }}
           onBlur={(v) => {
             if (v && !validProxyAddress(v)) {
-              setError(t("providers.proxyInvalid"))
+              setError(words(() => t("providers.proxyInvalid")))
               return
             }
             if (v !== props.value || draft() !== undefined || error()) save(v || undefined)
           }}
         />
       </Show>
-      <ErrLine text={error()} />
+      <ErrLine text={error()?.text()} />
     </div>
   )
 }
@@ -626,6 +584,25 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   }
   const save = (edit: (c: Native) => Native) =>
     persist((value) => edit(value?.mode === "native" ? value : { ...BLANK, enabled: value?.enabled ?? true }))
+  // a pick of another service takes its own model and address: what was typed over the last one goes with it
+  const modelId = createTyped({
+    record: () => nativeDraft().driver,
+    saved: () => nativeDraft().model,
+    write: (text) =>
+      save((x) => ({
+        ...x,
+        // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
+        model: (text.trim() || DRIVERS[x.driver].model) as ModelId,
+      })),
+  })
+  const address = createTyped({
+    record: () => nativeDraft().driver,
+    saved: () => nativeDraft().url ?? "",
+    write: (text) => {
+      const url = text.trim()
+      return save((x) => (url ? { ...x, url } : without(x, "url")))
+    },
+  })
   const test = async () => {
     const s = start(probe())
     setProbe(s)
@@ -740,17 +717,12 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               <div class="input-box grow">
                 <CodeInput
                   type="text"
-                  value={nativeDraft().model}
+                  value={modelId.text()}
                   placeholder={DRIVERS[nativeDraft().driver].model}
                   aria-label={t("decision.model")}
-                  onChange={(e) => {
-                    const model = e.currentTarget.value.trim()
-                    void save((x) => ({
-                      ...x,
-                      // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
-                      model: (model || DRIVERS[x.driver].model) as ModelId,
-                    }))
-                  }}
+                  onInput={modelId.onInput}
+                  onChange={modelId.onChange}
+                  onBlur={modelId.onBlur}
                 />
               </div>
             </Show>
@@ -778,13 +750,12 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             </div>
             <div class="input-box">
               <UrlInput
-                value={nativeDraft().url ?? ""}
+                value={address.text()}
                 placeholder={DRIVERS[nativeDraft().driver].url}
                 aria-label={t("providers.apiUrl")}
-                onChange={(e) => {
-                  const url = e.currentTarget.value.trim()
-                  void save((x) => (url ? { ...x, url } : without(x, "url")))
-                }}
+                onInput={address.onInput}
+                onChange={address.onChange}
+                onBlur={address.onBlur}
               />
             </div>
             <div class="pl-0.5 font-mono text-caption text-ink-3 truncate">{decisionUrl(nativeDraft())}</div>
@@ -811,10 +782,18 @@ const ProviderDetail = (props: {
   const list = read(providers)
   const vault = read(secrets)
   const p = () => list().find((x) => x.id === props.id)
-  const save = (f: (p: Provider) => Provider) => {
-    const x = p()
-    if (x) void patchProvider(x.id, f).catch(saveFail)
-  }
+  const baseUrl = createTyped({
+    record: () => p()?.defaultFormat ?? "",
+    saved: () => {
+      const x = p()
+      return x?.endpoints[x.defaultFormat]?.url ?? ""
+    },
+    write: async (text) => {
+      const x = p()
+      if (x) await patchProvider(x.id, (y) => ({ ...y, endpoints: setUrl(y, y.defaultFormat, text) }))
+    },
+    failed: saveFail,
+  })
   const [typed, setTyped] = createSignal("")
   const [reveal, setReveal] = createSignal(false)
   const [plain, setPlain] = createSignal<{ id: string; value: string } | null>(null)
@@ -876,14 +855,19 @@ const ProviderDetail = (props: {
   const failed = (s: Slot<Probe>) => (result(s)?.ok === false ? result(s) : undefined)
   const endpoints = (x: Provider) => FORMATS.filter((f) => x.endpoints[f]?.url.trim()).length
   const models = (x: Provider) => x.models.map((m) => m.id).filter((id) => hit(id, mq()))
-
   return (
     <Show when={p()}>
       {(x) => (
         <>
           <header class="detail-header">
             <ToList onBack={props.onBack} />
-            <Name value={x().name} label={t("providers.name")} onCommit={(name) => save((y) => ({ ...y, name }))} />
+            <Name
+              record={x().id}
+              value={x().name}
+              label={t("providers.name")}
+              onCommit={(name) => patchProvider(x().id, (y) => ({ ...y, name }))}
+              onFailed={saveFail}
+            />
             <span class="spacer" />
             <Tip
               class="icon sm"
@@ -1012,12 +996,12 @@ const ProviderDetail = (props: {
               <div class="row">
                 <div class="input-box grow">
                   <UrlInput
-                    value={x().endpoints[x().defaultFormat]?.url ?? ""}
+                    value={baseUrl.text()}
                     placeholder="https://api.example.com"
                     aria-label={t("providers.apiUrl")}
-                    onChange={(e) =>
-                      save((y) => ({ ...y, endpoints: setUrl(y, y.defaultFormat, e.currentTarget.value) }))
-                    }
+                    onInput={baseUrl.onInput}
+                    onChange={baseUrl.onChange}
+                    onBlur={baseUrl.onBlur}
                   />
                 </div>
                 <Tip class="icon boxed" label={t("providers.requestConfig")} onClick={() => open("endpoint")}>
@@ -1168,7 +1152,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
   const setEndpoint = (f: Format, patch: Partial<Request["endpoints"][Format]>) =>
     edit((x) => ({ ...x, endpoints: { ...x.endpoints, [f]: { ...x.endpoints[f], ...patch } } }))
   const sample = () => providerOf(props.id)?.models[0]?.id
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const invalid = () => {
     const d = r()
     return d?.proxy === "custom" && !!d.proxyUrl.trim() && !validProxyAddress(d.proxyUrl.trim())
@@ -1184,7 +1168,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
       await putProvider(applied(p, d))
       props.onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(words(() => errorText(e)))
     }
   }
   return (
@@ -1290,7 +1274,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               </div>
             </div>
           </div>
-          <ErrLine text={error()} />
+          <ErrLine text={error()?.text()} />
           <div class="drawer-foot">
             <button type="button" class="btn" onClick={() => props.onClose()}>
               {t("common.cancel")}
@@ -1308,7 +1292,8 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
 const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: () => void }) => {
   const list = read(providers)
   const p = () => list().find((x) => x.id === props.id)
-  const [remote, setRemote] = createSignal<{ models?: Listed[]; error?: string } | null>(null)
+  /** What the provider lists: null while it is asked, no `models` when it could not be read. */
+  const [remote, setRemote] = createSignal<{ models?: Listed[] } | null>(null)
   const [q, setQ] = createSignal("")
   const shown = () => (remote()?.models ?? []).map((m) => m.id).filter((id) => hit(id, q()))
   const pick = (ids: readonly string[]) => (remote()?.models ?? []).filter((m) => ids.includes(m.id))
@@ -1323,7 +1308,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
       .then(() => listModels(props.id))
       .then(
         (models) => run === seq && setRemote({ models }),
-        () => run === seq && setRemote({ error: t("common.loadFailed") }),
+        () => run === seq && setRemote({}),
       )
   }
   onSettled(fetchRemote)
@@ -1370,10 +1355,10 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
             <Show when={remote()} fallback={<p class="none">{t("providers.fetching")}</p>}>
               {(r) => (
                 <Show
-                  when={!r().error}
+                  when={r().models}
                   fallback={
                     <div class="none flex flex-col items-center gap-3">
-                      <p class="err m-0">{r().error}</p>
+                      <p class="err m-0">{t("common.loadFailed")}</p>
                       <button type="button" class="btn sm" onClick={fetchRemote}>
                         {t("common.retry")}
                       </button>
