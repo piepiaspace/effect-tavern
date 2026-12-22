@@ -53,6 +53,8 @@ let routingDelay: Promise<void> | undefined
 /** Routing writes held open, one per PUT in order: each answers once released, refused when `fail`. */
 const routingHolds: { gate: Promise<void>; fail: boolean }[] = []
 let hatResponse: Promise<Response>
+/** Holds the next write of any other template open. */
+let otherHatHold: Promise<void> | undefined
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -81,6 +83,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       ...JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
     } as Hat
     otherHatWrites.push(written)
+    const held = otherHatHold
+    otherHatHold = undefined
+    await held
     const order = (a: Hat, b: Hat) =>
       a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
     return Response.json([...registry.get(hats).filter((h) => h.id !== written.id), written].sort(order))
@@ -801,6 +806,19 @@ const run = async () => {
     moved?.role === "tool" && moved.toolName === "second" && firstArgs().value === "{}",
     "reordering keeps the second handshake's own arguments",
   )
+  // The answer to one field's save brings the messages back as new objects while another field is half typed.
+  const answered = Promise.withResolvers<void>()
+  otherHatHold = answered.promise
+  const result = document.querySelector<HTMLTextAreaElement>('.msg-capsule textarea[aria-label="返回结果"]')!
+  result.value = "ok, saved"
+  result.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  result.dispatchEvent(new Event("change", { bubbles: true }))
+  await until(() => !otherHatHold)
+  firstArgs().value = '{"path'
+  firstArgs().dispatchEvent(new InputEvent("input", { bubbles: true }))
+  answered.resolve()
+  await quiet()
+  check(firstArgs().value === '{"path', `a save's answer keeps the arguments being typed: ${firstArgs().value}`)
   registry.set(hats, beforeSwap)
   openSettings("templates", "hat-gemini")
   await quiet()
@@ -815,6 +833,7 @@ const run = async () => {
   if (inlineReason && inlineTailText) {
     inlineTailText.value = "保留正文"
     inlineTailText.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    await quiet() // a person's two edits are two tasks: the first is staged before the second reads the message
     inlineReason.value = "   "
     inlineReason.dispatchEvent(new InputEvent("input", { bubbles: true }))
     hatResponse = Promise.resolve(
@@ -836,7 +855,7 @@ const run = async () => {
     await quiet()
     const savedTail = hatWrites.at(-1)?.narrate?.tail?.[0]
     check(
-      savedTail !== undefined &&
+      savedTail?.text === "保留正文" &&
         !("reasoning" in savedTail) &&
         !document.querySelector('[aria-label="尾部预填"] textarea[aria-label="思考"]'),
       `whitespace-only inline reasoning strips reasoning and collapses: ${JSON.stringify(savedTail)}`,

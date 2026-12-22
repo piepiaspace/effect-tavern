@@ -288,7 +288,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
               <Switch on={!!route().stages} label={t("settings.byStage")} onFlip={() => applyRoute(flipByStage)} />
             </div>
           </div>
-          <Show when={route().stages}>
+          <Show when={!!route().stages}>
             <div class="cards-grid routing-grid stages-grid">
               <For each={ROUTE_STAGES} keyed={(s) => s[0]}>
                 {(s) => {
@@ -432,6 +432,13 @@ const withReasoning = (x: HatEntry, reasoning: string, trimBlank = false): HatEn
   const keep = trimBlank ? Boolean(reasoning.trim()) : Boolean(reasoning)
   return keep ? { ...rest, reasoning } : rest
 }
+/** The same message, whichever copy of the template holds it: the server's answer to a save brings new objects. */
+const sameEntry = (a: HatEntry, b: HatEntry): boolean =>
+  a.text === b.text &&
+  a.reasoning === b.reasoning &&
+  (a.role === "tool"
+    ? b.role === "tool" && a.toolName === b.toolName && (a.toolInput ?? "{}") === (b.toolInput ?? "{}")
+    : a.role === b.role)
 const sameArray = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
@@ -1161,7 +1168,7 @@ const SlotCapsule = (props: {
   const savedToolInput = () => (props.entry.role === "tool" ? (props.entry.toolInput ?? "{}") : "{}")
   const toolInput = () => {
     const bad = badToolInput()
-    return bad && bad.entry === props.entry ? bad.raw : savedToolInput()
+    return bad && sameEntry(bad.entry, props.entry) ? bad.raw : savedToolInput()
   }
   const toolInputOk = () => validToolInput(toolInput())
   createEffect(
