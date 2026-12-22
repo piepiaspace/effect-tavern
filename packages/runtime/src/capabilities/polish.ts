@@ -173,6 +173,8 @@ export const polishDocument = (
     prose: marked(input.prose, targets),
   })
 
+const PolishScanInput = Schema.Struct({ text: Schema.String })
+
 /** Polish `input` (on `plan`, made by `planPolish` when not given). The lexicon's zero-tolerance hits are first
  *  checked for false positives on a native decision model; judges run on any decision model, two passes at once. */
 export const executePolish = (
@@ -248,7 +250,7 @@ export const executePolish = (
               tools: {
                 ...stageTools("polish", input.view ?? observeInput(input)),
                 polish_scan: loopTool(
-                  Schema.Struct({ text: Schema.String }),
+                  PolishScanInput,
                   "Scan candidate prose for lexicon and echo hits before committing replacements.",
                   async ({ text }) => {
                     const found = planPolish({ ...input, prose: text, minLength: 0 }, false)

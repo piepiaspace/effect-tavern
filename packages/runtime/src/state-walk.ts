@@ -301,7 +301,7 @@ export const markedIn = (
 const hidden = (a: StateAnnotations) => a.hidden === true
 const hiddenCache = new WeakMap<SchemaDoc, boolean>()
 /** Whether any reachable place in `doc` carries `x-hidden: true`, cached per document. */
-const hasHidden = (doc: SchemaDoc): boolean => {
+export const hasHidden = (doc: SchemaDoc): boolean => {
   const hit = hiddenCache.get(doc)
   if (hit !== undefined) return hit
   const refs = doc.references

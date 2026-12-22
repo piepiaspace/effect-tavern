@@ -1,9 +1,10 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
-import { childOf, diffValue, fieldsOf, placesAt, visibleValue, type Place } from "./state-walk.ts"
+import { childOf, diffValue, fieldsOf, hasHidden, placesAt, visibleValue, type Place } from "./state-walk.ts"
 import { bandIn } from "./state-meta.ts"
 import {
+  catalogCacheKey,
   classify,
   compileJsonSchema,
   deref,
@@ -13,6 +14,7 @@ import {
   partialJsonSchema,
   pointerToTokens,
   readAnnotations,
+  referencedCatalogIds,
   repAnnotations,
   resolveCatalogsInJsonSchema,
   tokensToPointer,
@@ -288,7 +290,18 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked 
   const listFields = (): readonly ResolvedNode[] => (cachedFields ??= fieldsOf(representation).flatMap(fieldNode))
   const fieldsAt = (state: unknown): readonly ResolvedNode[] => fieldsOf(representation, state).flatMap(fieldNode)
 
-  const visibleState = (state: Schema.Json): Schema.Json => visibleValue(representation, state)
+  const visibleCache = hasHidden(representation) ? new WeakMap<object, Schema.Json>() : undefined
+  const visibleState = (state: Schema.Json): Schema.Json => {
+    if (!visibleCache) return state ?? {}
+    if (state !== null && typeof state === "object") {
+      const hit = visibleCache.get(state)
+      if (hit !== undefined) return hit
+      const out = visibleValue(representation, state)
+      visibleCache.set(state, out)
+      return out
+    }
+    return visibleValue(representation, state)
+  }
 
   const bandOf = (path: string, value: unknown): StateBand | undefined =>
     bandIn(resolvePointer(path)?.annotations.bands, value)
@@ -338,35 +351,45 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked 
   }
 }
 
-const baseRecordSchemaCache = new WeakMap<CompiledState, Record<string, unknown>>()
-const plainRecordOutputCache = new WeakMap<CompiledState, Schema.Top>()
+const MAX_RECORD_SCHEMA_VARIANTS = 64
+interface RecordSchemaCache {
+  readonly partial: Record<string, unknown>
+  readonly refIds: readonly string[]
+  readonly variants: Map<string, Schema.Top>
+}
+const recordSchemaCaches = new WeakMap<CompiledState, RecordSchemaCache>()
 
 export const recordOutputSchema = (
   compiled: CompiledState,
   catalogs: readonly CatalogLike[] = [],
   isOpen: (when: unknown) => boolean = () => true,
 ): Schema.Top => {
-  if (!catalogs.length) {
-    const hit = plainRecordOutputCache.get(compiled)
-    if (hit) return hit
+  let entry = recordSchemaCaches.get(compiled)
+  if (!entry) {
+    const partial = partialJsonSchema(withoutLogicOwned(compiled.spec.schema))
+    entry = { partial, refIds: referencedCatalogIds(partial), variants: new Map() }
+    recordSchemaCaches.set(compiled, entry)
   }
-  let partial = baseRecordSchemaCache.get(compiled)
-  if (!partial) {
-    partial = partialJsonSchema(withoutLogicOwned(compiled.spec.schema))
-    baseRecordSchemaCache.set(compiled, partial)
-  }
-  const resolved = catalogs.length
-    ? (resolveCatalogsInJsonSchema(partial, catalogs, isOpen) ?? {
-        type: "object",
-        properties: {},
-        additionalProperties: false,
-      })
-    : partial
+  const key = catalogCacheKey(entry.refIds, catalogs, isOpen)
+  const hit = entry.variants.get(key)
+  if (hit) return hit
+  const resolved =
+    catalogs.length && entry.refIds.length
+      ? (resolveCatalogsInJsonSchema(entry.partial, catalogs, isOpen) ?? {
+          type: "object",
+          properties: {},
+          additionalProperties: false,
+        })
+      : entry.partial
   const out = Schema.Struct({
     state: Schema.optionalKey(compileJsonSchema(resolved)),
     events: Schema.optionalKey(Schema.Array(Schema.String)),
   })
-  if (!catalogs.length) plainRecordOutputCache.set(compiled, out)
+  if (entry.variants.size >= MAX_RECORD_SCHEMA_VARIANTS) {
+    const oldest = entry.variants.keys().next().value
+    if (oldest !== undefined) entry.variants.delete(oldest)
+  }
+  entry.variants.set(key, out)
   return out
 }
 

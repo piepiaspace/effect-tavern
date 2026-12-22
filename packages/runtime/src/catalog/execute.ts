@@ -34,9 +34,32 @@ export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "draft" | "receipt" |
 }
 type Op<R> = GuardedOp<R>
 
+type InputDecoder = ReturnType<typeof Schema.decodeUnknownEffect<CatalogOp["input"]>>
+type OutputEncoder = ReturnType<typeof Schema.encodeUnknownEffect<CatalogOp["output"]>>
+const inputDecoders = new WeakMap<object, InputDecoder>()
+const outputEncoders = new WeakMap<object, OutputEncoder>()
+
+const decoderOf = (schema: CatalogOp["input"]): InputDecoder => {
+  let fn = inputDecoders.get(schema)
+  if (!fn) {
+    fn = Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })
+    inputDecoders.set(schema, fn)
+  }
+  return fn
+}
+
+const encoderOf = (schema: CatalogOp["output"]): OutputEncoder => {
+  let fn = outputEncoders.get(schema)
+  if (!fn) {
+    fn = Schema.encodeUnknownEffect(schema)
+    outputEncoders.set(schema, fn)
+  }
+  return fn
+}
+
 /** The operation's input read from a caller's JSON: exactly its schema's fields, a key it does not name refused. */
 export const decodeInput = (op: Pick<CatalogOp, "name" | "input">, raw: unknown) =>
-  Schema.decodeUnknownEffect(op.input, { onExcessProperty: "error", errors: "all" })(stripUndefined(raw ?? {})).pipe(
+  decoderOf(op.input)(stripUndefined(raw ?? {})).pipe(
     Effect.mapError(
       (e) =>
         new CapabilityError({
@@ -61,7 +84,7 @@ export const executeDecoded = <R>(
         code: "unavailable",
         message: `${op.name}: it reads the incident a conversation is bound to; this one is bound to none`,
       })
-    const encode = Schema.encodeUnknownEffect(op.output)
+    const encode = encoderOf(op.output)
     const work = Effect.flatMap(op.run(input as never, call), (value) =>
       // an absent optional is a key with `undefined` in process and no key on the wire, as on the input side
       encode(stripUndefined(value)).pipe(

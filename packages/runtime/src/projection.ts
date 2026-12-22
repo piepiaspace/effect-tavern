@@ -136,8 +136,16 @@ export type TimelineEvent =
   | Exclude<Event, { kind: "call" | "change" | "exchange" }>
   | ({ kind: "change"; updated?: readonly TimelineNode[]; revision: Revision } & Change<TimelineNode>)
 
-export const visiblePatches = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): JsonPatch.JsonPatch =>
-  JsonPatch.get(compiled.visibleState(before), compiled.visibleState(after))
+export const visiblePatches = (
+  compiled: CompiledState,
+  before: Schema.Json,
+  after: Schema.Json,
+): JsonPatch.JsonPatch => {
+  if (before === after) return []
+  const vb = compiled.visibleState(before)
+  const va = compiled.visibleState(after)
+  return vb === va ? [] : JsonPatch.get(vb, va)
+}
 
 export const timelineNode = (
   n: Node,
@@ -184,7 +192,14 @@ export const timelineNode = (
       revision,
     })),
     changeSummary: {
-      patches: JsonPatch.get(visible(before), visible(n.state)).length,
+      patches:
+        before === n.state
+          ? 0
+          : (() => {
+              const vb = visible(before)
+              const va = visible(n.state)
+              return vb === va ? 0 : JsonPatch.get(vb, va).length
+            })(),
       deliveries: n.delivered.length,
       theaters: Object.keys(theater).length,
     },
@@ -200,13 +215,13 @@ export const turnDetail = (
   activeKnots?: readonly ActiveKnotView[],
 ): TurnDetail => {
   const beforeState = compiled.visibleState(before)
-  const afterState = compiled.visibleState(n.state)
+  const afterState = before === n.state ? beforeState : compiled.visibleState(n.state)
   const direction = noteDirection(n.turn.input.note)
   return {
     id: n.id,
     deliveries: n.delivered,
     ...(n.turn.recalledNotes?.length && { recalledNotes: n.turn.recalledNotes }),
-    patches: JsonPatch.get(beforeState, afterState),
+    patches: beforeState === afterState ? [] : JsonPatch.get(beforeState, afterState),
     beforeState,
     afterState,
     events: n.events,

@@ -98,6 +98,8 @@ const deliveryMeta = (
     }),
   }
 
+const DeliverProseInput = Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) })
+
 export const executeNarrate = (
   input: NarrateInput,
 ): Effect.Effect<NarrateOutput, ModelFailure | Rejected, ModelRouter> =>
@@ -139,7 +141,7 @@ export const executeNarrate = (
       })
       let text = ""
       const deliver = loopTool(
-        Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) }),
+        DeliverProseInput,
         "Deliver the complete final scene in text. Only this tool writes prose to the reader.",
         async () => ({ ok: true, value: { delivered: true } }),
       )

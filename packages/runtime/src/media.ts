@@ -3,6 +3,8 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { Schema } from "effect"
 import { holds, needsContext, type State } from "./cond.ts"
 import { catalogOfTheater, type Catalog, type MediaKind, type Theater } from "./theater.ts"
+import { resolveTheaterCatalog, type MediaIndex } from "./media-index.ts"
+export { indexMedia, type MediaIndex } from "./media-index.ts"
 
 export const IllustrationBinding = Schema.Struct({
   theater: Schema.String,
@@ -48,6 +50,7 @@ export const projectNodeMedia = ({
   media,
   theaters,
   catalogs,
+  index,
   turnTheaters,
   state,
   events,
@@ -56,6 +59,7 @@ export const projectNodeMedia = ({
   media: Media | undefined
   theaters: readonly Theater[]
   catalogs: readonly Catalog[]
+  index?: MediaIndex
   turnTheaters: Readonly<Record<string, unknown>>
   state: unknown
   events: readonly string[]
@@ -65,14 +69,11 @@ export const projectNodeMedia = ({
 
   // Replay checks catalog membership; an item's selection-time guard may have closed since.
   const picks = (theaterId: string) => {
-    const theater = theaters.find((t) => t.id === theaterId)
-    if (!theater) return []
-    const catalogId = catalogOfTheater(theater)
-    const catalog = catalogId ? catalogs.find((c) => c.id === catalogId) : undefined
+    const catalog = resolveTheaterCatalog(index, theaters, catalogs, theaterId)
     if (!catalog) return []
     const value = turnTheaters[theaterId]
     if (typeof value === "string") {
-      return catalog.items.some((item) => item.id === value)
+      return catalog.hasItem(value)
         ? [{ catalog: catalog.id, id: value, afterParagraph: undefined as number | undefined }]
         : []
     }
@@ -81,7 +82,7 @@ export const projectNodeMedia = ({
         if (!row || typeof row !== "object") return []
         const rec = row as Record<string, unknown>
         const id = rec.id
-        return typeof id === "string" && catalog.items.some((item) => item.id === id)
+        return typeof id === "string" && catalog.hasItem(id)
           ? [
               {
                 catalog: catalog.id,
@@ -94,7 +95,7 @@ export const projectNodeMedia = ({
     }
     if (value && typeof value === "object") {
       const id = (value as Record<string, unknown>).id
-      return typeof id === "string" && catalog.items.some((item) => item.id === id)
+      return typeof id === "string" && catalog.hasItem(id)
         ? [{ catalog: catalog.id, id, afterParagraph: undefined as number | undefined }]
         : []
     }
@@ -112,7 +113,7 @@ export const projectNodeMedia = ({
 
   const matches = nodeCondition(state, events, context)
   const select = (slot: PortraitSlot) => {
-    const cat = catalogs.find((c) => c.id === slot.catalog)
+    const cat = index ? index.catalogsById.get(slot.catalog) : catalogs.find((c) => c.id === slot.catalog)
     const matched = cat?.items.find((i) => !i.when || matches(i.when))
     return matched ? [{ id: slot.id ?? slot.catalog, catalog: slot.catalog, item: matched.id }] : []
   }

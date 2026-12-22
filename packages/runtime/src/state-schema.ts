@@ -380,6 +380,41 @@ export const resolveCatalogsInJsonSchema = (
   return result === CLOSED ? undefined : (result as Record<string, unknown>)
 }
 
+/** Unique `x-catalog` IDs referenced anywhere in `schema`, in deterministic discovery order. */
+export const referencedCatalogIds = (schema: Record<string, unknown>): readonly string[] => {
+  const ids = new Set<string>()
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== "object") return
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    const obj = node as Record<string, unknown>
+    if (typeof obj["x-catalog"] === "string") ids.add(obj["x-catalog"])
+    for (const v of Object.values(obj)) walk(v)
+  }
+  walk(schema)
+  return [...ids]
+}
+
+/** Canonical cache key covering all referenced catalog definitions, item IDs, and open status. */
+export const catalogCacheKey = (
+  refIds: readonly string[],
+  catalogs: readonly CatalogLike[],
+  isOpen: (when: unknown) => boolean = () => true,
+): string => {
+  if (!refIds.length || !catalogs.length) return ""
+  const entries: [string, readonly string[] | null][] = []
+  for (const id of refIds) {
+    const cat = catalogs.find((c) => c.id === id)
+    entries.push([
+      id,
+      cat ? cat.items.filter((it) => it.when === undefined || isOpen(it.when)).map((it) => it.id) : null,
+    ])
+  }
+  return JSON.stringify(entries)
+}
+
 export const compileJsonSchema = (schema: Record<string, unknown>): Schema.Top => {
   const doc = JsonSchema.fromSchemaDraft2020_12(schema)
   return SchemaRepresentation.fromJsonSchemaDocument(doc, {

@@ -21,6 +21,21 @@ const probe = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecod
 })
 
 const query = { query: Schema.String, limit: Schema.optionalKey(Schema.Int) }
+const LoreCatalogInput = Schema.Struct({ query: Schema.optionalKey(Schema.String) })
+const LoreSearchInput = Schema.Struct(query)
+const LoreReadInput = Schema.Struct({ ids: Schema.Array(Schema.String) })
+const HistoryRecentInput = Schema.Struct({ count: Schema.optionalKey(Schema.Int) })
+const HistorySearchInput = Schema.Struct({
+  ...query,
+  cursor: Schema.optionalKey(Schema.String),
+  outsideWindowOnly: Schema.optionalKey(Schema.Boolean),
+})
+const HistoryReadInput = Schema.Struct({ nodeIds: Schema.Array(NodeId) })
+const NotesListInput = Schema.Struct({ prefix: Schema.optionalKey(Schema.String) })
+const NotesReadInput = Schema.Struct({ keys: Schema.Array(Schema.String) })
+const StateReadInput = Schema.Struct({ pointer: Schema.optionalKey(Schema.String) })
+const StateDiffInput = Schema.Struct({ sinceNodeId: Schema.optionalKey(Schema.NullOr(NodeId)) })
+
 // Leave room for the provider's JSON envelope.
 const page = 15_000
 export const stageTools = (
@@ -33,18 +48,18 @@ export const stageTools = (
   if (lore) {
     if (on("narrate"))
       tools.lore_catalog = probe(
-        Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
+        LoreCatalogInput,
         "List readable lore, or matching entries for a large catalog.",
         ({ query }) => lore.catalog(query ?? ""),
       )
     if (on("lookup", "narrate", "theater"))
-      tools.lore_search = probe(Schema.Struct(query), "Find lore entries and section IDs.", ({ query, limit }) =>
+      tools.lore_search = probe(LoreSearchInput, "Find lore entries and section IDs.", ({ query, limit }) =>
         lore.search(query, "all", Math.max(1, Math.min(limit ?? 8, 16))),
       )
     if (on("lookup", "narrate", "polish", "theater"))
       tools.lore_read = {
         ...loopTool(
-          Schema.Struct({ ids: Schema.Array(Schema.String) }),
+          LoreReadInput,
           "Read up to eight accessible entries by resource ID. No disclosure.",
           async ({ ids }) => lore.peek(ids),
         ),
@@ -53,41 +68,29 @@ export const stageTools = (
   }
   if (history) {
     if (on("record", "polish"))
-      tools.history_recent = probe(
-        Schema.Struct({ count: Schema.optionalKey(Schema.Int) }),
-        "Read recent scenes in order.",
-        ({ count }) => history.recent(count, page),
+      tools.history_recent = probe(HistoryRecentInput, "Read recent scenes in order.", ({ count }) =>
+        history.recent(count, page),
       )
     if (on("lookup", "narrate", "theater", "dream")) {
       tools.history_search = probe(
-        Schema.Struct({
-          ...query,
-          cursor: Schema.optionalKey(Schema.String),
-          outsideWindowOnly: Schema.optionalKey(Schema.Boolean),
-        }),
+        HistorySearchInput,
         "Search this branch. Follow nextCursor for more hits.",
         ({ query, ...options }) => ({
           ...history.search(query, { ...options, maxBytes: page }),
           window: history.windowInfo(),
         }),
       )
-      tools.history_read = probe(
-        Schema.Struct({ nodeIds: Schema.Array(NodeId) }),
-        "Read up to eight turns on this branch by node ID.",
-        ({ nodeIds }) => history.read(nodeIds),
+      tools.history_read = probe(HistoryReadInput, "Read up to eight turns on this branch by node ID.", ({ nodeIds }) =>
+        history.read(nodeIds),
       )
     }
   }
   if (notes) {
     if (on("narrate", "theater"))
-      tools.notes_list = probe(
-        Schema.Struct({ prefix: Schema.optionalKey(Schema.String) }),
-        "List notes under a key prefix.",
-        ({ prefix }) => notes.list(prefix),
-      )
+      tools.notes_list = probe(NotesListInput, "List notes under a key prefix.", ({ prefix }) => notes.list(prefix))
     if (!on("polish"))
       tools.notes_read = probe(
-        Schema.Struct({ keys: Schema.Array(Schema.String) }),
+        NotesReadInput,
         "Read notes by key. Request fewer keys if truncated.",
         ({ keys }, ctx) => {
           const result = notes.read(keys, page)
@@ -101,18 +104,14 @@ export const stageTools = (
   }
   if (state) {
     if (on("record", "narrate", "theater"))
-      tools.state_read = probe(
-        Schema.Struct({ pointer: Schema.optionalKey(Schema.String) }),
-        "Read current state or one JSON pointer.",
-        ({ pointer }) => {
-          const value = state.current(pointer)
-          if (value === undefined) throw new Error("Unknown state pointer")
-          return pointer ? value : { state: value, derived: state.derived }
-        },
-      )
+      tools.state_read = probe(StateReadInput, "Read current state or one JSON pointer.", ({ pointer }) => {
+        const value = state.current(pointer)
+        if (value === undefined) throw new Error("Unknown state pointer")
+        return pointer ? value : { state: value, derived: state.derived }
+      })
     if (on("lookup", "record", "narrate", "dream"))
       tools.state_diff = probe(
-        Schema.Struct({ sinceNodeId: Schema.optionalKey(Schema.NullOr(NodeId)) }),
+        StateDiffInput,
         "Read changes since a branch node. Omit for the last turn, null for the start.",
         ({ sinceNodeId }) => state.diff(sinceNodeId),
       )

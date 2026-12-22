@@ -7,6 +7,7 @@ import { gateOf } from "./derived.ts"
 import type { CardId } from "./ids.ts"
 import { catalogsOf, resolve, resolveWithTrace, type Resolved, type ResolvedTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore, type Lore } from "./lore.ts"
+import { indexMedia, type MediaIndex } from "./media.ts"
 import { expand } from "./names.ts"
 import { cardLogicSource, compileState, StateError, type CompiledState } from "./state.ts"
 import { compileCardLogic, logicExports, type CompiledLogic, type PureInvoker } from "./state-check.ts"
@@ -129,6 +130,7 @@ export interface Assembly {
   readonly packNames: Readonly<Record<string, string>>
   readonly packTitles: Readonly<Record<string, string>>
   readonly catalogs: readonly Catalog[]
+  readonly mediaIndex: MediaIndex
   readonly mechanicsKey: string
   readonly timelineKey: string
 }
@@ -146,6 +148,7 @@ export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = pr
   const catalogs = catalogsOf(card, rows)
   const ownCatalogs = catalogs === card.catalogs || (!card.catalogs?.length && !catalogs.length)
   let key: string | undefined
+  let mediaIdx: MediaIndex | undefined
   return {
     prepared,
     rows,
@@ -155,6 +158,9 @@ export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = pr
     packNames: rows.pack ? { [rows.pack.id]: rows.pack.name } : {},
     packTitles: packTitles(rows, resolved.names),
     catalogs,
+    get mediaIndex() {
+      return (mediaIdx ??= indexMedia(resolved.theaters, catalogs))
+    },
     mechanicsKey: ownCatalogs ? prepared.cardMechanicsKey : digest({ card: prepared.cardMechanicsKey, catalogs }),
     get timelineKey() {
       return (key ??= timelineKey(card, rows, resolved))

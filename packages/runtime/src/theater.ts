@@ -1,7 +1,12 @@
 import { Schema } from "effect"
 import { Cond, expandState, holds, type State } from "./cond.ts"
 import { ProductId } from "./ids.ts"
-import { compileJsonSchema, resolveCatalogsInJsonSchema } from "./state.ts"
+import {
+  catalogCacheKey,
+  compileJsonSchema,
+  referencedCatalogIds,
+  resolveCatalogsInJsonSchema,
+} from "./state-schema.ts"
 
 // ───────── Media & Attachment Catalogs ─────────
 
@@ -56,6 +61,14 @@ export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.sur
 
 export const isAutoTheater = (t: Pick<Theater, "on" | "trigger">): boolean => t.on !== false && t.trigger !== "demand"
 
+const MAX_THEATER_SCHEMA_VARIANTS = 64
+interface TheaterSchemaCache {
+  readonly rawSchema: Readonly<Record<string, unknown>>
+  readonly refIds: readonly string[]
+  readonly variants: Map<string, Schema.Top | undefined>
+}
+const theaterSchemaCaches = new WeakMap<Theater, TheaterSchemaCache>()
+
 /**
  * Compiles a theater's JSON Schema with live `x-catalog` filtering against the current state context.
  * Returns `undefined` when a required catalog-backed field or array element has 0 open items (skipping the model call).
@@ -66,10 +79,22 @@ export const compileTheaterSchema = (
   stateContext?: State,
 ): Schema.Top | undefined => {
   const raw = theater.schema ?? DEFAULT_THEATER_SCHEMA
+  let cache = theaterSchemaCaches.get(theater)
+  if (!cache || cache.rawSchema !== raw) {
+    cache = { rawSchema: raw, refIds: referencedCatalogIds(raw), variants: new Map() }
+    theaterSchemaCaches.set(theater, cache)
+  }
   const isOpen = stateContext ? (when: unknown) => holds(when as Cond, stateContext) : () => true
-  const resolved = catalogs.length ? resolveCatalogsInJsonSchema(raw, catalogs, isOpen) : raw
-  if (!resolved) return undefined
-  return compileJsonSchema(resolved)
+  const key = catalogCacheKey(cache.refIds, catalogs, isOpen)
+  if (cache.variants.has(key)) return cache.variants.get(key)
+  const resolved = catalogs.length && cache.refIds.length ? resolveCatalogsInJsonSchema(raw, catalogs, isOpen) : raw
+  const compiled = resolved ? compileJsonSchema(resolved) : undefined
+  if (cache.variants.size >= MAX_THEATER_SCHEMA_VARIANTS) {
+    const oldest = cache.variants.keys().next().value
+    if (oldest !== undefined) cache.variants.delete(oldest)
+  }
+  cache.variants.set(key, compiled)
+  return compiled
 }
 
 /** A theater's value as one line of reading text (an export, a terminal): text as written, a list's items and an

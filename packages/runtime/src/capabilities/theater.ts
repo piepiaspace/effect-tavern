@@ -41,6 +41,24 @@ export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
 export const TheaterOutput = Schema.Record(Schema.String, Schema.Json)
 export type TheaterOutput = Readonly<Record<string, unknown>>
 
+const wrappedTheaterSchemas = new WeakMap<
+  Schema.Top,
+  Map<string, Schema.Struct<Record<string, Schema.Codec<unknown>>>>
+>()
+const wrapTheaterSchema = (id: string, compiled: Schema.Top) => {
+  let byId = wrappedTheaterSchemas.get(compiled)
+  if (!byId) {
+    byId = new Map()
+    wrappedTheaterSchemas.set(compiled, byId)
+  }
+  let wrapped = byId.get(id)
+  if (!wrapped) {
+    wrapped = Schema.Struct({ [id]: compiled as Schema.Codec<unknown> })
+    byId.set(id, wrapped)
+  }
+  return wrapped
+}
+
 /** The product's call: its answer's shape and its document for the model that writes it. None when it does not run
  *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
 export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | undefined) => {
@@ -51,7 +69,7 @@ export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | un
   if (!compiled) return { skipped: `Theater ${t.id}: a required catalog field has no open item.` }
   const { prose, input: line } = sceneOf(input.scene)
   return {
-    schema: Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> }),
+    schema: wrapTheaterSchema(t.id, compiled),
     document: offstageFor(
       { ...input.standingContext, input: line },
       hatOf,

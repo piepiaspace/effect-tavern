@@ -1,7 +1,6 @@
 // The story as its timeline reads it (api.ts `TimelineSnapshot`): each node with what the card's views read of it (its
 // state where a view holds it, its facts by source, which guarded views apply), and the story before its first turn.
 // One request's assembly decides it, as it does every read of the session (session.ts `scope`).
-import type { Schema } from "effect"
 import type { EmptyStory } from "./api.ts"
 import type { Assembly } from "./assembly.ts"
 import type { Derived, Node } from "./derived.ts"
@@ -31,15 +30,7 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
     const { head: tip, nodes } = log()
     const at = tip === null ? undefined : nodes.get(tip)
     const folds = new Map<NodeId, TurnFold>()
-    const visibleCache = new Map<Schema.Json, Schema.Json>()
-    const visible = (s: Schema.Json): Schema.Json => {
-      let hit = visibleCache.get(s)
-      if (hit === undefined) {
-        hit = compiledState.visibleState(s)
-        visibleCache.set(s, hit)
-      }
-      return hit
-    }
+    const visible = compiledState.visibleState
     type Gate = ReturnType<Derived["gateWalker"]>
     let gw: Gate | undefined
     const gates = new Map<NodeId, Gate["base"]>()
@@ -80,15 +71,18 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
       let ctx: ReturnType<Gate["context"]> | undefined
       const context = () => (ctx ??= (gw ??= derived.gateWalker()).context(gateOf(t.id, t), n.state))
       const matches = nodeCondition(n.state, n.events, context)
-      const media = projectNodeMedia({
-        media: card.media,
-        theaters,
-        catalogs,
-        turnTheaters: n.turn.theaters,
-        state: n.state,
-        events: n.events,
-        context,
-      })
+      const media = card.media
+        ? projectNodeMedia({
+            media: card.media,
+            theaters,
+            catalogs,
+            index: A.mediaIndex,
+            turnTheaters: n.turn.theaters,
+            state: n.state,
+            events: n.events,
+            context,
+          })
+        : undefined
       const node = timelineNode(n, before, compiledState, theaters, media, packTitle, visible)
       const applicable = hasViews ? views.filter((v) => !v.when || matches(v.when)) : []
       if (hasViews) Object.assign(node, sourcesAt(n, compiledState))
