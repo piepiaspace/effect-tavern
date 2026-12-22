@@ -12,6 +12,7 @@ import {
 import { WorkshopRow } from "./workshop-fields.tsx"
 import { t } from "./i18n.ts"
 import { Clue, Next, Plus, Prev } from "./icons.tsx"
+import { lead } from "./manifest.ts"
 import type { Opening } from "./manuscript.ts"
 
 const MAX_PER_PAGE = 6
@@ -176,7 +177,7 @@ export const WorkshopOpenings = (props: {
                               <WorkshopRow
                                 index={item().index}
                                 lead={item().opening.title}
-                                text={item().opening.text || item().opening.note || ""}
+                                text={lead(item().opening.text || item().opening.note || "")}
                                 empty={t("workshop.openingText")}
                                 onOpen={() => props.onOpen(item().opening.key)}
                                 onRemove={() => props.onRemove(item().opening)}

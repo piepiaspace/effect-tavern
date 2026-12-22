@@ -18,8 +18,8 @@ const solidRules = Object.fromEntries(
 const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/settings.tsx": 1556,
   "packages/client/src/providers.tsx": 1552,
-  "packages/runtime/src/preview.ts": 866,
-  "packages/client/src/prompt-tree.tsx": 1315,
+  "packages/runtime/src/preview.ts": 815,
+  "packages/client/src/prompt-tree.tsx": 969,
   "packages/client/src/inspector.tsx": 1246,
   "packages/client/src/prompts-tab.tsx": 1242,
   "packages/runtime/src/lint.ts": 1164,
@@ -38,7 +38,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/request-view.tsx": 642,
   "packages/client/src/card.tsx": 615,
   "packages/client/src/timeline.tsx": 578,
-  "packages/client/src/prompt-tree-state.ts": 555,
   "packages/client/src/connections.ts": 546,
   "packages/client/src/pages.ts": 541,
   "packages/client/src/cards.tsx": 526,

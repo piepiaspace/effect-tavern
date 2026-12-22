@@ -137,8 +137,6 @@ export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise
 /** The body of `POST /preview` (runtime preview-request.ts): one of three nesting facets, the template alone, a card
  *  at an opening, or a story's node. */
 export type PreviewRequest = RoutePayload<"POST /preview">
-/** A card preview's state values over its opening's, by path. */
-export type PreviewFields = NonNullable<Extract<PreviewRequest, { facet: "card" }>["fields"]>
 
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
  *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as

@@ -11,14 +11,12 @@ import { activeKnotProblem } from "./storybook.ts"
 /** The world as supplied and the transcript as narrated. No greeting, settlement or model decision is replayed. */
 export const previewScene = (
   scene: PreviewScene,
-  opening: { greetingIndex?: number | null; fields?: unknown; events?: readonly string[] },
+  greetingIndex: number | null | undefined,
   card: Card,
   compiled: CompiledState,
 ) => {
-  if (opening.greetingIndex !== undefined || opening.fields !== undefined || opening.events !== undefined)
-    throw new Rejected({
-      message: "scene replaces the opening. Leave out the opening index, fields and top-level events.",
-    })
+  if (greetingIndex !== undefined)
+    throw new Rejected({ message: "scene replaces the opening. Leave out the opening index." })
   const { activeKnots, history = [], events = [] } = scene
   if (activeKnots) {
     const problem = activeKnotProblem(card.storybook, activeKnots)

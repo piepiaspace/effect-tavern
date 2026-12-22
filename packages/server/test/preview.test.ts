@@ -24,8 +24,9 @@ const as = <F extends PreviewNarrateResult["facet"]>(facet: F, res: PreviewNarra
   return res as Extract<PreviewNarrateResult, { facet: F }>
 }
 
-const valueOf = (res: { fields: readonly { path: string; value: unknown }[] }, path: string) =>
-  res.fields.find((f) => f.path === path)?.value
+/** The bond a cut read, as the condition that left a fragment out of it saw it. */
+const bondOf = (res: PreviewNarrateResult) =>
+  res.omitted.flatMap((o) => o.source.whenDetails ?? []).find((d) => d.path === "bond")?.actual
 
 const post = (base: string, path: string, body: unknown, headers?: Record<string, string>, method = "POST") =>
   fetch(`${base}${path}`, {
@@ -42,14 +43,13 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     const postPreview = (body: unknown, headers?: Record<string, string>) => post(base, "/preview", body, headers)
     // Card facet ignores stale x-tavern-story and creates zero stories; a card not on the shelf is a 404
     const r2 = await postPreview(
-      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { "/裂隙": 2 } },
+      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0 },
       { "x-tavern-story": "99999" },
     )
     assert.equal(r2.status, 200)
     const p2 = as("card", (await r2.json()) as PreviewNarrateResult)
     assert.equal(p2.connection.routingSource, "none")
     assert.equal(p2.connection.format, undefined)
-    assert.equal(valueOf(p2, "/裂隙"), 2)
     assert.equal(lib.stories.list().length, 0)
 
     const noGreeting = as(
@@ -62,6 +62,9 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(noGreeting.card.id, lifeOfPi.id)
 
     assert.equal((await postPreview({ facet: "card", cardId: "_free-chat" })).status, 404)
+    // a world other than an opening's is a scene (preview-scene.test.ts)
+    for (const extra of [{ fields: { "/裂隙": 2 } }, { events: ["试探"] }])
+      assert.equal((await postPreview({ facet: "card", cardId: lifeOfPi.id, ...extra })).status, 400)
 
     // Unsaved candidateCard reflects edits while GET /cards/:id and GET /cards/:id/whole stay untouched
     const beforeView = await (await fetch(`${base}/cards/${lifeOfPi.id}`)).json()
@@ -236,12 +239,12 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
       ).json()) as PreviewNarrateResult,
     )
 
-    assert.equal(valueOf(prevA, "/bond"), 3)
+    assert.equal(bondOf(prevA), 3)
     assert.ok(JSON.stringify(prevA.messages).includes("Reply A #1"))
     assert.ok(!JSON.stringify(prevA.messages).includes("Branch B move"))
-    assert.equal(valueOf(prevASwipe, "/bond"), 2)
+    assert.equal(bondOf(prevASwipe), 2)
     assert.ok(JSON.stringify(prevASwipe.messages).includes("Reply A #3"))
-    assert.equal(valueOf(prevB, "/bond"), 9)
+    assert.equal(bondOf(prevB), 9)
     assert.ok(JSON.stringify(prevB.messages).includes("Reply B #2"))
 
     const prevRoot = as(

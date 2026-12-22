@@ -1,4 +1,4 @@
-import type { CardId, HatId, NodeId, StoryId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Pure state, per-tab return memory, and source navigation helpers for Prompt Tree.
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type {
@@ -9,9 +9,10 @@ import type {
   Span,
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
-import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import type { InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
 
-import { onCardPage, type PreviewFields, type PreviewRequest } from "./wire.ts"
+import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
 import { stories } from "./library.ts"
@@ -28,16 +29,13 @@ export interface PromptTreeMemory {
   owner: PromptTreeOwner
   /** Null: the template alone, no card's materials. */
   cardId: CardId | null
-  /** With a card: at an opening (`sandbox`) or at a story's node (`story`, once `storyId` names one). */
-  mode: "sandbox" | "story"
+  /** With a card: at an opening, or at a story's node once `storyId` names one. */
+  mode: "opening" | "story"
+  /** Absent: the card's first opening. Null: none. */
   greetingIndex?: number | null
-  scene?: Extract<PreviewRequest, { facet: "card" }>["scene"]
-  fields: PreviewFields
-  events: string[]
   inputText: string
   inputNote: string
-  inputInvoke: ResourceId[]
-  assumedReads: string[]
+  inputInvoke: readonly InvocationToken[]
   storyId?: StoryId
   /** Absent: the story's head. Null: before its first turn. */
   nodeId?: NodeId | null
@@ -51,13 +49,10 @@ export interface PromptTreeMemory {
 export const defaultMemory = (owner: PromptTreeOwner, cardId: CardId | null): PromptTreeMemory => ({
   owner,
   cardId,
-  mode: "sandbox",
-  fields: {},
-  events: [],
+  mode: "opening",
   inputText: "",
   inputNote: "",
   inputInvoke: [],
-  assumedReads: [],
   selectedKey: null,
   expandedMessages: [],
   showOmitted: false,
@@ -146,7 +141,7 @@ export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
     case "play":
       next = {
         ...(resumed ?? defaultMemory("play", opts.cardId)),
-        mode: opts.storyId === undefined ? "sandbox" : "story",
+        mode: opts.storyId === undefined ? "opening" : "story",
         storyId: opts.storyId,
         nodeId: opts.nodeId,
       }
@@ -180,39 +175,31 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
     ? {
         text: mem.inputText,
         ...(mem.inputNote ? { note: mem.inputNote } : {}),
-        ...(mem.inputInvoke.length ? { invoke: mem.inputInvoke } : {}),
+        ...(mem.inputInvoke.length ? { invoke: mem.inputInvoke.map((i) => i.resourceId) } : {}),
       }
     : undefined
   const common = { ...(mem.hatId !== undefined && { hatId: mem.hatId }), ...(input && { input }) }
   if (mem.cardId === null) return { facet: "hat", ...common }
 
-  const assumed = mem.assumedReads.length ? { assumedReads: mem.assumedReads } : {}
   if (mem.mode === "story" && mem.storyId !== undefined) {
     return {
       facet: "story",
       storyId: mem.storyId,
       ...(mem.nodeId !== undefined && { nodeId: mem.nodeId }),
       ...common,
-      ...assumed,
     }
   }
 
-  if (mem.scene && mem.owner !== "play")
-    return { facet: "card", cardId: mem.cardId, scene: mem.scene, ...common, ...assumed }
-  const fields = mem.fields
   return {
     facet: "card",
     cardId: mem.cardId,
     ...(mem.greetingIndex !== undefined && { greetingIndex: mem.greetingIndex }),
-    ...(Object.keys(fields).length && { fields }),
-    ...(mem.events.length && { events: mem.events }),
     ...common,
-    ...assumed,
   }
 }
 
-/** A move of the cut to another sample card, mode or story, or back before the story's first turn, drops the trial picks
- *  named against where it was: a resource read or invoked there may be gone, or locked again. Any other patch passes. */
+/** A move of the cut to another sample card, mode or story, or back before the story's first turn, drops the entries
+ *  invoked where it was: one may be gone there, or locked again. Any other patch passes. */
 export const moveCut = (mem: PromptTreeMemory, patch: Partial<PromptTreeMemory>): Partial<PromptTreeMemory> => {
   const moved =
     ("cardId" in patch && patch.cardId !== mem.cardId) ||
@@ -220,19 +207,8 @@ export const moveCut = (mem: PromptTreeMemory, patch: Partial<PromptTreeMemory>)
     ("storyId" in patch && patch.storyId !== mem.storyId) ||
     (patch.nodeId === null && mem.nodeId !== null)
   if (!moved) return patch
-  return {
-    ...patch,
-    assumedReads: [],
-    inputInvoke: [],
-    ...(mem.scene && "cardId" in patch && patch.cardId !== mem.cardId && { scene: undefined }),
-  }
+  return { ...patch, inputInvoke: [] }
 }
-
-/** The fields the page set off their opening value: what Reset takes back. */
-export const modifiedFields = (
-  fields: PromptTreeMemory["fields"],
-  views: readonly Pick<PreviewFieldView, "path" | "initial">[],
-): number => views.filter((f) => Object.hasOwn(fields, f.path) && fields[f.path] !== f.initial).length
 
 export type SourceTarget =
   | { kind: "workshop"; cardId: CardId; tab: "card" | "prompts" }
@@ -444,8 +420,8 @@ export const diagnosticText = (d: PreviewDiagnostic): string => {
       return t("promptTree.diagHatNeedsTools")
     case "reasoning_unsigned":
       return t("promptTree.diagReasoningUnsigned")
-    case "simulated_scene":
-      return t("promptTree.sceneNote")
+    case "invalid_invoke":
+      return t("promptTree.diagInvalidInvoke")
     default:
       return d.message
   }

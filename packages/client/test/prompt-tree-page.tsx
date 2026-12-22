@@ -29,7 +29,10 @@ const card: Card = {
     { id: "crossing", label: "Crossing", text: "First step only", when: { path: "score", is: 1 } },
     { id: "shore", text: "Shoreline" },
   ],
-  greetings: [],
+  greetings: [
+    { title: "Low tide", text: "The gate is shut." },
+    { title: "High tide", text: "The gate floats.", patches: [{ op: "replace", path: "/score", value: 4 }] },
+  ],
   guard: [],
   state: {
     schema: { type: "object", properties: { score: { type: "integer", minimum: 0, maximum: 10 } } },
@@ -38,6 +41,22 @@ const card: Card = {
   lore: [
     { id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } },
     { id: "lamp", title: "Lamp", layers: ["Lamp oil"], access: { model: true, player: false } },
+    // open to its first layer, and this turn's window delivers the second
+    {
+      id: "tides",
+      title: "Tide table",
+      layers: ["Ebb", "Flood"],
+      unlock: [{ all: [] }, { path: "score", is: 9 }],
+      offer: { all: [] },
+      access: { model: true, player: false },
+    },
+    {
+      id: "map",
+      title: "Map",
+      layers: ["A chart of the cove"],
+      activation: "on_demand",
+      access: { model: false, player: true },
+    },
   ],
 }
 const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, chat: null, under: [] }
@@ -89,8 +108,7 @@ const storyFor = (nodeId?: number | null) =>
     budget: windowBudget({ install: { ceiling: 16 } }),
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
-const requests: { facet: string; hatId?: string; cardId?: string }[] = []
-const steps: number[] = []
+const requests: { facet: string; hatId?: string; cardId?: string; input?: { text: string; invoke?: string[] } }[] = []
 let hold: Promise<void> | undefined
 let nodeAborts = 0
 let holdNodes: Promise<void> | undefined
@@ -105,7 +123,6 @@ globalThis.fetch = tracked(async (input, init) => {
   if (typeof init?.body !== "string") throw Error("Expected preview request")
   const req = JSON.parse(init.body)
   requests.push(req)
-  if (req.fields?.["/score"] !== undefined) steps.push(req.fields["/score"])
   await hold
   const hat = hatsById.get(req.hatId)
   const connection = {
@@ -123,12 +140,10 @@ globalThis.fetch = tracked(async (input, init) => {
         : previewNarrate({
             ...options,
             facet: "card",
-            fields: req.fields,
-            scene: req.scene,
+            greetingIndex: req.greetingIndex,
             hat,
             connection,
             ...(req.input && { input: req.input }),
-            ...(req.assumedReads && { assumedReads: req.assumedReads }),
           })
   if (lookupStatus && preview.facet !== "hat") preview.upstream.lookup.status = lookupStatus as never
   return Response.json(preview)
@@ -142,12 +157,13 @@ async function run() {
     registry.set(stories, { current: StoryId.make(3), stories: [] })
     registry.set(hats, [toolHat, structuredHat])
     registry.set(cards, [{ id: card.id, title: "Island", origin: { via: "file" } }])
-    patchPromptTreeMemory(1, { owner: "card", cardId: card.id, mode: "sandbox" })
+    patchPromptTreeMemory(1, { owner: "card", cardId: card.id, mode: "opening" })
     patchPromptTreeMemory(2, { owner: "play", cardId: card.id, storyId: StoryId.make(3), mode: "story" })
     flush()
     const root = document.getElementById("root")!
     const dispose = render(() => <PromptTreePage />, root)
-    if (!(await until(() => root.querySelector(".pt-events")))) throw Error("Missing sandbox events")
+    if (!(await until(() => root.querySelector(".pt-res-list")))) throw Error("Missing the card's request")
+    const modeSwitch = () => root.querySelector(`[role="radiogroup"][aria-label="${t("promptTree.mode")}"]`)
     const outline = root.querySelector<HTMLElement>(".pane.pipeline")!
     // its messages, excerpts and errors are read and copied as the Inspector's are (on a touch screen, test/touch.tsx)
     if (!outline.hasAttribute("data-selectable")) throw Error("The outline pane should be marked data-selectable")
@@ -165,25 +181,44 @@ async function run() {
       flush()
     }
     if (!root.textContent?.includes("Locked vault")) throw Error("Missing author resource")
-    const event = root.querySelector<HTMLInputElement>(".pt-events input[type=text]")!
-    event.closest("details")!.open = true
-    event.focus()
-    event.value = "dock"
-    event.dispatchEvent(new Event("input", { bubbles: true }))
-    flush()
+    const narrow = !window.matchMedia("(min-width: 64rem)").matches
+    const showPane = (at: 0 | 1) => {
+      if (narrow) paneSwitch.querySelectorAll("button")[at].click()
+      flush()
+    }
+    const trial = () => controls.querySelector<HTMLTextAreaElement>("#pt-trial")!
+    const type = (box: HTMLTextAreaElement, value: string) => {
+      box.value = value
+      box.dispatchEvent(new Event("input", { bubbles: true }))
+      flush()
+    }
+    // the preview is read, not driven: nothing here sets a state field, an event or a model's read
+    if (root.querySelector(".stepper, .switch, .checkbox, input[type=text]")) throw Error("The preview still simulates")
+
+    const typed = trial()
+    typed.focus()
     const delay = Promise.withResolvers<void>()
     hold = delay.promise
     const treeTop = () => root.querySelector(".rv-list")!.getBoundingClientRect().top
     const before = treeTop()
-    event.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    flush()
+    const sentBefore = requests.length
+    type(typed, "Row")
     if (root.querySelector(".pt-main [role=status]")) throw Error("Fast edits immediately showed a loading status")
     if (!(await until(() => root.querySelector(".pt-main [role=status]")))) throw Error("Missing pending update")
     if (treeTop() !== before) throw Error("Pending update moved the request tree")
-    if (document.activeElement !== event) throw Error("Refreshing the outline lost the event field's focus")
+    for (const text of ["Row o", "Row on"]) {
+      type(typed, text)
+      await Promise.resolve()
+    }
+    if (requests.length !== sentBefore + 1) throw Error("Typing under a request in flight sent another")
     delay.resolve()
+    if (!(await until(() => requests.length === sentBefore + 2)) || requests.at(-1)?.input?.text !== "Row on")
+      throw Error(`Typing did not coalesce to its last words: ${JSON.stringify(requests.at(-1))}`)
     await quiet()
-    if (document.activeElement !== event) throw Error("Replacing the outline lost the event field's focus")
+    if (narrow ? trial() !== typed : document.activeElement !== typed)
+      throw Error("Replacing the outline lost the trial line's focus")
+    type(typed, "")
+    await quiet()
 
     const span = (snippet: string) =>
       [...root.querySelectorAll<HTMLButtonElement>(".rv-span-row")].find((row) => row.textContent?.includes(snippet))
@@ -196,120 +231,63 @@ async function run() {
     omitted.click()
     shore.click()
     flush()
-    const step = root.querySelector<HTMLInputElement>(".stepper-input")!
-    const narrow = !window.matchMedia("(min-width: 64rem)").matches
-    if (narrow) paneSwitch.querySelectorAll("button")[1].click()
-    flush()
-    const reset = controls.querySelector<HTMLButtonElement>(".pt-reset")!
-    const input = controls.querySelector<HTMLTextAreaElement>("#pt-sandbox-input")!
-    const top = (el: HTMLElement) => el.getBoundingClientRect().top - controls.getBoundingClientRect().top
-    const fieldTop = top(step)
-    const inputTop = top(input)
-    if (!step.offsetWidth || !reset.disabled || getComputedStyle(reset).visibility !== "hidden")
-      throw Error("The unmodified fields should reserve an inactive reset button")
-    const increment = () => {
-      step.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }))
-      flush()
+    // another opening moves the state: what it lets in and leaves out moves nothing that was open
+    const pick = async (menu: string, option: string) => {
+      controls.querySelector<HTMLButtonElement>(`button[aria-label="${menu}"]`)!.click()
+      const row = () =>
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes(option))
+      if (!(await until(row))) throw Error(`Missing ${option} in ${menu}`)
+      row()!.click()
+      await quiet()
     }
-    const first = Promise.withResolvers<void>()
-    const last = Promise.withResolvers<void>()
-    hold = first.promise
-    increment()
-    if (reset.disabled) throw Error("Reset waited for the server's echo of a field the page changed")
-    if (!(await until(() => steps.length))) throw Error("Stepper did not request the first value")
-    for (let i = 0; i < 3; i++) {
-      increment()
-      await Promise.resolve()
-    }
-    if (step.value !== "4" || steps.join() !== "1") throw Error("Stepper burst did not coalesce in-flight changes")
-    hold = last.promise
-    first.resolve()
-    if (!(await until(() => steps.length === 2)) || steps.join() !== "1,4") throw Error("Missing final coalesced step")
-    if (span("First step only")) throw Error("A superseded result replaced the outline")
-    last.resolve()
-    if (!(await until(() => span("Gate opened")))) throw Error("Final step did not update the outline")
+    showPane(1)
+    await pick(t("card.opening"), "High tide")
+    if (!span("Gate opened")) throw Error("The opening's state did not reach the outline")
     if (shore !== span("Shoreline") || shore.getAttribute("aria-expanded") !== "true")
       throw Error("Conditional insertion displaced the selected span")
     if (omitted !== crossing() || omitted.getAttribute("aria-expanded") !== "true")
       throw Error("Conditional removal displaced the selected omitted item")
+    await pick(t("card.opening"), t("card.noOpening"))
+    if (span("Gate opened") || root.textContent?.includes("The gate is shut.")) throw Error("No opening kept one")
+    await pick(t("card.opening"), "Low tide")
 
-    if (
-      reset.disabled ||
-      getComputedStyle(reset).visibility !== "visible" ||
-      top(step) !== fieldTop ||
-      top(input) !== inputTop
-    )
-      throw Error("Showing reset moved the field or player input")
-    reset.click()
-    flush()
-    if (!reset.disabled) throw Error("Reset stayed on after the page's fields were taken back")
-    if (!(await until(() => reset.disabled && step.value === "0")) || top(step) !== fieldTop || top(input) !== inputTop)
-      throw Error("Resetting the fields moved the controls")
-
-    // A turn with no line recalls nothing on its own, so there is no model read to assume; a line brings the tick, and
-    // toggling it stays stable
-    if (root.querySelector(".pt-res-actions .checkbox")) throw Error("A model read was offered to a turn with no line")
-    input.value = "Light the lamp"
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-    flush()
-    if (!(await until(() => root.querySelector(".pt-res-actions .checkbox"))))
-      throw Error("Missing a simulate-model-read tick under a line")
-    const modelRead = root.querySelector<HTMLElement>(".pt-res-actions .checkbox")!
-    if (modelRead.matches(":disabled, [data-disabled]"))
-      throw Error("A model-read tick under a line should be reachable")
-    modelRead.click()
-    flush()
-    if (!(await until(() => modelRead.hasAttribute("data-checked"))))
-      throw Error("Clicking model-read tick did not check it")
-    modelRead.click()
-    flush()
-    if (!(await until(() => !modelRead.hasAttribute("data-checked"))))
-      throw Error("Clicking model-read tick again did not uncheck it")
+    // what the player invokes goes with the line, and the entry's account says where it went
+    const account = (title: string) =>
+      [...root.querySelectorAll(".pt-res")]
+        .find((row) => row.querySelector(".name")?.textContent === title)
+        ?.querySelector(".status")?.textContent
+    if (account("Locked vault") !== t("promptTree.resLocked") || account("Map") !== t("promptTree.resNone"))
+      throw Error(`Entries are not accounted for: ${account("Locked vault")}, ${account("Map")}`)
+    const tides = [...root.querySelectorAll(".pt-res")].find((row) => row.textContent?.includes("Tide table"))
+    if (tides?.querySelector(".layers")?.textContent !== t("promptTree.layerRatio", { unlocked: 2, total: 2 }))
+      throw Error(`The account misses the layer this turn delivers: ${tides?.textContent}`)
+    controls.querySelector<HTMLButtonElement>(".pt-invoke")!.click()
+    const entry = () => document.querySelectorAll<HTMLElement>(".pt-invoke-menu .item")
+    if (!(await until(() => entry().length))) throw Error("The player's entries did not open")
+    if (entry().length !== 1 || !entry()[0].textContent?.includes("Map"))
+      throw Error("Only an unlocked entry the player can invoke is offered")
+    entry()[0].click()
     await quiet()
-    input.value = ""
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-    flush()
+    if (requests.at(-1)?.input?.invoke?.join() !== "card:map" || account("Map") !== t("promptTree.resThisTurn"))
+      throw Error(`The invoked entry did not reach the request: ${JSON.stringify(requests.at(-1))}`)
+    controls.querySelector<HTMLButtonElement>(".pt-trial .chip")!.click()
     await quiet()
+    if (controls.querySelector(".pt-trial .chip") || account("Map") !== t("promptTree.resNone"))
+      throw Error("Taking the entry back left it in the request")
 
     // a card nothing could look up says nothing of lookup
     const upstream = () =>
       [...root.querySelectorAll(".pt-meta-item")].some((e) => e.textContent === t("promptTree.upstreamSkipped"))
     if (!upstream()) throw Error("Missing the lookup note on a card lookup can read")
     lookupStatus = "not_applicable"
-    input.value = "Look"
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-    flush()
+    type(typed, "Look")
     if (!(await until(() => !upstream()))) throw Error("A card nothing could look up still shows a lookup note")
     await quiet()
     lookupStatus = undefined
-    input.value = ""
-    input.dispatchEvent(new Event("input", { bubbles: true }))
-    flush()
+    type(typed, "")
     await quiet()
-    if (narrow) paneSwitch.querySelector("button")!.click()
-    flush()
+    showPane(0)
 
-    controls.querySelector<HTMLButtonElement>(".pt-scene")!.click()
-    await quiet()
-    const json = document.querySelector<HTMLTextAreaElement>(".modal textarea")!
-    if (JSON.parse(json.value).state.score === undefined) throw Error("The trial did not start from the current state")
-    const enterScene = (value: string) => {
-      json.value = value
-      json.dispatchEvent(new Event("input", { bubbles: true }))
-      flush()
-      document.querySelector<HTMLButtonElement>(".pt-apply-scene")!.click()
-      flush()
-    }
-    enterScene('{"events":[]}')
-    if (!document.querySelector(".modal [role=alert]")) throw Error("A scene without state was accepted")
-    enterScene(JSON.stringify({ state: { score: 7 }, history: [{ id: 6, prose: "A passing train." }] }))
-    if (!(await until(() => span("Gate opened") && root.textContent?.includes("A passing train."))))
-      throw Error("The trial did not apply state and history")
-    if (controls.querySelector(".pt-fields")) throw Error("Opening fields are still editable in a scene")
-    await quiet()
-    controls.querySelector<HTMLButtonElement>(".pt-opening")!.click()
-    if (!(await until(() => controls.querySelector(".pt-fields") && !root.textContent?.includes("A passing train."))))
-      throw Error("The opening did not return")
     const switchDelay = Promise.withResolvers<void>()
     hold = switchDelay.promise
     selectTab(2)
@@ -334,7 +312,7 @@ async function run() {
     const shownPreview = storyFor()
     if (shownPreview.facet !== "story") throw Error("a story preview")
     const planModes = root.querySelector(".pt-group dl")?.textContent
-    if (!planModes?.includes([t("policy.lookup"), t("policy.agent"), t("policy.story")].join("")))
+    if (!planModes?.includes([t("policy.lookup"), t("policy.story"), t("policy.agent")].join("")))
       throw Error("Story preview must attribute each mode to the source of the selected branch plan")
     const shownWindow = shownPreview.story.window
     const cutSuffix = t("budget.cutAfter", { n: shownWindow.cut.cutAfter! })
@@ -347,16 +325,14 @@ async function run() {
     const connBtn = root.querySelector(".pt-conn")!
     const branchDelay = Promise.withResolvers<void>()
     hold = branchDelay.promise
-    if (narrow) paneSwitch.querySelectorAll("button")[1].click()
-    flush()
+    showPane(1)
     controls.querySelector<HTMLButtonElement>(".pt-node-row")!.click()
     flush()
     if (root.querySelector(".rv-msg") !== headMsg || root.querySelector(".pt-conn") !== connBtn)
       throw Error("Cold branch switch unmounted the outline or connection pill")
     branchDelay.resolve()
     await quiet()
-    if (narrow) paneSwitch.querySelector("button")!.click()
-    flush()
+    showPane(0)
     if (root.querySelector(".rv-msg") !== headMsg || root.querySelector(".pt-conn") !== connBtn)
       throw Error("Cold branch switch remounted unchanged head message or connection pill")
 
@@ -383,8 +359,7 @@ async function run() {
       throw Error(`A new head was not asked for: ${JSON.stringify(storyAsks().at(-1))}`)
     await quiet()
     // a record settling on a node the cut stands on
-    if (narrow) paneSwitch.querySelectorAll("button")[1].click()
-    flush()
+    showPane(1)
     const nodeRow = [...controls.querySelectorAll<HTMLButtonElement>(".pt-node-row")].find((r) =>
       r.textContent?.includes("#2"),
     )!
@@ -392,12 +367,8 @@ async function run() {
     flush()
     await quiet()
     // the note goes with the input at a story's node too, where the page shows it
-    const storyNote = controls.querySelector<HTMLInputElement>(
-      `#pt-story-input ~ input[aria-label="${t("promptTree.playerNote")}"]`,
-    )
-    if (!storyNote) throw Error("Story mode offers no note")
-    if (narrow) paneSwitch.querySelector("button")!.click()
-    flush()
+    if (!controls.querySelector("#pt-trial-note")) throw Error("Story mode offers no note")
+    showPane(0)
     asked = storyAsks().length
     registry.set(
       log,
@@ -418,7 +389,7 @@ async function run() {
     selectTab(2)
     flush()
     await Promise.resolve()
-    const storyInput = root.querySelector<HTMLTextAreaElement>("#pt-story-input")!
+    const storyInput = root.querySelector<HTMLTextAreaElement>("#pt-trial")!
     storyInput.value = "Still typing"
     storyInput.dispatchEvent(new Event("input", { bubbles: true }))
     flush()
@@ -498,11 +469,11 @@ async function run() {
       throw Error("The Hat editor's preview does not name its template")
     if (root.querySelector(".pt-title-wrap")?.textContent?.includes("Island"))
       throw Error("The Hat editor's preview names a card it was not given")
-    if (root.querySelector(".pt-mode, .pt-events, .pt-fields, #pt-story-input, .pt-title-wrap .tag"))
+    if (modeSwitch() || root.querySelector(".pt-title-wrap .tag"))
       throw Error("The template alone showed a card's controls")
     if (root.textContent?.includes(t("promptTree.resourcesTitle")) || root.textContent?.includes("Locked vault"))
       throw Error("The template alone showed a card's resources")
-    if (!root.querySelector("#pt-sandbox-input")) throw Error("The template alone lost its player input")
+    if (!root.querySelector("#pt-trial")) throw Error("The template alone lost its player input")
     if (!root.querySelector(".pane.node")?.textContent?.includes(t("promptTree.sampleCardSelect")))
       throw Error("The Hat editor's preview offers no sample card")
     // a sample the author applies is the card facet on the same template, and the page is the card's
@@ -514,7 +485,7 @@ async function run() {
     await quiet()
     if (sent()?.facet !== "card" || sent()?.hatId !== structuredHat.id || sent()?.cardId !== card.id)
       throw Error(`A sample card was not sent with its template: ${JSON.stringify(sent())}`)
-    if (!root.querySelector(".pt-mode") || !root.querySelector(".pt-events"))
+    if (!modeSwitch() || !root.querySelector(`button[aria-label="${t("card.opening")}"]`))
       throw Error("A sample card lacks the card's opening controls or story switch")
     if (!root.querySelector(".pt-title-wrap")?.textContent?.includes(t("promptTree.sampleCard")))
       throw Error("A sample card is not marked as one")
@@ -526,18 +497,18 @@ async function run() {
     registry.set(tabs, { active: 3, list: [{ ...author, id: 3, under: ["writing"] }] })
     flush()
     await quiet()
-    if (root.querySelector(".pt-mode, #pt-sandbox-input, .pt-events") || root.textContent?.includes("Locked vault"))
+    if (modeSwitch() || root.textContent?.includes("Locked vault"))
       throw Error("Restored storyless Writing preview showed author controls or resources")
     if (sent()?.facet !== "card" || sent()?.cardId !== card.id)
       throw Error(`Restored storyless Writing preview is not the card's default opening: ${JSON.stringify(sent())}`)
-    if (!root.querySelector("#pt-story-input")) throw Error("Restored Writing preview lost its input")
+    if (!root.querySelector("#pt-trial")) throw Error("Restored Writing preview lost its input")
     // restored over Settings it is the template picked there, with no card
     registry.set(tabs, { active: 5, list: [{ ...author, id: 5, under: ["settings"] }] })
     flush()
     await quiet()
     if (sent()?.facet !== "hat" || sent()?.hatId !== structuredHat.id)
       throw Error(`Restored Hat preview is not the picked template alone: ${JSON.stringify(sent())}`)
-    if (root.querySelector(".pt-mode, .pt-events")) throw Error("Restored Hat preview showed a card's controls")
+    if (modeSwitch()) throw Error("Restored Hat preview showed a card's controls")
     dispose()
 
     const [raw, setRaw] = createSignal<string | undefined>("{{char}}")

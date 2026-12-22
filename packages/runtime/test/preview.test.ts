@@ -640,7 +640,7 @@ test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and h
       connection: { prefill: true, reasoningBack: true, routingSource: "none" },
       facet: "card",
       greetingIndex: null,
-      events: ["alarm"],
+      set: { patches: [], events: ["alarm"] },
       input: { text: "literal {{player}}", note: "literal {{playerNote}}" },
     }),
   )
@@ -660,7 +660,7 @@ test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and h
 })
 
 // 7. Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation,
-//    field sanitization, and multi-turn lore depth + superseded resident `modelSelectable`
+//    and multi-turn lore depth + superseded resident `modelSelectable`
 test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation", async () => {
   // 7a. Short-circuit condition: `any` first branch true, second branch compares enum field as number
   const scCard: Card = {
@@ -718,8 +718,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   })
   await Effect.runPromise(Stream.runDrain(scSession.perform({ kind: "advance", parent: null, input: { text: "Go" } })))
 
-  // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome,
-  // and sanitizes out-of-range/unknown fields.
+  // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome
   const scPreview = as(
     "card",
     previewNarrate({
@@ -728,7 +727,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
       connection: { prefill: true, reasoningBack: true, routingSource: "none" },
       facet: "card",
       greetingIndex: 0,
-      fields: { "/depth": 999, "/typo": 42 },
     }),
   )
   const scSpan = scPreview.traces.flatMap((t) => t.spans).find((sp) => sp.source.fragmentId === "sc-frag")
@@ -738,13 +736,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   // The opening's alarm discloses the secret before narration.
   assert.equal(scPreview.resources.find((r) => r.resourceId === "card:secret")?.windowNextLayer, 2)
   assert.match(JSON.stringify(scPreview.messages), /Secret layer 2\./)
-  // Field sanitization: out-of-range `depth: 999` ignored (stays at initial 1), undeclared `typo` dropped
-  assert.equal(scPreview.fields.find((f) => f.path === "/depth")?.value, 1)
-  assert.deepEqual(
-    scPreview.fields.map((f) => f.path),
-    ["/phase", "/depth"],
-  )
-  assert.ok(!JSON.stringify(scPreview.messages).includes("typo"))
 
   // The opening state determines this call's automatic deliveries.
   const openingCard: Card = {
@@ -765,8 +756,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
     previewNarrate({ card: openingCard, rows: {}, facet: "card", connection: scPreview.connection }),
   )
   assert.equal(opening.opening.greetings[0]?.noteOnly, true)
-  const depth = opening.fields.find((f) => f.path === "/depth")!
-  assert.deepEqual([depth.value, depth.initial], [2, 2])
   const trial = as(
     "card",
     previewNarrate({
@@ -783,14 +772,12 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
       input: { text: "trial", note: "aside" },
     }),
   )
-  assert.deepEqual(trial.opening.eventOptions, ["seen", "night"])
   assert.ok(trial.messages.some((m) => typeof m.content === "string" && m.content.includes("Begin.\n\naside")))
   const session = makeSession({ card: openingCard, rows: () => ({}), model: () => fake(() => ({ text: "ok" })) })
   const openingCalls = await Effect.runPromise(Stream.runCollect(session.perform({ kind: "greet", greeting: 0 })))
   const narrator = Array.from(openingCalls).find((e) => e.kind === "call" && e.phase === "narrate")
   assert.ok(narrator?.kind === "call")
   assert.deepEqual(opening.messages, narrator.msgs)
-  assert.equal(opening.fields.find((f) => f.path === "/depth")?.value, 2)
 
   // 7b. Superseded resident lore entry: resident at layer 1, now unlocked to layer 2 -> inCatalog && modelSelectable
   // The story facet reads the path's field adjustment, which sets the depth that unlocks layer 2.
@@ -837,7 +824,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   assert.ok(!supersededPv.diagnostics.some((d) => (d.code as string) === "passage_pending"))
   assert.ok(!supersededPv.diagnostics.some((d) => d.code === "unfilled_holes"))
   const secRes = supersededPv.resources.find((r) => r.resourceId === "card:archive")!
-  assert.equal(supersededPv.fields.find((f) => f.path === "/depth")?.value, 2)
   assert.equal(secRes.unlockedLayer, 2)
   assert.equal(secRes.residencyStatus, "resident_in_window")
   assert.equal(secRes.inCatalog, true)

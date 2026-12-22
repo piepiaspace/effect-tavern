@@ -77,7 +77,6 @@ test("a draft's simulated turn follows world.act through the Prompt Tree without
     const tree = await post(base, "preview", { facet: "card", candidateCard: bell, input: { text: input }, scene })
     assert.equal(tree.status, 200)
     assert.deepEqual(result.body.messages, tree.body.wiredMessages ?? tree.body.messages)
-    assert.deepEqual(tree.body.opening.state, { n: 1 })
     assert.equal(tree.body.opening.greetingIndex, null)
     const inferred = await preview({ state, events })
     assert.match(JSON.stringify(inferred.body.messages), /守夜人醒了/)
@@ -90,8 +89,6 @@ test("a draft's simulated turn follows world.act through the Prompt Tree without
     assert.doesNotMatch(JSON.stringify(silent.body.messages), /守夜人醒了/)
     assert.equal((await preview(scene, { opening: 0 })).status, 400)
     const request = { facet: "card", candidateCard: bell, scene }
-    assert.equal((await post(base, "preview", { ...request, fields: { "/n": 0 } })).status, 400)
-    assert.equal((await post(base, "preview", { ...request, events: [] })).status, 400)
     assert.equal((await post(base, "preview", { ...request, scene: { state, knot: "wake" } })).status, 400)
     for (const [bad, why] of [
       [{ ...scene, state: { n: -1 } }, /scene.state.*n/],

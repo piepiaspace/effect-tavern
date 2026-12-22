@@ -89,7 +89,7 @@
 }
 .manager .card .preview,
 .drawer .shelf-item .summary,
-#snippets .asset .hint,
+:is(#snippets, .pt-invoke-menu) .asset .hint,
 .workshop-card .summary,
 .workshop-open .gist {
   display: -webkit-box;
