@@ -87,6 +87,8 @@ export const responseError = async (response: Response): Promise<Error & Failure
   }
   return error
 }
+/** A stream that ended, or never began, before saying what it was asked for: worded by its code (failure.ts). */
+export const streamLost = () => Object.assign(new Error("connectionLost"), { code: "connectionLost" })
 const REFUSED: Record<string, Key> = {
   "pack-palette-full": "packs.paletteFull",
   "pack-palette-tag": "packs.paletteInvalid",

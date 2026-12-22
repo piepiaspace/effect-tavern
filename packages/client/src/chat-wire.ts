@@ -3,7 +3,7 @@ import type { ChatPatchPayload } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatAnswer, ChatFrame, ChatOpen, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { NodeId, ObjectId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
-import { responseError } from "./response.ts"
+import { responseError, streamLost } from "./response.ts"
 import { req } from "./route.ts"
 
 export type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
@@ -38,7 +38,7 @@ const frames = async (
   })
   if (response.status === 204) return true
   if (!response.ok) throw await responseError(response)
-  if (!response.body) throw new Error(`HTTP ${response.status}: no body`)
+  if (!response.body) throw streamLost()
   return readTurnEvents<ChatFrame>(response.body, emit, signal)
 }
 
