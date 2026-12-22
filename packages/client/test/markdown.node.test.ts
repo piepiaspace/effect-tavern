@@ -6,7 +6,7 @@ import { fromMarkdown } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly"
 import { gfm } from "micromark-extension-gfm"
-import { blocks, excerpt, mend, parse, plain } from "../src/markdown.ts"
+import { blocks, blocksCacheStats, excerpt, isPlainProse, mend, parse, plain } from "../src/markdown.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
 const inlines = (block: string, open = false) => {
@@ -246,4 +246,57 @@ test("markdown regressions: bare GFM URLs, CJK underscore, parseSimpleStars pari
   assert.deepEqual(inlines("a**“quote”**b"), ["text:a**“quote”**b"])
   assert.deepEqual(blocks("[地点：酒馆]\n雨下得很大。\n灯火昏黄。"), ["[地点：酒馆]", "雨下得很大。", "灯火昏黄。"])
   assert.deepEqual(blocks("[ref]: https://example.com\n第二行"), ["[ref]: https://example.com\n第二行"])
+})
+
+test("blocks: bounded cache preserves streaming prefix reuse across interleaved unrelated calls", () => {
+  const base = "第一段正文，安静地落下。\n\n第二段正文，风声渐紧。\n\n第三段："
+  assert.deepEqual(blocks(base), ["第一段正文，安静地落下。", "第二段正文，风声渐紧。", "第三段："])
+
+  const before = blocksCacheStats().prefixHits
+  let streaming = base
+  for (let i = 1; i <= 4; i++) {
+    // Interleave unrelated blocks() / plain() calls (simulating ThinkRow, previews, editors).
+    assert.equal(plain(`思考片段 ${i}\n\n**加粗**`), `思考片段 ${i} 加粗`)
+    assert.deepEqual(blocks(`旁白 ${i}\n\n补充 ${i}`), [`旁白 ${i}`, `补充 ${i}`])
+    streaming += `字${i}`
+    assert.deepEqual(blocks(streaming), [
+      "第一段正文，安静地落下。",
+      "第二段正文，风声渐紧。",
+      `第三段：${"字1字2字3字4".slice(0, i * 2)}`,
+    ])
+  }
+  assert.equal(
+    blocksCacheStats().prefixHits - before,
+    4,
+    "streaming turn must reuse its cached prefix on every delta despite interleaved calls",
+  )
+})
+
+test("isPlainProse: fast-path guard accepts plain prose and rejects all markdown/GFM/hole syntax", () => {
+  assert.equal(isPlainProse("普通中文段落，没有星号。"), true)
+  assert.equal(isPlainProse("　　全角缩进与英文 foo-bar，2026年。"), true)
+  assert.equal(isPlainProse(""), true)
+  for (const rich of [
+    "**粗体**",
+    "*斜体*",
+    "_下划线_",
+    "`code`",
+    "~~删除~~",
+    "[链接](https://x.y)",
+    "<b>html</b>",
+    "# 标题",
+    "> 引用",
+    "- 列表",
+    "1. 有序",
+    "a | b",
+    "第一行\n第二行",
+    "hello {{char}}",
+    "visit https://example.com",
+    "www.example.com",
+    "a@b.com",
+    "a &amp; b",
+    "a\\*b",
+  ]) {
+    assert.equal(isPlainProse(rich), false, `must reject rich syntax: ${rich}`)
+  }
 })

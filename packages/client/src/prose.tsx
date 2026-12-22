@@ -5,13 +5,13 @@
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
-import { bornIn, grow, type BirthBatch, type RevealState } from "./blur-in.tsx"
+import { bornIn, grow, PlainParagraph, type BirthBatch, type RevealState } from "./blur-in.tsx"
 import { read } from "./bridge.ts"
 import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
 import { Die } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
-import { blocks, mend, parse, type PhrasingContent, type RootContent } from "./markdown.ts"
+import { blocks, isPlainProse, mend, parse, type PhrasingContent, type RootContent } from "./markdown.ts"
 import { resolveNodeIllustrations, type ResolvedIllustration } from "./media.ts"
 import { dismiss } from "./story-events.ts"
 import { storyCard } from "./card-view.ts"
@@ -271,34 +271,41 @@ const StaticBlock = (props: { text: string }) => {
   return <>{ns().length ? run(ns()) : block({ type: "paragraph", children: [] })}</>
 }
 
+const emptyNodes: readonly RootContent[] = []
+
 const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
+  // Plain single-line prose bypasses mend/parse and updates a stable `<p>` in place; any Markdown syntax immediately
+  // falls back to full `mend`/`parse`/`runAll` while keeping reveal continuity.
+  const isPlain = createMemo(() => isPlainProse(props.text))
+  const plainText = createMemo(() => (isPlain() ? props.text.replace(/^[ \t]+|[ \t]+$/g, "") : ""))
   // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
-  const text = createMemo(() => (props.open && props.last ? mend(props.text) : props.text))
-  const nodes = createMemo(() => parse(text()))
-  let prevNodes: readonly RootContent[] | undefined
+  const text = createMemo(() => (isPlain() ? "" : props.open && props.last ? mend(props.text) : props.text))
+  const nodes = createMemo(() => (isPlain() ? emptyNodes : parse(text())))
+  let prevKey: string | readonly RootContent[] | undefined
   let prevLen = 0
   let prevBatches: BirthBatch[] = []
   const reveal = createMemo<RevealState | undefined>((prev) => {
-    const ns = nodes()
+    const plain = isPlain()
+    const key = plain ? plainText() : nodes()
     if (!props.open) {
-      prevNodes = undefined
+      prevKey = undefined
       prevLen = 0
       prevBatches = []
       return undefined
     }
     if (!props.last) {
-      if (prevNodes === undefined) {
-        prevNodes = ns
-        prevLen = blockLength(ns)
+      if (prevKey === undefined) {
+        prevKey = key
+        prevLen = plain ? (key as string).length : blockLength(key as readonly RootContent[])
         prevBatches = []
         return undefined
       }
-      if (ns === prevNodes) return prev
+      if (key === prevKey) return prev
     }
-    const len = blockLength(ns)
+    const len = plain ? (key as string).length : blockLength(key as readonly RootContent[])
     const now = performance.now()
     const active = grow(prevBatches, prevLen, len, now)
-    prevNodes = ns
+    prevKey = key
     prevLen = len
     prevBatches = active
     return active.length ? { batches: active, now } : undefined
@@ -317,9 +324,9 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
   )
   // Prose alone is one expression, one source for whatever draws the page: a long story is hundreds of these blocks.
   // Only a block that holds a fence draws node by node.
-  const fenced = createMemo(() => nodes().some((n) => n.type === "code"))
+  const fenced = createMemo(() => !isPlain() && nodes().some((n) => n.type === "code"))
   return (
-    <>
+    <Show when={!isPlain()} fallback={<PlainParagraph text={plainText()} reveal={reveal()} />}>
       {fenced() ? (
         <For each={nodes()} keyed={false}>
           {(n, i) => <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={!!props.open && props.last} />}
@@ -329,7 +336,7 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
       ) : (
         block({ type: "paragraph", children: [] })
       )}
-    </>
+    </Show>
   )
 }
 

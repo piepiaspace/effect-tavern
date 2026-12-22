@@ -10,6 +10,75 @@ export const FENCE_CLOSE = /^ {0,3}[`~]+\s*$/
 export const MAY_BE_BLOCK =
   /^[ \t]*(?:[#>~`<]|\[[^\n\]]+\]:|[-*+](?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|\d+[.)](?:[ \t]|$)|[=-]+[ \t]*$)/
 
+// Any character/sequence that could trigger Markdown block/inline syntax, GFM autolinks, HTML/entities, or `{{hole}}` marks.
+const PLAIN_PROSE_META = /[\n\r*_`~\\[\]<>!&|#$^={}]|https?:|www\.|@/i
+
+/** True when `block` is guaranteed to parse as a single plain-text paragraph (no Markdown, GFM, HTML, or `{{hole}}` marks). */
+export const isPlainProse = (block: string): boolean => !PLAIN_PROSE_META.test(block) && !MAY_BE_BLOCK.test(block)
+
+export interface BlocksCacheEntry {
+  text: string
+  prefixLen: number
+  prefix: string[]
+  result: string[]
+}
+
+/** Small bounded LRU cache for incremental `blocks()` splitting so concurrent callers never evict an active stream. */
+export const createBlocksCache = (max = 8) => {
+  const entries: BlocksCacheEntry[] = []
+  let prefixHits = 0
+  let exactHits = 0
+  const promote = (i: number): BlocksCacheEntry => {
+    const entry = entries[i]
+    if (i > 0) {
+      entries.splice(i, 1)
+      entries.unshift(entry)
+    }
+    return entry
+  }
+  return {
+    stats: () => ({ prefixHits, exactHits }),
+    lookup: (text: string): { exact?: string[]; prefixIndex: number; prefix?: BlocksCacheEntry } => {
+      let prefixIndex = -1
+      let bestLen = -1
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
+        if (entry.text === text) {
+          exactHits++
+          return { exact: promote(i).result.slice(), prefixIndex: -1 }
+        }
+        if (
+          entry.prefixLen > 0 &&
+          text.length > entry.text.length &&
+          entry.text.length > bestLen &&
+          text.startsWith(entry.text)
+        ) {
+          prefixIndex = i
+          bestLen = entry.text.length
+        }
+      }
+      if (prefixIndex >= 0) {
+        prefixHits++
+        return { prefixIndex, prefix: entries[prefixIndex] }
+      }
+      return { prefixIndex: -1 }
+    },
+    store: (prefixIndex: number, text: string, prefixLen: number, prefix: string[], result: string[]) => {
+      if (prefixIndex >= 0) {
+        const entry = entries[prefixIndex]
+        entry.text = text
+        entry.prefixLen = prefixLen
+        entry.prefix = prefix
+        entry.result = result
+        promote(prefixIndex)
+      } else {
+        entries.unshift({ text, prefixLen, prefix, result })
+        if (entries.length > max) entries.pop()
+      }
+    },
+  }
+}
+
 const EXCERPT_FENCE = /(?:`{3,}|~{3,})[^\n]*/y
 const EXCERPT_HR = /(?:[-*_][ \t]*){3,}(?:\r?\n|$)/y
 const EXCERPT_PREFIX = /(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/y

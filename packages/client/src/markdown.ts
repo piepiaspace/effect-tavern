@@ -12,9 +12,9 @@ import { fromMarkdown, type Options } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly" // CommonMark's flanking rules fail beside CJK punctuation (**“对吧？”**她): fixed
 import { gfm } from "micromark-extension-gfm"
-import { excerpt, FENCE, FENCE_CLOSE, MAY_BE_BLOCK } from "./markdown-blocks.ts"
+import { createBlocksCache, excerpt, FENCE, FENCE_CLOSE, isPlainProse, MAY_BE_BLOCK } from "./markdown-blocks.ts"
 
-export { excerpt }
+export { excerpt, isPlainProse }
 export type { PhrasingContent, RootContent }
 
 // micromark's own switch for a construct: no indented code (the fenced kind stays)
@@ -113,20 +113,18 @@ const lines = (cut: string): readonly string[] => {
   return result
 }
 
-// Incremental streaming cache for `blocks()`: when `text` grows by appending after the last committed blank line
-// outside any fence (`prefixLen`), earlier blocks cannot change, so only the trailing slice is scanned.
-let lastBlocksText = ""
-let lastBlocksPrefixLen = 0
-let lastBlocksPrefix: string[] = []
-let lastBlocksResult: string[] = []
+const blocksCache = createBlocksCache(8)
+
+/** Cache reuse counters for regression testing. */
+export const blocksCacheStats = blocksCache.stats
 
 /** A turn's text as blocks: cut at blank lines, and a cut of plain prose at each newline (`lines`), except inside a
  *  fence, which keeps its blank lines and closes at a run of its own character at least as long. */
 export const blocks = (text: string): string[] => {
-  if (text === lastBlocksText) return lastBlocksResult.slice()
-  const reusePrefix = lastBlocksPrefixLen > 0 && text.length > lastBlocksText.length && text.startsWith(lastBlocksText)
-  const out = reusePrefix ? lastBlocksPrefix.slice() : []
-  let prefixLen = reusePrefix ? lastBlocksPrefixLen : 0
+  const { exact, prefixIndex, prefix } = blocksCache.lookup(text)
+  if (exact) return exact
+  const out = prefix ? prefix.prefix.slice() : []
+  let prefixLen = prefix ? prefix.prefixLen : 0
   let prefixCount = out.length
   let cur: string[] = []
   let fence: string | undefined
@@ -159,10 +157,7 @@ export const blocks = (text: string): string[] => {
   if (cur.length) {
     for (const b of lines(cur.join("\n"))) out.push(b)
   }
-  lastBlocksText = text
-  lastBlocksPrefixLen = prefixLen
-  lastBlocksPrefix = prefixLen > 0 ? out.slice(0, prefixCount) : []
-  lastBlocksResult = out
+  blocksCache.store(prefixIndex, text, prefixLen, prefixLen > 0 ? out.slice(0, prefixCount) : [], out)
   return out.slice()
 }
 
