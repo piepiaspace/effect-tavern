@@ -45,6 +45,7 @@ test("the gate judges 4,000,000 characters within its memory budget", async () =
     const { chars, said } = JSON.parse(out) as { chars: number; said: string[] }
     assert.equal(chars, CHARS)
     assert.deepEqual(said, [
+      "warn unwired-condition lore.heir.unlock",
       `error field-in-prose fiction.tome.text: a field next to a number or a comparison: 「${TOLD}」 (${hits})`,
       `error inline-theater fiction.tome.text: asks for an output format in the text: 「${TOLD}」 (状态栏)`,
     ])
