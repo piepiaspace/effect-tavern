@@ -620,12 +620,7 @@ export const ManuscriptPage = () => {
         </TabsPanel>
         <TabsPanel value="source" class="workshop-source">
           <Show when={tab() === "source"}>
-            <WorkshopSource
-              id={here()!.id}
-              installs={installs()}
-              flush={() => here()?.desk?.flush() ?? Promise.resolve(false)}
-              notice={notice()}
-            />
+            <WorkshopSource id={here()!.id} installs={installs()} desk={here()!.desk} notice={notice()} />
           </Show>
         </TabsPanel>
       </Show>

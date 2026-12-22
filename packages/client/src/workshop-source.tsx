@@ -22,7 +22,7 @@ export const WorkshopSource = (props: {
   id: CardId
   /** Moves each time the page reads the card again. */
   installs: number
-  flush: () => Promise<boolean>
+  desk: { readonly flush: () => Promise<boolean> } | null
   notice: UnsavedStanding | null
 }) => {
   const shelf = read(cards)
@@ -30,10 +30,10 @@ export const WorkshopSource = (props: {
   const [failed, setFailed] = createSignal(false)
   const [tries, setTries] = createSignal(0)
   createEffect(
-    () => ({ id: props.id, flush: props.flush, on: [props.installs, shelf(), tries()] }),
-    ({ id, flush }) => {
+    () => ({ id: props.id, desk: props.desk, on: [props.installs, shelf(), tries()] }),
+    ({ id, desk }) => {
       let left = false
-      void flush()
+      void Promise.resolve(desk?.flush())
         .then(() => (left ? null : cardSource(id)))
         .then(
           (yaml) => {
