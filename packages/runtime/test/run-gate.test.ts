@@ -11,7 +11,12 @@ import assert from "node:assert/strict"
 import { Busy, makeRunGate, RunOver, type GateOut, type RunEnd } from "../src/run-gate.ts"
 import type { RunSignal } from "../src/run-signal.ts"
 
-type Cmd = { readonly parts: readonly string[]; readonly ask?: string; readonly fail?: true }
+type Cmd = {
+  readonly parts: readonly string[]
+  readonly ask?: string
+  readonly beforeAsk?: true
+  readonly fail?: true
+}
 type Ev =
   | { readonly kind: "wrote"; readonly node: number }
   | { readonly kind: "part"; readonly text: string }
@@ -68,6 +73,7 @@ const toy = (options?: { readonly subscriberCapacity?: number }) => {
                   ),
             )
             if (cmd.ask !== undefined && !signal.stopped()) {
+              if (cmd.beforeAsk) yield* step
               const answer = yield* signal.ask(cmd.ask)
               yield* Queue.offer(q, { kind: "asked", answer: Option.getOrNull(answer) })
             }
@@ -433,6 +439,30 @@ it.effect("a stalled slow subscriber is evicted without blocking the producer or
       parts,
     )
     // Reading the evicted slow subscriber terminates with interrupt rather than pretending clean completion.
+    const stalledFiber = yield* Effect.forkChild(Stream.runCollect(stalled))
+    const exit = yield* Fiber.await(stalledFiber)
+    assert.equal(exit._tag, "Failure")
+    assert.equal(Cause.hasInterruptsOnly(exit.cause), true)
+  }),
+)
+
+it.effect("ask fails closed when broadcasting the ask itself evicts the sole answering subscriber", () =>
+  Effect.gen(function* () {
+    // Queue holds exactly 2 events (`run` + `wrote`). Holding at `beforeAsk` until `wrote` is broadcast guarantees
+    // `stalled` is 2/2 full with `answerers === 1` when `ask()` enters, so offering `ask` itself triggers eviction.
+    const t = toy({ subscriberCapacity: 2 })
+    const stalled = t.gate.begin({ parts: [], ask: "hear me?", beforeAsk: true }, { answers: true })
+    const healthy = t.read(t.gate.follow())
+    t.release(2)
+    yield* until("wrote broadcast into stalled queue", () => t.gate.current?.snapshot.node === 0)
+    // Now release `beforeAsk`: `ask()` enters with `answerers === 1`, broadcasts `ask`, evicts `stalled`, fails closed.
+    t.release(1)
+    const seen = yield* healthy.done
+    assert.deepEqual(t.ends, ["done"])
+    assert.ok(
+      seen.some((e) => e.kind === "asked" && e.answer === null),
+      "ask undelivered to any answerer must fail closed immediately instead of stranding the run",
+    )
     const stalledFiber = yield* Effect.forkChild(Stream.runCollect(stalled))
     const exit = yield* Fiber.await(stalledFiber)
     assert.equal(exit._tag, "Failure")

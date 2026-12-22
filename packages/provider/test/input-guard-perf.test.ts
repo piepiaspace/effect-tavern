@@ -77,6 +77,17 @@ test("messagesTokens and inputGuard are bit-exact with tokens(JSON.stringify(mes
     }
   }
 
+  // 135 ASCII chars = exact 810/20 = 40.5 -> rounds up to 41 (superseding legacy float-sum drift of 40.4999... -> 40)
+  const boundary135: Message[] = [{ role: "user", content: "a".repeat(105) }]
+  assert.equal(JSON.stringify(boundary135).length, 135)
+  assert.equal(rawTokens(JSON.stringify(boundary135)), 40.5)
+  assert.equal(tokens(JSON.stringify(boundary135)), 41)
+  assert.equal(messagesTokens(boundary135), 41)
+  const guard40 = await inputGuard({ maxStepInputTokens: 40 })
+  assert.equal(guard40(boundary135, 0), "step_input_tokens")
+  const guard41 = await inputGuard({ maxStepInputTokens: 41 })
+  assert.equal(guard41(boundary135, 0), undefined)
+
   // Runtime edge case: array containing undefined / toJSON() => undefined
   const withUndefined = [undefined as unknown as Message, { role: "user", content: "ok" } as Message]
   assert.equal(messagesTokens(withUndefined), tokens(JSON.stringify(withUndefined)))

@@ -30,7 +30,9 @@ const isCjk = (cp: number): boolean => {
   )
 }
 
-/** Exact token count in twentieths (25 per CJK code point = 1.25, 6 per other = 0.3): integer arithmetic avoids float drift. */
+/** Exact rational token count in twentieths (25 per CJK code point = 1.25, 6 per other = 0.3).
+ *  Integer accumulation eliminates IEEE-754 float-sum drift (e.g., 135 ASCII chars is exact 810/20 = 40.5 → 41 rather
+ *  than legacy per-char `+= 0.3` drifting below 40.5 to 40) and makes per-message sums strictly associative. */
 export const tokenUnits = (text: string): number => {
   let units = 0
   for (let i = 0; i < text.length; i++) {

@@ -165,7 +165,21 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
       const id = String(++asked)
       const answer = Deferred.makeUnsafe<Option.Option<A>>()
       r.asks.set(id, { question, answer })
-      broadcast(r, { kind: "ask", runId: r.id, ask: id, question } as AskEvent<Q>)
+      const event = { kind: "ask", runId: r.id, ask: id, question } as AskEvent<Q>
+      let deliveredToAnswerer = 0
+      for (const [q, answers] of r.subs) {
+        if (Queue.offerUnsafe(q, event)) {
+          if (answers) deliveredToAnswerer++
+        } else {
+          evict(r, q)
+        }
+      }
+      // If the ask itself could not be delivered to any answering subscriber (e.g. the sole answerer was evicted
+      // right on this broadcast), fail closed immediately instead of stranding the run waiting for an unheard ask.
+      if (deliveredToAnswerer === 0) {
+        r.asks.delete(id)
+        return Effect.succeedNone
+      }
       return Deferred.await(answer).pipe(Effect.ensuring(Effect.sync(() => void settle(r, id, Option.none()))))
     })
   /** The run over: no longer the conversation's, its questions answered none, every subscriber's stream ended. Once. */
