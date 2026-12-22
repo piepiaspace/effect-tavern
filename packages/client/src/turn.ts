@@ -25,6 +25,7 @@ import {
   log,
   lost,
   markOptimisticCheckout,
+  revision as storyRevision,
   runNode,
   working,
 } from "./turn-state.ts"
@@ -138,11 +139,13 @@ export const createTurn = ({
       return failed()
     }
     if (mine !== era) return
-    const over = async () => {
-      try {
-        await nodes()
-      } catch {
-        return failed()
+    const over = async (rev?: string) => {
+      if (rev === undefined || registry.get(storyRevision) !== rev) {
+        try {
+          await nodes()
+        } catch {
+          return failed()
+        }
       }
       if (mine !== era) return
       const [was, a, d] = [before!, asked, registry.get(draft)]
@@ -155,7 +158,7 @@ export const createTurn = ({
         running(null)
       } else apply({ kind: "error", code: "unfinished", message: "" }) // the ghost and its line back, as a failed turn
     }
-    streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over(), run: learn }))
+    streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: (rev) => void over(rev), run: learn }))
   }
   const go = (action: WireCommand, snap: L.Log<Node> = registry.get(log), onDone?: Done) => {
     if (registry.get(opening)) return onDone?.("aborted")

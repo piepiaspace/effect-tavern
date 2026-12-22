@@ -24,7 +24,7 @@ import type { ListedModel as Listed } from "@effect-tavern/provider/src/provider
 import { readCache } from "./read-cache.ts"
 import { make, registry } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
-import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+import type { ActiveContextView, NoteText, StorySync, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
 // `/locals`, `/cards/<id>/local`) are the snapshot, `POST /` is one action whose events come back as SSE. A story call (open, new, delete)
 // answers the listing with the story to be on (`current`, none on an empty library): the client names it on every
@@ -42,10 +42,18 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
+import {
+  acceptListing,
+  fetchStories,
+  patchStoryRow,
+  patchStoryStanding,
+  postAction,
+  readStoryEvents,
+  sameLocal,
+} from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
 import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.ts"
-export { fetchStories } from "./story-wire.ts"
+export { fetchStories, sameLocal } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Routing } from "@effect-tavern/runtime/src/session.ts"
@@ -148,25 +156,6 @@ export const fetchPreview = async (
   await writesLanded()
   return req("POST /preview", { payload: body, signal })
 }
-const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
-  if (a === b) return true
-  const keys = Object.keys(a ?? {})
-  return keys.length === Object.keys(b ?? {}).length && keys.every((k) => a?.[k] === b?.[k])
-}
-/** Whether two reads of a card's local row say the same thing: a card read that changes nothing keeps the `locals`
- *  dictionary as it was, so the sidebar reading it is not flushed. */
-export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =>
-  a === b ||
-  (!!a &&
-    !!b &&
-    a.id === b.id &&
-    a.name === b.name &&
-    a.card === b.card &&
-    a.pack === b.pack &&
-    a.persona === b.persona &&
-    a.tags?.length === b.tags?.length &&
-    (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
-    sameNames(a.names, b.names))
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
 const cardOf = async (read: () => Promise<CardView>): Promise<() => void> => {
   const request = ++cardRead
@@ -196,12 +185,14 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
   const seen = registry.get(revision)
   const response = await postAction({ kind: "drop", node: id, ...(seen !== null && { expectedRevision: seen }) })
   if (response.status === 409) await fetchNodes() // stale, or a turn in flight: the story as it stands now
+  let synced: StorySync | undefined
   await readStoryEvents(response, (e) => {
     if (e.kind === "error") throw new Error(e.message)
     if (e.kind === "change") updateTimeline(e)
+    if (e.kind === "synced") synced = e
   })
-  readPlan()
-  await fetchStories() // the head moved: the row's last line and size follow
+  applyStoryPlan(synced, true)
+  if (!(synced && patchStoryRow(synced.story))) await fetchStories() // fallback: the row's last line and size follow
 }
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
 /** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
@@ -220,6 +211,12 @@ const readPlan = (): void => {
   void (own ? fetchCard(() => activeTab() === t) : Promise.resolve())
     .catch(() => {}) // a failed read leaves the view as it was; the next run's end reads again
     .finally(() => !registry.get(working) && registry.set(runPlan, null))
+}
+const applyStoryPlan = (synced: StorySync | undefined, clean: boolean): void => {
+  const outcome = patchStoryStanding(synced, clean, onCardPage)
+  if (outcome === "patched") return
+  if (outcome === "mismatch") void fetchNodes().catch(() => {})
+  readPlan()
 }
 /** The active stage's reads after asset writes (stage-sync.ts): every write below that changes what the card view
  *  says (packs, names, products, persona, snippets, format keys) reports to it as it is sent; a tab switched meanwhile
@@ -702,13 +699,14 @@ export const listen = (
   let heard = false
   let finished = false // a confirmed end or a terminal error
   let streamError: string | undefined
+  let synced: StorySync | undefined
   const closed = () => {
     if (!opened) return
     opened = false
     registry.update(openStreams, (count) => count - 1)
     if (finished && !ac.signal.aborted && !registry.get(openStreams)) {
       emit({ kind: "streamEnd" })
-      readPlan()
+      applyStoryPlan(synced, streamError === undefined)
     }
   }
   ac.signal.addEventListener(
@@ -729,7 +727,7 @@ export const listen = (
         throw e
       })
       if (res.status === 204) {
-        if (!ac.signal.aborted) ends.idle?.()
+        if (!ac.signal.aborted) ends.idle?.(res.headers.get("x-tavern-revision") ?? undefined)
         return
       }
       const ended = await readStoryEvents(
@@ -738,6 +736,7 @@ export const listen = (
           if (e.kind === "run") return ends.run?.(e.runId)
           if (e.kind === "attach" && e.runId !== null) ends.run?.(e.runId)
           heard = true
+          if (e.kind === "synced") return void (synced = e)
           if (e.kind === "error") {
             finished = true
             streamError = e.message
@@ -754,9 +753,13 @@ export const listen = (
       if (ac.signal.aborted) return
       if (!ended && !finished && ends.lost) return ends.lost(heard)
       finished = true
-      if (streamError !== undefined) ends.fail?.(streamError)
-      else if (ended) ends.done?.()
-      void fetchStories() // the open story's row: its size, its last line, its time
+      if (streamError !== undefined) {
+        ends.fail?.(streamError)
+        void fetchStories()
+      } else {
+        if (ended) ends.done?.()
+        if (!(ended && synced && patchStoryRow(synced.story))) void fetchStories()
+      }
     } catch (e) {
       if (ac.signal.aborted || finished) return
       if ((broken || isIncompleteStream(e)) && ends.lost) return ends.lost(heard)

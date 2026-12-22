@@ -6,14 +6,7 @@
 // live run draw the same turn. The listing of every conversation sits beside it, with a run on the open one shown as
 // busy at once. A draft (a tab in the chat space with nothing sent) keeps its line and its Run settings per tab until
 // the first line opens the conversation; nothing is written before then.
-import type {
-  ChatIncidentGrant,
-  ChatInput,
-  ChatMode,
-  ChatSettings,
-  ChatSettingsPatch,
-  ChatTurn,
-} from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatInput, ChatMode, ChatSettings, ChatSettingsPatch, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import {
   normalizeChatSettings,
   normalizeChatSettingsPatch,
@@ -23,20 +16,25 @@ import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.
 import type {
   ChatFailure,
   ChatFrame,
-  ChatInherited,
   ChatLiveTurn,
   ChatQuestion,
   ChatRunView,
-  ChatTimeline,
   ChatWireCommand,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { createDeltaQueue } from "./chat-delta.ts"
 import { sameCompletedTools } from "./chat-index.ts"
+import {
+  createChatSyncTracker,
+  failureOf,
+  fromTimeline,
+  upsertChatRowIn,
+  type ChatSyncTracker,
+  type Held,
+} from "./chat-sync.ts"
 import { refreshChange } from "./wire.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
@@ -45,16 +43,7 @@ import type { ChatRow } from "./chat-wire.ts"
 import { newId } from "./id.ts"
 import { clearHomeDraft, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 
-/** The conversation as last read: its tree, where it stands, its settings now and what `{}` resolves to. */
-export interface Held {
-  readonly id: StoryId
-  readonly log: L.Log<ChatTurn>
-  readonly revision: Revision | null
-  readonly settings: ChatSettings
-  /** What naming nothing runs on: read with the timeline (none yet on a conversation its first line just opened). */
-  readonly inherited: ChatInherited | null
-  readonly grant?: ChatIncidentGrant
-}
+export type { Held }
 export interface Ask {
   readonly ask: string
   readonly runId: RunId
@@ -196,7 +185,7 @@ const deltas = createDeltaQueue(mine, (batch) => {
   })
 })
 
-const applyFrame = (frame: ChatFrame, gen: number): void => {
+const applyFrame = (frame: ChatFrame, gen: number, track?: ChatSyncTracker): void => {
   if (frame.kind === "text" || frame.kind === "reasoning") {
     deltas.enqueue(frame, gen)
     return
@@ -207,13 +196,18 @@ const applyFrame = (frame: ChatFrame, gen: number): void => {
       for (const change of frame.changes) void refreshChange(change).catch(() => notify.error(t("common.loadFailed")))
       return
     case "created":
+    case "synced":
       return // handled by follow, even after the reader leaves
     case "run":
       setLiveStructural({ runId: frame.runId, view: chatRunStart, asks: [] })
       if (registry.get(held)) busy(registry.get(held)!.id, true)
       return
-    case "attach":
-      if (frame.turn) registry.set(outgoing, null)
+    case "attach": {
+      if (frame.turn) {
+        registry.set(outgoing, null)
+        const h = registry.get(held)
+        if (frame.turn.parent !== null && (!h || !h.log.nodes.has(frame.turn.parent))) track?.onAttachGap()
+      }
       setLiveStructural(
         frame.runId === null && frame.turn === null
           ? null
@@ -224,6 +218,7 @@ const applyFrame = (frame: ChatFrame, gen: number): void => {
             },
       )
       return
+    }
     case "ask":
       registry.update(liveRaw, (l) =>
         l && !l.asks.some((a) => a.ask === frame.ask)
@@ -242,6 +237,7 @@ const applyFrame = (frame: ChatFrame, gen: number): void => {
       return
     }
     case "change": {
+      let failed = false
       registry.update(held, (h) => {
         if (!h) return h
         let log = h.log
@@ -249,9 +245,11 @@ const applyFrame = (frame: ChatFrame, gen: number): void => {
           log = L.apply(h.log, frame)
         } catch {
           // a change naming a node this reader never read: the read at the stream's end puts the log right
+          failed = true
         }
         return { ...h, log, revision: frame.revision }
       })
+      if (failed) track?.onApplyFailed()
       if (frame.node?.status === "pending") registry.set(outgoing, null)
       updateLiveStructural((l) => l && { ...l, view: foldChatRun(l.view, frame) })
       return
@@ -264,8 +262,9 @@ const applyFrame = (frame: ChatFrame, gen: number): void => {
   }
 }
 
-/** A stream read through to its end on the conversation now on the stage: its frames applied, then the conversation and
- *  the listing read again. Lost when it ended before the server said so. */
+/** A stream read through to its end on the conversation now on the stage: its frames applied, then patched in place
+ *  from the server's final `synced` frame on normal completion, or read whole on any error, gap, or missing sync.
+ *  Lost when it ended before the server said so. */
 const follow = async (
   start: (emit: (f: ChatFrame) => void, signal: AbortSignal) => Promise<boolean>,
   first?: Opening,
@@ -278,8 +277,10 @@ const follow = async (
   registry.set(lost, false)
   let ended = false
   let refusedOpening: ChatFailure | undefined
+  const track = createChatSyncTracker()
   const emit = (frame: ChatFrame) => {
     if (ctl.signal.aborted) return
+    track.observe(frame)
     if (first) {
       if (frame.kind === "error") refusedOpening = frame
       if (frame.kind === "created") {
@@ -297,7 +298,7 @@ const follow = async (
         registry.set(held, { id: frame.conversation, log: L.of<ChatTurn>(), revision: null, settings, inherited: null })
       }
     }
-    if (mine(gen)) applyFrame(frame, gen)
+    if (mine(gen)) applyFrame(frame, gen, track)
   }
   try {
     ended = await start(emit, ctl.signal)
@@ -305,6 +306,7 @@ const follow = async (
     if (first) refusedOpening = failureOf(e)
     else if (!ctl.signal.aborted && mine(gen) && !registry.get(liveRaw)) {
       registry.set(failure, failureOf(e))
+      track.markError()
       ended = true
     }
   } finally {
@@ -338,27 +340,21 @@ const follow = async (
   if (refused && h && !registry.get(lines)[h.id]) setLine(h.id, refused)
   setLiveStructural(null)
   registry.set(outgoing, null)
+  const synced = track.eligible(ended, h)
+  if (synced) {
+    const { chat, inherited } = synced
+    registry.update(chatRows, (rows) => upsertChatRowIn(rows, chat))
+    registry.update(held, (cur) =>
+      cur && cur.id === chat.id
+        ? { ...cur, settings: chat.settings, ...(inherited !== undefined && { inherited }) }
+        : cur,
+    )
+    return
+  }
   if (h) busy(h.id, false)
   await Promise.all([h ? reread(h.id, gen) : undefined, fetchChats().catch(() => {})])
 }
 
-const failureOf = (e: unknown): ChatFailure => {
-  const { code, conflicts } = (e as Partial<ChatFailure> | null) ?? {}
-  return {
-    message: e instanceof Error ? e.message : String(e),
-    ...(typeof code === "string" && { code }),
-    ...(conflicts && { conflicts }),
-  }
-}
-
-const fromTimeline = (id: StoryId, tl: ChatTimeline): Held => ({
-  id,
-  log: L.of({ nodes: tl.nodes, head: tl.head, next: tl.next }),
-  revision: tl.revision,
-  settings: tl.settings,
-  inherited: tl.inherited,
-  ...(tl.grant && { grant: tl.grant }),
-})
 const reread = async (id: StoryId, gen: number): Promise<void> => {
   const tl = await wire.readChat(id).catch(() => null)
   if (tl && mine(gen) && registry.get(held)?.id === id) registry.set(held, fromTimeline(id, tl))

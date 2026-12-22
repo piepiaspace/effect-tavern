@@ -76,12 +76,16 @@ export const createReading = (d: Deps) => {
     }
     registry.set(opening, true)
     try {
-      acceptListing(await d.openStory(id)) // the rows; the story left is `current` until this one lands
-      // A rejected read must not release the activation queue while its sibling can still write the slots.
-      const reads = await Promise.allSettled([d.readNodes(id), d.readCard(id)])
+      // Fire listing, timeline, and card reads concurrently; a rejected read must not release the activation queue
+      // while its siblings can still resolve and write the slots.
+      const [opened, nodesRead, cardRead] = await Promise.allSettled([d.openStory(id), d.readNodes(id), d.readCard(id)])
+      if (opened.status === "rejected") throw opened.reason
+      acceptListing(opened.value) // the rows; the story left is `current` until this one lands
       registry.update(stories, (lib) => lib && { ...lib, current: id }) // every request after names this story
-      for (const read of reads) if (read.status === "fulfilled") read.value()
-      for (const read of reads) if (read.status === "rejected") throw read.reason
+      if (nodesRead.status === "fulfilled") nodesRead.value()
+      if (cardRead.status === "fulfilled") cardRead.value()
+      if (nodesRead.status === "rejected") throw nodesRead.reason
+      if (cardRead.status === "rejected") throw cardRead.reason
     } finally {
       registry.set(opening, false)
     }

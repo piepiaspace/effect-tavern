@@ -3,7 +3,7 @@ import type { RunId } from "@effect-tavern/runtime/src/ids.ts"
 
 export interface Ends {
   lost?: (heard: boolean) => void
-  idle?: () => void
+  idle?: (revision?: string) => void
   done?: () => void
   /** `code`: the refusal's; `stale-revision` (nothing ran) is not told to the reader, its sender reads again;
    *  `aborted`: the stream was closed here (a story left, a reconnect, a checkout after it), and nothing failed. */
