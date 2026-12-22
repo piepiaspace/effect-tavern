@@ -46,6 +46,7 @@ export const pipelineFor = (
   const calls = callsFor(models, story.backoff)
   const contextEngine = createContextEngine({
     compiledState: A.prepared.state,
+    settleTurn: derived.settleTurn,
     ask: offstageOver(A, calls.hatOf),
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,

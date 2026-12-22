@@ -132,6 +132,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           notes: deps.sources?.notes === false ? undefined : notes,
           state: deps.sources?.state === false ? undefined : state,
           compiled: compiledState,
+          ...(deps.settleTurn && { settleTurn: deps.settleTurn }),
           derived,
         },
         readNotes: read,

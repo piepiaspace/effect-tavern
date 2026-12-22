@@ -111,6 +111,7 @@ export const sceneFor = (
     return stageView({
       state,
       compiled: compiledState,
+      settleTurn: derived.settleTurn,
       derived: here.derived,
       notes: here.notes(),
       anchorPath: path,
@@ -148,6 +149,7 @@ export const sceneFor = (
           path,
           notes: derived.at(path).notes(),
           evidence: contextEngine.evidence,
+          settleTurn: derived.settleTurn,
           ...(contextEngine.runCodeModeEffect && { runCodeModeEffect: contextEngine.runCodeModeEffect }),
         },
       }).pipe(bound(calls, emit, signal))

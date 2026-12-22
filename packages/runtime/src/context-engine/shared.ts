@@ -7,6 +7,7 @@ import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
 import type { StoryContextPort } from "./evidence.ts"
+import type { TurnSettler } from "./stage-view.ts"
 
 export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
 
@@ -17,6 +18,7 @@ export interface ContextEngineDeps {
   /** SDK callers can omit dimensions a story always supplies. */
   readonly sources?: { readonly history: boolean; readonly notes: boolean; readonly state: boolean }
   readonly compiledState: CompiledState
+  readonly settleTurn?: TurnSettler
   /** A stage's document over the standing context the engine runs in. */
   readonly ask: OffstageAsk
   readonly evidence: StoryContextPort

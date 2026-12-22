@@ -5,6 +5,7 @@ import { createContextEngine, type ContextEngineDeps } from "../context-engine/i
 import { createMemoryEvidencePort } from "../context-engine/memory-port.ts"
 import type { StoryContextPort } from "../context-engine/evidence.ts"
 import type { Notes } from "../context-engine/notes.ts"
+import type { TurnSettler } from "../context-engine/stage-view.ts"
 import type { Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
@@ -28,6 +29,7 @@ export interface History {
   readonly path: readonly Turn[]
   readonly notes: Notes
   readonly evidence: StoryContextPort
+  readonly settleTurn?: TurnSettler
   /** The code sandbox a story's Code Mode runs in; an outside caller's is the `CodeSandbox` it provides. */
   readonly runCodeModeEffect?: RunCodeModeEffect
 }

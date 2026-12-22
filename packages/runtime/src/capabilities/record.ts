@@ -168,7 +168,13 @@ export function executeRecord(
       return { patches, events: [...events] }
     }
     const model = yield* router.modelFor("record")
-    const { path, notes, evidence, runCodeModeEffect = Option.getOrUndefined(sandbox)?.runCodeMode } = historyIn(input)
+    const {
+      path,
+      notes,
+      evidence,
+      settleTurn,
+      runCodeModeEffect = Option.getOrUndefined(sandbox)?.runCodeMode,
+    } = historyIn(input)
     const schema = recordOutputSchema(compiled, input.catalogs ?? [], gate) as Schema.Codec<{
       state?: Schema.Json
       events?: readonly string[]
@@ -205,6 +211,7 @@ export function executeRecord(
         notes: "history" in input || input.notes !== undefined ? notes : undefined,
         state: base,
         compiled,
+        ...(settleTurn && { settleTurn }),
         derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
       },
       schema,

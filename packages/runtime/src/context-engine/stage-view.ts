@@ -6,12 +6,58 @@ import { isTurnInput, textOf as proseOf, type Turn } from "../journal.ts"
 import { getAtPointer } from "../state-schema.ts"
 import { newsState, type CompiledState } from "../state.ts"
 import { historyOf } from "../history.ts"
-import { projectModelTranscript } from "../projection.ts"
+import { turnTranscript, type TranscriptEntry } from "../projection.ts"
 import { foldIn } from "../derived.ts"
 import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesView } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
+
+/** The last `limit` entries of `projectModelTranscript(path)`, scanning backward from the tail so only the needed
+ *  suffix of the epoch is projected. */
+export const tailModelTranscript = (path: readonly Turn[], limit: number): readonly TranscriptEntry[] => {
+  if (limit <= 0 || !path.length) return []
+  const collected: TranscriptEntry[] = []
+  let run: { fromNode: NodeId; toNode: NodeId; chunks: (readonly string[])[]; tokens: number } | undefined
+  const close = () => {
+    if (run && run.chunks.length) {
+      collected.push({
+        kind: "interlude",
+        fromNode: run.fromNode,
+        toNode: run.toNode,
+        lines: run.chunks.reverse().flat(),
+        tokens: run.tokens,
+      })
+    }
+    run = undefined
+  }
+  for (let i = path.length - 1; i >= 0; i--) {
+    const t = path[i]
+    const units = turnTranscript(t)
+    const list = units.length ? units : ([undefined] as const)
+    for (let j = list.length - 1; j >= 0; j--) {
+      const u = list[j]
+      if (u?.kind === "exchange") {
+        close()
+        if (collected.length >= limit) return collected.reverse()
+        collected.push(u)
+        if (collected.length >= limit) return collected.reverse()
+        continue
+      }
+      run ??= { fromNode: t.id, toNode: t.id, chunks: [], tokens: 0 }
+      run.fromNode = t.id
+      if (u?.lines.length) {
+        run.chunks.push(u.lines)
+        run.tokens += u.tokens
+      }
+    }
+    if (t.boundary === true) break
+  }
+  if (collected.length < limit) close()
+  return collected.reverse()
+}
+
+export type TurnSettler = (prev: Schema.Json, turn: Turn) => { readonly state: Schema.Json }
 
 export interface StageViewOptions {
   readonly anchorNodeId?: NodeId | null
@@ -21,6 +67,7 @@ export interface StageViewOptions {
   readonly notes?: Notes
   readonly state?: Schema.Json
   readonly compiled?: CompiledState
+  readonly settleTurn?: TurnSettler
   readonly derived?: Readonly<Record<string, unknown>>
   readonly lookup?: ReturnType<typeof contextLookup>
 }
@@ -35,24 +82,38 @@ export const stageView = (opts: StageViewOptions) => {
   const project = compiled?.visibleState ?? ((s: Schema.Json) => s)
   const state = project(opts.state ?? {})
   const initialState = compiled?.initial
-  const fold = compiled ? foldIn(compiled) : foldTurn
+  const settle: TurnSettler = opts.settleTurn ?? (compiled ? foldIn(compiled) : foldTurn)
+
+  const settledRaw: Schema.Json[] = []
+  const visibleAtIndex = new Map<number, Schema.Json>()
+  let visibleInitial: Schema.Json | undefined
+  const getVisibleInitial = () => (visibleInitial ??= project(initialState ?? {}))
 
   const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
-    let cur: Schema.Json = initialState ?? {}
-    for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
-      cur = fold(cur, anchorPath[i]).state
+    const target = Math.min(upToIndex, anchorPath.length - 1)
+    if (target < 0) return getVisibleInitial()
+    const hit = visibleAtIndex.get(target)
+    if (hit !== undefined) return hit
+    let cur: Schema.Json = settledRaw.length ? settledRaw[settledRaw.length - 1] : (initialState ?? {})
+    for (let i = settledRaw.length; i <= target; i++) {
+      cur = settle(cur, anchorPath[i]).state
+      settledRaw.push(cur)
     }
-    return project(cur)
+    const vis = project(settledRaw[target])
+    visibleAtIndex.set(target, vis)
+    return vis
   }
+
+  const diffFrom = (prev: Schema.Json) => (prev === state ? [] : JsonPatch.get(prev, state))
 
   const diffState = (rawSince?: unknown) => {
     if (rawSince === null) {
-      return JsonPatch.get(project(initialState ?? {}), state)
+      return diffFrom(getVisibleInitial())
     }
     if (rawSince === undefined) {
       if (!anchorPath.length) return []
-      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : project(initialState ?? {})
-      return JsonPatch.get(prev, state)
+      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : getVisibleInitial()
+      return diffFrom(prev)
     }
     if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
       throw new TypeError("host.state.diff(sinceNodeId?): sinceNodeId must be an integer node id, null, or omitted")
@@ -61,7 +122,17 @@ export const stageView = (opts: StageViewOptions) => {
     if (idx < 0) {
       throw new RangeError(`host.state.diff: node #${rawSince} is not on this branch`)
     }
-    return JsonPatch.get(stateAtTurnIndex(idx), state)
+    return diffFrom(stateAtTurnIndex(idx))
+  }
+
+  let turnOfCache: Map<NodeId, { node: Turn; turn: number }> | undefined
+  const getTurnOf = () => {
+    if (!turnOfCache) {
+      turnOfCache = new Map()
+      let turn = 0
+      for (const node of anchorPath) turnOfCache.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
+    }
+    return turnOfCache
   }
 
   /** The last entries of the model transcript, as the narrator reads them: a narrated turn each, and the steps with no
@@ -70,26 +141,22 @@ export const stageView = (opts: StageViewOptions) => {
   const recentTurns = (rawCount?: unknown, maxBytes?: number) => {
     const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
     const limit = Math.max(1, Math.min(10, requested))
-    const turnOf = new Map<NodeId, { node: Turn; turn: number }>()
-    let turn = 0
-    for (const node of anchorPath) turnOf.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
+    const turnOf = getTurnOf()
     return packRecentTurns(
-      projectModelTranscript(anchorPath)
-        .slice(-limit)
-        .map((e) => {
-          if (e.kind === "interlude")
-            return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
-          const { node, turn } = turnOf.get(e.nodeId)!
-          const { input, note } = historyOf(node)
-          return {
-            nodeId: e.nodeId,
-            turn,
-            input,
-            ...(note !== undefined && { note }),
-            ...(e.lines.length && { told: [...e.lines] }),
-            prose: proseOf(e.assistant),
-          }
-        }),
+      tailModelTranscript(anchorPath, limit).map((e) => {
+        if (e.kind === "interlude")
+          return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
+        const { node, turn } = turnOf.get(e.nodeId)!
+        const { input, note } = historyOf(node)
+        return {
+          nodeId: e.nodeId,
+          turn,
+          input,
+          ...(note !== undefined && { note }),
+          ...(e.lines.length && { told: [...e.lines] }),
+          prose: proseOf(e.assistant),
+        }
+      }),
       maxBytes,
     )
   }

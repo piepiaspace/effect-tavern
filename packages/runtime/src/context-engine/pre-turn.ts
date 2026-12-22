@@ -432,6 +432,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             activeWindowIds: args.activeWindowIds,
             state: deps.sources?.state === false ? undefined : openState,
             compiled: compiledState,
+            ...(deps.settleTurn && { settleTurn: deps.settleTurn }),
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
             notes: deps.sources?.notes === false ? undefined : recallNotes,
             lookup,
