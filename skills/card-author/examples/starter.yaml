@@ -7,8 +7,6 @@ version: "1.0"
 source: hand
 names:
   char: 阿青
-persona:
-  text: 你是冒雨赶夜路的行人，在山道拐角撞见一间还亮着灯的竹棚茶寮。
 fiction:
   - id: keeper
     label: 守寮人

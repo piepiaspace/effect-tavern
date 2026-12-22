@@ -12,8 +12,6 @@ version: "1.0"
 source: hand
 names:
   char: 老艄公
-persona:
-  text: 你是傍晚赶到白沙渡的过江旅人，在岸阶歇脚等晚潮漫过沙脊。
 fiction:
   - id: ferryman
     label: 老艄公
@@ -63,7 +61,7 @@ lore:
   - id: pier
     title: 白沙渡潮信
     activation: always
-    text: 白沙渡江心横着一道暗沙脊，唯有黄昏晚潮漫过埠头第三级青石阶时，乌篷渡船方能越过沙脊过江。
+    text: 白沙渡江心横着一道暗沙脊，唯有黄昏晚潮漫过埠头第三级青石阶时，乌篷渡船方能越过沙脊过江。玩家扮演的旅人傍晚赶到渡口，在岸阶上歇脚候潮。
 guard: []
 storybook:
   knots:

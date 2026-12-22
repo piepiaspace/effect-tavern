@@ -4,12 +4,15 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { CardId, HatId, ModelId, PackId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { prose } from "@effect-tavern/runtime/src/journal.ts"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { memoryMediaCas } from "../src/media-cas.ts"
+import { dirSource } from "../src/read-source-dir.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
-import { withServer } from "./helpers.ts"
+import { collect, withServer } from "./helpers.ts"
 
 const lifeOfPi = await readCard(new URL("../../../samples/life-of-pi/life-of-pi.yaml", import.meta.url))
 const light = {
@@ -27,6 +30,7 @@ const opened = async () => {
   const sandbox = await prepareBunSandbox()
   const lib = library({
     data: open(":memory:"),
+    media: memoryMediaCas(),
     preparePure: sandbox.preparePure,
     runCodeModeEffect: sandbox.runCodeModeEffect,
   })
@@ -169,11 +173,23 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包", from: "default" })
     assert.equal(storyPack(), "starter")
     assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "default" })
-    // the card that gives the player a persona of its own wears it over the default
-    assert.deepEqual((await preview(lifeOfPi.id)).persona, {
-      label: "你是居住在平流层浮空城阿斯加德的一名普通市民。",
-      from: "card",
-    })
+    const ferry = dirSource(new URL("../../../samples/ferry/", import.meta.url).pathname)
+    await lib.cards.installFrom(ferry, { via: "file" })
+    for (const card of [lifeOfPi.id, CardId.make("ferry")]) {
+      const sample = await preview(card)
+      assert.deepEqual(sample.persona, starter.persona)
+      assert.doesNotMatch(JSON.stringify(sample.messages), /{{user}}/)
+      const id = lib.stories.create(card)
+      assert.equal(lib.view(card, id).layer.names.user, "行脚僧")
+      await collect(lib.submit(id, { kind: "greet", greeting: 0 }))
+      const opening = prose(lib.session(id).snapshot().nodes[0].turn)
+      assert.doesNotMatch(opening, /{{user}}/)
+      if (card === lifeOfPi.id) assert.match(opening, /早安，行脚僧/)
+    }
+    lib.cards.install({ ...light, id: "named", persona: { name: "阿良" } }, { via: "workshop" })
+    lib.cards.install({ ...light, id: "unnamed", persona: { text: "无名剑客。独行。" } }, { via: "workshop" })
+    assert.deepEqual((await preview("named")).persona, { name: "阿良", from: "card" })
+    assert.deepEqual((await preview("unnamed")).persona, { label: "无名剑客。", from: "card" })
 
     const { default: _, ...pack } = lib.packs.list().find((p) => p.id === "starter")!
     lib.packs.put({ ...pack, default: false })
