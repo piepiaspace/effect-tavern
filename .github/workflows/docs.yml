@@ -5,12 +5,14 @@ on:
     paths:
       - "site/**"
       - "test/tools/docs.test.ts"
+      - "test/release/**"
       - ".github/workflows/docs.yml"
   push:
     branches: [main]
     paths:
       - "site/**"
       - "test/tools/docs.test.ts"
+      - "test/release/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -43,6 +45,10 @@ jobs:
 
       - name: Check bilingual docs parity
         run: bun run test docs
+
+      # site/public holds install.sh and install.ps1: a push here is their release
+      - name: Check the installers
+        run: bun run test --project release
 
       - name: Install dependencies
         working-directory: site

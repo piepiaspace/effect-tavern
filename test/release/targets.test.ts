@@ -6,7 +6,7 @@ import { test } from "vite-plus/test"
 import { isNativeTarget, TARGETS } from "../../release/targets.ts"
 
 const root = join(import.meta.dirname, "../..")
-const asked = readFileSync(join(root, "install.sh"), "utf8") + readFileSync(join(root, "install.ps1"), "utf8")
+const asked = ["install.sh", "install.ps1"].map((f) => readFileSync(join(root, "site/public", f), "utf8")).join("\n")
 
 test("every asset is named once, and only a Windows one is an .exe", () => {
   const assets = new Set<string>()

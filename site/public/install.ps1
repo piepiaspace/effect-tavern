@@ -1,5 +1,5 @@
 # Install the released tavern binary on Windows, in %LOCALAPPDATA%\Programs\tavern, and put it on the user's PATH.
-#   irm https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.ps1 | iex
+#   irm https://tavern.piepia.space/install.ps1 | iex
 # Start it with tavern start. The same release contract as install.sh: release.txt's first line is the tag, the
 # binary is <asset>.gz beside it (names from release/targets.ts); TAVERN_MIRROR replaces the download directory.
 # English only: Windows PowerShell 5.1 reads a script piped from irm as Latin-1, so Chinese words would arrive garbled

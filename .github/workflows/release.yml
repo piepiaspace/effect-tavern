@@ -306,7 +306,7 @@ jobs:
           cp dist/update-*.json updates/
           # the manifests stay here too for apps before 0.12, which read the latest v* release; drop the cp above and
           # move them once no install older than 0.12 is left
-          gh release create "$GITHUB_REF_NAME" dist/* install.sh install.ps1 --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --notes-file notes.md
       # archives and deltas first, the manifests last, so an app never reads a manifest whose files are missing; then
       # keep the latest archive (the next build makes its 1 delta from it, matching updates.deltas in mygo.json) and only this version's deltas
       - name: App updates

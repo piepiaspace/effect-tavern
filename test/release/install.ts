@@ -21,7 +21,7 @@ import { gzipSync } from "node:zlib"
 import { afterAll, test } from "vite-plus/test"
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..")
-const script = readFileSync(join(repo, "install.sh"), "utf8")
+const script = readFileSync(join(repo, "site/public/install.sh"), "utf8")
 
 const which = (name: string): string | undefined => {
   const r = spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" })
@@ -96,7 +96,7 @@ const box = (shell: string, o: { system?: string; machine?: string; loaders?: st
   return b
 }
 
-// A release directory: release.txt, the gzipped binary (raw bytes when given a Buffer; absent when null), the scripts.
+// A release directory: release.txt, the gzipped binary (raw bytes when given a Buffer; absent when null).
 const release = (
   b: Box,
   tag: string,
@@ -112,7 +112,6 @@ const release = (
       typeof binary === "string" ? gzipSync(binary) : binary,
     )
   }
-  writeFileSync(join(dir, "install.sh"), script)
   return `file://${dir}`
 }
 

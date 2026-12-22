@@ -52,10 +52,10 @@ Effect Tavern 刻意不兼容 SillyTavern。我们从一张白纸出发，回到
 
 ```sh
 # macOS、Linux、Android（Termux）
-curl -fsSL https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.sh | sh
+curl -fsSL https://tavern.piepia.space/install.sh | sh
 
 # Windows（PowerShell）
-irm https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.ps1 | iex
+irm https://tavern.piepia.space/install.ps1 | iex
 
 # Homebrew
 brew install piepiaspace/tavern/tavern
