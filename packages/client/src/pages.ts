@@ -297,7 +297,8 @@ const reloaded = (): boolean => {
 export const boot = async (): Promise<void> => {
   await Promise.all([
     wire.fetchStories(),
-    wire.fetchCards().then(wire.fetchLocals),
+    wire.fetchCards(),
+    wire.fetchLocals(),
     wire.fetchPersonas(),
     fetchThemes(),
     wire.fetchPacks(),

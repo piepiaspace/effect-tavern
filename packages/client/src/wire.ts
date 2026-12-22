@@ -675,9 +675,10 @@ export const fetchSettings = (): Promise<unknown> =>
     req("GET /network/proxy").then((value) => registry.set(defaultProxy, value)),
     fetchHats(),
     fetchPacks(),
-    fetchCards().then(fetchLocals),
+    fetchCards(),
+    fetchLocals(),
     fetchDepots(),
-    fetchNames(),
+    registry.get(nameTable).version ? undefined : fetchNames(),
   ])
 
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
