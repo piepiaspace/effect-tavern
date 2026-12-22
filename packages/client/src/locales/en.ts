@@ -1057,7 +1057,7 @@ const en: Dict = {
     new: "New card",
     none: "No cards yet",
     openingNote: "Opening direction",
-    openingTitle: "Title",
+    openingTitle: "Opening title",
     openingText: "Opening",
     openings: "Openings",
     personaNamePlaceholder: "Default character name (optional, fills {{user}})",

@@ -379,7 +379,7 @@ const run = async () => {
   await settled()
   check(saves.length === beforeOpening && blocks("openings").length === 1, "empty opening is not saved")
   await type("开场白", "门开了。")
-  await type("标题", "第一夜 · 暴风雪封馆")
+  await type("开场标题", "第一夜 · 暴风雪封馆")
   await press("关闭")
   await settled()
   check(
@@ -388,7 +388,7 @@ const run = async () => {
   )
   check(blocks("openings")[0]?.innerText.includes("第一夜 · 暴风雪封馆"), "the opening's row is named by its title")
   await press("01第一夜·暴风雪封馆门开了。")
-  await type("标题", "")
+  await type("开场标题", "")
   await press("关闭")
   await settled()
   check(JSON.stringify(last().greetings) === '[{"text":"门开了。"}]', "clearing the title removes its key")

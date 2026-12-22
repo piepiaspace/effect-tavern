@@ -628,6 +628,23 @@
 .modal-head h3 {
   flex: 1;
 }
+.modal-title-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-lg);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-heading);
+  font-weight: 650;
+  outline: none;
+  text-overflow: ellipsis;
+  &::placeholder {
+    color: var(--ink-3);
+    font-weight: 500;
+  }
+}
 .drawer-search {
   padding: var(--space-2) var(--space-4) var(--space-3);
 }

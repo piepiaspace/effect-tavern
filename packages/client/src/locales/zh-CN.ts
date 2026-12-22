@@ -1053,7 +1053,7 @@ const zh = {
     new: "新建卡片",
     none: "还没有卡片",
     openingNote: "开场指令",
-    openingTitle: "标题",
+    openingTitle: "开场标题",
     openingText: "开场白",
     openings: "开场",
     personaNamePlaceholder: "默认角色名（可选，同时填充 {{user}}）",

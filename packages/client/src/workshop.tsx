@@ -9,7 +9,6 @@ import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { askAssistant } from "./chat-pages.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
-import { leaveInput } from "./layer-tabs.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
 import { PolicyRows } from "./policy-fields.tsx"
@@ -49,7 +48,7 @@ import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
-import { WorkshopOpenings } from "./workshop-openings.tsx"
+import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
 
 export const DELAY = 800
@@ -639,48 +638,12 @@ export const ManuscriptPage = () => {
           onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value }))}
         />
       </Modal>
-      <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>
-        <Show when={editingOpening()}>
-          {(o) => (
-            <div class="flex flex-1 min-h-0 flex-col">
-              <label class="grid gap-1 pt-2 px-4 min-[72rem]:px-5 pb-2 text-footnote text-ink-2">
-                <span>{t("workshop.openingTitle")}</span>
-                <input
-                  class="field"
-                  enterkeyhint="done"
-                  value={o().title}
-                  aria-label={t("workshop.openingTitle")}
-                  onInput={(ev) => setOpening(o().key, "title", ev.currentTarget.value)}
-                  onKeyDown={leaveInput}
-                />
-              </label>
-              <Show when={o().note !== undefined}>
-                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-note">
-                  {t("workshop.openingNote")}
-                </label>
-                <textarea
-                  id="workshop-opening-note"
-                  class="well-full"
-                  aria-label={t("workshop.openingNote")}
-                  value={o().note}
-                  onInput={(ev) => setOpening(o().key, "note", ev.currentTarget.value)}
-                />
-                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-text">
-                  {t("workshop.openingText")}
-                </label>
-              </Show>
-              <textarea
-                id="workshop-opening-text"
-                class="well-full"
-                aria-label={t("workshop.openingText")}
-                placeholder={t("workshop.openingText")}
-                value={o().text}
-                onInput={(ev) => setOpening(o().key, "text", ev.currentTarget.value)}
-              />
-            </div>
-          )}
-        </Show>
-      </Modal>
+      <OpeningEditor
+        controller={editor}
+        opening={editingOpening()}
+        onInput={setOpening}
+        onClose={() => setEditingKey(null)}
+      />
       <WorkshopDiagnosticsModal
         controller={errorDialog}
         notice={notice()}
