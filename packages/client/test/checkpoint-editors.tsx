@@ -11,7 +11,7 @@ import { PromptTreePage } from "../src/prompt-tree.tsx"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
-import { cards, packs } from "../src/library.ts"
+import { cards, packs, personas } from "../src/library.ts"
 import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
@@ -361,6 +361,44 @@ const run = async () => {
     "a rejected name restores the saved name",
   )
   const profile = el<HTMLTextAreaElement>(".persona-text")
+  change(profile, "你是行脚僧。途经此地。")
+  profile.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  // Leaving one field saves it; its answer can land while the next is being typed.
+  const personaPath = "/api/personas/" + registry.get(personas).find((p) => p.name === "阿青")!.id
+  const answer = async (typing: () => void) => {
+    const gate = Promise.withResolvers<void>()
+    holdPut = { path: personaPath, release: gate.promise }
+    typing()
+    check(await until(() => !holdPut), "the persona's write is on its way")
+    gate.resolve()
+    await quiet()
+  }
+  await answer(() => {
+    change(profile, "你是行脚僧。途经此地。天色已晚。")
+    profile.dispatchEvent(new Event("change", { bubbles: true }))
+    change(newName, "阿青大")
+  })
+  check(
+    newName.matches(":focus") && newName.value.length === 3,
+    "the profile's answer keeps the name being typed: " + newName.value,
+  )
+  await answer(() => {
+    newName.dispatchEvent(new Event("change", { bubbles: true }))
+    change(profile, "你是行脚僧。途经此地。雨")
+  })
+  check(
+    profile.value === "你是行脚僧。途经此地。雨",
+    "the name's answer keeps the profile being typed: " + profile.value,
+  )
+  failPut = personaPath
+  profile.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  change(newName, "阿青")
+  newName.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  check(profile.value === "你是行脚僧。途经此地。雨", "a failed save keeps the text typed, whatever is saved after it")
+  profile.focus()
   change(profile, "你是行脚僧。途经此地。")
   profile.dispatchEvent(new Event("change", { bubbles: true }))
   change(newName, "")

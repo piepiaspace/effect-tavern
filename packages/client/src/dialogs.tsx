@@ -310,7 +310,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                       <input
                         class="field min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-prose"
                         enterkeyhint="done"
-                        value={row()[0]}
+                        defaultValue={row()[0]} // read when Enter takes it; the row can be redrawn meanwhile
                         size={Math.max(row()[0].length + 2, 4)}
                         aria-label={t("tags.rename")}
                         ref={(el) => queueMicrotask(() => el.select())}

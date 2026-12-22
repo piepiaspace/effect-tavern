@@ -31,6 +31,7 @@ import type { Option } from "./menu.tsx"
 import { Back, Check, Close, Clue, Minus, Plus } from "./icons.tsx"
 import { nameTable } from "./library.ts"
 import { type Key, t } from "./i18n.ts"
+import { createTyped } from "./typed.ts"
 
 export const FORMAT: Record<Format, string> = {
   "openai-compatible": "OpenAI",
@@ -170,39 +171,47 @@ export const Stepper = (props: {
     </NumberInputGroup>
   </NumberInput>
 )
-/** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows the name kept:
- *  the record's own after an empty edit, and the caller's answer when `onCommit` returns the name it settled on (a
- *  template renamed onto another's name keeps a numbered one, often its own: then `value` never changes to redraw it). */
+/** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows
+ *  what is typed, then the name kept once `onCommit` has settled: the record's own after an empty or refused edit, and
+ *  the numbered one of a template renamed onto another's name. */
 export const Name = (props: {
+  record: string
   value: string
   label: string
   allowEmpty?: boolean
   placeholder?: string
   inputRef?: (el: HTMLInputElement) => void
-  onCommit: (v: string) => string | void
-}) => (
-  <div class="input-box name">
-    <input
-      type="text"
-      enterkeyhint="done"
-      onKeyDown={(e) => {
-        if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return
-        e.preventDefault()
-        e.currentTarget.blur()
-      }}
-      ref={props.inputRef}
-      value={props.value}
-      placeholder={props.placeholder}
-      aria-label={props.label}
-      onChange={(e) => {
-        const box = e.currentTarget
-        const typed = box.value.trim()
-        const kept = typed || props.allowEmpty ? (props.onCommit(typed) ?? typed) : props.value
-        if (typeof kept === "string" && box.value !== kept) box.value = kept
-      }}
-    />
-  </div>
-)
+  onCommit: (v: string) => Promise<unknown> | void
+}) => {
+  const name = createTyped({
+    record: () => props.record,
+    saved: () => props.value,
+    write: async (text) => {
+      const typed = text.trim()
+      if (typed || props.allowEmpty) await props.onCommit(typed)
+    },
+  })
+  return (
+    <div class="input-box name">
+      <input
+        type="text"
+        enterkeyhint="done"
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return
+          e.preventDefault()
+          e.currentTarget.blur()
+        }}
+        ref={props.inputRef}
+        value={name.text()}
+        placeholder={props.placeholder}
+        aria-label={props.label}
+        onInput={name.onInput}
+        onChange={name.onChange}
+        onBlur={name.onBlur}
+      />
+    </div>
+  )
+}
 const SUPPORTS_TEXT_SECURITY = typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc")
 
 /** Non-login secret input (API keys, tokens): CSS-masked while non-empty so password autofill stays quiet; falls back

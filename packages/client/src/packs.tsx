@@ -22,6 +22,7 @@ import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
 import { pendingTable } from "./pending.ts"
 import { notify } from "./toast.tsx"
+import { createTyped } from "./typed.ts"
 import { Tip } from "./tooltip.tsx"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
@@ -178,10 +179,11 @@ export const Packs = (props: Pane) => {
                 <header class="detail-header pack-detail-header flex-wrap">
                   <ToList onBack={() => (blurField(), props.onBack())} />
                   <Name
+                    record={p().id}
                     value={p().name}
                     label={t("packs.packName")}
                     onCommit={(name) =>
-                      void savePack(p().id, (x) => ({ ...x, name })).catch(() => notify.error(t("common.saveFailed")))
+                      savePack(p().id, (x) => ({ ...x, name })).catch(() => notify.error(t("common.saveFailed")))
                     }
                   />
                   <For each={onCards(p().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
@@ -243,25 +245,32 @@ export const Packs = (props: Pane) => {
                     <div class="wmount-row">
                       <span class="wmount-label">{t("packs.names")}</span>
                       <For each={holes()} keyed={(k) => k}>
-                        {(k) => (
-                          <label class="name-chip">
-                            <span class="hole-key">{`{{${k()}}}`}</span>
-                            <input
-                              enterkeyhint="done"
-                              value={p().names?.[k()] ?? ""}
-                              placeholder={t("packs.defaultValue")}
-                              aria-label={k()}
-                              onChange={(e) => {
-                                const key = k()
-                                const val = e.currentTarget.value
-                                void savePack(p().id, (x) => withPackName(x, key, val)).catch(() =>
-                                  notify.error(t("common.saveFailed")),
-                                )
-                              }}
-                              onKeyDown={leaveInput}
-                            />
-                          </label>
-                        )}
+                        {(k) => {
+                          const value = createTyped({
+                            record: () => `${p().id}:${promptReload()}`,
+                            saved: () => p().names?.[k()] ?? "",
+                            write: (text) => {
+                              const key = k()
+                              return savePack(p().id, (x) => withPackName(x, key, text))
+                            },
+                            failed: () => notify.error(t("common.saveFailed")),
+                          })
+                          return (
+                            <label class="name-chip">
+                              <span class="hole-key">{`{{${k()}}}`}</span>
+                              <input
+                                enterkeyhint="done"
+                                value={value.text()}
+                                placeholder={t("packs.defaultValue")}
+                                aria-label={k()}
+                                onInput={value.onInput}
+                                onChange={value.onChange}
+                                onBlur={value.onBlur}
+                                onKeyDown={leaveInput}
+                              />
+                            </label>
+                          )
+                        }}
                       </For>
                     </div>
                   </div>

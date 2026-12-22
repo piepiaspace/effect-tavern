@@ -1,4 +1,4 @@
-import type { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 // Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
@@ -20,7 +20,6 @@ import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import {
   ask,
-  Avatar,
   blurField,
   dialogHandle,
   Menu,
@@ -35,22 +34,7 @@ import {
   WrapMark,
   type Pane,
 } from "./controls.tsx"
-import {
-  Caret,
-  Close,
-  Down,
-  Expand,
-  Export,
-  Import,
-  Jump,
-  Send,
-  Plus,
-  Stack,
-  Star,
-  StarFill,
-  Template,
-  Trash,
-} from "./icons.tsx"
+import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Template, Trash } from "./icons.tsx"
 import {
   conflictText,
   flipByStage,
@@ -97,12 +81,12 @@ import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
+import { Personas } from "./personas.tsx"
 import { DECISION, Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
 import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
-import { pendingTable } from "./pending.ts"
 import { notify } from "./toast.tsx"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
@@ -111,13 +95,12 @@ const toastNewNotes = (before: readonly HatNote[], after: readonly HatNote[]) =>
   for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
 }
 import { activeOf, tabs } from "./tab-state.ts"
-import { cards, cardTitle, decision, hats, locals, nameTable, personas, providers, routing } from "./library.ts"
+import { decision, hats, nameTable, providers, routing } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
-import { personaDisplayName } from "./stories.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t } from "./i18n.ts"
-import { deleteHat, deletePersona, reloadAsset, putDecision, putHat, putPersona, putRouting, saveFile } from "./wire.ts"
+import { deleteHat, reloadAsset, putDecision, putHat, putRouting, saveFile } from "./wire.ts"
 
 export const Settings = () => {
   const at = read(section)
@@ -544,16 +527,15 @@ const Templates = (props: Pane) => {
     void save(next).then((ok) => ok && toastNewNotes(before, after))
   }
   /** A rename onto another template's name keeps a numbered one (`uniqueAssetName`), which may be its own: no write then. */
-  const rename = (raw: string): string => {
+  const rename = (raw: string) => {
     const h = hat()
-    if (!h) return raw
+    if (!h) return
     const name = uniqueAssetName(list(), raw, h.id)
-    if (name === h.name) return name
+    if (name === h.name) return
     const next = { ...h, name }
     pin(h.id)
     setDraft(next)
     void save(next)
-    return name
   }
   const toggleMount = (id: HatId, stage?: HatStage) => {
     const cur = route(),
@@ -763,7 +745,7 @@ const Templates = (props: Pane) => {
               <>
                 <header class="detail-header hat-detail-header flex-wrap">
                   <ToList onBack={props.onBack} />
-                  <Name value={h().name} label={t("settings.hatName")} onCommit={rename} />
+                  <Name record={h().id} value={h().name} label={t("settings.hatName")} onCommit={rename} />
                   <span class="spacer" />
                   <Popover>
                     <PopoverTrigger
@@ -1386,164 +1368,3 @@ const SlotEditor = (props: {
     </Show>
   </section>
 )
-
-// ───────── 玩家人设 ─────────
-const Personas = (props: Pane) => {
-  const people = read(personas)
-  const allLocals = read(locals)
-  const known = read(cards)
-  const persona = () => people().find((p) => p.id === props.picked) ?? people()[0]
-  /** Local.persona read backwards: each persona's cards by title (the id when the card is not listed). */
-  const picks = createMemo(() => {
-    const by = new Map<string, string[]>()
-    for (const [c, l] of Object.entries(allLocals()))
-      if (l.persona) by.set(l.persona, [...(by.get(l.persona) ?? []), cardTitle(known().find((x) => x.id === c) ?? c)])
-    return by
-  })
-  const onCards = (id: string) => picks().get(id) ?? []
-  let nameInput: HTMLInputElement | undefined
-  let nameEdit = 0
-  const [nameFailure, setNameFailure] = createSignal<string | null>(null)
-  const rename = async (id: PersonaId, name: string) => {
-    const edit = ++nameEdit
-    setNameFailure(null)
-    try {
-      await putPersona(id, (p) => ({ ...p, name }))
-    } catch {
-      const current = persona()
-      if (edit === nameEdit && current?.id === id && nameInput?.value === name) {
-        nameInput.value = current.name
-        setNameFailure(id)
-      }
-    }
-  }
-  const [draftLen, setDraftLen] = createSignal(() => persona()?.text.length ?? 0)
-  const [creating, setCreating] = createSignal(false)
-  const pendingDefault = pendingTable<string | null>()
-  const isDefault = (p: { id: PersonaId; default?: boolean }) =>
-    pendingDefault.shown("default", people().find((x) => x.default)?.id ?? null) === p.id
-  const toggleDefault = (p: { id: PersonaId; default?: boolean }) => {
-    const next = !isDefault(p)
-    void pendingDefault
-      .ask("default", next ? p.id : null, () => putPersona(p.id, (cur) => ({ ...cur, default: next })))
-      .then((ok) => !ok && saveFail())
-  }
-  const create = async () => {
-    if (creating()) return
-    setCreating(true)
-    try {
-      const id = newId("persona")
-      await putPersona(id, (p) => p)
-      props.onPick(id)
-      requestAnimationFrame(() => {
-        if (persona()?.id === id) nameInput?.focus()
-      })
-    } catch {
-      saveFail()
-    } finally {
-      setCreating(false)
-    }
-  }
-  return (
-    <>
-      <aside class="master-card" aria-label={t("settings.personas")}>
-        <div class="master-list scroller top">
-          <For each={people()} keyed={(x) => x.id}>
-            {(x) => (
-              <button
-                type="button"
-                class="p-row"
-                aria-selected={x().id === persona()?.id ? "true" : "false"}
-                onClick={() => props.onPick(x().id)}
-              >
-                <Avatar name={x().name} />
-                <span class="p-name">{personaDisplayName(x())}</span>
-                <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
-                <Show when={isDefault(x())}>
-                  <StarFill class="p-mark" aria-label={t("settings.defaultPersona")} />
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="master-foot row">
-          <button type="button" class="btn" disabled={creating()} onClick={() => void create()}>
-            <Plus /> <span>{t("settings.newPersona")}</span>
-          </button>
-        </div>
-      </aside>
-      <section class="detail-card" aria-label={t("settings.personaDetail")}>
-        <Show when={persona()} fallback={<div class="empty">{t("settings.noPersonas")}</div>}>
-          {(x) => (
-            <>
-              <header class="detail-header">
-                <ToList onBack={props.onBack} />
-                <Name
-                  value={x().name}
-                  label={t("settings.personaName")}
-                  allowEmpty
-                  inputRef={(el) => (nameInput = el)}
-                  placeholder={t("settings.personaNamePlaceholder")}
-                  onCommit={(name) => void rename(x().id, name)}
-                />
-                <Show when={nameFailure() === x().id}>
-                  <span class="warn" role="alert">
-                    {t("settings.personaNameFailed")}
-                  </span>
-                </Show>
-                <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
-                <span class="spacer" />
-                <CheckpointControl kind="persona" id={x().id} watch={x()} />
-                <button
-                  type="button"
-                  class="icon sm"
-                  aria-label={t("settings.defaultPersona")}
-                  aria-pressed={isDefault(x()) ? "true" : "false"}
-                  onClick={() => toggleDefault(x())}
-                >
-                  <Show when={isDefault(x())} fallback={<Star aria-hidden="true" />}>
-                    <StarFill aria-hidden="true" />
-                  </Show>
-                </button>
-                <button
-                  type="button"
-                  class="icon sm"
-                  aria-label={t("settings.deletePersona")}
-                  onClick={() =>
-                    ask(
-                      t("settings.confirmDeletePersona", { name: personaDisplayName(x()) }),
-                      () => void deletePersona(x().id).catch(deleteFail),
-                    )
-                  }
-                >
-                  <Trash />
-                </button>
-              </header>
-              <div class="detail-scroll scroller">
-                <div class="flex flex-col gap-2 flex-1">
-                  <div class="block-title">
-                    <h3>{t("settings.personaText")}</h3>
-                    <div class="right">
-                      <span class="tag tabular-nums">{t("common.chars", { n: draftLen() })}</span>
-                    </div>
-                  </div>
-                  <textarea
-                    class="field persona-text flex-1 min-h-64 p-4 rounded-card leading-prose"
-                    placeholder={t("settings.personaPlaceholder")}
-                    aria-label={t("settings.personaText")}
-                    value={x().text}
-                    onInput={(e) => setDraftLen(e.currentTarget.value.length)}
-                    onChange={(e) => {
-                      const text = e.currentTarget.value
-                      void putPersona(x().id, (p) => ({ ...p, text })).catch(saveFail)
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-        </Show>
-      </section>
-    </>
-  )
-}

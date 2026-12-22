@@ -161,12 +161,14 @@ async function run() {
   )
   const slow = Promise.withResolvers<void>()
   pendingWrite = slow.promise
-  const nativeEdit = (label: string, value: string) => {
+  const nativeType = (label: string, value: string) => {
     const input = document.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!
     input.value = value
-    input.dispatchEvent(new Event("change", { bubbles: true }))
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    return input
   }
-  nativeEdit(t("providers.apiUrl"), "https://decision.test/v1")
+  const leave = (input: HTMLInputElement) => input.dispatchEvent(new Event("change", { bubbles: true }))
+  leave(nativeType(t("providers.apiUrl"), "https://decision.test/v1"))
   check(
     await until(() => {
       const last = writes.at(-1)
@@ -174,8 +176,11 @@ async function run() {
     }),
     "First write started",
   )
-  nativeEdit(t("decision.model"), "dedicated")
+  const modelId = nativeType(t("decision.model"), "dedicated")
   slow.resolve()
+  await quiet()
+  check(modelId.value === "dedicated", "The first field's answer keeps the second being typed: " + modelId.value)
+  leave(modelId)
   await quiet()
   const last = writes.at(-1)
   check(
