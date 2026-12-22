@@ -167,6 +167,65 @@ describe.each(pools)("serveMedia over the %s pool", (_, make) => {
       expect((await get(cas, url, { headers: { "If-None-Match": '"other"' } }))!.status).toBe(200)
     }))
 
+  test("304 checks existence without reading body bytes, and direct Range uses a single read", () =>
+    withPool(async (cas) => {
+      let hasCalls = 0
+      let readCalls = 0
+      const spy: MediaCas = {
+        has: async (h) => {
+          hasCalls++
+          return cas.has(h)
+        },
+        put: (h, b) => cas.put(h, b),
+        read: async (h, range) => {
+          readCalls++
+          return cas.read(h, range)
+        },
+        deleteMany: (hs) => cas.deleteMany(hs),
+      }
+      const notMod = (await get(spy, url, { headers: { "If-None-Match": `"${hash}"` } }))!
+      expect(notMod.status).toBe(304)
+      expect(hasCalls).toBe(1)
+      expect(readCalls).toBe(0)
+
+      // Matching ETag for a missing object still returns 404 without calling read.
+      const missingNotMod = (await get(spy, mediaUrl(other, "png"), {
+        headers: { "If-None-Match": `"${other}"` },
+      }))!
+      expect(missingNotMod.status).toBe(404)
+      expect(hasCalls).toBe(2)
+      expect(readCalls).toBe(0)
+
+      // Explicit byte span performs exactly one cas.read.
+      const span = (await get(spy, url, { headers: { Range: "bytes=16-63" } }))!
+      expect(span.status).toBe(206)
+      expect(span.headers.get("content-range")).toBe("bytes 16-63/4096")
+      expect(new Uint8Array(await span.arrayBuffer())).toEqual(bytes.subarray(16, 64))
+      expect(readCalls).toBe(1)
+
+      // Open-ended byte span performs exactly one cas.read.
+      readCalls = 0
+      const tail = (await get(spy, url, { headers: { Range: "bytes=4000-" } }))!
+      expect(tail.status).toBe(206)
+      expect(tail.headers.get("content-range")).toBe("bytes 4000-4095/4096")
+      expect(new Uint8Array(await tail.arrayBuffer())).toEqual(bytes.subarray(4000))
+      expect(readCalls).toBe(1)
+
+      // Unsatisfiable explicit range performs exactly one cas.read and returns 416.
+      readCalls = 0
+      const oob = (await get(spy, url, { headers: { Range: "bytes=4096-" } }))!
+      expect(oob.status).toBe(416)
+      expect(oob.headers.get("content-range")).toBe("bytes */4096")
+      expect(readCalls).toBe(1)
+
+      // Malformed range falls back to a full 200 in a single cas.read.
+      readCalls = 0
+      const malformed = (await get(spy, url, { headers: { Range: "bytes=9-0" } }))!
+      expect(malformed.status).toBe(200)
+      expect(new Uint8Array(await malformed.arrayBuffer())).toEqual(bytes)
+      expect(readCalls).toBe(1)
+    }))
+
   test("404s, 405, and other paths left alone", () =>
     withPool(async (cas) => {
       const svg = (await get(cas, mediaUrl(hash, "svg")))!

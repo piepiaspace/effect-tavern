@@ -10,22 +10,33 @@ const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
 export const mediaUrl = (hash: string, ext: string): string => `/__media/${hash}.${ext}`
 export const isMediaPath = (pathname: string): boolean => MEDIA_PATH.test(pathname)
 
+type RangeSpec =
+  | { readonly kind: "span"; readonly start: number; readonly end?: number }
+  | { readonly kind: "suffix"; readonly length: number }
+
+const parseRangeSpec = (header: string | null): RangeSpec | undefined => {
+  const m = header && /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!m || (!m[1] && !m[2])) return undefined
+  if (!m[1]) return { kind: "suffix", length: Number(m[2]) }
+  const start = Number(m[1])
+  if (!m[2]) return { kind: "span", start }
+  const end = Number(m[2])
+  return end < start ? undefined : { kind: "span", start, end }
+}
+
 /** One `bytes=` range against `total`: a span (end clamped), "unsatisfiable", or none (no header, several ranges, or
  *  malformed: serve the whole). */
 export const parseRange = (
   header: string | null,
   total: number,
 ): { start: number; end: number } | "unsatisfiable" | undefined => {
-  const m = header && /^bytes=(\d*)-(\d*)$/.exec(header.trim())
-  if (!m || (!m[1] && !m[2])) return undefined
-  if (!m[1]) {
-    const suffix = Number(m[2])
-    return suffix === 0 || total === 0 ? "unsatisfiable" : { start: Math.max(0, total - suffix), end: total - 1 }
-  }
-  const start = Number(m[1])
-  const end = m[2] ? Number(m[2]) : Infinity
-  if (end < start) return undefined
-  return start >= total ? "unsatisfiable" : { start, end: Math.min(end, total - 1) }
+  const spec = parseRangeSpec(header)
+  if (!spec) return undefined
+  if (spec.kind === "suffix")
+    return spec.length === 0 || total === 0
+      ? "unsatisfiable"
+      : { start: Math.max(0, total - spec.length), end: total - 1 }
+  return spec.start >= total ? "unsatisfiable" : { start: spec.start, end: Math.min(spec.end ?? Infinity, total - 1) }
 }
 
 const COMMON = {
@@ -52,16 +63,26 @@ export const serveMedia = async (request: Request, cas: MediaCas): Promise<Respo
   if (!isMediaExt(ext)) return new Response(null, { status: 404, headers: COMMON })
   const hash = ObjectId.make(raw)
   const etag = `"${hash}"`
+  // Content-addressed ETag: revalidate with an existence check alone so 304s never read body bytes.
+  if (matchesEtag(request.headers.get("if-none-match"), etag)) {
+    if (!(await cas.has(hash))) return new Response(null, { status: 404, headers: COMMON })
+    return new Response(null, { status: 304, headers: { ...COMMON, ETag: etag, "Cache-Control": CACHE } })
+  }
+
   const head = request.method === "HEAD"
   const rangeHeader = request.headers.get("range")
+  const spec = parseRangeSpec(rangeHeader)
+  // A direct span range reads the requested slice in one call; only HEAD or a suffix range probes one byte first.
+  const firstRange =
+    head || spec?.kind === "suffix"
+      ? { start: 0, end: 0 }
+      : spec?.kind === "span"
+        ? { start: spec.start, ...(spec.end !== undefined && { end: spec.end }) }
+        : undefined
+  const first = await cas.read(hash, firstRange)
+  if (!first) return new Response(null, { status: 404, headers: COMMON })
 
-  // A range or a HEAD learns the size from a one-byte read first, so a host's pool reads only what is sent.
-  const probe = await cas.read(hash, head || rangeHeader ? { start: 0, end: 0 } : undefined)
-  if (!probe) return new Response(null, { status: 404, headers: COMMON })
-  const total = probe.totalBytes
-  if (matchesEtag(request.headers.get("if-none-match"), etag))
-    return new Response(null, { status: 304, headers: { ...COMMON, ETag: etag, "Cache-Control": CACHE } })
-
+  const total = first.totalBytes
   const range = parseRange(rangeHeader, total)
   if (range === "unsatisfiable")
     return new Response(null, { status: 416, headers: { ...COMMON, "Content-Range": `bytes */${total}` } })
@@ -78,8 +99,10 @@ export const serveMedia = async (request: Request, cas: MediaCas): Promise<Respo
   }
   const status = range ? 206 : 200
   if (head) return new Response(null, { status, headers })
-  let slice: MediaSlice | undefined = probe
-  if (rangeHeader) slice = await cas.read(hash, span)
+  const slice: MediaSlice | undefined =
+    spec?.kind === "suffix" && (first.start !== span.start || first.end !== span.end)
+      ? await cas.read(hash, span)
+      : first
   if (!slice) return new Response(null, { status: 404, headers: COMMON })
   return new Response(slice.body as BodyInit, { status, headers })
 }
