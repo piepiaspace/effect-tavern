@@ -8,6 +8,7 @@ import { parse, type PhrasingContent, type RootContent } from "./markdown.ts"
 import {
   checkForUpdates,
   closeUpdateDialog,
+  downloadLabel,
   downloadPercent,
   downloadUpdate,
   formatBytes,
@@ -98,6 +99,7 @@ const ReleaseNotes = (props: { markdown: string }) => {
 export const UpdateDialog = () => {
   const state = updateState
   const pct = () => downloadPercent(state())
+  const notes = createMemo(() => state().notes ?? "") // held apart: the state moves with every frame of a download
   const isAndroid = () => state().platform === "android"
 
   const requestInstall = () => {
@@ -180,7 +182,7 @@ export const UpdateDialog = () => {
               </div>
 
               <div class="update-notes-scroll scroller">
-                <ReleaseNotes markdown={state().notes ?? ""} />
+                <ReleaseNotes markdown={notes()} />
               </div>
 
               <Show when={state().status === "downloading"}>
@@ -196,13 +198,13 @@ export const UpdateDialog = () => {
                     <div
                       class="update-progress-fill"
                       data-indeterminate={pct() === null ? "" : undefined}
-                      style={{ width: pct() !== null ? `${pct()}%` : "35%" }}
+                      style={{
+                        width: pct() !== null ? `${((state().downloaded ?? 0) / state().total!) * 100}%` : "35%",
+                      }}
                     />
                   </div>
                   <div class="update-progress-meta">
-                    <span>
-                      {pct() !== null ? t("updater.downloadingPct", { pct: String(pct()) }) : t("updater.downloading")}
-                    </span>
+                    <span class="tabular-nums">{downloadLabel(state())}</span>
                     <Show when={(state().total ?? 0) > 0}>
                       <span class="tabular-nums">
                         {formatBytes(state().downloaded ?? 0)} / {formatBytes(state().total ?? 0)}

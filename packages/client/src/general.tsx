@@ -15,7 +15,7 @@ import { choose as chooseTheme, pick as themePick, type Appearance } from "./the
 import { Tip } from "./tooltip.tsx"
 import {
   checkForUpdates,
-  downloadPercent,
+  downloadLabel,
   ensureUpdaterWired,
   formatVersionTag,
   openUpdateDialog,
@@ -94,7 +94,6 @@ export const General = () => {
   })
 
   const up = updateState
-  const pct = () => downloadPercent(up())
   const displayVersion = () => {
     const fromHost = up().currentVersion
     return formatVersionTag(fromHost || serverVersion())
@@ -228,9 +227,7 @@ export const General = () => {
                     </Match>
                     <Match when={up().status === "downloading"}>
                       <button type="button" class="btn sm primary" onClick={openUpdateDialog}>
-                        {pct() !== null
-                          ? t("updater.downloadingPct", { pct: String(pct()) })
-                          : t("updater.downloading")}
+                        <span class="tabular-nums">{downloadLabel(up())}</span>
                       </button>
                     </Match>
                     <Match when={up().status === "downloaded"}>

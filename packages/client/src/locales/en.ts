@@ -854,6 +854,7 @@ const en: Dict = {
     openPermissionSettings: "Open Permission Settings",
     openReleases: "Open Releases",
     permissionHint: "Allow installing unknown apps in system settings, then return and tap Install Update.",
+    preparing: "Preparing the update…",
     restartToUpdate: "Restart to Update",
     title: "Software Update",
     upToDate: "You're up to date",

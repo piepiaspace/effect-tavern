@@ -1908,7 +1908,6 @@
   border-radius: inherit;
   corner-shape: inherit;
   background: var(--ink);
-  transition: width var(--dur-1) var(--ease);
   &[data-indeterminate] {
     animation: update-indeterminate 1.2s var(--ease) infinite;
   }

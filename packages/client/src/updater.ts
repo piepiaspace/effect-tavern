@@ -21,6 +21,53 @@ const INITIAL_STATE: UpdateState = {
 const [updateState, setUpdateState] = createSignal<UpdateState>(INITIAL_STATE)
 export { updateState }
 
+/** A whole download is drawn in no less than this, and each report is caught up with over about `CATCH_UP`: reports come
+ *  some 120 ms apart, and a small update is whole within a few. */
+const SWEEP = 1000
+const CATCH_UP = 160
+let told = INITIAL_STATE
+let drawn = 0 // how much of the download is drawn, 0 to 1
+let frame: number | undefined
+let last = 0
+
+const drawsAtOnce = (): boolean =>
+  typeof requestAnimationFrame === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+const goal = (): number => (told.status === "downloaded" ? 1 : Math.min(1, (told.downloaded ?? 0) / told.total!))
+
+const draw = (): void => {
+  const now = performance.now()
+  const gap = goal() - drawn
+  const dt = Math.min(now - last, 50)
+  last = now
+  const step = Math.min(Math.abs(gap) * (1 - Math.exp(-dt / CATCH_UP)), dt / SWEEP)
+  drawn = Math.abs(gap) < 0.005 ? goal() : drawn + Math.sign(gap) * step
+  const there = drawn === goal()
+  frame = there ? undefined : requestAnimationFrame(draw)
+  setUpdateState(
+    there && told.status === "downloaded" ? told : { ...told, status: "downloading", downloaded: drawn * told.total! },
+  )
+}
+
+/** The host's state, as the page shows it: a download's progress is drawn towards what was reported rather than set to
+ *  it, and an update that is ready says so once its download is drawn whole. */
+const show = (next: UpdateState): void => {
+  const drawing = untrack(updateState).status === "downloading"
+  told = next
+  const moves =
+    (next.status === "downloading" || (next.status === "downloaded" && drawing)) && !!next.total && !drawsAtOnce()
+  if (!moves) {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+    drawn = 0
+    setUpdateState(next)
+    return
+  }
+  if (frame !== undefined) return
+  last = performance.now()
+  frame = requestAnimationFrame(draw)
+}
+
 export const updateDialog = createDialogController()
 let dialogOpen = false
 
@@ -63,6 +110,13 @@ export const formatBytes = (n: number): string => {
 export const downloadPercent = (s: UpdateState): number | null => {
   if (s.status !== "downloading" || !s.total || s.total <= 0) return null
   return Math.max(0, Math.min(100, Math.round(((s.downloaded ?? 0) / s.total) * 100)))
+}
+
+/** Its last byte in, a download is still checked and put in place. */
+export const downloadLabel = (s: UpdateState): string => {
+  const pct = downloadPercent(s)
+  if (pct === null) return t("updater.downloading")
+  return pct === 100 ? t("updater.preparing") : t("updater.downloadingPct", { pct: String(pct) })
 }
 
 export const updateErrorKey = (code: string | undefined): Key => {
@@ -111,16 +165,9 @@ export const ensureUpdaterWired = (): void => {
   if (!h?.updater) return
   wired = true
   h.updater.onState((next) => {
-    let shouldToast = false
-    setUpdateState((prev) => {
-      shouldToast =
-        next.status === "error" &&
-        prev.status !== "error" &&
-        (prev.status === "downloading" || prev.status === "downloaded") &&
-        !dialogOpen
-      return next
-    })
-    if (shouldToast) notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
+    const failed = next.status === "error" && (told.status === "downloading" || told.status === "downloaded")
+    show(next)
+    if (failed && !dialogOpen) notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
   })
   h.updater.onOpen(() => {
     const cur = untrack(updateState)
@@ -137,7 +184,7 @@ export const ensureUpdaterWired = (): void => {
   })
   void h.updater
     .state()
-    .then((initial) => setUpdateState(initial))
+    .then(show)
     .catch(() => {})
 }
 
@@ -149,7 +196,7 @@ export const checkForUpdates = async (options?: { toast?: boolean; openIfAvailab
   ensureUpdaterWired()
   try {
     const next = await u.check()
-    setUpdateState(next)
+    show(next)
     if (options?.openIfAvailable && (next.status === "available" || next.status === "downloaded")) {
       openUpdateDialog()
     } else if (options?.toast) {
@@ -161,7 +208,7 @@ export const checkForUpdates = async (options?: { toast?: boolean; openIfAvailab
     void u
       .state()
       .then((s) => {
-        setUpdateState(s)
+        show(s)
         if (options?.toast && s.status === "error") notifyUpdate(t(updateErrorKey(s.errorCode)), "error")
       })
       .catch(() => {})
@@ -178,7 +225,7 @@ export const downloadUpdate = async (): Promise<void> => {
     notify.error(t("common.saveFailed"))
     void u
       .state()
-      .then((s) => setUpdateState(s))
+      .then(show)
       .catch(() => {})
   }
 }
@@ -193,7 +240,7 @@ export const installUpdate = async (): Promise<void> => {
     notify.error(t("common.saveFailed"))
     void u
       .state()
-      .then((s) => setUpdateState(s))
+      .then(show)
       .catch(() => {})
   }
 }
@@ -204,12 +251,12 @@ export const setUpdatePrefs = async (prefs: UpdatePrefs): Promise<void> => {
   ensureUpdaterWired()
   try {
     const next = await u.setPrefs(prefs)
-    setUpdateState(next)
+    show(next)
   } catch {
     notify.error(t("common.saveFailed"))
     void u
       .state()
-      .then((s) => setUpdateState(s))
+      .then(show)
       .catch(() => {})
   }
 }

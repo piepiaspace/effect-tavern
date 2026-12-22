@@ -458,6 +458,7 @@ const fixtures: FixtureEntry[] = [
   ],
   // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
+  ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],
   ["test/home.tsx", (s) => `home stage, drafts and visibility rules pass, in ${s.length} requests`, [FINE]],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
   // the mechanism answers a mouse and only idles on a touch screen (viewport.ts `hovers`): once on each

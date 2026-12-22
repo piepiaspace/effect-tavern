@@ -850,6 +850,7 @@ const zh = {
     openPermissionSettings: "前往系统设置授权",
     openReleases: "前往发布页",
     permissionHint: "需要授予「安装未知应用」权限后才能安装更新，授权后返回点击「立即安装」即可。",
+    preparing: "正在准备更新…",
     restartToUpdate: "重启以更新",
     title: "软件更新",
     upToDate: "已是最新版本",
