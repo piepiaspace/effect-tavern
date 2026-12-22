@@ -18,6 +18,7 @@ import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.
 import { Effect, Schema } from "effect"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
+import { ifNoneMatchMatches } from "../src/http-etag.ts"
 import { library } from "../src/library.ts"
 import { handle, SLACK } from "../src/serve.ts"
 import { call, post, sse } from "./chat-driver.ts"
@@ -243,4 +244,21 @@ test("abandoned SSE stream cleans up promptly on cancel without stalling the run
     await Effect.runPromise(lib.close)
     data.close()
   }
+})
+
+test("ifNoneMatchMatches handles RFC 9110 weak comparison, wildcards, lists, and quoted commas", () => {
+  assert.equal(ifNoneMatchMatches(undefined, '"abc"'), false)
+  assert.equal(ifNoneMatchMatches(null, '"abc"'), false)
+  assert.equal(ifNoneMatchMatches("*", '"abc"'), true)
+  assert.equal(ifNoneMatchMatches('"abc"', '"abc"'), true)
+  assert.equal(ifNoneMatchMatches('W/"abc"', '"abc"'), true)
+  assert.equal(ifNoneMatchMatches('"abc"', 'W/"abc"'), true)
+  assert.equal(ifNoneMatchMatches('W/"abc"', 'W/"abc"'), true)
+  // Per RFC 9110 §8.8.3 weak indicator is case-sensitive ("W/", not "w/")
+  assert.equal(ifNoneMatchMatches('w/"abc"', '"abc"'), false)
+  assert.equal(ifNoneMatchMatches('"x", W/"abc", "y"', '"abc"'), true)
+  // Commas inside quoted entity-tags must not split a tag in two
+  assert.equal(ifNoneMatchMatches('"a,b", "c"', '"a,b"'), true)
+  assert.equal(ifNoneMatchMatches('"a,b"', '"a"'), false)
+  assert.equal(ifNoneMatchMatches('"other"', '"abc"'), false)
 })

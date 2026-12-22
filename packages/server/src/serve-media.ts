@@ -4,6 +4,7 @@
 // middleware and the in-WebView server all answer through it.
 import { MEDIA_FORMATS, isMediaExt } from "@effect-tavern/runtime/src/media.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
+import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { MediaCas, MediaSlice } from "./media-cas.ts"
 
 const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
@@ -46,13 +47,6 @@ const COMMON = {
 }
 const CACHE = "public, max-age=31536000, immutable"
 
-const matchesEtag = (header: string | null, etag: string) =>
-  !!header &&
-  header.split(",").some((t) => {
-    const tag = t.trim()
-    return tag === "*" || tag === etag || tag === `W/${etag}`
-  })
-
 /** The answer for a /__media/ request; none for any other path. */
 export const serveMedia = async (request: Request, cas: MediaCas): Promise<Response | undefined> => {
   const m = MEDIA_PATH.exec(new URL(request.url, "http://media").pathname)
@@ -64,7 +58,7 @@ export const serveMedia = async (request: Request, cas: MediaCas): Promise<Respo
   const hash = ObjectId.make(raw)
   const etag = `"${hash}"`
   // Content-addressed ETag: revalidate with an existence check alone so 304s never read body bytes.
-  if (matchesEtag(request.headers.get("if-none-match"), etag)) {
+  if (ifNoneMatchMatches(request.headers.get("if-none-match"), etag)) {
     if (!(await cas.has(hash))) return new Response(null, { status: 404, headers: COMMON })
     return new Response(null, { status: 304, headers: { ...COMMON, ETag: etag, "Cache-Control": CACHE } })
   }

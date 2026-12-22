@@ -3,6 +3,7 @@
 // answers is serve.ts's; this file only carries it.
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { extname, join, resolve, sep } from "node:path"
+import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { MediaCas } from "./media-cas.ts"
 import { prepareGate, refuse, type Gate } from "./request-gate.ts"
 import { SLACK } from "./serve.ts"
@@ -28,16 +29,6 @@ const concatBytes = (chunks: readonly Uint8Array<ArrayBuffer>[], total: number):
     offset += chunk.byteLength
   }
   return out
-}
-
-const stripWeak = (tag: string) => (tag.startsWith("W/") ? tag.slice(2) : tag)
-const matchesEtag = (header: string | null, etag: string): boolean => {
-  if (!header) return false
-  const target = stripWeak(etag)
-  return header.split(",").some((part) => {
-    const tag = part.trim()
-    return tag === "*" || stripWeak(tag) === target
-  })
 }
 
 /** An explicit gzip preference takes precedence over the wildcard. */
@@ -276,7 +267,7 @@ export const app = (
         }
         assetCache.set(asset, entry)
       }
-      if (readMethod && matchesEtag(request.headers.get("if-none-match"), entry.etag)) {
+      if (readMethod && ifNoneMatchMatches(request.headers.get("if-none-match"), entry.etag)) {
         return new Response(null, {
           status: 304,
           headers: {
@@ -300,7 +291,7 @@ export const app = (
     }
 
     const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`
-    if (readMethod && matchesEtag(request.headers.get("if-none-match"), etag)) {
+    if (readMethod && ifNoneMatchMatches(request.headers.get("if-none-match"), etag)) {
       return new Response(null, {
         status: 304,
         headers: {
