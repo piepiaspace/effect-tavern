@@ -56,7 +56,7 @@
   .nodenav .icon {
     width: var(--control-sm);
     height: var(--control-sm);
-    border-radius: calc(var(--radius) - var(--space-half));
+    border-radius: var(--radius-sm);
     svg {
       width: 14px;
       height: 14px;

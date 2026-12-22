@@ -808,7 +808,7 @@
 .facet-pop {
   width: var(--anchor-width);
   max-height: var(--available-height, 60dvh);
-  padding: var(--space-2);
+  padding: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
   color: inherit;

@@ -38,6 +38,9 @@
     font-size: var(--text-footnote);
     line-height: 1.65;
   }
+  .code-head .icon {
+    border-radius: var(--radius);
+  }
   @media (pointer: coarse) {
     .code-head .icon {
       width: var(--control-lg);
@@ -88,6 +91,7 @@
   opacity: 1;
 }
 .workshop-card {
+  border-radius: inherit;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -274,6 +278,7 @@
   height: 4.75rem;
 }
 .workshop-open {
+  border-radius: inherit;
   display: flex;
   align-items: center;
   flex: 1;

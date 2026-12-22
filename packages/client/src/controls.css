@@ -247,6 +247,9 @@
     flex: 1;
     min-width: 0;
   }
+  > .icon {
+    border-radius: var(--radius-sm);
+  }
   input {
     flex: 1;
     min-width: 0;
