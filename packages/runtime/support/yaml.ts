@@ -7,7 +7,7 @@ export const parseCard = (text: string): unknown => Bun.YAML.parse(text)
 /** Text that reads the same as a literal block: several lines, the first with words at its margin, and none of the
  *  characters or space-only lines a block would lose or fold. */
 const blockable = (s: string): boolean =>
-  /^\S.*\n/.test(s) && !/[^\P{Cc}\n\t]|[\p{Cs}\u2028\u2029\ufeff]|^[ \t]+$/mu.test(s) && /\S\n?$/.test(s)
+  /^[\S\u3000].*\n/.test(s) && !/[^\P{Cc}\n\t]|[\p{Cs}\u2028\u2029\ufeff]|^[ \t]+$/mu.test(s) && /\S\n?$/.test(s)
 
 /** A card as the text a card file holds: `parseCard(printCard(card))` decodes to the same card. Text of several lines
  *  is a literal block (`|`), as a person writes it: `Bun.YAML.stringify` alone puts it on one line, its breaks as `\n`. */

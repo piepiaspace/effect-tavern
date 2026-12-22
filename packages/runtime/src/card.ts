@@ -4,7 +4,7 @@ import { conditionNotes, Fragment } from "./fragment.ts"
 import { CardId } from "./ids.ts"
 import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeMisplaced } from "./lore.ts"
 import { Media } from "./media.ts"
-import { Name, nameOk, Names } from "./names.ts"
+import { expand, Name, nameOk, Names } from "./names.ts"
 import { unlocks } from "./paths.ts"
 import { PipelinePolicy } from "./plan.ts"
 import { Entry } from "./polish.ts"
@@ -159,6 +159,12 @@ export const shownGreeting = ({ title, text, note }: Greeting) => {
   }
 }
 export type ShownGreeting = ReturnType<typeof shownGreeting>
+
+export const expandGreeting = (g: ShownGreeting, names: Names): ShownGreeting => ({
+  ...g,
+  ...(g.title && { title: expand(g.title, names) }),
+  text: expand(g.text.trim(), names),
+})
 
 export const Card = Schema.Struct({
   id: CardId,

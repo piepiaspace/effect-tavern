@@ -239,7 +239,7 @@ export const OpeningEditor = (props: {
   return (
     <Modal
       title={t("workshop.openings")}
-      heading={() => (
+      heading={
         <Show when={props.opening}>
           {(o) => (
             <input
@@ -253,7 +253,7 @@ export const OpeningEditor = (props: {
             />
           )}
         </Show>
-      )}
+      }
       full
       controller={props.controller}
       onClose={() => props.onClose()}

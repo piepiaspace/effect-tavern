@@ -568,7 +568,7 @@ test("Only the selected card opening contributes history holes, including under 
   const card: Card = {
     id: CardId.make("opening-holes"),
     fiction: [],
-    greetings: [{ text: "{{unused}}" }, { text: "Welcome {{user}}." }],
+    greetings: [{ text: "{{unused}}" }, { title: "Hi {{user}}", text: "Welcome {{user}}." }],
     lore: [],
     guard: [],
   }
@@ -587,7 +587,10 @@ test("Only the selected card opening contributes history holes, including under 
     assert.equal(Boolean(opening.wrap), Boolean(hat))
     assert.deepEqual(holes(opening), ["user"])
     const named = { ...card, persona: { name: "Lin" } }
-    assert.equal(holes(previewNarrate({ ...opts, greetingIndex: 1, card: named })), undefined)
+    const bound = previewNarrate({ ...opts, greetingIndex: 1, card: named })
+    assert.equal(holes(bound), undefined)
+    assert.ok(bound.facet === "card")
+    assert.equal(bound.opening.greetings[1].label, "Hi Lin")
     const scene = { state: {}, history: [{ id: 0, prose: "{{literal}}" }] }
     assert.equal(holes(previewNarrate({ ...opts, scene })), undefined)
   }

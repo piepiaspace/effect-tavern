@@ -6,7 +6,7 @@
 // Browsing openings writes nothing: Begin greets the one shown, and it lands as the story's root; mid-story the same
 // pick starts a new story beside the old one. A card with no opening begins on an empty line,
 // the player's first words start it.
-import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
+import { expandGreeting, type ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import type { ActiveContextView } from "@effect-tavern/runtime/src/projection.ts"
 import { catalogOfTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
@@ -21,7 +21,6 @@ import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
 import { galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
-import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { openSettings } from "./settings-navigation.ts"
 import {
   backOf,
@@ -210,7 +209,7 @@ export const CardPage = () => {
   /** The openings as they read, the names in force; a hole still unfilled stays literal, marked (prose.tsx). */
   const openings = createMemo(() => {
     const c = view()
-    return c ? c.greetings.map((g) => ({ ...g, text: expand(g.text.trim(), c.layer.names) })) : []
+    return c ? c.greetings.map((g) => expandGreeting(g, c.layer.names)) : []
   })
   const opening = () => openings()[at()]
   const listed = createMemo(() =>

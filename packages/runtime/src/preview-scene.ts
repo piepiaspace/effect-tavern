@@ -1,4 +1,4 @@
-import type { Card } from "./card.ts"
+import { expandGreeting, shownGreeting, type Card } from "./card.ts"
 import { branchOf } from "./capabilities/transcript.ts"
 import { NodeId } from "./ids.ts"
 import type { Turn } from "./journal.ts"
@@ -72,3 +72,13 @@ export const staticGreetingTurn = (
   }
   return { patches: g.patches, events: g.events, note: note || undefined }
 }
+
+export const previewGreetings = (card: Card, names: Names) =>
+  card.greetings.map((g, index) => {
+    const shown = expandGreeting(shownGreeting(g), names)
+    return {
+      index,
+      label: shown.title || shown.text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
+      noteOnly: !!shown.narrated,
+    }
+  })

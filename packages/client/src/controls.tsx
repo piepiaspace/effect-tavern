@@ -323,7 +323,7 @@ export type DialogHandle = ReturnType<typeof dialogHandle>
 export const Modal = (props: {
   title: string
   /** what the head shows in the title's place (the text's own title, written there); `title` still names the dialog */
-  heading?: () => JSX.Element
+  heading?: JSX.Element
   class?: string
   narrow?: boolean
   /** the whole screen on a phone, a tall sheet beside it: a text read and written at length */
@@ -350,7 +350,7 @@ export const Modal = (props: {
           fallback={<DialogTitle render={(part) => <h3 {...part} />}>{props.title}</DialogTitle>}
         >
           <DialogTitle class="sr-only">{props.title}</DialogTitle>
-          {props.heading?.()}
+          {props.heading}
         </Show>
         {props.extra}
         <DialogClose class="icon sm" aria-label={t("common.close")}>

@@ -17,6 +17,9 @@ const cardOf = (text: string): Card => ({
 })
 
 it("prose of several lines is written as a literal block, wherever it sits", () => {
+  const indented = cardOf("　　雨落。\n　　天晴。")
+  assert.ok(printCard(indented).includes("|-\n    　　雨落。"))
+  assert.deepEqual(parseCard(printCard(indented)), indented)
   const text = printCard(cardOf('她说："走。"\n\n  # 雨\n门开了。'))
   assert.ok(!text.includes("\\n"), text)
   assert.ok(text.includes('persona:\n  text: |-\n    她说："走。"\n\n      # 雨\n    门开了。\n'), text)

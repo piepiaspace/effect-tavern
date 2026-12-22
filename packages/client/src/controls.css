@@ -637,6 +637,9 @@
   background: none;
   color: var(--ink);
   font-size: var(--text-heading);
+  @media (hover: none), (pointer: coarse) {
+    font-size: var(--text-field);
+  }
   font-weight: 650;
   outline: none;
   text-overflow: ellipsis;

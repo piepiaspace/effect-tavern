@@ -130,7 +130,6 @@ export const PromptTreePage = () => {
     edited((n) => n + 1)
   }
 
-  // Stories belonging to the currently previewed card.
   const cardId = createMemo(() => mem().cardId)
   const cardStories = createMemo(() => {
     const cid = cardId()
@@ -154,7 +153,6 @@ export const PromptTreePage = () => {
     return { nodes: [] as readonly Node[], head: null as number | null }
   })
   const storyNodes = () => storyView().nodes
-  const storyHead = () => storyView().head
 
   // Fetch story nodes only when not active and not already cached.
   const inactiveStoryId = createMemo(() => {
@@ -480,7 +478,6 @@ export const PromptTreePage = () => {
     return r.traces.map((tr) => (tr.wiredRole === undefined ? r.messages[tr.index] : wired[j++]))
   }
 
-  /** The Hat editor applies a card as a sample, or none: the template alone. */
   const pickSample = (cardId: CardId | null) => {
     if (cardId === mem().cardId) return
     move({ cardId, mode: "opening", storyId: undefined, nodeId: undefined, greetingIndex: undefined })
@@ -491,11 +488,14 @@ export const PromptTreePage = () => {
     return (h?.review?.head ?? []).some(hatEntryActive)
   }
 
-  const effectiveNodeId = () => (mem().nodeId !== undefined ? mem().nodeId : (resultStory()?.nodeId ?? storyHead()))
+  const effectiveNodeId = createMemo(() =>
+    mem().nodeId !== undefined ? mem().nodeId : (resultStory()?.nodeId ?? storyView().head),
+  )
+  const nodeCount = createMemo(() => storyNodes().length)
   // The node the cut stands on is in sight whenever the list comes up: a story's head is at its foot.
   let nodeList: HTMLElement | undefined
   createEffect(
-    () => [effectiveNodeId(), storyNodes().length, pane()],
+    () => [effectiveNodeId(), nodeCount(), pane()],
     () => {
       const row = nodeList?.querySelector<HTMLElement>('[aria-current="true"]')
       if (!nodeList || !row) return
@@ -904,7 +904,7 @@ export const PromptTreePage = () => {
                         >
                           <span class="mono">#{n().id}</span>
                           <span class={SNIP}>{snippet() || t("promptTree.emptyTurn")}</span>
-                          <Show when={storyHead() === n().id}>
+                          <Show when={storyView().head === n().id}>
                             <span class="text-caption text-ink-3 shrink-0">{t("promptTree.head")}</span>
                           </Show>
                         </button>

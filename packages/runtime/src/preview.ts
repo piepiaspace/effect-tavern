@@ -6,7 +6,7 @@ import { CardId, type NodeId, type ResourceId, type StoryId, entryResourceId } f
 import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { activeLore, shownGreeting, type Card } from "./card.ts"
+import { activeLore, type Card } from "./card.ts"
 import { type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
@@ -36,7 +36,7 @@ import { packUnder, personaUnder, type PackUnder, type PersonaUnder } from "./pr
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch } from "./state.ts"
 import type { PreviewScene } from "./preview-request.ts"
-import { previewScene, staticGreetingTurn } from "./preview-scene.ts"
+import { previewGreetings, previewScene, staticGreetingTurn } from "./preview-scene.ts"
 import { projectedStorybook } from "./storybook.ts"
 import type { JsonPatch, Schema } from "effect"
 import {
@@ -326,11 +326,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   }
 
   // Determine path, opening state, and initial state
-  const greetingsMeta = card.greetings.map((g, index) => ({
-    index,
-    label: g.title?.trim() || shownGreeting(g).text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
-    noteOnly: !!g.note?.trim(),
-  }))
   const scene = opening?.scene && previewScene(opening.scene, opening.greetingIndex, card, compiledState)
   if (scene) diagnostics.push({ level: "info", code: "simulated_scene", message: scene.note })
   const greetingIndex =
@@ -805,7 +800,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     facet: "card",
     under: { pack: packUnder(rows), persona: personaUnder(card, rows) },
     opening: {
-      greetings: greetingsMeta,
+      greetings: previewGreetings(card, R.names),
       greetingIndex,
       window: view,
     },
