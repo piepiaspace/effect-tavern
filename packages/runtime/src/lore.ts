@@ -106,6 +106,16 @@ export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
   if (first) throw first
 }
 
+/** Deepest disclosed layer per lore entry id in one O(D) pass. */
+export const maxLayerById = (told: readonly Disclosure[]): ReadonlyMap<string, number> => {
+  const map = new Map<string, number>()
+  for (const d of told) {
+    const prev = map.get(d.id) ?? 0
+    if (d.layer > prev) map.set(d.id, d.layer)
+  }
+  return map
+}
+
 export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
   const byId = new Map(entries.map((e) => [e.id, e]))
   const deepest = (told: readonly Disclosure[], id: string) => {
@@ -113,16 +123,9 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
     for (const d of told) if (d.id === id && d.layer > max) max = d.layer
     return max
   }
-  const maxLayerById = (told: readonly Disclosure[]) => {
-    const map = new Map<string, number>()
-    for (const d of told) {
-      const prev = map.get(d.id) ?? 0
-      if (d.layer > prev) map.set(d.id, d.layer)
-    }
-    return map
-  }
-  const current = (e: Entry<S, C>, s: S, told: readonly Disclosure[]) =>
-    Math.min(e.layers.length, Math.max(e.unlock?.(s) ?? 0, deepest(told, e.id)))
+  const currentWithDepth = (e: Entry<S, C>, s: S, toldDepth: number) =>
+    Math.min(e.layers.length, Math.max(e.unlock?.(s) ?? 0, toldDepth))
+  const current = (e: Entry<S, C>, s: S, told: readonly Disclosure[]) => currentWithDepth(e, s, deepest(told, e.id))
   /** Layers up to current the window does not hold, shallowest first. */
   const unread = (e: Entry<S, C>, s: S, told: readonly Disclosure[], held: readonly Disclosure[]): Disclosure[] => {
     const seen = new Set(held.map(key))
@@ -134,6 +137,7 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
     entries,
     deepest,
     current,
+    currentWithDepth,
     /** Layers up to current that the window does not hold yet; undefined when the entry isn't readable at all. */
     read: (s: S, told: readonly Disclosure[], held: readonly Disclosure[], id: string): Disclosure[] | undefined => {
       const e = byId.get(id)
@@ -144,7 +148,7 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
       const maxLayer = maxLayerById(told)
       const out: { id: string; layer: number; text: string }[] = []
       for (const e of entries) {
-        const cur = Math.min(e.layers.length, Math.max(e.unlock?.(s) ?? 0, maxLayer.get(e.id) ?? 0))
+        const cur = currentWithDepth(e, s, maxLayer.get(e.id) ?? 0)
         if (cur >= 1 && cur < e.layers.length && (e.access?.model ?? true) && e.offer?.(s, ctx)) {
           out.push({ id: e.id, layer: cur + 1, text: e.layers[cur] })
         }

@@ -8,7 +8,8 @@ import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 export { policy } from "./lore.ts"
-import { policy, fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { policy, fixedPosition, maxLayerById, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { countOccurrences, termsOf } from "./context-search.ts"
 
 export type Source = "card" | "pack"
 export interface DeliverySnapshot {
@@ -176,23 +177,6 @@ export const residentOn = (
     .map(({ snap }) => snap)
 }
 
-// Whole chunks between spaces and punctuation; a CJK chunk found nowhere (an unspaced phrase such as 拉毗的过去) falls
-// back to its character bigrams. No word segmenter: ICU splits unknown names into single characters.
-const termsOf = (q: string, haystacks: readonly string[]) => [
-  ...new Set(
-    q
-      .toLowerCase()
-      .split(/[\p{P}\p{Z}\s]+/u)
-      .filter(Boolean)
-      .flatMap((c) => {
-        const cs = Array.from(c)
-        const unmatched = /\p{Script=Han}/u.test(c) && cs.length > 2 && !haystacks.some((h) => h.includes(c))
-        return unmatched ? cs.slice(1).map((ch, i) => cs[i] + ch) : [c]
-      }),
-  ),
-]
-const count = (h: string, t: string) => h.split(t).length - 1
-
 /** A catalog line: an entry by id, title and optional front-matter summary. `resident`: the request holds its face,
  *  and only its unread sections, listed under it, are left to read; an unread entry lists none. */
 interface CatalogLabel {
@@ -279,27 +263,38 @@ export const contextLookup = (
   }
   const directory = (xs: readonly Resource[]) =>
     xs.map((x) => ({ resourceId: x.resourceId, title: x.title.slice(0, 160) }))
+  const isReadableEntry = (r: Resource) =>
+    !r.of && accessible(r) && ((open(r) && unheld(r)) || sectionsOf(r.resourceId).length > 0)
   /** The search units: an entry (never a section) whose own face is unread, or that still has an unread section. */
-  const readable = () =>
-    resources.filter((r) => !r.of && accessible(r) && ((open(r) && unheld(r)) || sectionsOf(r.resourceId).length))
-  const buildSearchIndex = () =>
-    readable().map((r) => {
-      const sections = sectionsOf(r.resourceId)
-      return {
-        r,
-        sections,
-        name: r.resourceId.toLowerCase().replace(/^.*[:/]/, ""),
-        anchor: [r.resourceId, r.title, ...(r.summary ? [r.summary] : [])].join("\n").toLowerCase(),
-        // a resident face is already in the request: only its name and its unread sections can match
-        text: [
-          ...(unheld(r) ? [r.text] : []),
-          ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
-        ]
-          .join("\n")
-          .toLowerCase(),
-      }
-    })
+  const readable = () => resources.filter(isReadableEntry)
+  const indexEntry = (r: Resource) => {
+    const sections = sectionsOf(r.resourceId)
+    return {
+      r,
+      sections,
+      name: r.resourceId.toLowerCase().replace(/^.*[:/]/, ""),
+      anchor: [r.resourceId, r.title, ...(r.summary ? [r.summary] : [])].join("\n").toLowerCase(),
+      // a resident face is already in the request: only its name and its unread sections can match
+      text: [
+        ...(unheld(r) ? [r.text] : []),
+        ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
+      ]
+        .join("\n")
+        .toLowerCase(),
+    }
+  }
+  const buildSearchIndex = () => readable().map(indexEntry)
   let searchIndex: ReturnType<typeof buildSearchIndex> | undefined
+  const updateSearchIndex = (affectedIds: ReadonlySet<string>) => {
+    if (!searchIndex || !affectedIds.size) return
+    const next: ReturnType<typeof buildSearchIndex> = []
+    for (const entry of searchIndex) {
+      const id = entry.r.resourceId
+      if (!affectedIds.has(id)) next.push(entry)
+      else if (isReadableEntry(entry.r)) next.push(indexEntry(entry.r))
+    }
+    searchIndex = next
+  }
   const search = (query: string, scope: "all" | Source = "all", limit = 8) => {
     const pool = (searchIndex ??= buildSearchIndex()).filter(({ r }) => scope === "all" || r.source === scope)
     const phrase = query.trim().toLowerCase()
@@ -315,7 +310,7 @@ export const contextLookup = (
       terms.filter((t) => x.text.includes(t)).length,
       Number(x.text.includes(phrase)),
       matches.reduce((n, entries) => n + (entries.has(x) ? 1 / entries.size : 0), 0),
-      terms.reduce((n, t) => n + count(x.text, t), 0),
+      terms.reduce((n, t) => n + countOccurrences(x.text, t), 0),
     ]
     const hit = (x: Resource) => terms.some((t) => `${x.title}\n${x.text}`.toLowerCase().includes(t))
     return pool
@@ -372,16 +367,18 @@ export const contextLookup = (
   const read = (refs: readonly string[]) => {
     const planned = planDeliveries(refs)
     if (!planned.ok) return planned
+    const affected = new Set<string>()
     const results = planned.value.map((r) => {
       const previous = held.get(r.resourceId)
       if (previous?.revision === r.revision) return { resourceId: r.resourceId, revision: r.revision, resident: true }
       const snapshot = freeze(r, previous)
       held.set(r.resourceId, snapshot)
-      searchIndex = undefined
+      affected.add(r.of ?? r.resourceId)
       delivered.push(snapshot)
       disclosures.push(...r.disclosures)
       return snapshot
     })
+    updateSearchIndex(affected)
     // an entry's unread sections ride on its result, after the whole call, never on the frozen snapshot
     return {
       ok: true as const,
@@ -422,8 +419,12 @@ export const contextLookup = (
   }
   /** Takes entries out of `scope` for the rest of the turn: a judge the decision model settled against. */
   const close = (ids: readonly string[]) => {
-    for (const id of ids) closed.add(id)
-    searchIndex = undefined
+    const affected = new Set<string>()
+    for (const id of ids) {
+      closed.add(id)
+      affected.add(id)
+    }
+    updateSearchIndex(affected)
   }
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {
@@ -479,8 +480,9 @@ export const resourcesAt = ({
   seen: readonly Disclosure[]
   packs: readonly PackEntry[]
 }): Resource[] => {
+  const maxLayer = seen.length ? maxLayerById(seen) : undefined
   const entries: Resource[] = I.entries.flatMap((e) => {
-    const depth = I.current(e, s, seen)
+    const depth = I.currentWithDepth(e, s, maxLayer?.get(e.id) ?? 0)
     if (!depth) return []
     return [loreResource(e, depth), ...sectionResources(e, depth)]
   })
