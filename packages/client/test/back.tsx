@@ -29,7 +29,7 @@ import { closable, stepBack } from "../src/back.ts"
 import { ask, dialogHandle, Modal, Prompt } from "../src/controls.tsx"
 import { t } from "../src/i18n.ts"
 import { leaveArea } from "../src/layer-tabs.tsx"
-import { close as closePage, open as openPage } from "../src/pages.ts"
+import { close as closePage, open as openPage, pageCode } from "../src/pages.ts"
 import { openSettings, pane, setPane } from "../src/settings-navigation.ts"
 import { card } from "../src/card-view.ts"
 import { cards, providers, routing, stories } from "../src/library.ts"
@@ -149,21 +149,6 @@ history.back = () => {
 
 const dlg = dialogHandle()
 const rename = dialogHandle()
-render(
-  () => (
-    <>
-      <App />
-      <Modal title="备注" controller={dlg}>
-        <input aria-label="备注标题" />
-        <textarea aria-label="备注正文" onKeyDown={leaveArea} />
-      </Modal>
-      <Prompt controller={rename} title="改名">
-        <input aria-label="新名字" />
-      </Prompt>
-    </>
-  ),
-  document.getElementById("root")!,
-)
 
 const held = () => (history.state as { back?: number } | null)?.back ?? 0
 const at = () => JSON.stringify(registry.get(page))
@@ -172,6 +157,22 @@ const modal = () => document.querySelector<HTMLElement>(".modal")
 const settings = () => document.querySelector<HTMLElement>(".settings")
 
 const run = async () => {
+  await pageCode.ready() // the first page's code is here before the App mounts, as boot leaves it
+  render(
+    () => (
+      <>
+        <App />
+        <Modal title="备注" controller={dlg}>
+          <input aria-label="备注标题" />
+          <textarea aria-label="备注正文" onKeyDown={leaveArea} />
+        </Modal>
+        <Prompt controller={rename} title="改名">
+          <input aria-label="新名字" />
+        </Prompt>
+      </>
+    ),
+    document.getElementById("root")!,
+  )
   // The page at rest is past the back's look at it: that comes a task after whatever changed (the mount, a page
   // opening, a press), and rest is three frames on.
   await until(() => at() === '"card"')

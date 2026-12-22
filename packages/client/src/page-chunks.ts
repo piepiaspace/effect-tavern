@@ -45,7 +45,8 @@ const loading = (p: Page): Promise<void> | undefined => {
 pageCode.ready = async () => loading(registry.get(page))
 export const preloadPages = () =>
   Promise.all(Object.keys(chunks).map((k) => Promise.resolve(loading(k as Page)))).then(() => {})
-/** Holds the current page until a lazy page's chunk lands (#226); cold starts render immediately under LazyPage. */
+/** Holds the current page until a lazy page's chunk lands (#226); a cold start has waited for it
+ *  (pages.ts `boot`), so the first page is drawn at once, one whose code failed to load under LazyPage. */
 export const drawnPage = (asked: () => Page) => {
   let first = true
   return createMemo((): Page | Promise<Page> => {

@@ -292,7 +292,8 @@ const reloaded = (): boolean => {
     return false // no Performance API (tests): a fresh start
   }
 }
-/** First load: snapshot + settings before opening the reader or home. */
+/** First load: every snapshot, then the tab it lands on, its page's code included: the App mounts on a page it can draw
+ *  at once (main.tsx). */
 export const boot = async (): Promise<void> => {
   await Promise.all([
     wire.fetchStories(),
@@ -308,7 +309,7 @@ export const boot = async (): Promise<void> => {
   ])
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
-  await (resumed ? load(resumed) : home(kept))
+  await reached(() => (resumed ? load(resumed) : home(kept)))
 }
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>
