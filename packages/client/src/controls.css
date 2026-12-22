@@ -1,6 +1,7 @@
 /* Site-wide base controls (controls.tsx, family.tsx) + shared cross-sheet defaults (zero-specificity :where). */
 :where(
   .prompt-pop,
+  .prompt-group-pop,
   .pack-transfer-pop,
   .tag-pop,
   .facet-pop,

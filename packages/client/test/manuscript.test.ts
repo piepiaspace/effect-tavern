@@ -19,7 +19,7 @@ import {
   withCardName,
   type Manuscript,
 } from "../src/manuscript.ts"
-import type { PromptItem } from "../src/pack.ts"
+import { awaitsGate, groupedRows, shelfOf, shelve, type PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
 const blank: Card = {
@@ -351,6 +351,124 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
   assert.deepEqual(edited.lore[1].unlock, made.lore[1].unlock)
   assert.deepEqual(edited.lore[1].offer, made.lore[1].offer)
   assert.equal(edited.lore[1].residency, "permanent")
+})
+
+const gated: Card = {
+  ...blank,
+  fiction: [
+    { id: "town", label: "镇子", text: "盐道上的镇子。" },
+    {
+      id: "warm",
+      label: "暖",
+      text: "她笑了。",
+      condition: "渐渐熟稔时",
+      group: "态度",
+      when: { path: "/warmth", op: "gte", value: 5 },
+    },
+    { id: "wish", label: "醉", text: "她脸红了。", condition: "喝了酒时", group: "态度", when: { any: [] } },
+  ],
+  state: {
+    schema: { type: "object", properties: { warmth: { type: "integer", minimum: 0, maximum: 10 } } },
+    initial: { warmth: 0 },
+  },
+  lore: [
+    {
+      id: "diary",
+      title: "日记",
+      summary: "提到旧物时",
+      text: "第一页写着日期。",
+      condition: "她交出钥匙后",
+      group: "旧物",
+      unlock: { path: "/warmth", op: "gte", value: 8 },
+      offer: { any: [] },
+    },
+    { id: "salt", title: "盐引", text: "盐引三张。" },
+  ],
+}
+/** The card after one entry was edited as the prompts tab edits it. */
+const editing = (card: Card, title: string, change: (item: PromptItem) => void): Card => {
+  const m = manuscriptOf(card)
+  const prompts = m.prompts.map((p) => {
+    if (p.title !== title) return p
+    const item = { ...p, sections: [...p.sections] }
+    change(item)
+    return item
+  })
+  return cardOf(card, { ...m, prompts })
+}
+
+test("Editing an entry's text or its condition in words keeps its gate, group and offer", () => {
+  const body = editing(gated, "日记", (p) => (p.body = "第一页被撕掉了。"))
+  assert.deepEqual(body.lore[0], {
+    ...gated.lore[0],
+    text: "第一页被撕掉了。",
+    access: { model: true, player: false },
+    activation: "on_demand",
+    residency: "window",
+  })
+  const words = editing(gated, "暖", (p) => (p.condition = "把你当朋友时"))
+  assert.deepEqual(words.fiction[1], { ...gated.fiction[1], condition: "把你当朋友时" })
+  assert.deepEqual(editing(gated, "暖", (p) => (p.group = undefined)).fiction[1].when, gated.fiction[1].when)
+})
+
+test("A condition put on in the GUI closes the entry's gate; taken off, gate and words go", () => {
+  const closed = { any: [] }
+  const put = (title: string) =>
+    editing(gated, title, (p) => {
+      shelve(p, "conditional", "card", "")
+      p.condition = "入夜后"
+    })
+  const fiction = put("镇子").fiction[0]
+  assert.deepEqual([fiction.when, fiction.condition], [closed, "入夜后"])
+  const lore = put("盐引").lore[1]
+  assert.deepEqual([lore.unlock, lore.condition, lore.activation], [closed, "入夜后", "on_demand"])
+  assert.deepEqual(errors(put("盐引")), [])
+
+  const { when: _, condition: __, ...bare } = gated.fiction[2]
+  assert.deepEqual(editing(gated, "醉", (p) => shelve(p, "always", "card", "")).fiction[2], bare)
+  const back = put("盐引")
+  const off = editing(back, "盐引", (p) => shelve(p, "auto", "card", ""))
+  assert.ok(!("unlock" in off.lore[1]) && !("condition" in off.lore[1]))
+})
+
+test("A new conditional entry is fiction behind a closed gate", () => {
+  const item: PromptItem = {
+    id: "prompt-1",
+    title: "烟火",
+    body: "河边放起了烟火。",
+    enabled: true,
+    mode: "always",
+    hint: "",
+    position: "head",
+    residency: "window",
+    playerAccess: false,
+    sections: [],
+  }
+  shelve(item, "conditional", "card", "祭典那晚")
+  const m = manuscriptOf(blank)
+  assert.deepEqual(cardOf(blank, { ...m, prompts: [item] }), {
+    ...blank,
+    fiction: [{ id: "prompt-1", label: "烟火", text: "河边放起了烟火。", condition: "祭典那晚", when: { any: [] } }],
+  })
+})
+
+test("Conditional entries have one shelf, only an unwired wish waits, and a group stands at its first member", () => {
+  const { prompts } = manuscriptOf(gated)
+  assert.deepEqual(prompts.map(shelfOf), ["always", "conditional", "conditional", "conditional", "auto"])
+  assert.deepEqual(
+    prompts.filter(awaitsGate).map((p) => p.title),
+    ["醉"],
+  )
+  const [town, warm, wish, diary, salt] = prompts
+  assert.deepEqual(
+    groupedRows([warm, town, wish, diary, salt]).map((r) => [r.group, r.items.map((i) => i.title)]),
+    [
+      ["态度", ["暖", "醉"]],
+      ["", ["镇子"]],
+      ["旧物", ["日记"]],
+      ["", ["盐引"]],
+    ],
+  )
 })
 
 test("An opening emptied that was a note's caption keeps its `note`; one that was text alone is removed", () => {

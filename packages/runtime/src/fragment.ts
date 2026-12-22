@@ -1,6 +1,5 @@
 import { HAT_NARRATE_SLOTS } from "./hat-delivery.ts"
 export {
-  isConstrainedFiction,
   HAT_NARRATE_SLOTS,
   normalizeHatDelivery,
   hatWraps,
@@ -36,6 +35,8 @@ export const Fragment = Schema.Struct({
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
 })
 export type Fragment = typeof Fragment.Type
+/** Sent in a turn of its own voice, which only a fragment can be. */
+export const isVoiced = (f: Fragment): boolean => f.role !== undefined && f.role !== "system"
 
 /** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back. */
 export type Part =

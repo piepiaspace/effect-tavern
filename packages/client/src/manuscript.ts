@@ -6,8 +6,11 @@
 // Untouched blocks carry their original `from` object back verbatim so `same(cardOf(card, manuscriptOf(card)), card)`
 // is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.test.ts.
 import {
+  closed,
+  fictionGate,
+  loreGate,
   loreLayers,
-  staticLore,
+  type Gate,
   type Card,
   type CardPersona,
   type Greeting,
@@ -15,18 +18,17 @@ import {
 } from "@effect-tavern/runtime/src/card.ts"
 import { cardTextSlots } from "@effect-tavern/runtime/src/card-slots.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
-import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
+import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
+import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
-  cleanEntrySlug,
   cleanReferenceEntry,
   entryModeOf,
-  MAX_ENTRY_SECTIONS,
+  isMultiLayer,
   promptBaseline,
   uniqueUiId,
-  type PackSection,
   type PromptItem,
   type PromptMode,
 } from "./pack.ts"
@@ -66,18 +68,14 @@ const policyFields = (mode: PromptMode, playerAccess: boolean) => ({
   activation: mode === "always" ? ("always" as const) : ("on_demand" as const),
 })
 
-const cleanSections = (raw: PromptItem["sections"]): PackSection[] => {
-  const seen = new Set<string>()
-  const out: PackSection[] = []
-  for (const s of raw.slice(0, MAX_ENTRY_SECTIONS)) {
-    if (!s.body.trim()) continue
-    const base = cleanEntrySlug(s.id) || `sec-${out.length + 1}`
-    const id = uniqueUiId(base, seen)
-    const title = s.title.trim()
-    out.push({ id, ...(title && { title }), text: s.body })
-  }
-  return out
-}
+const conditionOf = (
+  e: Pick<Fragment, "condition" | "group">,
+  gate: Gate,
+): Pick<PromptItem, "condition" | "group" | "gate"> => ({
+  ...(e.condition !== undefined && { condition: e.condition }),
+  ...(e.group !== undefined && { group: e.group }),
+  ...((gate !== "none" || said(e.condition ?? "")) && { gate }),
+})
 
 /** Project `card.fiction` and `card.lore` into one `PromptItem[]` list for `PromptsTab(source="card")`. */
 const cardPromptsOf = (card: Card): PromptItem[] => {
@@ -96,6 +94,7 @@ const cardPromptsOf = (card: Card): PromptItem[] => {
       residency: "window",
       playerAccess: false,
       sections: [],
+      ...conditionOf(f, fictionGate(f)),
     }
     out.push({
       id: uniqueUiId(`fiction:${f.id}`, usedIds),
@@ -126,6 +125,7 @@ const cardPromptsOf = (card: Card): PromptItem[] => {
         title: s.title ?? "",
         body: s.text,
       })),
+      ...conditionOf(e, loreGate(e)),
     }
     out.push({
       id: uniqueUiId(`lore:${e.id}`, usedIds),
@@ -212,6 +212,18 @@ const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefi
   return out
 }
 
+/** `fields` written over `o`, one left undefined taken off it: what they do not name stays as it was read. */
+const over = <T extends object>(o: T, fields: { readonly [K in keyof T]?: T[K] | undefined }): T => {
+  let out: T = o
+  for (const key of Object.keys(fields) as (keyof T)[]) out = put<T, keyof T>(out, key, fields[key])
+  return out
+}
+
+/** The gate as the card has it unless the author made the entry conditional here (held closed until an agent wires it)
+ *  or took its condition off. */
+const gateOf = <G>(item: PromptItem, was: Gate, gate: G | undefined): G | Cond | undefined =>
+  (item.gate ?? "none") === was ? gate : item.gate ? closed : undefined
+
 /** `card`, the card the manuscript was read from, with the manuscript written into it. One just read off a card writes
  *  that same card back, key for key. */
 export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T => {
@@ -246,77 +258,67 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
     }
 
     const rawFiction = from?.kind === "fiction" ? from.raw : undefined
-    const constrained = rawFiction && isConstrainedFiction(rawFiction)
-    if (constrained || (item.narrationOnly && item.mode === "always" && !item.sections.length)) {
+    if (item.narrationOnly && item.mode === "always" && !item.sections.length) {
       if (!said(item.body)) continue
       const id = rawFiction?.id ?? uniqueUiId(from?.raw.id ?? item.id, usedFictionIds)
-      let frag = put({ ...rawFiction, id, text: item.body }, "label", word(item.title, rawFiction?.label))
-      frag = put(frag, "enabled", item.enabled === false ? false : undefined)
-      if (!constrained) frag = put(frag, "at", item.position === "tail" ? "tail" : undefined)
-      nextFiction.push(frag)
+      nextFiction.push(
+        over<Fragment>(rawFiction ?? { id }, {
+          text: item.body,
+          label: word(item.title, rawFiction?.label),
+          enabled: item.enabled === false ? false : undefined,
+          at:
+            item.position === (rawFiction?.at ?? "head")
+              ? rawFiction?.at
+              : item.position === "tail"
+                ? "tail"
+                : undefined,
+          when: gateOf(item, rawFiction ? fictionGate(rawFiction) : "none", rawFiction?.when),
+          condition: word(item.condition ?? "", rawFiction?.condition),
+          group: word(item.group ?? "", rawFiction?.group),
+        }),
+      )
       continue
     }
 
-    const rawFrom = item.from?.kind === "lore" ? item.from.raw : undefined
-    const isMulti = (item.layers?.length ?? 0) > 1
-    if (isMulti && rawFrom) {
-      const original = loreLayers(rawFrom)
-      const layers = item.layers!.map((text, i) => (said(text) ? text : original[i]))
-      const title = item.title.trim()
-      const summary = item.hint.trim()
-      const judge = item.mode === "auto" && item.judge?.trim()
-      const sections = cleanSections(item.sections)
-      const entry: LoreEntry = {
-        id: rawFrom.id,
-        ...(title && { title }),
-        ...(summary && { summary }),
-        ...(judge && { judge }),
-        layers,
-        ...(rawFrom.unlock !== undefined && { unlock: rawFrom.unlock }),
-        ...(rawFrom.offer !== undefined && { offer: rawFrom.offer }),
-        ...(sections.length > 0 && { sections }),
+    const rawLore = from?.kind === "lore" ? from.raw : undefined
+    const cleaned = cleanReferenceEntry(
+      {
+        id: from?.raw.id ?? item.id,
+        title: item.title,
+        summary: item.hint,
+        judge: item.judge,
+        text: item.body,
+        at: item.gate ? undefined : item.position,
+        sections: item.sections.map((s) => ({ id: s.id, title: s.title, text: s.body })),
         ...policyFields(item.mode, item.playerAccess),
         residency: item.residency,
-        ...(item.enabled === false && { enabled: false }),
-      }
-      nextLore.push(entry)
-      continue
-    }
-
-    const isStatic = !rawFrom || staticLore(rawFrom)
-    const at =
-      isStatic && item.mode === "always" && item.sections.length === 0 && item.position === "tail"
-        ? ("tail" as const)
-        : undefined
-    const candidate = {
-      id: from?.raw.id ?? item.id,
-      ...(item.title.trim() && { title: item.title.trim() }),
-      ...(item.hint.trim() && { summary: item.hint.trim() }),
-      ...(item.judge && { judge: item.judge }),
-      text: item.body,
-      ...(at && { at }),
-      ...(item.sections.length > 0 && {
-        sections: item.sections.map((s) => ({
-          id: s.id,
-          ...(s.title.trim() && { title: s.title.trim() }),
-          text: s.body,
-        })),
-      }),
-      ...policyFields(item.mode, item.playerAccess),
-      residency: item.residency,
-    }
-    const cleaned = cleanReferenceEntry(candidate, `entry-${nextLore.length + 1}`, "card")
+      },
+      `entry-${nextLore.length + 1}`,
+      "card",
+    )
     if (!cleaned) continue
 
-    const uid = rawFrom ? rawFrom.id : uniqueUiId(cleaned.id, usedLoreIds)
-    const entry: LoreEntry = {
-      ...cleaned,
-      id: uid,
-      ...(rawFrom?.unlock !== undefined && { unlock: rawFrom.unlock }),
-      ...(rawFrom?.offer !== undefined && { offer: rawFrom.offer }),
-      ...(item.enabled === false && { enabled: false }),
-    }
-    nextLore.push(entry)
+    const id = rawLore?.id ?? uniqueUiId(cleaned.id, usedLoreIds)
+    const written = rawLore && loreLayers(rawLore)
+    nextLore.push(
+      over<LoreEntry>(rawLore ?? { id }, {
+        title: undefined,
+        summary: undefined,
+        judge: undefined,
+        at: undefined,
+        sections: undefined,
+        ...cleaned,
+        id,
+        ...(isMultiLayer(item) && {
+          text: undefined,
+          layers: item.layers!.map((text, i) => (said(text) ? text : written![i])),
+        }),
+        enabled: item.enabled === false ? false : undefined,
+        unlock: gateOf(item, rawLore ? loreGate(rawLore) : "none", rawLore?.unlock),
+        condition: word(item.condition ?? "", rawLore?.condition),
+        group: word(item.group ?? "", rawLore?.group),
+      }),
+    )
   }
 
   let next = put(card, "title", word(m.title, card.title))

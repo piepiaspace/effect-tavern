@@ -1,8 +1,5 @@
-import type { Fragment, Hat, HatEntry } from "./fragment.ts"
+import type { Hat, HatEntry } from "./fragment.ts"
 import { isToolName, NARRATIVE_TOOL, toolNameProblem } from "@effect-tavern/provider/src/deliver.ts"
-
-export const isConstrainedFiction = (f: Fragment): boolean =>
-  f.when !== undefined || (f.role !== undefined && f.role !== "system")
 
 export const HAT_NARRATE_SLOTS = ["lead", "head", "turn", "tail"] as const
 

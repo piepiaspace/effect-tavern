@@ -44,7 +44,8 @@ export const PROMPT_CLS = {
     "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start cursor-pointer",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none ml-auto text-caption text-ink-3 tabular-nums whitespace-nowrap",
-  modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
+  modalHead:
+    "prompt-modal-head flex flex-wrap-reverse items-center flex-none gap-x-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:
@@ -180,7 +181,7 @@ export const PackToolbar = <F extends string>(props: {
   return (
     <search class={cls().toolbar}>
       <div class={cls().toolbarIn}>
-        <div class="flex-none inline-flex items-center gap-4" role="group" aria-label={props.filterGroupLabel}>
+        <div class="workbench-filters" role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
               <Button

@@ -15,7 +15,10 @@ import { OpenDraft } from "../src/chat-surfaces.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
-import { page } from "../src/tab-state.ts"
+import { registry } from "../src/atom.ts"
+import { draftSettings } from "../src/chat-state.ts"
+import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
+import { select } from "../src/tabs.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
@@ -535,6 +538,113 @@ const run = async () => {
     savedSecret?.title === "密室暗格" && savedSecret?.access?.player === false,
     `editing hidden card lore title keeps access.player=false: ${JSON.stringify(savedSecret)}`,
   )
+
+  // 条件: an agent's gate is a fact here, and the author's sentence is written beside it
+  const rows = (text: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].filter((r) => r.textContent?.includes(text))
+  const openRow = async (text: string) => {
+    check(rows(text).length === 1, `one row reads "${text}": ${rows(text).length}`)
+    rows(text)[0]?.click()
+    await quiet()
+  }
+  const filter = async (name: string) => {
+    const b = [...document.querySelectorAll<HTMLElement>(".prompt-filter-btn")].find((f) =>
+      flat(f.innerText).startsWith(name),
+    )
+    check(b, `no filter "${name}"`)
+    b?.click()
+    await quiet()
+  }
+  const modalHead = () => document.querySelector<HTMLElement>(".prompt-modal-head")!
+  const shelve = async (name: string) => {
+    ;[...modalHead().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => flat(b.textContent) === name)?.click()
+    await quiet()
+  }
+  await openRow("她笑了")
+  check(
+    !modalHead().querySelector('[role="radio"]') && flat(modalHead().innerText).includes("条件·已编排"),
+    `a wired entry states its mode and offers no switch: ${flat(modalHead().innerText)}`,
+  )
+  await type(t("prompts.condition"), "渐渐熟稔时")
+  await press("关闭")
+  await settled()
+  const warm = () => last().fiction.find((f) => f.id === "warm")
+  check(
+    warm()?.condition === "渐渐熟稔时" && JSON.stringify(warm()?.when) === JSON.stringify(made.fiction[1].when),
+    `the sentence of a wired entry is edited over its wiring: ${JSON.stringify(warm())}`,
+  )
+  check(!key(t("prompts.handOver")), "nothing waits, so nothing is handed over")
+
+  // a new entry under 条件 waits behind a closed gate; its words outlast a change of mind while the editor is open
+  await filter("条件")
+  check(rows("镇子").length === 0 && rows("渐渐熟稔时").length === 1, "条件 lists the conditional entries alone")
+  await press("新建提示词")
+  await type("提示词标题", "微醺")
+  await type(t("prompts.condition"), "喝了酒的时候")
+  await type("提示词正文", "她的脸有些红。")
+  await type(t("prompts.group"), "态度")
+  await shelve("常驻")
+  check(fields(t("prompts.condition")).length === 0, "常驻 takes the condition off")
+  await shelve("条件")
+  check(fields(t("prompts.condition"))[0]?.value === "喝了酒的时候", "条件 again brings the words back")
+  await press("关闭")
+  await settled()
+  const tipsy = () => last().fiction.find((f) => f.label === "微醺")
+  check(
+    JSON.stringify(tipsy()?.when) === '{"any":[]}' &&
+      tipsy()?.condition === "喝了酒的时候" &&
+      tipsy()?.group === "态度",
+    `a new conditional entry is fiction behind a closed gate: ${JSON.stringify(tipsy())}`,
+  )
+
+  // groups: search opens what it matches, one field renames, and clearing sets the entries free
+  await filter("全部")
+  const groupHead = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>(".prompt-group .prompt-palette-card-trigger")].find((g) =>
+      g.textContent?.includes(name),
+    )
+  if (groupHead("态度")?.getAttribute("aria-expanded") === "true") groupHead("态度")!.click()
+  await quiet()
+  check(groupHead("态度")?.getAttribute("aria-expanded") === "false", "a group folds")
+  await type(t("prompts.searchLabel"), "喝了酒")
+  check(groupHead("态度")?.getAttribute("aria-expanded") === "true", "search opens the group it matches in")
+  await type(t("prompts.searchLabel"), "")
+  await press(t("prompts.editGroup", { name: "态度" }))
+  await type(t("prompts.groupName"), "心情")
+  fields(t("prompts.groupName"))[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  await settled()
+  check(tipsy()?.group === "心情" && groupHead("心情"), `a group is renamed: ${JSON.stringify(tipsy())}`)
+  await press(t("prompts.editGroup", { name: "心情" }))
+  await press(t("prompts.ungroup"))
+  await settled()
+  check(tipsy() && !("group" in tipsy()!) && !groupHead("心情"), "a cleared group leaves its entries on their own")
+
+  // handing over saves the desk, then leaves the line in an agent draft's composer, unsent
+  await openRow("微醺")
+  await type(t("prompts.condition"), "喝了两杯以后")
+  await press("关闭")
+  const handedFrom = activeOf(registry.get(tabs)).id
+  const beforeHandOver = requests.length
+  document.querySelector<HTMLButtonElement>(".prompt-hand-over")?.click()
+  check(await until(() => pg() === "chat"), "handing over opens a free chat")
+  await quiet()
+  const chatTab = activeOf(registry.get(tabs))
+  const line = registry.get(homeDrafts)[chatTab.id] ?? ""
+  check(tipsy()?.condition === "喝了两杯以后", "the desk is saved before the card is handed over")
+  check(
+    line.includes("盐道") &&
+      line.includes("made") &&
+      line.includes("微醺：喝了两杯以后") &&
+      !line.includes("渐渐熟稔时") &&
+      registry.get(draftSettings)[chatTab.id]?.mode === "agent",
+    `the draft names the card and its waiting entries, for an agent: ${line}`,
+  )
+  check(
+    chatTab.chat === "draft" && !requests.slice(beforeHandOver).some((r) => r.startsWith("POST")),
+    `nothing is sent on its own: ${requests.slice(beforeHandOver).join(", ")}`,
+  )
+  await select(handedFrom)
+  check(await until(() => pg() === "manuscript"), "the workshop stands where it was")
 
   // Switch back to Tab 1 to test conflict / reread / preview / Back / Escape / export / delete
   await press("卡面与开场")

@@ -6,6 +6,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
+import { askAssistant } from "./chat-pages.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { leaveInput } from "./layer-tabs.tsx"
@@ -36,7 +37,9 @@ import {
   toReader,
   type WorkshopTab,
 } from "./pages.ts"
+import { awaitsGate } from "./pack.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
+import { displayTitleOf } from "./prompt-parts.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
@@ -384,6 +387,22 @@ export const ManuscriptPage = () => {
     const origin = activeOf(registry.get(tabs))
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
   }
+  /** The entries waiting for a gate, named in the author's words to the assistant that can write one. */
+  const handOver = () => {
+    const d = here()?.desk
+    if (!d) return
+    void leave((id) => {
+      const m = d.manuscript()
+      const entries = m.prompts.filter(awaitsGate).map((item) =>
+        t("prompts.handOverEntry", {
+          name: displayTitleOf(item),
+          condition: item.condition!.trim(),
+        }),
+      )
+      const card = m.title.trim() || t("workshop.untitled")
+      void askAssistant(t("prompts.handOverLine", { card, id, entries: entries.join("\n") }))
+    })
+  }
   /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
   const reread = () => {
     const owner = active
@@ -605,6 +624,7 @@ export const ManuscriptPage = () => {
               prompts={manuscript().prompts}
               reload={installs()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
+              onHandOver={handOver}
             />
           </Show>
         </TabsPanel>

@@ -5,6 +5,12 @@
   gap: var(--space-3) var(--space-4);
   padding: var(--space-3) var(--space-4);
 }
+.workbench-filters {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
 .prompt-filter-btn,
 .polish-filter-btn {
   color: var(--ink-3);
@@ -117,6 +123,12 @@
   grid-template-columns: 6.5rem 4.25rem 2.75rem;
   gap: var(--space-3);
   text-align: right;
+  .workshop-prompts & {
+    grid-template-columns: 6.5rem 4.25rem 4.25rem;
+  }
+  > .prompt-waiting {
+    justify-self: end;
+  }
 }
 
 .prompt-palette-head,
@@ -161,6 +173,71 @@
   }
 }
 
+.prompt-group {
+  flex: none;
+  .prompt-row-wrap {
+    padding-inline: var(--space-3);
+  }
+}
+.prompt-group-head {
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--space-4);
+}
+.prompt-group-edit {
+  flex: none;
+  color: var(--ink-3);
+}
+.prompt-group-pop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(20rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3);
+}
+.prompt-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-2);
+  &::before {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--warn);
+  }
+}
+.prompt-hand-over {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--alpha-1);
+  color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: 550;
+  text-align: start;
+  transition: background var(--dur-2) var(--ease);
+  > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--ink-2);
+  }
+}
+.prompt-hand-over-count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (width < 44rem) {
   .prompt-toolbar-in {
     gap: var(--space-3);
@@ -169,6 +246,18 @@
     order: 3;
     flex-basis: 100%;
     height: var(--control-lg);
+  }
+  .workshop-prompts {
+    .workbench-filters {
+      flex: 1 0 100%;
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .prompt-search {
+      order: 0;
+      flex-basis: 0;
+      height: var(--control);
+    }
   }
   .prompt-row {
     flex-direction: column;
@@ -325,6 +414,70 @@
     color: var(--ink-2);
   }
 }
+.prompt-group-field {
+  display: flex;
+  margin-top: var(--space-2);
+}
+.prompt-group-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+  color: var(--ink);
+  font-size: var(--text-footnote);
+  outline: none;
+  transition: background var(--dur-2) var(--ease);
+  &:focus {
+    background: var(--alpha-2);
+  }
+  &::placeholder {
+    color: var(--ink-3);
+  }
+  .prompt-group-field & {
+    flex: 0 1 auto;
+    field-sizing: content;
+    min-width: 4.5rem;
+    max-width: 100%;
+  }
+  .prompt-group-pop & {
+    height: var(--control);
+    border-radius: var(--radius);
+  }
+  @media (hover: none), (pointer: coarse) {
+    height: var(--control);
+    font-size: var(--text-field);
+  }
+}
+.prompt-group-names .item {
+  max-width: min(20rem, calc(100vw - 2 * var(--space-5)));
+}
+.prompt-condition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--alpha-1);
+  cursor: text;
+}
+.prompt-condition-input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-field);
+  line-height: var(--leading-body);
+  resize: none;
+  outline: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  field-sizing: content;
+}
 .prompt-editor-textarea {
   field-sizing: content;
 }
@@ -402,6 +555,9 @@
   .prompt-palette-card-panel .prompt-item:hover {
     background: var(--ghost-hover);
     box-shadow: none;
+  }
+  .prompt-hand-over:hover {
+    background: var(--alpha-2);
   }
   :is(.prompt-palette-head, .prompt-palette-card-trigger, .prompt-scrolled-btn):hover {
     background: var(--ghost-hover);
