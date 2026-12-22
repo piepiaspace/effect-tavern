@@ -40,6 +40,17 @@ const firstLineOf = (text: string) =>
 
 export const displayTitleOf = (item: PromptItem) => item.title.trim() || t("prompts.untitled")
 
+/** The entries of a card waiting for a gate, named in the author's words to the assistant that can write one. */
+export const handOverLine = (items: readonly PromptItem[], card: string, id: string): string =>
+  t("prompts.handOverLine", {
+    card,
+    id,
+    entries: items
+      .filter(awaitsGate)
+      .map((item) => t("prompts.handOverEntry", { name: displayTitleOf(item), condition: item.condition!.trim() }))
+      .join("\n"),
+  })
+
 /** What stands in for the mode switch once only an agent can redo the wiring. */
 export const wiringOf = (item: PromptItem) =>
   [

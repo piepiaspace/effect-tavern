@@ -67,7 +67,7 @@ const childAt = (v: unknown, k: string): unknown => {
 }
 
 /** The places a field's path names in `value`: itself when it holds no `*`, else each item or key the value fills there. */
-export const filled = (pointer: string, value: unknown): string[] => {
+const filled = (pointer: string, value: unknown): string[] => {
   if (!pointer.includes("*")) return [pointer]
   const go = (rest: readonly string[], v: unknown, at: readonly string[]): string[][] => {
     if (!rest.length) return [[...at]]
