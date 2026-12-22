@@ -74,7 +74,8 @@ import { registry } from "./atom.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
-import { type Key as I18nKey, t } from "./i18n.ts"
+import { type Key as I18nKey, t, type Words, words } from "./i18n.ts"
+import { errorText } from "./response.ts"
 import { createTyped } from "./typed.ts"
 import {
   addSecret,
@@ -345,7 +346,7 @@ export const SavedProxy = (props: {
   save: (v?: string | false) => Promise<void>
 }) => {
   const [draft, setDraft] = createSignal<string>()
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const savedMode = () => proxyMode(props.value ?? (props.global ? "system" : undefined))
   const mode = () => (draft() === undefined ? savedMode() : "custom")
   const address = () => draft() ?? (typeof props.value === "string" && savedMode() === "custom" ? props.value : "")
@@ -354,7 +355,7 @@ export const SavedProxy = (props: {
   let revision = 0
   const save = (v?: string | false) => {
     const mine = ++revision
-    setError("")
+    setError(null)
     pending = pending
       .then(() => props.save(v))
       .then(
@@ -362,7 +363,7 @@ export const SavedProxy = (props: {
           if (mine === revision) setDraft(undefined)
         },
         (e: unknown) => {
-          if (mine === revision) setError(e instanceof Error ? e.message : String(e))
+          if (mine === revision) setError(words(() => errorText(e)))
         },
       )
   }
@@ -377,7 +378,7 @@ export const SavedProxy = (props: {
           if (v === "custom") {
             revision++
             setDraft(address())
-            setError("")
+            setError(null)
             return
           }
           save(v === "inherit" || (props.global && v === "system") ? undefined : v === "direct" ? false : v)
@@ -389,18 +390,18 @@ export const SavedProxy = (props: {
           onInput={(v) => {
             revision++
             setDraft(v)
-            setError("")
+            setError(null)
           }}
           onBlur={(v) => {
             if (v && !validProxyAddress(v)) {
-              setError(t("providers.proxyInvalid"))
+              setError(words(() => t("providers.proxyInvalid")))
               return
             }
             if (v !== props.value || draft() !== undefined || error()) save(v || undefined)
           }}
         />
       </Show>
-      <ErrLine text={error()} />
+      <ErrLine text={error()?.text()} />
     </div>
   )
 }
@@ -1151,7 +1152,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
   const setEndpoint = (f: Format, patch: Partial<Request["endpoints"][Format]>) =>
     edit((x) => ({ ...x, endpoints: { ...x.endpoints, [f]: { ...x.endpoints[f], ...patch } } }))
   const sample = () => providerOf(props.id)?.models[0]?.id
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const invalid = () => {
     const d = r()
     return d?.proxy === "custom" && !!d.proxyUrl.trim() && !validProxyAddress(d.proxyUrl.trim())
@@ -1167,7 +1168,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
       await putProvider(applied(p, d))
       props.onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(words(() => errorText(e)))
     }
   }
   return (
@@ -1273,7 +1274,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               </div>
             </div>
           </div>
-          <ErrLine text={error()} />
+          <ErrLine text={error()?.text()} />
           <div class="drawer-foot">
             <button type="button" class="btn" onClick={() => props.onClose()}>
               {t("common.cancel")}
@@ -1291,7 +1292,8 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
 const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: () => void }) => {
   const list = read(providers)
   const p = () => list().find((x) => x.id === props.id)
-  const [remote, setRemote] = createSignal<{ models?: Listed[]; error?: string } | null>(null)
+  /** What the provider lists: null while it is asked, no `models` when it could not be read. */
+  const [remote, setRemote] = createSignal<{ models?: Listed[] } | null>(null)
   const [q, setQ] = createSignal("")
   const shown = () => (remote()?.models ?? []).map((m) => m.id).filter((id) => hit(id, q()))
   const pick = (ids: readonly string[]) => (remote()?.models ?? []).filter((m) => ids.includes(m.id))
@@ -1306,7 +1308,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
       .then(() => listModels(props.id))
       .then(
         (models) => run === seq && setRemote({ models }),
-        () => run === seq && setRemote({ error: t("common.loadFailed") }),
+        () => run === seq && setRemote({}),
       )
   }
   onSettled(fetchRemote)
@@ -1353,10 +1355,10 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
             <Show when={remote()} fallback={<p class="none">{t("providers.fetching")}</p>}>
               {(r) => (
                 <Show
-                  when={!r().error}
+                  when={r().models}
                   fallback={
                     <div class="none flex flex-col items-center gap-3">
-                      <p class="err m-0">{r().error}</p>
+                      <p class="err m-0">{t("common.loadFailed")}</p>
                       <button type="button" class="btn sm" onClick={fetchRemote}>
                         {t("common.retry")}
                       </button>

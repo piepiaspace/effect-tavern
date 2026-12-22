@@ -3,12 +3,11 @@ import { Input } from "@ui-sdk/solid/input"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { blurField, dialogHandle } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { type Key, t, type Words } from "./i18n.ts"
 import { notify } from "./toast.ts"
 import { Close, Clue, Plus } from "./icons.tsx"
 
-export interface PackNotice {
-  text: string
+export interface PackNotice extends Words {
   error?: boolean
 }
 
@@ -54,7 +53,7 @@ export const PROMPT_CLS = {
 /** Shared modal-editor state, pack-switch reset, and async save/delete epoch guard for Pack Workbench tabs. */
 export function usePackEditor<T>(packId: () => string, options?: { onReset?: () => void }) {
   const [editing, setEditing] = createSignal<T | null>(null)
-  const [formError, setFormError] = createSignal<string | null>(null)
+  const [formError, setFormError] = createSignal<Words | null>(null)
   const [notice, setNotice] = createSignal<PackNotice | null>(null)
   const [saving, setSaving] = createSignal(false)
   const dlg = dialogHandle()
@@ -100,7 +99,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
     options?.onReset?.()
   }
 
-  const beginSave = (failMsg = t("common.saveFailed")) => {
+  const beginSave = (fail: Key = "common.saveFailed") => {
     if (saving()) return null
     const cur = epoch
     setFormError(null)
@@ -110,7 +109,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
         await work
         return cur === epoch
       } catch {
-        if (cur === epoch) notify.error(failMsg)
+        if (cur === epoch) notify.error(t(fail))
         return false
       } finally {
         if (cur === epoch) setSaving(false)
@@ -285,7 +284,7 @@ export const PackDirectory = <F extends string>(props: {
               class={{ tag: true, warn: n().error, "h-auto whitespace-normal py-1": !n().error, "self-start": true }}
               role={n().error ? "alert" : "status"}
             >
-              {n().text}
+              {n().text()}
             </p>
           )}
         </Show>

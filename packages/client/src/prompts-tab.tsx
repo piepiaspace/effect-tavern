@@ -20,7 +20,7 @@ import {
 } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { t, type Words, words } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isVoiced } from "@effect-tavern/runtime/src/fragment.ts"
@@ -131,7 +131,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   let basePack = untrack(() => (props.source === "pack" ? props.pack : undefined))
   const [ready, setReady] = createSignal(untrack(() => props.source === "card"))
   const [saving, setSaving] = createSignal(false)
-  const [saveError, setSaveError] = createSignal("")
+  const [saveError, setSaveError] = createSignal<Words | null>(null)
   let submitted: { content: string; version: number } | undefined
   let version = 0
   let confirmed = 0
@@ -175,7 +175,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     confirmed = version
     submitted = undefined
     setSaving(false)
-    setSaveError("")
+    setSaveError(null)
     editor.close()
     setEditingId(null)
     setActiveSecId(null)
@@ -211,7 +211,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const next = layerOf(base, toPersist, written)
     const content = promptContent(next)
     // Compare against live `props.pack` when idle so a failed revert still retries while an earlier PUT settles.
-    if (content === (submitted?.content ?? promptContent(props.pack))) return void setSaveError("")
+    if (content === (submitted?.content ?? promptContent(props.pack))) return void setSaveError(null)
     // Keep assigned storage ids on `row.from` without touching the author's live UI draft.
     setItems((rows) => {
       for (const row of rows) {
@@ -222,7 +222,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const write = { content, version: ++version }
     submitted = write
     setSaving(true)
-    setSaveError("")
+    setSaveError(null)
     void props
       .onSave((p) => {
         const { entries: _, ...rest } = p
@@ -241,7 +241,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
         () => {
           if (submitted !== write) return
           submitted = undefined
-          setSaveError(t("common.saveFailed"))
+          setSaveError(words(() => t("common.saveFailed")))
           setSaving(false)
         },
       )
@@ -546,9 +546,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const saveNotice = () => (
     <Show when={saveError()}>
-      {(message) => (
+      {(why) => (
         <p role="alert">
-          {message()}{" "}
+          {why().text()}{" "}
           <button type="button" class="btn sm" onClick={flushSave}>
             {t("common.retry")}
           </button>
@@ -601,7 +601,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   beforeTransfer={flushSave}
                   onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
                   onNotice={(n) => {
-                    if (n.error) setSaveError(n.text)
+                    if (n.error) setSaveError(n)
                   }}
                 />
               )}

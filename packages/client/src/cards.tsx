@@ -15,12 +15,13 @@ import { read } from "./bridge.ts"
 import { CardRow } from "./card-row.tsx"
 import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
-import { type Key, t } from "./i18n.ts"
+import { type Key, t, type Words } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
 import { cards, depots, stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
+import { errorText } from "./response.ts"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
@@ -35,7 +36,7 @@ const REFUSED: Record<string, Key> = {
   "media-missing": "cards.mediaMissing",
   "too-large": "cards.tooLarge",
 }
-type Note = { text: string; lines?: string }
+type Note = Words & { lines?: string }
 const limitMbOf = (e: unknown): number | undefined =>
   e instanceof Error && "limit" in e && typeof e.limit === "number" && Number.isFinite(e.limit) && e.limit > 0
     ? Math.max(1, Math.round(e.limit / (1024 * 1024)))
@@ -46,7 +47,7 @@ const worded = (e: unknown, mb = STRUCTURED_MB): Note => {
   const code = codeOf(e)
   const key = code === undefined ? undefined : REFUSED[code]
   return {
-    text: key ? t(key, { n: limitMbOf(e) ?? mb }) : e instanceof Error ? e.message : String(e),
+    text: () => (key ? t(key, { n: limitMbOf(e) ?? mb }) : errorText(e)),
     ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
   }
 }
@@ -145,11 +146,11 @@ export const ImportCardDialog = () => (
       <StructuredFileDrop
         disabled={importing()}
         bundle
-        invalidMessage={t("cards.invalid")}
+        invalid="cards.invalid"
         onFile={importFromFile}
-        onReject={(text) => {
+        onReject={(why) => {
           setAsking(null)
-          setRefusedImport({ text })
+          setRefusedImport(why)
         }}
       />
       <div class="import-link-group">
@@ -217,7 +218,7 @@ export const Cards = (props: Pane) => {
   // `isCard`: the address was one card's own link, kept so the import is one press away
   const [url, setUrl] = createSignal("")
   const [adding, setAdding] = createSignal(false)
-  const [refusedUrl, setRefusedUrl] = createSignal<{ text: string; isCard?: string } | null>(null)
+  const [refusedUrl, setRefusedUrl] = createSignal<(Words & { isCard?: string }) | null>(null)
   const add = () => {
     const location = url().trim()
     if (adding() || !location) return
@@ -337,7 +338,7 @@ export const Cards = (props: Pane) => {
           <Show when={refusedUrl()}>
             {(m) => (
               <div class="row self-stretch flex-wrap" role="alert">
-                <span class="tag warn">{m().text}</span>
+                <span class="tag warn">{m().text()}</span>
                 <Show when={m().isCard}>
                   {(at) => (
                     <button
@@ -493,7 +494,7 @@ const Refusal = (props: { note: Note | null }) => (
   <Show when={props.note}>
     {(n) => (
       <div class="setting-card none refusal" role="alert">
-        <span>{n().text}</span>
+        <span>{n().text()}</span>
         <Show when={n().lines}>
           {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
         </Show>

@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { isPackTransferError, responseError, responseValue } from "../src/response.ts"
+import { errorText, isPackTransferError, responseError, responseValue } from "../src/response.ts"
 import { t } from "../src/i18n.ts"
 const busy = () => new Response(JSON.stringify({ message: "story is busy", code: "busy" }), { status: 409 })
 
@@ -47,6 +47,6 @@ test("a refused response carries its message and code", async () => {
   ] as const) {
     const failure = await responseError(Response.json({ message: "Invalid pack", code }, { status: 400 }))
     assert.equal(failure.code, code)
-    assert.equal(failure.message, t(key))
+    assert.equal(errorText(failure), t(key))
   }
 })

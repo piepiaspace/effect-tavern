@@ -3,7 +3,8 @@
 // `x18n check` (x18n.config.ts, in `verify`) reports a key used but not declared, declared but unused, or missing in
 // a locale. `t("side.stories")` is a dotted path into the dictionary, checked at the type level; a message with
 // `{name}` holes takes its values as the second argument. `t` reads the `locale` signal, so a word read in JSX, a
-// memo or an effect's compute follows a switch; a module-level constant does not, so tables of words are functions. The pick
+// memo or an effect's compute follows a switch; a module-level constant does not, so tables of words are functions,
+// and neither does a string kept in state, so a state keeps `words(() => t(...))`. The pick
 // is the device's, like the theme (theme.ts): `system`, `zh-CN` or `en`, kept by the app's host (mygo.App.SetLocale)
 // or in localStorage; without one, the browser's language (any Chinese is zh-CN, else en); under Bun (tests) zh-CN.
 import { createSignal } from "solid-js"
@@ -160,3 +161,10 @@ const phraseIn = (l: Locale, key: Key): ((params?: Params) => string) => {
 export const phrase = (key: Key): ((params?: Params) => string) => phraseIn(locale(), key)
 /** The word under `key`, its holes filled: for JSX, a memo, an effect's compute, or a moment (a toast, a question). */
 export const t = (key: Key, params?: Params): string => phrase(key)(params)
+
+/** Words a state keeps for as long as they stand (a refusal, a failed save): said where they are drawn, so they follow
+ *  a switch. A translated string kept instead would stay in the language it was said in. */
+export interface Words {
+  readonly text: () => string
+}
+export const words = (text: () => string): Words => ({ text })

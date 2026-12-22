@@ -4,7 +4,6 @@ import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse-stream.ts"
-import { t } from "./i18n.ts"
 import { responseError } from "./response.ts"
 import { callStory, req } from "./route.ts"
 import { log } from "./turn-state.ts"
@@ -45,7 +44,7 @@ export const readStoryEvents = async (
   broke?: () => void,
 ): Promise<boolean> => {
   if (!response.ok) throw await responseError(response)
-  if (!response.body) throw new Error(t("common.actionFailed"))
+  if (!response.body) throw new Error(`HTTP ${response.status}: no body`)
   if (!signal?.aborted) opened?.()
   return readTurnEvents(broke ? watched(response.body, broke) : response.body, emit, signal)
 }
@@ -70,7 +69,7 @@ export const saveBeside = async (
       }
     }
   })
-  if (!ended || !committed) throw new Error(t("common.saveFailed"))
+  if (!ended || !committed) throw new Error("the stream ended before its write landed")
   void fetchStories().catch(() => {})
 }
 
@@ -87,5 +86,5 @@ export const keepNotes = async (story: StoryId, node: NodeId): Promise<void> => 
     () => void fetchStories().catch(() => {}),
   )
   await fetchStories()
-  if (!ended) throw new Error(t("common.actionFailed"))
+  if (!ended) throw new Error("the stream ended before the notes were kept")
 }

@@ -19,7 +19,7 @@ import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { ask, blurField, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { type Key, t } from "./i18n.ts"
+import { type Key, t, words } from "./i18n.ts"
 import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
@@ -182,7 +182,7 @@ export const PolishTab = (props: {
   }
 
   const runSave = async (work: Promise<unknown>, err: Key = "common.saveFailed"): Promise<boolean> => {
-    const finish = ed.beginSave(t(err))
+    const finish = ed.beginSave(err)
     return finish ? finish(work) : false
   }
 
@@ -193,18 +193,18 @@ export const PolishTab = (props: {
     if (cur.kind === "lexicon") {
       const pattern = cur.pattern.trim()
       if (!pattern) {
-        setFormError(t("polish.patternRequired"))
+        setFormError(words(() => t("polish.patternRequired")))
         patternInput?.focus()
         return false
       }
       if (!isValidPattern(pattern)) {
-        setFormError(t("polish.invalidPattern"))
+        setFormError(words(() => t("polish.invalidPattern")))
         patternInput?.focus()
         return false
       }
       const patternChanged = cur.isNew || !cur.initial || pattern !== cur.initial.pattern.trim()
       if (patternChanged && lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
-        setFormError(t("polish.duplicatePattern"))
+        setFormError(words(() => t("polish.duplicatePattern")))
         patternInput?.focus()
         return false
       }
@@ -212,7 +212,7 @@ export const PolishTab = (props: {
       if (cur.tag === "density") {
         parsedMax = parseMax(cur.max)
         if (parsedMax === undefined) {
-          setFormError(t("polish.invalidMax"))
+          setFormError(words(() => t("polish.invalidMax")))
           maxInput?.focus()
           return false
         }
@@ -277,12 +277,12 @@ export const PolishTab = (props: {
       const label = cur.label.trim()
       const judge = cur.judge.trim()
       if (!label) {
-        setFormError(t("polish.judgeLabelRequired"))
+        setFormError(words(() => t("polish.judgeLabelRequired")))
         judgeLabelInput?.focus()
         return false
       }
       if (!judge) {
-        setFormError(t("polish.judgeCriteriaRequired"))
+        setFormError(words(() => t("polish.judgeCriteriaRequired")))
         judgeCriteriaInput?.focus()
         return false
       }
@@ -793,7 +793,7 @@ export const PolishTab = (props: {
                 <Show when={formError()}>
                   {(msg) => (
                     <p class="tag warn self-start" role="alert">
-                      {msg()}
+                      {msg().text()}
                     </p>
                   )}
                 </Show>

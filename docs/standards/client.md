@@ -12,6 +12,7 @@ Irreducible invariants for the Solid 2.0 + `@ui-sdk` web client (browser purity,
 ## Interface Words (i18n)
 
 - Put all UI chrome copy (including user-facing errors and fallbacks) in `packages/client/src/locales/zh-CN.ts` and `en.ts`, read via `t("...")` inside reactive scopes; module-level tables hold keys, not translated strings.
+- A switch of language redraws every word on screen. State keeps `words(() => t("..."))` or the key, never the translated string (`tavern/no-kept-translation`); text written by hand on frames takes its `phrase(key)` in an effect's compute; a toast is said once, at its moment.
 - Never leak raw `Error.message` / `SyntaxError` or hardcoded fallback names into the UI.
 - Never translate card content (labels, group names, openings) or model output.
 

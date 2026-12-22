@@ -99,7 +99,8 @@ import { decision, hats, nameTable, providers, routing } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { wide } from "./viewport.ts"
-import { type Key, t } from "./i18n.ts"
+import { type Key, t, type Words, words } from "./i18n.ts"
+import { errorText } from "./response.ts"
 import { deleteHat, reloadAsset, putDecision, putHat, putRouting, saveFile } from "./wire.ts"
 
 export const Settings = () => {
@@ -466,7 +467,7 @@ const Templates = (props: Pane) => {
   const savedHat = () => list().find((h) => h.id === props.picked) ?? list()[0]
   const [draft, setDraft] = createSignal<Hat | null>(null)
   const [failure, setFailure] = createSignal<{ id: string; message: string } | null>(null)
-  const [importError, setImportError] = createSignal("")
+  const [importError, setImportError] = createSignal<Words | null>(null)
   const [editingMsg, setEditingMsg] = createSignal<MsgDraft | null>(null)
   const msgDlg = dialogHandle()
   let modalSlot: Slot = "head"
@@ -608,7 +609,7 @@ const Templates = (props: Pane) => {
       commitPending()
       const id = newId("hat")
       await putHat({ id, name: uniqueAssetName(list(), t("settings.newHat")) })
-      setImportError("")
+      setImportError(null)
       props.onPick(id)
     } catch {
       saveFail()
@@ -619,14 +620,14 @@ const Templates = (props: Pane) => {
   const onImportFile = async (f: File) => {
     const fallback = f.name.replace(/(\.hat)?\.json$/i, "").trim() || t("settings.newHat")
     const parsed = parseHatFile(await f.text(), fallback)
-    if (!parsed) return setImportError(t("settings.invalidHatFile"))
+    if (!parsed) return void setImportError(words(() => t("settings.invalidHatFile")))
     const id = newId("hat")
     try {
       await putHat({ id, ...parsed, name: uniqueAssetName(list(), parsed.name) })
-      setImportError("")
+      setImportError(null)
       props.onPick(id)
     } catch (e) {
-      setImportError(e instanceof Error ? e.message : t("settings.invalidHatFile"))
+      setImportError(words(() => errorText(e)))
     }
   }
   const exportHat = () => {
@@ -724,7 +725,7 @@ const Templates = (props: Pane) => {
               if (f) void onImportFile(f)
             }}
           />
-          <Show when={importError()}>{(m) => <span class="tag warn">{m()}</span>}</Show>
+          <Show when={importError()}>{(m) => <span class="tag warn">{m().text()}</span>}</Show>
         </div>
       </aside>
       <section class="detail-card" aria-label={t("settings.hatDetail")}>

@@ -9,6 +9,8 @@ import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { PackImport, slotNotice } from "./pack-transfer.tsx"
+import type { PackNotice } from "./pack-workbench.tsx"
+import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -40,10 +42,11 @@ export const Packs = (props: Pane) => {
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
   const packId = createMemo(() => pack()?.id)
-  const [notice, setNotice] = createSignal<{ id: string; text: string; error?: boolean }>(() => ({
-    id: packId() ?? "",
-    text: "",
-  }))
+  const [notice, setNotice] = createSignal<(PackNotice & { id: string }) | null>(() => (packId(), null))
+  const told = (id: string, renamed: readonly RenamedItem[]) => {
+    const slots = slotNotice(renamed)
+    setNotice(slots && { id, ...slots })
+  }
   let detail!: HTMLElement
   const [focusPrompt, setFocusPrompt] = createSignal<{ id: string; seq: number }>()
   let focusSeq = 0
@@ -119,7 +122,7 @@ export const Packs = (props: Pane) => {
       if (latest)
         await saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`)
     } catch {
-      setNotice({ id, text: t("packs.exportFailed"), error: true })
+      setNotice({ id, text: () => t("packs.exportFailed"), error: true })
     }
   }
   const fork = async (id: PackId) => {
@@ -128,7 +131,7 @@ export const Packs = (props: Pane) => {
       const copy = await forkPack(id)
       props.onPick(copy.id)
     } catch {
-      setNotice({ id, text: t("writing.forkFailed"), error: true })
+      setNotice({ id, text: () => t("writing.forkFailed"), error: true })
     }
   }
 
@@ -164,7 +167,7 @@ export const Packs = (props: Pane) => {
             packs={list()}
             onImported={(id, renamed) => {
               props.onPick(id)
-              setNotice({ id, text: slotNotice(renamed) })
+              told(id, renamed)
             }}
           />
         </div>
@@ -230,13 +233,13 @@ export const Packs = (props: Pane) => {
                   </Tip>
                 </header>
 
-                <Show when={notice().id === p().id && notice().text}>
-                  {(message) => (
+                <Show when={notice()?.id === p().id && notice()}>
+                  {(n) => (
                     <p
-                      class={{ tag: true, warn: notice().error, "h-auto whitespace-normal py-1": !notice().error }}
-                      role={notice().error ? "alert" : "status"}
+                      class={{ tag: true, warn: n().error, "h-auto whitespace-normal py-1": !n().error }}
+                      role={n().error ? "alert" : "status"}
                     >
-                      {message()}
+                      {n().text()}
                     </p>
                   )}
                 </Show>
@@ -286,39 +289,24 @@ export const Packs = (props: Pane) => {
                         reload={promptReload()}
                         focusItem={focusPrompt()}
                         onSave={(edit) => savePack(id, edit)}
-                        onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                        onTransferred={told}
                       />
                     )}
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="lexicon" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "lexicon"}>
-                    <PolishTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
+                    <PolishTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="products" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "products"}>
-                    <ProductsTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
+                    <ProductsTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="inputs" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "inputs"}>
-                    <InputsTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
+                    <InputsTab pack={p()} packs={list()} onSave={save} onTransferred={told} />
                   </Show>
                 </TabsPanel>
               </Tabs>

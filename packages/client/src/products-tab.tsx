@@ -95,7 +95,7 @@ export const ProductsTab = (props: {
   }
 
   const removeEditing = async (d: EditingProduct) => {
-    const finish = ed.beginSave(t("common.deleteFailed"))
+    const finish = ed.beginSave("common.deleteFailed")
     if (!finish) return
     const work = props.onSave((p) => {
       const next = (p.theaters ?? []).filter((item) => item.id !== d.id)
@@ -351,7 +351,7 @@ export const ProductsTab = (props: {
                 <Show when={formError()}>
                   {(msg) => (
                     <p class="tag warn self-start" role="alert">
-                      {msg()}
+                      {msg().text()}
                     </p>
                   )}
                 </Show>

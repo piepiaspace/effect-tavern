@@ -1,7 +1,7 @@
 import { nameOk } from "@effect-tavern/runtime/src/names.ts"
 import { createSignal, For, Show } from "solid-js"
 import { ask, dialogHandle, Modal } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { t, type Words, words } from "./i18n.ts"
 import { Plus } from "./icons.tsx"
 import { validNameKey } from "./manuscript.ts"
 
@@ -25,13 +25,13 @@ export const WorkshopAliases = (props: {
   const [target, setTarget] = createSignal<AliasTarget | null>(null)
   const [keyDraft, setKeyDraft] = createSignal("")
   const [valDraft, setValDraft] = createSignal("")
-  const [formError, setFormError] = createSignal("")
+  const [formError, setFormError] = createSignal<Words | null>(null)
 
   const openAdd = () => {
     setTarget({ initialKey: null, initialValue: "", inNames: false, lockKey: false })
     setKeyDraft("")
     setValDraft("")
-    setFormError("")
+    setFormError(null)
     void editor.open()
   }
 
@@ -41,7 +41,7 @@ export const WorkshopAliases = (props: {
     setTarget({ initialKey: nameKey, initialValue: val, inNames, lockKey: !inNames })
     setKeyDraft(nameKey)
     setValDraft(val)
-    setFormError("")
+    setFormError(null)
     overflowModal.close()
     void editor.open()
   }
@@ -53,22 +53,22 @@ export const WorkshopAliases = (props: {
     const key = keyDraft().trim()
     const val = valDraft().trim()
     if (!validNameKey(key)) {
-      setFormError(t("workshop.aliasKeyInvalid"))
+      setFormError(words(() => t("workshop.aliasKeyInvalid")))
       return
     }
     if (key !== current.initialKey && props.keys.includes(key)) {
-      setFormError(t("workshop.aliasKeyDuplicate"))
+      setFormError(words(() => t("workshop.aliasKeyDuplicate")))
       return
     }
     if (!val) {
-      setFormError(t("workshop.aliasValueRequired"))
+      setFormError(words(() => t("workshop.aliasValueRequired")))
       return
     }
     if (!nameOk(val)) {
-      setFormError(t("workshop.aliasValueInvalid"))
+      setFormError(words(() => t("workshop.aliasValueInvalid")))
       return
     }
-    setFormError("")
+    setFormError(null)
     props.onCommit(current.initialKey, key, val)
     editor.close()
   }
@@ -149,7 +149,7 @@ export const WorkshopAliases = (props: {
         controller={editor}
         onClose={() => {
           setTarget(null)
-          setFormError("")
+          setFormError(null)
         }}
       >
         <Show when={target()}>
@@ -167,7 +167,7 @@ export const WorkshopAliases = (props: {
                     aria-label={t("workshop.aliasKey")}
                     onInput={(e) => {
                       setKeyDraft(e.currentTarget.value)
-                      setFormError("")
+                      setFormError(null)
                     }}
                   />
                 </label>
@@ -181,14 +181,14 @@ export const WorkshopAliases = (props: {
                     aria-label={t("workshop.aliasValue")}
                     onInput={(e) => {
                       setValDraft(e.currentTarget.value)
-                      setFormError("")
+                      setFormError(null)
                     }}
                   />
                 </label>
                 <Show when={formError()}>
                   {(err) => (
                     <p class="tag warn self-start" role="alert">
-                      {err()}
+                      {err().text()}
                     </p>
                   )}
                 </Show>

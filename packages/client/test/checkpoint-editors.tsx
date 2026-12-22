@@ -4,7 +4,7 @@ import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
-import { t } from "../src/i18n.ts"
+import { chooseLocale, t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
@@ -66,6 +66,17 @@ render(
 
 function check(ok: unknown, why: string): asserts ok {
   if (!ok) throw new Error(why)
+}
+/** The language switched while a refusal stands (the command palette does it over any page), and back: it follows. */
+const follows = async (selector: string, said: () => string) => {
+  const before = said()
+  chooseLocale("en")
+  await quiet()
+  const shown = el(selector).textContent
+  check(said() !== before && shown === said(), `${selector} follows the language: ${shown}`)
+  chooseLocale("zh-CN")
+  await quiet()
+  check(el(selector).textContent === before, `${selector} follows it back`)
 }
 const el = <T extends HTMLElement>(selector: string) => {
   const e = document.querySelector<T>(selector)
@@ -308,6 +319,7 @@ async function transferItems() {
     ),
     "the invalid item is identified in the current language",
   )
+  await follows("[role=dialog] [role=alert]", () => t("packs.invalidItem", { section: t("prompts.tab"), n: 2 }))
   await click(t("common.close"))
   upload(JSON.stringify({ entries: moved.entries }))
   check(await until(() => document.querySelector("[role=dialog] .select")), "reopening clears the old error")
@@ -499,6 +511,7 @@ const run = async () => {
     el('.checkpoint-pop [role="alert"]').textContent === t("checkpoint.reloadFailed"),
     "reload failure stays visible",
   )
+  await follows('.checkpoint-pop [role="alert"]', () => t("checkpoint.reloadFailed"))
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }))
   document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }))
   document.body.click()

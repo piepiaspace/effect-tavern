@@ -8,7 +8,8 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { PackItems, PackTransferSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { blurField, dialogHandle, Menu, Modal } from "./controls.tsx"
 import { Change, Copy, Export, Import, More } from "./icons.tsx"
-import { t, type Key } from "./i18n.ts"
+import { t, type Key, type Words, words } from "./i18n.ts"
+import type { PackNotice } from "./pack-workbench.tsx"
 import { isPackTransferError } from "./response.ts"
 import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
@@ -56,9 +57,9 @@ function failure(error: unknown) {
   }
 }
 
-export function slotNotice(renamed: readonly RenamedItem[]) {
+export function slotNotice(renamed: readonly RenamedItem[]): Words | null {
   const slots = renamed.filter((item) => item.section === "theaters").map(({ before, after }) => before + " → " + after)
-  return slots.length ? t("packs.newSlots", { slots: slots.join(", ") }) : ""
+  return slots.length ? words(() => t("packs.newSlots", { slots: slots.join(", ") })) : null
 }
 
 export const PackImport = (props: {
@@ -67,7 +68,7 @@ export const PackImport = (props: {
 }) => {
   const modal = dialogHandle()
   const [file, setFile] = createSignal<{ body: unknown; name: string }>()
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const [fileError, setFileError] = createSignal(false)
   const [target, setTarget] = createSignal("")
   let input!: HTMLInputElement
@@ -80,9 +81,10 @@ export const PackImport = (props: {
         body !== null && typeof body === "object" && "name" in body && typeof body.name === "string"
           ? body.name.trim()
           : ""
-      setFile({ body, name: name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() || t("packs.newPack") })
+      const named = name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() || t("packs.newPack") // the pack's own from here
+      setFile({ body, name: named })
       setTarget("")
-      setError("")
+      setError(null)
       void modal.open()
     } catch {
       setFileError(true)
@@ -91,7 +93,7 @@ export const PackImport = (props: {
   const apply = async () => {
     const imported = file()
     if (!imported) return
-    setError("")
+    setError(null)
     try {
       await pendingPackWrite()
       const result = await transferPackItems({
@@ -103,7 +105,7 @@ export const PackImport = (props: {
       modal.close()
       props.onImported(result.id, result.renamed)
     } catch (e) {
-      setError(failure(e))
+      setError(words(() => failure(e)))
     }
   }
   return (
@@ -144,9 +146,7 @@ export const PackImport = (props: {
               ...props.packs.map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") })),
             ]}
           />
-          <Show when={error()}>
-            <p role="alert">{error()}</p>
-          </Show>
+          <Show when={error()}>{(why) => <p role="alert">{why().text()}</p>}</Show>
         </div>
         <div class="modal-foot">
           <Button class="btn" aria-label={t("packs.confirmImport")} onClick={apply}>
@@ -166,7 +166,7 @@ export const TabTransferMenu = (props: {
   extra?: JSX.Element
   beforeTransfer?: () => void
   onImported?: (id: string, renamed: readonly RenamedItem[]) => void
-  onNotice?: (notice: { text: string; error?: boolean }) => void
+  onNotice?: (notice: PackNotice) => void
 }) => {
   let fileInput!: HTMLInputElement
   const [busy, setBusy] = createSignal(false)
@@ -188,11 +188,11 @@ export const TabTransferMenu = (props: {
       props.onImported?.(result.id, result.renamed)
       if (!props.onImported) {
         const slots = slotNotice(result.renamed)
-        if (slots) props.onNotice?.({ text: slots })
+        if (slots) props.onNotice?.(slots)
       }
     } catch (e) {
       props.onNotice?.({
-        text: e instanceof SyntaxError ? t("packs.invalidFile") : failure(e),
+        text: () => (e instanceof SyntaxError ? t("packs.invalidFile") : failure(e)),
         error: true,
       })
     } finally {
@@ -230,7 +230,7 @@ export const TabTransferMenu = (props: {
         `${base}-${props.fileTag}.pack.json`,
       )
     } catch {
-      props.onNotice?.({ text: t("packs.exportFailed"), error: true })
+      props.onNotice?.({ text: () => t("packs.exportFailed"), error: true })
     } finally {
       setBusy(false)
     }
@@ -292,19 +292,19 @@ export const ItemTransferActions = (props: {
   beforeTransfer?: () => boolean | void | Promise<boolean | void>
   onCopied?: (targetId: string, renamed: readonly RenamedItem[]) => void
   onMoved?: (targetId: string, renamed: readonly RenamedItem[]) => void
-  onError?: (message: string) => void
+  onError?: (why: Words) => void
 }) => {
   const copyPop = createPopoverController()
   const movePop = createPopoverController()
   const [busy, setBusy] = createSignal(false)
-  const [error, setError] = createSignal("")
+  const [error, setError] = createSignal<Words | null>(null)
   const targets = () => props.packs.filter((p) => p.id !== props.pack.id)
 
   const exportItem = async () => {
     if (busy()) return
     blurField()
     setBusy(true)
-    setError("")
+    setError(null)
     try {
       if ((await props.beforeTransfer?.()) === false) return
       await pendingPackWrite()
@@ -340,7 +340,7 @@ export const ItemTransferActions = (props: {
         `${base}.pack.json`,
       )
     } catch (e) {
-      const msg = failure(e)
+      const msg = words(() => failure(e))
       setError(msg)
       props.onError?.(msg)
     } finally {
@@ -352,7 +352,7 @@ export const ItemTransferActions = (props: {
     if (busy()) return
     blurField()
     setBusy(true)
-    setError("")
+    setError(null)
     try {
       if ((await props.beforeTransfer?.()) === false) return
       await pendingPackWrite()
@@ -370,7 +370,7 @@ export const ItemTransferActions = (props: {
         props.onMoved?.(targetId, result.renamed)
       }
     } catch (e) {
-      const msg = failure(e)
+      const msg = words(() => failure(e))
       setError(msg)
       props.onError?.(msg)
     } finally {
@@ -390,7 +390,7 @@ export const ItemTransferActions = (props: {
         <Export aria-hidden="true" />
       </Button>
       <Show when={targets().length > 0}>
-        <Popover controller={copyPop} onOpenChange={(open) => open && setError("")}>
+        <Popover controller={copyPop} onOpenChange={(open) => open && setError(null)}>
           <PopoverTrigger
             class="icon sm"
             disabled={busy()}
@@ -426,13 +426,13 @@ export const ItemTransferActions = (props: {
             <Show when={error()}>
               {(msg) => (
                 <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
-                  {msg()}
+                  {msg().text()}
                 </p>
               )}
             </Show>
           </PopoverContent>
         </Popover>
-        <Popover controller={movePop} onOpenChange={(open) => open && setError("")}>
+        <Popover controller={movePop} onOpenChange={(open) => open && setError(null)}>
           <PopoverTrigger
             class="icon sm"
             disabled={busy()}
@@ -468,7 +468,7 @@ export const ItemTransferActions = (props: {
             <Show when={error()}>
               {(msg) => (
                 <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
-                  {msg()}
+                  {msg().text()}
                 </p>
               )}
             </Show>

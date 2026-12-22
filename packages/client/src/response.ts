@@ -6,7 +6,7 @@ import {
   type PackSection,
   type TransferReason,
 } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 
 export interface PackTransferFailure extends Error {
   readonly _tag: "tavern/PackTransferError"
@@ -84,11 +84,19 @@ export const responseError = async (response: Response): Promise<Error & Failure
         })
       }
     }
-    if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
-    if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")
-    if (body.code === "pack-palette-active") error.message = t("packs.paletteActive")
   }
   return error
+}
+const REFUSED: Record<string, Key> = {
+  "pack-palette-full": "packs.paletteFull",
+  "pack-palette-tag": "packs.paletteInvalid",
+  "pack-palette-active": "packs.paletteActive",
+}
+/** What a thrown error says to a reader: the client's words for its code, else its own message. */
+export const errorText = (e: unknown): string => {
+  const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : ""
+  if (Object.hasOwn(REFUSED, code)) return t(REFUSED[code])
+  return e instanceof Error ? e.message : String(e)
 }
 export const responseValue = async <T>(response: Response): Promise<T> => {
   if (!response.ok) throw await responseError(response)
