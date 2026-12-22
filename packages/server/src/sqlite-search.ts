@@ -68,9 +68,6 @@ export const nodeTextStep = (story: StoryId, nodeId: number, { text, note, prose
     isTurn,
   )
 
-export const upsertNodeTextStep = (story: StoryId, nodeId: number, node: unknown): Step =>
-  nodeTextStep(story, nodeId, extractNodeText(node))
-
 /** Extracted plain-text projection + external-content FTS5 trigram index over story lines. */
 export const SEARCH_TABLES_SQL = `
 create table if not exists node_text (
