@@ -167,6 +167,7 @@ export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "protocol-conflict" || fault.code === "rejected") return t("chat.rejected")
   if (fault.code === "stale-revision") return t("chat.stale")
   if (fault.code === "no-model") return t("chat.noModel")
+  if (fault.code === "connectionLost") return t("app.connectionLost") // the client's own: an opening's stream lost
   if (fault.code && Object.hasOwn(connectionCodes, fault.code)) return t("chat.connectionFailed", { code: fault.code })
   return t("chat.failed")
 }
