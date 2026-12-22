@@ -51,7 +51,7 @@ interface Answer {
   readonly size: { tokens: number; transcript: { tokens: number; ceiling: number | null } }
   readonly messages: unknown[]
   readonly tool: { description: string }
-  readonly diagnostics: { code: string }[]
+  readonly diagnostics: { code?: string; level?: string; rule?: string }[]
   readonly revision: string
   readonly ok: boolean
   readonly changes: { path: string }[]
@@ -190,6 +190,29 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     lib.cards.install({ ...light, id: "unnamed", persona: { text: "无名剑客。独行。" } }, { via: "workshop" })
     assert.deepEqual((await preview("named")).persona, { name: "阿良", from: "card" })
     assert.deepEqual((await preview("unnamed")).persona, { label: "无名剑客。", from: "card" })
+
+    // Disabling the player character warns on preserved persona and {{user}} without blocking shelf writes or toggles
+    const ensembleId = CardId.make("ensemble-preserved")
+    lib.cards.install(
+      {
+        ...light,
+        id: ensembleId,
+        hasPlayerCharacter: false,
+        persona: { name: "阿良", text: "退隐刀客。" },
+        greetings: [{ text: "夜色沉沉，{{user}}并未出场。" }],
+        lore: [{ id: "rule", activation: "always", text: "群像叙事。" }],
+      },
+      { via: "workshop" },
+    )
+    lib.toggle("card", ensembleId, { kind: "entries", id: "rule", enabled: false })
+    assert.equal(lib.cards.get(ensembleId).lore[0]?.enabled, false)
+    assert.deepEqual(lib.cards.get(ensembleId).persona, { name: "阿良", text: "退隐刀客。" })
+    const validated = await call("cards.validate", { card: lib.cards.get(ensembleId) })
+    assert.equal(validated.body.ok, true)
+    assert.deepEqual(
+      validated.body.diagnostics.map((d) => `${d.level}:${d.rule}`),
+      ["warn:persona-without-player", "warn:unbound-user"],
+    )
 
     const { default: _, ...pack } = lib.packs.list().find((p) => p.id === "starter")!
     lib.packs.put({ ...pack, default: false })

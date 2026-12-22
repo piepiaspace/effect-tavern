@@ -609,6 +609,11 @@ test("Preview persona names reflect bindings and labels only summarize unnamed p
     label: "A traveler.",
     from: "pick",
   })
+  assert.deepEqual(personaUnder(card, { persona: { id: "p", text, name: "bad\nname" } }), {
+    id: "p",
+    label: "A traveler.",
+    from: "pick",
+  })
   assert.ok("none" in personaUnder(unnamed, { persona: null }))
   assert.ok("none" in personaUnder({ ...unnamed, hasPlayerCharacter: false }, {}))
 })

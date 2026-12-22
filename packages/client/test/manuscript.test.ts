@@ -172,6 +172,24 @@ test("A new standing entry is visible to background stages unless its author sel
   const again = manuscriptOf(card)
   assert.ok(same(cardOf(card, again), card))
 
+  // Toggling hasPlayerCharacter off keeps authored persona data across save and reopen while hiding inactive persona holes
+  const withPersonaHole = cardOf(card, {
+    ...again,
+    personaText: "初来乍到的{{mentor}}门徒",
+    openings: [{ ...again.openings[0], text: "{{char}}望向{{user}}。" }],
+  })
+  assert.deepEqual(cardHoles(manuscriptOf(withPersonaHole), withPersonaHole), ["mentor", "char"])
+  const switchedOff = cardOf(withPersonaHole, { ...manuscriptOf(withPersonaHole), hasPlayerCharacter: false })
+  assert.equal(switchedOff.hasPlayerCharacter, false)
+  assert.deepEqual(switchedOff.persona, { name: "阿客", text: "初来乍到的{{mentor}}门徒" })
+  assert.deepEqual(errors(switchedOff), [])
+  const reopenedOff = manuscriptOf(switchedOff)
+  assert.ok(same(cardOf(switchedOff, reopenedOff), switchedOff))
+  assert.deepEqual(cardHoles(reopenedOff, switchedOff), ["char"])
+  const restoredOn = cardOf(switchedOff, { ...reopenedOff, hasPlayerCharacter: true })
+  assert.deepEqual(restoredOn, withPersonaHole)
+  assert.deepEqual(cardHoles(manuscriptOf(restoredOn), restoredOn), ["mentor", "char"])
+
   assert.ok(resolve(card, {}).standing.some((m) => m.text === newStanding.body))
   const asTail = cardOf(card, {
     ...again,

@@ -153,7 +153,7 @@ const BLANK_CARD: Omit<Card, "id"> = { fiction: [], greetings: [], lore: [], gua
 
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
-  const text = cardTextSlots(cardOf(card ?? BLANK_CARD, m))
+  const text = cardTextSlots(cardOf(card ?? BLANK_CARD, m), { includePersona: m.hasPlayerCharacter })
     .map(([, slot]) => slot)
     .join("\n")
   const found = holes(text)

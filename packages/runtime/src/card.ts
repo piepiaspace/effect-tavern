@@ -4,7 +4,7 @@ import { Fragment } from "./fragment.ts"
 import { CardId } from "./ids.ts"
 import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeMisplaced } from "./lore.ts"
 import { Media } from "./media.ts"
-import { Name, Names } from "./names.ts"
+import { Name, nameOk, Names } from "./names.ts"
 import { PipelinePolicy } from "./plan.ts"
 import { Entry } from "./polish.ts"
 import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
@@ -99,8 +99,10 @@ export const CardPersona = Schema.Struct({ name: Schema.optionalKey(Name), text:
 export type CardPersona = typeof CardPersona.Type
 export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
+export const personaName = (p?: CardPersona): string | undefined =>
+  p?.name && nameOk(p.name) ? p.name.trim() || undefined : undefined
 export const personaLabel = (p?: CardPersona): string =>
-  p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
+  personaName(p) ?? (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
 /** The persona a card is drawn under (layer.ts): none when the card has no player character or the player set none
  *  (`worn` null), the card's own when the player's yields to it or there is none, else the player's. */
 export const wornPersona = <W extends { readonly yields?: boolean | undefined }>(

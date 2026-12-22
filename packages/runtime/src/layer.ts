@@ -11,7 +11,7 @@ import {
   judgeMisplaced,
 } from "./lore.ts"
 import { Schema } from "effect"
-import { normalizeLore, wornPersona, type CardPersona, type Card } from "./card.ts"
+import { normalizeLore, personaName, wornPersona, type CardPersona, type Card } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
@@ -276,18 +276,17 @@ export const resolveWithTrace = (
   if (pack) bindNames("pack", pack.id, pack.names)
   bindNames("local", "local", rows.local?.names)
   const rawName = persona?.name
-  if (rawName?.trim()) {
-    if (nameOk(rawName)) pairs.push([USER_NAME, rawName.trim()])
-    else
-      rejectName(
-        useCard ? "card" : "persona",
-        personaFrom,
-        USER_NAME,
-        rawName,
-        "a name is one line with no {{",
-        "persona.name",
-      )
-  }
+  const boundName = personaName(persona)
+  if (boundName) pairs.push([USER_NAME, boundName])
+  else if (rawName?.trim())
+    rejectName(
+      useCard ? "card" : "persona",
+      personaFrom,
+      USER_NAME,
+      rawName,
+      "a name is one line with no {{",
+      "persona.name",
+    )
   const names: Names = Object.fromEntries(pairs)
 
   const frameEntries: { item: Item<Fragment>; source: SourceRef }[] = []

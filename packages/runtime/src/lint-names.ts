@@ -1,21 +1,28 @@
-import { hasCardPersona, type Card } from "./card.ts"
+import { hasCardPersona, personaName, type Card } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
 import { STATE_HOLE } from "./cond.ts"
 import type { Diagnostic } from "./lint.ts"
-import { holes, isManagedName, nameOk, USER_NAME } from "./names.ts"
+import { holes, isManagedName, USER_NAME } from "./names.ts"
 
 export const lintNames = (card: Card): Diagnostic[] => {
   const diagnostics: Diagnostic[] = []
   const noPlayer = card.hasPlayerCharacter === false
-  if (card.persona && (noPlayer || !hasCardPersona(card))) {
-    diagnostics.push({
-      rule: noPlayer ? "persona-without-player" : "empty-persona",
-      level: "error",
-      path: "persona",
-      message: noPlayer
-        ? "hasPlayerCharacter is false, so persona is never used"
-        : "give the player character a name or a profile",
-    })
+  if (card.persona) {
+    if (!hasCardPersona(card)) {
+      diagnostics.push({
+        rule: "empty-persona",
+        level: "error",
+        path: "persona",
+        message: "give the player character a name or a profile",
+      })
+    } else if (noPlayer) {
+      diagnostics.push({
+        rule: "persona-without-player",
+        level: "warn",
+        path: "persona",
+        message: "hasPlayerCharacter is false, so persona is never used",
+      })
+    }
   }
   if (card.names && Object.hasOwn(card.names, USER_NAME)) {
     diagnostics.push({
@@ -27,14 +34,14 @@ export const lintNames = (card: Card): Diagnostic[] => {
   }
 
   let referencesUser = false
-  for (const [path, text] of cardTextSlots(card)) {
+  for (const [path, text] of cardTextSlots(card, { includePersona: !noPlayer })) {
     for (const key of holes(text.replace(STATE_HOLE, ""))) {
       if (isManagedName(key)) {
         referencesUser = true
         if (noPlayer) {
           diagnostics.push({
             rule: "unbound-user",
-            level: "error",
+            level: "warn",
             path,
             message: "{{user}} cannot be bound when hasPlayerCharacter is false",
           })
@@ -50,8 +57,7 @@ export const lintNames = (card: Card): Diagnostic[] => {
       }
     }
   }
-  const name = card.persona?.name
-  if (referencesUser && !noPlayer && hasCardPersona(card) && !(name?.trim() && nameOk(name))) {
+  if (referencesUser && !noPlayer && hasCardPersona(card) && !personaName(card.persona)) {
     diagnostics.push({
       rule: "unnamed-persona",
       level: "warn",

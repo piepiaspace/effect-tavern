@@ -5,9 +5,8 @@
 // ceiling, which bounds that transcript alone, never the card or the rest of the request (budget.ts).
 import { Schema } from "effect"
 import type { WindowView } from "./budget.ts"
-import { personaLabel, wornPersona, type Card } from "./card.ts"
+import { personaLabel, personaName, wornPersona, type Card } from "./card.ts"
 import type { Rows } from "./layer.ts"
-import { nameOk } from "./names.ts"
 import { tokens } from "./tokens.ts"
 
 export const PackUnder = Schema.Union([
@@ -55,7 +54,7 @@ export const packUnder = ({ pack, local }: Rows): PackUnder => {
 export const personaUnder = (card: Card, rows: Rows): PersonaUnder => {
   const { persona, useCard } = wornPersona(card, rows.persona)
   if (persona) {
-    const name = persona.name && nameOk(persona.name) && persona.name.trim()
+    const name = personaName(persona)
     const label = !name && personaLabel(persona)
     const identity = name ? { name } : label ? { label } : {}
     if (useCard) return { ...identity, from: "card" }

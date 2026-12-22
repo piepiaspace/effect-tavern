@@ -32,7 +32,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 - Cards have a player character by default. Omit `persona` to let the player’s default persona apply. A card’s `persona: { name?, text? }` takes precedence over that default. The player can replace or clear the entire identity. Names and profiles never carry over between personas.
 - A nameless swordsman can have just `persona.text`. If the card uses `{{user}}`, this identity leaves it unbound while active (`unnamed-persona`, one warning per card).
-- On ensemble or novel cards where the player directs the narrator, set `hasPlayerCharacter: false`. Declaring `persona` (`persona-without-player`) or referencing `{{user}}` (`unbound-user`) then raises an error.
+- On ensemble or novel cards where the player directs the narrator, set `hasPlayerCharacter: false`. Declaring `persona` (`persona-without-player`) or referencing `{{user}}` (`unbound-user`) then raises a warning (`persona` stays inactive and `{{user}}` remains literal).
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
   - `judge` (model-readable `on_demand` only): one line `DecisionModel` reads to surface the entry; never matched literally or shown in the catalog.
   - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into `<standing_context>`; any `sections` remain available to `lookup`.
