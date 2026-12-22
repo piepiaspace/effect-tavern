@@ -25,7 +25,7 @@ import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
-import { createDeltaQueue } from "./chat-delta.ts"
+import { createDeltaQueue, type DeltaQueue } from "./chat-delta.ts"
 import { sameCompletedTools } from "./chat-index.ts"
 import {
   createChatSyncTracker,
@@ -86,7 +86,8 @@ export const live: Atom.Writable<Live | null> = Object.assign(() => liveRaw(), {
     return f(this)
   },
   set: (f: (a: Live | null) => Live | null) => {
-    deltas.cancel()
+    activeDeltas?.cancel()
+    activeDeltas = null
     let nextTurn: ChatLiveTurn | null = null
     liveRaw.set((prev) => {
       const next = f(prev)
@@ -176,16 +177,17 @@ type Opening = {
 const opening = new Map<number, Opening>()
 /** Who the next frames are for: the conversation on the stage, unless the stage moved on meanwhile. */
 const mine = (gen: number) => gen === generation
-const deltas = createDeltaQueue(mine, (batch) => {
+let activeDeltas: DeltaQueue | null = null
+const applyDeltaBatch = (batch: readonly Extract<ChatFrame, { kind: "text" | "reasoning" }>[]) => {
   registry.update(liveRaw, (l) => {
     if (!l) return l
     let view = l.view
     for (const f of batch) view = foldChatRun(view, f)
     return view === l.view ? l : { ...l, view }
   })
-})
+}
 
-const applyFrame = (frame: ChatFrame, gen: number, track?: ChatSyncTracker): void => {
+const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: ChatSyncTracker): void => {
   if (frame.kind === "text" || frame.kind === "reasoning") {
     deltas.enqueue(frame, gen)
     return
@@ -269,11 +271,13 @@ const follow = async (
   start: (emit: (f: ChatFrame) => void, signal: AbortSignal) => Promise<boolean>,
   first?: Opening,
 ): Promise<void> => {
-  deltas.cancel()
+  activeDeltas?.cancel()
   reading?.abort()
   const ctl = new AbortController()
   reading = first ? null : ctl
   const gen = generation
+  const deltas = createDeltaQueue((g) => !ctl.signal.aborted && mine(g), applyDeltaBatch)
+  activeDeltas = deltas
   registry.set(lost, false)
   let ended = false
   let refusedOpening: ChatFailure | undefined
@@ -298,7 +302,7 @@ const follow = async (
         registry.set(held, { id: frame.conversation, log: L.of<ChatTurn>(), revision: null, settings, inherited: null })
       }
     }
-    if (mine(gen)) applyFrame(frame, gen, track)
+    if (mine(gen)) applyFrame(frame, gen, deltas, track)
   }
   try {
     ended = await start(emit, ctl.signal)
@@ -311,6 +315,7 @@ const follow = async (
     }
   } finally {
     if (reading === ctl) reading = null
+    if (activeDeltas === deltas) activeDeltas = null
   }
   if (first) {
     deltas.cancel()
@@ -369,7 +374,8 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   if (to !== "draft" && to !== null && was?.id === to) return
   generation++
   const gen = generation
-  deltas.cancel()
+  activeDeltas?.cancel()
+  activeDeltas = null
   reading?.abort()
   reading = null
   setLiveStructural(null)
@@ -415,7 +421,8 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   if (opening.has(tab)) return Promise.resolve()
   clearHomeDraft(tab)
   generation++
-  deltas.cancel()
+  activeDeltas?.cancel()
+  activeDeltas = null
   registry.set(failure, null)
   setLiveStructural(null)
   registry.set(held, null)

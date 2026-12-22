@@ -431,3 +431,112 @@ test("segmentTurnPartsIncremental preserves exact object identity for completed 
   const single2 = segmentTurnPartsIncremental([{ parts: [reason, tool, { type: "text", text: "AB" }] }], single1)
   assert.equal(single2.segments[0], single1.segments[0], "chain inside active step keeps reference while text streams")
 })
+
+test("stale aborted chat follow settling late does not cancel the new conversation's buffered rAF deltas", async () => {
+  resetChat()
+  const convA = StoryId.make(501)
+  const convB = StoryId.make(502)
+  const turnB = makeTurn(1, null, "pending")
+  registry.set(held, {
+    id: convA,
+    log: L.of<ChatTurn>(),
+    revision: Revision.make("1"),
+    settings: {},
+    inherited: null,
+  })
+  flush()
+
+  const rafQueue = new Map<number, FrameRequestCallback>()
+  let nextRafId = 1
+  const origRaf = globalThis.requestAnimationFrame
+  const origCancel = globalThis.cancelAnimationFrame
+  const origFetch = globalThis.fetch
+
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = nextRafId++
+    rafQueue.set(id, cb)
+    return id
+  }
+  globalThis.cancelAnimationFrame = (id: number) => {
+    rafQueue.delete(id)
+  }
+  const flushRaf = () => {
+    const batch = [...rafQueue.entries()]
+    rafQueue.clear()
+    for (const [, cb] of batch) cb(performance.now())
+  }
+
+  let releaseA!: () => void
+  let controllerB!: ReadableStreamDefaultController<Uint8Array>
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url.includes(`/chats/${convA}/commands`)) {
+      // Resolves only when explicitly released AFTER convB starts buffering deltas.
+      await new Promise<void>((r) => {
+        releaseA = r
+      })
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes(`/chats/${convB}/commands`)) {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            controllerB = c
+          },
+        }),
+      )
+    }
+    if (url.endsWith(`/chats/${convB}`)) {
+      return Response.json({
+        chat: { id: convB, title: null, starred: false, settings: {}, updated: 1, turns: 0, busy: false },
+        nodes: [],
+        head: null,
+        revision: Revision.make("1"),
+        inherited: null,
+      })
+    }
+    return Response.json([])
+  }) as typeof fetch
+
+  try {
+    // 1. Start stream on convA (in-flight fetch not yet resolved).
+    const runA = run({ kind: "send", input: { text: "from A" } })
+    await waitUntil(() => typeof releaseA === "function")
+
+    // 2. Switch to convB (aborts convA) and start streaming on convB.
+    await activate(convB)
+    const runB = run({ kind: "send", input: { text: "from B" } })
+    await waitUntil(() => Boolean(controllerB))
+    controllerB.enqueue(
+      sseFrames([
+        ["run", { kind: "run", runId: "rb" }],
+        ["change", { kind: "change", node: turnB, head: turnB.id, revision: Revision.make("2") }],
+      ]),
+    )
+    await waitUntil(() => registry.get(live)?.view.turn?.id === turnB.id)
+
+    // 3. ConvB buffers streaming text deltas in its rAF queue (not yet flushed).
+    controllerB.enqueue(sseFrames([["text", { kind: "text", node: turnB.id, step: 0, part: 0, text: "Hello B!" }]]))
+    await waitUntil(() => rafQueue.size > 0)
+
+    // 4. Now convA's stale aborted request finally settles and runs its cleanup path.
+    releaseA()
+    await runA
+
+    // 5. ConvB's pending rAF delta MUST still be intact and flush cleanly.
+    assert.ok(rafQueue.size > 0, "convA cleanup must not cancel convB's pending rAF frame")
+    flushRaf()
+    flush()
+    const bPart = registry.get(live)?.view.turn?.steps[0]?.parts[0]
+    assert.deepEqual(bPart, { type: "text", text: "Hello B!" })
+
+    controllerB.enqueue(sseFrames([["done", { kind: "done" }]]))
+    controllerB.close()
+    await runB
+  } finally {
+    globalThis.requestAnimationFrame = origRaf
+    globalThis.cancelAnimationFrame = origCancel
+    globalThis.fetch = origFetch
+    resetChat()
+  }
+})
