@@ -4,13 +4,14 @@
 import { defineRule } from "@oxlint/plugins"
 import type { ESTree } from "@oxlint/plugins"
 
-const KEEPERS = new Set(["registry.set", "registry.update"])
-const keeps = (call: ESTree.CallExpression): boolean => {
+const KEEPERS = new Set(["registry.set", "registry.update", "Atom.make"])
+const keeps = (call: ESTree.CallExpression, updater = false): boolean => {
   const { callee } = call
-  if (callee.type === "Identifier") return /^set[A-Z]/.test(callee.name)
+  if (callee.type === "Identifier") return (!updater && callee.name === "createSignal") || /^set[A-Z]/.test(callee.name)
   if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") return false
   const owner = callee.object.type === "Identifier" ? callee.object.name : ""
-  return callee.property.name === "setAttribute" || KEEPERS.has(`${owner}.${callee.property.name}`)
+  const method = `${owner}.${callee.property.name}`
+  return updater ? method === "registry.update" : callee.property.name === "setAttribute" || KEEPERS.has(method)
 }
 
 export const noKeptTranslation = defineRule({
@@ -20,25 +21,35 @@ export const noKeptTranslation = defineRule({
     schema: [],
   },
   create(context) {
+    function kept(node: ESTree.Node, followLocal = true): boolean {
+      for (let at: ESTree.Node | null = node.parent; at; node = at, at = at.parent) {
+        if (at.type === "SequenceExpression" && at.expressions.at(-1) !== node) return false
+        if (at.type === "ExpressionStatement" || at.type === "JSXExpressionContainer") return false
+        if (at.type === "FunctionDeclaration") return false
+        if (at.type === "ArrowFunctionExpression" || at.type === "FunctionExpression") {
+          // An updater returns a value to the setter. A nested callback (e.g. words) reads it later.
+          return at.parent.type === "CallExpression" && keeps(at.parent, true) && at.parent.arguments.includes(at)
+        }
+        if (at.type === "VariableDeclarator") {
+          if (!followLocal || at.id.type !== "Identifier") return false
+          if (at.parent.type !== "VariableDeclaration" || at.parent.kind !== "const") return false
+          const [local] = context.sourceCode.getDeclaredVariables(at)
+          return !!local?.references.some((ref) => ref.isRead() && kept(ref.identifier, false))
+        }
+        if (at.type === "CallExpression" && keeps(at)) return true
+        if (at.type === "NewExpression" && at.callee.type === "Identifier" && /Error$/.test(at.callee.name)) return true
+        if (at.type === "AssignmentExpression" && at.left.type === "MemberExpression") return true
+      }
+      return false
+    }
     return {
       CallExpression(call: ESTree.CallExpression) {
-        if (call.callee.type !== "Identifier" || call.callee.name !== "t") return
-        for (let at: ESTree.Node | null = call.parent; at; at = at.parent) {
-          // read later, when the function is called
-          if (at.type === "ArrowFunctionExpression" || at.type === "FunctionExpression") return
-          if (at.type === "FunctionDeclaration" || at.type === "JSXExpressionContainer") return
-          const kept =
-            (at.type === "CallExpression" && keeps(at)) ||
-            (at.type === "NewExpression" && at.callee.type === "Identifier" && /Error$/.test(at.callee.name)) ||
-            (at.type === "AssignmentExpression" && at.left.type === "MemberExpression")
-          if (!kept) continue
-          context.report({
-            node: call,
-            message:
-              "A translated string kept here stays in the old language after a switch: keep `words(() => t(...))` or the key, or take a `phrase` in an effect's compute (i18n.ts).",
-          })
-          return
-        }
+        if (call.callee.type !== "Identifier" || call.callee.name !== "t" || !kept(call)) return
+        context.report({
+          node: call,
+          message:
+            "A translated string kept here stays in the old language after a switch: keep `words(() => t(...))` or the key, or take a `phrase` in an effect's compute (i18n.ts).",
+        })
       },
     }
   },

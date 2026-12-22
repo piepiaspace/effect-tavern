@@ -162,6 +162,11 @@ add(
 )
 add(KEPT, true, "a translated string kept", {
   signal: 'setError(t("a.b"))',
+  updater: 'setError(() => t("a.b"))',
+  "atom updater": 'registry.update(atom, s => ({ ...s, msg: t("a.b") }))',
+  "signal initializer": 'createSignal(t("a.b"))',
+  "atom initializer": 'Atom.make(t("a.b"))',
+  local: 'const name = file || t("a.b"); setFile({ name })',
   "in a record": 'setNote({ text: ok ? t("a.b") : "" })',
   atom: 'registry.set(failure, { message: t("a.b") })',
   error: 'throw new Error(t("a.b"))',
@@ -170,6 +175,10 @@ add(KEPT, true, "a translated string kept", {
 })
 add(KEPT, false, "words read where they are drawn, and moments", {
   words: 'setError(words(() => t("a.b")))',
+  "words inside updater": 'setError(() => words(() => t("a.b")))',
+  "derived signal": 'createSignal(() => t("a.b"))',
+  "local toast": 'const msg = t("a.b"); notify.error(msg)',
+  "shadowed local": 'const msg = t("a.b"); function set(msg) { setError(msg) }',
   key: 'setError("a.b")',
   toast: 'notify.error(t("a.b"))',
   "a toast in an updater's reach": 'setOpen(() => (notify.info(t("a.b")), true))',
