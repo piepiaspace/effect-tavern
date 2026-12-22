@@ -4,13 +4,42 @@
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { extname, join, resolve, sep } from "node:path"
 import type { MediaCas } from "./media-cas.ts"
-import { refuse, type Gate } from "./request-gate.ts"
+import { prepareGate, refuse, type Gate } from "./request-gate.ts"
 import { SLACK } from "./serve.ts"
 import { isMediaPath, serveMedia } from "./serve-media.ts"
 import type { Wire } from "./wire.ts"
 
 const encoder = new TextEncoder()
 const MIN_GZIP_BYTES = 1024
+const MAX_SYNC_GZIP_BYTES = 4 * 1024 * 1024
+const MAX_CACHED_ASSET_BYTES = 8 * 1024 * 1024
+const COMPRESSIBLE_TYPE = /^(text\/(?!event-stream)|application\/(?:json|yaml|javascript)\b|image\/svg\+xml\b)/i
+const PENDING = Symbol("pending")
+
+const canSyncGzip = typeof Bun !== "undefined" && typeof Bun.gzipSync === "function"
+
+const concatBytes = (chunks: readonly Uint8Array<ArrayBuffer>[], total: number): Uint8Array<ArrayBuffer> => {
+  if (chunks.length === 0) return new Uint8Array(0)
+  if (chunks.length === 1) return chunks[0]
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+const stripWeak = (tag: string) => (tag.startsWith("W/") ? tag.slice(2) : tag)
+const matchesEtag = (header: string | null, etag: string): boolean => {
+  if (!header) return false
+  const target = stripWeak(etag)
+  return header.split(",").some((part) => {
+    const tag = part.trim()
+    return tag === "*" || stripWeak(tag) === target
+  })
+}
+
 /** An explicit gzip preference takes precedence over the wildcard. */
 const acceptsGzip = (value: string): boolean => {
   let wildcard = false
@@ -32,11 +61,7 @@ const gzipped =
   async (request) => {
     const response = await fetch(request)
     const type = response.headers.get("content-type") ?? ""
-    if (
-      !/^(text\/(?!event-stream)|application\/(?:json|yaml|javascript)\b|image\/svg\+xml\b)/i.test(type) ||
-      response.headers.has("content-encoding")
-    )
-      return response
+    if (!COMPRESSIBLE_TYPE.test(type) || response.headers.has("content-encoding")) return response
 
     const headers = new Headers(response.headers)
     if (
@@ -56,24 +81,90 @@ const gzipped =
 
     const length = headers.get("content-length")
     if (length !== null) {
-      if (Number(length) < MIN_GZIP_BYTES) return new Response(body, init)
-    } else {
-      // Probe only the prefix for responses without a known byte length.
-      const probe = response.clone().body!.getReader()
-      let bytes = 0
-      try {
-        while (bytes < MIN_GZIP_BYTES) {
-          const next = await probe.read()
-          if (next.done) return new Response(response.body, init)
-          bytes += next.value.byteLength
-        }
-      } finally {
-        void probe.cancel()
+      const size = Number(length)
+      if (Number.isFinite(size) && size < MIN_GZIP_BYTES) return new Response(body, init)
+      if (canSyncGzip && Number.isFinite(size) && size <= MAX_SYNC_GZIP_BYTES) {
+        const raw = new Uint8Array(await response.arrayBuffer())
+        if (raw.byteLength < MIN_GZIP_BYTES) return new Response(raw, init)
+        const zipped = Bun.gzipSync(raw)
+        headers.set("content-encoding", "gzip")
+        headers.set("content-length", String(zipped.byteLength))
+        return new Response(zipped, init)
+      }
+      headers.set("content-encoding", "gzip")
+      headers.delete("content-length")
+      return new Response(body.pipeThrough(new CompressionStream("gzip")), init)
+    }
+
+    // Probe directly from the stream without cloning/teeing the body.
+    const reader = body.getReader()
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let bytes = 0
+    while (bytes < MIN_GZIP_BYTES) {
+      const next = await reader.read()
+      if (next.done) {
+        const raw = concatBytes(chunks, bytes)
+        headers.set("content-length", String(raw.byteLength))
+        return new Response(raw, init)
+      }
+      if (next.value.byteLength) {
+        chunks.push(next.value)
+        bytes += next.value.byteLength
       }
     }
+
+    // Buffered responses (e.g. Response.json / new Response(text)) end immediately on the next read:
+    // compress them synchronously with Bun.gzipSync instead of spinning up a Web CompressionStream.
+    let pendingRead: ReturnType<typeof reader.read> | undefined
+    if (canSyncGzip && bytes <= MAX_SYNC_GZIP_BYTES) {
+      const read = reader.read()
+      const probe = await Promise.race([
+        read,
+        new Promise<typeof PENDING>((res) => queueMicrotask(() => queueMicrotask(() => res(PENDING)))),
+      ])
+      if (probe !== PENDING) {
+        if (probe.done) {
+          const zipped = Bun.gzipSync(concatBytes(chunks, bytes))
+          headers.set("content-encoding", "gzip")
+          headers.set("content-length", String(zipped.byteLength))
+          return new Response(zipped, init)
+        }
+        if (probe.value.byteLength) {
+          chunks.push(probe.value)
+          bytes += probe.value.byteLength
+        }
+      } else {
+        pendingRead = read
+        read.catch(() => {})
+      }
+    }
+
+    let nextRead = pendingRead
+    const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk)
+      },
+      async pull(controller) {
+        for (;;) {
+          const next = nextRead ? await nextRead : await reader.read()
+          nextRead = undefined
+          if (next.done) {
+            controller.close()
+            return
+          }
+          if (next.value.byteLength) {
+            controller.enqueue(next.value)
+            return
+          }
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason)
+      },
+    })
     headers.set("content-encoding", "gzip")
     headers.delete("content-length")
-    return new Response(response.body.pipeThrough(new CompressionStream("gzip")), init)
+    return new Response(stream.pipeThrough(new CompressionStream("gzip")), init)
   }
 /** A turn can spend longer than the default HTTP idle timeout waiting for the model. */
 export const listen = (fetch: Wire, hostname: string, port: number) =>
@@ -96,6 +187,17 @@ const types: Record<string, string> = {
   ico: "image/x-icon",
   woff2: "font/woff2",
 }
+
+interface CachedAsset {
+  readonly size: number
+  readonly mtimeMs: number
+  readonly etag: string
+  readonly contentType: string
+  readonly compressible: boolean
+  readonly raw: Uint8Array<ArrayBuffer>
+  readonly gzip?: Uint8Array<ArrayBuffer>
+}
+
 /** The whole tavern on one port, what a phone runs: the session's wire under /api (the prefix stripped, as Vite's
  *  mount does) and at /mcp, and under everything else the client build (`vp build` → packages/client/dist): a path with an
  *  extension is that file (hashed assets cached for good) or a 404, any other path is index.html, the client's own;
@@ -106,6 +208,9 @@ export const app = (
   { dist, media, ...gate }: Gate & { readonly dist?: string | undefined; readonly media?: MediaCas | undefined },
 ): Wire => {
   const root = dist && resolve(dist)
+  const preparedGate = prepareGate(gate)
+  // Bounded strictly by existing files under `root` (never caches misses).
+  const assetCache = new Map<string, CachedAsset>()
   const text = (status: number, s: string, headers?: Record<string, string>) =>
     new Response(encoder.encode(s), { status, ...(headers && { headers }) })
   return async (request: Request): Promise<Response> => {
@@ -114,7 +219,7 @@ export const app = (
     // MCP's endpoint (outside-door.ts) is the API's too, at the path its clients are told
     const mcp = at?.pathname === "/mcp"
     const toApi = !at || mcp || at.pathname === "/api" || at.pathname.startsWith("/api/")
-    const refused = refuse(request, toApi ? "api" : isMediaPath(at.pathname) ? "media" : "page", gate)
+    const refused = refuse(request, toApi ? "api" : isMediaPath(at.pathname) ? "media" : "page", preparedGate)
     if (refused) return refused
     if (!at) return text(400, "bad url")
     if (toApi) {
@@ -142,17 +247,77 @@ export const app = (
     const page = !extname(path) || !file.startsWith(root + sep)
     const asset = page ? join(root, "index.html") : file
     const content = Bun.file(asset)
-    if (await content.exists()) {
-      return new Response(content, {
+    const stat = await content.stat().catch(() => undefined)
+    if (!stat || !stat.isFile()) {
+      assetCache.delete(asset)
+      return text(404, page ? "no client build: vp build in packages/client" : "not found", {
+        "content-type": "text/plain",
+      })
+    }
+    const cacheControl = page ? "no-cache" : "public, max-age=31536000, immutable"
+    const contentType = types[extname(asset).slice(1)] ?? "application/octet-stream"
+    const compressible = COMPRESSIBLE_TYPE.test(contentType)
+    const readMethod = request.method === "GET" || request.method === "HEAD"
+
+    if (stat.size <= MAX_CACHED_ASSET_BYTES) {
+      let entry = assetCache.get(asset)
+      if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs) {
+        const raw = new Uint8Array(await content.arrayBuffer())
+        const digest = new Bun.CryptoHasher("sha256").update(raw).digest("hex").slice(0, 32)
+        const gzip = canSyncGzip && compressible && raw.byteLength >= MIN_GZIP_BYTES ? Bun.gzipSync(raw) : undefined
+        entry = {
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          etag: `W/"${digest}"`,
+          contentType,
+          compressible,
+          raw,
+          ...(gzip && { gzip }),
+        }
+        assetCache.set(asset, entry)
+      }
+      if (readMethod && matchesEtag(request.headers.get("if-none-match"), entry.etag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag: entry.etag,
+            "cache-control": cacheControl,
+            ...(entry.compressible && { vary: "Accept-Encoding" }),
+          },
+        })
+      }
+      const sendGzip = entry.gzip !== undefined && acceptsGzip(request.headers.get("accept-encoding") ?? "")
+      const payload = sendGzip ? entry.gzip! : entry.raw
+      const headers: Record<string, string> = {
+        "content-length": String(payload.byteLength),
+        "content-type": entry.contentType,
+        "cache-control": cacheControl,
+        etag: entry.etag,
+        ...(entry.compressible && { vary: "Accept-Encoding" }),
+        ...(sendGzip && { "content-encoding": "gzip" }),
+      }
+      return new Response(request.method === "HEAD" ? null : payload, { status: 200, headers })
+    }
+
+    const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`
+    if (readMethod && matchesEtag(request.headers.get("if-none-match"), etag)) {
+      return new Response(null, {
+        status: 304,
         headers: {
-          "content-length": String(content.size),
-          "content-type": types[extname(asset).slice(1)] ?? "application/octet-stream",
-          "cache-control": page ? "no-cache" : "public, max-age=31536000, immutable",
+          etag,
+          "cache-control": cacheControl,
+          ...(compressible && { vary: "Accept-Encoding" }),
         },
       })
     }
-    return text(404, page ? "no client build: vp build in packages/client" : "not found", {
-      "content-type": "text/plain",
+    return new Response(request.method === "HEAD" ? null : content, {
+      headers: {
+        "content-length": String(stat.size),
+        "content-type": contentType,
+        "cache-control": cacheControl,
+        etag,
+        ...(compressible && { vary: "Accept-Encoding" }),
+      },
     })
   }
 }
