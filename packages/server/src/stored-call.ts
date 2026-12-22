@@ -6,6 +6,11 @@ import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 const MIN_BLOB_BYTES = 128
 const OBJECT_ID_RE = /^[0-9a-f]{64}$/
 const utf8 = new TextEncoder()
+const hasBunCrypto = typeof Bun !== "undefined" && typeof Bun.CryptoHasher === "function"
+const hashUtf8Bytes = (bytes: Uint8Array): ObjectId =>
+  hasBunCrypto
+    ? ObjectId.make(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), { disableChecks: true })
+    : hashBytes(bytes)
 const isRecord = (v: unknown): v is Schema.JsonObject => v !== null && typeof v === "object" && !Array.isArray(v)
 const hasExactKeys = (obj: Schema.JsonObject, count: number): boolean => {
   let n = 0
@@ -42,7 +47,7 @@ export function dehydrateCall(call: FiledCall) {
     if (!wellFormedText(s)) return s
     const bytes = utf8.encode(s)
     if (bytes.length < MIN_BLOB_BYTES) return s
-    const id = hashBytes(bytes)
+    const id = hashUtf8Bytes(bytes)
     objects.set(id, s)
     return { $text: id }
   }
