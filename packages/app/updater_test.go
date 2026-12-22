@@ -158,6 +158,64 @@ func TestUpdaterStateMachineLifecycle(t *testing.T) {
 	}
 }
 
+// The scheduled check comes ten seconds after launch, while the reader may already be on the update an earlier check
+// found: a download asked for then starts, and the check's answer leaves it alone.
+func TestUpdaterDownloadStartsDuringCheck(t *testing.T) {
+	for _, answer := range []struct {
+		name string
+		up   *checkedUpdate
+		err  error
+	}{
+		{"same version", &checkedUpdate{Version: "0.16.0", Handle: "second"}, nil},
+		{"up to date", nil, nil},
+		{"failure", nil, errors.New("offline")},
+	} {
+		t.Run(answer.name, func(t *testing.T) {
+			checks := 0
+			checking, answered, fetched := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			m, _, _ := newTestUpdater(&fakeUpdateBackend{
+				platform: "desktop", supportsAuto: true, current: "0.15.0", enabled: true,
+				checkFn: func(context.Context) (*checkedUpdate, error) {
+					if checks++; checks == 1 {
+						return &checkedUpdate{Version: "0.16.0", Handle: "first"}, nil
+					}
+					close(checking)
+					<-answered
+					return answer.up, answer.err
+				},
+				downloadFn: func(_ context.Context, handle any, progress func(int64, int64)) error {
+					if handle != "first" {
+						t.Errorf("downloads %v", handle)
+					}
+					progress(40, 100)
+					<-fetched
+					progress(100, 100)
+					return nil
+				},
+			})
+			if _, err := m.Check(true); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() { _, _ = m.Check(false); close(done) }()
+			<-checking
+			if err := m.Download(); err != nil {
+				t.Fatal(err)
+			}
+			if s := m.State().Status; s != "downloading" {
+				t.Fatalf("a download asked for during a check is dropped: %s", s)
+			}
+			close(answered)
+			<-done
+			if s := m.State(); s.Status != "downloading" || s.Version != "0.16.0" || s.Checking {
+				t.Fatalf("the check's answer moved the download: %+v", s)
+			}
+			close(fetched)
+			waitForStatus(t, m, "downloaded")
+		})
+	}
+}
+
 func TestUpdaterBackgroundFailureStaysQuiet(t *testing.T) {
 	b := &fakeUpdateBackend{
 		platform: "desktop",

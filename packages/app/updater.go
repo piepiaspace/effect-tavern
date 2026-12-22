@@ -95,6 +95,8 @@ type updaterManager struct {
 	backend updateBackend
 	state   UpdateState
 	pending any
+	// downloads counts the downloads started, for a check to see that one began while it was asking.
+	downloads int
 
 	// Hooks overridden in tests.
 	broadcastState func(UpdateState)
@@ -290,6 +292,7 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 		return snap, nil
 	}
 	prev := m.state
+	downloads := m.downloads
 	m.state.Checking = true
 	checkingSnap := m.state
 	m.mu.Unlock()
@@ -305,6 +308,14 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 
 	m.mu.Lock()
 	m.state.Checking = false
+	if m.downloads != downloads {
+		// The reader took the update already found while this check was asking: the state is the download's now.
+		snap := m.state
+		m.broadcastState(snap)
+		m.mu.Unlock()
+		m.logf("update check (manual=%v) gave way to a download: %v", manual, err)
+		return snap, nil
+	}
 	if err != nil {
 		m.logf("update check failed (manual=%v): %v", manual, err)
 		if !manual {
@@ -374,10 +385,10 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 	}
 	shouldAutoDownload := !manual && !up.AlreadyDownloaded && m.state.AutoDownload && m.state.SupportsAutoDownload
 	snap := m.state
+	m.broadcastState(snap) // under the lock, so that it is not told after the download it allows
 	m.mu.Unlock()
 
 	m.logf("update found: version=%s alreadyDownloaded=%v autoDownload=%v", up.Version, up.AlreadyDownloaded, shouldAutoDownload)
-	m.broadcastState(snap)
 	if shouldAutoDownload {
 		_ = m.Download()
 	}
@@ -390,7 +401,7 @@ func (m *updaterManager) Download() error {
 		m.mu.Unlock()
 		return errors.New("updates are disabled")
 	}
-	if m.state.Checking || m.state.Status == "downloading" || m.state.Status == "downloaded" {
+	if m.state.Status == "downloading" || m.state.Status == "downloaded" {
 		m.mu.Unlock()
 		return nil
 	}
@@ -400,16 +411,16 @@ func (m *updaterManager) Download() error {
 	}
 	handle := m.pending
 	version := m.state.Version
+	m.downloads++
 	m.state.Status = "downloading"
 	m.state.Downloaded = 0
 	m.state.Total = 0
 	m.state.Error = ""
 	m.state.ErrorCode = ""
 	m.state.NeedsInstallPermission = false
-	snap := m.state
+	m.broadcastState(m.state)
 	m.mu.Unlock()
 
-	m.broadcastState(snap)
 	m.logf("starting download for version=%s proxy=%s", version, sanitizedProxySummary(defaultAppProxy()))
 
 	go func() {
