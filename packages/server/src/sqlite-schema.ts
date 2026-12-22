@@ -103,6 +103,16 @@ const steps: readonly UpgradeStep[] = [
         where key in ('lookup','narrate','polish','record','theater','dream') and type = 'true'
       )) where policy is not null;`),
   },
+  // v38 -> v39: some SQLite builds stored the modes as a string, losing offstage.
+  // Only an enabled dream proves offstage was open.
+  {
+    run: (db) =>
+      db.exec(`
+      update node set json = json_set(json, '$.frozenPlan',
+        json_set(json_extract(json, '$.frozenPlan'), '$.offstage',
+          json(case json_extract(json_extract(json, '$.frozenPlan'), '$.dream') when 'direct' then 'true' else 'false' end)))
+      where json_type(json, '$.frozenPlan') = 'text';`),
+  },
 ]
 
 export const latest = baseline + steps.length

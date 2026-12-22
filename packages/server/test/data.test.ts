@@ -523,3 +523,31 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
     db.close()
   }
 })
+
+test("v39 restores the frozen plan stored as text by v38", () => {
+  const db = new Database(":memory:")
+  try {
+    upgrade(db, 0)
+    db.exec("pragma user_version = 38; insert into story (id, card, updated) values (1, 'card', 0)")
+    const modes = { lookup: "direct", narrate: "direct", polish: "off", record: "off", theater: "off" }
+    const plans = [
+      { ...modes, dream: "off", offstage: false },
+      { ...modes, dream: "direct", offstage: true },
+      { ...modes, dream: "off", offstage: true },
+    ]
+    for (const [id, { offstage, ...plan }] of plans.entries()) {
+      const frozenPlan = id === 2 ? { ...plan, offstage } : JSON.stringify(plan)
+      db.query("insert into node (story, id, json) values (1, ?, ?)").run(id, JSON.stringify({ frozenPlan, reply: [] }))
+    }
+    upgrade(db, 38)
+    assert.deepEqual(
+      db
+        .query("select json from node order by id")
+        .values()
+        .map(([v]) => JSON.parse(String(v))),
+      plans.map((frozenPlan) => ({ frozenPlan, reply: [] })),
+    )
+  } finally {
+    db.close()
+  }
+})
