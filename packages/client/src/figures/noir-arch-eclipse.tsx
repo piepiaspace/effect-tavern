@@ -3,7 +3,6 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import { svgArtwork, type HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
-import { t } from "../i18n.ts"
 import artworkRaw from "./noir-arch-eclipse.svg?raw"
 
 const CX = 512
@@ -45,6 +44,13 @@ export const noirArchEclipse: HomeFigure = {
     cornerY: 590,
     axisX: [560, 632],
     axisY: [560, 632],
+  },
+  readout: {
+    message: "home.eclipseReadout",
+    values: (s) => ({
+      coverage: Math.max(0, Math.min(100, Math.round(92 - Math.hypot(s.px, s.py) * 34))),
+      scale: (1 + s.iris * 0.35).toFixed(2),
+    }),
   },
   ExtraHairline,
   Artwork,
@@ -102,10 +108,6 @@ export const noirArchEclipse: HomeFigure = {
         if (orbitInner && dirty("dash", dash, 0.15)) {
           orbitInner.style.strokeDashoffset = dash.toFixed(1)
         }
-      },
-      readout: (s) => {
-        const cov = Math.max(0, Math.min(100, Math.round(92 - Math.hypot(s.px, s.py) * 34)))
-        return t("home.eclipseReadout", { coverage: cov, scale: (1 + s.iris * 0.35).toFixed(2) })
       },
     }
   },

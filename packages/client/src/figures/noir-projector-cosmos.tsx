@@ -3,7 +3,6 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import { svgArtwork, type HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
-import { t } from "../i18n.ts"
 import artworkRaw from "./noir-projector-cosmos.svg?raw"
 
 const CX = 512
@@ -49,6 +48,13 @@ export const noirProjectorCosmos: HomeFigure = {
     cornerY: 590,
     axisX: [570, 636],
     axisY: [570, 636],
+  },
+  readout: {
+    message: "home.reelReadout",
+    values: (s) => ({
+      angle: (((Math.round(s.theta) % 360) + 360) % 360).toString().padStart(3, "0"),
+      scale: (1 + s.iris * 0.4).toFixed(2),
+    }),
   },
   ExtraHairline,
   Artwork,
@@ -116,10 +122,6 @@ export const noirProjectorCosmos: HomeFigure = {
         if (orbitInner && dirty("dash", dash, 0.15)) {
           orbitInner.style.strokeDashoffset = dash.toFixed(1)
         }
-      },
-      readout: (s) => {
-        const deg = (((Math.round(s.theta) % 360) + 360) % 360).toString().padStart(3, "0")
-        return t("home.reelReadout", { angle: deg, scale: (1 + s.iris * 0.4).toFixed(2) })
       },
     }
   },

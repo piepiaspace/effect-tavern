@@ -3,7 +3,7 @@
 // `x18n check` (x18n.config.ts, in `verify`) reports a key used but not declared, declared but unused, or missing in
 // a locale. `t("side.stories")` is a dotted path into the dictionary, checked at the type level; a message with
 // `{name}` holes takes its values as the second argument. `t` reads the `locale` signal, so a word read in JSX, a
-// memo or an effect follows a switch; a module-level constant does not, so tables of words are functions. The pick
+// memo or an effect's compute follows a switch; a module-level constant does not, so tables of words are functions. The pick
 // is the device's, like the theme (theme.ts): `system`, `zh-CN` or `en`, kept by the app's host (mygo.App.SetLocale)
 // or in localStorage; without one, the browser's language (any Chinese is zh-CN, else en); under Bun (tests) zh-CN.
 import { createSignal } from "solid-js"
@@ -139,17 +139,24 @@ const leaf = (dict: Dict, key: string): string | undefined => {
   }
   return typeof v === "string" ? v : undefined
 }
-/** The word under `key` in the locale in force (the source's when the locale lacks it), its `{holes}` filled. A
- *  counted hole `{n|node|nodes}` is the number and the form `Intl.PluralRules` picks for it: the first for "one",
- *  the second otherwise (English needs no more; Chinese writes a bare `{n}`). x18n.config.ts reads it as `{n}`. */
-export const t = (key: Key, params?: Record<string, string | number>): string => {
-  const l = locale()
+type Params = Record<string, string | number>
+/** The message under `key` in `l` (the source's when `l` lacks it), as what fills its `{holes}`. A counted hole `{n|node|nodes}` is the number and the form
+ *  `Intl.PluralRules` picks for it: the first for "one", the second otherwise (English needs no more; Chinese writes a
+ *  bare `{n}`). x18n.config.ts reads it as `{n}`. */
+const phraseIn = (l: Locale, key: Key): ((params?: Params) => string) => {
   const s = leaf(DICTS[l], key) ?? leaf(zh, key) ?? key
-  if (!params) return s
-  return s.replace(/\{(\w+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g, (hole, name: string, one?: string, other?: string) => {
-    if (!(name in params)) return hole
-    const v = params[name]
-    if (one === undefined) return String(v)
-    return `${v} ${new Intl.PluralRules(l).select(Number(v)) === "one" ? one : other}`
-  })
+  return (params) =>
+    !params
+      ? s
+      : s.replace(/\{(\w+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g, (hole, name: string, one?: string, other?: string) => {
+          if (!(name in params)) return hole
+          const v = params[name]
+          if (one === undefined) return String(v)
+          return `${v} ${new Intl.PluralRules(l).select(Number(v)) === "one" ? one : other}`
+        })
 }
+/** The message under `key` in the locale in force, to fill later: the locale is read here and not by the filling, so
+ *  text written by hand, frame by frame, takes its phrase in an effect's compute and fills it wherever it writes. */
+export const phrase = (key: Key): ((params?: Params) => string) => phraseIn(locale(), key)
+/** The word under `key`, its holes filled: for JSX, a memo, an effect's compute, or a moment (a toast, a question). */
+export const t = (key: Key, params?: Params): string => phrase(key)(params)
