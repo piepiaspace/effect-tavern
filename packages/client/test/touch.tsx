@@ -41,7 +41,6 @@ import "../src/app.css"
 
 const coarse = matchMedia("(pointer: coarse)").matches
 const fixture = createBrowserFixture({
-  begin: { attribution: { fallbackFlashes: false } },
   prefix: coarse ? "coarse" : "fine",
 })
 const { check } = fixture
@@ -281,6 +280,8 @@ const run = async () => {
   const [wrapped, single, wrappedMan, singleMan] = tagRows.querySelectorAll<HTMLElement>(
     ".workspace-tags, .tagman-chips",
   )
+  // the workspace's row holds its first tag and no second, whatever the machine's font measures
+  wrapped.style.width = `${wrapped.querySelector(".chip")!.getBoundingClientRect().width + 10}px`
   for (const [name, row] of [
     ["the workspace's tags", wrapped],
     ["the tag manager's chips", wrappedMan],

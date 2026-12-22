@@ -1,0 +1,90 @@
+// Every page the app has, opened once in the whole App over a real library (test/ui.ts): the list is the app's own
+// (stage-sync.ts `PAGE_TIER`, the settings' sections, the workshop's and the card page's tabs), so a page added there is
+// opened here the day it is written, under the gate every fixture runs under (test/diagnostics.ts). A page that needs a
+// subject to stand on says in `ways` how it is reached; one that takes an id does not compile without.
+import "../src/theme.ts"
+import { render } from "@solidjs/web"
+import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { App } from "../src/App.tsx"
+import { registry } from "../src/atom.ts"
+import { openCalls, sendFirst } from "../src/chat-pages.ts"
+import { held, running } from "../src/chat-state.ts"
+import { boot, CARD_TABS, editCard, open, openStory, requestCardTab, toHome, WORKSHOP_TABS } from "../src/pages.ts"
+import { openPromptTree } from "../src/prompt-tree-state.ts"
+import { openSettings, SECTION_GROUPS } from "../src/settings-navigation.ts"
+import { kindOf, PAGE_TIER, type PageKind } from "../src/stage-sync.ts"
+import { page, type Page } from "../src/tab-state.ts"
+import { log } from "../src/turn-state.ts"
+import { runBrowserFixture } from "./fixture-runner.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
+import "../src/app.css"
+
+const FERRY = CardId.make("ferry")
+const visited: string[] = []
+
+runBrowserFixture(
+  async ({ check, post }) => {
+    const send = async (path: string, body: BodyInit, story?: StoryId) => {
+      const res = await post("/api" + path, {
+        method: "POST",
+        body,
+        ...(story !== undefined && { headers: { "x-tavern-story": String(story) } }),
+      })
+      const text = await res.text()
+      if (!res.ok) throw new Error(`${path}: ${text}`)
+      return text
+    }
+    await send("/cards", await (await post("/__fixture/ferry.zip")).arrayBuffer())
+    const { current: story } = JSON.parse(await send("/stories", JSON.stringify({ card: FERRY }))) as {
+      current: StoryId
+    }
+    await send("/", JSON.stringify({ kind: "greet" }), story)
+    await send("/", JSON.stringify({ kind: "advance", input: { text: "上船。" } }), story)
+
+    globalThis.fetch = tracked(post)
+    await boot()
+    render(() => <App />, document.getElementById("root")!)
+    touch()
+    await quiet()
+
+    const chat = async () => {
+      if (registry.get(held) !== null) return
+      await sendFirst({ text: "你好" })
+      await until(() => registry.get(held)?.log.head != null && !registry.get(running))
+    }
+    type Ways = Record<Exclude<PageKind, Page>, () => unknown> & Partial<Record<PageKind, () => unknown>>
+    const ways: Ways = {
+      home: toHome,
+      reader: () => {},
+      chat,
+      calls: async () => {
+        await chat()
+        openCalls(registry.get(held)!.log.head!)
+      },
+      inspect: () => open({ inspect: registry.get(log).head! }),
+      manuscript: () => editCard(FERRY),
+      "prompt-tree": () => openPromptTree({ owner: "play", cardId: FERRY, storyId: story }),
+    }
+    const visit = async (kind: PageKind, name: string, go: () => unknown) => {
+      await openStory(story)
+      await go()
+      check(
+        await until(() => kindOf(registry.get(page)) === kind),
+        `${name} opens, not ${JSON.stringify(registry.get(page))}`,
+      )
+      await quiet()
+      visited.push(name)
+    }
+    for (const kind of Object.keys(PAGE_TIER) as PageKind[])
+      await visit(kind, kind, ways[kind] ?? (() => open(kind as Extract<Page, string>)))
+    for (const section of SECTION_GROUPS.flat())
+      await visit("settings", `settings/${section}`, () => openSettings(section))
+    for (const tab of WORKSHOP_TABS) await visit("manuscript", `manuscript/${tab}`, () => editCard(FERRY, tab))
+    for (const tab of CARD_TABS)
+      await visit("card", `card/${tab}`, () => {
+        requestCardTab(tab)
+        open("card")
+      })
+  },
+  { snapshot: () => visited },
+)

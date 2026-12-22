@@ -83,6 +83,7 @@ import { DEFAULT_FROZEN_PLAN } from "@effect-tavern/runtime/src/plan.ts"
 const plan = { ...DEFAULT_FROZEN_PLAN, polish: "off", record: "agent" } as const
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
+import { settingsRead } from "./settings-reads.ts"
 import { Check, Plus } from "../src/icons.tsx"
 import "../src/app.css"
 
@@ -111,6 +112,7 @@ let cpStanding:
 const cpCalls: string[] = []
 let stopCalls = 0
 let releaseStop: (() => void) | undefined
+let refusePick = false
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (typeof init?.body === "string") requests.push(init.body)
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -122,6 +124,12 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({ stopped: "halted" })
   }
   if (url.endsWith("/stories")) return Response.json(registry.get(stories))
+  if (init?.method === "PATCH" && url.endsWith("/stories/1"))
+    return refusePick
+      ? Response.json({ message: "refused" }, { status: 500 })
+      : Response.json({ story: registry.get(stories)!.stories.find((s) => s.id === 1) })
+  const settings = (init?.method ?? "GET") === "GET" ? settingsRead(url) : undefined
+  if (settings) return settings
   if (url.includes("/checkpoints/hat/h-cp")) {
     if ((init?.method ?? "GET") === "GET") {
       cpCalls.push("GET")
@@ -636,6 +644,18 @@ const run = async () => {
   const pickPersona = await agent.act({ steps: [{ ref: "选择人设", action: "setValue", args: ["阿青"] }] })
   await quiet()
   check(pickPersona.ok && !document.querySelector('[role="listbox"]'), `persona picker: ${pickPersona.error?.message}`)
+  // The picker has closed by the time a pick is refused: a notice says so.
+  refusePick = true
+  openPicker()
+  await quiet()
+  await agent.act({ steps: [{ ref: "选择人设", action: "setValue", args: ["阿青"] }] })
+  check(
+    await until(() => document.querySelector(".app-toast-desc")?.textContent === t("common.saveFailed")),
+    "a refused persona pick is said",
+  )
+  refusePick = false
+  document.querySelector<HTMLButtonElement>(".app-toast-close")?.click()
+  await quiet()
   registry.set(tabs, prevTabs)
 
   // Settlement, StageMenu, head-interrupted settlement, and Composer send/stop availability.

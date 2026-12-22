@@ -16,10 +16,9 @@ import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // `sunny1` (`潮位 = 0` invalidates descendants and returns ferryman to `calm` on `sunny2` and live Reader) -> `location.reload()` +
 // controllable `404` broken image (`mediaControl({ fail })` -> calm alt-text fallback) -> custom-ID `theater` product
 // (`custom_sketch` deduplicated out of generic `<Theater>`, initial `Demand` menu, `<Die />` re-roll, empty `[]` and
-// out-of-range rows returning to `Demand`) -> zero unnamed controls and zero `@solidjs/diagnostics` warnings.
+// out-of-range rows returning to `Demand`) -> zero unnamed controls.
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { App } from "../src/App.tsx"
 import { t } from "../src/i18n.ts"
@@ -35,7 +34,7 @@ import { fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStor
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { mediaControl, postResult, waitForMedia } from "./media-transport.ts"
-import { quiet, touch, tracked, until, defects } from "./settle.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 const STATE_KEY = "media-ui-reload-state"
@@ -67,9 +66,6 @@ const modelControl = async (body: {
   })
   if (!res.ok) throw new Error(`/__fixture/model failed: HTTP ${res.status}`)
 }
-
-const bridge = installDiagnosticsBridge()
-bridge.begin({ attribution: { fallbackFlashes: false } })
 
 const savedRaw = sessionStorage.getItem(STATE_KEY)
 const saved: { phase: "story" | "reloaded"; failures: string[] } | null = savedRaw ? JSON.parse(savedRaw) : null
@@ -455,11 +451,6 @@ const runGallery = async (isDesktop: boolean) => {
 
   // The story runs in a fresh document: the gallery above decoded all six pictures, and a document reuses the images it
   // holds, so (c)'s held illustration must be this document's first request for its file.
-  const galleryDiagnostics = defects(bridge.end().diagnostics)
-  check(
-    galleryDiagnostics.length === 0,
-    `unexpected Solid diagnostics in the gallery: ${JSON.stringify(galleryDiagnostics)}`,
-  )
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ phase: "story", failures }))
   location.reload()
 }
@@ -948,8 +939,6 @@ const runStory = async (isDesktop: boolean) => {
 
   // ── Pre-reload checks + arm controllable `404` broken image for (g) `location.reload()` ──
   visibleControlsHaveNames("pre-reload")
-  const preDiagnostics = defects(bridge.end().diagnostics)
-  check(preDiagnostics.length === 0, `unexpected Solid diagnostics before reload: ${JSON.stringify(preDiagnostics)}`)
 
   await mediaControl({
     clear: "requests",
@@ -1199,10 +1188,8 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   await mount(true)
   check(await until(() => !!letter()), "remount restores the historical letter")
 
-  // ── (i) Final accessibility snapshot + Solid 2.0 diagnostics check ──
+  // ── (i) Final accessibility snapshot ──
   visibleControlsHaveNames("final")
-  const postDiagnostics = defects(bridge.end().diagnostics)
-  check(postDiagnostics.length === 0, `unexpected Solid diagnostics after reload: ${JSON.stringify(postDiagnostics)}`)
 
   const finalSnapshot = agent.snapshot().filter((e) => !e.offPage)
   await postResult({ failures, snapshot: finalSnapshot })

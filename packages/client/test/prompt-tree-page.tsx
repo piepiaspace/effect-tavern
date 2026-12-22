@@ -4,7 +4,6 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { previewNarrate } from "@effect-tavern/runtime/src/preview.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createSignal, flush } from "solid-js"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
 import { t } from "../src/i18n.ts"
@@ -17,7 +16,8 @@ import { page, tabs, type Tab } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, tracked, until, defects } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
+import { settingsRead } from "./settings-reads.ts"
 import "../src/app.css"
 
 const post = globalThis.fetch
@@ -120,6 +120,8 @@ globalThis.fetch = tracked(async (input, init) => {
     await holdNodes
     return Response.json({ nodes: storyPath, head: 6 })
   }
+  const settings = init?.method === "POST" ? undefined : settingsRead(url)
+  if (settings) return settings
   if (typeof init?.body !== "string") throw Error("Expected preview request")
   const req = JSON.parse(init.body)
   requests.push(req)
@@ -150,8 +152,6 @@ globalThis.fetch = tracked(async (input, init) => {
 })
 
 async function run() {
-  const bridge = installDiagnosticsBridge()
-  bridge.begin()
   try {
     selectTab(1)
     registry.set(stories, { current: StoryId.make(3), stories: [] })
@@ -526,7 +526,6 @@ async function run() {
   } catch (e) {
     failures.push(String(e))
   }
-  for (const d of defects(bridge.end().diagnostics)) failures.push(`${d.code} ${d.message}`)
   await post("/result", { method: "POST", body: JSON.stringify({ failures, snapshot: [] }) })
 }
 void run()

@@ -1,4 +1,3 @@
-import { CLOCKED } from "./clocked.ts"
 // What a browser fixture waits for instead of a fixed delay: a condition, checked every frame, or the page at rest.
 const frame = () => new Promise<number>((r) => requestAnimationFrame(r))
 /** The waits that ran out: test/ui.ts reads them from a page that never got to report. */
@@ -97,7 +96,3 @@ export const touch = () => {
   Object.defineProperty(navigator, "userActivation", { configurable: true, value: { hasBeenActive: true } })
   document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))
 }
-
-/** What a fixture's diagnostics gate fails on: all but the `CLOCKED` ones. */
-export const defects = <D extends { code: string }>(found: readonly D[]): D[] =>
-  found.filter((d) => !(CLOCKED as readonly string[]).includes(d.code))

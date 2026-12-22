@@ -11,7 +11,6 @@ import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/pro
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import "../src/theme.ts"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { App } from "../src/App.tsx"
 import { runReaderControl } from "../src/frontend/snapshot.ts"
@@ -25,7 +24,7 @@ import { turn } from "../src/turn.ts"
 import { wide } from "../src/viewport.ts"
 import { importCard } from "../src/wire.ts"
 import { postResult } from "./media-transport.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import type { InputCommand } from "./ui.ts"
 import "../src/app.css"
 
@@ -256,9 +255,6 @@ const pressBegin = async () => {
 }
 
 const run = async () => {
-  const bridge = installDiagnosticsBridge()
-  bridge.begin()
-
   // 1. A fold in a fixed box, the box clipped short of its end: a real tap on the summary opens it and another closes
   //    it; open, the guest's own document scrolls, and the box never moves.
   {
@@ -612,9 +608,6 @@ const run = async () => {
     if (after) require(after.born === born, "the stream document never reloaded")
     require(native().length === 0, "and no native flow came back")
   }
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  require(diagnostics.length === 0, `Solid diagnostics clean: ${JSON.stringify(diagnostics)}`)
 }
 
 void run()

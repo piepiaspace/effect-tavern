@@ -1,5 +1,4 @@
 // Real editors and the HTTP/SQLite library. The second editor uses the same HTTP endpoints.
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
@@ -17,11 +16,9 @@ import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
 import { ManuscriptPage } from "../src/workshop.tsx"
-import { defects, quiet, tracked, until, withheld } from "./settle.ts"
+import { quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
 const network = globalThis.fetch
 const requests: { path: string; method: string; body?: string; status: number }[] = []
 let failRead = ""
@@ -557,9 +554,6 @@ const run = async () => {
   )
   close()
   check(await until(span), "Back restores the same card preview")
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
 void run()

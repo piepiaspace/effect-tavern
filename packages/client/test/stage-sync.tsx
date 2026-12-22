@@ -2,7 +2,6 @@
 // whose card draws a view with a stylesheet. While the manuscript autosaves the card (its stylesheet changed too) or
 // the settings page edits the story's pack, the covered reader asks for neither `/api/card` nor `/api/nodes`; closing
 // back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts).
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
@@ -13,11 +12,9 @@ import { log } from "../src/turn-state.ts"
 import { page } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import { saveCard, wholeCard } from "../src/wire.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
 const network = globalThis.fetch.bind(globalThis)
 const reads: string[] = []
 const writes: string[] = []
@@ -155,9 +152,6 @@ const run = async () => {
     Boolean(frameBefore && hudFrame() === frameBefore),
     "the mounted view keeps its iframe instance across a card read that left it unchanged",
   )
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
 void run()

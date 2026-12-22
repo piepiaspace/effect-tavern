@@ -34,6 +34,7 @@ import {
   showCard,
   takeWorkshopTarget,
   toReader,
+  WORKSHOP_TABS,
   type WorkshopTab,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
@@ -136,7 +137,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
 }
 type Desk = ReturnType<typeof desk>
 
-const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts", "source"]
 const TAB_LABEL: Record<WorkshopTab, Key> = {
   card: "workshop.tabCard",
   prompts: "prompts.tab",

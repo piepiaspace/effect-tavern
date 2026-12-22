@@ -6,7 +6,6 @@ import type { InFlightDraftView } from "@effect-tavern/runtime/src/frontend/prot
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { App } from "../src/App.tsx"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, showCard } from "../src/pages.ts"
@@ -18,7 +17,7 @@ import { revealing } from "../src/reveal.ts"
 import { registry } from "../src/atom.ts"
 import { tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import { t } from "../src/i18n.ts"
 import "../src/app.css"
@@ -325,9 +324,6 @@ const leaveAndReturn = async (label: string, mounted: Set<Element>) => {
 }
 
 const run = async () => {
-  const bridge = installDiagnosticsBridge()
-  bridge.begin()
-
   // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, draft:delta, and the declared
   //    box it keeps whatever its content does.
   {
@@ -947,9 +943,6 @@ views:
     require(roundtripped.byteLength === wavBytes.byteLength &&
       roundtripped.every((b, i) => b === wavBytes[i]), "exported .zip carries identical audio/chime.wav bytes")
   }
-
-  const diags = defects(bridge.end().diagnostics)
-  require(diags.length === 0, `Solid diagnostics clean: ${JSON.stringify(diags)}`)
 }
 
 void run()

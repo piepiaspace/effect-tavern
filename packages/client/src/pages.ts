@@ -39,7 +39,8 @@ export const reached = async (go: () => unknown): Promise<boolean> => {
   return mine()
 }
 
-export type CardTab = "opening" | "gallery"
+export const CARD_TABS = ["opening", "gallery"] as const
+export type CardTab = (typeof CARD_TABS)[number]
 let pendingCardTab: { card: CardId | "*"; tab: CardTab } | null = null
 export const cardTabReq = Atom.make(0).pipe(Atom.keepAlive)
 export const peekCardTab = () => pendingCardTab
@@ -218,7 +219,8 @@ export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => 
 export const editCard = (id: CardId, tab: WorkshopTab = "card", draft?: DraftUndo): Promise<void> =>
   onCard(id, "manuscript", () => false, { tab, draft })
 
-export type WorkshopTab = "card" | "prompts" | "source"
+export const WORKSHOP_TABS = ["card", "prompts", "source"] as const
+export type WorkshopTab = (typeof WORKSHOP_TABS)[number]
 type DraftUndo = { id: string; summary: string }
 type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
 let workshopTarget: WorkshopTarget | undefined

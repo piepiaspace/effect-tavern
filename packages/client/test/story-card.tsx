@@ -26,7 +26,7 @@ import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const fixture = createBrowserFixture({ begin: { attribution: { fallbackFlashes: false } } })
+const fixture = createBrowserFixture()
 const { failures, check } = fixture
 const agent = createAgent({ allow: () => true })
 

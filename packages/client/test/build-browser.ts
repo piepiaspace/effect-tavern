@@ -14,11 +14,20 @@ const lobeIconsDir = join(clientRoot, "node_modules/@lobehub/icons-static-svg/ic
 /** Where the runner serves what a build wrote (its chunks, fonts and style sheets). */
 export const BUILT = "/__build/"
 
+/** Every fixture's first import, whoever writes it: its diagnostics are the runner's to read (test/diagnostics.ts). */
+const gate = {
+  name: "fixture-diagnostics",
+  enforce: "pre" as const,
+  transform: (code: string, id: string) =>
+    fixtures.has(id) ? { code: `import "${join(clientRoot, "test/diagnostics.ts")}";${code}`, map: null } : undefined,
+}
+const fixtures = new Set<string>()
 /** Solid's own dev build: the strict reads and lost input it reports are what a person sees in the console. */
 const config: InlineConfig = {
   configFile: false,
   root: clientRoot,
   plugins: [
+    gate,
     tailwindcss(),
     solid({ dev: true }),
     Icons({
@@ -47,6 +56,7 @@ export async function buildBrowserFixtures(
 ): Promise<{ dir: string; pages: Map<string, string> }> {
   const dir = await mkdtemp(join(tmpdir(), "tavern-ui-"))
   const pages = new Map<string, string>()
+  for (const entry of entries) fixtures.add(join(clientRoot, entry))
   await build({
     ...config,
     base: BUILT,
@@ -87,6 +97,7 @@ export async function buildBrowserFixtures(
 /** One fixture in one file, script and style inline. */
 async function buildStandalone(entry: string): Promise<string> {
   const outDir = await mkdtemp(join(tmpdir(), "tavern-ui-"))
+  fixtures.add(join(clientRoot, entry))
   await build({
     ...config,
     build: {

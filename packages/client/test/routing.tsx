@@ -15,6 +15,7 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
+import { settingsRead } from "./settings-reads.ts"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
@@ -44,7 +45,6 @@ registry.set(hats, [
   },
 ])
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
-openSettings("routing")
 
 const writes: Routing[] = []
 const hatWrites: Hat[] = []
@@ -85,9 +85,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
     return Response.json([...registry.get(hats).filter((h) => h.id !== written.id), written].sort(order))
   }
-  if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
-  return Response.json({})
+  return (method === "GET" ? settingsRead(url) : undefined) ?? Response.json({})
 })
+openSettings("routing")
 
 render(() => <Settings />, document.getElementById("root")!)
 
