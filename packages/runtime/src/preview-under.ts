@@ -7,6 +7,7 @@ import { Schema } from "effect"
 import type { WindowView } from "./budget.ts"
 import { personaLabel, wornPersona, type Card } from "./card.ts"
 import type { Rows } from "./layer.ts"
+import { nameOk } from "./names.ts"
 import { tokens } from "./tokens.ts"
 
 export const PackUnder = Schema.Union([
@@ -21,13 +22,14 @@ export type PackUnder = typeof PackUnder.Type
 export const PersonaUnder = Schema.Union([
   Schema.Struct({
     id: Schema.optionalKey(Schema.String),
-    name: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    label: Schema.optionalKey(Schema.String),
     from: Schema.Literals(["card", "pick", "default"]),
   }),
   Schema.Struct({ none: Schema.String }),
 ]).annotate({
   description:
-    "The player's persona: from card, the card's own; from pick, the one the player picked for this card; from default, the player's default persona. Or none, and why.",
+    "The active persona from the card, the player's pick or their default. Its name binds {{user}}. An unnamed persona may have a display label. Otherwise, none and why.",
 })
 export type PersonaUnder = typeof PersonaUnder.Type
 
@@ -52,9 +54,14 @@ export const packUnder = ({ pack, local }: Rows): PackUnder => {
 
 export const personaUnder = (card: Card, rows: Rows): PersonaUnder => {
   const { persona, useCard } = wornPersona(card, rows.persona)
-  if (useCard) return { name: personaLabel(card.persona), from: "card" }
-  if (persona && "yields" in persona)
-    return { ...(persona.id && { id: persona.id }), name: persona.name, from: persona.yields ? "default" : "pick" }
+  if (persona) {
+    const name = persona.name && nameOk(persona.name) && persona.name.trim()
+    const label = !name && personaLabel(persona)
+    const identity = name ? { name } : label ? { label } : {}
+    if (useCard) return { ...identity, from: "card" }
+    const picked = rows.persona
+    return { ...(picked?.id && { id: picked.id }), ...identity, from: picked?.yields ? "default" : "pick" }
+  }
   if (card.hasPlayerCharacter === false) return { none: "the card has no player character" }
   if (rows.persona === null) return { none: "the player set this card to no persona" }
   return { none: "the player has no default persona and picked none for this card" }

@@ -12,6 +12,7 @@ import type { Hat } from "../src/fragment.ts"
 import type { Rows } from "../src/layer.ts"
 import { prepareHat } from "../src/capabilities/prompt-parts.ts"
 import { previewNarrate, type PreviewNarrateResult } from "../src/preview.ts"
+import { personaUnder } from "../src/preview-under.ts"
 import { makeSession, type Event } from "../src/session.ts"
 import { windowBudget } from "../src/budget.ts"
 import * as Log from "../src/log.ts"
@@ -563,6 +564,55 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
   assert.equal(turnTrace.wiredRole, "user")
 })
 
+test("Only the selected card opening contributes history holes, including under tool wrap", () => {
+  const card: Card = {
+    id: CardId.make("opening-holes"),
+    fiction: [],
+    greetings: [{ text: "{{unused}}" }, { text: "Welcome {{user}}." }],
+    lore: [],
+    guard: [],
+  }
+  const wrap: Hat = { id: HatId.make("wrap"), name: "Wrap", deliver: "tool", wrap: true }
+  for (const hat of [undefined, wrap]) {
+    const opts = {
+      facet: "card",
+      card,
+      rows: {},
+      ...(hat && { hat }),
+      input: { text: "{{literal}}" },
+      connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
+    } as const
+    const holes = (pv: PreviewNarrateResult) => pv.diagnostics.find((d) => d.code === "unfilled_holes")?.holes
+    const opening = previewNarrate({ ...opts, greetingIndex: 1 })
+    assert.equal(Boolean(opening.wrap), Boolean(hat))
+    assert.deepEqual(holes(opening), ["user"])
+    const named = { ...card, persona: { name: "Lin" } }
+    assert.equal(holes(previewNarrate({ ...opts, greetingIndex: 1, card: named })), undefined)
+    const scene = { state: {}, history: [{ id: 0, prose: "{{literal}}" }] }
+    assert.equal(holes(previewNarrate({ ...opts, scene })), undefined)
+  }
+})
+
+test("Preview persona names reflect bindings and labels only summarize unnamed profiles", () => {
+  const card: Card = { id: CardId.make("under"), fiction: [], greetings: [], lore: [], guard: [] }
+  const text = "A traveler. More detail."
+  const unnamed = { ...card, persona: { text } }
+  assert.deepEqual(personaUnder(unnamed, {}), { label: "A traveler.", from: "card" })
+  assert.deepEqual(personaUnder({ ...card, persona: { name: " Lin ", text } }, {}), { name: "Lin", from: "card" })
+  assert.deepEqual(personaUnder(card, { persona: { id: "p", text, name: " Lin ", yields: true } }), {
+    id: "p",
+    name: "Lin",
+    from: "default",
+  })
+  assert.deepEqual(personaUnder(unnamed, { persona: { id: "p", text, name: "" } }), {
+    id: "p",
+    label: "A traveler.",
+    from: "pick",
+  })
+  assert.ok("none" in personaUnder(unnamed, { persona: null }))
+  assert.ok("none" in personaUnder({ ...unnamed, hasPlayerCharacter: false }, {}))
+})
+
 // 6. Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and head `when` vs `events` consistency
 test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and head `when` vs `events` consistency", () => {
   const card: Card = {
@@ -768,7 +818,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
           proseStatus: "generated",
           over: "passage",
           stages: { passage: { status: "failed" } },
-          reply: [{ type: "text", text: "Reply 1." }],
+          reply: [{ type: "text", text: "Reply 1 {{foo}}." }],
           theaters: {},
           record: { patches: [{ op: "replace", path: "/depth", value: 2 }], events: [] },
         },

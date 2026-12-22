@@ -602,7 +602,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   ]
   const assembledText = docs
     .flatMap(({ messages, traces }) => traces.map((tr) => ({ tr, msg: messages[tr.index] })))
-    .filter(({ tr }) => tr.zone !== "history" && tr.zone !== "input")
+    .filter(({ tr }) => (tr.zone !== "history" || Boolean(opening && !scene)) && tr.zone !== "input")
     .flatMap(({ tr, msg }) => {
       const text = plainText(msg)
       if (!tr.spans.length) return [text]

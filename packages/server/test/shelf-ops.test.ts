@@ -171,7 +171,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "default" })
     // the card that gives the player a persona of its own wears it over the default
     assert.deepEqual((await preview(lifeOfPi.id)).persona, {
-      name: "你是居住在平流层浮空城阿斯加德的一名普通市民。",
+      label: "你是居住在平流层浮空城阿斯加德的一名普通市民。",
       from: "card",
     })
 
