@@ -41,6 +41,7 @@ export type LoopbackRuntime = {
 const INLINE_LIMIT = 2 * 1024 * 1024
 const PENDING = Symbol("pending")
 const fatalDecoder = new TextDecoder("utf-8", { fatal: true })
+const utf8Encoder = new TextEncoder()
 
 const mediaType = (contentType: string | null): string => (contentType ?? "").split(";", 1)[0].trim().toLowerCase()
 
@@ -126,12 +127,13 @@ export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, 
     await call
   }
 
-  const answer = async (id: string, ac: AbortController, response: Response) => {
+  const answer = async (id: string, ac: AbortController, response: Response, onHeadSent: () => void) => {
     const head: LoopbackHead = { status: response.status, headers: [...response.headers] }
     const contentType = response.headers.get("content-type")
     if (!response.body) {
       if (isEventStream(contentType)) {
         const body = mygo.source<string>()
+        onHeadSent()
         const call = mygo.callWith("Host.AnswerLoopback", [id, head, body], { signal: ac.signal })
         call.catch(() => ac.abort())
         if (ac.signal.aborted) return
@@ -139,52 +141,75 @@ export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, 
         await call
         return
       }
+      onHeadSent()
       await inlineAnswer(id, ac, head, contentType)
       return
     }
     const reader = response.body.getReader()
     if (isEventStream(contentType)) {
+      onHeadSent()
       await streamAnswer(id, ac, head, reader)
       return
     }
+    type ReadResult = Awaited<ReturnType<typeof reader.read>>
     // Probe whether a non-SSE body is already buffered without blocking open streams.
-    const firstRead = reader.read()
-    const first = await Promise.race([firstRead, microticks()])
+    let first: typeof PENDING | ReadResult
+    let firstRead: ReturnType<typeof reader.read>
+    try {
+      firstRead = reader.read()
+      first = await Promise.race([firstRead, microticks()])
+    } catch (e) {
+      void reader.cancel().catch(() => {})
+      throw e
+    }
     if (ac.signal.aborted) {
       firstRead.catch(() => {})
       void reader.cancel().catch(() => {})
       return
     }
     if (first === PENDING) {
+      onHeadSent()
       await streamAnswer(id, ac, head, reader, undefined, firstRead)
       return
     }
     if (first.done) {
+      onHeadSent()
       await inlineAnswer(id, ac, head, contentType)
       return
     }
     if (first.value.byteLength <= INLINE_LIMIT) {
-      const secondRead = reader.read()
-      const second = await Promise.race([secondRead, microticks()])
+      let second: typeof PENDING | ReadResult
+      let secondRead: ReturnType<typeof reader.read>
+      try {
+        secondRead = reader.read()
+        second = await Promise.race([secondRead, microticks()])
+      } catch (e) {
+        void reader.cancel().catch(() => {})
+        throw e
+      }
       if (ac.signal.aborted) {
         secondRead.catch(() => {})
         void reader.cancel().catch(() => {})
         return
       }
       if (second === PENDING) {
+        onHeadSent()
         await streamAnswer(id, ac, head, reader, first.value, secondRead)
         return
       }
       if (second.done) {
+        onHeadSent()
         await inlineAnswer(id, ac, head, contentType, first.value)
         return
       }
       const combined = new Uint8Array(first.value.byteLength + second.value.byteLength)
       combined.set(first.value, 0)
       combined.set(second.value, first.value.byteLength)
+      onHeadSent()
       await streamAnswer(id, ac, head, reader, combined)
       return
     }
+    onHeadSent()
     await streamAnswer(id, ac, head, reader, first.value)
   }
 
@@ -192,6 +217,7 @@ export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, 
     const ac = new AbortController()
     live.set(m.id, ac)
     let response: Response | undefined
+    let headSent = false
     try {
       const headers = new Headers(m.headers)
       headers.set(VIA_HEADER, VIA_LOOPBACK)
@@ -211,8 +237,20 @@ export const serveLoopback = (mygo: LoopbackRuntime, wire: () => Promise<Wire>, 
         response = failure(503, `Effect Tavern could not answer: ${e instanceof Error ? e.message : String(e)}`)
       }
       if (ac.signal.aborted) return void response.body?.cancel().catch(() => {})
-      await answer(m.id, ac, response)
-    } catch {
+      await answer(m.id, ac, response, () => {
+        headSent = true
+      })
+    } catch (e) {
+      if (!headSent && !ac.signal.aborted) {
+        const msg = `Effect Tavern could not read the response body: ${e instanceof Error ? e.message : String(e)}`
+        await inlineAnswer(
+          m.id,
+          ac,
+          { status: 502, headers: [["content-type", "text/plain; charset=utf-8"]] },
+          "text/plain; charset=utf-8",
+          utf8Encoder.encode(msg),
+        ).catch(() => {})
+      }
       ac.abort()
     } finally {
       live.delete(m.id)

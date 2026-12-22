@@ -408,3 +408,54 @@ test("non-streaming buffered responses inline directly without creating a source
   assert.equal(go.answers[3].head.bodyText, undefined)
   assert.equal(go.answers[3].head.body, undefined)
 })
+
+test("non-SSE body probe failure on first or second read terminates the exchange with 502 instead of hanging", async () => {
+  const go = standInGo()
+  void serveLoopback(
+    go.runtime,
+    async () => async (r) => {
+      const path = new URL(r.url).pathname
+      if (path === "/fail-first") {
+        const body = new ReadableStream<Uint8Array>({
+          pull: () => Promise.reject(new Error("boom on first read")),
+        })
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } })
+      }
+      if (path === "/fail-second") {
+        let pulls = 0
+        const body = new ReadableStream<Uint8Array>({
+          pull: (c) => {
+            if (pulls++ === 0) {
+              c.enqueue(enc.encode('{"partial":'))
+              return
+            }
+            return Promise.reject(new Error("boom on second read"))
+          },
+        })
+        return new Response(body, { status: 200, headers: { "content-type": "application/json" } })
+      }
+      return new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } })
+    },
+    "mygo://localhost/",
+  )
+
+  go.send(request("f1", "{}", "/fail-first"))
+  await go.until(() => go.answers.length === 1)
+  assert.equal(go.answers[0].id, "f1")
+  assert.equal(go.answers[0].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[0].head.status, 502)
+  assert.match(text(go.answers[0]), /boom on first read/)
+
+  go.send(request("f2", "{}", "/fail-second"))
+  await go.until(() => go.answers.length === 2)
+  assert.equal(go.answers[1].id, "f2")
+  assert.equal(go.answers[1].method, "Host.AnswerLoopbackInline")
+  assert.equal(go.answers[1].head.status, 502)
+  assert.match(text(go.answers[1]), /boom on second read/)
+
+  // Subsequent healthy requests continue normally
+  go.send(request("ok1", "{}", "/ok"))
+  await go.until(() => go.answers.length === 3)
+  assert.equal(go.answers[2].head.status, 200)
+  assert.equal(text(go.answers[2]), '{"ok":true}')
+})
