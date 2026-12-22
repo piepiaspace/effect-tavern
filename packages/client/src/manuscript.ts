@@ -26,12 +26,28 @@ import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   cleanReferenceEntry,
   entryModeOf,
-  isMultiLayer,
   promptBaseline,
   uniqueUiId,
   type PromptItem,
   type PromptMode,
 } from "./pack.ts"
+
+/** The workshop tab an edit is read on: the prompts when that is all of the author's words it touches. */
+export const manuscriptTab = (paths: readonly string[]): "card" | "prompts" => {
+  const parts = new Set(paths.map((path) => path.split("/")[1]))
+  const prompts = parts.has("fiction") || parts.has("lore")
+  return prompts && !CARD_TAB.some((part) => parts.has(part)) ? "prompts" : "card"
+}
+const CARD_TAB: readonly (keyof Card)[] = [
+  "title",
+  "summary",
+  "hasPlayerCharacter",
+  "persona",
+  "names",
+  "greetings",
+  "pipeline",
+  "storybook",
+]
 
 export interface Opening {
   key: number
@@ -299,7 +315,6 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
     if (!cleaned) continue
 
     const id = rawLore?.id ?? uniqueUiId(cleaned.id, usedLoreIds)
-    const written = rawLore && loreLayers(rawLore)
     nextLore.push(
       over<LoreEntry>(rawLore ?? { id }, {
         title: undefined,
@@ -309,9 +324,9 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
         sections: undefined,
         ...cleaned,
         id,
-        ...(isMultiLayer(item) && {
+        ...(rawLore?.layers && {
           text: undefined,
-          layers: item.layers!.map((text, i) => (said(text) ? text : written![i])),
+          layers: item.layers?.map((text, i) => (said(text) ? text : rawLore.layers![i])) ?? [item.body],
         }),
         enabled: item.enabled === false ? false : undefined,
         unlock: gateOf(item, rawLore ? loreGate(rawLore) : "none", rawLore?.unlock),

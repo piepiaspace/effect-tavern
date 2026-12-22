@@ -19,7 +19,7 @@ import {
   withCardName,
   type Manuscript,
 } from "../src/manuscript.ts"
-import { awaitsGate, groupedRows, shelfOf, shelve, type PromptItem } from "../src/pack.ts"
+import { awaitsGate, groupedRows, shelfOf, setConditional, setPromptMode, type PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
 const blank: Card = {
@@ -397,6 +397,22 @@ const editing = (card: Card, title: string, change: (item: PromptItem) => void):
   return cardOf(card, { ...m, prompts })
 }
 
+test("A single authored layer stays exclusive of text across edits and gate changes", () => {
+  const card = { ...blank, lore: [{ id: "letter", title: "信", layers: ["旧信"] }] }
+  const next = editing(card, "信", (p) => {
+    p.body = "新信"
+    setConditional(p, true, "")
+    setPromptMode(p, "auto", "card")
+    assert.ok(awaitsGate(p))
+  })
+  assert.deepEqual(next.lore[0].layers, ["新信"])
+  assert.ok(!("text" in next.lore[0]))
+  assert.equal(next.lore[0].activation, "on_demand")
+  assert.deepEqual(next.lore[0].unlock, { any: [] })
+  assert.deepEqual(errors(next), [])
+  assert.ok(awaitsGate(manuscriptOf(next).prompts[0]))
+})
+
 test("Editing an entry's text or its condition in words keeps its gate, group and offer", () => {
   const body = editing(gated, "日记", (p) => (p.body = "第一页被撕掉了。"))
   assert.deepEqual(body.lore[0], {
@@ -415,7 +431,7 @@ test("A condition put on in the GUI closes the entry's gate; taken off, gate and
   const closed = { any: [] }
   const put = (title: string) =>
     editing(gated, title, (p) => {
-      shelve(p, "conditional", "card", "")
+      setConditional(p, true, "")
       p.condition = "入夜后"
     })
   const fiction = put("镇子").fiction[0]
@@ -425,9 +441,9 @@ test("A condition put on in the GUI closes the entry's gate; taken off, gate and
   assert.deepEqual(errors(put("盐引")), [])
 
   const { when: _, condition: __, ...bare } = gated.fiction[2]
-  assert.deepEqual(editing(gated, "醉", (p) => shelve(p, "always", "card", "")).fiction[2], bare)
+  assert.deepEqual(editing(gated, "醉", (p) => setConditional(p, false, "")).fiction[2], bare)
   const back = put("盐引")
-  const off = editing(back, "盐引", (p) => shelve(p, "auto", "card", ""))
+  const off = editing(back, "盐引", (p) => setConditional(p, false, ""))
   assert.ok(!("unlock" in off.lore[1]) && !("condition" in off.lore[1]))
 })
 
@@ -444,7 +460,17 @@ test("A new conditional entry is fiction behind a closed gate", () => {
     playerAccess: false,
     sections: [],
   }
-  shelve(item, "conditional", "card", "祭典那晚")
+  item.narrationOnly = true
+  setConditional(item, true, "祭典那晚")
+  setConditional(item, true, "")
+  assert.equal(item.condition, "祭典那晚")
+  setConditional(item, false, "")
+  assert.equal(item.narrationOnly, true)
+  setConditional(item, true, "祭典那晚")
+  setPromptMode(item, "auto", "card")
+  assert.equal(item.condition, "祭典那晚")
+  assert.equal(shelfOf(item), "conditional")
+  setPromptMode(item, "always", "card")
   const m = manuscriptOf(blank)
   assert.deepEqual(cardOf(blank, { ...m, prompts: [item] }), {
     ...blank,

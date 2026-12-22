@@ -4,7 +4,8 @@ import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.
 import { Button } from "@ui-sdk/solid/button"
 import { useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
-import { editCard, type WorkshopTab } from "./pages.ts"
+import { manuscriptTab } from "./manuscript.ts"
+import { editCard } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
@@ -310,13 +311,6 @@ const report = (error: unknown) =>
         : "common.actionFailed",
     ),
   )
-/** The workshop tab an edit is read on: the prompts when that is all of the author's words it touches. */
-const tabOf = (changes: readonly Change[]): WorkshopTab => {
-  const parts = new Set(changes.map((c) => c.path.split("/")[1]))
-  const prompts = parts.has("fiction") || parts.has("lore")
-  return prompts && !CARD_TAB.some((part) => parts.has(part)) ? "prompts" : "card"
-}
-const CARD_TAB = ["title", "summary", "hasPlayerCharacter", "persona", "names", "greetings", "pipeline", "storybook"]
 const openDraft = async (id: string, failed: (error: unknown) => void) => {
   const tab = activeOf(registry.get(tabs))
   const current = () => tab.id === registry.get(tabs).active
@@ -329,7 +323,7 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
     if (current())
       await editCard(
         row.id,
-        tabOf(changesOf(changes)),
+        manuscriptTab(changesOf(changes).map((change) => change.path)),
         receiptId ? { summary: draft.summary, id: receiptId } : undefined,
       )
   }

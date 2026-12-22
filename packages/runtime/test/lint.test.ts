@@ -824,6 +824,7 @@ test("unwired-condition: a condition in words is said until a gate carries it ou
   assert.deepEqual(said(card, "unwired-condition"), [
     'warn fiction.wish.when: "熟络以后" is not wired yet: the entry stays out of play',
     'warn fiction.bare.when: "熟络以后" has no gate: the entry is in play whatever the state',
+    "warn fiction.parked.when: the entry stays out of play until its gate is wired",
     'warn lore.wish.unlock: "告白以后" is not wired yet: the entry stays out of play',
     'warn lore.bare.unlock: "告白以后" has no gate: the entry is in play whatever the state',
   ])

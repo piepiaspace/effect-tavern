@@ -556,7 +556,7 @@ const run = async () => {
     await quiet()
   }
   const modalHead = () => document.querySelector<HTMLElement>(".prompt-modal-head")!
-  const shelve = async (name: string) => {
+  const pickMode = async (name: string) => {
     ;[...modalHead().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => flat(b.textContent) === name)?.click()
     await quiet()
   }
@@ -601,9 +601,19 @@ const run = async () => {
   fields(t("prompts.groupName"))[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   await quiet()
   check(!fields(t("prompts.groupName")).length, "Enter settles the group's name")
-  await shelve("常驻")
-  check(fields(t("prompts.condition")).length === 0, "常驻 takes the condition off")
-  await shelve("条件")
+  await pickMode("按需")
+  check(
+    fields(t("prompts.hintLabel")).length === 1 && fields(t("prompts.condition"))[0]?.value === "喝了酒的时候",
+    "conditional mode can be switched to on-demand",
+  )
+  await pickMode("常驻")
+  const flipCondition = async () => {
+    document.querySelector<HTMLElement>(`.prompt-field [aria-label="${t("prompts.modeConditional")}"]`)?.click()
+    await quiet()
+  }
+  await flipCondition()
+  check(fields(t("prompts.condition")).length === 0, "the switch takes the condition off")
+  await flipCondition()
   check(fields(t("prompts.condition"))[0]?.value === "喝了酒的时候", "条件 again brings the words back")
   await press("关闭")
   await settled()
@@ -637,6 +647,21 @@ const run = async () => {
   await settled()
   check(tipsy() && !("group" in tipsy()!) && !groupHead("心情"), "a cleared group leaves its entries on their own")
 
+  await filter("条件")
+  await press("新建提示词")
+  await type("提示词标题", "霜降")
+  await type("提示词正文", "窗棂结霜。")
+  await pickMode("手动")
+  await press("关闭")
+  await settled()
+  const frost = last().lore.find((entry) => entry.title === "霜降")
+  check(
+    frost?.access?.model === false &&
+      frost.access.player &&
+      rows("霜降")[0]?.textContent?.includes(t("prompts.waiting")),
+    "a manual entry with a blank condition still waits",
+  )
+
   // handing over saves the desk, then leaves the line in an agent draft's composer, unsent
   await openRow("微醺")
   await type(t("prompts.condition"), "喝了两杯以后")
@@ -653,6 +678,7 @@ const run = async () => {
     line.includes("盐道") &&
       line.includes("made") &&
       line.includes("微醺：喝了两杯以后") &&
+      line.includes(`霜降：${t("prompts.unwritten")}`) &&
       !line.includes("渐渐熟稔时") &&
       registry.get(draftSettings)[chatTab.id]?.mode === "agent",
     `the draft names the card and its waiting entries, for an agent: ${line}`,

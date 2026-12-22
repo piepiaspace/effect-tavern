@@ -5,17 +5,20 @@ import type { Diagnostic } from "./lint.ts"
 
 const unwired = (path: string, condition: string | undefined, gate: Gate): Diagnostic[] => {
   const words = condition?.trim()
-  if (!words || gate === "wired") return []
+  if (gate === "wired" || (!words && gate === "none")) return []
   return [
     {
       rule: "unwired-condition",
       level: "warn",
       path,
-      message:
-        gate === "never"
+      message: !words
+        ? "the entry stays out of play until its gate is wired"
+        : gate === "never"
           ? `"${words}" is not wired yet: the entry stays out of play`
           : `"${words}" has no gate: the entry is in play whatever the state`,
-      hint: "write the gate the condition describes, with the state it reads",
+      hint: !words
+        ? "describe when it should be in play, or disable it"
+        : "write the gate the condition describes, with the state it reads",
     },
   ]
 }

@@ -53,7 +53,8 @@ import {
   paletteLabel,
   promptsOf,
   shelfOf,
-  shelve,
+  setConditional,
+  setPromptMode,
   type PromptItem,
   type PromptMode,
   type PromptOrigin,
@@ -397,10 +398,12 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   // The words taken off with a condition, for the author who puts it back before leaving the editor.
   let spoken = ""
-  const pickShelf = (item: PromptItem, to: PromptShelf) => {
+  const flipCondition = (item: PromptItem) => {
     blurField()
-    const from = source()
-    updateItem(item.id, (draft) => void (spoken = shelve(draft, to, from, spoken)))
+    updateItem(item.id, (draft) => {
+      if (draft.gate) spoken = draft.condition ?? ""
+      setConditional(draft, !draft.gate, spoken)
+    })
   }
 
   const openEditor = (id: string) => (
@@ -697,7 +700,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
               const standing = () => voiced() || item().position === "tail"
               const hasSections = () => item().sections.length > 0
               const canHaveSections = () =>
-                !voiced() && !multiLayer() && item().position !== "tail" && !(conditional() && item().narrationOnly)
+                !voiced() &&
+                !multiLayer() &&
+                item().position !== "tail" &&
+                !(conditional() && item().mode === "always" && item().narrationOnly)
               const canSetPosition = () => !voiced() && !conditional() && item().mode === "always"
               const showResidency = () => {
                 const cur = item()
@@ -731,13 +737,17 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       <Segment
                         small
                         label={t("invoke.mode")}
-                        value={shelfOf(item())}
-                        options={SHELVES[source()].map((m) => ({
+                        value={item().mode}
+                        options={MODES.map((m) => ({
                           value: m,
                           label: modeLabel(m),
                           disabled: standing() && (m === "auto" || m === "manual"),
                         }))}
-                        onPick={(m) => pickShelf(item(), m)}
+                        onPick={(m) => {
+                          blurField()
+                          const from = source()
+                          updateItem(item().id, (draft) => setPromptMode(draft, m, from))
+                        }}
                       />
                     </Show>
 
@@ -933,6 +943,18 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         />
 
                         <PromptFields>
+                          <Show when={source() === "card" && canDropCondition(item())}>
+                            <label class="prompt-field">
+                              <span class="prompt-field-label">{modeLabel("conditional")}</span>
+                              <span class="self-center">
+                                <Switch
+                                  on={conditional()}
+                                  label={modeLabel("conditional")}
+                                  onFlip={() => flipCondition(item())}
+                                />
+                              </span>
+                            </label>
+                          </Show>
                           <Show when={conditional()}>
                             <TextField
                               label={t("prompts.condition")}

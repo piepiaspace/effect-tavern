@@ -244,27 +244,18 @@ export const groupedRows = (items: readonly PromptItem[]) => {
   return out
 }
 
-/** Files `item` under `to`. A condition put on closes the gate until an agent writes one, and taken off goes with its
- *  gate; the words it had are answered, for the author who puts it back (`spoken`). */
-export const shelve = (item: PromptItem, to: PromptShelf, source: PromptSource, spoken: string): string => {
-  if (to === "conditional") {
-    item.gate = "never"
-    item.condition = spoken || undefined
-    // a new entry written for a condition is a passage of the narration; one the card has stays what it is
-    if (!item.from && item.mode === "always" && !item.sections.length) item.narrationOnly = true
-    if (!item.narrationOnly) item.position = "head"
-    return spoken
-  }
-  const words = item.gate ? (item.condition ?? "") : spoken
-  if (item.gate) {
-    item.gate = undefined
-    item.condition = undefined
-    if (!item.from) item.narrationOnly = false
-  }
+export const setConditional = (item: PromptItem, on: boolean, spoken: string) => {
+  if (!canDropCondition(item) || (item.gate !== undefined) === on) return
+  item.gate = on ? "never" : undefined
+  item.condition = on && spoken ? spoken : undefined
+  if (on && !item.narrationOnly) item.position = "head"
+}
+
+export const setPromptMode = (item: PromptItem, to: PromptMode, source: PromptSource) => {
   const prev = item.mode
-  if (prev === to) return words
+  if (prev === to || (item.gate && !canDropCondition(item))) return
   item.mode = to
-  if (to !== "always") item.narrationOnly = false
+  if (to !== "always" && !item.gate) item.narrationOnly = false
   if (to === "manual") {
     item.residency = "turn"
     item.playerAccess = true
@@ -275,12 +266,11 @@ export const shelve = (item: PromptItem, to: PromptShelf, source: PromptSource, 
     if (item.residency === "turn") item.residency = "window"
     item.playerAccess = false
   }
-  return words
 }
 
 /** A wish on the card that no gate carries out yet (runtime condition-lint.ts says the same of the saved card). */
 export const awaitsGate = (item: PromptItem) =>
-  item.gate !== undefined && item.gate !== "wired" && item.enabled && !!item.condition?.trim() && !isEmptyPrompt(item)
+  item.enabled && (item.gate === "never" || (item.gate === "none" && !!item.condition?.trim())) && !isEmptyPrompt(item)
 
 export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
   JSON.stringify([

@@ -41,7 +41,12 @@ export const handOverLine = (items: readonly PromptItem[], card: string, id: str
     id,
     entries: items
       .filter(awaitsGate)
-      .map((item) => t("prompts.handOverEntry", { name: displayTitleOf(item), condition: item.condition!.trim() }))
+      .map((item) =>
+        t("prompts.handOverEntry", {
+          name: displayTitleOf(item),
+          condition: item.condition?.trim() || t("prompts.unwritten"),
+        }),
+      )
       .join("\n"),
   })
 
