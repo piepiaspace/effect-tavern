@@ -96,6 +96,7 @@
       "dependencies": {
         "@effect-tavern/provider": "workspace:*",
         "@noble/hashes": "2.4.0",
+        "acorn": "8.19.0",
         "effect": "4.2.0",
         "fflate": "0.8.4",
         "quickjs-wasi": "3.7.1",

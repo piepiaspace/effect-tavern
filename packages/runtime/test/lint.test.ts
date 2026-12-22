@@ -842,6 +842,16 @@ test("unknown-view-api: a view's script asks the client only for what the host h
   assert.equal(names(view("", "<script>tavern.onChange(render)</script>")).length, 1)
   assert.deepEqual(
     names(
+      view(
+        'log("tavern.bad"); // tavern.bad\nfn();// tavern.bad',
+        '<script type="application/json">{"example":"tavern.bad"}</script>',
+      ),
+    ),
+    [],
+  )
+  assert.deepEqual(names(view("", '<script type="application/json">tavern.bad</script>')), [])
+  assert.deepEqual(
+    names(
       view(`type Snap = typeof tavern.current
 // tavern.onChange is not one
 const off = tavern.subscribe((s: Snap) => {})
