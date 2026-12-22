@@ -40,6 +40,7 @@ export const Fault = Schema.Struct({
   errno: Schema.mutableKey(Schema.optional(Schema.String)),
 })
 export type Fault = typeof Fault.Type
+const isFault = Schema.is(Fault)
 export const isFaultCode = (code: unknown): code is FaultCode =>
   code === "protocol-conflict" ||
   code === "upstream" ||
@@ -98,7 +99,7 @@ export const readFault = (error: unknown): Fault => {
   for (const cause of causes(error)) {
     if (cause instanceof Error) original = cause
     if (Array.isArray(cause.errors)) attempts ??= cause.errors.length
-    if (Schema.is(Fault)(cause.fault)) return { ...cause.fault, ...(attempts && { attempts }) }
+    if (isFault(cause.fault)) return { ...cause.fault, ...(attempts && { attempts }) }
     if (cause instanceof ProtocolConflict)
       return { code: cause.code, message: mask(cause.message), conflicts: cause.conflicts }
     if (typeof cause.code === "string" && Object.hasOwn(connectionCodes, cause.code))

@@ -212,6 +212,7 @@ interface StandardJsonSchemaLike<T = unknown> {
 
 export const compatStrictSchema = <S extends StandardJsonSchemaLike>(base: S): S => {
   const orig = base["~standard"].jsonSchema.input({ target: "draft-07" })
+  const strictByTarget = new Map<string, Record<string, unknown>>()
   return {
     ...base,
     "~standard": {
@@ -219,7 +220,15 @@ export const compatStrictSchema = <S extends StandardJsonSchemaLike>(base: S): S
       validate: (value: unknown) => base["~standard"].validate(stripSyntheticNulls(value, orig)),
       jsonSchema: {
         ...base["~standard"].jsonSchema,
-        input: (opts) => requireAllProperties(base["~standard"].jsonSchema.input(opts)),
+        input: (opts) => {
+          let hit = strictByTarget.get(opts.target)
+          if (!hit) {
+            const raw = opts.target === "draft-07" ? orig : base["~standard"].jsonSchema.input(opts)
+            hit = requireAllProperties(raw)
+            strictByTarget.set(opts.target, hit)
+          }
+          return hit
+        },
       },
     },
   }

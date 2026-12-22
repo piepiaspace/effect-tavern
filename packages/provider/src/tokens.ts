@@ -30,12 +30,17 @@ const isCjk = (cp: number): boolean => {
   )
 }
 
-export const tokens = (text: string): number => {
-  let n = 0
+/** Exact token count in twentieths (25 per CJK code point = 1.25, 6 per other = 0.3): integer arithmetic avoids float drift. */
+export const tokenUnits = (text: string): number => {
+  let units = 0
   for (let i = 0; i < text.length; i++) {
     const cp = text.codePointAt(i)!
     if (cp > 0xffff) i++
-    n += isCjk(cp) ? 1.25 : 0.3
+    units += isCjk(cp) ? 25 : 6
   }
-  return Math.round(n)
+  return units
 }
+
+export const rawTokens = (text: string): number => tokenUnits(text) / 20
+
+export const tokens = (text: string): number => Math.round(rawTokens(text))

@@ -116,14 +116,8 @@ export const effortOptions = (
 }
 
 /** Effect Schema as an ai-sdk schema: Standard Schema for validation plus Standard JSON Schema for the wire. */
-export const standard = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-  s: S,
-  options?: Parameters<typeof Schema.toStandardSchemaV1>[1],
-) => {
-  const v = Schema.toStandardSchemaV1(s, options)
-  const j = Schema.toStandardJSONSchemaV1(s)
-  return { "~standard": { ...v["~standard"], jsonSchema: j["~standard"].jsonSchema } }
-}
+import { standard } from "./standard-schema.ts"
+export { standard } from "./standard-schema.ts"
 
 /** Apply the bound connection's capabilities to a call's compiled messages before any SDK call. */
 export const wireForModel = (model: Model, messages: readonly Message[]): Message[] => {
