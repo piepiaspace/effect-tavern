@@ -11,6 +11,7 @@ import {
   createSignal,
   flush,
   getOwner,
+  markRaw,
   runWithOwner,
   untrack,
 } from "solid-js"
@@ -75,6 +76,47 @@ export const selector = <K extends number | string>(source: () => K | null | und
     return map
   }
   return (key: K) => Boolean(init()[key])
+}
+
+const parentKey = (parent: number | null): string => (parent === null ? "root" : String(parent))
+const sameItems = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
+  !!a && a.length === b.length && a.every((x, i) => x === b[i])
+
+/** Per-parent sibling lookup backed by a keyed projection so adding a child under P wakes only readers of P. */
+export const parentIndex = <T extends { readonly id: number; readonly parent: number | null }>(
+  source: () => { readonly nodes: ReadonlyMap<number, T> } | undefined,
+): ((parent: number | null) => readonly T[]) => {
+  const empty: readonly T[] = []
+  const prev = new Map<string, readonly T[]>()
+  const store = inRoot(() =>
+    createProjection<Record<string, readonly T[]>>((draft) => {
+      const tree = source()
+      const next = new Map<string, T[]>()
+      if (tree) {
+        for (const n of tree.nodes.values()) {
+          const key = parentKey(n.parent)
+          const bucket = next.get(key)
+          if (bucket) bucket.push(n)
+          else next.set(key, [n])
+        }
+      }
+      for (const key of prev.keys()) {
+        if (!next.has(key)) {
+          delete draft[key]
+          prev.delete(key)
+        }
+      }
+      for (const [key, bucket] of next) {
+        if (bucket.length > 1) bucket.sort((a, b) => a.id - b.id)
+        if (!sameItems(prev.get(key), bucket)) {
+          const raw = markRaw(bucket)
+          draft[key] = raw
+          prev.set(key, raw)
+        }
+      }
+    }, {}),
+  )
+  return (parent) => store[parentKey(parent)] ?? empty
 }
 
 // A write is visible to reads after Solid's microtask flush. A non-reactive get after a write in the same tick (the

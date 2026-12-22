@@ -239,11 +239,11 @@ const sameInput = (a: Node["input"], b: Node["input"]): boolean => {
 /** A turn's versions: its parent's children in id order, where it stands among them, and whether they differ in the
  *  player's input (then a version is told apart by its line, otherwise by its prose). */
 export const versions = (
-  log: L.Log<Node>,
+  log: L.Log<Node> | undefined,
   node: Node,
   siblings?: readonly Node[],
 ): { list: readonly Node[]; index: number; varied: boolean } => {
-  const list = siblings ?? L.children(log, node.parent)
+  const list = siblings ?? (log ? L.children(log, node.parent) : [node])
   if (list.length <= 1) {
     return { list, index: list[0]?.id === node.id ? 0 : -1, varied: false }
   }

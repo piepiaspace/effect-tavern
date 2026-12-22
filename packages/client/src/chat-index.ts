@@ -1,6 +1,11 @@
 // Conversation-scoped indexing and visual batching for Agent trace (#352): builds the draft/receipt name maps in one
 // pass over the chosen branch's turns, and folds consecutive batchable read/simulation calls into compact groups.
-import type { ChatLivePart, ChatLiveStep, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type {
+  ChatLivePart,
+  ChatLiveStep,
+  ChatLiveToolCall,
+  ChatLiveTurn,
+} from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { TargetKind } from "./chat-activity.ts"
 
 export interface DraftRef {
@@ -160,3 +165,24 @@ export const chatIndex = (turns: readonly { steps: readonly ChatLiveStep[] }[]):
 }
 
 export const retiredDrafts = (turns: readonly { steps: readonly ChatLiveStep[] }[]) => chatIndex(turns).retired
+
+const completedTools = (turn: ChatLiveTurn | null): readonly ChatLiveToolCall[] => {
+  if (!turn) return []
+  const out: ChatLiveToolCall[] = []
+  for (const step of turn.steps) {
+    for (const part of step.parts) {
+      if (part.type === "tool-call" && part.call.status === "completed") out.push(part.call)
+    }
+  }
+  return out
+}
+
+/** True when two live turn snapshots carry the exact same completed tool-call facts (all `chatIndex` inspects). */
+export const sameCompletedTools = (a: ChatLiveTurn | null, b: ChatLiveTurn | null): boolean => {
+  if (a === b) return true
+  const ca = completedTools(a)
+  const cb = completedTools(b)
+  if (ca.length === 0 && cb.length === 0) return true
+  if (!a || !b || a.id !== b.id) return false
+  return ca.length === cb.length && ca.every((c, i) => c === cb[i])
+}

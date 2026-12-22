@@ -8,7 +8,13 @@ import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { groupTraceParts, now, type Now } from "./chat-activity.ts"
-import { segmentTurnParts, type Chain, type Segment } from "./chat-segments.ts"
+import {
+  segmentTurnParts,
+  segmentTurnPartsIncremental,
+  type Chain,
+  type Segment,
+  type SegmentMemo,
+} from "./chat-segments.ts"
 import type { Ask } from "./chat-state.ts"
 import { ApprovalCard, DraftCard, ReceiptCard } from "./chat-surfaces.tsx"
 import {
@@ -215,7 +221,11 @@ export const ThoughtChain = (props: {
   asks: readonly Ask[]
   onExpand?: () => void
 }) => {
-  const segments = createMemo(() => segmentTurnParts(props.turn.steps))
+  const segmented = createMemo<SegmentMemo>((prev) => segmentTurnPartsIncremental(props.turn.steps, prev))
+  const segments = createMemo(() => segmented().segments, {
+    equals: (a, b) => a === b || (a.length === b.length && a.every((s, i) => s === b[i])),
+  })
+  const lastIndex = createMemo(() => segments().length - 1)
   const calls = createMemo(() => callsOf(segments()), {
     equals: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
   })
@@ -232,7 +242,7 @@ export const ThoughtChain = (props: {
     <>
       <For each={segments()} keyed={false}>
         {(segment, i) => {
-          const last = () => i === segments().length - 1
+          const last = () => i === lastIndex()
           return (
             <Switch>
               <Match when={segment().type === "text" && (segment() as { text: string }).text}>

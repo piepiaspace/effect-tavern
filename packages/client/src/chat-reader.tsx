@@ -4,9 +4,8 @@
 // Stop while a run goes on); its Run settings in a drawer. A draft is the same page with an empty flow:
 // its settings can be chosen, then its first line opens the conversation in one step.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import * as L from "@effect-tavern/runtime/src/log.ts"
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { createEffect, createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { openChat, sendFirst } from "./chat-pages.ts"
@@ -20,6 +19,7 @@ import {
   line,
   lines,
   live,
+  liveIndexTurn,
   lost,
   outgoing,
   reattach,
@@ -27,7 +27,9 @@ import {
   running,
   setDraftSettings,
   setLine,
+  siblingsOf,
   stop,
+  type Ask,
 } from "./chat-state.ts"
 import { TurnView } from "./chat-turn.tsx"
 import { ChatFault } from "./chat-fault.tsx"
@@ -232,9 +234,24 @@ export const ChatPage = () => {
       setCompared({ chat, parent: after.parent })
     }
   }
+  const emptyAsks: readonly Ask[] = []
+  const convId = createMemo(() => h()?.id)
+  const isAgent = createMemo(() => h()?.settings.mode === "agent")
   const liveTurn = () => lv()?.view.turn ?? null
   const liveId = createMemo(() => liveTurn()?.id)
-  const index = createMemo(() => chatIndex(turns().map((n) => (liveId() === n.id ? liveTurn()! : n))))
+  let prevLiveId: NodeId | undefined
+  const liveByNode = createProjection<Record<number, boolean>>((draft) => {
+    const next = liveId()
+    if (prevLiveId !== undefined && prevLiveId !== next) delete draft[prevLiveId]
+    if (next !== undefined) draft[next] = true
+    prevLiveId = next
+  }, {})
+  const isLive = (id: NodeId) => Boolean(liveByNode[id])
+  const indexedLive = read(liveIndexTurn)
+  const index = createMemo(() => {
+    const liveSnap = indexedLive()
+    return chatIndex(turns().map((n) => (liveSnap && liveSnap.id === n.id ? liveSnap : n)))
+  })
   const storyList = read(stories)
   const shelf = read(cards)
   const incidentStoryName = (id: StoryId): string | undefined => {
@@ -242,11 +259,7 @@ export const ChatPage = () => {
     if (!row) return undefined
     return called(row) ?? cardTitle(shelf().find((c) => c.id === row.card))
   }
-  const versions = (n: ChatTurn): readonly ChatTurn[] => {
-    const c = h()
-    return c ? L.children(c.log, n.parent).filter((s) => s.status !== "pending" || s.id === n.id) : [n]
-  }
-  const asks = createMemo(() => lv()?.asks ?? [], { equals: (a, b) => a === b || (!a.length && !b.length) })
+  const asks = createMemo(() => lv()?.asks ?? emptyAsks, { equals: (a, b) => a === b || (!a.length && !b.length) })
   createEffect(
     () => h()?.id,
     () => scroll.follow(),
@@ -354,9 +367,18 @@ export const ChatPage = () => {
               }
             >
               <ChatHistory value={index}>
-                <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
+                <For each={turns()} keyed={(n) => `${convId()}/${n.id}`}>
                   {(n) => {
-                    const mine = () => (liveId() === n().id ? liveTurn()! : n())
+                    const liveNow = () => isLive(n().id)
+                    const mine = () => (liveNow() ? liveTurn()! : n())
+                    const versions = createMemo(
+                      () => {
+                        const turn = n()
+                        const sibs = siblingsOf(turn.parent)
+                        return sibs.length ? sibs.filter((s) => s.status !== "pending" || s.id === turn.id) : [turn]
+                      },
+                      { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+                    )
                     return (
                       <TurnView
                         turn={mine()}
@@ -367,12 +389,12 @@ export const ChatPage = () => {
                           setCompared(undefined)
                           scroll.follow()
                         }}
-                        conv={h()!.id}
-                        agent={h()!.settings.mode === "agent"}
-                        versions={versions(n())}
-                        live={liveId() === n().id}
+                        conv={convId()!}
+                        agent={isAgent()}
+                        versions={versions()}
+                        live={liveNow()}
                         busy={going()}
-                        asks={asks()}
+                        asks={liveNow() ? asks() : emptyAsks}
                       />
                     )
                   }}

@@ -37,6 +37,9 @@ export const childrenByParent = Atom.make((get): ReadonlyMap<Id | null, readonly
   }
   return map
 })
+
+/** Per-parent sibling lookup backed by a keyed projection so adding a turn under parent P wakes only turns under P. */
+export const siblingsOf = Atom.parentIndex<Node>(() => log())
 /** What the reader draws of the reading line: all of it, or down to a draft's parent while the draft is written (a
  *  sibling of a past turn cuts the line there; a root's draft leaves nothing above). */
 export const drawn = (line: Node[], d: Pick<Draft, "parent"> | null): Node[] =>

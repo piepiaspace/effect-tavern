@@ -24,6 +24,7 @@ import type {
   ChatFailure,
   ChatFrame,
   ChatInherited,
+  ChatLiveTurn,
   ChatQuestion,
   ChatRunView,
   ChatTimeline,
@@ -34,6 +35,8 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { createDeltaQueue } from "./chat-delta.ts"
+import { sameCompletedTools } from "./chat-index.ts"
 import { refreshChange } from "./wire.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
@@ -65,7 +68,45 @@ export interface Live {
 }
 
 export const held = Atom.make<Held | null>(null).pipe(Atom.keepAlive)
-export const live = Atom.make<Live | null>(null).pipe(Atom.keepAlive)
+const liveRaw = Atom.make<Live | null>(null).pipe(Atom.keepAlive)
+/** The live turn's snapshot for conversation indexing: updates only when completed tool-call facts change, never on text/reasoning deltas. */
+export const liveIndexTurn = Atom.make<ChatLiveTurn | null>(null).pipe(Atom.keepAlive)
+let latestIndexedTurn: ChatLiveTurn | null = null
+const syncLiveIndex = (turn: ChatLiveTurn | null, viaRegistry: boolean): void => {
+  if (sameCompletedTools(latestIndexedTurn, turn)) return
+  latestIndexedTurn = turn
+  if (viaRegistry) registry.set(liveIndexTurn, turn)
+  else liveIndexTurn.set(() => turn)
+}
+const setLiveStructural = (next: Live | null): void => {
+  registry.set(liveRaw, next)
+  syncLiveIndex(next?.view.turn ?? null, true)
+}
+const updateLiveStructural = (f: (l: Live | null) => Live | null): void => {
+  let nextTurn: ChatLiveTurn | null = null
+  registry.update(liveRaw, (prev) => {
+    const next = f(prev)
+    nextTurn = next?.view.turn ?? null
+    return next
+  })
+  syncLiveIndex(nextTurn, true)
+}
+
+export const live: Atom.Writable<Live | null> = Object.assign(() => liveRaw(), {
+  pipe<B>(this: Atom.Writable<Live | null>, f: (self: Atom.Writable<Live | null>) => B): B {
+    return f(this)
+  },
+  set: (f: (a: Live | null) => Live | null) => {
+    deltas.cancel()
+    let nextTurn: ChatLiveTurn | null = null
+    liveRaw.set((prev) => {
+      const next = f(prev)
+      nextTurn = next?.view.turn ?? null
+      return next
+    })
+    syncLiveIndex(nextTurn, false)
+  },
+})
 export const failure = Atom.make<ChatFailure | null>(null).pipe(Atom.keepAlive)
 /** The stream of a run dropped before its end: the run may go on; an attach picks it up again. */
 export const lost = Atom.make(false).pipe(Atom.keepAlive)
@@ -76,12 +117,22 @@ export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
 /** A run is going on the open conversation, as far as this reader knows. */
 export const running = Atom.make((get) => get(live) !== null || get(outgoing) !== null)
 
+const emptyChatTurns: readonly ChatTurn[] = []
+const sameChatTurns = (a: readonly ChatTurn[] | undefined, b: readonly ChatTurn[]): boolean =>
+  !!a && a.length === b.length && a.every((n, i) => n === b[i])
+
 /** The tree as the reader draws it: root to head. */
 const activeLog = Atom.make((get) => get(held)?.log)
-export const line = Atom.make((get) => {
-  const log = get(activeLog)
-  return log ? L.path(log) : []
-})
+export const line = Atom.make(
+  (get) => {
+    const log = get(activeLog)
+    return log ? L.path(log) : emptyChatTurns
+  },
+  { equals: sameChatTurns },
+)
+
+/** Per-parent sibling lookup backed by a keyed projection so adding a turn under parent P wakes only turns under P. */
+export const siblingsOf = Atom.parentIndex<ChatTurn>(() => activeLog())
 
 // ───────── Drafts ─────────
 
@@ -136,8 +187,21 @@ type Opening = {
 const opening = new Map<number, Opening>()
 /** Who the next frames are for: the conversation on the stage, unless the stage moved on meanwhile. */
 const mine = (gen: number) => gen === generation
+const deltas = createDeltaQueue(mine, (batch) => {
+  registry.update(liveRaw, (l) => {
+    if (!l) return l
+    let view = l.view
+    for (const f of batch) view = foldChatRun(view, f)
+    return view === l.view ? l : { ...l, view }
+  })
+})
 
-const applyFrame = (frame: ChatFrame): void => {
+const applyFrame = (frame: ChatFrame, gen: number): void => {
+  if (frame.kind === "text" || frame.kind === "reasoning") {
+    deltas.enqueue(frame, gen)
+    return
+  }
+  deltas.flush()
   switch (frame.kind) {
     case "changed":
       for (const change of frame.changes) void refreshChange(change).catch(() => notify.error(t("common.loadFailed")))
@@ -145,13 +209,12 @@ const applyFrame = (frame: ChatFrame): void => {
     case "created":
       return // handled by follow, even after the reader leaves
     case "run":
-      registry.set(live, { runId: frame.runId, view: chatRunStart, asks: [] })
+      setLiveStructural({ runId: frame.runId, view: chatRunStart, asks: [] })
       if (registry.get(held)) busy(registry.get(held)!.id, true)
       return
     case "attach":
       if (frame.turn) registry.set(outgoing, null)
-      registry.set(
-        live,
+      setLiveStructural(
         frame.runId === null && frame.turn === null
           ? null
           : {
@@ -162,19 +225,19 @@ const applyFrame = (frame: ChatFrame): void => {
       )
       return
     case "ask":
-      registry.update(live, (l) =>
+      registry.update(liveRaw, (l) =>
         l && !l.asks.some((a) => a.ask === frame.ask)
           ? { ...l, asks: [...l.asks, { ask: frame.ask, runId: frame.runId, question: frame.question }] }
           : l,
       )
       return
     case "answered":
-      registry.update(live, (l) => l && { ...l, asks: l.asks.filter((a) => a.ask !== frame.ask) })
+      registry.update(liveRaw, (l) => l && { ...l, asks: l.asks.filter((a) => a.ask !== frame.ask) })
       return
     case "error": {
       const { kind: _, ...f } = frame
       // The node already carries this run's fault. Reserve the page alert for errors without a turn.
-      const turn = registry.get(live)?.view.turn
+      const turn = registry.get(liveRaw)?.view.turn
       if (turn?.status !== "failed" || !turn.fault) registry.set(failure, f)
       return
     }
@@ -190,11 +253,14 @@ const applyFrame = (frame: ChatFrame): void => {
         return { ...h, log, revision: frame.revision }
       })
       if (frame.node?.status === "pending") registry.set(outgoing, null)
-      registry.update(live, (l) => l && { ...l, view: foldChatRun(l.view, frame) })
+      updateLiveStructural((l) => l && { ...l, view: foldChatRun(l.view, frame) })
       return
     }
+    case "tool-end":
+      updateLiveStructural((l) => l && { ...l, view: foldChatRun(l.view, frame) })
+      return
     default:
-      registry.update(live, (l) => l && { ...l, view: foldChatRun(l.view, frame) })
+      registry.update(liveRaw, (l) => l && { ...l, view: foldChatRun(l.view, frame) })
   }
 }
 
@@ -204,6 +270,7 @@ const follow = async (
   start: (emit: (f: ChatFrame) => void, signal: AbortSignal) => Promise<boolean>,
   first?: Opening,
 ): Promise<void> => {
+  deltas.cancel()
   reading?.abort()
   const ctl = new AbortController()
   reading = first ? null : ctl
@@ -230,13 +297,13 @@ const follow = async (
         registry.set(held, { id: frame.conversation, log: L.of<ChatTurn>(), revision: null, settings, inherited: null })
       }
     }
-    if (mine(gen)) applyFrame(frame)
+    if (mine(gen)) applyFrame(frame, gen)
   }
   try {
     ended = await start(emit, ctl.signal)
   } catch (e) {
     if (first) refusedOpening = failureOf(e)
-    else if (!ctl.signal.aborted && mine(gen) && !registry.get(live)) {
+    else if (!ctl.signal.aborted && mine(gen) && !registry.get(liveRaw)) {
       registry.set(failure, failureOf(e))
       ended = true
     }
@@ -244,6 +311,7 @@ const follow = async (
     if (reading === ctl) reading = null
   }
   if (first) {
+    deltas.cancel()
     const { tab, text } = first
     opening.delete(tab)
     const strip = registry.get(tabs)
@@ -251,20 +319,24 @@ const follow = async (
     if (origin && !registry.get(homeDrafts)[tab]) setHomeDraft(tab, text)
     if (strip.active === tab && origin?.chat === "draft") {
       registry.set(failure, refusedOpening ?? { code: "connectionLost", message: "" })
-      registry.set(live, null)
+      setLiveStructural(null)
       registry.set(outgoing, null)
     }
     return
   }
-  if (ctl.signal.aborted || !mine(gen)) return
-  if (!ended && registry.get(held) && registry.get(live)) {
+  if (ctl.signal.aborted || !mine(gen)) {
+    deltas.cancel()
+    return
+  }
+  deltas.flush()
+  if (!ended && registry.get(held) && registry.get(liveRaw)) {
     registry.set(lost, true)
     return
   }
   const h = registry.get(held)
   const refused = registry.get(outgoing)
   if (refused && h && !registry.get(lines)[h.id]) setLine(h.id, refused)
-  registry.set(live, null)
+  setLiveStructural(null)
   registry.set(outgoing, null)
   if (h) busy(h.id, false)
   await Promise.all([h ? reread(h.id, gen) : undefined, fetchChats().catch(() => {})])
@@ -301,9 +373,10 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   if (to !== "draft" && to !== null && was?.id === to) return
   generation++
   const gen = generation
+  deltas.cancel()
   reading?.abort()
   reading = null
-  registry.set(live, null)
+  setLiveStructural(null)
   registry.set(failure, null)
   registry.set(lost, false)
   registry.set(outgoing, null)
@@ -346,8 +419,9 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   if (opening.has(tab)) return Promise.resolve()
   clearHomeDraft(tab)
   generation++
+  deltas.cancel()
   registry.set(failure, null)
-  registry.set(live, null)
+  setLiveStructural(null)
   registry.set(held, null)
   const s = storedChatSettings(settings)
   const first = { tab, text: input.text, settings: s, opened }
