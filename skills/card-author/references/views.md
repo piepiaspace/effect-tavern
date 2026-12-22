@@ -212,7 +212,7 @@ Decompose an inline SillyTavern regex status bar into three parts:
 
 ## 11. Authoring & Verification Loop
 
-1. `bun run tavern card types <card.yaml> --out tavern.d.ts` — generate typed `window.tavern` definitions and typecheck view scripts with `tsc --noEmit`.
+1. `bun run tavern card types <card.yaml> --out tavern.d.ts` — generate typed `window.tavern` definitions and typecheck view scripts with `tsc --noEmit`. `card check` already warns (`unknown-view-api`) on a `tavern.*` member or a `tavern.on` event the host does not have.
 2. `bun run tavern card view <card.yaml> --views [--scenario <file>] [--json]` — verify mount status, resolved `frame`, consumed theaters, and projected snapshots offline (pass `--scenario` for cards with `greetings: []`).
 3. `bun run tavern card test <card.yaml> <scenario.yaml>` — verify headless `action` and `act` flows at zero token cost.
 4. Inspect in a browser at phone and desktop widths across both light and dark themes.

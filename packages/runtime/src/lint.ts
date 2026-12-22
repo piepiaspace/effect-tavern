@@ -7,6 +7,7 @@ import type { Card } from "./card.ts"
 import { normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
 import { conditionLint } from "./condition-lint.ts"
+import { viewLint } from "./view-lint.ts"
 import { type Cond, holds, isNever, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
 import {
   classifyCatalogBase,
@@ -43,7 +44,6 @@ import {
   type MediaKind,
   type Theater,
 } from "./theater.ts"
-import { transpileViewScript } from "./frontend/document.ts"
 import { placementFaults } from "./frontend/placement.ts"
 import {
   consumableSurface,
@@ -711,6 +711,7 @@ const rules: Rule[] = [
       return out
     }),
   conditionLint,
+  viewLint,
   // The narrator never sees a number: a field next to a digit or a comparison in the text is a band written as prose.
   (card, compiled) =>
     prose(
@@ -842,17 +843,6 @@ const rules: Rule[] = [
           const catId = catalogOfTheater(t)
           const cat = catId ? catalogs.get(catId) : undefined
           if (catId) consumers.push({ catalog: catId, expected: cat?.kind ?? "image", path: at })
-        }
-      }
-      if (view.script) {
-        try {
-          transpileViewScript(view.script)
-        } catch (err) {
-          bad(
-            `view script syntax error: ${err instanceof Error ? err.message : String(err)}`,
-            `${path}.script`,
-            "fix the JavaScript/TypeScript syntax error",
-          )
         }
       }
     }
