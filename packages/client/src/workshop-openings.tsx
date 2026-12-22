@@ -24,7 +24,7 @@ export const WorkshopOpenings = (props: {
   openings: readonly Opening[]
   onAdd: () => void
   onOpen: (key: number) => void
-  onRemove: (key: number, text: string) => void
+  onRemove: (opening: Opening) => void
 }) => {
   const [query, setQuery] = createSignal("")
   const [page, setPage] = createSignal(1)
@@ -37,7 +37,9 @@ export const WorkshopOpenings = (props: {
       const indexed = props.openings.map((opening, index) => ({ opening, index }))
       const needle = query().trim().toLowerCase()
       if (!needle) return indexed
-      return indexed.filter(({ opening }) => `${opening.text}\n${opening.note ?? ""}`.toLowerCase().includes(needle))
+      return indexed.filter(({ opening }) =>
+        `${opening.title}\n${opening.text}\n${opening.note ?? ""}`.toLowerCase().includes(needle),
+      )
     },
     {
       equals: (a, b) =>
@@ -173,12 +175,11 @@ export const WorkshopOpenings = (props: {
                             {(item) => (
                               <WorkshopRow
                                 index={item().index}
+                                lead={item().opening.title}
                                 text={item().opening.text || item().opening.note || ""}
                                 empty={t("workshop.openingText")}
                                 onOpen={() => props.onOpen(item().opening.key)}
-                                onRemove={() =>
-                                  props.onRemove(item().opening.key, item().opening.text || item().opening.note || "")
-                                }
+                                onRemove={() => props.onRemove(item().opening)}
                               />
                             )}
                           </For>

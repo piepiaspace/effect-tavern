@@ -33,6 +33,7 @@ import {
 
 export interface Opening {
   key: number
+  title: string
   text: string
   note?: string
   from?: Greeting
@@ -145,7 +146,13 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
-  openings: card.greetings.map((g) => ({ key: key(), text: g.text ?? "", note: g.note, from: g })),
+  openings: card.greetings.map((g) => ({
+    key: key(),
+    title: g.title ?? "",
+    text: g.text ?? "",
+    note: g.note,
+    from: g,
+  })),
   prompts: cardPromptsOf(card),
 })
 
@@ -189,7 +196,7 @@ export const renameCardName = (m: Manuscript, oldKey: string | null, newKey: str
 }
 
 export const added = {
-  opening: (m: Manuscript): Manuscript => ({ ...m, openings: [...m.openings, { key: key(), text: "" }] }),
+  opening: (m: Manuscript): Manuscript => ({ ...m, openings: [...m.openings, { key: key(), title: "", text: "" }] }),
 }
 
 /** What the author left of an optional word: as it was read when they did not touch it (an empty or padded one
@@ -209,10 +216,14 @@ const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefi
  *  that same card back, key for key. */
 export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T => {
   const greetings: Greeting[] = m.openings.flatMap((o): Greeting[] => {
-    if (o.from && o.text === (o.from.text ?? "") && o.note === o.from.note) return [o.from]
-    const greeting = put<Greeting, "text">(o.from ?? {}, "text", said(o.text) ? o.text : undefined)
+    const title = word(o.title, o.from?.title)
+    if (o.from && title === o.from.title && o.text === (o.from.text ?? "") && o.note === o.from.note) return [o.from]
+    const text = said(o.text) ? o.text : undefined
     const note = o.note?.trim() ? o.note : undefined
-    return greeting.text || note ? [put(greeting, "note", note)] : []
+    if (!text && !note) return []
+    // a name just given leads the opening, where the source shows it above the prose
+    const named: Greeting = o.from?.title === undefined && title !== undefined ? { title, ...o.from } : (o.from ?? {})
+    return [put(put(put(named, "title", title), "text", text), "note", note)]
   })
 
   const nextFiction: Fragment[] = []

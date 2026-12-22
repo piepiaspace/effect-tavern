@@ -361,6 +361,26 @@ test("An opening emptied that was a note's caption keeps its `note`; one that wa
   assert.ok(same(cardOf(noted, cleared), cardOf(noted, cleared)))
 })
 
+test("An opening's title is read, given, changed and cleared, and leads the key order when new", () => {
+  const card: Card = {
+    ...blank,
+    greetings: [
+      { text: "雨。", title: " 第一夜 " },
+      { text: "门开了。", events: ["门:开"] },
+    ],
+  }
+  const m = manuscriptOf(card)
+  assert.ok(same(cardOf(card, m), card))
+  const titled = (...titles: string[]) =>
+    cardOf(card, { ...m, openings: m.openings.map((o, i) => ({ ...o, title: titles[i] })) }).greetings
+  assert.deepEqual(titled("第二夜", "清晨"), [
+    { text: "雨。", title: "第二夜" },
+    { title: "清晨", text: "门开了。", events: ["门:开"] },
+  ])
+  assert.deepEqual(Object.keys(titled("第二夜", "清晨")[1]), ["title", "text", "events"])
+  assert.deepEqual(titled("", " "), [{ text: "雨。" }, { text: "门开了。", events: ["门:开"] }])
+})
+
 test("Media bindings, catalogs, and bound theaters survive untouched roundtrips and edits", () => {
   const mediaCard: Card = {
     ...blank,

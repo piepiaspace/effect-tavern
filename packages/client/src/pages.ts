@@ -218,7 +218,7 @@ export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => 
 export const editCard = (id: CardId, tab: WorkshopTab = "card", draft?: DraftUndo): Promise<void> =>
   onCard(id, "manuscript", () => false, { tab, draft })
 
-export type WorkshopTab = "card" | "prompts"
+export type WorkshopTab = "card" | "prompts" | "source"
 type DraftUndo = { id: string; summary: string }
 type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
 let workshopTarget: WorkshopTarget | undefined

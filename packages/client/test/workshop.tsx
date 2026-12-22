@@ -2,8 +2,8 @@ import { t } from "../src/i18n.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
-// over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
-// reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
+// over a stand-in for the server's shelf. Verifies the ManuscriptPage's tabs (卡面与开场, 提示词
+// reusing PromptsTab(source="card"), and the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
@@ -73,6 +73,8 @@ const requests: string[] = []
 const saves: Card[] = []
 const exported: string[] = []
 let failNextDelete = false
+let failNextSource = false
+const sourceOf = (id: string) => JSON.stringify(held.get(id), null, 2)
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -118,6 +120,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     held.delete(id)
     origins.delete(id)
     return Response.json(shelf())
+  }
+  if (method === "GET" && path.endsWith("/export.yaml")) {
+    if (failNextSource) {
+      failNextSource = false
+      return Response.json({ message: "storage busy" }, { status: 503 })
+    }
+    return new Response(sourceOf(decodeURIComponent(path.slice(7, -12))))
   }
   if (method === "GET" && path.endsWith("/export")) {
     const id = decodeURIComponent(path.slice(7, -7))
@@ -248,7 +257,7 @@ const run = async () => {
     () => (
       <WorkshopOpenings
         deskEl={() => undefined}
-        openings={Array.from({ length: 8 }, (_, index) => ({ key: index + 1, text: `开场${index + 1}` }))}
+        openings={Array.from({ length: 8 }, (_, index) => ({ key: index + 1, title: "", text: `开场${index + 1}` }))}
         onAdd={() => {}}
         onOpen={() => {}}
         onRemove={() => {}}
@@ -294,7 +303,7 @@ const run = async () => {
   await press("新建卡片")
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
-  check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
+  check(key("卡面与开场") && key("提示词") && key("源码"), "the tab bar holds 卡面与开场, 提示词 and 源码")
   check(key("角色设定"), "the persona's row shows when the card has a player character")
 
   const role = () => document.querySelector<HTMLElement>('[aria-label="有固定玩家角色"]')!
@@ -367,9 +376,42 @@ const run = async () => {
   await settled()
   check(saves.length === beforeOpening && blocks("openings").length === 1, "empty opening is not saved")
   await type("开场白", "门开了。")
+  await type("标题", "第一夜 · 暴风雪封馆")
   await press("关闭")
   await settled()
-  check(last().greetings[0]?.text === "门开了。", "opening saved")
+  check(
+    JSON.stringify(last().greetings) === JSON.stringify([{ title: "第一夜 · 暴风雪封馆", text: "门开了。" }]),
+    `opening saved with its title: ${JSON.stringify(last().greetings)}`,
+  )
+  check(blocks("openings")[0]?.innerText.includes("第一夜 · 暴风雪封馆"), "the opening's row is named by its title")
+  await press("01第一夜·暴风雪封馆门开了。")
+  await type("标题", "")
+  await press("关闭")
+  await settled()
+  check(JSON.stringify(last().greetings) === '[{"text":"门开了。"}]', "clearing the title removes its key")
+
+  // The source tab saves the draft first, then shows and copies the shelf's text
+  const copies: string[] = []
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void copies.push(text) },
+  })
+  const source = () => document.querySelector(".workshop-source code")?.textContent
+  await type("卡片名", "雨夜长街")
+  await press("源码")
+  check(last().title === "雨夜长街" && source() === sourceOf("card-0001"), `entering saves, then shows: ${source()}`)
+  check(!document.querySelector(".workshop-source-notice"), "a saved card's source carries no notice")
+  await press("复制 yaml")
+  check(copies.at(-1) === sourceOf("card-0001"), "one tap copies the whole source")
+  await press("卡面与开场")
+  failNextSource = true
+  await press("源码")
+  check(source() === undefined && key("重试"), "a source that cannot be read says so")
+  await press("重试")
+  check(source() === sourceOf("card-0001"), "and reads again")
+  await press("卡面与开场")
+  await type("卡片名", "雨夜")
+  await settled()
 
   // An untitled standing prompt stays unnamed after saving its body.
   await press("提示词")
@@ -509,6 +551,12 @@ const run = async () => {
       held.get("made")!.title === "终端装的",
     "a card changed elsewhere is not written over",
   )
+  await press("源码")
+  check(
+    document.querySelector(".workshop-source-notice")?.textContent?.includes(t("workshop.changed")) &&
+      document.querySelector(".workshop-source code")?.textContent === sourceOf("made"),
+    "an unsaved draft is named over the shelf's source",
+  )
   await press("请求预览")
   check(
     pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn")),
@@ -518,6 +566,11 @@ const run = async () => {
   const stale = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
   check(stale.includes("在别处被改过了"), `conflict modal explains why: ${stale}`)
   await press("重新读取")
+  check(
+    await until(() => !document.querySelector(".workshop-source-notice")),
+    "reading the card again takes the notice off its source",
+  )
+  await press("卡面与开场")
   check(
     await until(
       () =>
