@@ -30,7 +30,7 @@ test("the card commands author, check, preview and run a card", async () => {
     }
     assert.equal((await run("init", "chat")).exitCode, 0)
     const original = readFileSync(join(dir, "chat.yaml"), "utf8")
-    assert.equal(decodeCard(Bun.YAML.parse(original)).persona?.text, "你是一名路过此地的旅人。")
+    assert.equal(decodeCard(Bun.YAML.parse(original)).persona, undefined)
     const unnamedPreview = await run("view", "chat.yaml", "--persona", "河边的旅人")
     assert.equal(unnamedPreview.exitCode, 0)
     assert.match(unnamedPreview.stdout, /河边的旅人/)

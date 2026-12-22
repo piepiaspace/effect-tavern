@@ -30,7 +30,9 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ### 1. Persona, Standing Entries & Writing Packs
 
-- Declare `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble or novel cards whose inputs direct the narrator.
+- Cards have a player character by default. Omit `persona` to let the player’s default persona apply. A card’s `persona: { name?, text? }` takes precedence over that default. The player can replace or clear the entire identity. Names and profiles never carry over between personas.
+- A nameless swordsman can have just `persona.text`. If the card uses `{{user}}`, this identity leaves it unbound while active (`unnamed-persona`, one warning per card).
+- On ensemble or novel cards where the player directs the narrator, set `hasPlayerCharacter: false`. Declaring `persona` (`persona-without-player`) or referencing `{{user}}` (`unbound-user`) then raises an error.
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
   - `judge` (model-readable `on_demand` only): one line `DecisionModel` reads to surface the entry; never matched literally or shown in the catalog.
   - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into `<standing_context>`; any `sections` remain available to `lookup`.
@@ -114,7 +116,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 ### 8. `Cond`, `names`, `guard`, `polish` (`lexicon`), `heading`, `storybook` & `pipeline`
 
 - **`Cond`:** `{ path, is }`, `{ path, op: "lt" | "lte" | "gt" | "gte", value }`, `{ path, band: string | string[] }`, `{ all: Cond[] }`, `{ any: Cond[] }`, `{ not: Cond }`, `{ event: string }`. Paths read state (`/scene/place` or `scene.place`), `derived.<key>`, `meta.<path>.<prop>`, or `lore.<id>.since | shown | floor`. Top-level state keys `state`, `derived`, `lore`, `meta` are reserved.
-- **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` macro table (`unfilled-name` warn, `unsupported-macro` error).
+- **`names`** holds the single-pass `{{key}}` macro table (`unfilled-name` warn, `unsupported-macro` error). Reserve `user` for the active persona’s name. Declaring `names.user` raises `reserved-name`. Unbound names, including `{{user}}`, stay literal.
 - **`guard` & `polish` (`lexicon` + pack `polish`):**
   - **200-char floor (`FLOOR = 200`):** prose shorter than 200 characters skips `polish` (`lexicon`, cross-turn `echo`, and pack `polish.judges`). `guard` evaluates story constraints independently whenever a `DecisionModel` is bound.
   - **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]` — JS RegExp body (without `/…/`), scanned per non-dialogue segment within each sentence (short inline `“…”` scare-quotes remain visible). `tag`: `"cliche" | "filler" | "density" | "tone"` (default `"cliche"`, or `"density"` when `max > 0` per 1,000 chars). Pack rules with the same trimmed `pattern` override card rules.

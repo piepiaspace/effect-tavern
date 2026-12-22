@@ -11,7 +11,7 @@
 ## 2. Openings, `persona` Isolation & Lookup Directory
 
 1. **Set `state.initial` to the shared baseline across greetings; express per-opening deltas in `greetings[n].patches` and `events`.** Confirm per-greeting state, active bands, and turn-1 windows in `tavern card check` output.
-2. **Keep character and world prose in `fiction`.** Reserve `persona` for the player character's identity and always-active head `lore` entries for shared writing direction.
+2. **Check what survives a persona change.** Keep shared world facts in fixed head `lore` (`activation: always`) so `lookup`, `narrate`, `record`, `theater` and `guard` can read them. Put portraits, voice samples and state-dependent scene details in `fiction`, and opening actions in `greetings`. For example, a traveler missing the ferry belongs in the opening. Their replaceable identity belongs in `persona`. Omit it for open RP, since even a text-only persona displaces the player’s default name.
 3. **Title every `lore` entry and `#section` explicitly.** Add an entry `summary` whenever `lookup` needs directory guidance beyond the title.
 
 ## 3. Live-Verified Reference Cards

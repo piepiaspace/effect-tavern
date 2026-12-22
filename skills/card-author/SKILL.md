@@ -25,12 +25,12 @@ Keep the three runtime boundaries distinct:
 
 Two coordinates set a card's play posture:
 
-- **Player character:** Default (or `persona: { name?, text? }`) runs `rp` (player inhabits a character; `{{user}}` binds `persona.name`). `hasPlayerCharacter: false` runs `novel` (player directs from outside; narrator writes everyone).
+- **Player character.** RP cards accept the player’s default persona when you omit `persona`. Supply `persona: { name?, text? }` only for a default identity the player can replace or clear in full. Only the active persona’s name binds `{{user}}`. For novels where the player directs from outside, set `hasPlayerCharacter: false` and omit both `persona` and `{{user}}`.
 - **Standing context & writing pack:** Standing directives live in `lore` entries with `activation: "always"` (`at: "head"` shared across stages in `<standing_context>`, or `at: "tail"` on `narrate` only). A story mounts at most one writing pack (`tavern pack`) using the same `Entry` shape.
 
 Branch the card's architecture by intent:
 
-- **Pure character / fiction card** — `persona`, `fiction` (character portrait + voice samples), `greetings`, and optional standing `lore`. Zero `state`, `logic`, or `views` required ([examples/starter.yaml](examples/starter.yaml)).
+- **Pure character / fiction card** — `fiction` (character portrait + voice samples), `greetings`, and optional standing `lore`. Zero `state`, `logic`, or `views` required ([examples/starter.yaml](examples/starter.yaml)).
 - **Evolving world & off-camera actions** — add `state` + `record` (`x-prompt`) for prose-judged facts, or `logic.act` + `pipeline` (`narrate: false`) for silent world steps whose selective `narrative` lines fold into `<world_interlude>` when conversation resumes ([examples/interlude.yaml](examples/interlude.yaml)). Add `passages` for chapter transitions (`boundary: true` / `end: true`), and external `storybook` knots only for genuine multi-act or branching-converging plots.
 - **Custom reading surfaces** — add `theaters` for host-rendered side text or composer chips first; add sandboxed `views` (`inline`, `dock`, `stream`, `stage`; never sent to any model) when the card needs custom visual rendering or direct command controls ([references/views.md](references/views.md)).
 
@@ -43,7 +43,7 @@ With no `pipeline` overrides, a narrated turn runs `lookup (when needed) → nar
 Build or revise cards in strict sequence:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
-   - Set `persona` / `hasPlayerCharacter` and greeting count. For pure character cards, keep prose placeholders minimal and proceed directly to Hat 2 once `card check` passes.
+   - Choose whether the player inhabits a character and how many openings to offer. For pure character cards, keep prose placeholders minimal and proceed directly to Hat 2 once `card check` passes.
    - For structured cards, wire `state` (`x-bands`, `x-hidden`, `x-authority: logic`, `x-prompt` per record-judged subtree), `logic` (`normalize`, `derive`, `act`), `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` gates, `greetings`/`passages` (`patches`/`events`), `storybook` + `pipeline`, `theaters`, `catalogs`, `media`, and `views` using one-line prose placeholders.
    - **Completion criterion:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes offline.
 2. **Hat 2 — Novelist (Prose & Voice)**
@@ -65,7 +65,7 @@ Copy the closest working template. In chat, use `cards.validate` for diagnostics
 
 For a later turn, pass the `state`, `events` and (when present) `activeKnots` from `world.act` in `prompt.preview`'s `scene`. Add `scene.history` as turns with increasing `id`, optional `input` and required `prose`. The transcript replaces the opening. No previous action or lookup is replayed.
 
-- **[examples/starter.yaml](examples/starter.yaml)** — Zero-state, zero-view character card: `persona`, `fiction` character + voice samples, one standing `lore` premise, and a vivid opening.
+- **[examples/starter.yaml](examples/starter.yaml)** — Zero-state, zero-view character card with a portrait and voice samples in `fiction`, one standing `lore` premise, and a vivid opening.
 - **[examples/interlude.yaml](examples/interlude.yaml)** + **[interlude.scenario.yaml](examples/interlude.scenario.yaml)** — Off-camera world progression (zero views): observable `tide` (`x-authority: logic`) vs hidden `ink_case` (`x-hidden: true`), silent `wait` turns (`narrate: false`, `proseStatus: omitted`), selective `logic.act` `narrative` folded into `<world_interlude>`, and two-phase plan freeze across a `storybook` `when` divert.
 - **[examples/inline-strip.yaml](examples/inline-strip.yaml)** — `inline` status strip (`residency: latest`, `frame: { height: 112 }`) reading `state`, `x-bands` `meta.*`, and `logic.derive` alongside a `surface: composer` options theater.
 - **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — `side` `dock` consuming `options` with tabs and `tavern.fill`, paired with a per-turn `inline` view (`residency: turn`) keeping a fixed visual look.
