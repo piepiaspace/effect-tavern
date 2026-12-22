@@ -100,6 +100,13 @@ test("POST /chats opens a conversation by its first line; the same requestId att
         list.map((c) => [c.id, c.busy]),
         [[created.conversation, false]],
       )
+      const firstSync = first.seen.find((f) => f.kind === "synced")
+      const againSync = again.seen.find((f) => f.kind === "synced")
+      assert.ok(firstSync && againSync, "both subscribers receive a synced frame")
+      assert.equal(firstSync.chat.updated, list[0].updated, "synced timestamp matches committed SQLite row")
+      assert.equal(againSync.chat.updated, firstSync.chat.updated, "all subscribers share the exact committed updated")
+      assert.deepEqual(firstSync.chat, list[0])
+      assert.deepEqual(againSync.chat, list[0])
       assert.equal(asked.length, 1)
       const view = (await (await fetch(`${base}/chats/${created.conversation}`)).json()) as ChatView
       assert.deepEqual(

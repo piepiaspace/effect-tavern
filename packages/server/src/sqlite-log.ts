@@ -21,7 +21,7 @@ export const nextStoryUpdate = "max(?, coalesce((select max(updated) from story)
 const storySummary = <T extends Noded>(
   log: Log<T>,
   withFirst: boolean,
-): { turns: number; lastInput: string | null; firstInput: string | null } => {
+): { turns: number; lastInput: string | null; firstInput: string | null; last: unknown; first: unknown } => {
   let turns = 0
   let lastId = -1
   let lastInput: unknown = undefined
@@ -54,7 +54,16 @@ const storySummary = <T extends Noded>(
     turns,
     lastInput: lastInput === undefined ? null : JSON.stringify(lastInput),
     firstInput: firstInput === undefined ? null : JSON.stringify(firstInput),
+    last: lastInput ?? null,
+    first: firstInput ?? null,
   }
+}
+
+export interface CommittedSummary {
+  readonly updated: number
+  readonly turns: number
+  readonly last: unknown
+  readonly first: unknown
 }
 
 const sameNodeText = (a: NodeText, b: NodeText): boolean =>
@@ -85,6 +94,7 @@ export const logStore = <T extends Noded, M extends Filing>(
     edges,
     hashes,
     lost,
+    onCommitted,
   }: {
     kind: "story" | "chat"
     closed: () => boolean
@@ -93,6 +103,8 @@ export const logStore = <T extends Noded, M extends Filing>(
     /** Referenced blob hashes per node (story notes, chat tool/prompt blobs) so amends compute exact deltas in memory. */
     hashes?: (node: T) => readonly ObjectId[]
     lost?: (cause: unknown) => void
+    /** Receives the exact SQLite-committed row summary (`RETURNING updated`) after each write batch commits. */
+    onCommitted?: (summary: CommittedSummary) => void
   },
 ): Store<T, M> => {
   // Track existing node IDs in SQLite for this story so brand-new appends can skip releasedHashes().
@@ -155,19 +167,31 @@ export const logStore = <T extends Noded, M extends Filing>(
           ),
         )
       }
-      const { turns, lastInput, firstInput } = storySummary(log, kind === "chat")
+      const { turns, lastInput, firstInput, last: lastVal, first: firstVal } = storySummary(log, kind === "chat")
+      const updateIdx = steps.length
       steps.push(
         kind === "chat"
-          ? run(
-              `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=?`,
-              log.head,
-              log.next,
-              Date.now(),
-              turns,
-              lastInput,
-              firstInput,
-              story,
-            )
+          ? onCommitted
+            ? rows(
+                `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=? returning updated`,
+                log.head,
+                log.next,
+                Date.now(),
+                turns,
+                lastInput,
+                firstInput,
+                story,
+              )
+            : run(
+                `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=?, first_input=? where id=?`,
+                log.head,
+                log.next,
+                Date.now(),
+                turns,
+                lastInput,
+                firstInput,
+                story,
+              )
           : run(
               `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
               log.head,
@@ -201,11 +225,15 @@ export const logStore = <T extends Noded, M extends Filing>(
             ? last
             : undefined
       const commit = (batchSteps: Step[]) => {
-        batch(db, batchSteps)
+        const results = batch(db, batchSteps)
         last = nextLast
         if (existingIds !== undefined) {
           for (const id of dropped) existingIds.delete(id)
           for (const n of landed) existingIds.add(n.id)
+        }
+        if (onCommitted && kind === "chat") {
+          const updatedRow = (results[updateIdx] as { rows?: [number][] } | undefined)?.rows?.[0]
+          if (updatedRow) onCommitted({ updated: Number(updatedRow[0]), turns, last: lastVal, first: firstVal })
         }
       }
       if (!trace.length) {

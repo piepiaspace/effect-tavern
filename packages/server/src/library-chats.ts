@@ -16,7 +16,6 @@ import {
   type ChatInput,
   type ChatSettings,
 } from "@effect-tavern/runtime/src/chat.ts"
-import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import { ChatOpen, runs, type ChatFrame, type ChatStopped } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { makeChatSession, type ChatEvent, type ChatSession } from "@effect-tavern/runtime/src/chat-session.ts"
 import type { ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
@@ -123,9 +122,27 @@ export const chatLibrary = ({
     }
   }
 
+  const applyCommitted = (
+    h: { meta: StoredChat | undefined },
+    summary: { readonly updated: number; readonly turns: number; readonly last: unknown; readonly first: unknown },
+  ): void => {
+    if (!h.meta) return
+    h.meta = {
+      ...h.meta,
+      updated: summary.updated,
+      turns: summary.turns,
+      last: (summary.last ?? null) as ChatInput | null,
+      first: (summary.first ?? null) as ChatInput | null,
+    }
+  }
+
   /** A store for a chat with no row yet: its settings in memory until its first write, the first node, creates the row
    *  with that node in one batch (and the blobs it names); from then on the row's own store. */
-  const unwritten = (settings: ChatSettings, created: (chat: StoredChat) => void): ChatStore => {
+  const unwritten = (
+    h: { meta: StoredChat | undefined },
+    settings: ChatSettings,
+    created: (chat: StoredChat) => void,
+  ): ChatStore => {
     let real: ChatStore | undefined
     let own = storedChatSettings(settings)
     return {
@@ -136,7 +153,7 @@ export const chatLibrary = ({
         if (!node || node.id !== 0 || node.parent !== null) throw new Error("a chat's first write is its first node")
         const { id: _id, parent: _parent, ...first } = node
         const { chat } = data.chats.create(own, first, filed?.bodies)
-        real = data.chatStore(chat.id, logbook.traceLost)
+        real = data.chatStore(chat.id, logbook.traceLost, (summary) => applyCommitted(h, summary))
         created(chat)
         if (filed?.calls.length) real.write(change, log, filed)
       },
@@ -208,7 +225,9 @@ export const chatLibrary = ({
     if (had) return { holder: had }
     const found = data.chats.get(id)
     if (!found) throw notFound(id)
-    const h = holder(id, found, () => data.chatStore(id, logbook.traceLost))
+    const h = holder(id, found, (target) =>
+      data.chatStore(id, logbook.traceLost, (summary) => applyCommitted(target, summary)),
+    )
     held.set(id, h)
     return { holder: h, row: found }
   }
@@ -221,37 +240,11 @@ export const chatLibrary = ({
       events as Stream.Stream<ChatFrame | { kind: "exchange" | "call" }>,
       (e): e is ChatFrame => e.kind !== "exchange" && e.kind !== "call",
     )
-  /** Derives the settled `ChatRow` directly from `h.meta` and `h.session.log` in memory (0 extra SQL queries). */
+  /** Returns the exact SQLite-committed `ChatRow` (updated by `create`, `patch`, and `logStore` `RETURNING updated`)
+   *  so every subscriber shares the exact committed timestamp with 0 extra DB reads. */
   const syncRow = (h: Holder): ChatRow | undefined => {
     if (h.id === undefined || !h.meta) return undefined
-    const log = h.session.log
-    let turns = 0
-    let lastId = -1
-    let last: ChatInput | null = null
-    for (
-      let n = log.head === null ? undefined : log.nodes.get(log.head);
-      n;
-      n = n.parent === null ? undefined : log.nodes.get(n.parent)
-    ) {
-      if (isTurnInput(n.input)) {
-        turns++
-        if (n.id > lastId) {
-          lastId = n.id
-          last = n.input
-        }
-      }
-    }
-    let firstId = Number.POSITIVE_INFINITY
-    let first: ChatInput | null = null
-    for (const n of log.nodes.values()) {
-      if (n.id < firstId && isTurnInput(n.input)) {
-        firstId = n.id
-        first = n.input
-        if (firstId === 0) break
-      }
-    }
-    const updated = Math.max(h.meta.updated + 1, Date.now())
-    h.meta = { ...h.meta, settings: h.session.settings, updated, turns, last, first }
+    h.meta = { ...h.meta, settings: h.session.settings }
     return row(h.meta)
   }
   /** Emitted after a chat stream ends cleanly (without an error) so clients patch row and revision without refetches. */
@@ -325,7 +318,7 @@ export const chatLibrary = ({
           attachTo(h, answers, h.id === undefined ? undefined : { kind: "created", conversation: h.id }) ?? Stream.empty
         )
       }
-      const h = holder(undefined, undefined, (_h, announce) => unwritten(o.settings ?? {}, announce))
+      const h = holder(undefined, undefined, (target, announce) => unwritten(target, o.settings ?? {}, announce))
       const events = h.gate.begin(h.session.command({ kind: "send", input: o.input }), { answers })
       if (o.requestId !== undefined) opening.set(o.requestId, { holder: h, seen: Date.now() })
       return withSync(h, frames(events))

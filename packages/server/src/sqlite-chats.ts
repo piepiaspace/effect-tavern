@@ -21,7 +21,7 @@ import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
-import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
+import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
 import {
   BOUND_TO,
   CHAT_LIST,
@@ -219,7 +219,11 @@ export const chatStore = (db: Database, closed: () => boolean) => {
     /** One chat as runtime chat-store.ts's `ChatStore`: its log, the calls it files in the same batch as the change,
      *  after the node's row, and the blobs it names landing with the first node that names them and leaving with the
      *  last; its settings off its row, patched a setting at a time; its grant, read at each call. */
-    chatStore: (story: StoryId, lost?: (cause: unknown) => void): ChatStore => ({
+    chatStore: (
+      story: StoryId,
+      lost?: (cause: unknown) => void,
+      onCommitted?: (summary: CommittedSummary) => void,
+    ): ChatStore => ({
       ...logStore<ChatTurn, ChatFiled>(db, story, {
         kind: "chat",
         closed,
@@ -227,6 +231,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
         edges: toolRefSteps,
         hashes: chatTurnBlobHashes,
         ...(lost && { lost }),
+        ...(onCommitted && { onCommitted }),
       }),
       readBlobs: (hashes) => readToolBlobs(db, story, hashes),
       settings: {
