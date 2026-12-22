@@ -6,6 +6,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
+import { askAssistant } from "./chat-pages.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
@@ -13,7 +14,7 @@ import { StorybookFields } from "./storybook-fields.tsx"
 import { PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 import {
   added,
   cardHoles,
@@ -23,6 +24,7 @@ import {
   same,
   withCardName,
   type Manuscript,
+  type Opening,
 } from "./manuscript.ts"
 import {
   close,
@@ -35,6 +37,7 @@ import {
   type WorkshopTab,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
+import { handOverLine } from "./prompt-parts.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
@@ -45,7 +48,8 @@ import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
-import { WorkshopOpenings } from "./workshop-openings.tsx"
+import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
+import { WorkshopSource } from "./workshop-source.tsx"
 
 export const DELAY = 800
 type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
@@ -132,8 +136,12 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
 }
 type Desk = ReturnType<typeof desk>
 
-const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
-const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
+const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts", "source"]
+const TAB_LABEL: Record<WorkshopTab, Key> = {
+  card: "workshop.tabCard",
+  prompts: "prompts.tab",
+  source: "workshop.tabSource",
+}
 
 const NewCard = (props: { primary?: boolean }) => (
   <button
@@ -235,7 +243,7 @@ export const ManuscriptPage = () => {
   const strip = read(tabs)
   const activeId = createMemo(() => strip().active)
   const [tab, setTab] = createSignal<WorkshopTab>("card")
-  const [promptReload, setPromptReload] = createSignal(0)
+  const [installs, setInstalls] = createSignal(0) // the card read again: its text is new to every tab
   // the card on the desk, once read: `desk` is none when the shelf has no such card to read
   const [opened, setOpened] = createSignal<{ id: CardId; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
@@ -265,7 +273,7 @@ export const ManuscriptPage = () => {
       () => active === owner && setCheckpointTick((n) => n + 1),
     )
     setManuscript(owner.desk.manuscript())
-    setPromptReload((n) => n + 1)
+    setInstalls((n) => n + 1)
     setStanding({ is: "clean" })
     errorDialog.close()
     if (again) setCheckpointTick((n) => n + 1)
@@ -344,12 +352,12 @@ export const ManuscriptPage = () => {
     d.write(next)
     setManuscript(next)
   }
-  const setOpening = (key: number, field: "text" | "note", value: string) =>
+  const setOpening = (key: number, field: "title" | "text" | "note", value: string) =>
     write((m) => ({ ...m, openings: m.openings.map((x) => (x.key === key ? { ...x, [field]: value } : x)) }))
   /** An opening off the page; one that says something asks first, for there is no way back. */
-  const dropOpening = (key: number, text: string) => {
+  const dropOpening = ({ key, title, text, note }: Opening) => {
     const run = () => write((m) => ({ ...m, openings: m.openings.filter((x) => x.key !== key) }))
-    if (text.trim()) ask(t("workshop.confirmRemove"), run)
+    if ([title, text, note].some((s) => s?.trim())) ask(t("workshop.confirmRemove"), run)
     else run()
   }
   const summaryEditor = dialogHandle()
@@ -376,6 +384,14 @@ export const ManuscriptPage = () => {
     if (!o) return close()
     const origin = activeOf(registry.get(tabs))
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
+  }
+  const handOver = () => {
+    const d = here()?.desk
+    if (!d) return
+    void leave((id) => {
+      const m = d.manuscript()
+      void askAssistant(handOverLine(m.prompts, m.title.trim() || t("workshop.untitled"), id))
+    })
   }
   /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
   const reread = () => {
@@ -422,7 +438,12 @@ export const ManuscriptPage = () => {
       class="status-page workshop-page"
       inert={undoing()}
       value={tab()}
-      onValueChange={(next) => (next === "card" || next === "prompts") && (blurField(), setTab(next))}
+      onValueChange={(next) => {
+        const to = WORKSHOP_TABS.find((k) => k === next)
+        if (!to) return
+        blurField()
+        setTab(to)
+      }}
     >
       <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
@@ -432,7 +453,7 @@ export const ManuscriptPage = () => {
         <Show when={here()?.desk}>
           <TabsList class="wtabs ml-2 max-[72rem]:ml-0" aria-label={t("workshop.tabs")}>
             <For each={WORKSHOP_TABS} keyed={(k) => k}>
-              {(k) => <TabsTab value={k()}>{tabLabel(k())}</TabsTab>}
+              {(k) => <TabsTab value={k()}>{t(TAB_LABEL[k()])}</TabsTab>}
             </For>
           </TabsList>
         </Show>
@@ -591,9 +612,15 @@ export const ManuscriptPage = () => {
             <PromptsTab
               source="card"
               prompts={manuscript().prompts}
-              reload={promptReload()}
+              reload={installs()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
+              onHandOver={handOver}
             />
+          </Show>
+        </TabsPanel>
+        <TabsPanel value="source" class="workshop-source">
+          <Show when={tab() === "source"}>
+            <WorkshopSource id={here()!.id} installs={installs()} desk={here()!.desk} notice={notice()} />
           </Show>
         </TabsPanel>
       </Show>
@@ -606,37 +633,12 @@ export const ManuscriptPage = () => {
           onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value }))}
         />
       </Modal>
-      <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>
-        <Show when={editingOpening()}>
-          {(o) => (
-            <div class="flex flex-1 min-h-0 flex-col">
-              <Show when={o().note !== undefined}>
-                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-note">
-                  {t("workshop.openingNote")}
-                </label>
-                <textarea
-                  id="workshop-opening-note"
-                  class="well-full"
-                  aria-label={t("workshop.openingNote")}
-                  value={o().note}
-                  onInput={(ev) => setOpening(o().key, "note", ev.currentTarget.value)}
-                />
-                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-text">
-                  {t("workshop.openingText")}
-                </label>
-              </Show>
-              <textarea
-                id="workshop-opening-text"
-                class="well-full"
-                aria-label={t("workshop.openingText")}
-                placeholder={t("workshop.openingText")}
-                value={o().text}
-                onInput={(ev) => setOpening(o().key, "text", ev.currentTarget.value)}
-              />
-            </div>
-          )}
-        </Show>
-      </Modal>
+      <OpeningEditor
+        controller={editor}
+        opening={editingOpening()}
+        onInput={setOpening}
+        onClose={() => setEditingKey(null)}
+      />
       <WorkshopDiagnosticsModal
         controller={errorDialog}
         notice={notice()}

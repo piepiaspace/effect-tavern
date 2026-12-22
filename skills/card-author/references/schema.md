@@ -42,14 +42,19 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ### 2. `fiction`: Characters, Cast & State Bands
 
-- Array of `Fragment`: `{ id, label?, text?, role?, enabled?, when?, at? }`.
+- Array of `Fragment`: `{ id, label?, text?, role?, enabled?, when?, condition?, group?, at? }`.
 - `label` names the module on the Card Page without exposing `text`.
 - `when` turns a fragment into a state-gated **band**.
+- `condition` (fragments and `lore` entries) says in one plain sentence when the entry is meant to apply. The workshop shows and edits it instead of the `Cond`; the runtime never reads it and no model in play sees it. Write one for every gate you wire.
+  - An author's unwired wish is a `condition` over `when: { any: [] }` (fiction) or `unlock: { any: [] }` (lore): it stays out of play and lints `unwired-condition`. Wire it by replacing that gate, declaring any `state` it needs. Keep the author's sentence.
+  - When `condition` and the gate disagree, the sentence is the author's intent: fix the gate.
+- `group` names the family an entry is shown under in the workshop (`Li's attitude`). Give one name to the variants of one behavior. It changes neither order nor gating.
 - `at` places the fragment at `head` (default shared prefix) or `tail` (end of `narrate` request only).
 
 ### 3. `greetings` & `passages`
 
-- **`greetings`**: `[{ text?, note?, patches?, events? }]` (requires `text` or `note`; `empty-greeting` lint).
+- **`greetings`**: `[{ title?, text?, note?, patches?, events? }]` (requires `text` or `note`; `empty-greeting` lint).
+  - `title`: the opening's one-line name in the picker (`Night one · Snowbound`), never sent. Give one when a card has several openings.
   - `patches`: RFC 6902 ops opening node `0` over `state.initial`; `events` reach turn 1's `gate`. Record reruns never overwrite them.
   - Static opening: `text` alone commits verbatim at zero token cost.
   - Dynamic opening: `note` (or player `--note` / `x-start` fields) runs `narrate` over the opened state.
@@ -92,7 +97,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`
 
-- `{ id, title?, summary?, judge?, layers: string[], sections?: [{ id, title?, text }], unlock, offer?, access?, activation?, residency? }`.
+- `{ id, title?, summary?, judge?, layers: string[], sections?: [{ id, title?, text }], unlock, offer?, condition?, group?, access?, activation?, residency? }`.
 - Give every entry and section an explicit `title`, plus `summary` when `lookup` needs directory guidance.
 - **`unlock` (monotone floor):** single `Cond` (layer 1) or `Cond[]` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked.
 - **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`; opens `current + 1` for that turn.

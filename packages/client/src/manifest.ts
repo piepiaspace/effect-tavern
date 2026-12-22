@@ -1,9 +1,7 @@
-// The card page's derivations from the card's projection (runtime library.ts `CardView`): the chip row, and an opening's line in
-// the list. Pure: no Solid, no DOM.
+// The card page's derivations from the card's projection (runtime library.ts `CardView`): the chip row, and an opening's preview
+// and search. Pure: no Solid, no DOM.
 import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
-import { labels, patchOp } from "@effect-tavern/runtime/src/phrase.ts"
 import { fieldLabel } from "@effect-tavern/runtime/src/state.ts"
-import { visibleOps } from "@effect-tavern/runtime/src/state-walk.ts"
 import { compiledOf } from "./card-state.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { t } from "./i18n.ts"
@@ -34,28 +32,18 @@ export const chips = (c: CardView): Chip[] => {
     ...FLAGS.filter(([k]) => has(k)).map(([k, key]) => ({ label: t(key), items: items[k] })),
   ]
 }
-/** An opening's first line, for the list, under its marks. */
-export const firstLine = (text: string): string => plain(text.trim().split(/\r?\n/)[0] ?? "")
-type Op = NonNullable<Greeting["patches"]>[number]
-const setsWord = (op: Op) => op.op !== "remove" && typeof op.value === "string"
-/** The ops of an opening a player may see: none at a hidden place, and a value written whole without what it hides. */
-const shownOps = (c: CardView, g: Greeting): Op[] => visibleOps(compiledOf(c.state).representation, g.patches ?? [])
-/** All visible state changes an opening makes at the start, words first (a route's name tells most). */
-export const openingTags = (c: CardView, g: Greeting): string[] => {
-  const ops = shownOps(c, g)
-  const by = labels(compiledOf(c.state))
-  return [...ops.filter(setsWord), ...ops.filter((op) => !setsWord(op))].map((op) => patchOp(op, by))
+/** The start of an opening's prose for its card, under its marks: its first paragraphs run together, enough of them to
+ *  fill the card's two lines at its widest. */
+export const lead = (text: string): string => {
+  let [end, seen] = [0, 0]
+  for (const line of text.split("\n")) {
+    end += line.length + 1
+    if ((seen += line.trim().length) >= 200) break
+  }
+  return plain(text.slice(0, end)).replace(/\s+/g, " ").trim()
 }
-/** What an opening sets at the start, as one phrase: its first word set (a route's name tells most), else its first set. */
-export const openingTag = (c: CardView, g: Greeting): string | undefined => {
-  const sets = shownOps(c, g).filter((op) => op.op !== "remove")
-  const op = sets.find(setsWord) ?? sets[0]
-  return op && patchOp(op, labels(compiledOf(c.state)))
-}
-/** Whether an opening holds every term of `q`, by substring over its folded text and its state tags (`-` negates). */
-export const admitsOpening = (c: CardView, g: Greeting, q: string): boolean => {
-  const terms = parse(q)
-  if (!terms.length) return true
-  const hay = [g.text, ...openingTags(c, g)].map(fold)
-  return terms.every((x) => hay.some((s) => s.includes(x.word)) !== x.not)
+/** Whether an opening holds every term of `q`, by substring over its folded title and text (`-` negates). */
+export const admitsOpening = (g: Greeting, q: string): boolean => {
+  const hay = [g.title ?? "", g.text].map(fold)
+  return parse(q).every((x) => hay.some((s) => s.includes(x.word)) !== x.not)
 }

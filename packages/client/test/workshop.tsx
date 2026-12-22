@@ -2,8 +2,8 @@ import { t } from "../src/i18n.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
-// over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
-// reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
+// over a stand-in for the server's shelf. Verifies the ManuscriptPage's tabs (卡面与开场, 提示词
+// reusing PromptsTab(source="card"), and the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
@@ -15,7 +15,10 @@ import { OpenDraft } from "../src/chat-surfaces.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
-import { page } from "../src/tab-state.ts"
+import { registry } from "../src/atom.ts"
+import { draftSettings } from "../src/chat-state.ts"
+import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
+import { select } from "../src/tabs.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
@@ -73,6 +76,8 @@ const requests: string[] = []
 const saves: Card[] = []
 const exported: string[] = []
 let failNextDelete = false
+let failNextSource = false
+const sourceOf = (id: string) => JSON.stringify(held.get(id), null, 2)
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -118,6 +123,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     held.delete(id)
     origins.delete(id)
     return Response.json(shelf())
+  }
+  if (method === "GET" && path.endsWith("/export.yaml")) {
+    if (failNextSource) {
+      failNextSource = false
+      return Response.json({ message: "storage busy" }, { status: 503 })
+    }
+    return new Response(sourceOf(decodeURIComponent(path.slice(7, -12))))
   }
   if (method === "GET" && path.endsWith("/export")) {
     const id = decodeURIComponent(path.slice(7, -7))
@@ -248,7 +260,7 @@ const run = async () => {
     () => (
       <WorkshopOpenings
         deskEl={() => undefined}
-        openings={Array.from({ length: 8 }, (_, index) => ({ key: index + 1, text: `开场${index + 1}` }))}
+        openings={Array.from({ length: 8 }, (_, index) => ({ key: index + 1, title: "", text: `开场${index + 1}` }))}
         onAdd={() => {}}
         onOpen={() => {}}
         onRemove={() => {}}
@@ -294,7 +306,7 @@ const run = async () => {
   await press("新建卡片")
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
-  check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
+  check(key("卡面与开场") && key("提示词") && key("源码"), "the tab bar holds 卡面与开场, 提示词 and 源码")
   check(key("角色设定"), "the persona's row shows when the card has a player character")
 
   const role = () => document.querySelector<HTMLElement>('[aria-label="有固定玩家角色"]')!
@@ -367,9 +379,42 @@ const run = async () => {
   await settled()
   check(saves.length === beforeOpening && blocks("openings").length === 1, "empty opening is not saved")
   await type("开场白", "门开了。")
+  await type("开场标题", "第一夜 · 暴风雪封馆")
   await press("关闭")
   await settled()
-  check(last().greetings[0]?.text === "门开了。", "opening saved")
+  check(
+    JSON.stringify(last().greetings) === JSON.stringify([{ title: "第一夜 · 暴风雪封馆", text: "门开了。" }]),
+    `opening saved with its title: ${JSON.stringify(last().greetings)}`,
+  )
+  check(blocks("openings")[0]?.innerText.includes("第一夜 · 暴风雪封馆"), "the opening's row is named by its title")
+  await press("01第一夜·暴风雪封馆门开了。")
+  await type("开场标题", "")
+  await press("关闭")
+  await settled()
+  check(JSON.stringify(last().greetings) === '[{"text":"门开了。"}]', "clearing the title removes its key")
+
+  // The source tab saves the draft first, then shows and copies the shelf's text
+  const copies: string[] = []
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void copies.push(text) },
+  })
+  const source = () => document.querySelector(".workshop-source code")?.textContent
+  await type("卡片名", "雨夜长街")
+  await press("源码")
+  check(last().title === "雨夜长街" && source() === sourceOf("card-0001"), `entering saves, then shows: ${source()}`)
+  check(!document.querySelector(".workshop-source-notice"), "a saved card's source carries no notice")
+  await press("复制 yaml")
+  check(copies.at(-1) === sourceOf("card-0001"), "one tap copies the whole source")
+  await press("卡面与开场")
+  failNextSource = true
+  await press("源码")
+  check(source() === undefined && key("重试"), "a source that cannot be read says so")
+  await press("重试")
+  check(source() === sourceOf("card-0001"), "and reads again")
+  await press("卡面与开场")
+  await type("卡片名", "雨夜")
+  await settled()
 
   // An untitled standing prompt stays unnamed after saving its body.
   await press("提示词")
@@ -494,6 +539,157 @@ const run = async () => {
     `editing hidden card lore title keeps access.player=false: ${JSON.stringify(savedSecret)}`,
   )
 
+  // 条件: an agent's gate is a fact here, and the author's sentence is written beside it
+  const rows = (text: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].filter((r) => r.textContent?.includes(text))
+  const openRow = async (text: string) => {
+    check(rows(text).length === 1, `one row reads "${text}": ${rows(text).length}`)
+    rows(text)[0]?.click()
+    await quiet()
+  }
+  const filter = async (name: string) => {
+    const b = [...document.querySelectorAll<HTMLElement>(".prompt-filter-btn")].find((f) =>
+      flat(f.innerText).startsWith(name),
+    )
+    check(b, `no filter "${name}"`)
+    b?.click()
+    await quiet()
+  }
+  const modalHead = () => document.querySelector<HTMLElement>(".prompt-modal-head")!
+  const pickMode = async (name: string) => {
+    ;[...modalHead().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => flat(b.textContent) === name)?.click()
+    await quiet()
+  }
+  await openRow("她笑了")
+  check(
+    !modalHead().querySelector('[role="radio"]') && flat(modalHead().innerText).includes("条件·已编排"),
+    `a wired entry states its mode and offers no switch: ${flat(modalHead().innerText)}`,
+  )
+  await type(t("prompts.condition"), "渐渐熟稔时")
+  await press("关闭")
+  await settled()
+  const warm = () => last().fiction.find((f) => f.id === "warm")
+  check(
+    warm()?.condition === "渐渐熟稔时" && JSON.stringify(warm()?.when) === JSON.stringify(made.fiction[1].when),
+    `the sentence of a wired entry is edited over its wiring: ${JSON.stringify(warm())}`,
+  )
+  check(!key(t("prompts.handOver")), "nothing waits, so nothing is handed over")
+
+  // a new entry under 条件 waits behind a closed gate; its words outlast a change of mind while the editor is open
+  await filter("条件")
+  check(rows("镇子").length === 0 && rows("渐渐熟稔时").length === 1, "条件 lists the conditional entries alone")
+  await press("新建提示词")
+  await type("提示词标题", "微醺")
+  await type(t("prompts.condition"), "喝了酒的时候")
+  await type("提示词正文", "她的脸有些红。")
+  const pickGroup = async (name: string) => {
+    document.querySelector<HTMLElement>(`.prompt-fields [aria-label="${t("prompts.group")}"]`)?.click()
+    await quiet()
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (o) => flat(o.textContent) === name,
+    )
+    check(option, `no group option "${name}"`)
+    option?.click()
+    await quiet()
+  }
+  await pickGroup(t("prompts.newGroup"))
+  check(
+    await until(() => document.activeElement === fields(t("prompts.groupName"))[0]),
+    "a new group is named in its row",
+  )
+  await type(t("prompts.groupName"), "态度")
+  fields(t("prompts.groupName"))[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  await quiet()
+  check(!fields(t("prompts.groupName")).length, "Enter settles the group's name")
+  await pickMode("按需")
+  check(
+    fields(t("prompts.hintLabel")).length === 1 && fields(t("prompts.condition"))[0]?.value === "喝了酒的时候",
+    "conditional mode can be switched to on-demand",
+  )
+  await pickMode("常驻")
+  const flipCondition = async () => {
+    document.querySelector<HTMLElement>(`.prompt-field [aria-label="${t("prompts.modeConditional")}"]`)?.click()
+    await quiet()
+  }
+  await flipCondition()
+  check(fields(t("prompts.condition")).length === 0, "the switch takes the condition off")
+  await flipCondition()
+  check(fields(t("prompts.condition"))[0]?.value === "喝了酒的时候", "条件 again brings the words back")
+  await press("关闭")
+  await settled()
+  const tipsy = () => last().fiction.find((f) => f.label === "微醺")
+  check(
+    JSON.stringify(tipsy()?.when) === '{"any":[]}' &&
+      tipsy()?.condition === "喝了酒的时候" &&
+      tipsy()?.group === "态度",
+    `a new conditional entry is fiction behind a closed gate: ${JSON.stringify(tipsy())}`,
+  )
+
+  // groups: search opens what it matches, one field renames, and clearing sets the entries free
+  await filter("全部")
+  const groupHead = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>(".prompt-group .prompt-palette-card-trigger")].find((g) =>
+      g.textContent?.includes(name),
+    )
+  if (groupHead("态度")?.getAttribute("aria-expanded") === "true") groupHead("态度")!.click()
+  await quiet()
+  check(groupHead("态度")?.getAttribute("aria-expanded") === "false", "a group folds")
+  await type(t("prompts.searchLabel"), "喝了酒")
+  check(groupHead("态度")?.getAttribute("aria-expanded") === "true", "search opens the group it matches in")
+  await type(t("prompts.searchLabel"), "")
+  await press(t("prompts.editGroup", { name: "态度" }))
+  await type(t("prompts.groupName"), "心情")
+  fields(t("prompts.groupName"))[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  await settled()
+  check(tipsy()?.group === "心情" && groupHead("心情"), `a group is renamed: ${JSON.stringify(tipsy())}`)
+  await press(t("prompts.editGroup", { name: "心情" }))
+  await press(t("prompts.ungroup"))
+  await settled()
+  check(tipsy() && !("group" in tipsy()!) && !groupHead("心情"), "a cleared group leaves its entries on their own")
+
+  await filter("条件")
+  await press("新建提示词")
+  await type("提示词标题", "霜降")
+  await type("提示词正文", "窗棂结霜。")
+  await pickMode("手动")
+  await press("关闭")
+  await settled()
+  const frost = last().lore.find((entry) => entry.title === "霜降")
+  check(
+    frost?.access?.model === false &&
+      frost.access.player &&
+      rows("霜降")[0]?.textContent?.includes(t("prompts.waiting")),
+    "a manual entry with a blank condition still waits",
+  )
+
+  // handing over saves the desk, then leaves the line in an agent draft's composer, unsent
+  await openRow("微醺")
+  await type(t("prompts.condition"), "喝了两杯以后")
+  await press("关闭")
+  const handedFrom = activeOf(registry.get(tabs)).id
+  const beforeHandOver = requests.length
+  document.querySelector<HTMLButtonElement>(".prompt-hand-over")?.click()
+  check(await until(() => pg() === "chat"), "handing over opens a free chat")
+  await quiet()
+  const chatTab = activeOf(registry.get(tabs))
+  const line = registry.get(homeDrafts)[chatTab.id] ?? ""
+  check(tipsy()?.condition === "喝了两杯以后", "the desk is saved before the card is handed over")
+  check(
+    line.includes("盐道") &&
+      line.includes("made") &&
+      line.includes("微醺：喝了两杯以后") &&
+      line.includes(`霜降：${t("prompts.unwritten")}`) &&
+      !line.includes("渐渐熟稔时") &&
+      registry.get(draftSettings)[chatTab.id]?.mode === "agent",
+    `the draft names the card and its waiting entries, for an agent: ${line}`,
+  )
+  check(
+    chatTab.chat === "draft" && !requests.slice(beforeHandOver).some((r) => r.startsWith("POST")),
+    `nothing is sent on its own: ${requests.slice(beforeHandOver).join(", ")}`,
+  )
+  await select(handedFrom)
+  check(await until(() => pg() === "manuscript"), "the workshop stands where it was")
+
   // Switch back to Tab 1 to test conflict / reread / preview / Back / Escape / export / delete
   await press("卡面与开场")
   const elsewhere = { ...last(), title: "终端装的", guard: ["不替玩家说话"] }
@@ -509,6 +705,12 @@ const run = async () => {
       held.get("made")!.title === "终端装的",
     "a card changed elsewhere is not written over",
   )
+  await press("源码")
+  check(
+    document.querySelector(".workshop-source-notice")?.textContent?.includes(t("workshop.changed")) &&
+      document.querySelector(".workshop-source code")?.textContent === sourceOf("made"),
+    "an unsaved draft is named over the shelf's source",
+  )
   await press("请求预览")
   check(
     pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn")),
@@ -518,6 +720,11 @@ const run = async () => {
   const stale = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
   check(stale.includes("在别处被改过了"), `conflict modal explains why: ${stale}`)
   await press("重新读取")
+  check(
+    await until(() => !document.querySelector(".workshop-source-notice")),
+    "reading the card again takes the notice off its source",
+  )
+  await press("卡面与开场")
   check(
     await until(
       () =>

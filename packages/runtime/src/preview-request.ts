@@ -43,8 +43,6 @@ export const PreviewRequest = Schema.Union([
     candidateCard: Schema.optional(Schema.Unknown),
     scene: Schema.optional(PreviewScene),
     greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
-    fields: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
-    events: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     ...PreviewHead,

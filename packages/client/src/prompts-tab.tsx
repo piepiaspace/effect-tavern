@@ -1,4 +1,3 @@
-import { staticLore } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { PALETTE_LIMIT, PALETTE_TAGS, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/canonical-json.ts"
@@ -20,31 +19,55 @@ import {
   untrack,
 } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, dialogHandle, Menu, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
-import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
+import { isVoiced } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
+import {
+  charCountOf,
+  displayTitleOf,
+  GroupField,
+  PickField,
+  PromptFields,
+  TextField,
+  HandOver,
+  modeLabel,
+  PromptGroup,
+  PromptRow,
+  type RowHandlers,
+  wiringOf,
+} from "./prompt-parts.tsx"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackToolbar, PROMPT_CLS as C, PromptScrolledBar } from "./pack-workbench.tsx"
 import {
+  awaitsGate,
+  canDropCondition,
+  groupedRows,
+  groupOf,
+  isEmptyPrompt,
+  isMultiLayer,
   layerOf,
   MAX_ENTRY_SECTIONS,
   paletteLabel,
   promptsOf,
+  shelfOf,
+  setConditional,
+  setPromptMode,
   type PromptItem,
   type PromptMode,
   type PromptOrigin,
   type PromptResidency,
   type PromptSection,
+  type PromptShelf,
   type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./library.ts"
 import { coarse, openingFocus } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 
-type FilterMode = "all" | PromptMode
+type FilterMode = "all" | PromptShelf
 
 export type PromptsTabProps =
   | {
@@ -61,48 +84,27 @@ export type PromptsTabProps =
       prompts: readonly PromptItem[]
       reload: number
       onChange: (items: PromptItem[]) => void
+      /** The entries waiting for a gate, handed to someone who can write one. */
+      onHandOver: () => void
     }
 
 const SAVE_DELAY = 350
 const MODES: readonly PromptMode[] = ["always", "auto", "manual"]
-const FILTERS: readonly FilterMode[] = ["all", "always", "auto", "manual"]
-
-const modeLabel = (m: PromptMode) =>
-  m === "always" ? t("prompts.modeAlways") : m === "auto" ? t("prompts.modeAuto") : t("prompts.modeManual")
+const SHELVES: Record<PromptSource, readonly PromptShelf[]> = { pack: MODES, card: [...MODES, "conditional"] }
 
 const residencyLabel = (r: PromptResidency) =>
   r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
-const isConstrainedFiction = (item: PromptItem) => item.from?.kind === "fiction" && isConstrainedFragment(item.from.raw)
-const isMultiLayer = (item: PromptItem) => (item.layers?.length ?? 0) > 1
-const isGatedLore = (item: PromptItem) => item.from?.kind === "lore" && !staticLore(item.from.raw)
-
-const charCountOf = (item: PromptItem) => {
-  let total = isMultiLayer(item) ? item.layers!.reduce((sum, l) => sum + l.trim().length, 0) : item.body.trim().length
-  for (const s of item.sections) total += s.body.trim().length
-  return total
-}
-
-const firstLineOf = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .find((l) => l.trim())
-    ?.trim() ?? ""
-
-const isEmptyPrompt = (item: PromptItem) =>
-  isMultiLayer(item)
-    ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
-    : !item.body.trim() && !item.sections.some((s) => s.body.trim())
+const isVoicedFiction = (item: PromptItem) => item.from?.kind === "fiction" && isVoiced(item.from.raw)
 
 const isBlankSection = (s: PromptSection) => !s.title.trim() && !s.body.trim()
 
 const isBlankPrompt = (item: PromptItem) =>
   !item.title.trim() &&
   !item.hint.trim() &&
+  !item.condition?.trim() &&
   (isMultiLayer(item) ? !item.layers!.some((l) => l.trim()) : !item.body.trim()) &&
   !item.sections.some((s) => !isBlankSection(s))
-
-const displayTitleOf = (item: PromptItem) => item.title.trim() || t("prompts.untitled")
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
@@ -111,7 +113,8 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const [filter, setFilter] = createSignal<FilterMode>("all")
   const [query, setQuery] = createSignal("")
   const [paletteOpen, setPaletteOpen] = createSignal(false)
-  const [openGroups, setOpenGroups] = createSignal<PaletteTag[]>([])
+  const [openTags, setOpenTags] = createSignal<PaletteTag[]>([])
+  const [openGroups, setOpenGroups] = createSignal<readonly string[]>([])
   const [editingId, setEditingId] = createSignal<string | null>(null)
   const [activeSecId, setActiveSecId] = createSignal<string | null>(null)
   const [activeLayerIdx, setActiveLayerIdx] = createSignal(0)
@@ -289,20 +292,23 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const counts = createMemo(() => ({
     all: items.length,
-    always: items.filter((item) => item.mode === "always").length,
-    auto: items.filter((item) => item.mode === "auto").length,
-    manual: items.filter((item) => item.mode === "manual").length,
+    always: items.filter((item) => shelfOf(item) === "always").length,
+    auto: items.filter((item) => shelfOf(item) === "auto").length,
+    manual: items.filter((item) => shelfOf(item) === "manual").length,
+    conditional: items.filter((item) => shelfOf(item) === "conditional").length,
   }))
 
   const filtered = createMemo(() => {
     const f = filter()
     const needle = query().trim().toLowerCase()
     return items.filter((item) => {
-      if (f !== "all" && item.mode !== f) return false
+      if (f !== "all" && shelfOf(item) !== f) return false
       if (!needle) return true
       const haystack = [
         item.title,
         item.hint,
+        item.condition ?? "",
+        item.group ?? "",
         item.body,
         ...(item.layers ?? []),
         ...item.sections.flatMap((s) => [s.title, s.body]),
@@ -324,6 +330,23 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const regularItems = createMemo(() => (props.source === "pack" ? filtered().filter((item) => !item.tag) : filtered()))
 
+  const rows = createMemo(() => groupedRows(regularItems()))
+  const groupNames = createMemo(() => [...new Set(items.map(groupOf).filter(Boolean))])
+  const isGroupOpen = (name: string) => query().trim().length > 0 || openGroups().includes(name)
+  const showGroup = (name: string, open: boolean) =>
+    setOpenGroups((prev) => (open ? [...prev.filter((x) => x !== name), name] : prev.filter((x) => x !== name)))
+  const renameGroup = (name: string, next: string) => {
+    if (next === name) return
+    setItems((list) => {
+      for (const item of list) if (groupOf(item) === name) item.group = next || undefined
+    })
+    showGroup(name, false)
+    if (next) showGroup(next, true)
+    flushSave()
+  }
+
+  const waiting = createMemo(() => items.filter(awaitsGate).length)
+
   const activePalette = createMemo(() =>
     paletteGroups()
       .map((g) => g.items.find((item) => item.enabled))
@@ -331,7 +354,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   )
 
   const showPalette = () => paletteOpen() || query().trim().length > 0 || regularItems().length === 0
-  const shownGroups = () => (query().trim().length > 0 ? paletteGroups().map((g) => g.tag) : openGroups())
+  const shownTags = () => (query().trim().length > 0 ? paletteGroups().map((g) => g.tag) : openTags())
 
   let panelEl: HTMLElement | undefined
   let lastFocusedSeq = 0
@@ -350,7 +373,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       lastFocusedSeq = target.seq
       if (target.tag) {
         setPaletteOpen(true)
-        setOpenGroups((prev) => (prev.includes(target.tag!) ? prev : [...prev, target.tag!]))
+        setOpenTags((prev) => (prev.includes(target.tag!) ? prev : [...prev, target.tag!]))
       }
       requestAnimationFrame(() => {
         panelEl?.querySelector<HTMLElement>(`[data-pack-item="${CSS.escape(target.id)}"]`)?.focus()
@@ -373,8 +396,19 @@ export const PromptsTab = (props: PromptsTabProps) => {
     else scheduleSave()
   }
 
+  // The words taken off with a condition, for the author who puts it back before leaving the editor.
+  let spoken = ""
+  const flipCondition = (item: PromptItem) => {
+    blurField()
+    updateItem(item.id, (draft) => {
+      if (draft.gate) spoken = draft.condition ?? ""
+      setConditional(draft, !draft.gate, spoken)
+    })
+  }
+
   const openEditor = (id: string) => (
     blurField(),
+    (spoken = ""),
     setEditingId(id),
     setActiveSecId(null),
     setActiveLayerIdx(0),
@@ -387,6 +421,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const wasFresh = fresh()
     if (closedId) {
       let closedTag: PaletteTag | undefined
+      let closedGroup = ""
       setItems((list) => {
         const idx = list.findIndex((x) => x.id === closedId)
         if (idx < 0) return
@@ -396,11 +431,15 @@ export const PromptsTab = (props: PromptsTabProps) => {
           if (isBlankSection(s)) target.sections.splice(j, 1)
         }
         if (wasFresh && isBlankPrompt(target)) list.splice(idx, 1)
-        else closedTag = target.tag
+        else {
+          closedTag = target.tag
+          closedGroup = groupOf(target)
+        }
       })
+      if (closedGroup) showGroup(closedGroup, true)
       if (closedTag) {
         setPaletteOpen(true)
-        setOpenGroups((prev) => (prev.includes(closedTag!) ? prev : [...prev, closedTag!]))
+        setOpenTags((prev) => (prev.includes(closedTag!) ? prev : [...prev, closedTag!]))
       }
       flushSave()
     }
@@ -426,9 +465,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
       residency: p.residency,
       playerAccess: p.access.player,
       sections: [],
+      ...(filter() === "conditional" && { narrationOnly: true, gate: "never" }),
     }
     setFresh(true)
-    if (filter() !== "all" && filter() !== "always") setFilter("all")
+    if (filter() !== "all" && filter() !== shelfOf(fresh)) setFilter("all")
     setQuery("")
     setItems((list) => {
       list.push(fresh)
@@ -449,8 +489,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
       flushSave()
     }
     const hasContent =
-      Boolean(item.title.trim() || item.hint.trim() || item.body.trim() || item.layers?.some((l) => l.trim())) ||
-      item.sections.length > 0
+      Boolean(
+        item.title.trim() ||
+        item.hint.trim() ||
+        item.condition?.trim() ||
+        item.body.trim() ||
+        item.layers?.some((l) => l.trim()),
+      ) || item.sections.length > 0
     if (hasContent) {
       ask(t("prompts.confirmDelete", { name: displayTitleOf(item) }), run)
     } else {
@@ -514,74 +559,19 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const filterLabel = (f: FilterMode) => (f === "all" ? t("prompts.filterAll") : modeLabel(f))
 
-  const PromptRow = (rowProps: { item: PromptItem }) => {
-    const displayTitle = () => displayTitleOf(rowProps.item)
-    const chars = () => charCountOf(rowProps.item)
-    const secondaryCol = () =>
-      rowProps.item.position === "tail"
-        ? t("prompts.positionTail")
-        : rowProps.item.sections.length > 0
-          ? t("packs.sectionsCount", { n: rowProps.item.sections.length })
-          : ""
-    const microSummary = () => {
-      const cur = rowProps.item
-      if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
-      return firstLineOf(cur.body)
-    }
-
-    return (
-      <div class="prompt-item flex-none" data-disabled={rowProps.item.enabled ? "false" : "true"}>
-        <div class="prompt-row-wrap flex items-center gap-4">
-          <button
-            type="button"
-            class="prompt-row flex flex-1 min-w-0 text-left"
-            data-pack-item={rowProps.item.from?.kind === "entry" ? rowProps.item.from?.raw.id : undefined}
-            onClick={() => openEditor(rowProps.item.id)}
-          >
-            <span class="flex flex-col flex-1 min-w-0 gap-0.5">
-              <span
-                class={[
-                  "prompt-row-title truncate text-body leading-tight",
-                  displayTitle() === t("prompts.untitled") ? "text-ink-3 font-[450]" : "text-ink font-[550]",
-                ]}
-              >
-                {displayTitle()}
-              </span>
-              <Show when={microSummary()}>
-                {(sum) => <span class="truncate text-footnote text-ink-3 leading-body">{sum()}</span>}
-              </Show>
-            </span>
-
-            <span class="prompt-row-cols flex-none items-center text-caption text-ink-3 tabular-nums">
-              <span class="truncate text-ink-2 max-[44rem]:empty:hidden">{secondaryCol()}</span>
-              <span class="whitespace-nowrap tabular-nums max-[44rem]:empty:hidden">
-                {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
-              </span>
-              <span class="whitespace-nowrap text-ink-2">{modeLabel(rowProps.item.mode)}</span>
-            </span>
-          </button>
-
-          <div class="prompt-row-switch flex items-center flex-none">
-            <Switch
-              on={rowProps.item.enabled}
-              label={t("prompts.toggleItem", { name: displayTitle() })}
-              onFlip={() =>
-                updateItem(rowProps.item.id, (draft) => {
-                  draft.enabled = !draft.enabled
-                })
-              }
-            />
-          </div>
-        </div>
-      </div>
-    )
+  const rowHandlers: RowHandlers = {
+    onEdit: openEditor,
+    onFlip: (id) =>
+      updateItem(id, (draft) => {
+        draft.enabled = !draft.enabled
+      }),
   }
 
   return (
     <section class="wpanel gap-0 p-0" ref={panelEl} aria-label={t("prompts.tab")}>
       <PackToolbar
         variant="prompt"
-        filters={FILTERS}
+        filters={["all", ...SHELVES[source()]]}
         filter={filter()}
         onFilter={setFilter}
         filterLabel={filterLabel}
@@ -623,6 +613,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
       <Show when={!editingId()}>{saveNotice()}</Show>
       <div class="prompt-list scroller flex-1 min-h-0">
         <div class="flex flex-col gap-2 w-full max-w-measure-max mx-auto">
+          <Show when={waiting() > 0 && props.source === "card" && props}>
+            {(card) => <HandOver count={waiting()} onPress={() => card().onHandOver()} />}
+          </Show>
           <Show when={items.length > 0} fallback={<p class={C.empty}>{t("prompts.empty")}</p>}>
             <Show when={filtered().length > 0} fallback={<p class={C.empty}>{t("prompts.noMatch")}</p>}>
               <Show when={paletteGroups().length > 0}>
@@ -639,7 +632,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     <Caret class={C.caret} aria-hidden="true" />
                   </CollapsibleTrigger>
                   <CollapsiblePanel class="pt-1 px-2 pb-2">
-                    <Accordion class="flex flex-col gap-2" value={shownGroups()} onValueChange={setOpenGroups}>
+                    <Accordion class="flex flex-col gap-2" value={shownTags()} onValueChange={setOpenTags}>
                       <For each={paletteGroups()} keyed={(g) => g.tag}>
                         {(group) => {
                           const active = () => group().items.find((item) => item.enabled)
@@ -661,7 +654,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               </AccordionHeader>
                               <AccordionPanel class="prompt-palette-card-panel">
                                 <For each={group().items} keyed={(x) => x.id}>
-                                  {(item) => <PromptRow item={item()} />}
+                                  {(item) => <PromptRow item={item()} {...rowHandlers} />}
                                 </For>
                               </AccordionPanel>
                             </AccordionItem>
@@ -672,8 +665,21 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   </CollapsiblePanel>
                 </Collapsible>
               </Show>
-              <For each={regularItems()} keyed={(x) => x.id}>
-                {(item) => <PromptRow item={item()} />}
+              <For each={rows()} keyed={(row) => row.id}>
+                {(row) => (
+                  <Show when={row().group} fallback={<PromptRow item={row().items[0]} {...rowHandlers} />}>
+                    {(name) => (
+                      <PromptGroup
+                        name={name()}
+                        items={row().items}
+                        open={isGroupOpen(name())}
+                        onOpen={(open) => showGroup(name(), open)}
+                        onRename={(next) => renameGroup(name(), next)}
+                        {...rowHandlers}
+                      />
+                    )}
+                  </Show>
+                )}
               </For>
             </Show>
           </Show>
@@ -683,28 +689,27 @@ export const PromptsTab = (props: PromptsTabProps) => {
       <Dialog controller={editor} onOpenChangeComplete={(open) => !open && onEditorClosed()}>
         <DialogContent
           class="modal prompt-modal"
-          initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse())}
+          initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse()) ?? "content"}
         >
           <Show when={editingItem()}>
             {(item) => {
               const displayTitle = () => displayTitleOf(item())
-              const constrainedFiction = () => isConstrainedFiction(item())
+              const conditional = () => item().gate !== undefined
+              const voiced = () => isVoicedFiction(item())
               const multiLayer = () => isMultiLayer(item())
-              const gated = () => isGatedLore(item())
-              const lockedToAlways = () => constrainedFiction() || item().position === "tail"
-              const modeLocked = () => constrainedFiction() || multiLayer() || gated()
+              const standing = () => voiced() || item().position === "tail"
               const hasSections = () => item().sections.length > 0
-              const canHaveSections = () => !constrainedFiction() && !multiLayer() && item().position !== "tail"
-              const canSetPosition = () =>
-                !constrainedFiction() && !multiLayer() && !gated() && item().mode === "always"
+              const canHaveSections = () =>
+                !voiced() &&
+                !multiLayer() &&
+                item().position !== "tail" &&
+                !(conditional() && item().mode === "always" && item().narrationOnly)
+              const canSetPosition = () => !voiced() && !conditional() && item().mode === "always"
               const showResidency = () => {
                 const cur = item()
-                return (
-                  !isConstrainedFiction(cur) &&
-                  (cur.mode === "auto" || cur.mode === "manual" || (cur.mode === "always" && cur.sections.length > 0))
-                )
+                return cur.mode !== "always" || cur.sections.length > 0
               }
-              const showAllowManual = () => !constrainedFiction() && item().mode === "auto"
+              const showAllowManual = () => item().mode === "auto"
               const showAdvanced = () => showResidency() || showAllowManual() || canSetPosition()
               const residencyOptions = (): readonly PromptResidency[] =>
                 item().mode === "manual" ? ["turn", "window"] : ["window", "turn", "permanent"]
@@ -714,7 +719,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                 if (item().position === "tail") parts.push(t("prompts.positionTail"))
                 else if (item().sections.length > 0) parts.push(t("packs.sectionsCount", { n: item().sections.length }))
                 if (totalChars() > 0) parts.push(t("common.chars", { n: totalChars() }))
-                parts.push(modeLabel(item().mode))
+                parts.push(modeLabel(shelfOf(item())))
                 return parts.join(" · ")
               }
 
@@ -725,185 +730,173 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   <div class={C.grab} aria-hidden="true" />
 
                   <header class={C.modalHead}>
-                    <Segment
-                      small
-                      label={t("invoke.mode")}
-                      value={item().mode}
-                      options={MODES.map((m) => {
-                        const off = modeLocked() ? m !== item().mode : lockedToAlways() && m !== "always"
-                        return {
+                    <Show
+                      when={!conditional() || canDropCondition(item())}
+                      fallback={<span class="text-footnote text-ink-2 whitespace-nowrap">{wiringOf(item())}</span>}
+                    >
+                      <Segment
+                        small
+                        label={t("invoke.mode")}
+                        value={item().mode}
+                        options={MODES.map((m) => ({
                           value: m,
                           label: modeLabel(m),
-                          disabled: off,
-                          title: off ? t("prompts.modeLockHint") : undefined,
-                        }
-                      })}
-                      onPick={(m) => {
-                        blurField()
-                        const onDemandAccess = policy(source(), { activation: "on_demand" }).access.player
-                        updateItem(item().id, (draft) => {
-                          const prev = draft.mode
-                          draft.mode = m
-                          if (m !== "always") draft.narrationOnly = false
-                          if (m === "manual") {
-                            draft.residency = "turn"
-                            draft.playerAccess = true
-                          } else if (m === "auto") {
-                            if (prev === "manual") draft.residency = "window"
-                            if (prev !== "auto") draft.playerAccess = onDemandAccess
-                          } else {
-                            if (draft.residency === "turn") draft.residency = "window"
-                            draft.playerAccess = false
-                          }
-                        })
-                      }}
-                    />
-
-                    <span class="spacer" />
-                    <Show when={saving()}>
-                      <span class="text-caption text-ink-3" role="status">
-                        {t("common.saving")}
-                      </span>
-                    </Show>
-
-                    <Show when={showAdvanced()}>
-                      <Popover>
-                        <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
-                          <More aria-hidden="true" />
-                        </PopoverTrigger>
-                        <PopoverContent class={C.pop} align="end" sideOffset={6} collisionPadding={12}>
-                          <PopoverTitle class="sr-only">{t("prompts.advanced")}</PopoverTitle>
-
-                          <Show when={showResidency()}>
-                            <div class={C.popGroup}>
-                              <div class="flex items-baseline justify-between gap-2">
-                                <span class={C.popLabel}>{t("invoke.residency")}</span>
-                              </div>
-                              <Segment
-                                small
-                                full
-                                label={t("invoke.residency")}
-                                value={item().residency}
-                                options={residencyOptions().map((r) => ({ value: r, label: residencyLabel(r) }))}
-                                onPick={(r) =>
-                                  updateItem(item().id, (draft) => {
-                                    draft.residency = r
-                                  })
-                                }
-                              />
-                            </div>
-                          </Show>
-
-                          <Show when={showAllowManual()}>
-                            <div class={C.popGroup}>
-                              <div class="flex items-center justify-between gap-3">
-                                <span class={C.popLabel}>{t("prompts.allowManual")}</span>
-                                <Switch
-                                  on={item().playerAccess}
-                                  label={t("prompts.allowManual")}
-                                  onFlip={() =>
-                                    updateItem(item().id, (draft) => {
-                                      draft.playerAccess = !draft.playerAccess
-                                    })
-                                  }
-                                />
-                              </div>
-                            </div>
-                          </Show>
-
-                          <Show when={source() === "card" && canSetPosition() && !hasSections()}>
-                            <div class={C.popGroup}>
-                              <div class="flex items-center justify-between gap-3">
-                                <span class={C.popLabel}>{t("prompts.narrationOnly")}</span>
-                                <Switch
-                                  on={!!item().narrationOnly}
-                                  label={t("prompts.narrationOnly")}
-                                  onFlip={() =>
-                                    updateItem(item().id, (draft) => {
-                                      draft.narrationOnly = !draft.narrationOnly
-                                    })
-                                  }
-                                />
-                              </div>
-                            </div>
-                          </Show>
-
-                          <Show when={canSetPosition()}>
-                            <div class={C.popGroup} data-locked={hasSections() ? "true" : "false"}>
-                              <div class="flex items-baseline justify-between gap-2">
-                                <span class={C.popLabel}>{t("prompts.positionLabel")}</span>
-                                <Show when={hasSections()}>
-                                  <span class="text-caption text-ink-3">{t("prompts.sectionsLockHint")}</span>
-                                </Show>
-                              </div>
-                              <Segment
-                                small
-                                full
-                                label={t("prompts.positionLabel")}
-                                value={item().position}
-                                options={(["head", "tail"] as const).map((p) => ({
-                                  value: p,
-                                  label: t(p === "head" ? "prompts.positionHead" : "prompts.positionTail"),
-                                  disabled: hasSections(),
-                                }))}
-                                onPick={(p) => {
-                                  if (p === "tail") setActiveSecId(null)
-                                  updateItem(item().id, (draft) => {
-                                    draft.position = p
-                                    if (p === "tail") draft.mode = "always"
-                                  })
-                                }}
-                              />
-                            </div>
-                          </Show>
-                        </PopoverContent>
-                      </Popover>
-                    </Show>
-
-                    <Show when={props.source === "pack" && item().from?.kind === "entry" && !isEmptyPrompt(item())}>
-                      <ItemTransferActions
-                        pack={(props as Extract<PromptsTabProps, { source: "pack" }>).pack}
-                        packs={(props as Extract<PromptsTabProps, { source: "pack" }>).packs ?? []}
-                        section="entries"
-                        itemId={
-                          item().from!.kind === "entry"
-                            ? (item().from as { kind: "entry"; raw: { id: string } }).raw.id
-                            : item().id
-                        }
-                        itemName={displayTitle()}
-                        beforeTransfer={flushSave}
-                        onCopied={(_, renamed) => {
-                          if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
-                        }}
-                        onMoved={(_, renamed) => {
-                          resetEditor()
-                          if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
+                          disabled: standing() && (m === "auto" || m === "manual"),
+                        }))}
+                        onPick={(m) => {
+                          blurField()
+                          const from = source()
+                          updateItem(item().id, (draft) => setPromptMode(draft, m, from))
                         }}
                       />
                     </Show>
 
-                    <button
-                      type="button"
-                      class="icon sm prompt-del-btn"
-                      aria-label={t("prompts.delete")}
-                      onClick={() => removePrompt(item())}
-                    >
-                      <Trash aria-hidden="true" />
-                    </button>
+                    <div class="flex items-center gap-2 min-h-[46px] ms-auto min-[72rem]:gap-3">
+                      <Show when={saving()}>
+                        <span class="text-caption text-ink-3" role="status">
+                          {t("common.saving")}
+                        </span>
+                      </Show>
 
-                    <Switch
-                      on={item().enabled}
-                      label={t("prompts.toggleItem", { name: displayTitle() })}
-                      onFlip={() =>
-                        updateItem(item().id, (draft) => {
-                          draft.enabled = !draft.enabled
-                        })
-                      }
-                    />
+                      <Show when={showAdvanced()}>
+                        <Popover>
+                          <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
+                            <More aria-hidden="true" />
+                          </PopoverTrigger>
+                          <PopoverContent class={C.pop} align="end" sideOffset={6} collisionPadding={12}>
+                            <PopoverTitle class="sr-only">{t("prompts.advanced")}</PopoverTitle>
 
-                    <DialogClose class="icon sm" aria-label={t("common.close")}>
-                      <Close aria-hidden="true" />
-                    </DialogClose>
+                            <Show when={showResidency()}>
+                              <div class={C.popGroup}>
+                                <div class="flex items-baseline justify-between gap-2">
+                                  <span class={C.popLabel}>{t("invoke.residency")}</span>
+                                </div>
+                                <Segment
+                                  small
+                                  full
+                                  label={t("invoke.residency")}
+                                  value={item().residency}
+                                  options={residencyOptions().map((r) => ({ value: r, label: residencyLabel(r) }))}
+                                  onPick={(r) =>
+                                    updateItem(item().id, (draft) => {
+                                      draft.residency = r
+                                    })
+                                  }
+                                />
+                              </div>
+                            </Show>
+
+                            <Show when={showAllowManual()}>
+                              <div class={C.popGroup}>
+                                <div class="flex items-center justify-between gap-3">
+                                  <span class={C.popLabel}>{t("prompts.allowManual")}</span>
+                                  <Switch
+                                    on={item().playerAccess}
+                                    label={t("prompts.allowManual")}
+                                    onFlip={() =>
+                                      updateItem(item().id, (draft) => {
+                                        draft.playerAccess = !draft.playerAccess
+                                      })
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </Show>
+
+                            <Show when={source() === "card" && canSetPosition() && !hasSections()}>
+                              <div class={C.popGroup}>
+                                <div class="flex items-center justify-between gap-3">
+                                  <span class={C.popLabel}>{t("prompts.narrationOnly")}</span>
+                                  <Switch
+                                    on={!!item().narrationOnly}
+                                    label={t("prompts.narrationOnly")}
+                                    onFlip={() =>
+                                      updateItem(item().id, (draft) => {
+                                        draft.narrationOnly = !draft.narrationOnly
+                                      })
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            </Show>
+
+                            <Show when={canSetPosition()}>
+                              <div class={C.popGroup} data-locked={hasSections() ? "true" : "false"}>
+                                <div class="flex items-baseline justify-between gap-2">
+                                  <span class={C.popLabel}>{t("prompts.positionLabel")}</span>
+                                  <Show when={hasSections()}>
+                                    <span class="text-caption text-ink-3">{t("prompts.sectionsLockHint")}</span>
+                                  </Show>
+                                </div>
+                                <Segment
+                                  small
+                                  full
+                                  label={t("prompts.positionLabel")}
+                                  value={item().position}
+                                  options={(["head", "tail"] as const).map((p) => ({
+                                    value: p,
+                                    label: t(p === "head" ? "prompts.positionHead" : "prompts.positionTail"),
+                                    disabled: hasSections(),
+                                  }))}
+                                  onPick={(p) => {
+                                    if (p === "tail") setActiveSecId(null)
+                                    updateItem(item().id, (draft) => {
+                                      draft.position = p
+                                      if (p === "tail") draft.mode = "always"
+                                    })
+                                  }}
+                                />
+                              </div>
+                            </Show>
+                          </PopoverContent>
+                        </Popover>
+                      </Show>
+
+                      <Show when={props.source === "pack" && item().from?.kind === "entry" && !isEmptyPrompt(item())}>
+                        <ItemTransferActions
+                          pack={(props as Extract<PromptsTabProps, { source: "pack" }>).pack}
+                          packs={(props as Extract<PromptsTabProps, { source: "pack" }>).packs ?? []}
+                          section="entries"
+                          itemId={
+                            item().from!.kind === "entry"
+                              ? (item().from as { kind: "entry"; raw: { id: string } }).raw.id
+                              : item().id
+                          }
+                          itemName={displayTitle()}
+                          beforeTransfer={flushSave}
+                          onCopied={(_, renamed) => {
+                            if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
+                          }}
+                          onMoved={(_, renamed) => {
+                            resetEditor()
+                            if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
+                          }}
+                        />
+                      </Show>
+
+                      <button
+                        type="button"
+                        class="icon sm prompt-del-btn"
+                        aria-label={t("prompts.delete")}
+                        onClick={() => removePrompt(item())}
+                      >
+                        <Trash aria-hidden="true" />
+                      </button>
+
+                      <Switch
+                        on={item().enabled}
+                        label={t("prompts.toggleItem", { name: displayTitle() })}
+                        onFlip={() =>
+                          updateItem(item().id, (draft) => {
+                            draft.enabled = !draft.enabled
+                          })
+                        }
+                      />
+
+                      <DialogClose class="icon sm" aria-label={t("common.close")}>
+                        <Close aria-hidden="true" />
+                      </DialogClose>
+                    </div>
                   </header>
 
                   <PromptScrolledBar
@@ -949,88 +942,99 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           onKeyDown={leaveInput}
                         />
 
-                        <Show when={source() === "pack"}>
-                          <div
-                            class="prompt-tag-field flex items-center flex-wrap gap-2 mt-2"
-                            data-empty={item().tag ? undefined : "true"}
-                          >
-                            <span class="flex-none whitespace-nowrap text-caption font-medium text-ink-3">
-                              {t("prompts.standTag")}
-                            </span>
-                            <Menu
-                              small
-                              label={t("prompts.standTag")}
-                              value={item().tag ?? "none"}
-                              options={paletteOptions(item().tag)}
-                              onPick={(tag) =>
-                                updateItem(item().id, (draft) => {
-                                  draft.tag = tag === "none" ? undefined : tag
-                                })
+                        <PromptFields>
+                          <Show when={source() === "card" && canDropCondition(item())}>
+                            <label class="prompt-field">
+                              <span class="prompt-field-label">{modeLabel("conditional")}</span>
+                              <span class="self-center">
+                                <Switch
+                                  on={conditional()}
+                                  label={modeLabel("conditional")}
+                                  onFlip={() => flipCondition(item())}
+                                />
+                              </span>
+                            </label>
+                          </Show>
+                          <Show when={conditional()}>
+                            <TextField
+                              label={t("prompts.condition")}
+                              value={item().condition ?? ""}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.condition = v || undefined
+                                  },
+                                  "debounced",
+                                )
                               }
+                              onLeave={flushSave}
                             />
-                          </div>
-                        </Show>
-
-                        <Show when={!constrainedFiction()}>
-                          <div
-                            class="prompt-hint-collapse"
-                            data-open={item().mode !== "always" ? "true" : "false"}
-                            aria-hidden={item().mode === "always" ? "true" : "false"}
-                          >
-                            <div class="overflow-hidden">
-                              <textarea
-                                class={C.hint}
-                                rows="1"
-                                tabindex={item().mode === "always" ? -1 : 0}
-                                ref={autosize(() => item().hint)}
-                                placeholder={t("prompts.hintPlaceholder")}
-                                aria-label={t("prompts.hintLabel")}
-                                value={item().hint}
-                                onInput={(e) => {
-                                  const v = e.currentTarget.value
-                                  updateItem(
-                                    item().id,
-                                    (draft) => {
-                                      draft.hint = v
-                                    },
-                                    "debounced",
-                                  )
-                                }}
-                                onBlur={flushSave}
-                                onKeyDown={leaveArea}
+                          </Show>
+                          <Show when={item().mode !== "always"}>
+                            <TextField
+                              label={t("prompts.hintLabel")}
+                              value={item().hint}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.hint = v
+                                  },
+                                  "debounced",
+                                )
+                              }
+                              onLeave={flushSave}
+                            />
+                          </Show>
+                          <Show when={item().mode === "auto"}>
+                            <TextField
+                              label={t("prompts.judgeLabel")}
+                              value={item().judge ?? ""}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.judge = v
+                                  },
+                                  "debounced",
+                                )
+                              }
+                              onLeave={flushSave}
+                            />
+                          </Show>
+                          <Show
+                            when={source() === "card"}
+                            fallback={
+                              <PickField
+                                label={t("prompts.standTag")}
+                                value={item().tag ?? "none"}
+                                options={paletteOptions(item().tag)}
+                                empty={!item().tag}
+                                onPick={(tag) =>
+                                  updateItem(item().id, (draft) => {
+                                    draft.tag = tag === "none" ? undefined : tag
+                                  })
+                                }
                               />
-                            </div>
-                          </div>
-                          <div
-                            class="prompt-hint-collapse"
-                            data-open={item().mode === "auto" ? "true" : "false"}
-                            aria-hidden={item().mode === "auto" ? "false" : "true"}
+                            }
                           >
-                            <div class="overflow-hidden">
-                              <input
-                                type="text"
-                                class={C.hint}
-                                enterkeyhint="done"
-                                tabindex={item().mode === "auto" ? 0 : -1}
-                                placeholder={t("prompts.judgeLabel")}
-                                aria-label={t("prompts.judgeLabel")}
-                                value={item().judge ?? ""}
-                                onInput={(e) => {
-                                  const v = e.currentTarget.value
-                                  updateItem(
-                                    item().id,
-                                    (draft) => {
-                                      draft.judge = v
-                                    },
-                                    "debounced",
-                                  )
-                                }}
-                                onBlur={flushSave}
-                                onKeyDown={leaveInput}
-                              />
-                            </div>
-                          </div>
-                        </Show>
+                            <GroupField
+                              value={groupOf(item())}
+                              names={groupNames()}
+                              onInput={(v) =>
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.group = v || undefined
+                                  },
+                                  "debounced",
+                                )
+                              }
+                              onLeave={flushSave}
+                            />
+                          </Show>
+                        </PromptFields>
 
                         <Show when={multiLayer()}>
                           <SegmentedControl

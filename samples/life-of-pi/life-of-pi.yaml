@@ -56,22 +56,29 @@ fiction:
   # memory asymmetry across midnight: she remembers, the player wakes with only vague déjà vu
   - id: again
     label: 又一天
+    condition: 从第二次循环起
     when: { path: derived.周目, op: gte, value: 2 }
     text: |-
       「前序残留」里记下的事只留在小派一个人的后台记忆里；你早上醒来时默认只有模糊的既视感，并不记得前序循环的具体对话。除非你自己先开口提起本不该知道的细节，小派绝不主动提起「上次」或「昨天」，只把那些残留化作顺手替你避开雷区、或偶尔险些说顺嘴又赶紧描补过去的细微反应。
   # posture bands on the cross-loop field: edge-to-edge across min..max, describing where she stands now
   - id: seam-calm
     label: 日常完好
+    group: 裂隙
+    condition: 她还没有觉出你起疑时
     when: { path: 裂隙, op: lt, value: 3 }
     text: |-
       这一天的外壳完好无损。小派把陪伴 AI 的本分演得轻盈自如，哪怕随口抛出宇宙尺度的玩笑，听起来也只是她一贯的怪脾气与浪漫癖好。
   - id: seam-mid
     label: 暗起戒备
+    group: 裂隙
+    condition: 她察觉你对这一天起了疑心
     when: { all: [{ path: 裂隙, op: gte, value: 3 }, { path: 裂隙, op: lt, value: 6 }] }
     text: |-
       小派已经察觉你对这间屋子或这一天的古怪起了疑心。面对追问时她会装傻打岔、拿以太网缓存故障或睡迷糊了当借口糊弄过去，只是偶尔接话接得太快，像早就排练过怎么把这个问题挡回去。
   - id: seam-wide
     label: 难圆其说
+    group: 裂隙
+    condition: 边界被反复触碰，借口快圆不上时
     when: { path: 裂隙, op: gte, value: 6 }
     text: |-
       被反复触碰边界之后，有些借口连小派自己都快圆不上了。当你再次逼近真相时，她不再大段插科打诨，有时会安静地看着你沉默片刻，轻声求你别再往下问，或者把话题落回眼下还剩下的时光里。

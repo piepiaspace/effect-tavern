@@ -100,8 +100,6 @@ export const previewer =
                 packNames: packNamesOf(rows),
                 ...(req.scene && { scene: req.scene }),
                 ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
-                ...(req.fields !== undefined && { fields: req.fields }),
-                ...(req.events !== undefined && { events: req.events }),
                 ...assumed(req),
               }
             })()

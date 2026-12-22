@@ -3,6 +3,9 @@ import { CardId, ProductId } from "../src/ids.ts"
 // src/lint.ts: one bad card per rule, and the four fixture cards with every warning they carry listed.
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
+import { runInNewContext } from "node:vm"
+import { assembleFrontendDocument } from "../src/frontend/assemble.ts"
+import { CLIENT_MEMBERS } from "../src/frontend/dts.ts"
 import { lint } from "../src/lint.ts"
 import { validateCard } from "../src/author.ts"
 import { cardPaths } from "../src/paths.ts"
@@ -798,4 +801,74 @@ test("dead fields and band gaps are reported", () => {
     [],
   )
   assert.ok(diagnostics.some((d) => d.rule === "band-gap" && d.message.includes("3..5")))
+})
+
+test("unwired-condition: a condition in words is said until a gate carries it out", () => {
+  const never = { any: [] }
+  const card: Card = {
+    ...base,
+    state: bondState,
+    fiction: [
+      { id: "wish", text: "a", condition: "熟络以后", when: never },
+      { id: "bare", text: "b", condition: "熟络以后" },
+      { id: "done", text: "c", condition: "熟络以后", when: { path: "bond", op: "gte", value: 8 } },
+      { id: "off", text: "d", condition: "熟络以后", when: never, enabled: false },
+      { id: "parked", text: "e", when: never },
+    ],
+    lore: [
+      { id: "wish", title: "一", text: "a", condition: "告白以后", unlock: never },
+      { id: "bare", title: "二", text: "b", condition: "告白以后" },
+      { id: "done", title: "三", text: "c", condition: "告白以后", unlock: { path: "bond", op: "gte", value: 8 } },
+    ],
+  }
+  assert.deepEqual(said(card, "unwired-condition"), [
+    'warn fiction.wish.when: "熟络以后" is not wired yet: the entry stays out of play',
+    'warn fiction.bare.when: "熟络以后" has no gate: the entry is in play whatever the state',
+    "warn fiction.parked.when: the entry stays out of play until its gate is wired",
+    'warn lore.wish.unlock: "告白以后" is not wired yet: the entry stays out of play',
+    'warn lore.bare.unlock: "告白以后" has no gate: the entry is in play whatever the state',
+  ])
+  assert.ok(!lint(card).some((d) => d.rule === "band-gap" || d.level === "error"))
+})
+
+test("unknown-view-api: a view's script asks the client only for what the host has", () => {
+  const view = (script: string, html = "<p></p>"): Card => ({
+    ...base,
+    views: [{ id: ProductId.make("hud"), html, script }],
+  })
+  const names = (card: Card) => said(card, "unknown-view-api")
+  assert.equal(names(view("render(tavern.current)\ntavern.onChange(render)")).length, 1)
+  assert.equal(names(view('window.tavern.on("changed", render)')).length, 1)
+  assert.equal(names(view("", "<script>tavern.onChange(render)</script>")).length, 1)
+  assert.deepEqual(
+    names(
+      view(
+        'log("tavern.bad"); // tavern.bad\nfn();// tavern.bad',
+        '<script type="application/json">{"example":"tavern.bad"}</script>',
+      ),
+    ),
+    [],
+  )
+  assert.deepEqual(names(view("", '<script type="application/json">tavern.bad</script>')), [])
+  assert.deepEqual(
+    names(
+      view(`type Snap = typeof tavern.current
+// tavern.onChange is not one
+const off = tavern.subscribe((s: Snap) => {})
+tavern.on("history:delta", () => tavern?.fill("x"))
+mytavern.other(); app.tavern.other()`),
+    ),
+    [],
+  )
+
+  // the names come from the declarations an author reads: they are the ones the host's own client answers to
+  const doc = assembleFrontendDocument({
+    view: { id: ProductId.make("hud"), html: "" },
+    snapshot: { view: { id: "hud" }, media: { portraits: {}, catalogs: {} } } as never,
+  })
+  const prelude = /<script id="__tavern_prelude__">([\s\S]*?)<\/script>/.exec(doc)![1]
+  const events = { addEventListener: () => {} }
+  const window: { tavern?: object } & typeof events = { ...events }
+  runInNewContext(prelude, { window, document: events })
+  assert.deepEqual([...CLIENT_MEMBERS].sort(), Object.keys(window.tavern!).sort())
 })

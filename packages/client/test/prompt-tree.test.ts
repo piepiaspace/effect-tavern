@@ -17,7 +17,6 @@ import {
   forgetPreviewHat,
   getPromptTreeMemory,
   messageText,
-  modifiedFields,
   moveCut,
   openPromptTree,
   patchPromptTreeMemory,
@@ -42,17 +41,9 @@ registry.set(tabs, {
   active: 10,
 })
 
+const tiger = { resourceId: ResourceId.make("card:tiger"), title: "Tiger", source: "card" as const }
 const draftHat: Hat = { id: HatId.make("hat-1"), name: "Test Hat", narrate: { head: [{ role: "system", text: "Hi" }] } }
 const toolCandidate: Hat = { ...draftHat, deliver: "tool" }
-test("a scene replaces the opening only in its own sandbox", () => {
-  const cardId = CardId.make("island")
-  const scene = { state: { n: 4 }, events: ["wave"], history: [{ id: 3, prose: "A storm." }] }
-  const trial = { ...defaultMemory("card", cardId), scene, fields: { "/n": 2 }, events: ["start"], greetingIndex: 1 }
-  assert.deepEqual(buildPreviewRequest(trial), { facet: "card", cardId, scene })
-  assert.ok(!("scene" in buildPreviewRequest({ ...trial, owner: "play" })))
-  assert.equal({ ...trial, ...moveCut(trial, { cardId: CardId.make("other") }) }.scene, undefined)
-})
-
 test("opening from the settings keeps the pages under it", () => {
   openPromptTree({ owner: "hat", hatId: draftHat.id })
   assert.equal(registry.get(page), "prompt-tree")
@@ -72,22 +63,21 @@ test("opening from the settings keeps the pages under it", () => {
 test("A sample card the author applies makes the card facet on the same hat, and survives re-previewing that hat", () => {
   patchPromptTreeMemory(10, {
     cardId: CardId.make("life-of-pi"),
-    fields: { "world.seam": 3 },
-    assumedReads: ["card:tiger"],
+    greetingIndex: 1,
+    inputInvoke: [tiger],
     selectedKey: "msg:0:span:1",
   })
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
     facet: "card",
     cardId: "life-of-pi",
-    fields: { "world.seam": 3 },
+    greetingIndex: 1,
     hatId: "hat-1",
-    input: { text: "Look at the sea" },
-    assumedReads: ["card:tiger"],
+    input: { text: "Look at the sea", invoke: ["card:tiger"] },
   })
   openPromptTree({ owner: "hat", hatId: draftHat.id })
   const resumed = getPromptTreeMemory(10)!
   assert.equal(resumed.cardId, "life-of-pi")
-  assert.deepEqual(resumed.fields, { "world.seam": 3 })
+  assert.deepEqual(resumed.inputInvoke, [tiger])
   assert.equal(resumed.inputText, "Look at the sea")
   assert.equal(resumed.selectedKey, "msg:0:span:1")
 })
@@ -97,68 +87,64 @@ test("with a story picked the sample is cut at the story's node, the template st
     facet: "story",
     storyId: 1,
     hatId: "hat-1",
-    input: { text: "Look at the sea" },
-    assumedReads: ["card:tiger"],
+    input: { text: "Look at the sea", invoke: ["card:tiger"] },
   })
 })
 
 test("no sample is the template alone again", () => {
   assert.equal(buildPreviewRequest(patchPromptTreeMemory(10, { cardId: null })).facet, "hat")
-  patchPromptTreeMemory(10, { cardId: CardId.make("life-of-pi"), mode: "sandbox", storyId: undefined })
+  patchPromptTreeMemory(10, { cardId: CardId.make("life-of-pi"), mode: "opening", storyId: undefined })
 })
 
 test("another template starts clean", () => {
   openPromptTree({ owner: "hat", hatId: HatId.make("hat-2") })
   assert.equal(getPromptTreeMemory(10)!.cardId, null)
-  assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+  assert.deepEqual(getPromptTreeMemory(10)!.inputInvoke, [])
   assert.equal(getPromptTreeMemory(10)!.inputText, "")
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "hat", hatId: "hat-2" })
 })
 
-test("The Workshop's state stays the Workshop's: its fields reach no Hat preview, and a Hat preview none of its own", () => {
+test("The Workshop's state stays the Workshop's: its opening and line reach no Hat preview, and a Hat preview none of its own", () => {
   openPromptTree({ owner: "card", cardId: CardId.make("life-of-pi") })
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "life-of-pi" })
-  patchPromptTreeMemory(10, { fields: { "world.seam": 5 }, events: ["试探:对质"], greetingIndex: null })
+  patchPromptTreeMemory(10, { inputText: "对质", greetingIndex: null })
   openPromptTree({ owner: "card", cardId: CardId.make("life-of-pi") })
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
     facet: "card",
     cardId: "life-of-pi",
     greetingIndex: null,
-    fields: { "world.seam": 5 },
-    events: ["试探:对质"],
+    input: { text: "对质" },
   })
   openPromptTree({ owner: "hat", hatId: draftHat.id })
-  assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "hat", hatId: "hat-1" })
-  patchPromptTreeMemory(10, { cardId: CardId.make("island"), fields: { "world.seam": 1 } })
+  patchPromptTreeMemory(10, { cardId: CardId.make("island"), inputText: "上岸" })
   openPromptTree({ owner: "card", cardId: CardId.make("island") })
   assert.equal(getPromptTreeMemory(10)!.owner, "card")
-  assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+  assert.equal(getPromptTreeMemory(10)!.inputText, "")
   assert.equal(getPromptTreeMemory(10)!.hatId, undefined)
   openPromptTree({ owner: "card", cardId: CardId.make("life-of-pi") })
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "life-of-pi" })
 })
 
-// A move of the cut drops the trial picks named against where it was (#219): another story, mode or sample card, or
+// A move of the cut drops the entries invoked where it was (#219): another story, mode or sample card, or
 // before the story's first turn. A step to another node, or any other edit, keeps them.
-test("A move of the cut drops the trial picks named against where it was (#219): another story", () => {
+test("A move of the cut drops the entries invoked where it was (#219): another story", () => {
   const picked = {
     ...defaultMemory("card", CardId.make("island")),
     mode: "story" as const,
     storyId: StoryId.make(1),
     nodeId: NodeId.make(4),
-    assumedReads: ["card:vault"],
-    inputInvoke: [ResourceId.make("card:map")],
+    inputInvoke: [{ resourceId: ResourceId.make("card:map"), title: "Map", source: "card" as const }],
     inputNote: "Slow down",
   }
-  const cleared = { assumedReads: [], inputInvoke: [] }
+  const cleared = { inputInvoke: [] }
   assert.deepEqual(moveCut(picked, { mode: "story", storyId: StoryId.make(2), nodeId: undefined }), {
     mode: "story",
     storyId: 2,
     nodeId: undefined,
     ...cleared,
   })
-  assert.deepEqual(moveCut(picked, { mode: "sandbox" }), { mode: "sandbox", ...cleared })
+  assert.deepEqual(moveCut(picked, { mode: "opening" }), { mode: "opening", ...cleared })
   assert.deepEqual(moveCut(picked, { cardId: CardId.make("life-of-pi") }), { cardId: "life-of-pi", ...cleared })
   assert.deepEqual(moveCut(picked, { nodeId: null }), { nodeId: null, ...cleared })
   assert.deepEqual(moveCut(picked, { nodeId: NodeId.make(2) }), { nodeId: 2 })
@@ -167,17 +153,6 @@ test("A move of the cut drops the trial picks named against where it was (#219):
   assert.deepEqual(moveCut(picked, { inputText: "Go" }), { inputText: "Go" })
   // the note is the input's at any node: it is sent in story mode, where the page shows it too
   assert.deepEqual(buildPreviewRequest(picked).input, { text: "", note: "Slow down", invoke: ["card:map"] })
-})
-
-test("Reset reads the page's own fields: on once one is set off its opening value, off once none is", () => {
-  const views = [
-    { path: "score", initial: 0 },
-    { path: "mood", initial: "calm" },
-  ]
-  assert.equal(modifiedFields({}, views), 0)
-  assert.equal(modifiedFields({ score: 2 }, views), 1)
-  assert.equal(modifiedFields({ score: 0, mood: "calm" }, views), 0)
-  assert.equal(modifiedFields({ score: 1, mood: "tense", gone: 3 }, views), 2)
 })
 
 // No second Prompt Tree on the stack (#219): an entrance over a Prompt Tree on the same subject goes back to it as it
@@ -300,11 +275,10 @@ test("Play opens on the story it names, at its head unless a node is named", () 
   })
   openPromptTree({ owner: "play", cardId: CardId.make("life-of-pi"), storyId: StoryId.make(7) })
   assert.equal(getPromptTreeMemory(10)!.owner, "play")
-  assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "story", storyId: 7 })
-  patchPromptTreeMemory(10, { assumedReads: ["card:tiger"] })
+  patchPromptTreeMemory(10, { inputInvoke: [tiger] })
   openPromptTree({ owner: "play", cardId: CardId.make("life-of-pi"), storyId: StoryId.make(8) })
-  assert.deepEqual(getPromptTreeMemory(10)!.assumedReads, [])
+  assert.deepEqual(getPromptTreeMemory(10)!.inputInvoke, [])
 })
 
 test("the Timeline names an older node; the side panel afterwards opens on the head", () => {
@@ -375,15 +349,10 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   }
   const withHidden = {
     ...outline,
-    opening: { ...outline.opening, state: { secret: 1 } },
-    fields: [
-      { path: "secret", label: "secret", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
-    ],
+    hiddenFields: ["secret"],
     traces: [{ ...outline.traces[0], spans: [fixed, secretSpan] }],
   }
   const scrubbed = scrubPlayPreview(withHidden)
-  assert.equal(asCard(scrubbed).opening.state, undefined)
-  assert.equal(withHidden.opening.state.secret, 1)
   assert.deepEqual(scrubbed.traces[0].spans[0], fixed)
   assert.equal(scrubbed.traces[0].spans[1].source.whenText, undefined)
   assert.equal(scrubbed.traces[0].spans[1].source.whenDetails, undefined)
@@ -400,10 +369,7 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   }
   const scrubbedExplicit = scrubPlayPreview({
     ...outline,
-    fields: [
-      { path: "裂隙", label: "裂隙", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
-      { path: "公开", label: "公开", type: "integer" as const, initial: 0, value: 0, hidden: false, start: false },
-    ],
+    hiddenFields: ["裂隙"],
     traces: [{ ...outline.traces[0], spans: [fixed, explicitFieldSpan] }],
     omitted: [explicitOmitted, publicOmitted],
   })
@@ -414,9 +380,7 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   assert.deepEqual(scrubbedExplicit.omitted, [publicOmitted])
   const pointerSecret = scrubPlayPreview({
     ...outline,
-    fields: [
-      { path: "/a~1b", label: "secret", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
-    ],
+    hiddenFields: ["/a~1b"],
     traces: [
       {
         ...outline.traces[0],
@@ -684,7 +648,7 @@ test("The delivery tool and the wrap (#220, #221): the preview as the outline dr
   assert.equal(diagnosticText({ level: "warn", code: "layer_dropped", message: "raw" }), "raw")
   const scrubbedWrap = scrubPlayPreview({
     ...asCard(wrapped),
-    fields: [{ path: "fields.secret", hidden: true } as never],
+    hiddenFields: ["fields.secret"],
     wrap: { ...wrap, traces: [{ ...wrap.traces[0], source: hiddenWhen }] },
   })
   assert.equal(scrubbedWrap.wrap?.traces[0]?.source?.whenText, undefined)
@@ -702,18 +666,4 @@ test("the template alone has no card's fields or resources, and passes through a
   assert.equal(hatOnly.facet, "hat")
   assert.equal("card" in hatOnly, false)
   assert.equal(scrubPlayPreview(hatOnly), hatOnly)
-})
-
-test("card preview requests preserve JSON state values", () => {
-  openPromptTree({ owner: "card", cardId: CardId.make("life-of-pi") })
-  patchPromptTreeMemory(10, {
-    fields: { "/count": 2, "/enabled": false, "/optional": null, "/nested": { label: "kept" } },
-  })
-  const request = buildPreviewRequest(getPromptTreeMemory(10)!)
-  assert.deepEqual(request.facet === "card" ? request.fields : undefined, {
-    "/count": 2,
-    "/enabled": false,
-    "/optional": null,
-    "/nested": { label: "kept" },
-  })
 })

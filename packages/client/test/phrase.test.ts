@@ -2,11 +2,11 @@
 import { test } from "vite-plus/test"
 import { full } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
-import { cond, labels, patchOp } from "@effect-tavern/runtime/src/phrase.ts"
+import { cond, labels } from "@effect-tavern/runtime/src/phrase.ts"
 import { compileState } from "@effect-tavern/runtime/src/state.ts"
 
 const by = labels(compileState(full.state))
-test("conditions and patches read in the card's own labels", () => {
+test("conditions read in the card's own labels", () => {
   assert.equal(cond(full.over!, by), "体力 = 0 or 敌手 = 0")
   assert.equal(
     cond(
@@ -17,12 +17,4 @@ test("conditions and patches read in the card's own labels", () => {
   )
   assert.deepEqual([cond({ any: [] }, by), cond({ all: [] }, by)], ["never", "always"]) // a lore entry that never unlocks
   assert.deepEqual([cond({ path: "恋人", is: true }, by), cond({ path: "恋人", is: false }, by)], ["恋人", "not 恋人"])
-  assert.deepEqual(
-    [
-      patchOp({ op: "replace", path: "/hp", value: 7 }, by),
-      patchOp({ op: "add", path: "/scene/place", value: "渡口" }, by),
-      patchOp({ op: "remove", path: "/foe" }, by),
-    ],
-    ["体力 = 7", "scene.place = 渡口", "remove 敌手"],
-  )
 })

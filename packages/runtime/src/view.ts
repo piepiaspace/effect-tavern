@@ -130,14 +130,13 @@ const lookupView = (
 /** The narrate request the turn after this opening sends, as a preview makes it (preview.ts `previewNarrate`, the
  *  turn's own assembly): the greeting as its history, the state as set, the pinned entry invoked, the hat worn; no
  *  ceiling, no connection but a prefill-taking one. */
-const narrateView = (card: Card, rows: Rows, o: Options, fields: Record<string, Schema.Json>) =>
+const narrateView = (card: Card, rows: Rows, o: Options, patches: JsonPatch.JsonPatch) =>
   previewNarrate({
     facet: "card",
     card: o.preparePure ? prepareCard(card, 0, undefined, { preparePure: o.preparePure }) : card,
     rows,
     greetingIndex: o.greeting ?? null,
-    fields,
-    events: o.events ?? [],
+    set: { patches, events: o.events ?? [] },
     input: {
       text: o.input ?? "",
       ...(o.note !== undefined && { note: o.note }),
@@ -281,8 +280,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     prefill: true,
     ...(execution === "direct" && o.hat && { hat: o.hat.id }),
   }
-  const fields = Object.fromEntries(Object.entries(o.state ?? {}).map(([p, raw]) => [p, coerce(compiled, s, p, raw)]))
-  const narrated = stage === "narrate" ? narrateView(card, rows, o, fields) : undefined
+  const narrated = stage === "narrate" ? narrateView(card, rows, o, overridePatch) : undefined
   const document = (): Message[] => {
     if (narrated) return [...narrated.messages]
     if (stage === "lookup") return lookupView(card, rows, o, R.names, pin, s, events, execution, model) ?? []

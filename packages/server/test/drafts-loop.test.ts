@@ -94,6 +94,31 @@ test("a draft is listed, read, previewed and played by its id, revised in place 
     })
     assert.deepEqual([same.body.ok, same.body.diagnostics[0].message], [false, "the edit changes nothing"])
 
+    // an author's wish waiting for its gate is wired in place: the gate and the state it needs, the sentence kept
+    const wish = { id: "oil", text: "灯油见底了。", condition: "灯点了很久以后", when: { any: [] } }
+    const { state, logic: _, ...plain } = lamp
+    const waiting = await call("cards.draft", {
+      card: { ...plain, id: "oil-lamp", fiction: [...lamp.fiction, wish] },
+      summary: "待编排",
+    })
+    assert.match(JSON.stringify(waiting.body.diagnostics), /unwired-condition/)
+    const when = { path: "/n", op: "gte", value: 2 }
+    const wired = await call("cards.draft", {
+      edit: {
+        draft: waiting.body.draft.id,
+        set: [
+          { path: "/state", value: state },
+          { path: "/fiction/oil/when", value: when },
+        ],
+      },
+      summary: "接上条件",
+    })
+    assert.equal(wired.body.ok, true, JSON.stringify(wired.body.diagnostics))
+    assert.doesNotMatch(JSON.stringify(wired.body.diagnostics ?? []), /unwired-condition/)
+    const oil = wired.body.draft.id
+    assert.deepEqual((await call("cards.read", { draft: oil })).body.card.fiction[1], { ...wish, when })
+    await call("cards.discard", { draft: oil })
+
     const withdrawn = await call("cards.discard", { draft: next })
     assert.deepEqual(withdrawn.body, { withdrawn: next })
     assert.deepEqual((await call("cards.list", {})).body.drafts, [])

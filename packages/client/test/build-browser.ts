@@ -11,7 +11,7 @@ import { basename, join, resolve } from "node:path"
 
 const clientRoot = resolve(import.meta.dirname, "..")
 const lobeIconsDir = join(clientRoot, "node_modules/@lobehub/icons-static-svg/icons")
-const DEV = new Set(["test/gallery-dev.tsx", "test/inspector.tsx"])
+const DEV = new Set(["test/gallery-dev.tsx", "test/inspector.tsx", "test/workshop.tsx"])
 /** Where the runner serves what a build wrote (its chunks, fonts and style sheets). */
 export const BUILT = "/__build/"
 

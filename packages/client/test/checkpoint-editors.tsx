@@ -176,7 +176,7 @@ async function editPrompts() {
     "reopening reads the complete overview",
   )
   check(
-    el(".prompt-tag-field .label").textContent === paletteLabel("perspective") &&
+    el(".prompt-fields .label").textContent === paletteLabel("perspective") &&
       (await stored()).entries![0].tag === "perspective",
     "the saved palette group survives editing and reopening",
   )

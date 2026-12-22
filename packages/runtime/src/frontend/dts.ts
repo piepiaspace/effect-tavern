@@ -48,6 +48,126 @@ const renderPortraitMapType = (card: Card): string => {
   return `type PortraitKey = ${keys.join(" | ")};\ninterface PortraitMap {\n${lines.join("\n")}\n}`
 }
 
+/** What `window.tavern` answers to and the events it fires: the same for every card. */
+const CLIENT_DTS = `interface TavernEventMap {
+  "snapshot": { readonly reason: "init" | "update" | "checkout" | "resync"; readonly snapshot: FrontendSnapshot };
+  "draft": InFlightDraft | null;
+  "draft:delta": { readonly runId: string; readonly delta: string; readonly text: string };
+  "status:change": FrontendSnapshot["status"];
+  "state:patch": {
+    readonly patches: readonly PatchOp[];
+    readonly before: State;
+    readonly after: State;
+    readonly derived: Readonly<Record<string, unknown>>;
+    readonly meta: Readonly<Record<string, FieldMeta>>;
+    readonly events: readonly string[];
+  };
+  "theater:update": { readonly theaterId: string; readonly value: unknown };
+  "history:delta": HistoryDelta;
+  "theme:change": { readonly scheme: "light" | "dark" };
+  "composer:change": { readonly text: string; readonly note: string };
+}
+
+type Line = string | { readonly text: string; readonly note?: string; readonly invoke?: readonly string[] };
+type Action = { readonly type: string; readonly payload?: unknown };
+type JsonPatch = readonly { readonly op: string; readonly path: string; readonly value?: unknown; readonly from?: string }[];
+
+/** One of the story's commands, the same algebra the HTTP API (\`POST /\`) and the CLI (\`tavern story do\`) take: a
+ *  \`node\` left out is the head. */
+type Command = { readonly kind: string; readonly node?: number | null; readonly expectedRevision?: string } & Readonly<
+  Record<string, unknown>
+>;
+
+/** A write refused: \`code\` names why ("stale-revision", "busy", "rejected", …); stale, \`revision\` is where the story
+ *  stands, and the latest snapshot has been pushed. */
+interface TavernError extends Error {
+  readonly code?: string;
+  readonly revision?: string;
+}
+
+/** Every write resolves with the snapshot after it, rejects with a TavernError, and names the revision the view
+ *  painted from (current.revision) by itself. */
+interface TavernClient {
+  readonly current: FrontendSnapshot;
+  getSnapshot(): FrontendSnapshot;
+  subscribe(listener: (snapshot: FrontendSnapshot) => void): () => void;
+  on<K extends keyof TavernEventMap>(event: K, listener: (payload: TavernEventMap[K]) => void): () => void;
+  media<K extends PortraitKey>(portrait: K): PortraitMap[K];
+  media<C extends keyof CatalogMap, I extends CatalogMap[C]>(catalog: C, item: I): ResolvedMediaItem<I> | undefined;
+  fill(input: string | { readonly text?: string; readonly note?: string }): void;
+  lightbox<C extends keyof CatalogMap>(catalog: C, item: CatalogMap[C]): void;
+  /** A new turn under \`parent\` (the head when unsaid, a root when null), on an empty story the first: the player's
+   *  line, a move through the card's code, facts and prose set down as what happened, stages asked for. */
+  advance(turn?: {
+    readonly parent?: number | null;
+    readonly input?: Line;
+    readonly action?: Action;
+    readonly facts?: string;
+    readonly prose?: string;
+    readonly stages?: { readonly [S in PlanStage]?: S extends "offstage" ? boolean : false | "direct" | "agent" };
+  }): Promise<FrontendSnapshot>;
+  /** A move through the card's code on the head, in place: a fact of that turn from now on. */
+  act(type: string, payload?: unknown): Promise<FrontendSnapshot>;
+  /** The player's own edit of state fields on a turn (the head when unsaid), in place. */
+  setField(patches: JsonPatch, nodeId?: number): Promise<FrontendSnapshot>;
+  /** The story's opening: one of the card's greetings, or a new one written over its note. */
+  greet(opening?: { readonly greeting?: number; readonly patches?: JsonPatch; readonly note?: string }): Promise<FrontendSnapshot>;
+  /** The whole turn again under the same parent, its action rolled again. */
+  swipe(nodeId?: number): Promise<FrontendSnapshot>;
+  /** The prose again over what the turn established, with a word to the narrator. */
+  reword(options?: { readonly nodeId?: number; readonly note?: string }): Promise<FrontendSnapshot>;
+  /** The player's own prose, or their line revised with the prose kept: a sibling settled over it. */
+  edit(options: { readonly nodeId?: number; readonly text?: string; readonly input?: Line }): Promise<FrontendSnapshot>;
+  /** The head to a version's newest leaf, or to an empty line (null). */
+  checkout(nodeId: number | null): Promise<FrontendSnapshot>;
+  /** Narrates again in place a turn whose prose failed or was stopped before any came, on the action and plan it
+   *  keeps: nothing is rolled again. Refused once a turn follows it. */
+  retry(nodeId?: number): Promise<FrontendSnapshot>;
+  /** Runs a theater on a turn (the head when unsaid). */
+  demand(theaterId: keyof Theaters & string, nodeId?: number): Promise<FrontendSnapshot>;
+  setNote(note: { readonly key: string; readonly summary: string; readonly body: string }, nodeId?: number): Promise<FrontendSnapshot>;
+  forgetNote(key: string, nodeId?: number): Promise<FrontendSnapshot>;
+  /** Any command of the algebra as it is. */
+  perform(command: Command): Promise<FrontendSnapshot>;
+  /** The card's act run on \`state\` (current.state when unsaid): nothing written, no seed drawn from any turn. \`seed\`
+   *  unsaid is the one the act would draw if done now: the head's next act, or the first turn's on an empty story. */
+  previewAct(
+    type: string,
+    payload?: unknown,
+    options?: { readonly state?: State; readonly seed?: number },
+  ): Promise<{
+    readonly state: State;
+    readonly derived: Readonly<Record<string, unknown>>;
+    readonly patches: readonly PatchOp[];
+    readonly events: readonly string[];
+    readonly narrative?: readonly string[];
+    readonly seed: number;
+  }>;
+  /** The \`count\` turns before the oldest one held, put at the front of current.history and answered. */
+  earlier(count: number): Promise<readonly CommittedTurn[]>;
+  /** A delta folded into a list of turns: dropped ones removed, amended ones replaced, added ones appended. */
+  foldHistory<T extends { readonly id: number }>(
+    list: readonly T[],
+    delta: { readonly dropped: readonly number[]; readonly amended: readonly T[]; readonly added: readonly T[] },
+  ): readonly T[];
+  /** Stops the run named by current.status.runId, at once, beside any call still waiting; nothing when idle, and
+   *  nothing to a run that has ended since. */
+  stop(): void;
+  /** Declines one post stage of the run named by current.status.runId (on nodeId, or the node the run is on): that
+   *  stage alone is cut and written skipped, the run goes on. Nothing when idle, or for a run that has ended since. */
+  skipStage(stage: "polish" | "record" | "theater" | "passage", nodeId?: number): void;
+}
+`
+
+/** The names an interface of `CLIENT_DTS` declares, as a view's script writes them. */
+const declared = (name: string): ReadonlySet<string> => {
+  const from = CLIENT_DTS.indexOf(`interface ${name} {`)
+  const body = CLIENT_DTS.slice(from, CLIENT_DTS.indexOf("\n}", from))
+  return new Set([...body.matchAll(/^ {2}(?:readonly )?"?([\w:]+)"?[(<:]/gm)].map((m) => m[1]))
+}
+export const CLIENT_MEMBERS = declared("TavernClient")
+export const CLIENT_EVENTS = declared("TavernEventMap")
+
 /**
  * Generates card-specific `tavern.d.ts` ambient declarations from the card's single-source
  * `state`, `theaters`, `catalogs`, and `media` schemas.
@@ -222,115 +342,7 @@ interface FrontendSnapshot {
   readonly theme: { readonly scheme: "light" | "dark" };
 }
 
-interface TavernEventMap {
-  "snapshot": { readonly reason: "init" | "update" | "checkout" | "resync"; readonly snapshot: FrontendSnapshot };
-  "draft": InFlightDraft | null;
-  "draft:delta": { readonly runId: string; readonly delta: string; readonly text: string };
-  "status:change": FrontendSnapshot["status"];
-  "state:patch": {
-    readonly patches: readonly PatchOp[];
-    readonly before: State;
-    readonly after: State;
-    readonly derived: Readonly<Record<string, unknown>>;
-    readonly meta: Readonly<Record<string, FieldMeta>>;
-    readonly events: readonly string[];
-  };
-  "theater:update": { readonly theaterId: string; readonly value: unknown };
-  "history:delta": HistoryDelta;
-  "theme:change": { readonly scheme: "light" | "dark" };
-  "composer:change": { readonly text: string; readonly note: string };
-}
-
-type Line = string | { readonly text: string; readonly note?: string; readonly invoke?: readonly string[] };
-type Action = { readonly type: string; readonly payload?: unknown };
-type JsonPatch = readonly { readonly op: string; readonly path: string; readonly value?: unknown; readonly from?: string }[];
-
-/** One of the story's commands, the same algebra the HTTP API (\`POST /\`) and the CLI (\`tavern story do\`) take: a
- *  \`node\` left out is the head. */
-type Command = { readonly kind: string; readonly node?: number | null; readonly expectedRevision?: string } & Readonly<
-  Record<string, unknown>
->;
-
-/** A write refused: \`code\` names why ("stale-revision", "busy", "rejected", …); stale, \`revision\` is where the story
- *  stands, and the latest snapshot has been pushed. */
-interface TavernError extends Error {
-  readonly code?: string;
-  readonly revision?: string;
-}
-
-/** Every write resolves with the snapshot after it, rejects with a TavernError, and names the revision the view
- *  painted from (current.revision) by itself. */
-interface TavernClient {
-  readonly current: FrontendSnapshot;
-  getSnapshot(): FrontendSnapshot;
-  subscribe(listener: (snapshot: FrontendSnapshot) => void): () => void;
-  on<K extends keyof TavernEventMap>(event: K, listener: (payload: TavernEventMap[K]) => void): () => void;
-  media<K extends PortraitKey>(portrait: K): PortraitMap[K];
-  media<C extends keyof CatalogMap, I extends CatalogMap[C]>(catalog: C, item: I): ResolvedMediaItem<I> | undefined;
-  fill(input: string | { readonly text?: string; readonly note?: string }): void;
-  lightbox<C extends keyof CatalogMap>(catalog: C, item: CatalogMap[C]): void;
-  /** A new turn under \`parent\` (the head when unsaid, a root when null), on an empty story the first: the player's
-   *  line, a move through the card's code, facts and prose set down as what happened, stages asked for. */
-  advance(turn?: {
-    readonly parent?: number | null;
-    readonly input?: Line;
-    readonly action?: Action;
-    readonly facts?: string;
-    readonly prose?: string;
-    readonly stages?: { readonly [S in PlanStage]?: S extends "offstage" ? boolean : false | "direct" | "agent" };
-  }): Promise<FrontendSnapshot>;
-  /** A move through the card's code on the head, in place: a fact of that turn from now on. */
-  act(type: string, payload?: unknown): Promise<FrontendSnapshot>;
-  /** The player's own edit of state fields on a turn (the head when unsaid), in place. */
-  setField(patches: JsonPatch, nodeId?: number): Promise<FrontendSnapshot>;
-  /** The story's opening: one of the card's greetings, or a new one written over its note. */
-  greet(opening?: { readonly greeting?: number; readonly patches?: JsonPatch; readonly note?: string }): Promise<FrontendSnapshot>;
-  /** The whole turn again under the same parent, its action rolled again. */
-  swipe(nodeId?: number): Promise<FrontendSnapshot>;
-  /** The prose again over what the turn established, with a word to the narrator. */
-  reword(options?: { readonly nodeId?: number; readonly note?: string }): Promise<FrontendSnapshot>;
-  /** The player's own prose, or their line revised with the prose kept: a sibling settled over it. */
-  edit(options: { readonly nodeId?: number; readonly text?: string; readonly input?: Line }): Promise<FrontendSnapshot>;
-  /** The head to a version's newest leaf, or to an empty line (null). */
-  checkout(nodeId: number | null): Promise<FrontendSnapshot>;
-  /** Narrates again in place a turn whose prose failed or was stopped before any came, on the action and plan it
-   *  keeps: nothing is rolled again. Refused once a turn follows it. */
-  retry(nodeId?: number): Promise<FrontendSnapshot>;
-  /** Runs a theater on a turn (the head when unsaid). */
-  demand(theaterId: keyof Theaters & string, nodeId?: number): Promise<FrontendSnapshot>;
-  setNote(note: { readonly key: string; readonly summary: string; readonly body: string }, nodeId?: number): Promise<FrontendSnapshot>;
-  forgetNote(key: string, nodeId?: number): Promise<FrontendSnapshot>;
-  /** Any command of the algebra as it is. */
-  perform(command: Command): Promise<FrontendSnapshot>;
-  /** The card's act run on \`state\` (current.state when unsaid): nothing written, no seed drawn from any turn. \`seed\`
-   *  unsaid is the one the act would draw if done now: the head's next act, or the first turn's on an empty story. */
-  previewAct(
-    type: string,
-    payload?: unknown,
-    options?: { readonly state?: State; readonly seed?: number },
-  ): Promise<{
-    readonly state: State;
-    readonly derived: Readonly<Record<string, unknown>>;
-    readonly patches: readonly PatchOp[];
-    readonly events: readonly string[];
-    readonly narrative?: readonly string[];
-    readonly seed: number;
-  }>;
-  /** The \`count\` turns before the oldest one held, put at the front of current.history and answered. */
-  earlier(count: number): Promise<readonly CommittedTurn[]>;
-  /** A delta folded into a list of turns: dropped ones removed, amended ones replaced, added ones appended. */
-  foldHistory<T extends { readonly id: number }>(
-    list: readonly T[],
-    delta: { readonly dropped: readonly number[]; readonly amended: readonly T[]; readonly added: readonly T[] },
-  ): readonly T[];
-  /** Stops the run named by current.status.runId, at once, beside any call still waiting; nothing when idle, and
-   *  nothing to a run that has ended since. */
-  stop(): void;
-  /** Declines one post stage of the run named by current.status.runId (on nodeId, or the node the run is on): that
-   *  stage alone is cut and written skipped, the run goes on. Nothing when idle, or for a run that has ended since. */
-  skipStage(stage: "polish" | "record" | "theater" | "passage", nodeId?: number): void;
-}
-
+${CLIENT_DTS}
 declare global {
   interface Window {
     readonly tavern: TavernClient;

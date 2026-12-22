@@ -11,7 +11,7 @@ import * as chat from "./chat-state.ts"
 import { incident } from "./chat-wire.ts"
 import { open } from "./pages.ts"
 import { reading } from "./reading.ts"
-import { activeOf, homeDrafts, tabs, type Tab } from "./tab-state.ts"
+import { activeOf, homeDrafts, setHomeDraft, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened } from "./tabs.ts"
 
 const tab = () => activeOf(registry.get(tabs))
@@ -68,6 +68,15 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
     return opened(t.id, id)
   })
   return navigate(() => reading.activate(null))
+}
+
+/** A line for the assistant, waiting in the composer of a draft in a tab of its own: only the player sends it. */
+export const askAssistant = (line: string): Promise<void> => {
+  const shown = add("chat")
+  const { id } = tab()
+  setHomeDraft(id, line)
+  chat.setDraftSettings(id, { mode: "agent" })
+  return shown
 }
 
 /** One of the open conversation's turns, its model requests as sent (chat-inspect.tsx). */

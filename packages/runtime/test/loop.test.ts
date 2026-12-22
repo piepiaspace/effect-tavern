@@ -638,8 +638,18 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.match((yield* Effect.flip(Stream.runDrain(bare.perform({ kind: "greet" })))).message, /no greeting 0/)
     // the client sees the note's first line where a greeting has no text, never the note itself
     assert.deepEqual(cardView({ ...full, greetings: [{ note: "line one\nline two" }] }).greetings, [
-      { text: "line one" },
+      { text: "line one", narrated: true },
     ])
+    // what an opening sets at the start is the runtime's business: a client is told its name and its words
+    assert.deepEqual(
+      cardView({
+        ...full,
+        greetings: [
+          { title: "第一夜", text: "门开了。", patches: [{ op: "replace", path: "/hp", value: 5 }], events: ["开门"] },
+        ],
+      }).greetings,
+      [{ title: "第一夜", text: "门开了。" }],
+    )
   })
   await Effect.runPromise(program)
   for (const error of [

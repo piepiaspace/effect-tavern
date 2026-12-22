@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The card page's chips and opening lines on the fixture cards' shapes: a fiction label is not a chip, a hidden
-// field is not a state, an opening's tag prefers the route it sets.
+// The card page's chips and opening previews on the fixture cards' shapes: a fiction label is not a chip, a hidden
+// field is not a state.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -9,7 +9,7 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { full } from "../../runtime/test/cards/index.ts"
-import { admitsOpening, chips, firstLine, openingTag, openingTags } from "../src/manifest.ts"
+import { admitsOpening, chips, lead } from "../src/manifest.ts"
 import { activeStoryMatchesCard } from "../src/card-view.ts"
 import { galleryReadsEvent, resolveGallery } from "../src/media.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -96,59 +96,19 @@ test("what each chip lists when tapped: fields by label, the lore's size, the op
       ["多开场", ["3 个开场白"]],
     ],
   )
-  const yandao = view({
-    state: state({
-      局势: { type: "integer" },
-      起点: { type: "string", enum: ["平静", "血案"] },
-      暗线: { type: "string", "x-hidden": true },
-    }),
-  })
-  const route = {
-    text: "x",
-    patches: [
-      { op: "replace", path: "/局势", value: 7 },
-      { op: "replace", path: "/起点", value: "血案" },
-      { op: "replace", path: "/暗线", value: "内鬼" },
-    ],
-    events: ["冲突:升级"],
-  } as const
-  assert.equal(openingTag(yandao, route), "起点 = 血案")
-  assert.deepEqual(openingTags(yandao, route), ["起点 = 血案", "局势 = 7"]) // a hidden field is no tag
-  assert.equal(openingTag(yandao, { text: "x", patches: [{ op: "replace", path: "/局势", value: 7 }] }), "局势 = 7")
-  assert.equal(openingTag(yandao, { text: "x" }), undefined)
-  // a hidden field inside a nullable object is no tag either, nor a part of the value an opening writes whole
-  const lair = view({
-    state: state({
-      boss: {
-        anyOf: [
-          {
-            type: "object",
-            properties: { name: { type: "string" }, lair: { type: "string", "x-hidden": true } },
-            additionalProperties: false,
-          },
-          { type: "null" },
-        ],
-      },
-    }),
-  })
-  const den = {
-    text: "x",
-    patches: [
-      { op: "replace", path: "/boss", value: { name: "狼王", lair: "北岭" } },
-      { op: "replace", path: "/boss/lair", value: "南岭" },
-    ],
-  } as const
-  assert.deepEqual(openingTags(lair, den), ['boss = {"name":"狼王"}'])
-  assert.equal(admitsOpening(yandao, bloody, ""), true)
-  assert.equal(admitsOpening(yandao, bloody, "盐津 血案"), true) // matches across prose and state tag
-  assert.equal(admitsOpening(yandao, bloody, "盐津 -血案"), false) // `-` negates
-  assert.equal(admitsOpening(yandao, bloody, "平静"), false)
-  assert.equal(firstLine("  黄昏。盐津镇的石板街上\r\n第二段"), "黄昏。盐津镇的石板街上")
-  assert.equal(firstLine("**午后的阳光**从彩绘玻璃窗渗入\n\n*第二段*"), "午后的阳光从彩绘玻璃窗渗入")
   assert.ok(chips(view({ state: full.state! })).some((c) => c.label === "状态" && c.items?.includes("体力")))
 })
 
-const bloody = { text: "黄昏。盐津镇的石板街上", patches: [{ op: "replace", path: "/起点", value: "血案" }] } as const
+test("an opening is found by its title and its prose, and previews the prose's start", () => {
+  const bloody = { title: "第一夜 · 血案", text: "黄昏。盐津镇的石板街上" }
+  assert.equal(admitsOpening(bloody, ""), true)
+  assert.equal(admitsOpening(bloody, "盐津 血案"), true) // across the title and the prose
+  assert.equal(admitsOpening(bloody, "盐津 -血案"), false) // `-` negates
+  assert.equal(admitsOpening(bloody, "平静"), false)
+  assert.equal(lead("  黄昏。石板街上\r\n第二行\n\n**第三段**"), "黄昏。石板街上 第二行 第三段")
+  assert.equal(lead("***\n\n# 第一章\n\n雨。"), "第一章 雨。")
+  assert.ok(lead("长长的一段。\n\n".repeat(500)).length < 300)
+})
 
 test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard", () => {
   // Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard (`activeStoryMatchesCard`) + `{ event }` check

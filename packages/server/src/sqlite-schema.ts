@@ -89,18 +89,29 @@ const steps: readonly UpgradeStep[] = [
       where kind = 'chat'`),
   },
   // v37 -> v38 (#353): freeze executable stages as modes. A policy's false still disables a stage.
+  // `json()` around the subquery: whether its value still counts as JSON is up to the SQLite build, else it is a string.
   {
     run: (db) =>
       db.exec(`
-      update node set json = json_patch(json, json_object('frozenPlan', (
+      update node set json = json_patch(json, json_object('frozenPlan', json((
         select json_group_object(key, case type when 'true' then 'direct' else 'off' end)
         from json_each(node.json, '$.frozenPlan')
         where key in ('lookup','narrate','polish','record','theater','dream') and type in ('true','false')
-      ))) where json_type(json, '$.frozenPlan') = 'object';
+      )))) where json_type(json, '$.frozenPlan') = 'object';
       update story set policy = json_patch(policy, (
         select json_group_object(key, 'direct') from json_each(story.policy)
         where key in ('lookup','narrate','polish','record','theater','dream') and type = 'true'
       )) where policy is not null;`),
+  },
+  // v38 -> v39: some SQLite builds stored the modes as a string, losing offstage.
+  // Only an enabled dream proves offstage was open.
+  {
+    run: (db) =>
+      db.exec(`
+      update node set json = json_set(json, '$.frozenPlan',
+        json_set(json_extract(json, '$.frozenPlan'), '$.offstage',
+          json(case json_extract(json_extract(json, '$.frozenPlan'), '$.dream') when 'direct' then 'true' else 'false' end)))
+      where json_type(json, '$.frozenPlan') = 'text';`),
   },
 ]
 

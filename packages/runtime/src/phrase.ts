@@ -1,5 +1,4 @@
-// Declared rules as phrases: a condition or patch op in the words a player reads on the card page.
-import type { JsonPatch } from "effect"
+// Declared rules as phrases: a condition in the card's own words.
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
 import { conditionChildren } from "./paths.ts"
 import { fieldLabel, parseScopePath, type CompiledState } from "./state.ts"
@@ -109,6 +108,3 @@ export const evaluateCondition = (
   const passed = evalNode("when", c)
   return { expr: cond(c, by), passed, details }
 }
-
-export const patchOp = (op: JsonPatch.JsonPatchOperation, by: Label): string =>
-  op.op === "remove" ? `remove ${by(op.path)}` : `${by(op.path)} = ${scalar(op.value)}`

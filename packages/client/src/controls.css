@@ -1,6 +1,7 @@
 /* Site-wide base controls (controls.tsx, family.tsx) + shared cross-sheet defaults (zero-specificity :where). */
 :where(
   .prompt-pop,
+  .prompt-group-pop,
   .pack-transfer-pop,
   .tag-pop,
   .facet-pop,
@@ -89,8 +90,7 @@
 }
 .manager .card .preview,
 .drawer .shelf-item .summary,
-#snippets .asset .hint,
-.manifest .version .first,
+:is(#snippets, .pt-invoke-menu) .asset .hint,
 .workshop-card .summary,
 .workshop-open .gist {
   display: -webkit-box;
@@ -627,6 +627,26 @@
 }
 .modal-head h3 {
   flex: 1;
+}
+.modal-title-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-lg);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-heading);
+  @media (hover: none), (pointer: coarse) {
+    font-size: var(--text-field);
+  }
+  font-weight: 650;
+  outline: none;
+  text-overflow: ellipsis;
+  &::placeholder {
+    color: var(--ink-3);
+    font-weight: 500;
+  }
 }
 .drawer-search {
   padding: var(--space-2) var(--space-4) var(--space-3);

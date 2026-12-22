@@ -58,6 +58,7 @@ export default {
       "workshop.refused",
       "workshop.failed",
       "workshop.changed",
+      "workshop.tab*",
       "app.phase*",
       "app.waiting",
       "card.spec*",

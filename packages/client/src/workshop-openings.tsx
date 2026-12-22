@@ -9,9 +9,12 @@ import {
   CarouselPrevious,
   CarouselViewport,
 } from "@ui-sdk/solid/carousel"
+import { type DialogHandle, Modal } from "./controls.tsx"
 import { WorkshopRow } from "./workshop-fields.tsx"
 import { t } from "./i18n.ts"
 import { Clue, Next, Plus, Prev } from "./icons.tsx"
+import { leaveInput } from "./layer-tabs.tsx"
+import { lead } from "./manifest.ts"
 import type { Opening } from "./manuscript.ts"
 
 const MAX_PER_PAGE = 6
@@ -24,7 +27,7 @@ export const WorkshopOpenings = (props: {
   openings: readonly Opening[]
   onAdd: () => void
   onOpen: (key: number) => void
-  onRemove: (key: number, text: string) => void
+  onRemove: (opening: Opening) => void
 }) => {
   const [query, setQuery] = createSignal("")
   const [page, setPage] = createSignal(1)
@@ -37,7 +40,9 @@ export const WorkshopOpenings = (props: {
       const indexed = props.openings.map((opening, index) => ({ opening, index }))
       const needle = query().trim().toLowerCase()
       if (!needle) return indexed
-      return indexed.filter(({ opening }) => `${opening.text}\n${opening.note ?? ""}`.toLowerCase().includes(needle))
+      return indexed.filter(({ opening }) =>
+        `${opening.title}\n${opening.text}\n${opening.note ?? ""}`.toLowerCase().includes(needle),
+      )
     },
     {
       equals: (a, b) =>
@@ -173,12 +178,11 @@ export const WorkshopOpenings = (props: {
                             {(item) => (
                               <WorkshopRow
                                 index={item().index}
-                                text={item().opening.text || item().opening.note || ""}
+                                lead={item().opening.title}
+                                text={lead(item().opening.text || item().opening.note || "")}
                                 empty={t("workshop.openingText")}
                                 onOpen={() => props.onOpen(item().opening.key)}
-                                onRemove={() =>
-                                  props.onRemove(item().opening.key, item().opening.text || item().opening.note || "")
-                                }
+                                onRemove={() => props.onRemove(item().opening)}
                               />
                             )}
                           </For>
@@ -221,5 +225,68 @@ export const WorkshopOpenings = (props: {
         </Show>
       </Show>
     </section>
+  )
+}
+
+/** One opening at length: its own title heads the dialog, its words fill the rest. */
+export const OpeningEditor = (props: {
+  controller: DialogHandle
+  opening: Opening | undefined
+  onInput: (key: number, part: "title" | "note" | "text", value: string) => void
+  onClose: () => void
+}) => {
+  const label = "pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote"
+  return (
+    <Modal
+      title={t("workshop.openings")}
+      heading={
+        <Show when={props.opening}>
+          {(o) => (
+            <input
+              class="modal-title-input"
+              enterkeyhint="done"
+              value={o().title}
+              placeholder={t("workshop.openingTitle")}
+              aria-label={t("workshop.openingTitle")}
+              onInput={(ev) => props.onInput(o().key, "title", ev.currentTarget.value)}
+              onKeyDown={leaveInput}
+            />
+          )}
+        </Show>
+      }
+      full
+      controller={props.controller}
+      onClose={() => props.onClose()}
+    >
+      <Show when={props.opening}>
+        {(o) => (
+          <div class="flex flex-1 min-h-0 flex-col">
+            <Show when={o().note !== undefined}>
+              <label class={label} for="workshop-opening-note">
+                {t("workshop.openingNote")}
+              </label>
+              <textarea
+                id="workshop-opening-note"
+                class="well-full"
+                aria-label={t("workshop.openingNote")}
+                value={o().note}
+                onInput={(ev) => props.onInput(o().key, "note", ev.currentTarget.value)}
+              />
+              <label class={label} for="workshop-opening-text">
+                {t("workshop.openingText")}
+              </label>
+            </Show>
+            <textarea
+              id="workshop-opening-text"
+              class="well-full"
+              aria-label={t("workshop.openingText")}
+              placeholder={t("workshop.openingText")}
+              value={o().text}
+              onInput={(ev) => props.onInput(o().key, "text", ev.currentTarget.value)}
+            />
+          </div>
+        )}
+      </Show>
+    </Modal>
   )
 }

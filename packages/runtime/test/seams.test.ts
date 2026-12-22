@@ -13,7 +13,6 @@ import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, type NoteDeltaOp } from "../src/context-engine/notes.ts"
 import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { CardId, NodeId } from "../src/ids.ts"
-import { previewNarrate } from "../src/preview.ts"
 import { requestDetailed } from "../src/request.ts"
 import { makeSession, outcome, type Turn } from "../src/session.ts"
 import { compileState } from "../src/state.ts"
@@ -260,7 +259,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
 
 // ───────── Seam 2: cardTextSlots, cardConds, checkCondAgainstState ─────────
 
-test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gates; checkCondAgainstState validates meta & lore", () => {
+test("Seam 2: cardTextSlots/cardConds unify lint and view gates; checkCondAgainstState validates meta & lore", () => {
   const card: Card = {
     ...chat,
     storybook: decodeStorybook({
@@ -284,15 +283,7 @@ test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gat
   assert.ok(diags.some((d) => d.rule === "inline-theater" && d.path === "storybook.knots.s.brief"))
   assert.ok(diags.some((d) => d.rule === "field-in-prose" && d.path === "storybook.knots.s.brief"))
 
-  // preview eventOptions & view gates include storybookConds
-  const prev = previewNarrate({
-    facet: "card",
-    card,
-    rows: {},
-    connection: { prefill: false, reasoningBack: false },
-  })
-  assert.equal(prev.facet, "card")
-  assert.ok(prev.opening.eventOptions.includes("story:climax"))
+  // view gates include storybookConds
   const v = view(card, {})
   assert.ok(v.sections.some((sec) => sec.name === "gates" && sec.text.includes("storybook.knots.s.diverts[0].when")))
 

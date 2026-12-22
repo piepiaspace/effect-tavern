@@ -521,6 +521,7 @@ func TestLoopbackRestart(t *testing.T) {
 	}
 	ask := func(token string) int {
 		r, _ := http.NewRequest("POST", moved.URL, strings.NewReader("{}"))
+		r.Close = true // Each request must reach the current listener, even when it reuses the port.
 		r.Header.Set("Authorization", "Bearer "+token)
 		go func() {
 			if m, ok := <-page.inbox; ok {
@@ -529,7 +530,7 @@ func TestLoopbackRestart(t *testing.T) {
 		}()
 		res, err := http.DefaultClient.Do(r)
 		if err != nil {
-			return 0
+			t.Fatal(err)
 		}
 		res.Body.Close()
 		return res.StatusCode

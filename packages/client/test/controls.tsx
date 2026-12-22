@@ -1180,7 +1180,14 @@ const run = async () => {
       id: CardId.make("fixture"),
       title: "测试卡",
       fiction: [],
-      greetings: [{ text: "第一幕开场" }, { text: "第二幕开场" }],
+      greetings: [
+        {
+          text: "第一幕开场",
+          patches: Array.from({ length: 50 }, () => ({ op: "replace" as const, path: "/clue", value: 3 })),
+        },
+        { title: "第二幕 · 很长很长的标题".repeat(6), text: "雾从江面上来。".repeat(60) },
+        { note: "从雨里写起。" },
+      ],
       lore: [{ id: "note", layers: ["一段线索"], unlock: { all: [] }, offer: { any: [] } }],
       guard: [],
       state: {
@@ -1266,7 +1273,14 @@ const run = async () => {
   const openOpeningsRes = await agent.act({ steps: [{ ref: "选择开场白", action: "setOpen", args: [true] }] })
   await quiet()
   check(openOpeningsRes.ok && !!document.getElementById("openings"), "agent opens openings popover")
-  document.querySelectorAll<HTMLButtonElement>("#openings button")[1]?.click()
+  const lines = [...document.querySelectorAll<HTMLButtonElement>("#openings button")]
+  const heights = lines.map((b) => b.getBoundingClientRect().height)
+  check(new Set(heights).size === 1, `every opening card is one height: ${heights.join()}`)
+  check(
+    !lines[0]?.textContent?.includes("线索度") && lines[2]?.textContent?.includes("现场生成从雨里写起。"),
+    `a card names no state, and says when its prose is still to be written: ${lines.map((b) => b.textContent).join(" | ")}`,
+  )
+  lines[1]?.click()
   await quiet()
   check(!document.getElementById("openings"), "picking an opening closes #openings")
   disposePops()

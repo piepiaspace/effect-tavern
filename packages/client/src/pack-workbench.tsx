@@ -30,9 +30,8 @@ export const PROMPT_CLS = {
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
   secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 pt-2 pb-1",
-  hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none",
   editor:
-    "prompt-editor-textarea flex-[1_0_auto] w-full pt-1 pb-4 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none overflow-hidden wrap-anywhere",
+    "prompt-editor-textarea flex-[1_0_auto] w-full px-0 pt-1 pb-4 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none overflow-hidden wrap-anywhere",
   canvas: "prompt-modal-canvas scroller flex-1 min-h-0 w-full",
   canvasIn:
     "prompt-modal-canvas-in flex flex-col min-h-full w-full max-w-measure mx-auto pt-3 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))] min-[72rem]:pt-6",
@@ -44,11 +43,12 @@ export const PROMPT_CLS = {
     "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start cursor-pointer",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none ml-auto text-caption text-ink-3 tabular-nums whitespace-nowrap",
-  modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
+  modalHead:
+    "prompt-modal-head flex flex-wrap-reverse items-center flex-none gap-x-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
-    "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
+    "prompt-title-input w-full px-0 py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:
-    "prompt-sec-title-input flex-1 min-w-0 py-1 border-0 bg-transparent text-ink text-heading font-[550] leading-tight outline-none",
+    "prompt-sec-title-input flex-1 min-w-0 px-0 py-1 border-0 bg-transparent text-ink text-heading font-[550] leading-tight outline-none",
 } as const
 
 /** Shared modal-editor state, pack-switch reset, and async save/delete epoch guard for Pack Workbench tabs. */
@@ -180,7 +180,7 @@ export const PackToolbar = <F extends string>(props: {
   return (
     <search class={cls().toolbar}>
       <div class={cls().toolbarIn}>
-        <div class="flex-none inline-flex items-center gap-4" role="group" aria-label={props.filterGroupLabel}>
+        <div class="workbench-filters" role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
               <Button

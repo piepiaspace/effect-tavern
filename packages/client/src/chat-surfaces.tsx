@@ -4,6 +4,7 @@ import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.
 import { Button } from "@ui-sdk/solid/button"
 import { useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
+import { manuscriptTab } from "./manuscript.ts"
 import { editCard } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
@@ -313,13 +314,18 @@ const report = (error: unknown) =>
 const openDraft = async (id: string, failed: (error: unknown) => void) => {
   const tab = activeOf(registry.get(tabs))
   const current = () => tab.id === registry.get(tabs).active
-  const { draft, stale } = await readDraft(id)
+  const { draft, stale, changes } = await readDraft(id)
   if (!current()) return
   const show = async (card: string, receiptId?: string) => {
     await fetchCards()
     const row = registry.get(cards).find((c) => c.id === card)
     if (!row) return notify.error(t("common.loadFailed"))
-    if (current()) await editCard(row.id, "card", receiptId ? { summary: draft.summary, id: receiptId } : undefined)
+    if (current())
+      await editCard(
+        row.id,
+        manuscriptTab(changesOf(changes).map((change) => change.path)),
+        receiptId ? { summary: draft.summary, id: receiptId } : undefined,
+      )
   }
   if (draft.openedCard) return show(draft.openedCard)
   if (stale) return notify.error(t("chat.conflictWrite"))

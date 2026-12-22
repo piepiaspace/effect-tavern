@@ -62,6 +62,7 @@
   overflow: auto;
   overscroll-behavior-x: contain;
   font-family: var(--font-mono);
+  font-variant-ligatures: none; /* source is read and copied character by character */
   white-space: pre;
   tab-size: 2;
 }

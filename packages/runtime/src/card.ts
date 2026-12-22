@@ -1,10 +1,11 @@
 import { Schema } from "effect"
-import { Cond } from "./cond.ts"
-import { Fragment } from "./fragment.ts"
+import { Cond, isNever } from "./cond.ts"
+import { conditionNotes, Fragment } from "./fragment.ts"
 import { CardId } from "./ids.ts"
 import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeMisplaced } from "./lore.ts"
 import { Media } from "./media.ts"
-import { Name, nameOk, Names } from "./names.ts"
+import { expand, Name, nameOk, Names } from "./names.ts"
+import { unlocks } from "./paths.ts"
 import { PipelinePolicy } from "./plan.ts"
 import { Entry } from "./polish.ts"
 import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
@@ -55,6 +56,7 @@ export const drawn = (node: ResolvedNode, whens: readonly (Cond | undefined)[] =
 
 export const LoreEntry = Schema.Struct({
   ...entryFields,
+  ...conditionNotes,
   text: Schema.optionalKey(Schema.String),
   layers: Schema.optionalKey(Schema.Array(Schema.String)),
   unlock: Schema.optionalKey(Schema.Union([Cond, Schema.Array(Cond)])),
@@ -84,6 +86,14 @@ export const staticLore = (e: LoreEntry): boolean => {
     !gates[0].all.length &&
     (("any" in offer && !offer.any.length) || ("all" in offer && !offer.all.length))
   )
+}
+
+/** How an entry's own gate stands: `none` of its own, `never` (held out of play until one is written), or `wired`. */
+export type Gate = "none" | "never" | "wired"
+export const fictionGate = (f: Fragment): Gate => (!f.when ? "none" : isNever(f.when) ? "never" : "wired")
+export const loreGate = (e: LoreEntry): Gate => {
+  const first = unlocks(e)[0]
+  return first && isNever(first) ? "never" : staticLore(e) ? "none" : "wired"
 }
 
 export const normalizeLore = (e: LoreEntry) => ({
@@ -118,24 +128,43 @@ export const wornPersona = <W extends { readonly yields?: boolean | undefined }>
 
 // ───────── Greetings, Passages, Card ─────────
 
-export const Greeting = Schema.Struct({
+const nodeFields = {
   text: Schema.optionalKey(Schema.String),
   note: Schema.optionalKey(Schema.String),
   patches: Schema.optionalKey(JsonPatchSchema),
   events: Schema.optionalKey(Schema.Array(Schema.String)),
+}
+export const Greeting = Schema.Struct({
+  title: Schema.optionalKey(Schema.String), // the opening's name where a player picks one; never sent
+  ...nodeFields,
 })
 export type Greeting = typeof Greeting.Type
 
 export const Passage = Schema.Struct({
-  ...Greeting.fields,
+  ...nodeFields,
   when: Cond,
   boundary: Schema.optionalKey(Schema.Boolean), // opens a new transcript window (a chapter break); state folds on
   end: Schema.optionalKey(Schema.Boolean),
 })
 export type Passage = typeof Passage.Type
 
-export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
+/** An opening as a player picks it. One with a note is `narrated`: the model writes its prose from the note when the
+ *  story begins, so its text is only a caption, the note's first line when the author wrote none. */
+export const shownGreeting = ({ title, text, note }: Greeting) => {
+  const narrated = !!note?.trim()
+  return {
+    ...(title?.trim() && { title: title.trim() }),
+    text: text?.trim() || !narrated ? (text ?? "") : note!.trim().split("\n")[0],
+    ...(narrated && { narrated }),
+  }
+}
 export type ShownGreeting = ReturnType<typeof shownGreeting>
+
+export const expandGreeting = (g: ShownGreeting, names: Names): ShownGreeting => ({
+  ...g,
+  ...(g.title && { title: expand(g.title, names) }),
+  text: expand(g.text.trim(), names),
+})
 
 export const Card = Schema.Struct({
   id: CardId,

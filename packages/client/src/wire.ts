@@ -137,8 +137,6 @@ export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise
 /** The body of `POST /preview` (runtime preview-request.ts): one of three nesting facets, the template alone, a card
  *  at an opening, or a story's node. */
 export type PreviewRequest = RoutePayload<"POST /preview">
-/** A card preview's state values over its opening's, by path. */
-export type PreviewFields = NonNullable<Extract<PreviewRequest, { facet: "card" }>["fields"]>
 
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
  *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as
@@ -433,28 +431,24 @@ export const removeCard = async (id: string): Promise<void> => {
  *  the card carries files of its own, else its YAML, and names the file either way. */
 export const cardFile = (id: string): string => `${base}/cards/${encodeURIComponent(id)}/export`
 
-// A file the page made (a pack, the lexicon), saved: the host seam's (host.ts), where the browser downloads it and
-// the app's host has the player pick the place.
+export const cardSource = async (id: CardId, signal: AbortSignal): Promise<string> => {
+  const r = await fetch(`${cardFile(id)}.yaml`, { signal })
+  if (!r.ok) throw await responseError(r)
+  return r.text()
+}
+
 export { saveFile }
-/** Fetches `href` and hands its bytes and `content-disposition` filename to the standalone host's native save dialog. */
-const downloadHref = (href: string): Promise<boolean> =>
-  runHostSave(async (h) => {
-    const r = await fetch(href)
-    if (!r.ok) throw await responseError(r)
-    const named = r.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
-    return h.save(await r.blob(), named ? decodeURIComponent(named) : href.slice(href.lastIndexOf("/") + 1))
-  })
-/** Fetches `href` and saves it under its `content-disposition` filename (native picker in the app, browser download otherwise). */
-export const saveUrl = async (href: string): Promise<boolean> => {
-  if (host()) return downloadHref(href)
+const download = async (href: string, save: typeof saveFile): Promise<boolean> => {
   const r = await fetch(href)
   if (!r.ok) throw await responseError(r)
   const named = r.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
-  return saveFile(await r.blob(), named ? decodeURIComponent(named) : href.slice(href.lastIndexOf("/") + 1))
+  return save(await r.blob(), named ? decodeURIComponent(named) : href.slice(href.lastIndexOf("/") + 1))
 }
+export const saveUrl = (href: string): Promise<boolean> =>
+  host() ? runHostSave((h) => download(href, (file, name) => h.save(file, name))) : download(href, saveFile)
 /** Downloads via browser natively, or fetches and hands to the host app (returning false if picker cancelled). */
 export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement }): Promise<boolean> | undefined =>
-  host() ? (e.preventDefault(), downloadHref(e.currentTarget.href)) : undefined
+  host() ? (e.preventDefault(), saveUrl(e.currentTarget.href)) : undefined
 const fetchDepots = async (): Promise<void> => registry.set(depots, await req("GET /depots"))
 export const addDepot = async (location: string): Promise<readonly DepotRow[]> => {
   const rows = await req("POST /depots", { payload: { location } })

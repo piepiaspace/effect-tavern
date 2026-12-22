@@ -7,7 +7,6 @@
 // a value no branch admits) every branch it could be is walked, so a mark on any of them is seen.
 import type { JsonPatch, Schema, SchemaRepresentation } from "effect"
 import { selectVisibleUnionBranch } from "./state-representation.ts"
-export { filled } from "./state-meta.ts"
 import {
   deref,
   mergeAnnotations,
@@ -302,7 +301,7 @@ export const markedIn = (
 const hidden = (a: StateAnnotations) => a.hidden === true
 const hiddenCache = new WeakMap<SchemaDoc, boolean>()
 /** Whether any reachable place in `doc` carries `x-hidden: true`, cached per document. */
-export const hasHidden = (doc: SchemaDoc): boolean => {
+const hasHidden = (doc: SchemaDoc): boolean => {
   const hit = hiddenCache.get(doc)
   if (hit !== undefined) return hit
   const refs = doc.references

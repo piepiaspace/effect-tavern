@@ -61,6 +61,7 @@ export const cardTextSlots = (
       : cardProseSlots(card)
   return [
     ...prose,
+    ...card.greetings.flatMap((g, i): [string, string][] => (g.title ? [[`greetings[${i}].title`, g.title]] : [])),
     ...(card.theaters ?? []).flatMap((t): [string, string][] => [
       [`theaters.${t.id}.text`, t.text],
       ...(t.judge !== undefined ? [[`theaters.${t.id}.judge`, t.judge] as [string, string]] : []),

@@ -1,6 +1,6 @@
 import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // Writing pack assets and the single-card assembly shown in Settings and Writing.
-import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
+import type { Gate, LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
@@ -22,6 +22,8 @@ export const MAX_ENTRY_SECTIONS = 8
 export type PackSection = typeof EntrySection.Type
 export type ReferenceEntry = PackEntry
 export type PromptMode = "always" | "auto" | "manual"
+/** Where an entry is filed: by its delivery, or under its condition whatever its delivery. */
+export type PromptShelf = PromptMode | "conditional"
 export type PromptPosition = "head" | "tail"
 export type PromptResidency = "window" | "turn" | "permanent"
 export type PromptSource = "pack" | "card"
@@ -206,8 +208,69 @@ export interface PromptItem {
   /** Multi-layer card lore bodies (`layers.length > 1`); `body` mirrors `layers[0]`. */
   layers?: string[]
   narrationOnly?: boolean
+  /** Card entries: when the author wants it in play, in their own words. */
+  condition?: string
+  /** Card entries: the family it is shown under. */
+  group?: string
+  /** A conditional entry's gate, `none` when only its words say so; absent on an entry with no condition. */
+  gate?: Gate
   from?: PromptOrigin
 }
+
+export const isMultiLayer = (item: PromptItem) => (item.layers?.length ?? 0) > 1
+
+export const isEmptyPrompt = (item: PromptItem) =>
+  isMultiLayer(item)
+    ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
+    : !item.body.trim() && !item.sections.some((s) => s.body.trim())
+
+export const shelfOf = (item: PromptItem): PromptShelf => (item.gate ? "conditional" : item.mode)
+
+/** Whether the author may still take the condition off: a wired gate and layers are more than their words. */
+export const canDropCondition = (item: PromptItem) => item.gate !== "wired" && !isMultiLayer(item)
+
+export const groupOf = (item: PromptItem): string => item.group?.trim() ?? ""
+
+/** A list's rows, each entry its own or folded into its group. A group stands where its first member does: the card's
+ *  own order is the request's, and no entry moves for a name. */
+export const groupedRows = (items: readonly PromptItem[]) => {
+  const out: { id: string; group: string; items: PromptItem[] }[] = []
+  for (const item of items) {
+    const group = groupOf(item)
+    const at = group ? out.find((row) => row.group === group) : undefined
+    if (at) at.items.push(item)
+    else out.push({ id: item.id, group, items: [item] })
+  }
+  return out
+}
+
+export const setConditional = (item: PromptItem, on: boolean, spoken: string) => {
+  if (!canDropCondition(item) || (item.gate !== undefined) === on) return
+  item.gate = on ? "never" : undefined
+  item.condition = on && spoken ? spoken : undefined
+  if (on && !item.narrationOnly) item.position = "head"
+}
+
+export const setPromptMode = (item: PromptItem, to: PromptMode, source: PromptSource) => {
+  const prev = item.mode
+  if (prev === to || (item.gate && !canDropCondition(item))) return
+  item.mode = to
+  if (to !== "always" && !item.gate) item.narrationOnly = false
+  if (to === "manual") {
+    item.residency = "turn"
+    item.playerAccess = true
+  } else if (to === "auto") {
+    if (prev === "manual") item.residency = "window"
+    item.playerAccess = policy(source, { activation: "on_demand" }).access.player
+  } else {
+    if (item.residency === "turn") item.residency = "window"
+    item.playerAccess = false
+  }
+}
+
+/** A wish on the card that no gate carries out yet (runtime condition-lint.ts says the same of the saved card). */
+export const awaitsGate = (item: PromptItem) =>
+  item.enabled && (item.gate === "never" || (item.gate === "none" && !!item.condition?.trim())) && !isEmptyPrompt(item)
 
 export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
   JSON.stringify([
@@ -224,6 +287,9 @@ export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.sections.map((s) => [s.id, s.title, s.body]),
     item.layers ?? [],
     !!item.narrationOnly,
+    item.condition ?? "",
+    item.group ?? "",
+    item.gate ?? "",
   ])
 
 export const uniqueUiId = (base: string, used: Set<string>): string => {

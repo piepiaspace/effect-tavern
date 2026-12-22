@@ -1,4 +1,4 @@
-import type { Card } from "./card.ts"
+import { expandGreeting, shownGreeting, type Card } from "./card.ts"
 import { branchOf } from "./capabilities/transcript.ts"
 import { NodeId } from "./ids.ts"
 import type { Turn } from "./journal.ts"
@@ -11,14 +11,12 @@ import { activeKnotProblem } from "./storybook.ts"
 /** The world as supplied and the transcript as narrated. No greeting, settlement or model decision is replayed. */
 export const previewScene = (
   scene: PreviewScene,
-  opening: { greetingIndex?: number | null; fields?: unknown; events?: readonly string[] },
+  greetingIndex: number | null | undefined,
   card: Card,
   compiled: CompiledState,
 ) => {
-  if (opening.greetingIndex !== undefined || opening.fields !== undefined || opening.events !== undefined)
-    throw new Rejected({
-      message: "scene replaces the opening. Leave out the opening index, fields and top-level events.",
-    })
+  if (greetingIndex !== undefined)
+    throw new Rejected({ message: "scene replaces the opening. Leave out the opening index." })
   const { activeKnots, history = [], events = [] } = scene
   if (activeKnots) {
     const problem = activeKnotProblem(card.storybook, activeKnots)
@@ -74,3 +72,13 @@ export const staticGreetingTurn = (
   }
   return { patches: g.patches, events: g.events, note: note || undefined }
 }
+
+export const previewGreetings = (card: Card, names: Names) =>
+  card.greetings.map((g, index) => {
+    const shown = expandGreeting(shownGreeting(g), names)
+    return {
+      index,
+      label: shown.title || shown.text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
+      noteOnly: !!shown.narrated,
+    }
+  })

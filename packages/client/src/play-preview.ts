@@ -8,12 +8,7 @@ export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult 
     const parsed = parseScopePath(path)
     return parsed.namespace === "state" ? parsed.pointer : undefined
   }
-  const hidden = new Set(
-    r.fields
-      .filter((f) => f.hidden)
-      .map((f) => statePath(f.path))
-      .filter(Boolean),
-  )
+  const hidden = new Set(r.hiddenFields.map(statePath).filter(Boolean))
   const secret = (s: SourceRef | undefined) =>
     hidden.size > 0 &&
     !!s?.whenDetails?.some((d) => {
@@ -51,7 +46,6 @@ export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult 
 
   return {
     ...r,
-    ...(r.facet === "card" && { opening: { ...r.opening, state: undefined } }),
     traces,
     ...(r.wrap && wrapTraces !== r.wrap.traces && { wrap: { ...r.wrap, traces: wrapTraces! } }),
     omitted,
