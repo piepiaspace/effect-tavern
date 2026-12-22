@@ -207,11 +207,16 @@ func serveDB(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	var result any
 	var err error
-	if c.Mode == "batch" {
+	switch c.Mode {
+	case "batch":
 		var results []any
-		results, err = dbBatch(ctx, c.Steps)
+		results, err = dbBatch(ctx, c.Steps, "begin immediate")
 		result = map[string]any{"results": results}
-	} else {
+	case "read-batch":
+		var results []any
+		results, err = dbReadBatch(ctx, c.Steps)
+		result = map[string]any{"results": results}
+	default:
 		result, err = dbSingle(ctx, c.dbStep)
 	}
 	if err != nil {
@@ -227,8 +232,22 @@ func serveDB(w http.ResponseWriter, r *http.Request) {
 
 var errDBMode = errors.New("unknown database operation")
 
-func dbBatch(ctx context.Context, steps []dbStep) ([]any, error) {
-	if _, err := dbConn.ExecContext(ctx, "begin immediate"); err != nil {
+func dbReadBatch(ctx context.Context, steps []dbStep) ([]any, error) {
+	if len(steps) == 0 {
+		return []any{}, nil
+	}
+	if len(steps) == 1 {
+		result, err := dbSingle(ctx, steps[0])
+		if err != nil {
+			return nil, err
+		}
+		return []any{result}, nil
+	}
+	return dbBatch(ctx, steps, "begin deferred")
+}
+
+func dbBatch(ctx context.Context, steps []dbStep, beginSQL string) ([]any, error) {
+	if _, err := dbConn.ExecContext(ctx, beginSQL); err != nil {
 		return nil, err
 	}
 	committed := false
@@ -297,9 +316,9 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 			return nil, err
 		}
 		out := [][]any{}
+		ptrs := make([]any, len(cols))
 		for rows.Next() {
 			vals := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
 			for i := range vals {
 				ptrs[i] = &vals[i]
 			}

@@ -10,7 +10,7 @@ import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import { Schema } from "effect"
 import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
+import { readBatch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { STORY_ROW, type Row } from "./sqlite-queries.ts"
 import { mediaUrl } from "./serve-media.ts"
 /** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
@@ -109,7 +109,7 @@ export function pickRows(
     ),
     ...(storyId !== undefined ? [rows(STORY_ROW, storyId)] : []),
   ]
-  const [localRows, defaultRows, packRows, personaRows, storyRows] = batch(db, steps).map(objects)
+  const [localRows, defaultRows, packRows, personaRows, storyRows] = readBatch(db, steps).map(objects)
   const l = localRows[0]
   const d = defaultRows[0]
   const s = storyRows?.[0]
@@ -137,7 +137,14 @@ export interface ViewRows extends PickRows {
 
 export const objects = (result: unknown): Row[] => {
   const { columns, rows } = result as { columns: string[]; rows: unknown[][] }
-  return rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])))
+  const out: Row[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    const obj: Row = {}
+    for (let j = 0; j < columns.length; j++) obj[columns[j]] = r[j]
+    out.push(obj)
+  }
+  return out
 }
 
 /** The view's rows of the card `cardId`, or with none asked of the story `storyId`'s card, and of that story, in one
@@ -150,7 +157,7 @@ export function viewRows(
   const story = storyId ?? null
   const card = cardId ?? null
   const cardOf = "coalesce(?2, (select card from story where id=?1))"
-  const [storyRows, cardRows, defaultRows, packRows, personaRows, mediaRows, routingRows] = batch(db, [
+  const [storyRows, cardRows, defaultRows, packRows, personaRows, mediaRows, routingRows] = readBatch(db, [
     rows(STORY_ROW, story),
     rows(
       `select c.id, c.origin, case when c.id in (select value from json_each(?3)) then null else c.json end as json,

@@ -34,6 +34,19 @@ func TestDBBatch(t *testing.T) {
 	if body := call(`{"mode":"rows","sql":"select n from probe order by n"}`, 200); !strings.Contains(body, `[[12],[13]]`) {
 		t.Fatal(body)
 	}
+	// Multi-row scan keeps distinct row slices (hoisted ptrs never alias vals across rows).
+	if body := call(`{"mode":"read-batch","steps":[{"mode":"rows","sql":"select n, n * 10 from probe order by n"}]}`, 200); !strings.Contains(body, `[[12,120],[13,130]]`) {
+		t.Fatal(body)
+	}
+	// Multi-step read-batch uses a deferred read transaction and propagates required-row errors.
+	if body := call(`{"mode":"read-batch","steps":[{"mode":"rows","sql":"select count(*) from probe"},{"mode":"rows","sql":"select n from probe order by n desc"}]}`, 200); !strings.Contains(body, `[[2]]`) || !strings.Contains(body, `[[13],[12]]`) {
+		t.Fatal(body)
+	}
+	if failures := call(`{"mode":"read-batch","steps":[{"mode":"rows","sql":"select 1 from probe where n=999","required":"missing probe"}]}`, 422); !strings.Contains(failures, "missing probe") || !strings.Contains(failures, `"code":"required-row"`) {
+		t.Fatal(failures)
+	}
+	// Scoped GC temp table inside a write batch works cleanly on modernc.org/sqlite.
+	call(`{"mode":"batch","steps":[{"mode":"exec","sql":"create temp table if not exists _gc_cand(hash text primary key)"},{"mode":"run","sql":"delete from temp._gc_cand"},{"mode":"run","sql":"insert or ignore into temp._gc_cand(hash) values ('h1')"},{"mode":"rows","sql":"select hash from temp._gc_cand"},{"mode":"run","sql":"delete from temp._gc_cand"}]}`, 200)
 }
 
 func TestCloseDBLifecycle(t *testing.T) {

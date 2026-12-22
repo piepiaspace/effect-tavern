@@ -277,9 +277,17 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       return { changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) }
     }
     try {
-      if (c.mode === "batch" && db.inTransaction) throw new Error("cannot start a transaction within a transaction")
+      if ((c.mode === "batch" || (c.mode === "read-batch" && c.steps.length > 1)) && db.inTransaction)
+        throw new Error("cannot start a transaction within a transaction")
       const result =
-        c.mode === "batch" ? { results: db.transaction(() => c.steps.map(execute)).immediate() } : execute(c)
+        c.mode === "batch"
+          ? { results: db.transaction(() => c.steps.map(execute)).immediate() }
+          : c.mode === "read-batch"
+            ? {
+                results:
+                  c.steps.length <= 1 ? c.steps.map(execute) : db.transaction(() => c.steps.map(execute)).deferred(),
+              }
+            : execute(c)
       return [200, JSON.stringify(result)]
     } catch (e) {
       return [

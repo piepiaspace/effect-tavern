@@ -7,9 +7,10 @@ import { toBase64 } from "./base64.ts"
 
 type Param = string | number | bigint | null | boolean
 const android = (globalThis as { mygoAndroid?: { putBody(id: string, base64: string): void } }).mygoAndroid
+const encoder = new TextEncoder()
 
 type Step = { sql: string; required?: string; params?: Param[]; mode: "exec" | "run" | "rows" }
-const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
+const call = (body: Step | { mode: "batch" | "read-batch"; steps: Step[] }): any => {
   const x = new XMLHttpRequest()
   x.open("POST", "/__db", false)
   const text = JSON.stringify(body, (_k, v) =>
@@ -17,7 +18,7 @@ const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
   )
   if (android) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2)
-    android.putBody(id, toBase64(new TextEncoder().encode(text)))
+    android.putBody(id, toBase64(encoder.encode(text)))
     x.setRequestHeader("X-MyGo-Body", id)
     x.send()
   } else x.send(text)
@@ -35,6 +36,17 @@ const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
   return JSON.parse(x.responseText)
 }
 
+const rowObjects = (columns: string[], rows: unknown[][]): Record<string, unknown>[] => {
+  const out: Record<string, unknown>[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    const obj: Record<string, unknown> = {}
+    for (let j = 0; j < columns.length; j++) obj[columns[j]] = r[j]
+    out.push(obj)
+  }
+  return out
+}
+
 class Statement {
   constructor(private sql: string) {}
   private rows(p: Param[]): { columns: string[]; rows: unknown[][] } {
@@ -42,7 +54,7 @@ class Statement {
   }
   all = (...p: Param[]) => {
     const { columns, rows } = this.rows(p)
-    return rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])))
+    return rowObjects(columns, rows)
   }
   get = (...p: Param[]) => this.all(...p)[0] ?? null
   values = (...p: Param[]) => this.rows(p).rows
@@ -64,6 +76,9 @@ export class Database {
   }
   batch(steps: Step[]) {
     return call({ mode: "batch", steps }).results
+  }
+  readBatch(steps: Step[]) {
+    return steps.length ? call({ mode: "read-batch", steps }).results : []
   }
   query(sql: string) {
     return new Statement(sql)
