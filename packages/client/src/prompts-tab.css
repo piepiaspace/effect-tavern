@@ -97,7 +97,8 @@
 }
 
 .prompt-item {
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   transition:
@@ -110,6 +111,7 @@
 .prompt-row-wrap {
   padding-inline: var(--space-4);
   border-radius: inherit;
+  corner-shape: inherit;
   transition: background var(--dur-2) var(--ease);
 }
 .prompt-row {
@@ -118,22 +120,37 @@
   padding: var(--space-3) 0;
   transition: opacity var(--dur-2) var(--ease);
 }
-.prompt-row-cols {
-  display: grid;
-  grid-template-columns: 6.5rem 4.25rem 2.75rem;
-  gap: var(--space-3);
-  text-align: right;
-  .workshop-prompts & {
-    grid-template-columns: 6.5rem 4.25rem 4.25rem;
-  }
-  > .prompt-waiting {
-    justify-self: end;
-  }
+.prompt-row-title {
+  font-weight: 550;
 }
 
+/* A fold is a sheet with everything in it inset one step: its head and its rows light as the same rounded block,
+   concentric with the sheet. The palette is a tray of such sheets, one more step out, so its blocks pad one step less:
+   the words of every level stand on the line of an entry outside any fold. */
+.prompt-fold-head {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius);
+  font-weight: 450;
+}
+.prompt-palette-card-trigger {
+  padding-inline: var(--space-3);
+  border-radius: inherit;
+  corner-shape: inherit;
+}
+.prompt-palette-box {
+  border-radius: calc((var(--radius-card) + var(--space-1)) * var(--smooth));
+  corner-shape: var(--corner);
+}
+.prompt-palette-box :is(.prompt-palette-card-trigger, .prompt-palette-card-panel .prompt-row-wrap) {
+  padding-inline: var(--space-2);
+}
+.prompt-palette-head,
+.prompt-fold-head {
+  transition: background var(--dur-1) var(--ease);
+}
 .prompt-palette-head,
 .prompt-palette-card-trigger {
-  transition: background var(--dur-1) var(--ease);
   &[data-open] .prompt-palette-caret {
     rotate: 180deg;
   }
@@ -141,16 +158,14 @@
 .prompt-palette-caret {
   transition: rotate var(--dur-2) var(--ease);
 }
-.prompt-palette-card {
-  box-shadow: var(--shadow-1);
-}
 .prompt-palette-card-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-half);
-  padding: 0 var(--space-1) var(--space-2);
+  padding-top: var(--space-half);
   .prompt-item {
     border-radius: var(--radius);
+    corner-shape: round;
     background: none;
     box-shadow: none;
     &[data-disabled="true"] .prompt-row {
@@ -158,9 +173,7 @@
     }
   }
   .prompt-row-wrap {
-    margin-inline: 0;
-    padding-inline: var(--space-2);
-    border-radius: inherit;
+    padding-inline: var(--space-3);
   }
   .prompt-row {
     padding-block: var(--space-2);
@@ -168,24 +181,14 @@
   .prompt-row-title {
     font-weight: 500;
   }
-  .prompt-row-switch .switch {
-    scale: 0.86;
-  }
 }
 
 .prompt-group {
-  flex: none;
-  .prompt-row-wrap {
-    padding-inline: var(--space-3);
-  }
-}
-.prompt-group-head {
-  display: flex;
-  align-items: center;
-  padding-inline-end: var(--space-4);
+  box-shadow: var(--shadow-1);
 }
 .prompt-group-edit {
   flex: none;
+  margin-inline-end: var(--space-2);
   color: var(--ink-3);
 }
 .prompt-group-pop {
@@ -215,7 +218,8 @@
   gap: var(--space-2);
   min-height: 44px;
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--alpha-1);
   color: var(--ink);
   font-size: var(--text-body);
@@ -265,12 +269,6 @@
     gap: var(--space-1);
     padding: var(--space-3) 0;
   }
-  .prompt-row-cols {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    text-align: left;
-  }
 }
 
 /* Pull-up manuscript sheet (mobile) / centered tall sheet (desktop) */
@@ -302,7 +300,8 @@
     max-height: calc(100dvh - var(--safe-top) - var(--space-7));
     margin: auto auto 0;
     padding-bottom: 0;
-    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+    border-radius: var(--smooth-dialog) var(--smooth-dialog) 0 0;
+    corner-shape: var(--corner);
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       translate: 0 100%;
     }
@@ -532,10 +531,15 @@
   .prompt-hand-over:hover {
     background: var(--alpha-2);
   }
-  :is(.prompt-palette-head, .prompt-palette-card-trigger, .prompt-scrolled-btn):hover {
+  :is(.prompt-palette-head, .prompt-fold-head, .prompt-scrolled-btn):hover {
     background: var(--ghost-hover);
   }
   .prompt-del-btn:hover {
     color: var(--danger);
   }
+}
+.prompt-palette-head:active,
+.prompt-fold-head:has(> .prompt-palette-card-trigger:active),
+.prompt-palette-card-panel .prompt-item:has(.prompt-row:active) {
+  background: var(--ghost-active);
 }

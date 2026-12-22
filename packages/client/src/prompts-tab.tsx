@@ -26,7 +26,6 @@ import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isVoiced } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import {
-  charCountOf,
   displayTitleOf,
   GroupField,
   PickField,
@@ -36,6 +35,7 @@ import {
   modeLabel,
   PromptGroup,
   PromptRow,
+  sizeOf,
   type RowHandlers,
   wiringOf,
 } from "./prompt-parts.tsx"
@@ -625,26 +625,28 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       {t("writing.palette")}
                     </span>
                     <div class="flex items-center flex-1 min-w-0 flex-wrap gap-1">
-                      <For each={activePalette()} keyed={(item) => item.id}>
-                        {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
-                      </For>
+                      <Show when={!showPalette()}>
+                        <For each={activePalette()} keyed={(item) => item.id}>
+                          {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
+                        </For>
+                      </Show>
                     </div>
                     <Caret class={C.caret} aria-hidden="true" />
                   </CollapsibleTrigger>
-                  <CollapsiblePanel class="pt-1 px-2 pb-2">
-                    <Accordion class="flex flex-col gap-2" value={shownTags()} onValueChange={setOpenTags}>
+                  <CollapsiblePanel class="pt-1">
+                    <Accordion class="flex flex-col gap-1" value={shownTags()} onValueChange={setOpenTags}>
                       <For each={paletteGroups()} keyed={(g) => g.tag}>
                         {(group) => {
                           const active = () => group().items.find((item) => item.enabled)
                           return (
                             <AccordionItem class={C.palCard} value={group().tag}>
-                              <AccordionHeader class="m-0">
+                              <AccordionHeader class="prompt-fold-head m-0">
                                 <AccordionTrigger class={C.palTrig}>
                                   <span class="flex-none text-body font-semibold text-ink">
                                     {paletteLabel(group().tag)}
                                   </span>
                                   <span class="inline-flex items-center gap-2 min-w-0">
-                                    <Show when={active()}>
+                                    <Show when={!shownTags().includes(group().tag) && active()}>
                                       {(entry) => <span class="tag clip">{displayTitleOf(entry())}</span>}
                                     </Show>
                                     <span class="text-caption text-ink-3 tabular-nums">{group().items.length}</span>
@@ -713,15 +715,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
               const showAdvanced = () => showResidency() || showAllowManual() || canSetPosition()
               const residencyOptions = (): readonly PromptResidency[] =>
                 item().mode === "manual" ? ["turn", "window"] : ["window", "turn", "permanent"]
-              const totalChars = () => charCountOf(item())
-              const peekMeta = () => {
-                const parts: string[] = []
-                if (item().position === "tail") parts.push(t("prompts.positionTail"))
-                else if (item().sections.length > 0) parts.push(t("packs.sectionsCount", { n: item().sections.length }))
-                if (totalChars() > 0) parts.push(t("common.chars", { n: totalChars() }))
-                parts.push(modeLabel(shelfOf(item())))
-                return parts.join(" · ")
-              }
+              const peekMeta = () => [...sizeOf(item()), modeLabel(shelfOf(item()))].join(" · ")
 
               return (
                 <>

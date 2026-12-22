@@ -34,9 +34,13 @@
   .code {
     flex: 1;
     min-height: 0;
-    border-radius: var(--radius-card);
+    border-radius: var(--smooth-card);
+    corner-shape: var(--corner);
     font-size: var(--text-footnote);
     line-height: 1.65;
+  }
+  .code-head .icon {
+    border-radius: var(--radius);
   }
   @media (pointer: coarse) {
     .code-head .icon {
@@ -60,7 +64,8 @@
   flex: none;
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: var(--text-footnote);
@@ -88,6 +93,8 @@
   opacity: 1;
 }
 .workshop-card {
+  border-radius: inherit;
+  corner-shape: inherit;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -251,7 +258,8 @@
   font-weight: 650;
 }
 .workshop-block {
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
   transition:
@@ -274,6 +282,8 @@
   height: 4.75rem;
 }
 .workshop-open {
+  border-radius: inherit;
+  corner-shape: inherit;
   display: flex;
   align-items: center;
   flex: 1;
@@ -335,7 +345,8 @@
 .workshop-alias-add {
   height: var(--control-lg);
   min-width: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   transition:
     background var(--dur-2) var(--ease),
     box-shadow var(--dur-3) var(--ease),

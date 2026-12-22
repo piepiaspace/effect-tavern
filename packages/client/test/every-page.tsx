@@ -18,6 +18,7 @@ import { openSettings, SECTION_GROUPS } from "../src/settings-navigation.ts"
 import { kindOf, PAGE_TIER, type PageKind } from "../src/stage-sync.ts"
 import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
+import { strayCorners } from "./corners.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -83,6 +84,7 @@ runBrowserFixture(
         `${name} opens, not ${JSON.stringify(registry.get(page))}`,
       )
       await quiet()
+      for (const corner of strayCorners()) check(false, `${name} nests a corner off its container's: ${corner}`)
       visited.push(name)
     }
     for (const kind of Object.keys(PAGE_TIER) as PageKind[]) {

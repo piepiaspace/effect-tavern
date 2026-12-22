@@ -1182,7 +1182,7 @@ export const Inspect = (props: { id: Id }) => {
           <Back />
         </button>
         <h1>{view()?.title}</h1>
-        <span class="nodenav inline-flex items-center gap-0.5 p-0.5 rounded-base bg-alpha-1 whitespace-nowrap">
+        <span class="nodenav inline-flex items-center gap-0.5 p-1 rounded-base bg-alpha-1 whitespace-nowrap">
           <Tip label={t("inspector.prevNode")} shortcut="[" class="icon" disabled={at() <= 0} onClick={() => go(-1)}>
             <Prev />
           </Tip>

@@ -56,7 +56,7 @@
   .nodenav .icon {
     width: var(--control-sm);
     height: var(--control-sm);
-    border-radius: calc(var(--radius) - var(--space-half));
+    border-radius: var(--radius-sm);
     svg {
       width: 14px;
       height: 14px;
@@ -269,7 +269,8 @@
     }
     .pane {
       padding-inline: var(--space-5);
-      border-radius: var(--radius-dialog);
+      border-radius: var(--smooth-dialog);
+      corner-shape: var(--corner);
       background: var(--surface-1);
       box-shadow: var(--shadow-1);
     }

@@ -20,12 +20,12 @@ export const ROW_CLS = {
 
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
-  palBox: "prompt-palette-box mb-1 rounded-[calc(var(--radius-card)+var(--space-2))] bg-alpha-1 overflow-hidden",
+  palBox: "prompt-palette-box mb-1 p-1 bg-alpha-1",
   palHead:
-    "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-5 rounded-none text-ink text-start cursor-pointer",
+    "prompt-palette-head w-full flex items-center gap-3 min-h-[40px] py-2 px-3 rounded-card text-ink text-start cursor-pointer",
   palTrig:
-    "prompt-palette-card-trigger w-full flex items-center justify-between gap-3 min-h-[42px] py-2 px-3 rounded-none text-ink text-start cursor-pointer",
-  palCard: "prompt-palette-card rounded-card bg-surface-2 overflow-hidden",
+    "prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-[40px] py-2 text-ink text-start cursor-pointer",
+  palCard: "prompt-palette-card flex-none p-1 rounded-card bg-surface-2",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
   secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 pt-2 pb-1",
