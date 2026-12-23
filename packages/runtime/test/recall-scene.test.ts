@@ -118,7 +118,7 @@ it.effect("with no decision model the lookup model reads the dock scene and is t
       [PROMISE.key],
     )
     assert.match(doc, /<recent_scenes>[\s\S]*暮色里，旧码头的木桩还在[\s\S]*<\/recent_scenes>/)
-    assert.ok(doc.includes("a dormant note in <notes> when it helps continue the current scene into <input>"), doc)
+    assert.ok(doc.includes("a dormant note in <notes> when it helps interpret the current scene or input"), doc)
   }),
 )
 
@@ -186,7 +186,7 @@ it.effect("with no line, what the turn told wakes a judged entry or a note, neve
     yield* run({ ...bare, lore: [lore("a"), lore("j", "她回到了旧地")] })
     assert.equal(sent.length, 1)
     assert.deepEqual(sent[0].questions, [
-      "依据 <scene> 与 <input>，针对下面这项资料，判断所附的判据问题是否成立？\n资料：j title\n判据：她回到了旧地",
+      "依据 <scene> 与本轮 <input>（若有），针对下面这项资料，判断所附的判据问题是否成立？\n资料：j title\n判据：她回到了旧地",
     ])
     assert.ok(sent[0].state.includes(PIER))
   }),

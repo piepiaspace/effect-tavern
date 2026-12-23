@@ -26,8 +26,8 @@ const HOST_TS = {
     function diff(sinceNodeId?: number | null): Promise<ReadonlyArray<{ op: "add" | "remove" | "replace"; path: string; value?: unknown }>>;
   }`,
   lore: `  namespace lore {
-    function catalog(): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string; summary?: string }> }>>;
-    function search(query: string, limit?: number): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string }> }>>;
+    function catalog(): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; judge?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string; summary?: string }> }>>;
+    function search(query: string, limit?: number): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; judge?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string }> }>>;
     function read(ids: ReadonlyArray<string>): Promise<Record<string, string>>;
   }`,
   history: `  namespace history {
@@ -87,10 +87,10 @@ export const DREAM_PICK = `This is an off-stage request, not the player's line: 
 Answer with one JSON object and nothing else: {"inspect":string[]}, the keys most relevant first; an empty list when none.`
 
 const lookupTask = (delivery: string) =>
-  `Choose the context needed to advance <input> from <recent_scenes>. ` +
-  `An entry's title and summary describe its subject. Its [judge: ...] question replaces default relevance with this subject still in context. Select it only when <recent_scenes> and <input> satisfy the judge. A bare name mention does not bypass its judge. A child #section of an unheld judged entry requires its parent's judge to hold. ` +
-  `Select other entries or #sections when <input> or the player note directly or indirectly involves them. Resolve references from <recent_scenes>, ignoring details left behind or declined. ` +
-  `Select a dormant note in <notes> when it helps continue the current scene into <input>. ${delivery}`
+  `Choose context for this turn from <recent_scenes> and <input> when present. ` +
+  `An entry's title and summary give subject context; its [judge: ...] replaces default relevance and must hold for the scene and any supplied input. A name alone does not pass it. A child #section of an unheld judged entry also requires its parent's judge. ` +
+  `Select other entries or #sections when the input or player note directly or indirectly involves them. Use <recent_scenes> to resolve references and ignore details left behind or declined. ` +
+  `Select a dormant note in <notes> when it helps interpret the current scene or input. ${delivery}`
 
 export const CODE_MODE_PROMPTS = {
   lookupObj: lookupTask(

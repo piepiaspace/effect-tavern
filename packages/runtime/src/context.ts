@@ -23,7 +23,7 @@ export interface DeliverySnapshot {
 }
 export interface Resource extends DeliverySnapshot {
   summary?: string
-  judge?: string // an on_demand entry's surfacing criterion: the decision model's question, never matched or listed
+  judge?: string // an on_demand entry's surfacing criterion: the decision model's question, shown in the lookup catalog
   access: { model: boolean; player: boolean }
   activation: "always" | "on_demand"
   position?: "head" | "tail"
@@ -92,8 +92,7 @@ export const loreResource = (
         : [],
   }
 }
-/** An entry's sections, one resource each: visible with the entry, read on demand only,
- *  never by the player, no disclosure. The entry's own resource stays loreResource's, byte for byte. */
+/** Sections are on-demand resources, never player-readable or disclosive; the entry remains unchanged. */
 export const sectionResources = (
   entry: ContextPolicy & {
     id: string
@@ -162,8 +161,7 @@ export const catalogEntry = (r: Resource): PlayerCatalogItem => {
 export const latest = (snapshots: readonly DeliverySnapshot[]) => [
   ...new Map(snapshots.map((s) => [s.resourceId, s])).values(),
 ]
-/** Both narrator and lookup inject this same set. Permanent survives the window, turn never does.
- *  Resolve the latest delivery per resource first so an expired revision never resurrects an older one. */
+/** Permanent deliveries survive, turn deliveries do not, and only each resource's latest revision can reside. */
 export const residentOn = (
   path: readonly { deliveries: readonly DeliverySnapshot[] }[],
   start: number,
@@ -177,21 +175,26 @@ export const residentOn = (
     .map(({ snap }) => snap)
 }
 
-/** A catalog line: an entry by id, title and optional front-matter summary. `resident`: the request holds its face,
- *  and only its unread sections, listed under it, are left to read; an unread entry lists none. */
+/** A catalog line gives an entry's id, title, summary, residency and unread sections. */
 interface CatalogLabel {
   resourceId: string
   title: string
   summary?: string
-  excerpt?: string // short body cue when no summary is available and no judge replaces relevance
 }
 export interface Unit extends CatalogLabel {
   judge?: string // an unread face's author criterion (decision.ts asks it in place of the title)
   resident?: boolean
   sections?: readonly CatalogLabel[]
 }
-/** What lookup can read this turn, computed once by the host for both readers (#168): the whole pool when it fits
- *  (`complete`), else the count by source and the top 8 of `search` over the input. */
+/** Internal quick-triage subjects. Excerpts stay out of catalog, search and host-tool results. */
+interface RetrievalLabel extends CatalogLabel {
+  excerpt?: string
+}
+export interface RetrievalUnit extends Unit {
+  excerpt?: string
+  sections?: readonly RetrievalLabel[]
+}
+/** What lookup can read this turn: the whole pool when it fits, else counts and the top 8 input matches. */
 export type Catalog =
   | { complete: true; units: Unit[] }
   | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
@@ -216,9 +219,7 @@ export const catalogBlock = (c: Catalog) =>
         ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
       ].join("\n")
 
-/** The lookup over a request's resources, what it holds (`injected`) and, for a turn's recall, the entries it may take
- *  (`scope`, each with its sections; pre-turn.ts `recallable`): every view (units, catalog, search, peek) and every
- *  read is over those alone. None: every entry. */
+/** Lookup views are limited to injected resources and, during recall, the scoped entries and their sections. */
 export const contextLookup = (
   resources: readonly Resource[],
   injected: readonly DeliverySnapshot[],
@@ -386,17 +387,16 @@ export const contextLookup = (
       }),
     }
   }
-  /** The catalog view of this request (`Catalog`); `query` is the input, matched only when the pool does not fit. */
-  /** The readable entries as catalog lines (`Unit`), whatever their number. */
   const label = (r: Resource): CatalogLabel => {
     const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
-    return {
-      resourceId: r.resourceId,
-      title: r.title.slice(0, 160),
-      ...(summary && { summary }),
-      ...(!summary && !r.judge && { excerpt: r.text.replace(/\s+/g, " ").trim().slice(0, 120) }),
-    }
+    return { resourceId: r.resourceId, title: r.title.slice(0, 160), ...(summary && { summary }) }
   }
+  const retrievalLabel = (r: Resource, includeExcerpt: boolean): RetrievalLabel => ({
+    ...label(r),
+    ...(includeExcerpt &&
+      !label(r).summary &&
+      !r.judge && { excerpt: r.text.replace(/\s+/g, " ").trim().slice(0, 120) }),
+  })
   const units = (): Unit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
@@ -404,6 +404,17 @@ export const contextLookup = (
         ...label(r),
         ...(unheld(r) ? r.judge && { judge: r.judge } : { resident: true as const }),
         ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
+      }
+    })
+  /** Private quick-triage subjects, with bounded excerpts kept out of host-facing catalog and search results. */
+  const retrievalUnits = (): RetrievalUnit[] =>
+    readable().map((r) => {
+      const resident = !unheld(r)
+      const sections = sectionsOf(r.resourceId)
+      return {
+        ...retrievalLabel(r, true),
+        ...(resident ? { resident: true as const } : r.judge && { judge: r.judge }),
+        ...(sections.length ? { sections: sections.map((section) => retrievalLabel(section, true)) } : {}),
       }
     })
   const catalog = (query: string, maxChars = CATALOG_CHARS): Catalog => {
@@ -444,6 +455,7 @@ export const contextLookup = (
     },
     readable,
     units,
+    retrievalUnits,
     search,
     catalog,
     planDeliveries,

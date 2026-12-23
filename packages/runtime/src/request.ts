@@ -266,7 +266,10 @@ const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks
 
 // ───────── The input and scene material ─────────
 /** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
-const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
+export const inputText = (i: { text?: string; note?: string; invoke?: readonly unknown[] }) => {
+  const text = i.text ?? ""
+  return text.trim() ? text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : ""
+}
 /** Derive `<stage_directions>` text directly from the turn's `input.note`. */
 export const noteDirection = (note?: string): string | undefined => (note?.trim() ? `Player note: ${note}` : undefined)
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
@@ -968,5 +971,4 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
     }
   }
 }
-
 export const request = (c: Common, a: Ask, w: Wire = {}): Message[] => requestDetailed(c, a, w).messages

@@ -341,6 +341,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
       let decider: Decided | undefined
       let decisionFailed = false
+      let noQuestions = false
       let fastFallback = EMPTY_SELECTION
       const labelsForSelection = (batch: LookupQuestionBatch, selection: ValidatedSelection) => [
         ...batch.asked.filter((item) => selection.markedIds.has(item.resourceId)).map((item) => item.label),
@@ -354,14 +355,21 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           return undefined
         }
         if (!decider.success) return undefined
+        const invokedIds = new Set(input.invoke ?? [])
         const batch = buildLookupQuestions({
           scene: standing.map(sceneText).join("\n\n"),
           input,
+          invoked: latest([...resident, ...initialDeliveries])
+            .filter((item) => invokedIds.has(item.resourceId))
+            .map(({ resourceId, title, text }) => ({ resourceId, title, text })),
           hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
-          units: lookup.units(),
+          units: lookup.retrievalUnits(),
           notes: noteList,
         })
-        if ("skipped" in batch) return undefined
+        if ("skipped" in batch) {
+          noQuestions = batch.skipped === "no-questions"
+          return undefined
+        }
         return yield* router.decide(
           "lookup",
           batch.state,
@@ -389,8 +397,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       })
       const fast = yield* untilStop(signal, Effect.result(fastStep))
       if (Option.isNone(fast)) return undefined
-      if (fast.value._tag === "Failure") stages.lookup = failed(fast.value.failure)
-      else if (fast.value.success) return yield* commitValidatedOnce(fast.value.success)
+      // A fast-path failure is traced on its decision call. The slow lookup still gets its chance to succeed.
+      if (fast.value._tag === "Success" && fast.value.success) return yield* commitValidatedOnce(fast.value.success)
+      if (noQuestions) return yield* commitValidatedOnce(EMPTY_SELECTION)
 
       const llmStep = Effect.gen(function* () {
         const model = yield* router.modelFor("lookup")

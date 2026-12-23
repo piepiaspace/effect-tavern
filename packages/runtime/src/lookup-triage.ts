@@ -1,8 +1,9 @@
 import type { Question } from "@effect-tavern/provider/src/decide.ts"
-import type { Unit } from "./context.ts"
+import type { RetrievalUnit } from "./context.ts"
 import { HI, LO } from "./decision-thresholds.ts"
 import { TOP } from "./decision.ts"
-import { tag } from "./request.ts"
+import { inputText, tag } from "./request.ts"
+import { sectionTitle } from "./lore.ts"
 
 export const DECISION_MAX_QUESTIONS = 200
 export const DECISION_MAX_CHARS = 36_000
@@ -21,7 +22,6 @@ export type AskedEntryItem =
       readonly label: string
       readonly subject: RetrievalSubject
       readonly judge?: string
-      readonly hasUnreadSections: boolean
     }
   | {
       readonly kind: "section"
@@ -33,6 +33,7 @@ export type AskedEntryItem =
       readonly label: string
       readonly sectionLabel: string
       readonly subject: RetrievalSubject
+      readonly sectionSubject: RetrievalSubject
     }
 
 export interface AskedNoteItem {
@@ -43,9 +44,10 @@ export interface AskedNoteItem {
 
 export interface BuildLookupQuestionsInput {
   readonly scene: string
-  readonly input: { readonly text?: string; readonly note?: string }
+  readonly input: { readonly text?: string; readonly note?: string; readonly invoke?: readonly unknown[] }
+  readonly invoked?: readonly { readonly resourceId: string; readonly title: string; readonly text: string }[]
   readonly hasInput: boolean
-  readonly units: readonly Unit[]
+  readonly units: readonly RetrievalUnit[]
   readonly notes?: readonly { readonly key: string; readonly summary: string }[]
 }
 
@@ -58,7 +60,7 @@ export interface LookupQuestionBatch {
 }
 
 export interface LookupBatchSkipped {
-  readonly skipped: "decision-budget-exceeded"
+  readonly skipped: "decision-budget-exceeded" | "no-questions"
 }
 
 export type DeliveryPlanner = (
@@ -107,10 +109,10 @@ export const EMPTY_SELECTION: ValidatedSelection = {
 export const DEFAULT_RELEVANCE_ASK =
   "以 <scene> 为最近场面背景，判断推进本轮 <input> 时是否涉及或需要参考下面这项资料（含直接提及、间接特征/关系指代或眼前场面的直接延续；上一幕中已结束的内容不构成独立召回条件，明确拒绝或无关的选否）？"
 
-export const CUSTOM_JUDGE_ASK = "依据 <scene> 与 <input>，针对下面这项资料，判断所附的判据问题是否成立？"
+export const CUSTOM_JUDGE_ASK = "依据 <scene> 与本轮 <input>（若有），针对下面这项资料，判断所附的判据问题是否成立？"
 
 const NOTE_ASK =
-  "结合 <scene> 当前的场景局势与 <input> 玩家的言行，下面这段过往记录是否有助于理解或续写眼前这一幕（无关或已被明确岔开的选否）？"
+  "结合 <scene> 当前的场景局势与本轮 <input>（若有），下面这段过往记录是否有助于理解或续写眼前这一幕（无关或已被明确岔开的选否）？"
 
 const boolQ = (instructions: string): Question => ({ type: "boolean", instructions })
 
@@ -125,25 +127,49 @@ const formatSubject = (subject: RetrievalSubject): string =>
 const entryInstruction = (item: AskedEntryItem): string => {
   const head = formatSubject(item.subject)
   if (item.kind === "entry" && item.judge) return `${CUSTOM_JUDGE_ASK}\n${head}\n判据：${item.judge}`
-  if (item.kind === "section") return `${DEFAULT_RELEVANCE_ASK}\n${head}\n分节：${item.sectionLabel}`
+  if (item.kind === "section")
+    return `${DEFAULT_RELEVANCE_ASK}\n${head}\n分节：${formatSubject(item.sectionSubject)} (${item.sectionLabel})`
   return `${DEFAULT_RELEVANCE_ASK}\n${head}`
 }
 
-const unitLabel = (unit: Pick<Unit, "title" | "summary" | "excerpt">) =>
-  [unit.title, unit.summary].filter(Boolean).join(" — ") || unit.excerpt || ""
+const unitLabel = (unit: Pick<RetrievalUnit, "resourceId" | "title" | "summary">) =>
+  [unit.title || unit.resourceId, unit.summary].filter(Boolean).join(" — ")
 
-const sceneState = (scene: string, input: BuildLookupQuestionsInput["input"]): string => {
-  const line = [input.text, input.note?.trim() && `Player note: ${input.note}`].filter(Boolean).join("\n")
-  return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
+const sceneState = (
+  scene: string,
+  input: BuildLookupQuestionsInput["input"],
+  invoked: BuildLookupQuestionsInput["invoked"] = [],
+): string => {
+  const line = [inputText(input), input.text?.trim() && input.note?.trim() && `Player note: ${input.note}`]
+    .filter(Boolean)
+    .join("\n")
+  const context = invoked.map(({ resourceId, title, text }) => `[${resourceId}] ${title}\n${text}`).join("\n\n")
+  return [context && tag("recalled_context", context), scene && tag("scene", scene), line && tag("input", line)]
+    .filter(Boolean)
+    .join("\n\n")
 }
 
 export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQuestionBatch | LookupBatchSkipped {
   const asked: AskedEntryItem[] = []
   for (const unit of input.units) {
     const subject: RetrievalSubject = {
-      title: unit.title,
+      title: unit.title || unit.resourceId,
       ...(unit.summary && { summary: unit.summary }),
       ...(unit.excerpt && { excerpt: unit.excerpt }),
+    }
+    if (!input.hasInput) {
+      if (!unit.resident && unit.judge) {
+        const questionId = `u${asked.length}`
+        asked.push({
+          kind: "entry",
+          questionId,
+          resourceId: unit.resourceId,
+          label: unitLabel(unit),
+          subject,
+          judge: unit.judge,
+        })
+      }
+      continue
     }
     if (!unit.resident) {
       const questionId = `u${asked.length}`
@@ -154,12 +180,17 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
         label: unitLabel(unit),
         subject,
         ...(unit.judge && { judge: unit.judge }),
-        hasUnreadSections: Boolean(unit.sections?.length),
       })
     }
     for (const section of unit.sections ?? []) {
       const questionId = `u${asked.length}`
-      const sectionLabel = unitLabel(section) || section.resourceId
+      const sectionName = section.title || section.resourceId
+      const sectionLabel = sectionTitle(unit.title || unit.resourceId, sectionName)
+      const sectionSubject: RetrievalSubject = {
+        title: sectionName,
+        ...(section.summary && { summary: section.summary }),
+        ...(section.excerpt && { excerpt: section.excerpt }),
+      }
       asked.push({
         kind: "section",
         questionId,
@@ -167,9 +198,10 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
         parentId: unit.resourceId,
         parentResident: Boolean(unit.resident),
         parentHasJudge: Boolean(unit.judge),
-        label: `${unit.title || unit.resourceId} — ${unitLabel(section) || sectionLabel}`,
+        label: sectionLabel,
         sectionLabel,
         subject,
+        sectionSubject,
       })
     }
   }
@@ -182,11 +214,13 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
   const needsScene = Boolean(
     input.scene && (input.hasInput || asked.some((item) => item.kind === "entry" && item.judge) || askedNotes.length),
   )
-  const state = sceneState(needsScene ? input.scene : "", input.input)
+  const state = sceneState(needsScene ? input.scene : "", input.input, input.invoked)
   const questions: Record<string, Question> = Object.fromEntries([
     ...asked.map((item) => [item.questionId, boolQ(entryInstruction(item))]),
     ...askedNotes.map((note) => [note.questionId, boolQ(`${NOTE_ASK}\n${note.label}`)]),
   ])
+
+  if (!Object.keys(questions).length) return { skipped: "no-questions" }
 
   if (
     Object.keys(questions).length > DECISION_MAX_QUESTIONS ||
@@ -288,7 +322,11 @@ export function evaluateLookupPlan(
     p !== null && zoneOf(p, lo, hi) === "hit" ? [{ key: item.key, p }] : [],
   )
   const packed = packValidatedSelection(candidates, noteCandidates, planDeliveries)
-  const uncertain = [...entries, ...notes].some(({ p }) => zoneOf(p, lo, hi) === "unsure")
+  const uncertainEntries = entries.filter(({ item }) => {
+    if (item.kind !== "section" || item.parentResident || !item.parentHasJudge) return true
+    return zones.get(item.parentId) !== "miss"
+  })
+  const uncertain = [...uncertainEntries, ...notes].some(({ p }) => zoneOf(p, lo, hi) === "unsure")
   const reason = parentJudgeConflict
     ? "parent-judge-conflict"
     : packed.plannerRejected

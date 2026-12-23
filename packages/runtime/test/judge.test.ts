@@ -54,7 +54,6 @@ it.effect("a judge stays out of literal matching and its question preserves the 
         label: "J",
         subject: { title: "J" },
         judge: JUDGE,
-        hasUnreadSections: false,
       },
     ])
     assert.ok(q.questions.u0.instructions.endsWith(JUDGE))

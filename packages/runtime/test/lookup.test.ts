@@ -368,6 +368,23 @@ test("A failed lookup degrades in place: the turn lands and marks the stage fail
   assert.match(degraded.stages?.lookup?.error ?? "", /lookup transport failed/)
 })
 
+test("a fast decision failure leaves lookup successful when the slow stage commits", async () => {
+  const f = fixture(
+    entries,
+    () => deliver(["card:a"]),
+    () =>
+      fakeDecision(() => {
+        throw new Error("decision transport failed")
+      }),
+  )
+  const node = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
+  assert.deepEqual(
+    node.deliveries.map((item) => item.resourceId),
+    ["card:a"],
+  )
+  assert.equal(node.stages?.lookup?.status, "committed")
+})
+
 const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource => ({
   resourceId: ResourceId.make(id),
   title: text.split(".")[0],
@@ -681,14 +698,51 @@ test("Native lookup continues into sections during the same turn", async () => {
   const out = row.out as { lines: { label: string; read?: true }[]; verdict: string; delivered: string[] }
   assert.equal(out.verdict, "pass")
   assert.equal(out.lines.length, 6)
-  assert.deepEqual(out.delivered, ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. — Mira's years at sea."])
+  assert.deepEqual(out.delivered, ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. › Mira's years at sea."])
   assert.deepEqual(
     out.lines.filter((l) => l.read).map((l) => l.label),
-    ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. — Mira's years at sea."],
+    ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. › Mira's years at sea."],
   )
   const t2 = await f.go(f.S.perform({ kind: "advance", parent: t.id, input: { text: "her years at sea" } }))
   assert.equal(f.lookup.length, 0)
   assert.ok(!t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
+})
+
+test("Invocation-only input gives the fast decision the same context as slow lookup", async () => {
+  const states: unknown[] = []
+  const decision = fakeDecision(({ state, questions }) => {
+    states.push(state)
+    return Object.fromEntries(
+      Object.keys(questions).map((key) => [key, { type: "boolean" as const, probability: 0.05 }]),
+    )
+  })
+  const f = fixture(
+    [
+      { ...lore("invoked", "The invoked entry records the ferry toll."), access: { model: true, player: true } },
+      lore("other", "Another entry."),
+    ],
+    () => done,
+    () => decision,
+  )
+
+  const turn = await f.go(
+    f.S.perform({
+      kind: "advance",
+      parent: f.g.id,
+      input: { text: "", invoke: [ResourceId.make("card:invoked")] },
+    }),
+  )
+
+  assert.equal(states.length, 1)
+  const state = JSON.stringify(states[0])
+  assert.match(state, /<input>/)
+  assert.match(state, /Continue\./)
+  assert.match(state, /<\/input>/)
+  assert.match(state, /<recalled_context>/)
+  assert.match(state, /The invoked entry records the ferry toll\./)
+  assert.match(state, /<\/recalled_context>/)
+  assert.ok(turn.deliveries.some((item) => item.resourceId === "card:invoked"))
+  assert.equal(f.lookup.length, 0)
 })
 
 test("Unlabeled faces and sections still use a single Decision pass, with authored evidence for the question", async () => {
@@ -853,7 +907,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
 
   // Decision model `buildLookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
   const input = { text: "两人隔桌对视，谁都没先开口" }
-  const q = buildLookupQuestions({ scene: "", input, hasInput: true, units: l.units() })
+  const q = buildLookupQuestions({ scene: "", input, hasInput: true, units: l.retrievalUnits() })
   assert.ok(!("skipped" in q))
   assert.deepEqual(
     q.asked.map((a) => a.resourceId),
@@ -867,7 +921,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     ],
   )
   assert.ok(q.questions.u0.instructions.includes("摘要：当对白存在潜台词博弈、视线交锋或留白张力时读取"))
-  assert.ok(q.questions.u3.instructions.endsWith(packs[1].text))
+  assert.ok(q.questions.u3.instructions.includes(packs[1].text))
   assert.ok(q.questions.u4.instructions.includes("高潮收束技法"))
 
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;

@@ -1,9 +1,9 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { contextLookup, freeze, type Resource, type Unit } from "../src/context.ts"
+import { contextLookup, freeze, type Resource, type RetrievalUnit } from "../src/context.ts"
 import { ResourceId } from "../src/ids.ts"
 import { HI, LO } from "../src/decision-thresholds.ts"
-import { CODE_MODE_PROMPTS } from "../src/context-engine/prompts.ts"
+import { CODE_MODE_PROMPTS, hostApi } from "../src/context-engine/prompts.ts"
 import {
   buildLookupQuestions,
   evaluateLookupPlan,
@@ -16,8 +16,15 @@ import {
   type DeliveryPlanner,
 } from "../src/lookup-triage.ts"
 
-const unit = (id: string, patch: Partial<Unit> = {}): Unit => ({ resourceId: id, title: id, ...patch })
-const batch = (units: readonly Unit[], patch: Partial<BuildLookupQuestionsInput> = {}): LookupQuestionBatch => {
+const unit = (id: string, patch: Partial<RetrievalUnit> = {}): RetrievalUnit => ({
+  resourceId: id,
+  title: id,
+  ...patch,
+})
+const batch = (
+  units: readonly RetrievalUnit[],
+  patch: Partial<BuildLookupQuestionsInput> = {},
+): LookupQuestionBatch => {
   const built = buildLookupQuestions({ scene: "", input: { text: "Continue." }, hasInput: true, units, ...patch })
   assert.ok(!("skipped" in built))
   return built
@@ -36,7 +43,7 @@ const planner: DeliveryPlanner = (refs) => {
 }
 const selection = (plan: ReturnType<typeof evaluateLookupPlan>) =>
   plan.kind === "settled" ? plan.selection : plan.fallback
-const sectioned = (judge?: string): Unit =>
+const sectioned = (judge?: string): RetrievalUnit =>
   unit("parent", {
     title: "Imperial Archive",
     summary: "Provincial tax records.",
@@ -80,6 +87,17 @@ test("plain entries receive the recent scene and use summary before a fallback e
   assert.match(bare.questions.u0.instructions, /internal_07[\s\S]*摘录：The northern tax code/)
 })
 
+test("invocation-only input uses the same Continue line as the slow lookup request", () => {
+  const built = batch([unit("entry")], {
+    scene: "The empty square.",
+    input: { invoke: ["card:archive"] },
+    invoked: [{ resourceId: "card:archive", title: "Archive", text: "The ferry toll is twenty coins." }],
+  })
+  assert.match(built.state, /<input>\s*Continue\.\s*<\/input>/)
+  assert.match(built.state, /<recalled_context>[\s\S]*The ferry toll is twenty coins\.[\s\S]*<\/recalled_context>/)
+  assert.ok(built.state.length > 0)
+})
+
 test("empty scenes are omitted and inputless judges or notes still receive an available scene", () => {
   assert.equal(batch([unit("entry")]).needsScene, false)
   for (const patch of [
@@ -90,6 +108,31 @@ test("empty scenes are omitted and inputless judges or notes still receive an av
     assert.equal(built.needsScene, true)
     assert.match(built.state, /The gate opened/)
   }
+})
+
+test("inputless turns ask only nonresident entry judges and dormant notes", () => {
+  const built = batch(
+    [
+      unit("plain", { sections: [{ resourceId: "plain#s", title: "Input-only section" }] }),
+      unit("judged", { judge: "Does the current scene require the archive?" }),
+      unit("resident", { resident: true, sections: [{ resourceId: "resident#s", title: "Resident section" }] }),
+    ],
+    {
+      scene: "The keeper remains beside the gate.",
+      input: {},
+      hasInput: false,
+      notes: [{ key: "gate/history", summary: "A prior gate incident." }],
+    },
+  )
+  assert.deepEqual(
+    built.asked.map((item) => item.resourceId),
+    ["judged"],
+  )
+  assert.equal(built.askedNotes.length, 1)
+  assert.equal(Object.keys(built.questions).length, 2)
+  assert.match(built.questions.u0.instructions, /本轮 <input>（若有）/)
+  assert.doesNotMatch(built.questions.u0.instructions, /Input-only section|Resident section/)
+  assert.doesNotMatch(built.questions.n0.instructions, /<input> 玩家的言行/)
 })
 
 test("resident entries ask only unread sections and preserve parent metadata", () => {
@@ -321,20 +364,78 @@ test("triage leaves a real lookup's residency, disclosures and deliveries untouc
   }
 })
 
-test("an empty batch settles without consulting the delivery planner", () => {
-  const built = batch([])
-  const plan = evaluateLookupPlan({}, built, () => assert.fail("No selection needs planning."))
-  assert.equal(plan.kind, "settled")
-  assert.deepEqual(selection(plan).deliverIds, [])
-  assert.deepEqual(selection(plan).noteKeys, [])
+test("an empty question batch is skipped before reaching the decision adapter", () => {
+  assert.deepEqual(buildLookupQuestions({ scene: "", input: {}, hasInput: false, units: [] }), {
+    skipped: "no-questions",
+  })
+})
+
+test("a definite parent-judge miss makes child scores irrelevant to escalation", () => {
+  for (const childProbability of [0.95, 0.4, 0.1]) {
+    const built = batch([sectioned("Does this scene concern the archive?")])
+    const plan = evaluateLookupPlan(answers(built, [0.01, childProbability]), built, planner)
+    assert.equal(plan.kind, "settled", `child probability ${childProbability}`)
+    assert.deepEqual(selection(plan).deliverIds, [])
+  }
+})
+
+test("section excerpts inform only their own question and never replace the visible label", () => {
+  const built = batch([
+    unit("archive", {
+      title: "Archive",
+      sections: [{ resourceId: "archive#s", title: "", excerpt: "North ledger records the ferry toll." }],
+    }),
+  ])
+  assert.equal(built.asked[1].label, "Archive › archive#s")
+  assert.match(built.questions.u1.instructions, /摘录：North ledger records the ferry toll\./)
+  assert.doesNotMatch(built.asked[1].label, /North ledger/)
+  const resident = batch([
+    unit("resident", {
+      title: "Resident archive",
+      resident: true,
+      excerpt: "The parent body remains useful subject context.",
+      sections: [{ resourceId: "resident#s", title: "Toll ledger" }],
+    }),
+  ])
+  assert.match(resident.questions.u0.instructions, /The parent body remains useful subject context\./)
+})
+
+test("context lookup keeps excerpts out of catalog and search results", () => {
+  const parent = {
+    resourceId: ResourceId.make("card:archive"),
+    title: "Archive",
+    text: "North ledger records the ferry toll.",
+    revision: "parent",
+    source: "card" as const,
+    access: { model: true, player: false },
+    activation: "on_demand" as const,
+    residency: "window" as const,
+    disclosures: [],
+  }
+  const section = {
+    ...parent,
+    resourceId: ResourceId.make("card:archive#north"),
+    title: "",
+    text: "Dock tax paid in winter.",
+    revision: "section",
+    of: parent.resourceId,
+  }
+  const lookup = contextLookup([parent, section], [])
+  assert.doesNotMatch(JSON.stringify(lookup.units()), /North ledger records|Dock tax paid/)
+  assert.doesNotMatch(JSON.stringify(lookup.catalog("North ledger")), /North ledger records|Dock tax paid/)
+  assert.doesNotMatch(JSON.stringify(lookup.search("North ledger")), /North ledger records|Dock tax paid/)
+  assert.match(lookup.retrievalUnits()[0].excerpt ?? "", /North ledger records/)
+  assert.match(lookup.retrievalUnits()[0].sections?.[0].excerpt ?? "", /Dock tax paid/)
+  assert.match(hostApi("lookup"), /judge\?: string/)
+  assert.doesNotMatch(hostApi("lookup"), /excerpt/)
 })
 
 test("slow lookup prompts preserve subject context and the parent judge contract", () => {
   for (const prompt of [CODE_MODE_PROMPTS.lookupObj, CODE_MODE_PROMPTS.lookupAgent]) {
-    assert.match(prompt, /title and summary describe its subject/)
-    assert.match(prompt, /question replaces default relevance/)
-    assert.match(prompt, /bare name mention does not bypass its judge/)
-    assert.match(prompt, /child #section of an unheld.*parent's judge to hold/)
+    assert.match(prompt, /title and summary give subject context/)
+    assert.match(prompt, /\[judge: \.\.\.\] replaces default relevance/)
+    assert.match(prompt, /A name alone does not pass it/)
+    assert.match(prompt, /child #section of an unheld judged entry also requires its parent's judge/)
     assert.match(prompt, /directly or indirectly involves them/)
   }
 })
