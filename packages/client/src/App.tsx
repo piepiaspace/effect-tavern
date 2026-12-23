@@ -484,10 +484,10 @@ export const App = () => {
           <Show
             when={(() => {
               const p = pg()
-              return typeof p === "object" && "inspect" in p ? p.inspect : undefined
+              return typeof p === "object" && "inspect" in p ? p : undefined
             })()}
           >
-            {(id) => <Inspect id={id()} />}
+            {(p) => <Inspect id={p().inspect} />}
           </Show>
           <Show
             when={(() => {

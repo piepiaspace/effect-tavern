@@ -23,7 +23,7 @@ export const RunFailure = (props: { readonly error: Failure | null; readonly los
     const head = tree().head
     const n = head === null ? undefined : tree().nodes.get(head)
     return n && (n.proseStatus === "failed" || Object.values(n.stages ?? {}).some((s) => s?.status === "failed"))
-      ? n.id
+      ? n
       : undefined
   }
   return (
@@ -38,7 +38,7 @@ export const RunFailure = (props: { readonly error: Failure | null; readonly los
                 <Failed error={e()} />
               </span>
             </div>
-            <Show when={failedHead()}>{(n) => <Analyze node={n()} />}</Show>
+            <Show when={failedHead()}>{(n) => <Analyze node={n().id} />}</Show>
             <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
               <Close />
             </button>
