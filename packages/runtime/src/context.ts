@@ -1,4 +1,5 @@
 import { type ResourceId, entryResourceId } from "./ids.ts"
+import type { ExecutionMode } from "./plan.ts"
 // Resource identity, immutable deliveries and request-local residency. Story unlocks are
 // resolved by derived.ts; a lookup can only see this already-authorized resource set.
 import type { State as Paths } from "./cond.ts"
@@ -202,8 +203,7 @@ export type Catalog =
 const CATALOG_UNITS = 256
 /** A direct lookup sees only what this lists, so it holds 240 entries with 100-character summaries (#366). The agent
  *  loop searches for the rest and stays short, as each of its steps resends the list. */
-const CATALOG_CHARS = 36_000
-export const AGENT_CATALOG_CHARS = 7_600
+export const CATALOG_CHARS: Record<ExecutionMode, number> = { direct: 36_000, agent: 7_600 }
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 /** The bar ends the ID: with only a space there, models copy the title into the resource ID. */
 const catalogLine = (id: string, detail: string) => (detail ? `${id} | ${detail}` : id)
@@ -416,11 +416,12 @@ export const contextLookup = (
       if (!item.summary && !r.judge) item.excerpt = r.text.replace(/\s+/g, " ").trim().slice(0, 120)
       return item
     })
-  const catalog = (query: string, maxChars = CATALOG_CHARS): Catalog => {
+  const catalog = (query: string, execution: ExecutionMode): Catalog => {
     const pool = readable()
     const all = units()
     const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= maxChars) return { complete: true, units: all }
+    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= CATALOG_CHARS[execution])
+      return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }

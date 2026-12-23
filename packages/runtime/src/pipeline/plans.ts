@@ -17,7 +17,18 @@ import {
 import { Rejected } from "../rejected.ts"
 import type { KnotId } from "../storybook.ts"
 import type { Scene } from "./scene.ts"
+import type { ModelServices } from "./calls.ts"
 import type { StoryLog } from "./story.ts"
+
+/** Whether lookup's model can call tools (plan.ts `PlanInput`). With no model to ask, the plan keeps its default and the
+ *  call reports what is missing. */
+export const lookupToolsOf = (model: ModelServices["model"]): boolean => {
+  try {
+    return model("lookup").tools !== false
+  } catch {
+    return true
+  }
+}
 
 const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
 const CLOSED: ExecutionPlan["stages"] = {
@@ -39,6 +50,8 @@ export const plansFor = (
     readonly story?: () => PipelinePolicy | undefined
     /** The card as it stands now (its latest version): work outside a turn reads an edit made since it began. */
     readonly card: () => Card
+    /** Whether the model lookup runs on now can call tools. */
+    readonly lookupTools: () => boolean
   },
 ) => {
   /** The card's layer as it stands now under the story's policy `story`. */
@@ -63,6 +76,7 @@ export const plansFor = (
       ...(command && { command }),
       knots: knotsOf(knots),
       ...layers(),
+      lookupTools: runtime.lookupTools(),
       supplied,
     })
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
@@ -92,6 +106,10 @@ export const plansFor = (
    *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
    *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */
   const ahead = (id: NodeId | null, policy: PipelinePolicy | undefined) =>
-    standingLayers({ knots: knotsOf(derived.at(story.chain(id)).activeKnots()), ...layersOf(policy) })
+    standingLayers({
+      knots: knotsOf(derived.at(story.chain(id)).activeKnots()),
+      ...layersOf(policy),
+      lookupTools: runtime.lookupTools(),
+    })
   return { planOf, planAt, clamped, standing, ahead }
 }

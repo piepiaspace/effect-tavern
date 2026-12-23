@@ -9,6 +9,7 @@
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   bind,
+  capabilities,
   connection,
   ConnectionError,
   probeDecision,
@@ -72,7 +73,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
       outbound(input, init, c.proxy ?? installProxy())
-  let routingCache: { version: number; value: Routing; budget: WindowBudget } | undefined
+  let routingCache: { version: number; value: Routing; budget: WindowBudget; lookupTools?: boolean } | undefined
   const routingEntry = () => {
     const version = data.configVersion()
     if (routingCache && routingCache.version === version) return routingCache
@@ -98,6 +99,21 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const routedEntry = (pair: Pair) => {
     const p = providerOf(pair.provider)
     return { p, m: modelEntry(p, pair.model) }
+  }
+  /** What a routed entry can do, by its settings alone: a connection that would refuse a send still says it. */
+  const capabilitiesOf = ({ p, m }: ReturnType<typeof routedEntry>) =>
+    capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities })
+  /** Whether a stage's model can call tools; one that cannot be found counts as able, and its call says what is missing. */
+  const takesTools = (phase: Phase): boolean => {
+    const r = activeRouting()
+    const pair = r.stages?.[phase] ?? r.default
+    if (!pair) return env?.(phase).tools !== false
+    try {
+      return capabilitiesOf(routedEntry(pair)).tools
+    } catch (e) {
+      if (!(e instanceof ConnectionError)) throw e
+      return true
+    }
   }
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
@@ -320,6 +336,9 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     budgetIn,
     /** The budget as the routing row holds it now, cached per configVersion. */
     budget: (): WindowBudget => routingEntry().budget,
+    /** Whether lookup's model can call tools, cached with the routing. */
+    lookupTools: (): boolean => (routingEntry().lookupTools ??= takesTools("lookup")),
+    capabilitiesOf,
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
      *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
     defaultModel: (): string | undefined => {

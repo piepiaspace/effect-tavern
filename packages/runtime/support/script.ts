@@ -87,22 +87,24 @@ export const readStage = (o: FakeCall): StageDoc => {
   }
 }
 
+/** A stage's structured answer in the form its call takes: `commit` in an agent's loop, JSON text otherwise. */
+export const submit = (doc: Pick<StageDoc, "tools">, input: unknown): FakeReply =>
+  doc.tools.includes("commit") ? { text: "", toolCalls: [{ name: "commit", input }] } : { text: JSON.stringify(input) }
+
 /** A well-formed answer for the stage, in `fake()`'s reply shape: lookup reads nothing, direct leaves the notebook
  *  empty, polish echoes every target, record fills each asked theater from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
 export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {}): FakeReply => {
-  const json = (v: unknown) => ({ text: JSON.stringify(v) })
-  const submit = (input: unknown): FakeReply =>
-    doc.tools.includes("commit") ? { text: "", toolCalls: [{ name: "commit", input }] } : json(input)
+  const answer = (input: unknown) => submit(doc, input)
   switch (doc.phase) {
     case "lookup":
-      return submit({ deliver: [] })
+      return answer({ deliver: [] })
     case "direct":
-      return submit({})
+      return answer({})
     case "polish":
-      return submit(Object.fromEntries(doc.targets))
+      return answer(Object.fromEntries(doc.targets))
     case "record": {
       const ids = [...new Set([...doc.asked, ...Object.keys(doc.schemas ?? {})])]
-      return submit(
+      return answer(
         Object.fromEntries(
           ids.map((id) => [id, Object.hasOwn(canned, id) ? canned[id] : enumTableFallback(doc.schemas?.[id])]),
         ),
@@ -117,11 +119,8 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
 
 /** Scripted retrieval, used by integration fixtures. */
 export const lookupAnswer = (o: FakeCall, query?: string): FakeReply => {
-  const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
-  const answer = (deliver: string[]): FakeReply =>
-    fnTools.some((t) => t.name === "commit")
-      ? { text: "", toolCalls: [{ name: "commit", input: { deliver } }] }
-      : { text: JSON.stringify({ deliver }) }
+  const doc = readStage(o)
+  const answer = (deliver: string[]) => submit(doc, { deliver })
   if (!query) return answer([])
   const needle = query.toLowerCase()
   const lines = o.prompt.map(fakeText).join("\n").split("\n")

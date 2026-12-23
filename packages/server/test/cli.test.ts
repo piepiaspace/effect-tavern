@@ -127,7 +127,9 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const fresh = await told()
     assert.deepEqual(fresh.policy, null)
     assert.ok(
-      Object.entries(fresh.plan.stages).every(([stage, mode]) => mode === (stage === "offstage" ? true : "direct")) && Object.values(fresh.plan.from).every((s) => s === "default"),
+      Object.entries(fresh.plan.stages).every(
+        ([stage, mode]) => mode === (stage === "offstage" ? true : stage === "lookup" ? "agent" : "direct"),
+      ) && Object.values(fresh.plan.from).every((s) => s === "default"),
     )
     const closed = await told("dream=off", "record=agent")
     assert.deepEqual(closed.policy, { dream: false, record: "agent" })
@@ -143,7 +145,8 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(
       await done("story", "policy", String(id)),
       `Story ${id}\n` +
-        ["lookup", "narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\tdirect\tdefault\n`).join("") +
+        "lookup\tcard\tagent\tdefault\n" +
+        ["narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\tdirect\tdefault\n`).join("") +
         "offstage\toff\toff\tstory\ndream\toff\toff\tstory\n",
     )
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })

@@ -41,6 +41,7 @@ export const pipelineFor = (
     readonly story?: () => PipelinePolicy | undefined
     /** The card as it stands now (its latest version). */
     readonly card: () => Card
+    readonly lookupTools: () => boolean
   },
 ) => {
   const calls = callsFor(models, story.backoff)

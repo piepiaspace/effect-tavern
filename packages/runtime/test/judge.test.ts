@@ -41,7 +41,7 @@ it.effect("a judge stays out of literal matching and its question preserves the 
   Effect.sync(() => {
     const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
     assert.deepEqual(look.search("zzz"), [])
-    const view = look.catalog("zzz")
+    const view = look.catalog("zzz", "direct")
     assert.ok(view.complete)
     assert.ok(catalogBlock(view).endsWith(`card:j | J [judge: ${JUDGE}]`))
     const q = buildLookupQuestions({ scene: "", input: { text: "hi" }, hasInput: true, units: view.units })
@@ -290,7 +290,7 @@ it.effect("a blocked dedicated decision on a judged pack entry with section pres
     // 1) Blocked native decision -> single-step calls.obj (no code_run), receives adjacent scene + [judge] + section, delivers both
     const blockedLookupCalls: FakeCall[] = []
     const blockedSession = makeSession({
-      card: { ...chat, lore: [], theaters: [] },
+      card: { ...chat, lore: [], theaters: [], pipeline: { lookup: "direct" } },
       rows: () => ({ pack }),
       model: (p) =>
         p === "lookup"
@@ -339,7 +339,7 @@ it.effect(
         ),
       )
       const look = contextLookup(many, [])
-      const view = look.catalog("古风文风")
+      const view = look.catalog("古风文风", "direct")
       assert.equal(view.complete, false)
       assert.ok(catalogBlock(view).includes("[judge: 亲密古风戏码时启用]"))
 

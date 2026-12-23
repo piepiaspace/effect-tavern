@@ -13,7 +13,7 @@ import { unmarkedLogicWrites } from "../src/state-authority.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
 import { plain } from "./rows.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "./sandbox.ts"
-import { defaultAnswer, readStage } from "./script.ts"
+import { defaultAnswer, readStage, submit } from "./script.ts"
 
 const Expect = Schema.Struct({
   state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -137,9 +137,7 @@ export const playScenario = async (
         const reply = queue.shift()
         if (isObject(reply) && Array.isArray(reply.read)) {
           lookupCalled = true
-          return doc.tools.includes("commit")
-            ? { text: "", toolCalls: [{ name: "commit", input: { deliver: reply.read } }] }
-            : { text: JSON.stringify({ deliver: reply.read }) }
+          return submit(doc, { deliver: reply.read })
         }
         if (isObject(reply) && typeof reply.search === "string") {
           lookupCalled = true
@@ -157,9 +155,7 @@ export const playScenario = async (
           ? { text: "", toolCalls: [{ name: "deliver", input: { text: reply } }] }
           : { text: reply }
       }
-      return doc.tools.includes("commit")
-        ? { text: "", toolCalls: [{ name: "commit", input: reply }] }
-        : { text: JSON.stringify(reply) }
+      return submit(doc, reply)
     }
     return defaultAnswer(doc, { state: {}, events: [], options: [] })
   })

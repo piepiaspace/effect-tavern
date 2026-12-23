@@ -47,8 +47,10 @@ export const FrozenPlan = Schema.Struct({
 })
 export type FrozenPlan = typeof FrozenPlan.Type
 
+/** Lookup is an agent by default: what a turn needs is often named only in another entry's body, which a direct lookup
+ *  never reads (#366). */
 export const DEFAULT_FROZEN_PLAN = {
-  lookup: "direct",
+  lookup: "agent",
   narrate: "direct",
   polish: "direct",
   record: "direct",
@@ -98,6 +100,9 @@ const conflictMessage = (c: PolicyConflict) =>
   `storybook knots ${c.left} and ${c.right} are active together and disagree on ${c.stage}`
 
 export interface PlanInput {
+  /** Whether the model lookup runs on can call tools (absent: it can). Without them an undeclared lookup is direct; a
+   *  declared mode stands. */
+  readonly lookupTools?: boolean
   /** The command's own `stages`: an explicit request, refused when the turn cannot honour it. */
   readonly command?: PipelinePolicy
   /** The knots active once pre-logic and pure diverts have settled. */
@@ -117,9 +122,11 @@ export const resolvePolicy = (input: {
   readonly command?: PipelinePolicy
   readonly knot?: PipelinePolicy
   readonly card?: PipelinePolicy
+  readonly lookupTools?: boolean
 }) => {
   const sources = ["story", "command", "knot", "card"] as const
   const stages: { -readonly [K in PipelineStage]: FrozenPlan[K] } = { ...DEFAULT_FROZEN_PLAN }
+  if (input.lookupTools === false) stages.lookup = "direct"
   const from = {} as Record<PipelineStage, (typeof sources)[number] | "default">
   for (const stage of PIPELINE_STAGES) {
     const source = sources.find((key) => input[key]?.[stage] !== undefined)
@@ -218,7 +225,8 @@ export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined,
  *  whatever the story says. */
 const resolved = (input: PlanInput, knots: PipelinePolicy): { plan: ExecutionPlan; refused?: Rejected } => {
   const opened = input.story && Object.fromEntries(Object.entries(input.story).filter(([, v]) => v !== false))
-  const policy = resolvePolicy({ story: opened, command: input.command, knot: knots, card: input.card })
+  const { command, card, lookupTools } = input
+  const policy = resolvePolicy({ story: opened, command, knot: knots, card, lookupTools })
   const supplied = input.supplied ?? {}
   const intent = settle((s) => [policy.from[s], policy.stages[s]], supplied)
   const asked = PIPELINE_STAGES.find(

@@ -431,7 +431,7 @@ test("context lookup keeps excerpts out of catalog and search results", () => {
   }
   const lookup = contextLookup([parent, section], [])
   assert.doesNotMatch(JSON.stringify(lookup.units()), /North ledger records|Dock tax paid/)
-  assert.doesNotMatch(JSON.stringify(lookup.catalog("North ledger")), /North ledger records|Dock tax paid/)
+  assert.doesNotMatch(JSON.stringify(lookup.catalog("North ledger", "direct")), /North ledger records|Dock tax paid/)
   assert.doesNotMatch(JSON.stringify(lookup.search("North ledger")), /North ledger records|Dock tax paid/)
   assert.match(lookup.retrievalUnits()[0].excerpt ?? "", /North ledger records/)
   assert.match(lookup.retrievalUnits()[0].sections?.[0].excerpt ?? "", /Dock tax paid/)

@@ -49,7 +49,6 @@ import {
   requestOf,
   serializeHat,
   staleModels,
-  stalePair,
   toggleMainHat,
   toggleStageHat,
   uniqueAssetName,
@@ -60,6 +59,7 @@ import {
   withModels,
   withoutModels,
 } from "../src/connections.ts"
+import { stalePair } from "../src/pairs.ts"
 
 const p: Provider = {
   id: ProviderId.make("p"),

@@ -8,6 +8,7 @@ import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { stagePair, takesTools } from "./connections.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
@@ -19,7 +20,7 @@ import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
-import { cardTitle, packs, stories } from "./library.ts"
+import { cardTitle, packs, routed, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
 import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, toggleAsset } from "./wire.ts"
 import { wide } from "./viewport.ts"
@@ -102,6 +103,7 @@ function PaletteRail(props: {
 export const WritingPage = () => {
   const view = read(card)
   const list = read(packs)
+  const route = read(routed)
   const current = () => activeOf(tabs())
   const cid = () => view()?.id
   const ownStoryRow = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())
@@ -363,6 +365,7 @@ export const WritingPage = () => {
                   baseline={view()?.pipeline}
                   policy={storyPolicy(sid(), ownStoryRow()?.policy)}
                   plan={view()?.plan}
+                  lookupTools={takesTools(route().providers, stagePair(route().routing, "lookup"))}
                   onPick={(next) => void savePolicy(sid(), next ?? null)}
                 />
               </section>

@@ -35,6 +35,7 @@ import { sameFlags, sameValue } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
+import { lookupToolsOf } from "./pipeline/plans.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 
@@ -182,6 +183,7 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   storyPolicy,
+  lookupTools = () => lookupToolsOf(modelFor),
   revision,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
@@ -208,6 +210,8 @@ export const makeSession = ({
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
+  /** Whether lookup's model can call tools, for a host that keeps the answer; none: asked of `model` at every plan. */
+  lookupTools?: () => boolean
   revision?: RevisionClock
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
@@ -227,7 +231,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card },
+      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card, lookupTools },
     )
     const { change } = pipeline.scene
     const views = A.prepared.views

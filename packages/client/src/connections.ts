@@ -23,6 +23,7 @@ import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
+import { pairedModel, stalePair } from "./pairs.ts"
 import type { Pair, Routing } from "@effect-tavern/runtime/src/session.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
@@ -125,6 +126,11 @@ export const validToolInput = (raw: string): boolean => {
     return false
   }
 }
+/** Whether a pair's model can call tools; a pair not found counts as able. */
+export const takesTools = (providers: readonly Provider[], pair: Pair | undefined): boolean => {
+  const on = pairedModel(providers, pair)
+  return !on || capOf(on.p, on.m, "tools")
+}
 /** Conflicts between the slots a stage uses and its paired model connection. */
 export const hatConflicts = (
   providers: readonly Provider[],
@@ -136,10 +142,9 @@ export const hatConflicts = (
   if (!hatId) return []
   const h = hats.find((x) => x.id === hatId)
   if (!h) return []
-  const p = pair ? providers.find((x) => x.id === pair.provider) : undefined
-  const m = pair && p ? p.models.find((x) => x.id === pair.model) : undefined
-  const noTools = p && m && !capOf(p, m, "tools")
-  const anthropic = p && m && formatOf(p, m) === "anthropic"
+  const on = pairedModel(providers, pair)
+  const noTools = !takesTools(providers, pair)
+  const anthropic = on && formatOf(on.p, on.m) === "anthropic"
   const unsigned = anthropic && hatHasReasoning(h, stage === "narrate" ? "narrate" : "review")
   if (stage !== "narrate") {
     const out: HatConflict[] = noTools && hatHasToolHandshake(h, "review") ? ["handshake_tools"] : []
@@ -150,7 +155,7 @@ export const hatConflicts = (
   if (h.deliver === "tool") {
     if (endsInAssistant) out.push("deliver_prefill")
     if (noTools) out.push("deliver_tools")
-  } else if (p && m && !capOf(p, m, "prefill")) {
+  } else if (on && !capOf(on.p, on.m, "prefill")) {
     // on anthropic a reasoning-only assistant is not sent (provider wire), so it ends nothing
     const sent = h.narrate?.tail?.filter(
       (e) => hatEntryActive(e) && !(anthropic && e.role === "assistant" && !e.text.trim()),
@@ -201,9 +206,8 @@ export const hatNotes = (
 ): HatNote[] => {
   const h = hatId ? hats.find((x) => x.id === hatId) : undefined
   if (!h || stage !== "narrate" || h.deliver !== "tool") return []
-  const p = pair ? providers.find((x) => x.id === pair.provider) : undefined
-  const m = pair && p ? p.models.find((x) => x.id === pair.model) : undefined
-  const gemini = !!p && !!m && formatOf(p, m) === "gemini"
+  const on = pairedModel(providers, pair)
+  const gemini = on && formatOf(on.p, on.m) === "gemini"
   return [...(hatWraps(h) ? (["wrap"] as const) : []), ...(gemini ? (["gemini_unstreamed"] as const) : [])]
 }
 /** The notes while editing a template: those of narrate's connection when it is mounted there, without the wrap's
@@ -368,18 +372,6 @@ export const applied = (p: Provider, r: Request): Provider => {
 /** Menu values round-trip opaque provider and model names, including control characters. */
 export const pairKey = (p: Pair) => JSON.stringify({ provider: p.provider, model: p.model })
 export const pairOf = (key: string): Pair => JSON.parse(key)
-/** Why a routed pair is not on offer: its provider or model gone, or its provider off; nothing when it is live. The
- *  name is the provider's, or its id once it is gone. */
-export const stalePair = (
-  providers: readonly Provider[],
-  pair: Pair | undefined,
-): { reason: "removed" | "disabled"; name: string; model: string } | undefined => {
-  if (!pair) return undefined
-  const p = providers.find((x) => x.id === pair.provider)
-  const gone = !p || !p.models.some((m) => m.id === pair.model)
-  if (!gone && p.enabled) return undefined
-  return { reason: gone ? "removed" : "disabled", name: p?.name ?? pair.provider, model: pair.model }
-}
 
 // ───────── The routing section (默认模型) ─────────
 // What the settings page's 默认模型 section and the reader's play sheet (#223) both draw and write: the menus' options

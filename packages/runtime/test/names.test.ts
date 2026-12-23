@@ -10,7 +10,7 @@ import { decodeLayer, decodeLocal, resolve, type Layer, type Rows } from "../src
 import { expand, holes, Names } from "../src/names.ts"
 import { makeSession, type Event } from "../src/session.ts"
 import { chat, loadCard, plain } from "./cards/index.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 
 test("The pure functions", () => {
   assert.equal(expand("{{char}} 与 {{ user }}，{{char}}", { char: "依瑞丝", user: "阿青" }), "依瑞丝 与 阿青，依瑞丝")
@@ -102,7 +102,7 @@ test("A session: known and unknown names at each entry point", async () => {
               },
             ],
           }
-        : { text: JSON.stringify({ deliver: ids }) }
+        : submit(doc, { deliver: ids })
     }
     if (doc.phase === "narrate") return prose
     return defaultAnswer(doc, canned)

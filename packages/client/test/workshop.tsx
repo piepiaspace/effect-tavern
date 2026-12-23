@@ -16,6 +16,8 @@ import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
 import { registry } from "../src/atom.ts"
+import { providers, routing } from "../src/library.ts"
+import { toolless } from "./fixtures.ts"
 import { draftSettings } from "../src/chat-lines.ts"
 import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { select } from "../src/tabs.ts"
@@ -859,11 +861,25 @@ const run = async () => {
     ),
     "Direct omits the card default while preserving independent storybook knot overrides",
   )
+  const lookup = document.querySelector(`[aria-label="${t("policy.title")} · ${t("policy.lookup")}"]`)
+  const pickLookup = (n: 1 | 2) => lookup!.querySelectorAll<HTMLElement>(".glyph")[n].click()
+  registry.set(providers, toolless.providers)
+  registry.set(routing, toolless.routing)
+  await quiet()
+  check(
+    lookup?.querySelector("[data-checked] .sr-only")?.textContent === t("policy.agent"),
+    "a card's default is the same whatever model this install has",
+  )
+  pickLookup(1)
+  check(await until(() => held.get("made")?.pipeline?.lookup === "direct"), "Direct is written into the card there too")
+  pickLookup(2)
+  check(await until(() => !held.get("made")?.pipeline), "Agent, the default, is left out of the card")
+  registry.set(providers, [])
+  registry.set(routing, {})
   await setNarration("off")
   check(await until(() => held.get("made")?.pipeline?.narrate === false), "workshop closes narration")
-  const lookup = document.querySelector(`[aria-label="${t("policy.title")} · ${t("policy.lookup")}"]`)
   check(lookup?.closest("li")?.dataset.from === "unasked", "undeclared lookup idles")
-  lookup!.querySelectorAll<HTMLElement>(".glyph")[1].click()
+  pickLookup(1)
   check(
     await until(() => held.get("made")?.pipeline?.lookup === "direct"),
     "clicking Direct explicitly requests idle lookup",

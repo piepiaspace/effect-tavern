@@ -147,6 +147,8 @@ export type PreviewNarrateInput = {
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
   /** The recent transcript's budget (library.ts: the player's ceiling); absent, none: the whole epoch is kept. */
   budget?: WindowBudget
+  /** Whether lookup's model can call tools (plan.ts `PlanInput`). */
+  lookupTools?: boolean
   input?: Input
 } & (
   | { facet: "hat" }
@@ -396,6 +398,14 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
   }
 
+  const active = scene?.activeKnots ?? here.activeKnots(state, gateEvents)
+  const plan = standingPlan({
+    card: card.pipeline,
+    story: story?.policy,
+    knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
+    lookupTools: opts.lookupTools,
+  })
+
   // Resources + residency + simulation (session.ts exact delivery semantics)
   const seenOnPath = basePath.flatMap((t) => t.deliveries)
   const resources: Resource[] = here.resources(state)
@@ -433,7 +443,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     preInjected,
   )
   const lookupCtx = contextLookup(resources, preInjected, recall.entries)
-  const catalogBefore = lookupCtx.catalog(input.text || input.note || "")
+  const agentLookup = "stages" in plan && plan.stages.lookup === "agent"
+  const catalogBefore = lookupCtx.catalog(input.text || input.note || "", agentLookup ? "agent" : "direct")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
   const assumedReads: string[] = []
   const rejectedReads: { resourceId: string; message: string }[] = []
@@ -454,12 +465,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   const activeMotifs =
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
-  const active = scene?.activeKnots ?? here.activeKnots(state, gateEvents)
-  const plan = standingPlan({
-    card: card.pipeline,
-    story: story?.policy,
-    knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
-  })
   const agent = "stages" in plan && plan.stages.narrate === "agent"
   const hat = agent ? undefined : opts.hat
   const activeStorybook = projectedStorybook(card.storybook, active, s1Context, gateEvents, RT.resolved.names)

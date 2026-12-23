@@ -31,7 +31,7 @@ import {
 import { makeSession, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
 import { chat, loadCard } from "./cards/index.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
   Effect.runPromise(Stream.runCollect(s)).then((c) => [...c] as Event[])
@@ -603,7 +603,7 @@ const model = () =>
               },
             ],
           }
-        : { text: JSON.stringify({ deliver: ids }) }
+        : submit(doc, { deliver: ids })
     }
     return doc.phase === "narrate" ? prose : defaultAnswer(doc, canned)
   })

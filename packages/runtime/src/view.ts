@@ -114,6 +114,7 @@ const lookupView = (
       execution,
       rows,
       turns: opening.turn ? [transcriptOf(opening.turn)] : [],
+      notes: [], // a story always has a notebook, so an agent is offered it
       state,
       events,
       input: { text: o.input ?? "", ...(note && { note }), ...(pin && { invoke: [pin] }) },

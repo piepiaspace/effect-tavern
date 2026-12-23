@@ -528,6 +528,30 @@ test("The vault: a value goes in once and comes back only as a hint (first six, 
   assert.equal(lib.secrets.value(untyped.id), undefined)
 })
 
+test("a lookup route without tools plans an undeclared lookup direct, until the route changes (#366)", () => {
+  const data = open(":memory:")
+  const lib = library({ data: stocked(data, chat), model })
+  const story = lib.stories.create(chat.id)
+  const lookup = () => {
+    const { plan } = lib.storyView(story)
+    return plan && "stages" in plan ? [plan.stages.lookup, plan.from.lookup] : undefined
+  }
+  assert.deepEqual(lookup(), ["agent", "default"])
+  lib.providers.put({
+    id: ProviderId.make("relay"),
+    name: "Relay",
+    enabled: false, // off and without a key: what its models can do is still known
+    defaultFormat: "openai-compatible",
+    endpoints: { "openai-compatible": { url: "http://localhost:1" } },
+    models: [{ id: ModelId.make("m") }, { id: ModelId.make("plain"), capabilities: { tools: false } }],
+  })
+  const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
+  lib.routing.write({ default: pair("m"), stages: { lookup: pair("plain") } })
+  assert.deepEqual(lookup(), ["direct", "default"])
+  lib.routing.write({ default: pair("m") })
+  assert.deepEqual(lookup(), ["agent", "default"])
+})
+
 // Routing: a stage runs on its own pair, else the default's, else the environment's model, else NoModel; `pinned` puts
 // the environment's over the row. A pair that does not resolve fails naming the provider. A disabled provider keeps its
 // pairs (it can be switched back on); a model dropped from its list takes its pairs; a deleted provider takes all.
@@ -565,6 +589,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
+  lib.storyView(story) // the plan's one read of the lookup route, kept until the configuration changes
   const read = data.routing.read,
     getProvider = data.providers.get,
     stories = data.stories.list

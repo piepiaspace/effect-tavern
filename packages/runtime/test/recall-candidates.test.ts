@@ -7,15 +7,7 @@
 import { laid } from "../support/perform.ts"
 import { IN_PROCESS } from "../src/catalog/op.ts"
 import { it } from "@effect/vitest"
-import {
-  fake,
-  fakeDecision,
-  fakeText,
-  ModelError,
-  type BoundDecision,
-  type FakeCall,
-  type FakeReply,
-} from "@effect-tavern/provider"
+import { fake, fakeDecision, fakeText, ModelError, type BoundDecision, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
@@ -26,7 +18,7 @@ import type { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
-import { defaultAnswer, readStage, safetyBlocked, type StageDoc } from "../support/script.ts"
+import { defaultAnswer, readStage, safetyBlocked, submit } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const PIER = "她踏上十年前分别的旧栈桥。"
@@ -57,10 +49,6 @@ const card: Card = {
   logic: `export function act(state, action) { return { state, narrative: ${JSON.stringify(PIER)} } }`,
 }
 const said = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
-const submit = (d: StageDoc, value: unknown): FakeReply =>
-  d.tools.includes("commit")
-    ? { text: "", toolCalls: [{ name: "commit", input: value }] }
-    : { text: JSON.stringify(value) }
 
 type Pick = { readonly deliver: readonly string[]; readonly recallNotes?: readonly string[] }
 /** A turn without player input excludes plain entries, sections, unknown IDs and notes still in the window. */

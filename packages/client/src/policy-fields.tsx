@@ -33,12 +33,13 @@ export const policyWith = <S extends PipelineStage>(
   stage: S,
   value: Required<PipelinePolicy>[S],
   baseline?: PipelinePolicy,
+  lookupTools?: boolean,
 ): PipelinePolicy | undefined => {
   const next = { ...policy }
   delete next[stage]
-  const inherited = resolvePolicy({ card: baseline, story: next })
+  const inherited = resolvePolicy({ card: baseline, story: next, lookupTools })
   const target = stage !== "offstage" && value === false ? "off" : value
-  // An undeclared lookup idles without narration. Picking Direct there explicitly requests recall.
+  // An undeclared lookup idles without narration. Picking a mode there explicitly requests recall.
   const explicit = stage === "lookup" && inherited.from.lookup === "default" && inherited.stages.narrate === "off"
   if (explicit || inherited.stages[stage] !== target) return { ...next, [stage]: value }
   return Object.keys(next).length ? next : undefined
@@ -58,9 +59,12 @@ export const PolicyRows = (props: {
   policy: PipelinePolicy | null | undefined
   baseline?: PipelinePolicy
   plan?: StandingPlan
+  /** Whether this install's lookup model can call tools (plan.ts `PlanInput`): a story's to say. A card is written for
+   *  every install, so the workshop leaves it out. */
+  lookupTools?: boolean
   onPick: (next: PipelinePolicy | undefined) => void
 }) => {
-  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined })
+  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined, lookupTools: props.lookupTools })
   const policy = createMemo(() => resolvePolicy(layers()))
   const prediction = createMemo(() => standingPlan(layers()))
   const conflict = () => (props.plan && "conflict" in props.plan ? props.plan.conflict : undefined)
@@ -95,7 +99,9 @@ export const PolicyRows = (props: {
             value={mode()}
             options={[{ value: "off", label: t("policy.off"), tip: t("policy.off"), icon: Ban }, ...executionOptions()]}
             onPick={(value) =>
-              props.onPick(policyWith(props.policy, stage, value === "off" ? false : value, props.baseline))
+              props.onPick(
+                policyWith(props.policy, stage, value === "off" ? false : value, props.baseline, props.lookupTools),
+              )
             }
           />
         )}

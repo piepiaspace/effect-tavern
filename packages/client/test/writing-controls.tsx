@@ -15,7 +15,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { activeOf, tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
-import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
+import { cards, locals, packs, providers, routing, stories, type Pack } from "../src/library.ts"
 import { log, runPlan } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -24,7 +24,7 @@ import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
-import { makeStoryRow } from "./fixtures.ts"
+import { makeStoryRow, toolless } from "./fixtures.ts"
 import { quiet, tracked, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
@@ -584,6 +584,18 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       storyRow.policy === null && !reset() && selected("lookup") === t("policy.agent"),
       "one reset releases the full policy",
     )
+    const declared = asset
+    asset = { ...asset, pipeline: undefined }
+    registry.set(providers, toolless.providers)
+    registry.set(routing, toolless.routing)
+    registry.set(card, view(true))
+    await quiet()
+    check(selected("lookup") === t("policy.direct"), "an undeclared lookup shows direct on a model without tools")
+    asset = declared
+    registry.set(providers, [])
+    registry.set(routing, {})
+    registry.set(card, view(true))
+    await quiet()
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

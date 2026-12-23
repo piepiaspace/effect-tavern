@@ -57,7 +57,7 @@ export const stageTools = (
       tools.lore_catalog = probe(
         S.loreCatalog,
         "List readable lore, or matching entries for a large catalog.",
-        ({ query }) => lore.catalog(query ?? ""),
+        ({ query }) => lore.catalog(query ?? "", "agent"),
       )
     if (on("lookup", "narrate", "theater"))
       tools.lore_search = probe(S.loreSearch, "Find lore entries and section IDs.", ({ query, limit }) =>

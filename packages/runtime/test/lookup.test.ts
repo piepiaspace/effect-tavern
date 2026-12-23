@@ -6,7 +6,7 @@ import { fake, fakeDecision, type BoundDecision, type FakeCall, type FakeReply }
 import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import {
-  AGENT_CATALOG_CHARS,
+  CATALOG_CHARS,
   catalogBlock,
   catalogEntry,
   contextLookup,
@@ -255,13 +255,13 @@ test("A direct catalog lists 240 entries with 100-character summaries, where the
     loreResource({ id: `wide${i}`, summary: "s".repeat(100), layers: ["body"] }, 1),
   )
   const l = contextLookup(wide, [])
-  assert.equal(l.catalog("find").complete, true)
-  assert.equal(l.catalog("find", AGENT_CATALOG_CHARS).complete, false)
+  assert.equal(l.catalog("find", "direct").complete, true)
+  assert.equal(l.catalog("find", "agent").complete, false)
 })
 
 test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
   const title = "x".repeat(150)
-  const n = Math.floor(AGENT_CATALOG_CHARS / `card:wide000 | ${title}.\n`.length)
+  const n = Math.floor(CATALOG_CHARS.agent / `card:wide000 | ${title}.\n`.length)
   const wide = Array.from({ length: n }, (_, i) => ({
     ...lore(`wide${String(i).padStart(3, "0")}`),
     title: `${title}.`,
@@ -883,7 +883,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     l.readable().map((x) => x.resourceId),
     ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline"],
   )
-  const block = catalogBlock(l.catalog(""))
+  const block = catalogBlock(l.catalog("", "direct"))
   assert.ok(block.includes("pack:craft/cinema | 电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
   assert.ok(block.split("\n").includes("pack:craft/bare"))
   assert.ok(

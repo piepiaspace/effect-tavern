@@ -25,7 +25,7 @@ import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
 import { hashUtf8, type ObjectId } from "../src/storage.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 // one scene past DREAM_AFTER_TOKENS (16000) on its own: 16800 Han characters, about 21000 tokens
@@ -1002,7 +1002,7 @@ test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note
         const doc = readStage(call)
         if (doc.phase === "lookup") {
           lookupCalls++
-          return { text: JSON.stringify({ deliver: [], recallNotes: ["约定/青玉扣"] }) }
+          return submit(doc, { deliver: [], recallNotes: ["约定/青玉扣"] })
         }
         if (doc.phase === "narrate") {
           const allText = said(call)

@@ -27,7 +27,7 @@ import {
   settlePureDiverts,
 } from "../src/storybook.ts"
 import { view } from "../src/view.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const said = (call: FakeCall) => call.prompt.map((m) => ({ role: m.role, text: fakeText(m) }))
@@ -330,7 +330,7 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
       fake((call) => {
         const doc = readStage(call)
         if (doc.phase === "lookup") {
-          return { text: JSON.stringify({ deliver: [], recallNotes: ["笔记/存在", "笔记/已丢失"] }) }
+          return submit(doc, { deliver: [], recallNotes: ["笔记/存在", "笔记/已丢失"] })
         }
         if (doc.phase === "narrate") return { text: "ok" }
         return defaultAnswer(doc, { options: [] })

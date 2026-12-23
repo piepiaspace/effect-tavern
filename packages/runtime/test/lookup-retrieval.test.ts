@@ -3,10 +3,12 @@ import assert from "node:assert/strict"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import type { Card } from "../src/card.ts"
+import type { ExecutionMode } from "../src/plan.ts"
+import { previewNarrate } from "../src/preview.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { laid } from "../support/perform.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const entries: Card["lore"] = [
@@ -16,7 +18,11 @@ const entries: Card["lore"] = [
 const fixture = (
   reply: (call: FakeCall) => FakeReply,
   probabilities: readonly number[] | null = [0.95, 0.5],
-  patch: { readonly lore?: Card["lore"]; readonly agent?: boolean; readonly tools?: boolean } = {},
+  patch: {
+    readonly lore?: Card["lore"]
+    readonly mode?: ExecutionMode | "undeclared"
+    readonly tools?: boolean
+  } = {},
 ) => {
   const slow: FakeCall[] = []
   let decisions = 0
@@ -30,7 +36,7 @@ const fixture = (
       ...chat,
       lore: patch.lore ?? entries,
       theaters: [],
-      pipeline: { lookup: patch.agent ? "agent" : "direct" },
+      ...(patch.mode !== "undeclared" && { pipeline: { lookup: patch.mode ?? "direct" } }),
     },
     rows: () => ({}),
     model: (phase) => (phase === "lookup" ? { ...lookup, tools: patch.tools ?? true } : other),
@@ -148,12 +154,53 @@ test("Stop during the slow stage drops a validated fast fallback", async () => {
 
 test("an agent protocol conflict propagates without delivering its fast fallback", async () => {
   const f = fixture(() => assert.fail("incompatible model must never be called"), [0.95, 0.5], {
-    agent: true,
+    mode: "agent",
     tools: false,
   })
   await assert.rejects(f.run(), /native tool|protocol|tools/i)
   assert.deepEqual(selected(f.head()), [])
   assert.equal(f.slow.length, 0)
+})
+
+test("an undeclared lookup is an agent, and runs direct on a model without tools (#366)", async () => {
+  const pick = (call: FakeCall) => submit(readStage(call), { deliver: ["card:b"] })
+  const agent = fixture(pick, [0.95, 0.5], { mode: "undeclared" })
+  assert.deepEqual(selected(await agent.run()), ["card:b"])
+  assert.equal(agent.head().frozenPlan?.lookup, "agent")
+  assert.ok(readStage(agent.slow[0]).tools.includes("lore_read"))
+
+  const plain = fixture(pick, [0.95, 0.5], { mode: "undeclared", tools: false })
+  assert.deepEqual(selected(await plain.run()), ["card:b"])
+  assert.equal(plain.slow.length, 1)
+  assert.equal(plain.head().frozenPlan?.lookup, "direct")
+  assert.deepEqual(readStage(plain.slow[0]).tools, [])
+})
+
+test("the catalog's length follows the mode, with or without a sandbox (#366)", async () => {
+  const lore = Array.from({ length: 240 }, (_, i) => ({ id: `e${i}`, summary: "s".repeat(100), text: "Body." }))
+  const none = (call: FakeCall) => submit(readStage(call), { deliver: [] })
+  const first = async (mode: ExecutionMode) => {
+    const f = fixture(none, null, { lore, mode })
+    await f.run()
+    return JSON.stringify(f.slow[0].prompt)
+  }
+  assert.match(await first("direct"), /Available \(240, complete\)/)
+  assert.match(await first("agent"), /240 entries available, too many to list/)
+
+  const complete = (pipeline: Card["pipeline"]) => {
+    const card = { ...chat, lore, theaters: [], pipeline }
+    const seen = previewNarrate({
+      facet: "card",
+      card,
+      cardId: card.id,
+      rows: {},
+      input: { text: "Ask." },
+      connection: { prefill: true, tools: true, reasoningBack: true },
+    })
+    return "upstream" in seen && seen.upstream.lookup.complete
+  }
+  assert.equal(complete({ lookup: "direct" }), true)
+  assert.equal(complete(undefined), false)
 })
 
 test("a catalog beyond its display budget can still settle within the independent decision budget", async () => {

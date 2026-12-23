@@ -271,8 +271,8 @@ const kindOf = (c: { phase: string; body: string }) => {
 
 // What each call sends, per vendor and the connection's setting: the turn's stages are a session (the head takes the
 // connection's TTL, the history the short one), a dream's tool loop a burst, the background one-shots write nothing; a
-// wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own. A Code
-// Mode loop's step marks its own end, and after the first the end of the step before (provider tool-loop.ts).
+// wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own. A tool
+// loop's step marks its own end, and after the first the end of the step before (provider tool-loop.ts).
 const expected = (
   format: Format,
   setting: CacheMode | undefined,
@@ -285,7 +285,7 @@ const expected = (
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
   const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
-  if (c.body.includes("code_run")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
+  if (c.body.includes("code_run") || kind === "lookup") return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 

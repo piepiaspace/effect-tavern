@@ -45,7 +45,7 @@ Four rules hold across every run:
 
 ## Plan precedence and two-pass freeze (`plan.ts`)
 
-Each executable stage takes `StageSwitch` (`false | "direct" | "agent"`; legacy `true` decodes to `"direct"`), freezing as `FrozenStageState` (`"off" | "direct" | "agent"`). Stages default to `"direct"`; `offstage` (`true` by default) gates background model calls (`dream` and motifs).
+Each executable stage takes `StageSwitch` (`false | "direct" | "agent"`; legacy `true` decodes to `"direct"`), freezing as `FrozenStageState` (`"off" | "direct" | "agent"`). `lookup` defaults to `"agent"` and the other stages to `"direct"`. When the lookup model has no native tools, an undeclared `lookup` freezes as `"direct"`; a declared `"agent"` is refused there. `offstage` (`true` by default) gates background model calls (`dream` and motifs).
 
 After pre-turn `logic.act` and pure `when` storybook diverts settle, `resolvePlan` runs two passes:
 

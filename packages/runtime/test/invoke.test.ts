@@ -9,7 +9,7 @@ import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, full } from "./cards/index.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import { decodeLayer, type Rows } from "../src/layer.ts"
 import { decodeCard } from "../src/card.ts"
 
@@ -91,7 +91,7 @@ test("the retired manual invoke is refused", async () => {
               },
             ],
           }
-        : { text: JSON.stringify({ deliver: ["pack:p/manual#s1"] }) }
+        : submit(doc, { deliver: ["pack:p/manual#s1"] })
     }
     return defaultAnswer(doc, { notes: "a note", scene: { place: "Here", present: [] }, people: [] })
   })

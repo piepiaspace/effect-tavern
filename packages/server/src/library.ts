@@ -233,6 +233,7 @@ export const library = ({
       budget: conn.budget,
       evidence: data.evidence(id),
       storyPolicy: () => readStory().policy,
+      lookupTools: conn.lookupTools,
       revision: clocks.of(id),
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })

@@ -37,6 +37,13 @@ test("a card with no pipeline plans the default RP turn", () => {
   assert.ok(PIPELINE_STAGES.every((s) => plan.from[s] === "default"))
 })
 
+test("without tools an undeclared lookup is direct, and a declared mode stands", () => {
+  const plain = planned({ lookupTools: false })
+  assert.deepEqual([plain.stages.lookup, plain.from.lookup], ["direct", "default"])
+  assert.equal(planned({ lookupTools: false, card: { lookup: "agent" } }).stages.lookup, "agent")
+  assert.equal(planned({ card: { lookup: "direct" } }).stages.lookup, "direct")
+})
+
 test("the declared policy retains modes before a turn establishes their prerequisites", () => {
   const policy = resolvePolicy({
     card: { record: "direct", dream: "agent" },

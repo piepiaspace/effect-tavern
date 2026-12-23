@@ -1,7 +1,7 @@
 // The Prompt Tree's preview: one facet (a hat, a card, or a story at a node) as the narrate stage would read it next,
 // under the routing's narrate pair and the hat it wears (or one the player tries on), with no write and no model call.
 // A connection that would refuse a send is a diagnostic beside the tree, never a failure of it.
-import { capabilities, connection, ConnectionError } from "@effect-tavern/provider"
+import { connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -51,7 +51,7 @@ export const previewer =
     session: (id: StoryId, pre?: StoryHead) => Session
   }) =>
   (raw: unknown): PreviewNarrateResult => {
-    const { routedEntry, secretOf, hat, hatFor, budgetIn, pinned } = conn
+    const { routedEntry, capabilitiesOf, secretOf, hat, hatFor, budgetIn, pinned } = conn
     const req = readInput(decodePreviewRequest, raw)
 
     const readCard = (id: CardId): PreparedCard => {
@@ -174,7 +174,7 @@ export const previewer =
       ? (() => {
           const { p, m } = entry
           const format = m.format ?? p.defaultFormat
-          const caps = capabilities({ format, capabilities: m.capabilities })
+          const caps = capabilitiesOf(entry)
           return {
             format,
             prefill: caps.prefill,
@@ -203,6 +203,7 @@ export const previewer =
       ...at,
       // the routing row already fetched, not read again
       budget: budgetIn(rawRouting),
+      lookupTools: conn.lookupTools(),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(req.input !== undefined && { input: req.input }),

@@ -5,7 +5,6 @@
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
 import { Effect, Option, Schema } from "effect"
 import {
-  AGENT_CATALOG_CHARS,
   catalogBlock,
   contextLookup,
   freeze,
@@ -211,7 +210,7 @@ const documentOf = (
       history: r.standing,
       hostApi: codeMode ? hostApi("lookup", sources) : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
-      catalog: catalogBlock(r.lookup.catalog(r.queryText, codeMode ? AGENT_CATALOG_CHARS : undefined)),
+      catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct")),
     }),
   )
 

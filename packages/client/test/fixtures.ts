@@ -1,4 +1,6 @@
-import { CardId, NodeId, ResourceId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import { CardId, ModelId, NodeId, ProviderId, ResourceId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 
@@ -80,4 +82,19 @@ export const makeCardView = (
     ...rest,
     layer: { ...emptyLayer(), ...layer },
   }
+}
+
+/** An install whose every stage runs on a model without tools. */
+export const toolless: { readonly providers: readonly Provider[]; readonly routing: Routing } = {
+  providers: [
+    {
+      id: ProviderId.make("relay"),
+      name: "Relay",
+      enabled: true,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: "http://localhost:1" } },
+      models: [{ id: ModelId.make("plain"), capabilities: { tools: false } }],
+    },
+  ],
+  routing: { default: { provider: ProviderId.make("relay"), model: ModelId.make("plain") } },
 }
