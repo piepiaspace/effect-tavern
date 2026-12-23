@@ -33,6 +33,8 @@ cd packages/sdk && bun run build
 - **进程内 / 浏览器直连（Embedded）**：传入 `model: { url, key, model }`。默认为 OpenAI 兼容端点，传 `format: "anthropic"` 或 `format: "gemini"` 可切换协议格式，也可传 `fetch` 自定义请求转发。在浏览器页面中，它会直接请求允许跨域（CORS）的模型端点或你自己的代理，密钥只留在你的程序里。
 - **委托运行中的酒馆（Remote）**：从 `@effect-tavern/sdk` 导入 `tavern`，传入 `model: tavern("http://127.0.0.1:7777")`。调用跑在 `tavern` 服务已配置的模型与路由上，不传输任何密钥。这种方式适用于 Node、Bun、命令行脚本、受信后端，或由该酒馆同源托管的页面；任意第三方跨域网页调用本地 `tavern` 会被来源门禁拦截并返回 `403`，防止外部网站盗刷你的模型额度。
 
+支持 `decision` 的调用可以在语言模型之外指定独立的概率判定服务。配置形状为 `{ driver: "google" | "openai" | "typesafe", key, model?, url?, headers?, fetch? }`。省略 `model` 时，SDK 使用该 driver 的默认模型。例如，`lookup({ ..., model: languageModel, decision: { driver: "google", key: decisionKey } })` 会用 Google Decisions 执行 lookup 快速判定，同时让 lookup 阶段继续使用 `languageModel`。
+
 ## 第一层：单独调用一项能力
 
 无需故事、存储或会话，在浏览器或任意脚本中即可单独调用一项能力：

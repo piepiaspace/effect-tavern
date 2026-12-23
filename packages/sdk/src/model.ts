@@ -7,7 +7,7 @@ import { bind, type Fetch } from "@effect-tavern/provider/src/connection.ts"
 import { compileNativeDecision, type BoundDecision } from "@effect-tavern/provider/src/decide.ts"
 import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import { normalize, type Format } from "@effect-tavern/provider/src/url.ts"
-import type { Driver } from "@effect-tavern/provider/src/decision.ts"
+import { DRIVERS, type Driver } from "@effect-tavern/provider/src/decision.ts"
 import { ModelId } from "@effect-tavern/provider/src/ids.ts"
 
 export type { Model } from "@effect-tavern/provider/src/call.ts"
@@ -36,7 +36,7 @@ export type ModelLike = Model | ModelSpec
 /** A dedicated probability service used for pre-checks, separate from the language model for a stage. */
 export interface DecisionSpec {
   readonly driver: Driver
-  readonly model: string
+  readonly model?: string
   readonly key: string
   readonly url?: string
   readonly headers?: Readonly<Record<string, string>>
@@ -74,7 +74,13 @@ export const modelOf = (m: ModelLike): Model => {
 export const decisionOf = (d: DecisionSpec | BoundDecision): BoundDecision => {
   if ("decide" in d) return d
   return compileNativeDecision(
-    { enabled: true, driver: d.driver, model: ModelId.make(d.model), url: d.url, headers: d.headers },
+    {
+      enabled: true,
+      driver: d.driver,
+      model: ModelId.make(d.model ?? DRIVERS[d.driver].model),
+      url: d.url,
+      headers: d.headers,
+    },
     { value: d.key },
     { fetch: d.fetch },
   )

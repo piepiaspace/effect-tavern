@@ -33,6 +33,8 @@ Where a call executes depends on what you pass as `model` (or to a `story` sessi
 - **In your process or browser (Embedded)**: pass `model: { url, key, model }`. Endpoints default to OpenAI-compatible wire format; add `format: "anthropic"` or `format: "gemini"`, or supply a custom `fetch`. In a browser, requests go straight to a CORS-accessible model endpoint (or your own proxy via `fetch`), keeping keys inside your client or process.
 - **Against a running tavern (Remote)**: import `tavern` from `@effect-tavern/sdk` and pass `model: tavern("http://127.0.0.1:7777")`. Calls run on `tavern`'s configured models and routing with no keys sent. This works from Node, Bun, CLI scripts, trusted backends, or same-origin pages served by `tavern`; arbitrary cross-origin web pages get `403` from `tavern`'s origin gate so untrusted sites cannot spend your model quota.
 
+Calls that accept `decision` can use a dedicated probability service alongside the language model. Pass `{ driver: "google" | "openai" | "typesafe", key, model?, url?, headers?, fetch? }`. When `model` is omitted, the SDK uses that driver's configured model. For example, `lookup({ ..., model: languageModel, decision: { driver: "google", key: decisionKey } })` runs lookup triage with Google Decisions while the lookup stage uses `languageModel`.
+
 ## Level 1: one capability
 
 Call a single capability in a browser or script with no story, database, or session:

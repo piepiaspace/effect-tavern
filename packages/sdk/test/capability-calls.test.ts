@@ -10,6 +10,7 @@ import {
   lookup,
   type MemoryStorePort,
 } from "@effect-tavern/sdk/context"
+import type { DecisionSpec } from "@effect-tavern/sdk"
 import { narrate } from "@effect-tavern/sdk/narrate"
 import { compileOffstagePrompt, type OffstageCompileInput } from "@effect-tavern/sdk/prompt"
 import { divert, record, theater } from "@effect-tavern/sdk/record"
@@ -126,6 +127,36 @@ test("standalone lookup stands at the state the caller says: a gate's offer read
     Math.max(0, ...out.disclosures.map((d) => d.layer))
   assert.equal(deepest(await lookup(call)), 0)
   assert.equal(deepest(await lookup({ ...call, state: { door: "open" } })), 2)
+})
+
+test("standalone lookup accepts a decision service without an explicit model id", async () => {
+  let decisionBody = ""
+  let lookupCalls = 0
+  const decision: DecisionSpec = {
+    driver: "google",
+    key: "decision-secret",
+    fetch: async (_input, init) => {
+      decisionBody = typeof init?.body === "string" ? init.body : ""
+      return Response.json({ answers: { q0: { type: "noul", noul: 0.95, confidence: 0.95 } } })
+    },
+  }
+  const card = { ...chat, lore: [lore("archive", "The archive contains the ferry tolls.")], theaters: [] }
+  const out = await lookup({
+    card,
+    turns: [{ id: 0, prose: "A keeper waits at the gate." }],
+    input: { text: "Ask about the tolls." },
+    model: fake(() => {
+      lookupCalls++
+      return { text: JSON.stringify({ deliver: [] }) }
+    }),
+    decision,
+  })
+  assert.match(decisionBody, /gemini-decision-1/)
+  assert.deepEqual(
+    out.deliveries.map((item) => item.resourceId),
+    ["card:archive"],
+  )
+  assert.equal(lookupCalls, 0)
 })
 
 test("standalone lookup reads the catalog in Code Mode when the caller provides a sandbox", async () => {

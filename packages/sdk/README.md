@@ -24,6 +24,8 @@ Each capability subpath has two faces:
 - **Embedded (in-process or browser)**: pass `model: { url, key, model }` (OpenAI-compatible by default; add `format: "anthropic"` or `format: "gemini"`, or pass a custom `fetch`). In a browser, requests go directly to a CORS-accessible model endpoint (or your own proxy via `fetch`), and keys stay in your client/process.
 - **Remote (`tavern serve`)**: pass `model: tavern("http://127.0.0.1:7777")` (imported from `@effect-tavern/sdk`). Runs on `tavern serve`'s configured models and routing with no keys sent. Works from Node, Bun, CLI scripts, trusted backends, or same-origin pages served by `tavern`; arbitrary cross-origin web pages receive `403` from `tavern serve`'s origin gate so untrusted sites cannot spend your model quota.
 
+Calls that accept `decision` can use a dedicated probability service alongside the language model. Pass `{ driver: "google" | "openai" | "typesafe", key, model?, url?, headers?, fetch? }`. When `model` is omitted, the SDK uses that driver's configured model. For example, `lookup({ ..., model: languageModel, decision: { driver: "google", key: decisionKey } })` runs lookup triage with Google Decisions while the lookup stage uses `languageModel`.
+
 ## Level 1: one capability
 
 ```ts

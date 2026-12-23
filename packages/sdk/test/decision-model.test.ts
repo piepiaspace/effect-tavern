@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { decisionOf, type DecisionSpec } from "../src/model.ts"
 import { fakeDecision } from "@effect-tavern/provider/src/decide.ts"
+import { DRIVERS } from "@effect-tavern/provider/src/decision.ts"
 
 test("decisionOf keeps an already-bound dedicated decision model", () => {
   const bound = fakeDecision(() => ({ check: { type: "boolean", probability: 0.9 } }))
@@ -32,4 +33,20 @@ test("decisionOf compiles a dedicated service description", async () => {
   assert.match(sent.body ?? "", /dedicated-decision/)
   assert.equal(result.answers.check?.type, "boolean")
   if (result.answers.check?.type === "boolean") assert.equal(result.answers.check.probability, 0.91)
+})
+
+test("decisionOf defaults an omitted model to its driver's configured model", async () => {
+  let body = ""
+  const decision: DecisionSpec = {
+    driver: "google",
+    key: "decision-secret",
+    fetch: async (_input, init) => {
+      body = typeof init?.body === "string" ? init.body : ""
+      return Response.json({ answers: { q0: { type: "noul", noul: 0.9, confidence: 0.9 } } })
+    },
+  }
+  await Effect.runPromise(
+    decisionOf(decision).decide("scene", { check: { type: "boolean", instructions: "Relevant?" } }),
+  )
+  assert.match(body, new RegExp(DRIVERS.google.model))
 })
