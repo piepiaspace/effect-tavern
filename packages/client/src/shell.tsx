@@ -121,7 +121,8 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
     called = !peek()
     setPeek(called)
   }
-  let called = false // floated by its key: it takes the focus, and gives it back
+  // floated by its key: it takes the focus and gives it back, and the pointer leaving it does not put it away
+  let called = false
   createEffect(
     () => wide() && bare() && peek(),
     (floating) => {
@@ -168,7 +169,9 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   let key: HTMLButtonElement | undefined
   let space: HTMLElement | undefined
   const leaving = (e: PointerEvent, other: HTMLElement | undefined) => {
-    if (!tucked() || !peek()) return
+    if (!tucked() || !peek() || called) return
+    // onto a popup of its own, over the canvas: still in the sidebar's hands
+    if (e.relatedTarget instanceof Element && !e.relatedTarget.closest(".canvas, .shell-top")) return
     if (other && e.relatedTarget instanceof Node && other.contains(e.relatedTarget)) return
     closePeek()
   }
@@ -319,6 +322,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
         </Show>
         <div
           class="stage"
+          onPointerEnter={() => tucked() && peek() && !called && closePeek()}
           data-stage={kindOf(pg())}
           data-loading={props.loading ? "true" : undefined}
           aria-busy={props.loading ? "true" : undefined}

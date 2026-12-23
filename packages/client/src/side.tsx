@@ -75,8 +75,8 @@ export const Sidebar = (props: {
   // a drawer on its way out (which unmounts this)
   type Space = "shelf" | "workspace" | "chat"
   const [kept, setKept] = createSignal<Space | null>(null)
-  // the shelf looked over from a story's tab: the story stays on the stage as it is until something is picked, or the
-  // tab goes elsewhere
+  // the shelf looked over from a story's or a conversation's tab: it stays on the stage as it is until something is
+  // picked, or the tab goes elsewhere
   const strip = read(tabs)
   const here = createMemo(() => activeOf(strip()), {
     equals: (a, b) => a.id === b.id && a.story === b.story && a.card === b.card && a.chat === b.chat,
@@ -258,8 +258,8 @@ export const Sidebar = (props: {
       equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
     },
   )
-  /** To the shelf. In the drawer, over a stage it covers whole, that is home; so it is for a tab with no story. */
-  const toShelf = () => (props.inDrawer || here().story === null ? void toHome() : void setBrowsing(true))
+  /** To the shelf: looked over from an open story or conversation, which stays as it is; home from anywhere else. */
+  const toShelf = () => (here().story === null && here().chat === null ? void toHome() : void setBrowsing(true))
   const pickCard = (id: CardId) => void leaveFor(() => browse(id))
   const pickStory = (s: StoryRow) =>
     void leaveFor(() => (s.id !== lib()?.current || pg() !== "reader" ? openStory(s.id) : undefined))

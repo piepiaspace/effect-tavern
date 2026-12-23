@@ -938,6 +938,14 @@ views:
     navKey()?.click()
     await until(() => canvas().dataset.peek === "true")
     await quiet()
+    // floated by its key, it stays while the pointer comes and goes
+    const aside = side()!
+    aside.dispatchEvent(new PointerEvent("pointerenter"))
+    aside.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: document.querySelector(".stage") }))
+    require(!(await until(
+      () => canvas().dataset.peek === "false",
+      450,
+    )), "the pointer leaving a sidebar its key floated leaves it there")
     const story = registry.get(stories)!.current
     side()!.querySelector<HTMLElement>(".back-shelf")!.click()
     require(await until(
@@ -974,8 +982,30 @@ views:
     require([...document.querySelectorAll(".frontend-stage iframe")].every((el) =>
       minimalFrames.has(el),
     ), "the same document throughout")
+    // the edge floats it for the pointer alone: a popup of its own holds it, the stage puts it away
+    document.querySelector(".edge")!.dispatchEvent(new PointerEvent("pointerenter"))
+    require(await until(() => canvas().dataset.peek === "true"), "the edge floats the sidebar")
+    const popup = document.body.appendChild(document.createElement("div"))
+    aside.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: popup }))
+    require(!(await until(() => canvas().dataset.peek === "false", 450)), "onto its popup, it stays")
+    popup.remove()
+    document.querySelector(".stage")!.dispatchEvent(new PointerEvent("pointerenter"))
+    require(await until(() => canvas().dataset.peek === "false"), "onto the stage, it goes")
     await input({ kind: "size", ...narrow })
     await quiet()
+
+    // the phone's drawer looks over the shelf the same way, the story kept under it
+    keyNamed(t("side.navigation"), capsule()!)?.click()
+    const drawer = () => document.querySelector<HTMLElement>(".sidebar")
+    require(await until(() => Boolean(drawer()?.querySelector(".back-shelf"))), "the capsule's key opens the drawer")
+    drawer()!.querySelector<HTMLElement>(".back-shelf")!.click()
+    require(await until(() => drawer()?.dataset.layer === "shelf"), "its shelf is looked over")
+    require(registry.get(page) === "reader" && registry.get(stories)!.current === story, "and the story stays open")
+    await input({ kind: "key", key: "Escape" })
+    require(await until(() => !drawer()), "the drawer closes on it")
+    require([...document.querySelectorAll(".frontend-stage iframe")].every((el) =>
+      minimalFrames.has(el),
+    ), "in the same document")
 
     // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {

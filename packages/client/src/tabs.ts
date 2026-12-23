@@ -61,6 +61,8 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
     (t.page === "reader" || t.page === "timeline" || t.page === "status" || typeof t.page === "object")
   )
     edit({ page: entryOf(), under: [] })
+  else if (t.story !== null && t.page === "status" && registry.get(log).head === null)
+    edit({ page: entryOf(), under: [] }) // back before its first turn, its branches kept: no turn to read the state of
   else if (typeof t.page === "object" && "inspect" in t.page && !registry.get(log).nodes.has(t.page.inspect))
     edit({ page: "reader", under: [] })
   else if (typeof t.page === "object" && "calls" in t.page && !registry.get(held)?.log.nodes.has(t.page.calls))
