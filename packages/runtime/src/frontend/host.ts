@@ -1,12 +1,14 @@
 // The host's half of the view protocol (protocol.ts): what any page that mounts a view's document (buildFrontendDocument)
 // runs beside it, the client's reader one caller among others. It hands the frame its port, keeps what the view holds
-// (its snapshot, its history window, the draft's text) and sends what changed, a frame at a time; runs the view's calls
-// one at a time, its snapshot flushed before each answer; and passes a control (a stop, a skip) on at once.
+// (its snapshot, its history window, the draft's text) and sends what changed, a frame at a time, as one message; runs
+// the view's commands one at a time, its snapshot flushed before each answer; and passes a read or a control (a stop, a
+// skip) on at once.
 import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Schema, Scope, Semaphore } from "effect"
 import { foldHistory, historyDelta, historyWindow, isEmptyDelta } from "./history.ts"
 import {
   decodeGuestMessage,
   type CommittedTurnView,
+  type FrameMessage,
   type FrontendControlSignal,
   type FrontendDiagnostic,
   type FrontendRpcCall,
@@ -99,14 +101,15 @@ const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
   }
 }
 
-type SnapshotMessage = Extract<HostToGuestMessage, { kind: "snapshot" }>
+type SnapshotMessage = Extract<FrameMessage, { kind: "snapshot" }>
 
 /**
  * The host of one view's frame.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
- * snapshot transition differ (`state:patch` / `theater:update` / the history delta), and a serialized RPC queue with
+ * snapshot transition differ (`state:patch` / `theater:update` / the history delta), and a serialized command queue with
  * flush-before-ack. A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the command it
- * stops would never run.
+ * stops would never run. So does a read (`earlier`, `previewAct`): a command answers when its run ends, and paging
+ * back or trying a move while the prose is written waits for none of it.
  */
 export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
@@ -163,7 +166,9 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
     take(handlers.initialSnapshot)
   }
 
+  /** What changed since the last frame, as one message: the view never draws half of it. */
   const drainToPort = (port: MessagePort) => {
+    const frame: FrameMessage[] = []
     if (pendingSnapshot) {
       const queued = pendingSnapshot
       pendingSnapshot = null
@@ -172,13 +177,13 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
       if (msg.reason === "update") {
         const prev = sentSnapshot
         if (prev && prev.theme.scheme !== next.theme.scheme) {
-          postToPort(port, { kind: "theme:change", scheme: next.theme.scheme })
+          frame.push({ kind: "theme:change", scheme: next.theme.scheme })
         }
         if (prev) {
           const patches = JsonPatch.get(prev.state as Schema.Json, next.state as Schema.Json)
           const events = next.turn?.events ?? []
           if (patches.length > 0 || !sameJson(prev.turn?.events ?? [], events)) {
-            postToPort(port, {
+            frame.push({
               kind: "state:patch",
               patches,
               before: prev.state,
@@ -191,23 +196,23 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
           const was = prev.turn?.theaters ?? {}
           const now = next.turn?.theaters ?? {}
           for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-            if (!sameJson(was[k], now[k])) postToPort(port, { kind: "theater:update", theaterId: k, value: now[k] })
+            if (!sameJson(was[k], now[k])) frame.push({ kind: "theater:update", theaterId: k, value: now[k] })
           }
         }
       }
       sentSnapshot = next
       sentDraft = draftOf(next.draft)
-      postToPort(port, msg)
+      frame.push(msg)
     }
     if (dirtyStatus && desiredStatus !== undefined) {
       dirtyStatus = false
-      postToPort(port, { kind: "status:change", status: desiredStatus })
+      frame.push({ kind: "status:change", status: desiredStatus })
     }
     if (dirtyDraft) {
       dirtyDraft = false
       const draft = desiredDraft ?? null
       sentDraft = draftOf(draft)
-      postToPort(port, { kind: "draft", draft })
+      frame.push({ kind: "draft", draft })
     }
     if (dirtyText) {
       dirtyText = false
@@ -216,7 +221,7 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
         const extendsPrev = text.startsWith(sentDraft.text)
         const delta = extendsPrev ? text.slice(sentDraft.text.length) : text
         sentDraft = { runId: desiredDraft.runId, text }
-        postToPort(port, {
+        frame.push({
           kind: "draft:delta",
           runId: desiredDraft.runId,
           delta,
@@ -226,8 +231,9 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
     }
     if (dirtyComposer && desiredComposer !== undefined) {
       dirtyComposer = false
-      postToPort(port, { kind: "composer:change", text: desiredComposer.text, note: desiredComposer.note })
+      frame.push({ kind: "composer:change", text: desiredComposer.text, note: desiredComposer.note })
     }
+    if (frame.length) postToPort(port, frame.length === 1 ? frame[0] : { kind: "batch", messages: frame })
   }
 
   const schedulePump = () => {
@@ -353,52 +359,49 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
         const ack = (m: Extract<HostToGuestMessage, { kind: "ack" }>) => {
           if (!closed) postToPort(port, m)
         }
-        const rpcEffect = rpcGate
-          .withPermits(1)(
-            answer.pipe(
-              Effect.match({
-                onSuccess: ({ snapshot, value }) => {
-                  if (closed) return
-                  if (snapshot) enqueueSnapshotTransition("update", snapshot)
-                  // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
-                  drainToPort(port)
-                  ack({
-                    kind: "ack",
-                    reqId: msg.reqId,
-                    ok: true,
-                    ...(value !== undefined && { value }),
-                  })
-                },
-                onFailure: (e) => {
-                  if (closed) return
-                  // refused stale: the story as it stands reaches the view first, then the refusal
-                  if (e.snapshot) {
-                    enqueueSnapshotTransition("update", e.snapshot)
-                    drainToPort(port)
-                  }
-                  ack({
-                    kind: "ack",
-                    reqId: msg.reqId,
-                    ok: false,
-                    error: e.message,
-                    ...(e.code !== undefined && { code: e.code }),
-                    ...(e.revision !== undefined && { revision: e.revision }),
-                  })
-                },
-              }),
-            ),
-          )
-          .pipe(
-            Effect.onInterrupt(() =>
-              Effect.sync(() => {
-                try {
-                  ack({ kind: "ack", reqId: msg.reqId, ok: false, error: "interrupted" })
-                } catch {
-                  // port already closed
-                }
-              }),
-            ),
-          )
+        const answered = answer.pipe(
+          Effect.match({
+            onSuccess: ({ snapshot, value }) => {
+              if (closed) return
+              if (snapshot) enqueueSnapshotTransition("update", snapshot)
+              // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
+              drainToPort(port)
+              ack({
+                kind: "ack",
+                reqId: msg.reqId,
+                ok: true,
+                ...(value !== undefined && { value }),
+              })
+            },
+            onFailure: (e) => {
+              if (closed) return
+              // refused stale: the story as it stands reaches the view first, then the refusal
+              if (e.snapshot) {
+                enqueueSnapshotTransition("update", e.snapshot)
+                drainToPort(port)
+              }
+              ack({
+                kind: "ack",
+                reqId: msg.reqId,
+                ok: false,
+                error: e.message,
+                ...(e.code !== undefined && { code: e.code }),
+                ...(e.revision !== undefined && { revision: e.revision }),
+              })
+            },
+          }),
+        )
+        const rpcEffect = (call.method === "command" ? rpcGate.withPermits(1)(answered) : answered).pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              try {
+                ack({ kind: "ack", reqId: msg.reqId, ok: false, error: "interrupted" })
+              } catch {
+                // port already closed
+              }
+            }),
+          ),
+        )
         Effect.runFork(FiberSet.run(rpcFibers, rpcEffect))
         break
       }

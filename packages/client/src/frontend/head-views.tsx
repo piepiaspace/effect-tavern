@@ -24,7 +24,7 @@ import { storyCard } from "../card-view.ts"
 import { composition } from "../composition.ts"
 import { stories } from "../library.ts"
 import { path } from "../reading-line.ts"
-import { emptyStory, working } from "../turn-state.ts"
+import { emptyStory } from "../turn-state.ts"
 import {
   buildNodeSnapshot,
   createReaderDraft,
@@ -100,7 +100,6 @@ export const readerStage = inRoot(() => createHeadViews(() => storyCard.current,
 
 /** One sandbox per view, all of them the head's: a new story mounts them afresh, nothing else does. */
 export const HeadViews = (props: { readonly card: CardView; readonly views: readonly ViewSpec[] }) => {
-  const busy = read(working)
   return (
     <For each={[readerHead.storyId()]} keyed={(id) => id}>
       {() => (
@@ -114,7 +113,7 @@ export const HeadViews = (props: { readonly card: CardView; readonly views: read
                 node: readerHead.node(),
                 line: readerHead.line(),
                 latest: true,
-                interactive: isViewInteractive(view(), { head: true, busy: busy() }),
+                interactive: isViewInteractive(view(), { head: true }),
                 status: untrack(readerHead.status),
                 composer: { text: c.text, note: c.note },
               })

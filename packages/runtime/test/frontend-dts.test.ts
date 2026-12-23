@@ -60,7 +60,7 @@ type Theaters = D.Theaters
 ok<Holds<SourceView, D.SourceView>>(true)
 ok<Holds<P.TurnIllustration, D.TurnIllustration>>(true)
 ok<Holds<P.CommittedTurnView<Theaters>, D.CommittedTurn>>(true)
-ok<Holds<P.InFlightDraftView, D.InFlightDraft>>(true)
+ok<Holds<P.InFlightDraftView<D.State>, D.InFlightDraft>>(true)
 ok<Holds<P.HistoryDelta<Theaters>, D.HistoryDelta>>(true)
 ok<Holds<P.FrontendStatus, D.FrontendSnapshot["status"]>>(true)
 // an event's payload is its message (the message's own kind, the event's name again, aside; a state as the card types it)

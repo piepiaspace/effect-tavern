@@ -106,26 +106,22 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
     historyAt = delta.to;
     return true;
   }
-  function applyHostMessage(msg) {
-    if (!msg || typeof msg !== "object") return;
+  /** One change of a frame folded into the snapshot; its events go to told. */
+  function fold(msg, told) {
     if (msg.kind === "snapshot") {
       var folded = takeSnapshot(msg.reason, msg.snapshot, msg.history);
-      if (folded && msg.history) emit("history:delta", msg.history);
-      emit("snapshot", { reason: msg.reason, snapshot: snap });
-      notifySubs();
+      if (folded && msg.history) told.push(["history:delta", msg.history]);
+      told.push(["snapshot", { reason: msg.reason, get snapshot() { return snap; } }]);
     } else if (msg.kind === "draft") {
       with_({ draft: msg.draft });
-      emit("draft", msg.draft);
-      notifySubs();
+      told.push(["draft", msg.draft]);
     } else if (msg.kind === "draft:delta") {
       var nextText = msg.reset ? msg.delta : ((snap.draft && snap.draft.runId === msg.runId ? snap.draft.text : "") + msg.delta);
       if (snap.draft && snap.draft.runId === msg.runId) with_({ draft: Object.assign({}, snap.draft, { text: nextText }) });
-      emit("draft:delta", { runId: msg.runId, delta: msg.delta, text: nextText });
-      notifySubs();
+      told.push(["draft:delta", { runId: msg.runId, delta: msg.delta, text: nextText }]);
     } else if (msg.kind === "status:change") {
       with_({ status: msg.status });
-      emit("status:change", msg.status);
-      notifySubs();
+      told.push(["status:change", msg.status]);
     } else if (msg.kind === "state:patch") {
       with_({
         state: msg.after,
@@ -133,8 +129,7 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
         meta: msg.meta,
         turn: snap.turn ? Object.assign({}, snap.turn, { events: msg.events }) : snap.turn
       });
-      emit("state:patch", msg);
-      notifySubs();
+      told.push(["state:patch", msg]);
     } else if (msg.kind === "theater:update") {
       if (snap.turn) {
         var theaters = Object.assign({}, snap.turn.theaters);
@@ -143,17 +138,18 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
         if (singleConsumed === msg.theaterId) patch.value = msg.value;
         with_(patch);
       }
-      emit("theater:update", msg);
-      notifySubs();
+      told.push(["theater:update", msg]);
     } else if (msg.kind === "theme:change") {
       with_({ theme: { scheme: msg.scheme } });
-      emit("theme:change", msg);
-      notifySubs();
+      told.push(["theme:change", msg]);
     } else if (msg.kind === "composer:change") {
       with_({ composer: { text: msg.text, note: msg.note } });
-      emit("composer:change", msg);
-      notifySubs();
-    } else if (msg.kind === "ack") {
+      told.push(["composer:change", msg]);
+    }
+  }
+  function applyHostMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.kind === "ack") {
       var entry = pending[msg.reqId];
       if (!entry) return;
       delete pending[msg.reqId];
@@ -164,7 +160,13 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
         if (msg.revision) err.revision = msg.revision;
         entry.reject(err);
       }
+      return;
     }
+    var told = [];
+    (msg.kind === "batch" ? msg.messages : [msg]).forEach(function(m){ fold(m, told); });
+    if (!told.length) return;
+    told.forEach(function(t){ emit(t[0], t[1]); });
+    notifySubs();
   }
   function rpc(call) {
     var id = nextReq++;

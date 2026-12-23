@@ -135,16 +135,21 @@ const until = async (ok: () => boolean) => {
   return true
 }
 
-test("a view's stop reaches the reader at once, beside the rpc it would wait behind", async () => {
+test("a view's stop and its reads reach the reader at once, beside the command they would wait behind", async () => {
   const controls: unknown[] = []
   let release!: () => void
   let rpcs = 0
+  let previews = 0
   const { session, guest, received } = hosted({
     onControl: (signal) => {
       controls.push(signal)
       changed()
     },
-    onRpc: () => {
+    onRpc: (call) => {
+      if (call.method === "previewAct") {
+        previews++
+        return Promise.resolve({ value: "tried" })
+      }
       rpcs++
       changed()
       return new Promise((resolve) => (release = () => resolve({})))
@@ -164,6 +169,11 @@ test("a view's stop reaches the reader at once, beside the rpc it would wait beh
   guest.postMessage({ kind: "control", signal: { action: "stop", runId: "run-a" } })
   assert.ok(await until(() => controls.length === 1), "the stop is not queued behind the send")
   assert.deepEqual(controls, [{ action: "stop", runId: "run-a" }])
+  guest.postMessage({ kind: "rpc", reqId: 3, call: { method: "previewAct", action: { type: "wait" } } })
+  guest.postMessage({ kind: "rpc", reqId: 4, call: { method: "earlier", before: 1, count: 5 } })
+  const answered = (id: number) => received.some((m) => m.kind === "ack" && m.reqId === id)
+  assert.ok(await until(() => answered(3) && answered(4)), "a move tried and older turns asked for are answered")
+  assert.equal(previews, 1)
   assert.equal(rpcs, 1, "the act still waits")
   release()
   assert.ok(await until(() => received.some((m) => m.kind === "ack" && m.reqId === 1)), "the send answers")
@@ -186,15 +196,17 @@ test("the host's light or dark reaches a view as data: theme:change and the snap
     })
   const { session, received } = hosted({ initialSnapshot: snap("light") })
   session.pushSnapshot("update", snap("dark"))
-  assert.ok(await until(() => received.some((m) => m.kind === "snapshot")), "the update is posted")
+  assert.ok(await until(() => received.length === 1), "the update is posted, one frame one message")
+  const { kind, messages } = received[0] as { kind: string; messages: { kind: string }[] }
+  assert.equal(kind, "batch")
   assert.deepEqual(
-    received.map((m) => m.kind),
+    messages.map((m) => m.kind),
     ["theme:change", "snapshot"],
   )
-  assert.deepEqual(received[0], { kind: "theme:change", scheme: "dark" })
-  assert.deepEqual(Object.keys(received[1]).sort(), ["kind", "reason", "snapshot"])
+  assert.deepEqual(messages[0], { kind: "theme:change", scheme: "dark" })
+  assert.deepEqual(Object.keys(messages[1]).sort(), ["kind", "reason", "snapshot"])
   session.pushSnapshot("update", snap("dark"))
-  assert.ok(await until(() => received.length === 3))
-  assert.equal(received[2].kind, "snapshot", "the same side says nothing of a theme")
+  assert.ok(await until(() => received.length === 2))
+  assert.equal(received[1].kind, "snapshot", "the same side says nothing of a theme")
   session.close()
 })

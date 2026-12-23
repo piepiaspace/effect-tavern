@@ -64,7 +64,7 @@ export const projectFrontendSnapshot = runtimeProjectSnapshot as (input: Project
 export const snapshotAt = runtimeSnapshotAt as (input: SnapshotAtInput) => FrontendSnapshot
 export const isViewInteractive = runtimeIsViewInteractive as (
   view: Pick<ViewSpecInput, "surface" | "residency" | "consumes">,
-  at: { readonly head: boolean; readonly busy?: boolean },
+  at: { readonly head: boolean },
 ) => boolean
 export const eligibleNodeViews = runtimeEligibleNodeViews as <V extends ViewSpecInput = ViewSpec>(
   views: readonly V[] | undefined,

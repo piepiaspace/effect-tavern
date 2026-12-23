@@ -181,11 +181,14 @@ export const buildNodeSnapshot = (input: {
 /** The committed line as the reader's head views read it: the settled path (a pending head is the run's), at floors. */
 export const createReaderLine = (settled: () => readonly Node[]): (() => readonly CommittedTurnView[]) => {
   const versions = read(childrenByParent)
-  return createMemo(() => {
-    versions()
-    const card = storyCard.current
-    return readerLine(settled(), siblingsOf, card ? turnMedia(card) : undefined).line
-  })
+  return createMemo(
+    () => {
+      versions()
+      const card = storyCard.current
+      return readerLine(settled(), siblingsOf, card ? turnMedia(card) : undefined).line
+    },
+    { equals: (a, b) => a.length === b.length && a.every((turn, i) => turn === b[i]) },
+  )
 }
 
 /** The run in flight as a view sees it, apart from the line: where its turn will stand and its node once written. A
@@ -224,6 +227,8 @@ export const createReaderDraft = (): (() => InFlightDraftView | null) => {
           a.targetNumber === b.targetNumber &&
           a.phase === b.phase &&
           a.nodeId === b.nodeId &&
+          a.state === b.state &&
+          a.derived === b.derived &&
           a.events.length === b.events.length &&
           a.told.length === b.told.length),
     },
@@ -270,7 +275,6 @@ const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
   const { line } = readerLine(registry.get(path), siblingsOf, turnMedia(card))
   const nodes = registry.get(log).nodes
   const head = line.at(-1)
-  const busy = registry.get(working)
   const comp = registry.get(composition)
   const plan = storyPlan()
   return buildNodeSnapshot({
@@ -279,10 +283,10 @@ const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
     node: head ? nodes.get(Schema.decodeUnknownSync(nodeIdFromWire)(head.id)) : undefined,
     line,
     latest: true,
-    interactive: isViewInteractive(view, { head: true, busy }),
+    interactive: isViewInteractive(view, { head: true }),
     status: {
       phase: registry.get(stage) ?? "idle",
-      busy,
+      busy: registry.get(working),
       streaming: registry.get(drafting),
       runId: registry.get(runInFlight),
       ...(plan && { plan }),

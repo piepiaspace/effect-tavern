@@ -58,7 +58,7 @@ export interface TurnIllustration extends ResolvedMediaItem {
 }
 
 /** The run in flight that writes a turn, never on the line: where its turn will stand and what it has so far. */
-export interface InFlightDraftView {
+export interface InFlightDraftView<TState = unknown> {
   readonly runId: string
   /** The node its turn goes under, and the floor it will be: a turn written again under an old parent (a swipe, a
    *  reword, an edit of an earlier turn) is that parent's child and has that floor. */
@@ -70,6 +70,10 @@ export interface InFlightDraftView {
   readonly text: string
   /** Its node once written pending, its action's verdict in it, before any model is asked; null until then. */
   readonly nodeId: number | null
+  /** That node's state, its action's verdict in it, and what the card's code derives from it: where the story will
+   *  stand once the prose settles. Null until it is written; the snapshot's own `state` stays the settled turn's. */
+  readonly state: TState | null
+  readonly derived: Readonly<Record<string, unknown>> | null
   /** What that node's own facts emitted and told so far (the verdict before the prose); empty until it is written. */
   readonly events: readonly string[]
   readonly told: readonly string[]
@@ -112,7 +116,7 @@ export interface FrontendSnapshot<
    *  its own turn for an inline view of an earlier one. */
   readonly turn: CommittedTurnView<TTheaters> | null
   /** The run in flight writing the next turn; none for a view of an earlier turn. */
-  readonly draft: InFlightDraftView | null
+  readonly draft: InFlightDraftView<TState> | null
   /** The line up to `turn`, oldest first, for a view that declares `history`: the window it declared in its first
    *  snapshot (and on a resync), kept by `history:delta` from then on, reaching further back by `tavern.earlier`. */
   readonly history?: readonly CommittedTurnView<TTheaters>[]
@@ -154,6 +158,30 @@ export interface PreviewActResult<TState = unknown> {
 export type SnapshotReason = "init" | "update" | "checkout" | "resync"
 
 export type HostToGuestMessage =
+  /** What one frame changed, in order: the view is at its end before any of its events is told, and its subscribers
+   *  are called once. A frame that changed one thing sends that alone. */
+  | { readonly kind: "batch"; readonly messages: readonly FrameMessage[] }
+  | FrameMessage
+  | {
+      readonly kind: "ack"
+      readonly reqId: number
+      readonly ok: true
+      /** A read's answer (`previewAct`, `earlier`); commands flush their snapshot before ack. */
+      readonly value?: unknown
+    }
+  | {
+      readonly kind: "ack"
+      readonly reqId: number
+      readonly ok: false
+      readonly error: string
+      /** The refusal's code (`stale-revision`, `busy`, `rejected`, …) and, stale, the revision the story is at now:
+       *  the host pushes the snapshot of it. */
+      readonly code?: string
+      readonly revision?: Revision
+    }
+
+/** One thing a frame changed. */
+export type FrameMessage =
   | {
       readonly kind: "snapshot"
       /** `init`, `checkout` and `resync` carry the view's history afresh (its window, in `snapshot.history`); an
@@ -179,23 +207,6 @@ export type HostToGuestMessage =
   | { readonly kind: "theater:update"; readonly theaterId: string; readonly value: unknown }
   | { readonly kind: "theme:change"; readonly scheme: "light" | "dark" }
   | { readonly kind: "composer:change"; readonly text: string; readonly note: string }
-  | {
-      readonly kind: "ack"
-      readonly reqId: number
-      readonly ok: true
-      /** A read's answer (`previewAct`, `earlier`); commands flush their snapshot before ack. */
-      readonly value?: unknown
-    }
-  | {
-      readonly kind: "ack"
-      readonly reqId: number
-      readonly ok: false
-      readonly error: string
-      /** The refusal's code (`stale-revision`, `busy`, `rejected`, …) and, stale, the revision the story is at now:
-       *  the host pushes the snapshot of it. */
-      readonly code?: string
-      readonly revision?: Revision
-    }
 
 export type FrontendRpcCall =
   /** One of the story's commands, as any caller sends it (session-command.ts `WireCommand`: a node left out is the

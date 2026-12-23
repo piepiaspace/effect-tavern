@@ -388,6 +388,8 @@ const run = async () => {
       input: { text: "" },
       text: "",
       nodeId: null,
+      state: null,
+      derived: null,
       events: [],
       told: [],
     }

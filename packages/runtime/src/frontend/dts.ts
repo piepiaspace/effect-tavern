@@ -286,6 +286,10 @@ interface InFlightDraft {
   readonly text: string;
   /** Its node once written (its action's verdict in it, before any model is asked); null until then. */
   readonly nodeId: number | null;
+  /** That node's state, its action's verdict in it, and what the card's code derives from it: where the story will
+   *  stand once the prose settles. Null until its node is written; \`current.state\` stays the settled turn's. */
+  readonly state: State | null;
+  readonly derived: Readonly<Record<string, unknown>> | null;
   readonly events: readonly string[];
   readonly told: readonly string[];
 }

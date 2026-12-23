@@ -7,9 +7,11 @@
   Models:
     - Host rAF-coalesced outbound pump (pendingSnapshot, schedulePump, drainToPort)
     - Snapshot transitions ("update" with HistoryDelta + merged(), "checkout", "resync")
-    - Serialized RPC queue (rpcGate Semaphore(1)) with flush-before-ack
+    - Serialized command queue (rpcGate Semaphore(1)) with flush-before-ack
     - Command RPCs (success + RpcRefused stale-revision with snapshot)
-    - Local `earlier` RPC (answerEarlier) interleaving with pushSnapshot / drainToPort
+    - Local `earlier` RPC (answerEarlier) beside the gate, interleaving with a command in flight and pushSnapshot /
+      drainToPort (`previewAct` goes beside it too and touches no host state)
+    - One flush is one port message (a `batch` when it holds several), so a snapshot here is a whole frame
     - Control signals bypassing rpcGate
     - Host close() racing with in-flight RPCs and queued rAF flushes
     - Bidirectional async FIFO MessagePort channels (h2g, g2h)
@@ -32,8 +34,8 @@ VARIABLES
   heldAt,            \* host.ts:147 `heldAt` (revision of `held`)
   pendingSnapshot,   \* host.ts:148 `pendingSnapshot`: [tag |-> "none"] or [tag |-> "some", ...]
   closed,            \* host.ts:140 `closed`
-  rpcPending,        \* RPCs received by host waiting on rpcGate (set)
-  rpcActive,         \* Single RPC currently holding rpcGate ([tag |-> "none"] or [tag |-> "rpc", ...])
+  rpcPending,        \* RPCs received by host: commands waiting on rpcGate, reads being answered (set)
+  rpcActive,         \* Single command currently holding rpcGate ([tag |-> "none"] or [tag |-> "rpc", ...])
   controlHandled,    \* Count of control signals handled by host
   controlBypassed,   \* TRUE if a control signal was handled while rpcActive.tag /= "none"
   postCloseSent,     \* TRUE if any message was sent to h2g after closed = TRUE
@@ -306,19 +308,19 @@ HostRecvMsg ==
              /\ pendingSnapshot' = [tag |-> "some", kind |-> "snapshot", reason |-> "resync",
                                     rev |-> r, history |-> w, delta |-> NoDelta]
              /\ UNCHANGED <<hostRev, line, rpcPending, rpcActive, controlHandled, controlBypassed>>
-        ELSE \* msg.kind = "rpc" (host.ts:358-420): forked fiber waits on rpcGate
+        ELSE \* msg.kind = "rpc": forked fiber, a command's waiting on rpcGate, a read's not
           /\ rpcPending' = rpcPending \cup {msg}
           /\ UNCHANGED <<hostRev, line, held, heldAt, pendingSnapshot, rpcActive,
                          controlHandled, controlBypassed>>
   /\ UNCHANGED <<closed, postCloseSent, h2g, guestRev, guestHistory, guestHistoryAt,
                  guestHistGen, guestPendingRpcs, nextReqId, controlsSent, ackViolation>>
 
-\* 8. Host acquires rpcGate for one waiting RPC (host.ts:377 rpcGate.withPermits(1))
+\* 8. Host acquires rpcGate for one waiting command (rpcGate.withPermits(1))
 HostStartRpc ==
   /\ ~closed
   /\ rpcActive.tag = "none"
-  /\ rpcPending /= {}
   /\ \E rpc \in rpcPending :
+       /\ rpc.method = "command"
        /\ rpcActive' = rpc
        /\ rpcPending' = rpcPending \ {rpc}
   /\ UNCHANGED <<hostRev, line, held, heldAt, pendingSnapshot, closed,
@@ -376,27 +378,27 @@ HostFinishCommandStale ==
                  guestRev, guestHistory, guestHistoryAt, guestHistGen,
                  guestPendingRpcs, nextReqId, controlsSent, ackViolation>>
 
-\* 11. Host finishes an `earlier` RPC locally (host.ts:311-317 answerEarlier, 380-394 onSuccess)
+\* 11. Host answers an `earlier` RPC locally, whatever command holds the gate (answerEarlier, onSuccess)
 HostFinishEarlier ==
   /\ ~closed
-  /\ rpcActive.tag = "rpc"
-  /\ rpcActive.method = "earlier"
-  /\ LET before  == rpcActive.before
-         at      == IndexOf(line, before)
-         canLoad == (at > 1) /\ (Len(held) > 0) /\ (held[1] = before)
-         entries == IF canLoad THEN <<line[at - 1]>> ELSE <<>>
-         newHeld == IF canLoad THEN entries \o held ELSE held
-         ackMsg  == [kind |-> "ack", reqId |-> rpcActive.reqId, ok |-> TRUE,
-                     needRev |-> 0, entries |-> entries]
-     IN /\ held' = newHeld
-        /\ rpcActive' = NoRpc
-        /\ IF FlushOnAck /\ pendingSnapshot.tag = "some" THEN
-             /\ h2g' = h2g \o <<pendingSnapshot, ackMsg>>
-             /\ pendingSnapshot' = NoPending
-           ELSE
-             /\ h2g' = Append(h2g, ackMsg)
-             /\ pendingSnapshot' = pendingSnapshot
-  /\ UNCHANGED <<hostRev, line, heldAt, closed, rpcPending, controlHandled, controlBypassed, postCloseSent, g2h,
+  /\ \E rpc \in rpcPending :
+     /\ rpc.method = "earlier"
+     /\ rpcPending' = rpcPending \ {rpc}
+     /\ LET before  == rpc.before
+            at      == IndexOf(line, before)
+            canLoad == (at > 1) /\ (Len(held) > 0) /\ (held[1] = before)
+            entries == IF canLoad THEN <<line[at - 1]>> ELSE <<>>
+            newHeld == IF canLoad THEN entries \o held ELSE held
+            ackMsg  == [kind |-> "ack", reqId |-> rpc.reqId, ok |-> TRUE,
+                        needRev |-> 0, entries |-> entries]
+        IN /\ held' = newHeld
+           /\ IF FlushOnAck /\ pendingSnapshot.tag = "some" THEN
+                /\ h2g' = h2g \o <<pendingSnapshot, ackMsg>>
+                /\ pendingSnapshot' = NoPending
+              ELSE
+                /\ h2g' = Append(h2g, ackMsg)
+                /\ pendingSnapshot' = pendingSnapshot
+  /\ UNCHANGED <<hostRev, line, heldAt, closed, rpcActive, controlHandled, controlBypassed, postCloseSent, g2h,
                  guestRev, guestHistory, guestHistoryAt, guestHistGen,
                  guestPendingRpcs, nextReqId, controlsSent, ackViolation>>
 

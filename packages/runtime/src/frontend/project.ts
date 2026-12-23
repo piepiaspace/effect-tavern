@@ -276,7 +276,8 @@ export const snapshotAt = ({ node, compiledState, empty, catalogs, resolveTarget
 }
 
 /** The run in flight as a view sees it: under `parentId` at the floor after `parentNumber` (0 for a root), its node
- *  once `pending` is written (`history.ts` `readerLine`), with what that node's facts emitted and told so far. */
+ *  once `pending` is written (`history.ts` `readerLine`), with the state that node leaves and what its facts emitted
+ *  and told so far. */
 export const inFlightDraft = (input: {
   readonly runId: string
   readonly phase: Phase
@@ -293,6 +294,8 @@ export const inFlightDraft = (input: {
   input: { text: input.input.text, ...(input.input.note ? { note: input.input.note } : {}) },
   text: input.text,
   nodeId: input.pending?.id ?? null,
+  state: input.pending?.state ?? null,
+  derived: input.pending ? (input.pending.derived ?? {}) : null,
   events: input.pending?.events ?? [],
   told: input.pending?.told ?? [],
 })
@@ -300,11 +303,12 @@ export const inFlightDraft = (input: {
 /**
  * Shared interactivity rule across GUI and CLI: only active head persistent views
  * (`latest`, `dock`, `stream`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
+ * It is where the view stands, never whether a run is in flight: that is the status's `busy`.
  */
 export const isViewInteractive = (
   view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
-  at: { readonly head: boolean; readonly busy?: boolean },
-): boolean => at.head && !at.busy && (effectiveSurface(view) !== "inline" || effectiveResidency(view) === "latest")
+  at: { readonly head: boolean },
+): boolean => at.head && (effectiveSurface(view) !== "inline" || effectiveResidency(view) === "latest")
 
 export interface FrontendPreviewInput {
   readonly views: readonly ViewSpec[]

@@ -135,6 +135,8 @@ test("same-frame snapshot, draft delta, status, and history resync stay monotoni
         targetNumber: 1,
         input: { text: "hi" },
         nodeId: null,
+        state: null,
+        derived: null,
         phase,
         text,
         events: [],
@@ -183,8 +185,8 @@ test("same-frame snapshot, draft delta, status, and history resync stay monotoni
   fills.length = 0
   host.pushSnapshot("update", makeSnap("XYZW", "r.3", "narrate"))
   host.pushStatus({ phase: "polish", busy: true, streaming: false, runId: "run-1" })
-  await waitUntil(() => fills.length >= 3)
-  assert.deepEqual(fills, ["snap:polish:XYZW", "status:polish", "snap:polish:XYZW"])
+  await waitUntil(() => fills.length >= 2)
+  assert.deepEqual(fills, ["status:polish", "snap:polish:XYZW"], "one frame, told once")
 
   // 4. Snapshot draft "AB", then delta to "XY", then guest history resync -> resync preserves "XY" (never reverts to "AB")
   fills.length = 0
@@ -206,8 +208,8 @@ test("same-frame snapshot, draft delta, status, and history resync stay monotoni
   host.pushSnapshot("update", makeSnap("A", "r.5", "narrate"))
   host.pushDraft(draftA)
   host.pushDraftText("run-1", "AB")
-  await waitUntil(() => fills.length >= 2)
-  assert.deepEqual(fills, ["snap:narrate:AB", "snap:narrate:AB"])
+  await waitUntil(() => fills.length >= 1)
+  assert.deepEqual(fills, ["snap:narrate:AB"])
 
   // 6. pushComposer("new", "n") -> guest resync preserves composer (never reverts to "")
   host.close()
@@ -234,6 +236,8 @@ test("randomized interleavings of snapshot, draft, draftText, status, composer, 
     targetNumber: 1,
     input: { text: "hi" },
     nodeId: null,
+    state: null,
+    derived: null,
     phase,
     text,
     events: [],
