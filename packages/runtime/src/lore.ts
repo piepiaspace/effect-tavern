@@ -15,15 +15,29 @@ export const policy = (source: "card" | "pack", p: ContextPolicy = {}) => ({
 })
 
 export const EntrySection = Schema.Struct({
-  id: Schema.String,
-  title: Schema.optionalKey(Schema.String),
+  id: Schema.String.annotate({
+    description: "Unique section ID within this entry, addressed as <entryId>#<sectionId>.",
+  }),
+  title: Schema.optionalKey(Schema.String.annotate({ description: "Heading shown for this on-demand section." })),
   text: Schema.String,
 })
 export const entryFields = {
   id: Schema.String,
-  title: Schema.optionalKey(Schema.String),
-  summary: Schema.optionalKey(Schema.String),
-  judge: Schema.optionalKey(Schema.String), // on_demand only: one line the decision model reads to surface it (#314)
+  title: Schema.optionalKey(
+    Schema.String.annotate({ description: "Display name of the entry, included as subject context during lookup." }),
+  ),
+  summary: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Catalog description of the entry identity, content, or scope, used for retrieval without reading its body.",
+    }),
+  ),
+  judge: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Custom yes/no question replacing default relevance for on-demand retrieval. Title and summary remain available as context. Use unlock for deterministic access control.",
+    }),
+  ),
   enabled: Schema.optionalKey(Schema.Boolean),
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
   sections: Schema.optionalKey(Schema.Array(EntrySection)),

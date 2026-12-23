@@ -1,9 +1,5 @@
-// The polish engine (issues #3, #267, #320): code finds sentences/spans of a turn's prose that hit the lexicon or
-// repeat across recent turns, so one targeted call can rewrite those and nothing else. Pure: no model, no session.
-// Each lexicon entry's `pattern` is a standard JS RegExp (plain text is valid RegExp), scanned per unmasked narration
-// segment inside each sentence so matches never cross sentence bounds or enter dialogue (「」, 『』, “”, ‘’). Short
-// mid-sentence scare-quotes (“异常”) remain visible. A hit marks its whole sentence with exact coordinates into the
-// prose, and adjacent hit sentences in the same paragraph can be merged into one `<target>` sentence group.
+// Pure polish engine (#3, #267, #320). RegExp rules scan narration within sentence and dialogue-mask boundaries.
+// Hits mark exact sentence coordinates. Adjacent hits in a paragraph may merge into one target group.
 import { Schema } from "effect"
 
 export const POLISH_TAGS = ["cliche", "filler", "density", "tone"] as const
@@ -45,7 +41,10 @@ export type PolishScope = typeof PolishScope.Type
 export const PolishJudge = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
-  judge: Schema.String,
+  judge: Schema.String.annotate({
+    description:
+      "Yes/no criterion evaluated outside character dialogue over the selected tail or paragraph. Spans above HI become rewrite targets.",
+  }),
   scope: Schema.optionalKey(PolishScope),
   enabled: Schema.optionalKey(Schema.Boolean),
 })

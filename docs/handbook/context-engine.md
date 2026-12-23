@@ -15,14 +15,40 @@ The Context Engine keeps three planes distinct (after Obelisk's evidence separat
 
 ## Choosing where a fact belongs
 
-| Role in the story                                    | Mechanism                                                        | Boundary                                                                                                                                        |
-| ---------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Immediate voice, rhythm, and active exchange         | Recent transcript (`Budget`)                                     | Stride-aligned slice of `projectModelTranscript`; silent steps fold into `<world_interlude>`.                                                   |
-| Exact wording of an earlier promise or clue          | `StoryContextPort` (`history_search` / `history_read`)           | Branch-isolated to `ancestors(anchorNodeId)`, capped at `MAX_EVIDENCE_BYTES` (`32 KiB`).                                                        |
-| Observable world facts, inventory, chapter rules     | `Card.state` + `Card.logic` (`x-hidden`, `x-authority: "logic"`) | `x-hidden` hides from player and `narrate` (`record` still reads/writes); `x-authority: "logic"` restricts writes to `card.logic`.              |
-| Authored world background and progressive secrets    | `Card.lore` (`unlock`, `offer`, `sections`)                      | `unlock` is a monotone branch floor; `offer` is a per-turn window; `sections` (`card:<id>#<sec>`) load on demand once the parent is accessible. |
-| Authored multi-act plot structure                    | `Card.storybook` (`knots` & `diverts`)                           | Active knots project into `<storybook>` without spoilers; `when` settles in `0ms`, `cue` via `DecisionModel`.                                   |
-| Evolving relationships and revisable interpretations | `Notes` (`Dream`)                                                | Key (`1..4` segments), `≤ 200`-char summary, `≤ 16 KiB` body, up to `32` branch-checked `turnRefs`. Never gates conditions.                     |
+| Role in the story                                    | Mechanism                                                        | Boundary                                                                                                                           |
+| ---------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Immediate voice, rhythm, and active exchange         | Recent transcript (`Budget`)                                     | Stride-aligned slice of `projectModelTranscript`; silent steps fold into `<world_interlude>`.                                      |
+| Exact wording of an earlier promise or clue          | `StoryContextPort` (`history_search` / `history_read`)           | Branch-isolated to `ancestors(anchorNodeId)`, capped at `MAX_EVIDENCE_BYTES` (`32 KiB`).                                           |
+| Observable world facts, inventory, chapter rules     | `Card.state` + `Card.logic` (`x-hidden`, `x-authority: "logic"`) | `x-hidden` hides from player and `narrate` (`record` still reads/writes); `x-authority: "logic"` restricts writes to `card.logic`. |
+| Authored world background and progressive secrets    | `Card.lore` (`summary`, `judge`, `unlock`, `offer`, `sections`)  | `summary` describes catalog scope; `judge` supplies a semantic relevance question; `unlock` is deterministic access control.       |
+| Authored multi-act plot structure                    | `Card.storybook` (`knots` & `diverts`)                           | Active knots project into `<storybook>` without spoilers; `when` settles in `0ms`, `cue` via `DecisionModel`.                      |
+| Evolving relationships and revisable interpretations | `Notes` (`Dream`)                                                | Key (`1..4` segments), `≤ 200`-char summary, `≤ 16 KiB` body, up to `32` branch-checked `turnRefs`. Never gates conditions.        |
+
+## On-demand lore and retrieval
+
+`lookup` decides which readable lore entries and dormant notes are useful for the current turn. With player input, `<input>` is the focus. When a previous scene exists, `<scene>` is supplied as nearby context for references and continuity. Details that ended in that scene do not become independent reasons to recall an entry. Inputless turns that introduce world facts consider only entries with a custom `judge`, together with dormant notes.
+
+An on-demand entry has three separate controls:
+
+- **`summary` describes the subject.** It appears in the catalog and is sent with the title as context for a relevance decision. It should identify the entry's subject, contents, or scope without requiring the body to be opened. It is not itself a trigger rule.
+- **`judge` replaces the default relevance question.** It is evaluated against the current input and recent scene. The entry's title and summary remain available while the custom question is evaluated. A bare mention of a name does not bypass the question.
+- **`unlock` controls deterministic access.** It decides whether the entry can be read at all. It is separate from semantic relevance, so a model cannot use a `judge` answer to open a locked entry.
+
+For example, a setting entry might be described like this:
+
+```yaml
+- id: imperial-archive
+  title: Imperial Archive
+  summary: Records of provincial taxes, including the northern provinces and their exemptions.
+  judge: Is the current exchange asking about, investigating, or relying on a provincial tax record?
+  unlock: { all: [] }
+  layers:
+    - The northern provinces file harvest levies separately from port duties.
+```
+
+Here the summary helps identify the subject, the judge defines the relevance question, and `unlock` makes the record accessible. If `summary` is absent and no `judge` is supplied, the retrieval subject can include a short excerpt from the entry body as a fallback clue. The body itself remains available only through the normal read-and-deliver path.
+
+Sections are separately addressable retrieval candidates. A section under a nonresident parent can be delivered only if the parent is accessible. If that parent has a `judge`, choosing the child also requires the parent question to hold. When the parent is already resident, the section can be considered on its own. These rules apply to both the quick decision pass and the deeper lookup pass.
 
 ## Dreaming: Verify → Enrich → Organize (`dream.ts`)
 
@@ -49,6 +75,6 @@ Check five conditions in order when a remembered detail fails to surface:
 
 1. **Branch lineage:** `Notes` fold `noteOps` along `root → anchorNodeId`; sibling branches do not share post-fork notes.
 2. **Dormancy rule:** A note enters `lookup` **only when at least one of its `turnRefs` lies outside the active narrate window**. While all cited turns remain inside the window, `narrate` already sees the original prose. Raising `routing.budget.ceiling` keeps more verbatim text and shrinks the dormant pool accordingly.
-3. **Turn recall gate (`pre-turn.ts`):** Turns with player input consider unread `on_demand` lore/sections and dormant notes; inputless turns that told world facts (`logic.act` `narrative` or command `facts`) consider only `judge`-bearing lore and dormant notes; silent internal steps skip `lookup`.
-4. **Peek vs delivery:** Small pools (`≤ 256` catalog units, `≤ 10,000` chars, `≤ 64` dormant notes) settle in one `DecisionModel` probability pass (`p > 0.5`, top 8 each). Larger pools or `agent` lookup inspect via `notes_read` / `lore_read`—which disclose nothing on their own—and must list chosen items in `commit({ deliver, recallNotes })`.
+3. **Turn recall gate (`pre-turn.ts`):** Turns with player input consider unread `on_demand` lore/sections and dormant notes. Inputless turns that told world facts (`logic.act` `narrative` or command `facts`) consider `judge`-bearing lore and dormant notes; silent internal steps skip `lookup`.
+4. **Decision, inspection, and delivery:** A native `DecisionModel` may evaluate the readable candidate set when it fits the separate decision-request budget. The catalog display budget controls only how much of the directory is shown in the slow path. An uncertain quick decision can escalate to lookup; `notes_read` / `lore_read` are read-only probes, and selected items are delivered only at final commit. `direct` and `agent` execution remain the frozen pipeline choice.
 5. **Frozen replay:** `Turn.recalledNotes` records the `bodyHash` used on that turn. `retry`, `reword`, and `edit` reuse that snapshot; `swipe` or a new turn runs fresh `lookup`.

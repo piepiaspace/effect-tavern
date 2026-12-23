@@ -54,7 +54,12 @@ export const Theater = Schema.Struct({
   on: Schema.optionalKey(Schema.Boolean), // default true
   trigger: Schema.optionalKey(Schema.Literals(["demand", "turn"])), // default "turn"
   surface: Schema.optionalKey(Schema.Literals(["theater", "composer"])), // default "theater"
-  judge: Schema.optionalKey(Schema.String), // automatic theater only: semantic skip gate (#314)
+  judge: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        'Optional yes/no question evaluated over <scene> and <input> for automatic theaters (trigger: "turn"). Skips generation only on a clear no (p < LO).',
+    }),
+  ),
 })
 export type Theater = typeof Theater.Type
 

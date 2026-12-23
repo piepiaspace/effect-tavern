@@ -64,8 +64,10 @@ Static framing (`<standing_context>`, `fiction`, `narrate.head`) sits at the hea
 
 `DecisionModel` handles low-cost yes/no and scoring checks (`lookup` fast pass, `theater.judge`, `storybook` `cue` diverts, `polish` echo/guard prechecks):
 
-- `native` uses a token-probability driver (Google, OpenAI, or TypeSafe); `llm` queries a chosen `(provider, model)` pair for semantic judges (native-only prechecks skip `llm`).
-- **Cooldown (`backoff:blocked`):** On native full-text probes, a block halts further full-text probes on that turn. Two consecutive blocked marks on the same `(branch, connection)` start a 5-turn session cooldown; a passing probe or connection switch resets the streak. Explicit capability calls ignore ancestor cooldowns.
+- It calls a dedicated probability service through the Google, OpenAI, or TypeSafe driver. The configuration names its `driver`, `model`, optional `url`, vault `secret`, `proxy`, and custom `headers`, with `enabled` controlling whether it runs. Settings keep this connection separate from stage models and test it with a real judgment request.
+- Lookup sends each entry's title and summary alongside the relevance question. A custom `judge` replaces that question while preserving the entry's identity. With player input, the most recent scene supplies reference context. Request-size limits, uncertain answers, cooldowns, or decision failures hand the same accessible candidates to the `lookup` language model.
+- Upgrading removes saved LLM decision targets and drops the old `mode` field from dedicated configurations. Existing language-model connections and stage routing stay in place.
+- **Cooldown (`backoff:blocked`):** On full-text decision probes, a block halts further full-text probes on that turn. Two consecutive blocked marks on the same `(branch, connection)` start a 5-turn session cooldown; a passing probe or connection switch resets the streak. Explicit capability calls ignore ancestor cooldowns.
 - **Conservative fallback:** Unsettled `lookup` passes fall through to the stage `lookup` model; `theater.judge` skips nothing without a clear verdict; `cue` diverts hold the current knot without a positive verdict while pure `when` diverts still settle.
 
 ## `Pack` and `Polish`

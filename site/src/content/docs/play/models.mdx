@@ -22,12 +22,13 @@ Pair a flagship prose model for `narrate` with a fast, high-discipline model for
 
 ## The decision model
 
-`DecisionModel` is a dedicated structured-judgment layer beside narration, supporting two modes:
+`DecisionModel` calls a dedicated probability-judgment API (`google` Gemini Decisions, `openai` Decisions, or `typesafe` Jev). It sends a state document and typed questions, and receives probabilities without generating prose.
 
-- **Native mode (`mode: "native"`)**: Calls native probability-judgment APIs (`google` Gemini Decisions, `openai` Decisions, `typesafe` Jev), taking a single state document and typed questions to return probabilities with zero prose generation.
-- **LLM mode (`mode: "llm"`)**: Routes the same structured checks through any configured provider and language model.
+Open **Decision model** in model settings to enable it, choose its service, and enter the model ID. Select a vault key and set a custom address or proxy when needed. The connection test sends a real judgment request. This connection has its own settings alongside the language-model providers.
 
-Lookup can use it to select entries and dormant notes from a small catalog with zero LLM calls; it is shown the current scene only when a dormant note or an entry's `judge` needs it, and when it cannot decide (blocked, cooling down, or an error) the lookup model takes over, choosing from the same candidates; automatic theaters and semantic polish can use author-defined criteria, and external storybooks use it post-turn to evaluate semantic `cue` diverts (if unconfigured or blocked, the active knot stays put).
+Lookup can use it to select entries, sections, and dormant notes without a language-model lookup call. Each entry keeps its title and summary alongside the relevance question or custom `judge`. The most recent scene supplies background for understanding the current input. Uncertain answers, request limits, blocks, cooldowns, or errors hand the same accessible candidates to the lookup language model. Automatic theaters and semantic polish also use author-defined criteria. Storybooks evaluate semantic `cue` diverts after a turn, keeping the active knot when no clear positive verdict is available.
+
+Upgrading clears saved LLM decision targets. Dedicated-service settings are preserved, and language-model connections and stage routing stay in place.
 
 ## Hats
 

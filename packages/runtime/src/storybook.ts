@@ -17,7 +17,12 @@ export const Divert = Schema.Struct({
   /** Deterministic gate over card.state, events, and card.logic.derive (/derived/*); 0 LLM cost. */
   when: Schema.optionalKey(Cond),
   /** Semantic transition criterion evaluated post-turn (looking backward at the completed <scene>). */
-  cue: Schema.optionalKey(Schema.String),
+  cue: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Post-turn yes/no condition evaluated over the settled <scene> and <input>. Fires the divert only on a clear yes (p > HI).",
+    }),
+  ),
 })
 export type Divert = typeof Divert.Type
 

@@ -6,7 +6,7 @@ Source of truth: `packages/runtime/src/{card,state,state-check,state-authority,p
 
 | Card Field                                                       | Stages That Read It                                                                                                                                                                                                                                         |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `persona`, fixed head entries (`activation: always`, `at: head`) | Shared `<standing_context>` cached prefix across all LLM stages. Independent `DecisionModel` reads `<world>` (effective `persona` + card-owned fixed head entries only).                                                                                    |
+| `persona`, fixed head entries (`activation: always`, `at: head`) | Shared `<standing_context>` cached prefix across all LLM stages. The lookup decision receives the current `<scene>` and `<input>` with its candidate subjects.                                                                                              |
 | Fixed tail entries (`activation: always`, `at: tail`)            | `narrate` tail only (unsectioned, model-readable).                                                                                                                                                                                                          |
 | `fiction`                                                        | `narrate` only                                                                                                                                                                                                                                              |
 | `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` (offers), `narrate` (delivered text)                                                                                                                                                                                 |
@@ -34,10 +34,12 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 - A nameless swordsman can have just `persona.text`. If the card uses `{{user}}`, this identity leaves it unbound while active (`unnamed-persona`, one warning per card).
 - On ensemble or novel cards where the player directs the narrator, set `hasPlayerCharacter: false`. Declaring `persona` (`persona-without-player`) or referencing `{{user}}` (`unbound-user`) then raises a warning (`persona` stays inactive and `{{user}}` remains literal).
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
-  - `judge` (model-readable `on_demand` only): one line `DecisionModel` reads to surface the entry; never matched literally or shown in the catalog.
+  - `judge` (model-readable `on_demand` only): a custom yes/no relevance question that replaces the default question; it is evaluated with the entry title and summary as context, and is never matched literally or shown in the catalog.
+  - `summary` describes the entry's identity, contents, or scope in the lookup catalog. It is supplied with the title as subject context before the body is read, and does not determine when the entry is relevant. If neither `summary` nor `judge` is supplied, lookup may use a short body excerpt as fallback subject context.
+  - `unlock` is deterministic access control. A locked entry is excluded regardless of its summary or a model's relevance judgment. Use it for state-dependent availability, while `judge` answers semantic relevance.
   - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into `<standing_context>`; any `sections` remain available to `lookup`.
   - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) enter `narrate` tail only.
-  - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) expose `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) to `lookup` once the parent entry is readable or pinned.
+  - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) expose `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) to `lookup` once the parent entry is readable or pinned. A child under a nonresident parent with a `judge` can be selected only when the parent's question also holds. When the parent is already resident, its sections are evaluated independently.
 - **Writing packs (`Layer`, `.pack.json` / `.yaml`):** Each story selects at most one pack. Pack entries may declare a bounded palette `tag` (`perspective` ≤ 4, `echo` ≤ 2, `agency` ≤ 2, `length` ≤ 3; at most 1 enabled entry per tag). Validate with `tavern pack check <file>`.
 
 ### 2. `fiction`: Characters, Cast & State Bands
@@ -98,8 +100,8 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`
 
 - `{ id, title?, summary?, judge?, layers: string[], sections?: [{ id, title?, text }], unlock, offer?, condition?, group?, access?, activation?, residency? }`.
-- Give every entry and section an explicit `title`, plus `summary` when `lookup` needs directory guidance.
-- **`unlock` (monotone floor):** single `Cond` (layer 1) or `Cond[]` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked.
+- Give entries and sections explicit titles. An entry's `summary` describes its subject in the lookup catalog. For example, `summary: "Records of provincial taxes, including northern exemptions."` can identify a broad entry, while `judge: "Is the current exchange asking about or relying on a provincial tax record?"` can define when it matters. Both fields are optional when their runtime roles are not needed.
+- **`unlock` (monotone access floor):** single `Cond` (layer 1) or `Cond[]` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked. This deterministic gate decides what can be read and is independent of the semantic `judge` question.
 - **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`; opens `current + 1` for that turn.
 - **`ContextPolicy` defaults:** `access: { model: true, player: false }`, `activation: "on_demand"`, `residency: "window"` (`"window" | "permanent" | "turn"`).
 
