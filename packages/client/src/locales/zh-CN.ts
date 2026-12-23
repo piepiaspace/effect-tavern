@@ -212,8 +212,6 @@ const zh = {
     clearText: "清空",
     retryCompare: "重新生成并对比",
     runSettings: "运行设置",
-    editLine: "修改这句",
-    copyLine: "复制这句",
     copyReply: "复制回复",
     retry: "重新生成",
     supply: "亲自写这条回复",

@@ -8,6 +8,7 @@ import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { registry } from "./atom.ts"
 import * as chat from "./chat-state.ts"
+import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import { incident } from "./chat-wire.ts"
 import { open } from "./pages.ts"
 import { reading } from "./reading.ts"
@@ -43,7 +44,7 @@ export const newChat = (): Promise<void> => {
   if (
     registry.get(chat.running) ||
     registry.get(homeDrafts)[t.id] ||
-    Object.keys(registry.get(chat.draftSettings)[t.id] ?? {}).length
+    Object.keys(registry.get(draftSettings)[t.id] ?? {}).length
   )
     return add("chat")
   focusComposer()
@@ -61,7 +62,7 @@ export const openChat = (id: StoryId): Promise<void> =>
  *  went elsewhere meanwhile is left where it went (the conversation is in the list). */
 export const sendFirst = (input: ChatInput): Promise<void> => {
   const t = tab()
-  const settings = registry.get(chat.draftSettings)[t.id] ?? {}
+  const settings = registry.get(draftSettings)[t.id] ?? {}
   if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
   void chat.begin(input, settings, (id) => {
     void chat.fetchChats().catch(() => {})
@@ -75,7 +76,7 @@ export const askAssistant = (line: string): Promise<void> => {
   const shown = add("chat")
   const { id } = tab()
   setHomeDraft(id, line)
-  chat.setDraftSettings(id, { mode: "agent" })
+  setDraftSettings(id, { mode: "agent" })
   return shown
 }
 

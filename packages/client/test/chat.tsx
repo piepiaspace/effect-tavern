@@ -7,18 +7,8 @@ import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
-import {
-  draftSettings,
-  failure,
-  held,
-  lines,
-  lost,
-  outgoing,
-  reattach,
-  run,
-  running,
-  setLine,
-} from "../src/chat-state.ts"
+import { failure, held, lost, outgoing, reattach, run, running } from "../src/chat-state.ts"
+import { draftSettings, lines, setLine } from "../src/chat-lines.ts"
 import { calls, listChats, patchChat } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
@@ -387,6 +377,56 @@ runBrowserFixture(async ({ check, post }) => {
   for (const path of ["", `/${id}/commands`, `/${id}/run`])
     check(requests.includes(`/api/chats${path}?answers=1`), `the browser answers approvals on ${path}`)
   close()
+  await quiet()
+  // A sent line is revised in the composer, as a story's is (composer-box.tsx).
+  const line = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
+  const strip = () => document.querySelector<HTMLElement>(".chat-composer .attach.revise")
+  const typeLine = async (value: string) => {
+    line().value = value
+    line().dispatchEvent(new Event("input", { bubbles: true }))
+    await quiet()
+  }
+  const key = (init: KeyboardEventInit) =>
+    line().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }))
+  const revise = async () => {
+    button(t("app.reviseLine"))!.click()
+    await until(() => strip() && document.activeElement === line())
+  }
+  await typeLine("not sent yet")
+  await revise()
+  check(
+    line().value === "chatneedle" &&
+      strip()?.textContent?.includes(t("common.turnN", { n: 1 })) &&
+      document.activeElement === line() &&
+      document.querySelector(".chat-flow .said.revising") &&
+      !document.querySelector(".chat-flow textarea"),
+    "revising puts the line in the composer, names its turn and opens no box in the flow",
+  )
+  key({ key: "Escape" })
+  await quiet()
+  check(!strip() && line().value === "not sent yet", "Escape gives the unsent line back")
+  await revise()
+  await typeLine("chatneedle, revised")
+  await patchChat(id, { settings: { agentPrompt: "Changed elsewhere" } })
+  key({ key: "Enter", ctrlKey: true })
+  check(await until(() => registry.get(failure)?.code === "stale-revision"), "a stale revision is refused")
+  await quiet()
+  check(strip() && line().value === "chatneedle, revised", "a refused revision keeps its words and its turn")
+  const siblings = registry.get(held)!.log.nodes.size
+  key({ key: "Enter", ctrlKey: true })
+  check(
+    await until(() => !registry.get(running) && registry.get(held)!.log.nodes.size === siblings + 1),
+    "the revised line is sent as a version of its turn",
+  )
+  await quiet()
+  check(
+    document.querySelectorAll(".chat-flow .said").length === 1 &&
+      document.querySelector(".chat-flow .said")?.textContent === "chatneedle, revised" &&
+      !strip() &&
+      line().value === "not sent yet",
+    "the version stands in the turn's place, and the displaced line is back",
+  )
+  setLine(id, "")
   await run({ kind: "checkout", node: null })
   await quiet()
   check(

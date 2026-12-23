@@ -6,7 +6,7 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { registry } from "./atom.ts"
-import { revising, withdraw } from "./composition.ts"
+import { landRevise, withdraw } from "./composition.ts"
 import { stories } from "./library.ts"
 import { latest } from "./reading-line.ts"
 import {
@@ -158,7 +158,7 @@ const clearDraft = (): void => {
 }
 const landDraft = (revision: boolean): void => {
   clearDraft()
-  if (revision) registry.set(revising, null)
+  if (revision) landRevise()
   registry.set(error, null)
 }
 const clearTurn = (): void => {

@@ -2,6 +2,7 @@ import type { ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import { registry } from "./atom.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import * as chat from "./chat-state.ts"
+import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
@@ -131,12 +132,12 @@ export const buildCommandItems = (input: BuildInput) => {
   const held = registry.get(chat.held)
   const local =
     tab?.chat === "draft"
-      ? registry.get(chat.draftSettings)[tab.id]
+      ? registry.get(draftSettings)[tab.id]
       : tab && held?.id === tab.chat
         ? held.settings
         : undefined
   const patch = (settings: ChatSettingsPatch) => {
-    if (tab?.chat === "draft") chat.setDraftSettings(tab.id, settings)
+    if (tab?.chat === "draft") setDraftSettings(tab.id, settings)
     else if (tab && held && held.id === tab.chat)
       void chat.change(held.id, { settings }).catch(() => notify.error(t("chat.changeFailed")))
   }

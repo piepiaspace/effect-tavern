@@ -213,8 +213,6 @@ const en: Dict = {
     clearText: "Clear",
     retryCompare: "Regenerate and compare",
     runSettings: "Run settings",
-    editLine: "Edit this line",
-    copyLine: "Copy this line",
     copyReply: "Copy the reply",
     retry: "Ask again",
     supply: "Write the reply yourself",

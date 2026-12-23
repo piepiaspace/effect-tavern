@@ -71,7 +71,7 @@ export const latest = Atom.make((get) => {
 })
 
 /** A node's name in the chrome: its place on the reading line, or its id when it is off the line. */
-export const turnOf = (line: readonly Node[], id: Id): string => {
+export const turnOf = (line: readonly { readonly id: Id }[], id: Id): string => {
   const i = line.findIndex((n) => n.id === id)
   return i >= 0 ? t("common.turnN", { n: i + 1 }) : `#${id}`
 }

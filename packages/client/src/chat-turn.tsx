@@ -1,12 +1,15 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
-import { imeController } from "./ime.ts"
-import { autosize } from "./autosize.ts"
-import { openCalls } from "./chat-pages.ts"
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { closable } from "./back.ts"
+import { ProseEditor } from "./prose-editor.tsx"
+import { Said } from "./said.tsx"
+import { page } from "./tab-state.ts"
+import { focusComposer, openCalls } from "./chat-pages.ts"
 import { registry } from "./atom.ts"
-import { held, running, run, type Ask } from "./chat-state.ts"
+import { reviseLine } from "./chat-lines.ts"
+import { held, isRevisingLine, running, run, type Ask } from "./chat-state.ts"
 import { ThoughtChain } from "./chat-thought-chain.tsx"
 import { ChatFault, statusText } from "./chat-fault.tsx"
 import { ask } from "./controls.tsx"
@@ -19,55 +22,17 @@ import { Compare } from "./chat-compare.tsx"
 import { replyText, summaryRows } from "./chat-view.ts"
 import { useNames } from "./chat-trace.tsx"
 import { copyText } from "./host.ts"
-import { Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Trash } from "./icons.tsx"
+import { Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Trash } from "./icons.tsx"
 
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
 type Turn = ChatTurn | ChatLiveTurn
 
-/** A text box over a line or a reply, kept or let go (the story reader's `.editor`). */
-const Editor = (props: { value: string; label: string; onKeep: (text: string) => void; onCancel: () => void }) => {
-  const [text, setText] = createSignal(untrack(() => props.value)) // the box starts from it, then is the player's
-  const submit = () => {
-    const value = text()
-    if (!value.trim()) return false
-    props.onKeep(value)
-    return true
-  }
-  const ime = imeController(() => untrack(submit))
-  onSettled(() => ime.dispose)
-  return (
-    <div class="editor-wrap">
-      <textarea
-        class="editor"
-        ref={[autosize(text), (el) => queueMicrotask(() => el.focus())]}
-        value={text()}
-        aria-label={props.label}
-        onInput={(e) => setText(e.currentTarget.value)}
-        onCompositionStart={ime.compositionStart}
-        onCompositionEnd={ime.compositionEnd}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !e.isComposing && !ime.compositionActive()) props.onCancel()
-          else ime.keyDown(e)
-        }}
-      />
-      <div class="editkeys">
-        <button type="button" class="icon" aria-label={t("common.cancel")} onClick={() => props.onCancel()}>
-          <Close />
-        </button>
-        <button
-          type="button"
-          class="icon"
-          aria-label={t("common.save")}
-          disabled={!text().trim()}
-          onClick={() => props.onKeep(text())}
-        >
-          <Check />
-        </button>
-      </div>
-    </div>
-  )
+/** The reply rewritten in place, as a story's prose is; the system's back lets it go, as Escape does. */
+const Supply = (props: { text: string; onDone: (text?: string) => void }) => {
+  onSettled(() => closable({ steps: () => (page() === "chat" ? 1 : 0), close: () => props.onDone() }))
+  return <ProseEditor text={props.text} label={t("chat.supply")} onDone={props.onDone} />
 }
 
 /** What the turn's run came to: its time, its tools, its tokens, its model. */
@@ -109,7 +74,6 @@ export const TurnView = (props: {
   busy: boolean
   asks: readonly Ask[]
 }) => {
-  const [editing, setEditing] = createSignal(false)
   const [supplying, setSupplying] = createSignal(false)
   const names = read(nameTable)
   const comparing = () => props.comparing && props.versions.length > 1
@@ -121,55 +85,20 @@ export const TurnView = (props: {
   }
   return (
     <section class="chat-turn" id={`chat-node-${id()}`} data-node-id={id()} data-status={props.turn.status}>
-      <div class="spoke">
-        <Show
-          when={!editing()}
-          fallback={
-            <Editor
-              value={props.turn.input.text}
-              label={t("chat.editLine")}
-              onCancel={() => setEditing(false)}
-              onKeep={(text) => {
-                setEditing(false)
-                props.follow()
-                void run({ kind: "edit", node: id(), input: { ...props.turn.input, text } })
-              }}
-            />
-          }
-        >
-          <div class="said" data-selectable>
-            {props.turn.input.text}
-            <Show when={props.turn.input.note}>
-              {(note) => (
-                <div class="chat-note">
-                  <span>{t("composer.noteTag")}</span>
-                  {note()}
-                </div>
-              )}
-            </Show>
-          </div>
-          <span class="acts">
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("chat.editLine")}
-              disabled={props.busy}
-              onClick={() => setEditing(true)}
-            >
-              <Edit />
-            </button>
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("chat.copyLine")}
-              onClick={() => void copyText([props.turn.input.text, props.turn.input.note].filter(Boolean).join("\n"))}
-            >
-              <Copy />
-            </button>
-          </span>
-        </Show>
-      </div>
-      <Show when={!comparing()}>
+      <Said
+        input={props.turn.input}
+        canCopy
+        revising={isRevisingLine(id()) ? "text" : undefined}
+        onRevise={
+          props.busy
+            ? undefined
+            : () => {
+                reviseLine(props.conv, props.turn)
+                requestAnimationFrame(focusComposer)
+              }
+        }
+      />
+      <Show when={!comparing() && !supplying()}>
         <ThoughtChain
           turn={props.turn}
           conv={props.conv}
@@ -179,13 +108,11 @@ export const TurnView = (props: {
         />
       </Show>
       <Show when={supplying()}>
-        <Editor
-          value={replyText(props.turn)}
-          label={t("chat.supply")}
-          onCancel={() => setSupplying(false)}
-          onKeep={(text) => {
+        <Supply
+          text={replyText(props.turn)}
+          onDone={(text) => {
             setSupplying(false)
-            void run({ kind: "supply", node: id(), text })
+            if (text !== undefined) void run({ kind: "supply", node: id(), text })
           }}
         />
       </Show>

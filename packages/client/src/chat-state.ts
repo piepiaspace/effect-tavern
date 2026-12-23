@@ -6,12 +6,8 @@
 // live run draw the same turn. The listing of every conversation sits beside it, with a run on the open one shown as
 // busy at once. A draft (a tab in the chat space with nothing sent) keeps its line and its Run settings per tab until
 // the first line opens the conversation; nothing is written before then.
-import type { ChatInput, ChatMode, ChatSettings, ChatSettingsPatch, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import {
-  normalizeChatSettings,
-  normalizeChatSettingsPatch,
-  storedChatSettings,
-} from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatInput, ChatSettings, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import { storedChatSettings } from "@effect-tavern/runtime/src/chat.ts"
 import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
 import type {
   ChatFailure,
@@ -21,10 +17,11 @@ import type {
   ChatRunView,
   ChatWireCommand,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { endRevision, lines, revisions, setLine } from "./chat-lines.ts"
 import { createDeltaQueue, type DeltaQueue } from "./chat-delta.ts"
 import { sameCompletedTools } from "./chat-index.ts"
 import {
@@ -121,40 +118,41 @@ export const line = Atom.make(
   { equals: sameChatTurns },
 )
 
+/** What the reader draws: the line, cut above a revised turn while its new line is on the way (reading-line.ts `drawn`). */
+export const drawnLine = Atom.make(
+  (get) => {
+    const turns = get(line)
+    const r = get(outgoing) === null ? undefined : get(revision)
+    const at = r ? turns.findIndex((n) => n.id === r.node) : -1
+    return at < 0 ? turns : turns.slice(0, at)
+  },
+  { equals: sameChatTurns },
+)
+
 /** Per-parent sibling lookup backed by a keyed projection so adding a turn under parent P wakes only turns under P. */
 export const siblingsOf = Atom.parentIndex<ChatTurn>(() => activeLog())
 
-// ───────── Drafts ─────────
+// ───────── The revised line ─────────
 
-/** A draft's Run settings, by tab: chosen before the first line, sent with it. */
-export const draftSettings = Atom.make<Readonly<Record<number, ChatSettings>>>({}).pipe(Atom.keepAlive)
-export type DraftSettingsPatch = ChatSettingsPatch & { readonly mode?: ChatMode | null }
-export const setDraftSettings = (tab: number, patch: DraftSettingsPatch): void =>
-  registry.update(draftSettings, (m) => {
-    const next: Record<string, unknown> = { ...m[tab] }
-    const { mode, ...rest } = patch
-    for (const [key, value] of Object.entries(normalizeChatSettingsPatch(rest)))
-      if (value === null) delete next[key]
-      else next[key] = value
-    if (mode !== undefined) {
-      if (mode === "agent") next["mode"] = mode
-      else delete next["mode"]
-    }
-    return { ...m, [tab]: normalizeChatSettings(next) }
-  })
-const without = <A>(m: Readonly<Record<number, A>>, tab: number) => {
-  if (!(tab in m)) return m
-  const { [tab]: _, ...rest } = m
-  return rest
+/** The open conversation's revision. */
+export const revision = Atom.make((get) => {
+  const id = get(held)?.id
+  return id === undefined ? undefined : get(revisions)[id]
+})
+export const isRevisingLine = Atom.selector<NodeId>(() => revision()?.node ?? null)
+/** The line on its way has its node: no longer outgoing, and no longer a revision. */
+const landed = (): void => {
+  if (registry.get(outgoing) === null) return
+  registry.set(outgoing, null)
+  const h = registry.get(held)
+  if (h) endRevision(h.id)
 }
-export const dropDraft = (tab: number): void => {
-  clearHomeDraft(tab)
-  registry.update(draftSettings, (m) => without(m, tab))
+/** A revised turn no longer in the conversation leaves its words as a plain unsent line. */
+const checkRevision = (): void => {
+  const h = registry.get(held)
+  const r = registry.get(revision)
+  if (h && r && !h.log.nodes.has(r.node)) endRevision(h.id)
 }
-/** The line typed into a conversation and not sent, by conversation (for the page's life). */
-export const lines = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.keepAlive)
-export const setLine = (id: StoryId, text: string): void =>
-  registry.update(lines, (m) => (!text ? without(m, id) : m[id] === text ? m : { ...m, [id]: text }))
 
 // ───────── The listing ─────────
 
@@ -206,7 +204,7 @@ const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: C
       return
     case "attach": {
       if (frame.turn) {
-        registry.set(outgoing, null)
+        landed()
         const h = registry.get(held)
         if (frame.turn.parent !== null && (!h || !h.log.nodes.has(frame.turn.parent))) track?.onAttachGap()
       }
@@ -252,7 +250,8 @@ const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: C
         return { ...h, log, revision: frame.revision }
       })
       if (failed) track?.onApplyFailed()
-      if (frame.node?.status === "pending") registry.set(outgoing, null)
+      if (frame.node?.status === "pending") landed()
+      checkRevision()
       updateLiveStructural((l) => l && { ...l, view: foldChatRun(l.view, frame) })
       return
     }
@@ -362,7 +361,10 @@ const follow = async (
 
 const reread = async (id: StoryId, gen: number): Promise<void> => {
   const tl = await wire.readChat(id).catch(() => null)
-  if (tl && mine(gen) && registry.get(held)?.id === id) registry.set(held, fromTimeline(id, tl))
+  if (tl && mine(gen) && registry.get(held)?.id === id) {
+    registry.set(held, fromTimeline(id, tl))
+    checkRevision()
+  }
 }
 
 // ───────── The stage's conversation ─────────
@@ -381,7 +383,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   setLiveStructural(null)
   registry.set(failure, null)
   registry.set(lost, false)
-  registry.set(outgoing, null)
+  landed() // a line sent and left behind is the server's to settle
   registry.set(held, null)
   if (to === "draft") {
     const pending = opening.get(registry.get(tabs).active)
@@ -395,6 +397,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   })
   if (!tl || !mine(gen) || !valid()) return
   registry.set(held, fromTimeline(to, tl))
+  checkRevision()
   busy(to, tl.chat.busy)
   if (tl.chat.busy || tl.nodes.some((n) => n.status === "pending"))
     void follow((emit, signal) => wire.attach(to, emit, signal))
@@ -409,7 +412,8 @@ export const reattach = (): Promise<void> => {
     const tl = await wire.readChat(h.id, signal)
     if (signal.aborted) return false
     registry.set(held, fromTimeline(h.id, tl))
-    registry.set(outgoing, null)
+    landed()
+    checkRevision()
     return wire.attach(h.id, emit, signal)
   })
 }
@@ -439,7 +443,7 @@ export const run = (cmd: ChatWireCommand): Promise<void> => {
   const h = registry.get(held)
   if (!h) return Promise.resolve()
   registry.set(failure, null)
-  if (cmd.kind === "send") {
+  if (cmd.kind === "send" || cmd.kind === "edit") {
     setLine(h.id, "")
     registry.set(outgoing, cmd.input.text)
   }

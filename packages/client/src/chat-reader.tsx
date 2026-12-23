@@ -5,28 +5,29 @@
 // its settings can be chosen, then its first line opens the conversation in one step.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createEffect, createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
+import { createEffect, createMemo, createProjection, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { ComposerBox, keepFocus } from "./composer-box.tsx"
+import { turnOf } from "./reading-line.ts"
+import { Said } from "./said.tsx"
 import { openChat, sendFirst } from "./chat-pages.ts"
 import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
+import { cancelReviseLine, draftSettings, lines, setDraftSettings, setLine } from "./chat-lines.ts"
 import {
   chatRows,
-  draftSettings,
+  drawnLine,
   failure,
   held,
   line,
-  lines,
   live,
   liveIndexTurn,
   lost,
   outgoing,
   reattach,
+  revision,
   run,
   running,
-  setDraftSettings,
-  setLine,
   siblingsOf,
   stop,
   type Ask,
@@ -44,8 +45,7 @@ import { called } from "./stories.ts"
 import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
-import { imeController } from "./ime.ts"
-import { Close, Down, Send, Sliders, Stop, Bot, Warning, Write } from "./icons.tsx"
+import { Close, Down, Sliders, Bot, Warning, Write } from "./icons.tsx"
 import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
@@ -57,6 +57,8 @@ const Composer = () => {
   const typed = read(lines)
   const drafts = read(homeDrafts)
   const settings = read(draftSettings)
+  const revised = read(revision)
+  const turns = read(line)
   const tab = () => activeOf(strip())
   const isDraft = () => tab().chat === "draft"
   const assistant = () => settings()[tab().id]?.mode === "agent"
@@ -75,61 +77,57 @@ const Composer = () => {
     if (!v.trim() || registry.get(running)) return false
     const { chat } = activeOf(registry.get(tabs))
     if (chat === "draft") void sendFirst({ text: v })
-    else if (chat === registry.get(held)?.id) void run({ kind: "send", input: { text: v } })
-    else return false
+    else {
+      const h = registry.get(held)
+      if (!h || chat !== h.id) return false
+      const r = registry.get(revision)
+      const turn = r && h.log.nodes.get(r.node)
+      void run(
+        turn
+          ? { kind: "edit", node: turn.id, input: { ...turn.input, text: v } }
+          : { kind: "send", input: { text: v } },
+      )
+    }
     return true
   }
-  const ime = imeController(submit)
-  onSettled(() => ime.dispose)
   return (
-    <form
-      class="composer chat-composer"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
-    >
-      <div class="box">
-        <div class="row compose-input">
-          <Show when={isDraft() && !going()}>
-            <Tip
-              class="icon chat-draft-mode"
-              label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
-              aria-label={t("chat.mode.agent")}
-              aria-pressed={assistant() ? "true" : "false"}
-              onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
-            >
-              <Show when={assistant()} fallback={<Write />}>
-                <Bot />
-              </Show>
-            </Tip>
-          </Show>
-          <textarea
-            ref={autosize(text)}
-            value={text()}
-            placeholder={t("chat.message")}
-            aria-label={t("chat.message")}
-            enterkeyhint="enter"
-            onInput={(e) => setText(e.currentTarget.value)}
-            onCompositionStart={ime.compositionStart}
-            onCompositionEnd={ime.compositionEnd}
-            onKeyDown={(e) => ime.keyDown(e)}
-          />
-          <Show
-            when={going()}
-            fallback={
-              <Tip label={t("composer.send")} shortcut="mod+enter" type="submit" class="send" disabled={!text().trim()}>
-                <Send />
-              </Tip>
-            }
+    <ComposerBox
+      class="chat-composer"
+      text={text()}
+      onText={setText}
+      label={t("chat.message")}
+      placeholder={t("chat.message")}
+      ready={!!text().trim()}
+      busy={going()}
+      submit={submit}
+      stop={() => void stop()}
+      revising={
+        revised() && {
+          turn: turnOf(turns(), revised()!.node),
+          locate: () =>
+            document
+              .getElementById(`chat-node-${revised()!.node}`)
+              ?.scrollIntoView({ block: "start", behavior: "instant" }),
+          cancel: () => cancelReviseLine(registry.get(held)!.id),
+        }
+      }
+      lead={
+        <Show when={isDraft() && !going()}>
+          <Tip
+            class="icon chat-draft-mode"
+            label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
+            aria-label={t("chat.mode.agent")}
+            aria-pressed={assistant() ? "true" : "false"}
+            onPointerDown={keepFocus}
+            onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
           >
-            <Tip label={t("composer.stop")} class="send" onClick={() => void stop()}>
-              <Stop />
-            </Tip>
-          </Show>
-        </div>
-      </div>
-    </form>
+            <Show when={assistant()} fallback={<Write />}>
+              <Bot />
+            </Show>
+          </Tip>
+        </Show>
+      }
+    />
   )
 }
 
@@ -189,7 +187,7 @@ export const ChatPage = () => {
   }
   const lv = read(live)
   const out = read(outgoing)
-  const turns = read(line)
+  const turns = read(drawnLine)
   const rows = read(chatRows)
   const going = read(running)
   const ready = () => (target() === "draft" ? h() === null : target() === h()?.id)
@@ -265,7 +263,9 @@ export const ChatPage = () => {
     () => scroll.follow(),
   )
   createEffect(out, (line) => {
-    if (line) scroll.follow()
+    if (line === null) return
+    if (registry.get(revision)) setCompared(undefined)
+    scroll.follow()
   })
   const back = (id: StoryId) => {
     const tab = registry.get(tabs).list.find((t) => t.story === id)
@@ -403,11 +403,7 @@ export const ChatPage = () => {
               <Show when={out()}>
                 {(o) => (
                   <section class="chat-turn outgoing">
-                    <div class="spoke">
-                      <div class="said" data-selectable>
-                        {o()}
-                      </div>
-                    </div>
+                    <Said input={{ text: o() }} eager />
                     <ChatWaiting />
                   </section>
                 )}

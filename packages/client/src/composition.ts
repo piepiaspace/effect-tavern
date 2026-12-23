@@ -65,6 +65,13 @@ export const revise = (n: Node, field: "text" | "note"): void => {
   const b = boxesOf(n.input)
   registry.set(composition, { ...b, noteOpen: !!b.note || field === "note", invocations: n.invocations })
 }
+/** The revised line landed: the draft it displaced is back in the box (unless the reader has typed since). */
+export const landRevise = (): void => {
+  const r = registry.get(revising)
+  if (!r) return
+  registry.set(revising, null)
+  if (!hasDraft(registry.get(composition))) registry.set(composition, r.previous)
+}
 /** Revising given up: the line put back, the displaced draft restored. */
 export const cancelRevise = (): void => {
   const r = registry.get(revising)

@@ -141,6 +141,21 @@ runBrowserFixture(async ({ check }) => {
   check(element(".chat-snapshot")?.innerText.includes(t("chat.set.model")), "the summary names the model that ran")
   key(t("chat.snapshot")).click()
   await frame()
+  key(t("chat.supply")).click()
+  await frame()
+  const prose = () => element(history + " > .editor[contenteditable]")
+  check(
+    prose()?.innerText.includes("A paragraph of the earlier reply.") &&
+      prose().scrollHeight <= prose().clientHeight + 1 &&
+      !element(history + " > .prose"),
+    "a reply is rewritten in place, all of it in view",
+  )
+  prose().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+  await frame()
+  check(!prose() && element(history).innerText.includes("A paragraph of the earlier reply."), "Escape leaves the reply")
+  raise()
+  head().click()
+  await frame()
   const top = viewport.scrollTop
   key(t("chat.calls")).click()
   check(

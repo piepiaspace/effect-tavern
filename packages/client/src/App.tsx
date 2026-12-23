@@ -1,8 +1,6 @@
-import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import { StepLine } from "./step-line.tsx"
 import {
   projectReaderStream,
-  type InvocationToken,
   type ReaderItem,
   type TimelineNode as Node,
   type Failure,
@@ -21,7 +19,7 @@ import {
 // turn-actions.tsx, turn-record.tsx, theater-blocks.tsx and stage-failures.tsx, drawn with readings.tsx; composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, Errored, For, isPending, Loading, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, Errored, For, isPending, Loading, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { hasLatestViews, LatestViewSlot } from "./frontend/head-views.tsx"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
@@ -29,11 +27,10 @@ import { bare } from "./frontend/stage-chrome.tsx"
 import { NodeViewSlots } from "./frontend/surfaces.tsx"
 import { Options, RunFailure } from "./reader-foot.tsx"
 import { Composer } from "./composer.tsx"
-import { copyText } from "./host.ts"
+import { ProseEditor } from "./prose-editor.tsx"
+import { Said } from "./said.tsx"
 import { Home } from "./home.tsx"
-import { imeController } from "./ime.ts"
-import { Back, Check, Close, Copy, Edit, Warning } from "./icons.tsx"
-import { blocks } from "./markdown.ts"
+import { Back, Warning } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
 import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
@@ -42,7 +39,6 @@ import { RecordSheet } from "./turn-record.tsx"
 import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
-import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
@@ -68,7 +64,6 @@ import {
 import { registry } from "./atom.ts"
 import { isRunning, stories } from "./library.ts"
 import { storyCard } from "./card-view.ts"
-import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
@@ -78,61 +73,6 @@ import { mountBack } from "./back.ts"
 import { close, onKey } from "./pages.ts"
 import { anchor, follow, Latest, scroller } from "./reader-follow.tsx"
 import { t } from "./i18n.ts"
-
-const paragraphs = blocks // the reader's own cut, so the editor opens on the paragraphs the reader drew
-
-/** The prose in place, editable (Edit): the same paragraphs made contenteditable, so not a glyph moves when the editor
- *  opens (a textarea re-flowed the whole turn: its own padding, and a blank line where the paragraph gap was). The
- *  host is a rich one, so Enter is a paragraph as the browser makes it (a <p>, with the reader's gap) and ⇧↵ a newline
- *  in it, both what innerText reads back and `paragraphs` splits (in prose that newline is a paragraph on the way back); formatting and pasted markup are refused, text is
- *  text. ⌘↵ sends it as an `edit` sibling (record runs over the player's text, nothing is narrated), Escape
- *  cancels, and so does sending it unchanged or empty. Two keys under it do the same for a touch screen, which has
- *  neither. The paragraphs are plain DOM the editor fills once: the player's typing mutates them, and nothing reactive
- *  must own what it did not write. */
-const Editor = (props: { text: string; onDone: (text?: string) => void }) => {
-  let box!: HTMLDivElement
-  const submit = () => {
-    const t = paragraphs(box.innerText).join("\n\n")
-    props.onDone(t && t !== paragraphs(props.text).join("\n\n") ? t : undefined)
-    return true
-  }
-  // oxlint-disable-next-line solid/reactivity -- submit runs inside the keydown handler, where its reads are current
-  const ime = imeController(submit)
-  onSettled(() => {
-    for (const p of paragraphs(props.text)) box.append(Object.assign(document.createElement("p"), { textContent: p }))
-    document.execCommand("defaultParagraphSeparator", false, "p")
-    box.focus()
-    const end = box.lastChild?.lastChild ?? box // the caret inside the last paragraph's text, after its last character
-    getSelection()?.collapse(end, end.textContent?.length ?? 0)
-  })
-  return (
-    <>
-      <div
-        class="editor"
-        contenteditable="true"
-        aria-label={t("app.editProse")}
-        ref={(el) => (box = el)}
-        onBeforeInput={(e) => e.inputType.startsWith("format") && e.preventDefault()}
-        onPaste={(e) => {
-          e.preventDefault()
-          const text = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r?\n{2,}/g, "\n")
-          document.execCommand("insertText", false, text)
-        }}
-        onCompositionStart={ime.compositionStart}
-        onCompositionEnd={ime.compositionEnd}
-        onKeyDown={(e) => (e.key === "Escape" ? props.onDone() : ime.keyDown(e))}
-      />
-      <div class="editkeys">
-        <Tip label={t("common.cancel")} shortcut="esc" class="icon" onClick={() => props.onDone()}>
-          <Close />
-        </Tip>
-        <Tip label={t("common.save")} shortcut="mod+enter" class="icon" onClick={submit}>
-          <Check />
-        </Tip>
-      </div>
-    </>
-  )
-}
 
 /** A turn in flight, drawn in place of its node. The run writes that node pending before its first model call, so from
  *  then on it is in the log; the reading line stops at its parent (reading-line.ts `drawn`) and the draft streams over
@@ -190,81 +130,6 @@ export const Draft = (props: {
       </Show>
       <RunFailure error={props.error} lost={props.lost} />
     </section>
-  )
-}
-
-/** The player's line, and the word to the narrator when one rides with it (a note-only turn is that word alone). */
-const Said = (props: {
-  input: Input
-  invocations?: readonly InvocationToken[]
-  node?: Node
-  canCopy?: boolean
-  revising?: "text" | "note"
-  eager?: boolean
-}) => {
-  // Selectable text bubble with hover/touch actions: revise (landed turns) and copy (landed or failed draft).
-  const Bubble = (p: { field: "text" | "note"; text: string }) => (
-    <div class={{ said: true, note: p.field === "note", revising: props.revising === p.field }} data-selectable>
-      <Show when={p.field === field()}>
-        <For each={props.node?.invocations ?? props.invocations ?? []}>
-          {(item) => <span class="chip invocation">{item.title || t("prompts.untitled")}</span>}
-        </For>
-      </Show>
-      {p.text}
-    </div>
-  )
-  // the field the row speaks of: the line, or the note when the turn is that word alone
-  const field = () => (props.input.text || !props.input.note ? "text" : "note")
-  const busy = read(working)
-  const [copied, setCopied] = createSignal(false)
-  const copy = () =>
-    void copyText(props.input[field()] ?? "").then((ok) => {
-      if (!ok) return
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    })
-  // Right-aligned shrink-wrapped bubble + marginal note + actions; omitted for input-less openings (shrinkwrap.ts).
-  let block: HTMLDivElement | undefined
-  onSettled(() => (block ? shrinkwrap(block, props.eager) : undefined))
-  return (
-    <Show when={props.input.text || props.input.note || props.input.invoke?.length}>
-      <div class="spoke" ref={(el) => (block = el)}>
-        <Show when={props.input.text || (!props.input.note && props.input.invoke?.length)}>
-          <Bubble field="text" text={props.input.text} />
-        </Show>
-        <Show when={props.input.note}>
-          <Bubble field="note" text={props.input.note!} />
-        </Show>
-        <div class="acts" role="toolbar" aria-label={t("app.lineActions")}>
-          <button
-            type="button"
-            class="icon"
-            aria-label={field() === "note" ? t("app.reviseNote") : t("app.reviseLine")}
-            data-tip=""
-            disabled={!props.node || busy()}
-            onClick={() => {
-              revise(props.node!, field())
-              const box = field() === "note" ? ".composer textarea.note" : ".composer textarea:not(.note)"
-              requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(box)?.focus())
-            }}
-          >
-            <Edit />
-          </button>
-          <button
-            type="button"
-            class="icon"
-            aria-label={t("common.copy")}
-            data-tip=""
-            disabled={(!props.node && !props.canCopy) || !(props.input[field()] ?? "")}
-            onClick={copy}
-          >
-            <Show when={copied()} fallback={<Copy />}>
-              <Check />
-            </Show>
-          </button>
-        </div>
-      </div>
-    </Show>
   )
 }
 
@@ -376,6 +241,12 @@ const Section = (props: {
       storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
     { equals: sameIds },
   )
+  const busy = read(working)
+  const reviseHere = (field: "text" | "note") => {
+    revise(props.node, field)
+    const box = field === "note" ? ".composer textarea.note" : ".composer textarea:not(.note)"
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(box)?.focus())
+  }
   const done = (text?: string) => {
     registry.set(editing, null)
     if (text !== undefined) turn.edit(props.node.id, text)
@@ -388,7 +259,9 @@ const Section = (props: {
       <Show when={!props.step}>
         <Said
           input={props.node.input}
-          node={props.node}
+          invocations={props.node.invocations}
+          canCopy
+          onRevise={busy() ? undefined : reviseHere}
           revising={isRevising(props.node.id) ? revised()?.field : undefined}
           eager={props.head}
         />
@@ -410,7 +283,7 @@ const Section = (props: {
             </Show>
           }
         >
-          <Editor text={prose(props.node)} onDone={done} />
+          <ProseEditor text={prose(props.node)} label={t("app.editProse")} onDone={done} />
         </Show>
         <Show when={props.node.stages || narratesAgain(props.node)}>
           <Settlement node={props.node} />

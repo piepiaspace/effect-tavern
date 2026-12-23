@@ -251,12 +251,6 @@ main.chat-flow {
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
-.chat-turn .editor-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  align-self: stretch;
-}
 
 /* Versions side by side: columns of their runs, then their replies; sideways one at a time on a narrow stage. */
 .chat-compare {
@@ -467,14 +461,6 @@ main.chat-flow {
 }
 .chat-turn .run-line {
   text-align: start;
-}
-.chat-note {
-  color: var(--ink-2);
-  font-size: var(--text-footnote);
-  span {
-    margin-inline-end: var(--space-2);
-    color: var(--ink-3);
-  }
 }
 .chat-incident,
 .chat-calls .sums,

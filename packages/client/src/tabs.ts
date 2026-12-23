@@ -18,7 +18,8 @@ import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import { activeOf, homeDrafts, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
-import { activate as activateChat, chatRows, dropDraft, held, setLine } from "./chat-state.ts"
+import { dropDraft, dropLine, setLine } from "./chat-lines.ts"
+import { activate as activateChat, chatRows, held } from "./chat-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -118,7 +119,7 @@ export const add = (page: "home" | "chat" = "home"): Promise<void> => {
 const discard = (tab: Tab, kept: readonly Tab[]) => {
   dropDraft(tab.id)
   if (typeof tab.chat === "number" && !kept.some((t) => t.chat === tab.chat)) {
-    setLine(tab.chat, "")
+    dropLine(tab.chat)
     seen(tab.chat)
   }
 }
@@ -174,7 +175,7 @@ export const forgetChats = (ids: readonly StoryId[]): void => {
   if (!ids.length) return
   const s = now()
   for (const id of ids) {
-    setLine(id, "")
+    dropLine(id)
     seen(id)
   }
   for (const t of s.list) if (typeof t.chat === "number" && ids.includes(t.chat)) dropDraft(t.id)

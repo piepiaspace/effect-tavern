@@ -19,7 +19,8 @@ import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { change, draftSettings, held, running, setDraftSettings } from "./chat-state.ts"
+import { change, held, running } from "./chat-state.ts"
+import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import {
   modelOptions,
   pairKey,

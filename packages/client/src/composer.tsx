@@ -8,18 +8,20 @@ import {
   cancelRevise,
   revising,
 } from "./composition.ts"
-// The composer: the one raised object under the column, one line at rest (#117): `+` (the snippets menu, or / on an
-// empty box), the box, Send / Stop. What serves the typing hangs on the box's top edge only while it is in use: the
-// format keys, a row of glyph chips over the text while the hand is in the box or words are; the note to the
-// narrator a note snippet opens (a word that goes with the line, or alone), its own box in a thin strip; the line
-// being revised, a strip naming its turn; entry chips carry this turn's invocations.
+// The story's composer, in the box it shares with the free chat (composer-box.tsx): the one raised object under the
+// column, one line at rest (#117): `+` (the snippets menu, or / on an empty box), the box, Send / Stop. What serves the
+// typing hangs on the box's top edge only while it is in use: the format keys, a row of glyph chips over the text while
+// the hand is in the box or words are; the note to the narrator a note snippet opens (a word that goes with the line, or
+// alone), its own box in a thin strip; the line being revised, a strip naming its turn; entry chips carry this turn's
+// invocations.
 import type { Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { CommandItem, CommandSeparator } from "@ui-sdk/solid/command"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { Check, Close, Edit, Insert, Plus, Send, Stop } from "./icons.tsx"
+import { ComposerBox, keepFocus } from "./composer-box.tsx"
+import { Check, Close, Insert, Plus, Stop } from "./icons.tsx"
 import { imeController } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
@@ -120,7 +122,7 @@ export const Composer = () => {
           value={`snippet/${s().id}`}
           label={s().name}
           keywords={s().text ? [s().text] : []}
-          onPointerDown={keep} // a press does not take the focus from the box
+          onPointerDown={keepFocus} // a press does not take the focus from the box
         >
           <span class="name">{s().name}</span>
           {/* the second line is what it puts in the box: the one description a snippet needs */}
@@ -139,218 +141,174 @@ export const Composer = () => {
     else turn.act()
     return true
   }
-  const ime = imeController(submit)
   const noteIme = imeController(submit)
-  onSettled(() => () => {
-    ime.dispose()
-    noteIme.dispose()
-  })
-  const keep = (e: Event) => e.preventDefault() // a tap on a control must not take focus (and the phone's keyboard) from the box
+  onSettled(() => noteIme.dispose)
   return (
-    <form
-      class="composer"
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
-    >
-      <div
-        class="box"
-        // The whole box is the input: a press on its padding, an attachment's strip or the keys row lands in the
-        // text, never blurs it.
-        onPointerDown={(e) => {
-          const t = e.target as HTMLElement
-          if (t.closest("button, textarea, [popover]")) return
+    <ComposerBox
+      text={text()}
+      onText={(v) => updateComposition({ text: v })}
+      label={prompt()}
+      placeholder={selected().length ? "" : prompt()}
+      ready={filled() && !busy() && !waiting()}
+      busy={busy()}
+      submit={submit}
+      stop={() => void turn.stop()}
+      boxRef={(el) => (box = el)}
+      revising={revise() ? { turn: turnOf(line(), revise()!.node), locate, cancel: cancelRevise } : undefined}
+      onKey={(e, composing) => {
+        if (e.key === "Backspace") {
+          const before = registry.get(composition)
+          const after = backspaceInvocation(
+            before,
+            e.currentTarget.selectionStart,
+            e.currentTarget.selectionEnd,
+            composing || e.keyCode === 229,
+          )
+          if (before === after) return false
           e.preventDefault()
-          ;(t.closest(".attach.note") ? noteBox : box)?.focus()
-        }}
-      >
-        {/* the attachments on the box's top edge, each a thin strip that is there only while it is in use (#117): the
-            line being revised (a tap scrolls to its turn, × cancels), and the note to the narrator (its own box, on
-            the line's text axis, × closes it; Escape on an empty one closes it too) */}
-        <Show when={revise()}>
-          {(r) => (
-            <div class="attach revise">
-              <button
-                type="button"
-                class="bare"
-                aria-label={t("composer.showTurn")}
-                onPointerDown={keep}
-                onClick={locate}
-              >
-                <Edit aria-hidden="true" />
-                {t("composer.revising", { turn: turnOf(line(), r().node) })}
-              </button>
-              <span class="spacer" />
-              <button
-                type="button"
-                class="icon"
-                aria-label={t("common.cancel")}
-                onPointerDown={keep}
-                onClick={cancelRevise}
-              >
-                <Close />
-              </button>
-            </div>
-          )}
-        </Show>
-        <div class={{ attach: true, note: true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
-          <span class="tag">{t("composer.noteTag")}</span>
-          <textarea
-            ref={[(el) => (noteBox = el), autosize(noteText)]}
-            class="note"
-            value={noteText()}
-            enterkeyhint="enter"
-            aria-label={t("composer.noteTag")}
-            onInput={(e) => updateComposition({ note: e.currentTarget.value })}
-            onCompositionStart={noteIme.compositionStart}
-            onCompositionEnd={noteIme.compositionEnd}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && revise()) cancelRevise()
-              else if (e.key === "Escape" && !noteText()) {
-                updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)
-                if (text()) box?.focus()
-              } else noteIme.keyDown(e)
-            }}
-          />
-          <button
-            type="button"
-            class="icon"
-            aria-label={t("composer.closeNote")}
-            onPointerDown={keep}
-            onClick={() => (
-              updateComposition({ noteOpen: false }),
-              updateComposition({ note: "" }),
-              text() && box?.focus()
-            )}
-          >
-            <Close />
-          </button>
-        </div>
-        {/* the format keys: a row of glyph chips right over the text, there while the hand is in the box or words are
-            (reader.css); at rest the box is one line */}
-        <Show when={keys().length > 0}>
-          <div class="format" aria-label={t("composer.formatKeys")}>
-            <For each={keys()} keyed={(k) => k.id}>
-              {(k) => (
-                <button type="button" class="chip" onPointerDown={keep} onClick={() => insert(k())}>
-                  {k().label}
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-        <div class="row">
-          <Popover controller={menu} onOpenChange={menuChanged}>
-            {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
-                press would count as one outside the menu and its click would open it again */}
-            <PopoverTrigger
-              class="icon"
-              aria-label={t("composer.snippets")}
-              data-tip={t("composer.snippets")}
-              data-tip-key="/"
-              onPointerDown={(e) => {
-                setMenuKeyboard(false)
-                keep(e)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") setMenuKeyboard(true)
-              }}
-            >
-              <Plus />
-            </PopoverTrigger>
-            <PopoverContent
-              id="snippets"
-              class="snippets"
-              aria-label={t("composer.snippets")}
-              anchor=".composer .box"
-              side="top"
-              align="start"
-              sideOffset={8}
-              initialFocus="none"
-              finalFocus="none"
-            >
-              <InvocationMenu
-                keyboard={menuKeyboard()}
-                quick={
-                  <>
-                    <Items of={inStory()} />
-                    <Show when={inStory().length > 0 && toNarrator().length > 0}>
-                      <CommandSeparator class="rule" />
-                    </Show>
-                    <Items of={toNarrator()} />
-                  </>
-                }
-                insert={(id) => {
-                  const s = quick().find((x) => x.id === id)
-                  if (s) insert(s)
-                }}
-                choose={(item) => {
-                  registry.update(composition, (d) => addInvocation(d, item))
-                  picked = true
-                  menu.close()
-                  requestAnimationFrame(() => box?.focus())
-                }}
-              />
-            </PopoverContent>
-          </Popover>
-          <div class="compose-input">
-            <For each={selected()} keyed={(i) => i.resourceId}>
-              {(item) => (
-                <button
-                  type="button"
-                  class="chip invocation"
-                  aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
-                  onPointerDown={keep}
-                  onClick={() => {
-                    const id = item().resourceId
-                    registry.update(composition, (d) => removeInvocation(d, id))
-                  }}
-                >
-                  {item().title || t("prompts.untitled")}
-                  <Close />
-                </button>
-              )}
-            </For>
+          registry.set(composition, after)
+          return true
+        }
+        // "/" on an empty box opens the snippets menu: the keyboard's way to the same menu, no command grammar.
+        if (e.key !== "/" || composing || text() !== "") return false
+        e.preventDefault()
+        openMenu(true)
+        return true
+      }}
+      above={
+        <>
+          {/* the note to the narrator: its own box in a thin strip, on the line's text axis, there only while it is in
+              use (#117); × closes it, Escape on an empty one too */}
+          <div class={{ attach: true, note: true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
+            <span class="tag">{t("composer.noteTag")}</span>
             <textarea
-              ref={[(el) => (box = el), autosize(text)]}
-              value={text()}
-              placeholder={selected().length ? "" : prompt()}
-              aria-label={prompt()}
+              ref={[(el) => (noteBox = el), autosize(noteText)]}
+              class="note"
+              value={noteText()}
               enterkeyhint="enter"
-              onInput={(e) => updateComposition({ text: e.currentTarget.value })}
-              onCompositionStart={ime.compositionStart}
-              onCompositionEnd={ime.compositionEnd}
+              aria-label={t("composer.noteTag")}
+              onInput={(e) => updateComposition({ note: e.currentTarget.value })}
+              onCompositionStart={noteIme.compositionStart}
+              onCompositionEnd={noteIme.compositionEnd}
               onKeyDown={(e) => {
-                // "/" on an empty box opens the snippets menu: the keyboard's way to the same menu, no command grammar.
-                if (e.key === "Backspace") {
-                  const before = registry.get(composition)
-                  const after = backspaceInvocation(
-                    before,
-                    e.currentTarget.selectionStart,
-                    e.currentTarget.selectionEnd,
-                    e.isComposing || ime.compositionActive() || e.keyCode === 229,
-                  )
-                  if (before !== after) {
-                    e.preventDefault()
-                    registry.set(composition, after)
-                    return
-                  }
-                }
-                if (e.key === "/" && !e.isComposing && !ime.compositionActive() && text() === "") {
-                  e.preventDefault()
-                  openMenu(true)
-                } else if (e.key === "Escape" && revise()) cancelRevise()
-                else ime.keyDown(e)
+                if (e.key === "Escape" && revise()) cancelRevise()
+                else if (e.key === "Escape" && !noteText()) {
+                  updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)
+                  if (text()) box?.focus()
+                } else noteIme.keyDown(e)
               }}
             />
+            <button
+              type="button"
+              class="icon"
+              aria-label={t("composer.closeNote")}
+              onPointerDown={keepFocus}
+              onClick={() => (
+                updateComposition({ noteOpen: false }),
+                updateComposition({ note: "" }),
+                text() && box?.focus()
+              )}
+            >
+              <Close />
+            </button>
           </div>
+          {/* the format keys: a row of glyph chips right over the text, there while the hand is in the box or words are
+            (reader.css); at rest the box is one line */}
+          <Show when={keys().length > 0}>
+            <div class="format" aria-label={t("composer.formatKeys")}>
+              <For each={keys()} keyed={(k) => k.id}>
+                {(k) => (
+                  <button type="button" class="chip" onPointerDown={keepFocus} onClick={() => insert(k())}>
+                    {k().label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </>
+      }
+      lead={
+        <Popover controller={menu} onOpenChange={menuChanged}>
+          {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
+                press would count as one outside the menu and its click would open it again */}
+          <PopoverTrigger
+            class="icon"
+            aria-label={t("composer.snippets")}
+            data-tip={t("composer.snippets")}
+            data-tip-key="/"
+            onPointerDown={(e) => {
+              setMenuKeyboard(false)
+              keepFocus(e)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setMenuKeyboard(true)
+            }}
+          >
+            <Plus />
+          </PopoverTrigger>
+          <PopoverContent
+            id="snippets"
+            class="snippets"
+            aria-label={t("composer.snippets")}
+            anchor=".composer .box"
+            side="top"
+            align="start"
+            sideOffset={8}
+            initialFocus="none"
+            finalFocus="none"
+          >
+            <InvocationMenu
+              keyboard={menuKeyboard()}
+              quick={
+                <>
+                  <Items of={inStory()} />
+                  <Show when={inStory().length > 0 && toNarrator().length > 0}>
+                    <CommandSeparator class="rule" />
+                  </Show>
+                  <Items of={toNarrator()} />
+                </>
+              }
+              insert={(id) => {
+                const s = quick().find((x) => x.id === id)
+                if (s) insert(s)
+              }}
+              choose={(item) => {
+                registry.update(composition, (d) => addInvocation(d, item))
+                picked = true
+                menu.close()
+                requestAnimationFrame(() => box?.focus())
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+      }
+      tokens={
+        <For each={selected()} keyed={(i) => i.resourceId}>
+          {(item) => (
+            <button
+              type="button"
+              class="chip invocation"
+              aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
+              onPointerDown={keepFocus}
+              onClick={() => {
+                const id = item().resourceId
+                registry.update(composition, (d) => removeInvocation(d, id))
+              }}
+            >
+              {item().title || t("prompts.untitled")}
+              <Close />
+            </button>
+          )}
+        </For>
+      }
+      keys={
+        <>
           <Show when={revise()}>
             <Tip
               label={t("composer.keepProse")}
               class="icon"
               disabled={!filled() || busy()}
-              onPointerDown={keep}
+              onPointerDown={keepFocus}
               onClick={() => submit(true)}
             >
               <Check />
@@ -361,33 +319,14 @@ export const Composer = () => {
               label={t("composer.stopPreparation")}
               class="icon"
               disabled={turn.stoppingPreparation() !== null}
-              onPointerDown={keep}
+              onPointerDown={keepFocus}
               onClick={() => void turn.stop()}
             >
               <Stop />
             </Tip>
           </Show>
-          <Show
-            when={busy()}
-            fallback={
-              <Tip
-                label={t("composer.send")}
-                shortcut="mod+enter"
-                type="submit"
-                class="send"
-                disabled={!filled() || busy() || waiting()}
-                onPointerDown={keep}
-              >
-                <Send />
-              </Tip>
-            }
-          >
-            <Tip label={t("composer.stop")} class="send" onPointerDown={keep} onClick={() => void turn.stop()}>
-              <Stop />
-            </Tip>
-          </Show>
-        </div>
-      </div>
-    </form>
+        </>
+      }
+    />
   )
 }

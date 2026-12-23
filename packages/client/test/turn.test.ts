@@ -173,6 +173,7 @@ test("(f) another story while streaming: the stream is closed, the draft gone, n
 })
 
 test("(g) a demand runs a stage with no draft: the composer is held all the same, until the answer lands", () => {
+  updateComposition({ text: "unsent", note: "", noteOpen: false })
   revise(L.get(registry.get(log), NodeId.make(1)), "text")
   const revision = registry.get(revising)
   turn.demand(NodeId.make(1), ProductId.make("aside"))
@@ -190,6 +191,8 @@ test("(g) a demand runs a stage with no draft: the composer is held all the same
   assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "revised" } })
   last().emit({ kind: "change", revision: "r.1", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
   assert.equal(registry.get(revising), null)
+  assert.equal(registry.get(composition).text, "unsent") // the line the revision displaced
+  updateComposition({ text: "", note: "", noteOpen: false })
 })
 
 test("(h) back on a story whose turn runs on: the attach draws it as it stands (the prose so far at once)", () => {
