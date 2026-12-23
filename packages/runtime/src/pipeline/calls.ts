@@ -36,7 +36,6 @@ const running = (stopped: () => boolean) =>
   Effect.suspend(() => (stopped() ? Effect.fail(modelError(stoppedError())) : Effect.void))
 const unlessStoppedDecision = (D: BoundDecision, stopped: () => boolean): BoundDecision => ({
   ...(D.connection !== undefined && { connection: D.connection }),
-  mode: D.mode,
   modelId: D.modelId,
   decide: (state, questions, options) =>
     running(stopped).pipe(Effect.andThen(() => D.decide(state, questions, options))),
@@ -223,27 +222,25 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
    *  decision model; otherwise the stage event, the call, and one trace row `{lines, verdict, error?, delivered?}`.
    *  `read` turns the answers into the lines and, when they settle the stage, its value; `undefined` back (a failed
    *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model.
-   *  A pass runs on a native decision model only, as a pre-check a language model could make itself; `semantic`: the
-   *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. A stage that read
-   *  the model's mode first hands its resolution over (`decided`). A `fullText` pass of a native model is not sent
-   *  while its branch cools down from blocked ones (backoff.ts): its row says so, and the stage goes on as if blocked. */
+   *  A stage that read the model first hands its resolution over (`decided`). A `fullText` pass is not sent while its
+   *  branch cools down from blocked calls. */
   const decisionPass = <V>(
     emit: CallEmit,
     phase: "lookup" | "direct" | "polish" | "record",
     state: string,
     questions: Record<string, Question>,
-    read: (
-      answers: Readonly<Record<string, unknown>>,
-      mode: BoundDecision["mode"],
-    ) => { lines: Line[]; value?: V; delivered?: string[] },
+    read: (answers: Readonly<Record<string, unknown>>) => {
+      lines: Line[]
+      value?: V
+      delivered?: string[]
+      fallback?: string[]
+    },
     {
-      semantic = false,
       decided, // the stage's decision model as it already resolved it, not resolved again
       onUnsettled = "escalate",
       onError,
       fullText,
     }: {
-      semantic?: boolean
       decided?: Decided
       onUnsettled?: "escalate" | "skip"
       onError?: (info: { readonly blocked: boolean; readonly error: string }) => void
@@ -257,8 +254,8 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
-      if ((M?.mode === "llm" && !semantic) || (!M && error === undefined)) return undefined
-      const exposed = M?.mode === "native" ? fullText : undefined
+      if (!M && error === undefined) return undefined
+      const exposed = M ? fullText : undefined
       const isSlice = exposed?.scope === "slice"
       const connection = JSON.stringify([M?.connection, M?.modelId])
       const t0 = Date.now()
@@ -304,7 +301,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
         }
       }
       if ("error" in r) onError?.({ blocked: r.isBlocked, error: r.error })
-      const v = "ok" in r && M ? read(r.ok.answers, M.mode) : undefined
+      const v = "ok" in r && M ? read(r.ok.answers) : undefined
       const model = M?.modelId
       yield* emit({
         kind: "call",
@@ -316,6 +313,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
           verdict: v?.value !== undefined ? "pass" : onUnsettled,
           ...("error" in r && { error: r.error }),
           ...(v?.delivered && { delivered: v.delivered }),
+          ...(v?.fallback && { fallback: v.fallback }),
         },
         usage: "ok" in r ? r.ok.usage : NO_USAGE,
         at: t0,

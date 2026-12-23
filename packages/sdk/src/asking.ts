@@ -7,7 +7,7 @@ import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { Effect } from "effect"
-import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "./model.ts"
+import { decisionOf, modelOf, type BoundDecision, type DecisionSpec, type ModelLike } from "./model.ts"
 import { isTavern, type Tavern } from "./remote.ts"
 import { inputOf, onTavernAs, through, type Compiled, type Sandbox } from "./run.ts"
 
@@ -17,7 +17,7 @@ import { inputOf, onTavernAs, through, type Compiled, type Sandbox } from "./run
  *  takes the cadence. */
 export interface ModelCall {
   readonly model: ModelLike | Tavern | ((slot: Phase) => ModelLike)
-  readonly decision?: ModelLike | BoundDecision
+  readonly decision?: DecisionSpec | BoundDecision
   readonly cadence?: CallCadence
   readonly sandbox?: Sandbox
 }

@@ -202,17 +202,16 @@ export const executePolish = (
         q: { state: string; questions: Parameters<typeof router.decide>[2] },
         read: Parameters<typeof router.decide<V>>[3],
         exposure: "slice" | "full",
-        semantic = true,
       ) =>
         router.decide("polish", q.state, q.questions, read, {
-          ...(semantic && { semantic: true, onUnsettled: "skip" as const }),
+          onUnsettled: "skip",
           exposure,
         })
 
       // The false-positive gate reads zero-tolerance lexicon hits only; frequency-capped rules stay.
       const gq = plan.zeroTargets.length ? polishGateQuestions({ prose: text, targets: plan.zeroTargets }) : undefined
       const zeroPass = gq
-        ? decide(gq, (a) => polishGateFilter(a, plan.zeroTargets), "slice", false).pipe(
+        ? decide(gq, (a) => polishGateFilter(a, plan.zeroTargets), "slice").pipe(
             Effect.map((g) => g ?? plan.zeroTargets),
           )
         : Effect.succeed(plan.zeroTargets)

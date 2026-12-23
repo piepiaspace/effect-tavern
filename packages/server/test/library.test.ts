@@ -898,7 +898,6 @@ test("lookup reads the current decision connection and files its fallback call",
   const lib = library({ data: stocked(open(":memory:"), guarded), model: () => M })
   const key = lib.secrets.add({ name: "D", value: "decision-test-key" })
   const dec = {
-    mode: "native" as const,
     enabled: false,
     driver: "google",
     model: ModelId.make("gemini-decision-1"),
@@ -941,14 +940,10 @@ test("lookup reads the current decision connection and files its fallback call",
     ["decision", undefined],
   )
   assert.equal(missingKey.calls[0].fault?.code, "provider-no-key")
-  lib.decision.write({
-    enabled: true,
-    mode: "llm",
-    target: { provider: ProviderId.make("removed"), model: ModelId.make("small") },
-  })
-  const stale = await checks(missingKey.node)
-  assert.ok(stale.calls.some((c) => !c.via))
-  assert.ok(stale.calls.every((c) => c.via !== "decision"))
+  lib.decision.write({ ...dec, enabled: false, secret: key.id })
+  const disabled = await checks(missingKey.node)
+  assert.ok(disabled.calls.some((c) => !c.via))
+  assert.ok(disabled.calls.every((c) => c.via !== "decision"))
 })
 
 // A story's metadata patch is checked whole and written at once: a refused reference leaves every field as it was,

@@ -21,7 +21,7 @@ import { createStoryStore, storyEvidence, type StoryStore } from "@effect-tavern
 import { Busy, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import { makeTurn, timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
-import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "../model.ts"
+import { decisionOf, modelOf, type BoundDecision, type DecisionSpec, type ModelLike } from "../model.ts"
 import { isTavern, sendJson, sse, TavernError, type Tavern } from "../remote.ts"
 import { stripUndefined, type Sandbox } from "../run.ts"
 
@@ -65,7 +65,7 @@ export interface StorySession {
 export interface LocalStory {
   readonly card: CardInput
   readonly model?: ModelLike | ((slot: Phase) => ModelLike | undefined)
-  readonly decision?: ModelLike | BoundDecision
+  readonly decision?: DecisionSpec | BoundDecision
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
   readonly store?: StoryStore

@@ -100,7 +100,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     return { p, m: modelEntry(p, pair.model) }
   }
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
-    decisionConnection(config, { providerOf, secretOf, network }).connect(options)
+    decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
   /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. `session`: the
    *  conversation a story's calls name upstream (provider connection.ts `SESSION_HEADER`). */
   const resolve = (
@@ -122,12 +122,10 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const boundDecision = (onExchange?: CompileOptions["onExchange"], session?: string): BoundDecision | undefined => {
     const c = decision()
     if (!c?.enabled) return undefined
-    // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
-    // and broken connections report through the same ModelError surface regardless of mode.
+    // Resolve the vault key lazily so a broken connection is reported on the decision call.
     return {
-      mode: c.mode,
-      modelId: c.mode === "native" ? c.model.trim() : c.target.model,
-      connection: c.mode === "native" ? JSON.stringify([c.driver, c.url, c.secret]) : c.target.provider,
+      modelId: c.model.trim(),
+      connection: JSON.stringify([c.driver, c.url, c.secret]),
       decide: (state, questions, options) =>
         Effect.suspend(() => {
           try {
@@ -441,7 +439,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       },
     },
     routing: { read: routing, write: data.routing.write },
-    /** The decision setting owns the native connection or points at an explicitly selected provider/model. */
     decision: {
       read: decision,
       write: (c: DecisionConfig) => data.decision.write(c),
@@ -449,7 +446,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       model: (o?: CompileOptions): BoundDecision => {
         const c = decision()
         if (!c?.enabled) throw new InvalidRequest({ message: "decision model: not enabled" })
-        return connectDecision(c, o).model
+        return connectDecision(c, { fetch: network(c), ...o }).model
       },
       /** One minimal real request (a yes/no question about one word) as a Probe, enabled or not; a 400's worth of
        *  configuration (nothing saved, no key, no model) throws instead. */
@@ -457,7 +454,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
         const c = decision()
         if (!c) throw new InvalidRequest({ message: "decision model: not configured" })
         let trace: (t: Trace) => void = () => {}
-        const { model, url } = connectDecision(c, { onTrace: (t) => trace(t) })
+        const { model, url } = connectDecision(c, { fetch: network(c), onTrace: (t: Trace) => trace(t) })
         const result = await probed([], url, async (onTrace) => {
           trace = onTrace
           const failed = await Effect.runPromise(
@@ -465,7 +462,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
           )
           if (failed) throw failed
         })
-        return { ...result, mode: model.mode, model: model.modelId }
+        return { ...result, model: model.modelId }
       },
     },
   }

@@ -166,6 +166,12 @@ const steps: readonly UpgradeStep[] = [
         ))), '$.rawProse')
       where json_type(json, '$.rawProse') = 'text';`),
   },
+  // v41 -> v42: only dedicated decision services supply probabilities.
+  {
+    run: (db) =>
+      db.exec(`delete from decision where json_extract(json, '$.mode') = 'llm';
+               update decision set json = json_remove(json, '$.mode');`),
+  },
 ]
 
 export const latest = baseline + steps.length

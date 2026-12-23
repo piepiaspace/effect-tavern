@@ -33,13 +33,13 @@ test.each(subpaths)("%s bundles for a browser with no Node, Bun, SQLite or WebAs
  *  code (the stage and the compiler call the same functions) and none of their runs (no engine, no door it does not
  *  open), so it weighs more than a door to a tavern: narrate's document alone (the request, the state's schema, the
  *  layers, the prompts) is some 93 KB of it, and the fold every reader of a story's state lands through (its completion of
- *  what card.logic owns, state-authority.ts) some 4 KB more. */
+ *  what card.logic owns, state-authority.ts) some 4 KB more. Creator schema descriptions add about 1 KB for the same schemas at the API seam. */
 const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  "./prompt": 165_000,
-  "./prompt/effect": 165_000,
+  "./prompt": 166_000,
+  "./prompt/effect": 166_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
   "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }

@@ -4,9 +4,11 @@ import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
 import type { CacheMode } from "@effect-tavern/provider/src/cache.ts"
 import { bind, type Fetch } from "@effect-tavern/provider/src/connection.ts"
-import { compileLlmDecision, type BoundDecision } from "@effect-tavern/provider/src/decide.ts"
+import { compileNativeDecision, type BoundDecision } from "@effect-tavern/provider/src/decide.ts"
 import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import { normalize, type Format } from "@effect-tavern/provider/src/url.ts"
+import type { Driver } from "@effect-tavern/provider/src/decision.ts"
+import { ModelId } from "@effect-tavern/provider/src/ids.ts"
 
 export type { Model } from "@effect-tavern/provider/src/call.ts"
 export type { BoundDecision } from "@effect-tavern/provider/src/decide.ts"
@@ -30,6 +32,16 @@ export interface ModelSpec {
 
 /** A model described or already bound. */
 export type ModelLike = Model | ModelSpec
+
+/** A dedicated probability service used for pre-checks, separate from the language model for a stage. */
+export interface DecisionSpec {
+  readonly driver: Driver
+  readonly model: string
+  readonly key: string
+  readonly url?: string
+  readonly headers?: Readonly<Record<string, string>>
+  readonly fetch?: Fetch
+}
 
 const bound = new WeakMap<ModelSpec, Model>()
 
@@ -58,7 +70,12 @@ export const modelOf = (m: ModelLike): Model => {
   return model
 }
 
-/** The decision model a call's pre-checks run on: one bound, or a language model read as one (its answers scored by
- *  what it writes). */
-export const decisionOf = (d: ModelLike | BoundDecision): BoundDecision =>
-  "mode" in d && "decide" in d ? d : compileLlmDecision(modelOf(d))
+/** The decision model a call's pre-checks run on: a dedicated service description or an already-bound service. */
+export const decisionOf = (d: DecisionSpec | BoundDecision): BoundDecision => {
+  if ("decide" in d) return d
+  return compileNativeDecision(
+    { enabled: true, driver: d.driver, model: ModelId.make(d.model), url: d.url, headers: d.headers },
+    { value: d.key },
+    { fetch: d.fetch },
+  )
+}

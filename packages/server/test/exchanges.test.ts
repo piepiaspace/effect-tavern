@@ -132,7 +132,6 @@ test("model exchanges are kept for the logbook and the trace", async () => {
       lore: [{ id: "setting", text: "Retain the setting.", activation: "on_demand" }],
     })
     lib.decision.write({
-      mode: "native",
       enabled: true,
       driver: "openai",
       model: ModelId.make("precheck"),

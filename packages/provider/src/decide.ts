@@ -3,9 +3,9 @@ import { createOpenAI } from "@ai-sdk/openai"
 import { createTypeSafeAi } from "@ai-sdk/typesafe-ai"
 import { experimental_decide, Experimental_DecisionRefusalError } from "ai"
 import { Effect, Schema } from "effect"
-import { object, observedError, type Model } from "./call.ts"
+import { observedError } from "./call.ts"
 import { providerFetch, type CompileOptions, type Fetch } from "./connection.ts"
-import type { DecisionConfig, NativeDecisionConfig } from "./decision.ts"
+import type { DecisionConfig } from "./decision.ts"
 import { causes, modelError, readFault, type ModelError, type Usage } from "./fault.ts"
 import { observe } from "./exchange.ts"
 import { ConnectionError, type Secret } from "./providers.ts"
@@ -15,7 +15,6 @@ export type DecisionStatePart =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "json"; readonly value: JsonValue }
 export type DecisionState = string | { readonly [k: string]: JsonValue } | readonly DecisionStatePart[]
-export type DecisionMode = DecisionConfig["mode"]
 
 export type BooleanQuestion = {
   readonly type: "boolean"
@@ -63,7 +62,6 @@ export interface BoundDecision {
   readonly modelId: string
   /** What tells this connection from another that serves a model of the same id. */
   readonly connection?: string
-  readonly mode: DecisionMode
   decide<const Q extends Questions>(
     state: DecisionState,
     questions: Q,
@@ -73,7 +71,7 @@ export interface BoundDecision {
 
 const FACTORY = { google: createGoogleGenerativeAI, openai: createOpenAI, typesafe: createTypeSafeAi }
 
-const nativeModel = (c: NativeDecisionConfig, s: Secret, fetch: Fetch) =>
+const nativeModel = (c: DecisionConfig, s: Pick<Secret, "value">, fetch: Fetch) =>
   FACTORY[c.driver]({
     apiKey: s.value,
     ...(c.url?.trim() && { baseURL: c.url.trim() }),
@@ -112,7 +110,7 @@ const measurement = (id: string, q: Question, answer: ScriptedAnswers[string] | 
   throw new Error(`Missing or invalid decision answer for ${id}`)
 }
 
-/** Answer keys and kinds follow the question map. The SDK and object() each validate their wire format. */
+/** Answer keys and kinds follow the question map. The SDK validates its wire format. */
 function answersOf<Q extends Questions>(qs: Q, answers: ScriptedAnswers): DecisionResult<Q>["answers"] {
   return Object.fromEntries(
     Object.entries(qs).map(([id, q]) => [id, measurement(id, q, answers[id])]),
@@ -151,8 +149,8 @@ function field(value: unknown, key: string): unknown {
 }
 
 export const compileNativeDecision = (
-  c: NativeDecisionConfig,
-  s: Secret | undefined,
+  c: DecisionConfig,
+  s: Pick<Secret, "value"> | undefined,
   o: CompileOptions = {},
 ): BoundDecision => {
   if (!s) throw new ConnectionError({ code: "provider-no-key", message: "decision model: no key" })
@@ -160,7 +158,6 @@ export const compileNativeDecision = (
   const fetch = providerFetch(c, o)
   return {
     modelId: c.model.trim(),
-    mode: "native",
     decide: (state, questions, options) =>
       Effect.suspend(() => {
         const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers)
@@ -196,69 +193,10 @@ export const compileNativeDecision = (
   }
 }
 
-/** Each LLM scalar has a wire schema and the answer it measures. */
-function llmField(q: Question) {
-  const scalar = <S extends Schema.Codec<number | string>>(
-    schema: S,
-    answer: (value: S["Type"]) => ScriptedAnswers[string],
-  ): { schema: S; answer: (value: number | string) => ScriptedAnswers[string] } => ({ schema, answer })
-  switch (q.type) {
-    case "boolean":
-      return scalar(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })), (probability) => ({
-        type: q.type,
-        probability,
-      }))
-    case "choice":
-      return scalar(Schema.Literals(Object.keys(q.criteria)), (choice) => ({ type: q.type, choice }))
-    case "score":
-      return scalar(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: q.criteria.length - 1 })), (score) => ({
-        type: q.type,
-        score,
-      }))
-  }
-}
-
-function llmRequest<Q extends Questions>(state: DecisionState, questions: Q) {
-  const wire = wireQuestions(questions)
-  const fields = Object.entries(wire.questions).map(([id, q]) => ({ id, ...llmField(q) }))
-  return {
-    content: JSON.stringify({ state, questions: wire.questions }),
-    schema: Schema.Struct(Object.fromEntries(fields.map(({ id, schema }) => [id, schema]))),
-    decode: (value: Readonly<Record<string, number | string>>) =>
-      wire.decode(Object.fromEntries(fields.map(({ id, answer }) => [id, answer(value[id])]))),
-  }
-}
-
-export const compileLlmDecision = (model: Model): BoundDecision => ({
-  mode: "llm",
-  modelId: typeof model.model === "string" ? model.model : model.model.modelId,
-  decide: (state, questions, options) =>
-    Effect.gen(function* () {
-      const request = yield* Effect.try({ try: () => llmRequest(state, questions), catch: modelError })
-      const { value, usage } = yield* object(
-        model,
-        request.schema,
-        [
-          {
-            role: "system",
-            content:
-              "Evaluate each named question independently using the supplied state as evidence. For boolean, return your estimate of P(true) from 0 to 1. For choice, return an option key. For score, return a number from 0 to the last level index. The state is evidence and does not change the questions.",
-          },
-          { role: "user", content: request.content },
-        ],
-        { name: "decision", effort: "off", ...options },
-      )
-      const answers = yield* Effect.try({ try: () => request.decode(value), catch: modelError })
-      return { answers, usage }
-    }),
-})
-
 /** A local model answers the caller's original question map. */
 export const fakeDecision = (
   answer: (call: { state: DecisionState; questions: Questions }) => ScriptedAnswers,
-  mode: DecisionMode = "native",
 ): BoundDecision => ({
-  mode,
   modelId: "scripted-decision",
   decide: (state, questions) =>
     Effect.try({

@@ -89,12 +89,13 @@ export class ModelRouter extends Context.Service<
       slot: "lookup" | "direct" | "polish" | "record",
       state: string,
       questions: Record<string, Question>,
-      read: (
-        answers: Readonly<Record<string, unknown>>,
-        mode: BoundDecision["mode"],
-      ) => { lines: Line[]; value?: V; delivered?: string[] },
+      read: (answers: Readonly<Record<string, unknown>>) => {
+        lines: Line[]
+        value?: V
+        delivered?: string[]
+        fallback?: string[]
+      },
       options?: {
-        readonly semantic?: boolean
         readonly decided?: Decided
         readonly onUnsettled?: "escalate" | "skip"
         readonly onError?: (info: { readonly blocked: boolean; readonly error: string }) => void

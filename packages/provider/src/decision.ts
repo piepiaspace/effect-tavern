@@ -1,5 +1,4 @@
-import { ModelId, ProviderId, SecretId } from "./ids.ts"
-// Browser-safe configuration. An LLM target always names a specific provider and model.
+import { ModelId, SecretId } from "./ids.ts"
 import { Schema } from "effect"
 import { ProxySetting } from "./proxy.ts"
 
@@ -32,11 +31,10 @@ export const DRIVERS = {
 export type Driver = keyof typeof DRIVERS
 
 /** The address a config's requests go to: what the settings page shows and a probe that never reached a fetch reports. */
-export const decisionUrl = (c: Pick<NativeDecisionConfig, "driver" | "url">): string =>
+export const decisionUrl = (c: Pick<DecisionConfig, "driver" | "url">): string =>
   `${(c.url?.trim() || DRIVERS[c.driver].url).replace(/\/+$/, "")}${DRIVERS[c.driver].path}`
 
-export const NativeDecisionConfig = Schema.Struct({
-  mode: Schema.Literal("native"),
+export const DecisionConfig = Schema.Struct({
   enabled: Schema.Boolean,
   driver: Schema.Literals(["google", "openai", "typesafe"]),
   model: ModelId,
@@ -45,13 +43,5 @@ export const NativeDecisionConfig = Schema.Struct({
   proxy: Schema.optionalKey(ProxySetting),
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
-export type NativeDecisionConfig = typeof NativeDecisionConfig.Type
-export const LlmDecisionConfig = Schema.Struct({
-  mode: Schema.Literal("llm"),
-  enabled: Schema.Boolean,
-  target: Schema.Struct({ provider: ProviderId, model: ModelId }),
-})
-export const DecisionConfig = Schema.Union([NativeDecisionConfig, LlmDecisionConfig])
-export type LlmDecisionConfig = typeof LlmDecisionConfig.Type
 export type DecisionConfig = typeof DecisionConfig.Type
-export type DecisionProbe = import("./providers.ts").Probe & { mode: DecisionConfig["mode"]; model: string }
+export type DecisionProbe = import("./providers.ts").Probe & { model: string }

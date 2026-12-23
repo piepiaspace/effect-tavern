@@ -28,7 +28,6 @@ import {
   SearchField,
   SecretInput,
   Switch,
-  Segment,
   ToList,
   type Pane,
   dialogHandle,
@@ -54,19 +53,7 @@ import {
 } from "./icons.tsx"
 import { ModelGroups, ModelName } from "./model-groups.tsx"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
-import {
-  modelOptions,
-  pairKey,
-  pairOf,
-  staleModelOption,
-  applied,
-  correctedModels,
-  FORMATS,
-  proxyMode,
-  requestOf,
-  staleModels,
-  type Request,
-} from "./connections.ts"
+import { applied, correctedModels, FORMATS, proxyMode, requestOf, staleModels, type Request } from "./connections.ts"
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
 import { pendingTable } from "./pending.ts"
 import { decision, defaultProxy, nameTable, providers, secrets } from "./library.ts"
@@ -419,10 +406,7 @@ export const Providers = (props: Pane) => {
   const [search, setSearch] = createSignal("")
   const shown = () => list().filter((p) => p.name.toLowerCase().includes(search().toLowerCase()))
   const dec = read(decision)
-  const driver = () => {
-    const v = dec()
-    return v?.mode === "native" ? v.driver : undefined
-  }
+  const driver = () => dec()?.driver
   const onDecision = () => props.picked === DECISION
   const current = () => (onDecision() ? undefined : (list().find((p) => p.id === props.picked) ?? list()[0]))
   let openAdd: () => void = () => {}
@@ -513,10 +497,9 @@ export const Providers = (props: Pane) => {
 
 /** The list's fixed entry: a `picked` no provider id can be (`newId` makes none with an "@"). */
 export const DECISION = "@decision"
-type Native = Extract<DecisionConfig, { mode: "native" }>
-const BLANK: Native = { mode: "native", enabled: false, driver: "google", model: DRIVERS.google.model }
+const BLANK: DecisionConfig = { enabled: false, driver: "google", model: DRIVERS.google.model }
 const DRIVER_OPTIONS = (Object.keys(DRIVERS) as Driver[]).map((d) => ({ value: d, label: DRIVERS[d].name }))
-const without = (c: Native, k: "url" | "secret" | "proxy"): Native => {
+const without = (c: DecisionConfig, k: "url" | "secret" | "proxy"): DecisionConfig => {
   const { [k]: _, ...rest } = c
   return rest
 }
@@ -527,46 +510,16 @@ const without = (c: Native, k: "url" | "secret" | "proxy"): Native => {
 const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   const saved = read(decision)
   const vault = read(secrets)
-  const list = read(providers)
-  const [mode, setMode] = createSignal<DecisionConfig["mode"]>(() => saved()?.mode ?? "native")
-  const target = () => {
-    const value = saved()
-    return value?.mode === "llm" ? value.target : undefined
-  }
-  const nativeDraft = () => {
-    const value = saved()
-    return value?.mode === "native" ? value : BLANK
-  }
-  const model = () => (mode() === "native" ? nativeDraft().model : target()?.model)
-  const stale = createMemo(() => staleModelOption(list(), target(), read(nameTable)().names))
-  const service = () => list().find((p) => p.id === target()?.provider)
+  const config = () => saved() ?? BLANK
+  const model = () => config().model
   const globalProxy = read(defaultProxy)
-  const connection = createMemo(() => {
-    if (mode() === "native") {
-      const c = nativeDraft()
-      return JSON.stringify([c, c.proxy ?? globalProxy()])
-    }
-    const p = service()
-    const entry = p?.models.find((m) => m.id === target()?.model)
-    const format = entry?.format ?? p?.defaultFormat
-    return JSON.stringify([
-      target(),
-      entry,
-      format,
-      format && p?.endpoints[format],
-      p?.enabled,
-      p?.secret,
-      p?.headers,
-      p?.cache,
-      p?.proxy ?? globalProxy(),
-    ])
-  })
+  const connection = createMemo(() => JSON.stringify([config(), config().proxy ?? globalProxy()]))
   // A key replaced in place can have the same masked hint. A fresh vault record invalidates its test.
   const testedKey = createMemo(() => {
-    const id = mode() === "native" ? nativeDraft().secret : service()?.secret
+    const id = config().secret
     return id && vault().find((s) => s.id === id)
   })
-  const [probe, setProbe] = createSignal<Slot<Probe & Partial<Pick<DecisionProbe, "mode" | "model">>>>((prev) => {
+  const [probe, setProbe] = createSignal<Slot<Probe & Partial<Pick<DecisionProbe, "model">>>>((prev) => {
     connection()
     testedKey()
     return prev && prev.state !== "idle" ? clear(prev) : (prev ?? IDLE)
@@ -582,12 +535,11 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
     )
     return write
   }
-  const save = (edit: (c: Native) => Native) =>
-    persist((value) => edit(value?.mode === "native" ? value : { ...BLANK, enabled: value?.enabled ?? true }))
-  // a pick of another service takes its own model and address: what was typed over the last one goes with it
+  const save = (edit: (c: DecisionConfig) => DecisionConfig) =>
+    persist((value) => edit(value ?? { ...BLANK, enabled: true }))
   const modelId = createTyped({
-    record: () => nativeDraft().driver,
-    saved: () => nativeDraft().model,
+    record: () => config().driver,
+    saved: () => config().model,
     write: (text) =>
       save((x) => ({
         ...x,
@@ -596,8 +548,8 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
       })),
   })
   const address = createTyped({
-    record: () => nativeDraft().driver,
-    saved: () => nativeDraft().url ?? "",
+    record: () => config().driver,
+    saved: () => config().url ?? "",
     write: (text) => {
       const url = text.trim()
       return save((x) => (url ? { ...x, url } : without(x, "url")))
@@ -622,29 +574,10 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
       <div class="detail-scroll scroller">
         <div class="flex flex-col gap-2">
           <div class="row">
-            <Segment
-              label={t("decision.mode")}
-              value={mode()}
-              options={[
-                { value: "native", label: t("decision.native") },
-                { value: "llm", label: t("decision.llm") },
-              ]}
-              onPick={(v: DecisionConfig["mode"]) => {
-                setProbe(clear)
-                setMode(v)
-              }}
-            />
             <Switch
               label={t("decision.title")}
-              on={mode() === saved()?.mode && !!saved()?.enabled}
-              disabled={mode() === "llm" && !target()}
-              onFlip={() => {
-                if (mode() === "native")
-                  void persist((value) =>
-                    value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
-                  )
-                else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
-              }}
+              on={!!saved()?.enabled}
+              onFlip={() => void persist((value) => ({ ...(value ?? BLANK), enabled: !(value?.enabled ?? false) }))}
             />
           </div>
           <Show when={saveFailed()}>
@@ -653,120 +586,92 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             </p>
           </Show>
         </div>
-        <Show when={mode() === "native"}>
-          <div class="flex flex-col gap-2">
-            <div class="block-title">
-              <h3>{t("decision.service")}</h3>
-            </div>
+        <div class="flex flex-col gap-2">
+          <div class="block-title">
+            <h3>{t("decision.service")}</h3>
+          </div>
+          <Menu
+            label={t("decision.service")}
+            value={config().driver}
+            options={DRIVER_OPTIONS}
+            onPick={(driver) => void save((x) => ({ ...without(x, "url"), driver, model: DRIVERS[driver].model }))}
+          />
+        </div>
+        <div class="flex flex-col gap-2">
+          <div class="block-title">
+            <h3>{t("providers.apiKey")}</h3>
+          </div>
+          <div class="row">
             <Menu
-              label={t("decision.service")}
-              value={nativeDraft().driver}
-              options={DRIVER_OPTIONS}
-              onPick={(driver) => void save((x) => ({ ...without(x, "url"), driver, model: DRIVERS[driver].model }))}
+              label={t("providers.apiKey")}
+              value={config().secret ?? ""}
+              placeholder={t("decision.noKey")}
+              options={[
+                { value: "", label: t("decision.noKey") },
+                ...vault().map((s) => ({ value: s.id, label: `${s.name} · ${s.hint}` })),
+              ]}
+              stale={config().secret ? { value: config().secret!, label: t("settings.removed") } : undefined}
+              onPick={(k) => void save((x) => (k ? { ...x, secret: k } : without(x, "secret")))}
             />
+            <Tip class="icon boxed" label={t("common.vault")} onClick={() => props.onVault()}>
+              <Key />
+            </Tip>
           </div>
-          <div class="flex flex-col gap-2">
-            <div class="block-title">
-              <h3>{t("providers.apiKey")}</h3>
-            </div>
-            <div class="row">
-              <Menu
-                label={t("providers.apiKey")}
-                value={nativeDraft().secret ?? ""}
-                placeholder={t("decision.noKey")}
-                options={[
-                  { value: "", label: t("decision.noKey") },
-                  ...vault().map((s) => ({ value: s.id, label: `${s.name} · ${s.hint}` })),
-                ]}
-                stale={
-                  nativeDraft().secret ? { value: nativeDraft().secret!, label: t("settings.removed") } : undefined
-                }
-                onPick={(k) => void save((x) => (k ? { ...x, secret: k } : without(x, "secret")))}
-              />
-              <Tip class="icon boxed" label={t("common.vault")} onClick={() => props.onVault()}>
-                <Key />
-              </Tip>
-            </div>
-          </div>
-        </Show>
+        </div>
         <div class="flex flex-col gap-2">
           <div class="block-title">
             <h3>{t("decision.model")}</h3>
           </div>
           <div class="row">
-            <Show
-              when={mode() === "native"}
-              fallback={
-                <Menu
-                  label={t("decision.model")}
-                  value={target() && pairKey(target()!)}
-                  placeholder={t("settings.unset")}
-                  options={modelOptions(list(), read(nameTable)().names)}
-                  stale={stale()}
-                  home={target()?.provider}
-                  onPick={(key) =>
-                    void persist((value) => ({
-                      mode: "llm",
-                      enabled: value?.enabled ?? true,
-                      target: pairOf(key),
-                    }))
-                  }
-                />
-              }
-            >
-              <div class="input-box grow">
-                <CodeInput
-                  type="text"
-                  value={modelId.text()}
-                  placeholder={DRIVERS[nativeDraft().driver].model}
-                  aria-label={t("decision.model")}
-                  onInput={modelId.onInput}
-                  onChange={modelId.onChange}
-                  onBlur={modelId.onBlur}
-                />
-              </div>
-            </Show>
+            <div class="input-box grow">
+              <CodeInput
+                type="text"
+                value={modelId.text()}
+                placeholder={DRIVERS[config().driver].model}
+                aria-label={t("decision.model")}
+                onInput={modelId.onInput}
+                onChange={modelId.onChange}
+                onBlur={modelId.onBlur}
+              />
+            </div>
             {/* a model check, the same control as a provider's model row: a real question answered by this model with
                 this key, not a connectivity probe (a decision service has no listing to reach) */}
             <ProbeButton
               slot={probe()}
               label={t("providers.probeOne", { model: model() ?? t("decision.title") })}
-              disabled={saved()?.mode !== mode() || !model()}
+              disabled={!saved() || !model()}
               onClick={() => void test()}
             />
           </div>
           <Show when={result(probe())?.ok}>
             <small class="resolved pl-0.5 font-mono text-caption text-ink-3 truncate">
-              {result(probe())?.mode === "native" ? t("decision.distribution") : t("decision.estimate")} ·{" "}
-              {result(probe())?.model}
+              {t("decision.distribution")} · {result(probe())?.model}
             </small>
           </Show>
           <Show when={result(probe())?.ok === false && result(probe())}>{(pr) => <ProbeError probe={pr()} />}</Show>
         </div>
-        <Show when={mode() === "native"}>
-          <div class="flex flex-col gap-2">
-            <div class="block-title">
-              <h3>{t("providers.apiUrl")}</h3>
-            </div>
-            <div class="input-box">
-              <UrlInput
-                value={address.text()}
-                placeholder={DRIVERS[nativeDraft().driver].url}
-                aria-label={t("providers.apiUrl")}
-                onInput={address.onInput}
-                onChange={address.onChange}
-                onBlur={address.onBlur}
-              />
-            </div>
-            <div class="pl-0.5 font-mono text-caption text-ink-3 truncate">{decisionUrl(nativeDraft())}</div>
+        <div class="flex flex-col gap-2">
+          <div class="block-title">
+            <h3>{t("providers.apiUrl")}</h3>
           </div>
-          <div class="flex flex-col gap-2">
-            <SavedProxy
-              value={nativeDraft().proxy}
-              save={(proxy) => save((c) => (proxy === undefined ? without(c, "proxy") : { ...c, proxy }))}
+          <div class="input-box">
+            <UrlInput
+              value={address.text()}
+              placeholder={DRIVERS[config().driver].url}
+              aria-label={t("providers.apiUrl")}
+              onInput={address.onInput}
+              onChange={address.onChange}
+              onBlur={address.onBlur}
             />
           </div>
-        </Show>
+          <div class="pl-0.5 font-mono text-caption text-ink-3 truncate">{decisionUrl(config())}</div>
+        </div>
+        <div class="flex flex-col gap-2">
+          <SavedProxy
+            value={config().proxy}
+            save={(proxy) => save((c) => (proxy === undefined ? without(c, "proxy") : { ...c, proxy }))}
+          />
+        </div>
       </div>
     </>
   )

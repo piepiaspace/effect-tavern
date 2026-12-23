@@ -134,7 +134,7 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
         const r = theaterSkips(answers, judged)
         return { lines: r.lines, value: r.skip }
       },
-      { semantic: true, exposure: "full" },
+      { exposure: "full" },
     )
     return { skip: skip ?? [] }
   })

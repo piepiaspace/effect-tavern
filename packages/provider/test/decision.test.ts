@@ -5,16 +5,14 @@ import { ModelId, SecretId } from "../src/ids.ts"
 // answers come back typed by question, and a safety block is told from any other failure by its code.
 import assert from "node:assert/strict"
 import { Effect } from "effect"
-import { fake } from "../src/fake.ts"
 import { ModelError } from "../src/fault.ts"
-import { blocked, compileNativeDecision, compileLlmDecision, fakeDecision, probeDecision } from "../src/decide.ts"
-import { DRIVERS, decisionUrl, type NativeDecisionConfig, type Driver } from "../src/decision.ts"
+import { blocked, compileNativeDecision, fakeDecision, probeDecision } from "../src/decide.ts"
+import { DRIVERS, decisionUrl, type DecisionConfig, type Driver } from "../src/decision.ts"
 import type { Secret } from "../src/providers.ts"
 import type { Questions } from "../src/decide.ts"
 
 const key: Secret = { id: SecretId.make("s"), name: "K", type: "api_key", value: "key-0123456789abcdef" }
-const config = (driver: Driver, more: Partial<NativeDecisionConfig> = {}): NativeDecisionConfig => ({
-  mode: "native",
+const config = (driver: Driver, more: Partial<DecisionConfig> = {}): DecisionConfig => ({
   enabled: true,
   driver,
   model: DRIVERS[driver].model,
@@ -36,7 +34,7 @@ interface Sent {
   body: { model?: string; questions?: Record<string, { type: string; criteria?: Record<string, string> }> }
 }
 /** A model whose one fetch is recorded and answered with `res`. */
-const wired = (c: NativeDecisionConfig, res: () => Response) => {
+const wired = (c: DecisionConfig, res: () => Response) => {
   const sent: Sent[] = []
   const model = compileNativeDecision(c, key, {
     fetch: async (input, init) => {
@@ -111,50 +109,9 @@ test("the other drivers and a custom address: where the request goes, with the k
   assert.throws(() => compileNativeDecision(config("google", { model: ModelId.make(" ") }), key), /no model/)
 })
 
-test("an existing connection answers a mixed rubric in one request in each structured mode", async () => {
-  for (const structured of ["schema", "tool", "json"] as const) {
-    let sent = 0
-    const answer = { q2: 1.5, q1: "end", q0: 0.1 }
-    const bound = compileLlmDecision({
-      ...fake((o) => {
-        sent++
-        assert.match(JSON.stringify(o.prompt), /moved home/)
-        assert.ok(!JSON.stringify(o.prompt).includes(guard))
-        return structured === "tool"
-          ? { text: "", toolCalls: [{ name: "decision", input: answer }] }
-          : { text: JSON.stringify(answer) }
-      }),
-      structured,
-    })
-    const result = await Effect.runPromise(
-      bound.decide(
-        { scene: "moved home" },
-        {
-          ...questions,
-          ["__proto__"]: { type: "score", instructions: "assess", criteria: ["bad", "fair", "good"] },
-        },
-        { maxRetries: 0 },
-      ),
-    )
-    assert.equal(bound.mode, "llm")
-    assert.equal(sent, 1)
-    assert.deepEqual(result.answers, {
-      [guard]: { type: "boolean", probability: 0.1 },
-      q0: { type: "choice", choice: "end" },
-      ["__proto__"]: { type: "score", score: 1.5, scale: 2, normalized: 0.75 },
-    })
-  }
-})
-
 test("invalid decision rubrics fail through ModelError before any adapter sends a request", async () => {
   const native = wired(config("google"), () => Response.json({}))
   let sent = 0
-  const llm = compileLlmDecision(
-    fake(() => {
-      sent++
-      return { text: "{}" }
-    }),
-  )
   const scripted = fakeDecision(() => {
     sent++
     return {}
@@ -165,7 +122,7 @@ test("invalid decision rubrics fail through ModelError before any adapter sends 
     { odds: { type: "score", instructions: "Assess", criteria: JSON.parse('["one level"]') } },
     { guard: { type: "boolean", instructions: "Assess", criteria: JSON.parse('{"maybe":"unknown"}') } },
   ]
-  for (const model of [native.model, llm, scripted])
+  for (const model of [native.model, scripted])
     for (const qs of invalid) {
       const err = await failure(model.decide("river", qs, { maxRetries: 0 }))
       assert.ok(err instanceof ModelError)
@@ -173,18 +130,6 @@ test("invalid decision rubrics fail through ModelError before any adapter sends 
     }
   assert.equal(native.sent.length, 0)
   assert.equal(sent, 0)
-})
-
-test("an LLM response outside the requested scale fails through ModelError", async () => {
-  const llm = compileLlmDecision(fake(() => ({ text: '{"q0":3}' })))
-  const err = await failure(
-    llm.decide(
-      "river",
-      { odds: { type: "score", instructions: "Assess", criteria: ["low", "high"] } },
-      { maxRetries: 0 },
-    ),
-  )
-  assert.ok(err instanceof ModelError)
 })
 
 test("native score uses its ordered scale and keeps the provider's reported confidence and cache usage", async () => {

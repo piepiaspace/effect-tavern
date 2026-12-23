@@ -1,15 +1,17 @@
-import type { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
-import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import { DRIVERS, type DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
+import { SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { t } from "../src/i18n.ts"
 import { Providers, DECISION } from "../src/providers.tsx"
-import { decision, defaultProxy, providers, secrets } from "../src/library.ts"
+import { decision, defaultProxy, secrets } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
+const agent = createAgent()
 const writes: DecisionConfig[] = []
 let rejectWrite = false
 let pendingWrite: Promise<void> | undefined
@@ -18,12 +20,10 @@ let probing = false
 globalThis.fetch = tracked(async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input.toString(), location.href).pathname
   if (path.endsWith("/decision/test")) {
-    const config = registry.get(decision)
     probing = true
     await pendingProbe
     probing = false
     return Response.json({
-      mode: config?.mode,
       model: "small",
       ok: true,
       ms: 27,
@@ -36,7 +36,11 @@ globalThis.fetch = tracked(async (input, init) => {
   if (path.endsWith("/decision") && init?.method === "PUT") {
     const body: DecisionConfig = JSON.parse(typeof init.body === "string" ? init.body : "")
     writes.push(body)
-    await pendingWrite
+    if (pendingWrite) {
+      const answer = pendingWrite
+      pendingWrite = undefined
+      await withheld(answer)
+    }
     return rejectWrite ? new Response("write failed", { status: 500 }) : Response.json(body)
   }
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
@@ -44,17 +48,6 @@ globalThis.fetch = tracked(async (input, init) => {
 })
 const key = { id: SecretId.make("key"), name: "Relay", type: "api_key", hint: "****" } as const
 registry.set(secrets, [key])
-registry.set(providers, [
-  {
-    id: ProviderId.make("relay"),
-    name: "Relay",
-    secret: key.id,
-    enabled: true,
-    defaultFormat: "openai-compatible",
-    endpoints: { "openai-compatible": { url: "https://model.test" } },
-    models: [{ id: ModelId.make("small") }],
-  },
-])
 render(() => <Providers picked={DECISION} onPick={() => {}} onBack={() => {}} />, document.getElementById("root")!)
 const click = async (selector: string, text?: string) => {
   const node = () =>
@@ -69,50 +62,42 @@ function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message)
 }
 async function run() {
-  await click("[data-slot=segmented-control-item]", t("decision.llm"))
-  check(!writes[0], "Picking LLM mode alone cannot bind a model")
-  await click('button.select[aria-label="' + t("decision.model") + '"]')
-  await click(".popup-list .item", "small")
-  const picked = registry.get(decision)
+  const controls = agent.snapshot().filter((entry) => !entry.offPage)
+  for (const entry of controls) check(entry.label, `${entry.component} ${entry.ref} has no name`)
+  for (const label of [t("decision.title"), t("decision.service"), t("providers.apiKey"), t("providers.proxy")])
+    check(
+      controls.some((entry) => entry.label === label),
+      `${label} is visible to the agent`,
+    )
+  check(!document.querySelector("[data-slot=segmented-control-item]"), "Decision settings have one model path")
   check(
-    picked?.mode === "llm" && picked.enabled && picked.target.provider === "relay" && picked.target.model === "small",
-    "Selecting a model saves and enables the LLM connection by default",
+    !document.querySelector('button.select[aria-label="' + t("decision.model") + '"]'),
+    "Model ID is editable directly",
   )
+  check(writes.length === 0, "Opening dedicated settings leaves the config unsaved")
+  check(document.querySelector<HTMLButtonElement>(".m-probe")?.disabled, "Connection testing waits for a saved config")
   await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
-  check(registry.get(decision)?.enabled === false, "Flipping the switch disables the saved LLM connection")
+  check(registry.get(decision)?.enabled === true, "Enabling creates the dedicated decision config")
   await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
-  const config = registry.get(decision)
-  check(config?.mode === "llm" && config.enabled, "Flipping the switch again re-enables the saved LLM connection")
-  await click(".m-probe")
-  check(
-    document.querySelector(".resolved")?.textContent?.includes(t("decision.estimate")),
-    "Connection test identifies structured estimate",
-  )
-  const modeButton = "[data-slot=segmented-control-item]"
-  await click(modeButton, t("decision.native"))
-  check(writes.length === 3 && registry.get(decision) === config, "Browsing dedicated mode retains the enabled LLM")
-  check(
-    document.querySelector<HTMLButtonElement>(".m-probe")?.disabled,
-    "Connection test stays disabled while browsing an unsaved mode",
-  )
-  await click(modeButton, t("decision.llm"))
-  check(
-    document.querySelector('button.select[aria-label="' + t("decision.model") + '"]')?.textContent.includes("small"),
-    "Returning to LLM shows the saved model",
-  )
-  await click(modeButton, t("decision.native"))
-  registry.set(decision, { ...config, enabled: false })
+  const config = registry.get(decision)!
+  check(!config.enabled, "The saved dedicated config can be disabled")
+  const input = (label: string) => document.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!
+  const enter = (label: string, value: string) => {
+    const field = input(label)
+    field.value = value
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    field.dispatchEvent(new Event("change", { bubbles: true }))
+    return field
+  }
+  enter(t("decision.model"), "small")
+  enter(t("providers.apiUrl"), "https://decision.test/v1")
   await quiet()
-  check(
-    document.querySelector('button.select[aria-label="' + t("decision.model") + '"]'),
-    "A new saved config resets the preview tab",
-  )
-  const relay = registry.get(providers)[0]
+  check(registry.get(decision)?.model === "small", "Model ID is saved in the dedicated config")
   const slowProbe = Promise.withResolvers<void>()
   pendingProbe = slowProbe.promise
   document.querySelector<HTMLButtonElement>(".m-probe")!.click()
-  check(await until(() => probing), "Probe opened on the old URL")
-  registry.set(providers, [{ ...relay, endpoints: { "openai-compatible": { url: "https://next.test" } } }])
+  check(await until(() => probing), "Probe opened on the saved decision connection")
+  enter(t("providers.apiUrl"), "https://next.test/v1")
   check(
     await until(() => !document.querySelector<HTMLButtonElement>(".m-probe")?.disabled),
     "Editing the URL releases the old pending probe",
@@ -122,71 +107,32 @@ async function run() {
   await quiet()
   check(!document.querySelector(".m-probe.ok"), "A late response for the old URL cannot mark the new URL connected")
   await click(".m-probe")
+  check(
+    document.querySelector(".resolved")?.textContent?.includes(t("decision.distribution")),
+    "Connection test identifies its probability distribution",
+  )
+  const keyField = 'button.select[aria-label="' + t("providers.apiKey") + '"]'
+  const slow = Promise.withResolvers<void>()
+  await click(keyField)
+  pendingWrite = slow.promise
+  await click(".popup-list .item", key.name + " · ****")
+  const started = writes.at(-1)
+  check(started?.secret === key.id, "Selecting a vault key writes the dedicated config")
+  const modelId = enter(t("decision.model"), "dedicated")
+  slow.resolve()
+  await quiet()
+  check(modelId.value === "dedicated", "A pending save keeps the second field's typed value")
+  pendingWrite = undefined
+  const last = writes.at(-1)
+  check(last?.secret === key.id && last.model === "dedicated", "The next save includes the pending key and model")
+  await click(".m-probe")
   registry.set(secrets, [{ ...key }])
   await quiet()
-  check(
-    !document.querySelector(".m-probe.ok"),
-    "Replacing a vault key invalidates its test even when the masked hint matches",
-  )
+  check(!document.querySelector(".m-probe.ok"), "Replacing a vault key invalidates its test even when its hint matches")
   await click(".m-probe")
   registry.set(defaultProxy, false)
   await quiet()
-  check(!document.querySelector(".m-probe.ok"), "Editing the inherited proxy invalidates the LLM test")
-  registry.set(providers, [{ ...relay, proxy: false }])
-  await click(".m-probe")
-  registry.set(defaultProxy, "system")
-  await quiet()
-  check(document.querySelector(".m-probe.ok"), "A direct LLM connection keeps its test when the default proxy changes")
-  registry.set(providers, [{ ...relay, proxy: "system" }])
-  await quiet()
-  check(!document.querySelector(".m-probe.ok"), "Editing the provider proxy invalidates the LLM test")
-  for (const rows of [[{ ...relay, models: [] }], []]) {
-    registry.set(providers, rows)
-    await quiet()
-    const selected = document.querySelector('button.select[aria-label="' + t("decision.model") + '"]')
-    check(
-      selected?.textContent.includes("small") && selected.textContent.includes(t("settings.removed")),
-      "The removed target is named in settings",
-    )
-    check(!document.querySelector(".m-probe.ok"), "A removed model loses its previous connection result")
-  }
-  await click("[data-slot=segmented-control-item]", t("decision.native"))
-  check(
-    writes.length === 3 && registry.get(decision)?.mode === "llm",
-    "Opening dedicated settings sends no configuration write",
-  )
-  check(
-    document.querySelector<HTMLButtonElement>(".m-probe")?.disabled,
-    "Dedicated test stays disabled until a dedicated setting is saved",
-  )
-  const slow = Promise.withResolvers<void>()
-  pendingWrite = slow.promise
-  const nativeType = (label: string, value: string) => {
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!
-    input.value = value
-    input.dispatchEvent(new InputEvent("input", { bubbles: true }))
-    return input
-  }
-  const leave = (input: HTMLInputElement) => input.dispatchEvent(new Event("change", { bubbles: true }))
-  leave(nativeType(t("providers.apiUrl"), "https://decision.test/v1"))
-  check(
-    await until(() => {
-      const last = writes.at(-1)
-      return last?.mode === "native" && last.url === "https://decision.test/v1"
-    }),
-    "First write started",
-  )
-  const modelId = nativeType(t("decision.model"), "dedicated")
-  slow.resolve()
-  await quiet()
-  check(modelId.value === "dedicated", "The first field's answer keeps the second being typed: " + modelId.value)
-  leave(modelId)
-  await quiet()
-  const last = writes.at(-1)
-  check(
-    last?.mode === "native" && !last.enabled && last.url === "https://decision.test/v1" && last.model === "dedicated",
-    "Editing a second field retains the pending change and preserves the disabled state",
-  )
+  check(!document.querySelector(".m-probe.ok"), "Changing the inherited proxy invalidates its test")
   await click(".m-probe")
   check(
     document.querySelector(".resolved")?.textContent?.includes(t("decision.distribution")),
@@ -205,8 +151,24 @@ async function run() {
   await click(".popup-list .item", t("providers.proxyDirect"))
   const saved = registry.get(decision)
   check(
-    saved?.mode === "native" && saved.proxy === false && !document.querySelector(".warn[role=alert]"),
+    saved?.proxy === false && !document.querySelector(".warn[role=alert]"),
     "Retrying the proxy save persists it and clears the failure",
   )
+  await click(".m-probe")
+  registry.set(defaultProxy, "system")
+  await quiet()
+  check(document.querySelector(".m-probe.ok"), "A direct decision connection keeps its test when the default changes")
+  const service = controls.find((entry) => entry.label === t("decision.service"))!
+  const picked = service.items?.find((item) => item.label === DRIVERS.openai.name)
+  check(picked, "The service options are available to the agent")
+  const changed = await agent.act({ steps: [{ ref: service.ref, action: "setValue", args: [picked.label] }] })
+  check(changed.ok, "The agent can select a dedicated service")
+  await quiet()
+  const next = registry.get(decision)
+  check(
+    next?.driver === "openai" && next.model === DRIVERS.openai.model && !next.url,
+    "Changing service resets its URL and model",
+  )
+  check(next.secret === key.id && next.proxy === false, "Changing service preserves key and proxy choices")
 }
 fixture.run(run, { snapshot: () => writes })

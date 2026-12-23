@@ -56,7 +56,6 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
       const q = divertQuestions({ scene: prose, input: line, probes })
       fired =
         (yield* router.decide("record", q.state, q.questions, (answers) => divertSelect(answers, probes), {
-          semantic: true,
           onUnsettled: "skip",
           ...(prose && { exposure: "full" as const }),
         })) ?? []

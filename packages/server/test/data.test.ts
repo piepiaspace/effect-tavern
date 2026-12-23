@@ -524,6 +524,29 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
   }
 })
 
+test("v42 removes language model targets and preserves dedicated decision settings", () => {
+  const config = { enabled: false, driver: "google", model: "m", secret: "s", proxy: false, headers: { mode: "keep" } }
+  for (const legacy of [
+    { mode: "llm", enabled: true, target: { provider: "p", model: "m" } },
+    { mode: "native", ...config },
+  ]) {
+    const db = new Database(":memory:")
+    try {
+      upgrade(db, 0)
+      db.exec("pragma user_version = 41")
+      db.query("insert into decision values (1, ?)").run(JSON.stringify(legacy))
+      upgrade(db, 41)
+      const rows = db
+        .query("select json from decision")
+        .values()
+        .map(([v]) => JSON.parse(String(v)))
+      assert.deepEqual(rows, legacy.mode === "llm" ? [] : [config])
+    } finally {
+      db.close()
+    }
+  }
+})
+
 test("v41 gives the reply back to the narrator and keeps polish's take beside it", () => {
   const db = new Database(":memory:")
   try {
