@@ -605,6 +605,7 @@ views:
       byId("kit").append(kitBox)
 
       let shaped: Preview | null = null
+      let unread = true // this creation screen has not asked for its dice yet
       let fault = ""
       let asked = 0
       let pause = 0
@@ -743,6 +744,11 @@ views:
         const making = snap.turn === null && !draft?.state
         byId("make").hidden = !making
         byId("play").hidden = making
+        if (!making) unread = true
+        else if (unread && !snap.status.busy) {
+          unread = false
+          previewShape()
+        }
         if (making) return drawShape()
 
         // The dice fall before a word is written: the road, water and strength are the day's own as soon as its node is
@@ -795,4 +801,3 @@ views:
 
       draw(tavern.current)
       tavern.subscribe(draw)
-      if (tavern.current.turn === null) previewShape()
