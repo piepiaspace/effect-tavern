@@ -200,7 +200,9 @@ export type Catalog =
   | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
 // Catalog budgets limit the slow prompt display. Decision requests have separate limits in lookup-triage.ts.
 const CATALOG_UNITS = 256
-const CATALOG_CHARS = 10_000
+/** A direct lookup sees only what this lists, so it holds 240 entries with 100-character summaries (#366). The agent
+ *  loop searches for the rest and stays short, as each of its steps resends the list. */
+const CATALOG_CHARS = 36_000
 export const AGENT_CATALOG_CHARS = 7_600
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 /** The bar ends the ID: with only a space there, models copy the title into the resource ID. */

@@ -250,6 +250,15 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   assert.ok(out.includes("card:entry0"))
 })
 
+test("A direct catalog lists 240 entries with 100-character summaries, where the agent loop's is cut (#366)", () => {
+  const wide = Array.from({ length: 240 }, (_, i) =>
+    loreResource({ id: `wide${i}`, summary: "s".repeat(100), layers: ["body"] }, 1),
+  )
+  const l = contextLookup(wide, [])
+  assert.equal(l.catalog("find").complete, true)
+  assert.equal(l.catalog("find", AGENT_CATALOG_CHARS).complete, false)
+})
+
 test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
   const title = "x".repeat(150)
   const n = Math.floor(AGENT_CATALOG_CHARS / `card:wide000 | ${title}.\n`.length)
