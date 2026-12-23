@@ -1329,6 +1329,46 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   }
 }
 
+/* what a card's views failed at (frontend/faults-key.tsx) */
+.faults-key {
+  color: var(--warn);
+}
+.faults-pop {
+  width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  max-height: min(20rem, var(--available-height, 20rem));
+  padding: var(--space-3);
+  overflow-y: auto;
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: "";
+  }
+  p {
+    margin: 0;
+  }
+  .where {
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+  }
+  .message {
+    font-size: var(--text-footnote);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .stack {
+    margin: var(--space-1) 0 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.5;
+    color: var(--ink-3);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
 .frontend-stage > .frontend-sandbox {
   flex: 1;
   height: 100%;

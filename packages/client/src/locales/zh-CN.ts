@@ -873,6 +873,8 @@ const zh = {
     exportMd: "阅读稿 .md",
     exportTitle: "导出「{title}」",
     inspector: "检查器",
+    faultLine: "第 {n} 行",
+    faults: "卡片视图报错",
     leaveStage: "显示阅读视图",
     returnToStage: "回到卡片舞台",
     stageControls: "舞台控制",

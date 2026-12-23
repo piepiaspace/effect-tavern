@@ -26,6 +26,7 @@ import {
   type FrontendHostSession,
   type RpcAnswer,
 } from "@effect-tavern/runtime/src/frontend/host.ts"
+import { clearFaults, reportFault } from "./faults.ts"
 import { observeViewport } from "./viewport.ts"
 import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
 import { log } from "../turn-state.ts"
@@ -46,6 +47,7 @@ export interface FrontendSandboxProps {
   /** A control signal from the view; the reader's Stop and skip key when none is given. */
   readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onRpc?: ViewRpc
+  /** What the view failed at; the reader's own list (faults.ts) when none is given. */
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
 }
@@ -75,6 +77,9 @@ const sameSource = (a: ViewSource, b: ViewSource) =>
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
+  const frame = Symbol("view")
+  const report = (d: FrontendDiagnostic) =>
+    props.onDiagnostic ? props.onDiagnostic(d) : reportFault(frame, props.view.label ?? props.view.id, d)
   // The app's mygo://localhost has origin "null", so use the URL to retain the media scheme.
   const mediaOrigin = typeof window !== "undefined" ? window.location.href : undefined
   const mountHost = (
@@ -82,7 +87,6 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     { view, compiledScript }: ViewSource,
     snap: FrontendSnapshot,
     onRpc: FrontendSandboxProps["onRpc"],
-    onDiagnostic: FrontendSandboxProps["onDiagnostic"],
   ): FrontendHostSession => {
     const host = mountFrontendHost(el, {
       viewId: view.id,
@@ -104,7 +108,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
         if (hit?.src) openLightbox({ src: hit.src, label: hit.label })
       },
       onRpc,
-      onDiagnostic,
+      onDiagnostic: report,
     })
     const rawScript = view.script
     if (compiledScript !== undefined || !rawScript) {
@@ -117,7 +121,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     } else {
       const fail = (cause: unknown) => {
         if (session !== host) return
-        props.onDiagnostic?.({
+        report({
           kind: "runtime-error",
           viewId: view.id,
           message: cause instanceof Error ? cause.message : String(cause),
@@ -164,7 +168,6 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       status: props.status,
       composer: props.composer,
       onRpc: props.onRpc,
-      onDiagnostic: props.onDiagnostic,
     }),
     (next, prev) => {
       if (!iframeEl) return
@@ -177,7 +180,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       })
       if (!session || next.source !== prev?.source) {
         session?.close()
-        session = mountHost(iframeEl, next.source, snapshot(), next.onRpc, next.onDiagnostic)
+        clearFaults(frame)
+        session = mountHost(iframeEl, next.source, snapshot(), next.onRpc)
         return
       }
       if (next.snap !== prev.snap) session.pushSnapshot(next.reason, snapshot())
@@ -191,6 +195,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   onSettled(() => () => {
     session?.close()
     session = undefined
+    clearFaults(frame)
   })
 
   return (
