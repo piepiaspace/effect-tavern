@@ -203,18 +203,27 @@ const CATALOG_UNITS = 256
 const CATALOG_CHARS = 10_000
 export const AGENT_CATALOG_CHARS = 7_600
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
+/** The bar ends the ID: with only a space there, models copy the title into the resource ID. */
+const catalogLine = (id: string, detail: string) => (detail ? `${id} | ${detail}` : id)
 const lineOf = (u: Unit) =>
   [
-    `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}${!u.resident && u.judge ? ` [judge: ${u.judge}]` : ""}`,
-    ...(u.sections ?? []).map((x) => `  ${x.resourceId} ${sectionTitle(u.title, x.title)}`),
+    catalogLine(
+      u.resourceId,
+      [headOf(u), u.resident ? "(resident: sections only)" : u.judge && `[judge: ${u.judge}]`]
+        .filter(Boolean)
+        .join(" "),
+    ),
+    ...(u.sections ?? []).map((x) => `  ${catalogLine(x.resourceId, sectionTitle(u.title, x.title))}`),
   ].join("\n")
 /** The catalog as the LLM loop's first request reads it (and `card view --stage lookup`). */
 export const catalogBlock = (c: Catalog) =>
   c.complete
     ? [`Available (${c.units.length}, complete):`, ...c.units.map(lineOf)].join("\n")
     : [
-        `Available (${Object.values(c.counts).reduce((n, x) => n + x, 0)}): ${Object.entries(c.counts)
-          .map(([s, n]) => `${s} ${n}`)
+        `${Object.values(c.counts).reduce((n, x) => n + x, 0)} entries available, too many to list. By source: ${Object.entries(
+          c.counts,
+        )
+          .map(([s, n]) => `${n} from ${s}`)
           .join(", ")}`,
         ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
       ].join("\n")

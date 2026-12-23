@@ -43,7 +43,7 @@ it.effect("a judge stays out of literal matching and its question preserves the 
     assert.deepEqual(look.search("zzz"), [])
     const view = look.catalog("zzz")
     assert.ok(view.complete)
-    assert.ok(catalogBlock(view).endsWith(`card:j J [judge: ${JUDGE}]`))
+    assert.ok(catalogBlock(view).endsWith(`card:j | J [judge: ${JUDGE}]`))
     const q = buildLookupQuestions({ scene: "", input: { text: "hi" }, hasInput: true, units: view.units })
     assert.ok(!("skipped" in q))
     assert.deepEqual(q.asked, [
@@ -107,8 +107,8 @@ it.effect("a dedicated decision model settles confident hits over the whole cata
       ["card:a", "card:j"],
     )
     assert.deepEqual((calls.find((c) => c.via === "decision")!.out as { lines: unknown }).lines, [
-      { label: "a title", p: 0.9, read: true, band: [0.25, 0.75] },
-      { label: "j title", p: 0.9, read: true, band: [0.25, 0.75] },
+      { label: "a title", p: 0.9, read: true, band: [0.4, 0.75] },
+      { label: "j title", p: 0.9, read: true, band: [0.4, 0.75] },
     ])
   }),
 )

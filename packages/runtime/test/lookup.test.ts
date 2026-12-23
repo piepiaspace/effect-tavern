@@ -243,8 +243,8 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   assert.ok(!f.calls.some((c) => c.via))
   const first = JSON.stringify(f.lookup[0])
   assert.ok(first.length < 16000)
-  assert.ok(first.includes("Available (2000): card 2000"))
-  assert.ok(first.includes("card:entry0 Shared hook 0.") && first.includes("card:entry7 "))
+  assert.ok(first.includes("2000 entries available, too many to list. By source: 2000 from card"))
+  assert.ok(first.includes("card:entry0 | Shared hook 0.") && first.includes("card:entry7 "))
   assert.ok(!first.includes("card:entry8 ") && !first.includes("entry1999"))
   const out = JSON.stringify(f.lookup[1].prompt)
   assert.ok(out.includes("card:entry0"))
@@ -252,7 +252,7 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
 
 test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
   const title = "x".repeat(150)
-  const n = Math.floor(AGENT_CATALOG_CHARS / `card:wide000 ${title}.\n`.length)
+  const n = Math.floor(AGENT_CATALOG_CHARS / `card:wide000 | ${title}.\n`.length)
   const wide = Array.from({ length: n }, (_, i) => ({
     ...lore(`wide${String(i).padStart(3, "0")}`),
     title: `${title}.`,
@@ -792,7 +792,7 @@ test("A failed decision call: the LLM loop runs, the whole catalog in its first 
   const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal((f.calls.find((c) => c.via)!.out as { error: string }).error, "upstream down")
   const first = JSON.stringify(f.lookup[0].prompt)
-  assert.ok(first.includes("Available (4, complete):\\ncard:a A points to card:b.\\ncard:b"))
+  assert.ok(first.includes("Available (4, complete):\\ncard:a | A points to card:b.\\ncard:b"))
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:c"],
@@ -875,11 +875,11 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline"],
   )
   const block = catalogBlock(l.catalog(""))
-  assert.ok(block.includes("pack:craft/cinema 电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
-  assert.ok(block.includes("pack:craft/bare "))
+  assert.ok(block.includes("pack:craft/cinema | 电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
+  assert.ok(block.split("\n").includes("pack:craft/bare"))
   assert.ok(
     block.includes(
-      "pack:craft/outline 叙事节奏总纲 — 全篇节奏控制核心原则 (resident: sections only)\n  pack:craft/outline#climax 叙事节奏总纲 › 高潮收束技法\n  pack:craft/outline#transition 叙事节奏总纲 › 转场切镜",
+      "pack:craft/outline | 叙事节奏总纲 — 全篇节奏控制核心原则 (resident: sections only)\n  pack:craft/outline#climax | 叙事节奏总纲 › 高潮收束技法\n  pack:craft/outline#transition | 叙事节奏总纲 › 转场切镜",
     ),
   )
   assert.ok(!block.includes("craft/manual"))

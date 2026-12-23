@@ -1,6 +1,6 @@
 import type { Question } from "@effect-tavern/provider/src/decide.ts"
 import type { RetrievalUnit } from "./context.ts"
-import { HI, LO } from "./decision-thresholds.ts"
+import { HI, LOOKUP_LO } from "./decision-thresholds.ts"
 import { TOP } from "./decision.ts"
 import { inputText, tag } from "./request.ts"
 import { sectionTitle } from "./lore.ts"
@@ -108,6 +108,9 @@ export const EMPTY_SELECTION: ValidatedSelection = {
 export const DEFAULT_RELEVANCE_ASK =
   "以 <scene> 为最近场面背景，判断推进本轮 <input> 时是否涉及或需要参考下面这项资料（含直接提及、间接特征/关系指代或眼前场面的直接延续；上一幕中已结束的内容不构成独立召回条件，明确拒绝或无关的选否）？"
 
+export const SECTION_RELEVANCE_ASK =
+  "以 <scene> 为最近场面背景，只判断下面这一个分节本身：推进本轮 <input> 时是否需要参考该分节的内容（仅与所属资料笼统相关、或同一资料的其他内容才切题的选否）？"
+
 export const CUSTOM_JUDGE_ASK = "依据 <scene> 与本轮 <input>（若有），针对下面这项资料，判断所附的判据问题是否成立？"
 
 const NOTE_ASK =
@@ -128,7 +131,9 @@ const entryInstruction = (item: AskedEntryItem): string => {
   if (item.kind === "entry" && item.judge) return `${CUSTOM_JUDGE_ASK}\n${head}\n判据：${item.judge}`
   if (item.kind === "section") {
     const { title, excerpt } = item.sectionSubject
-    return `${DEFAULT_RELEVANCE_ASK}\n${head}\n分节：${title}${excerpt ? `\n分节摘录：${excerpt}` : ""}`
+    const { summary, excerpt: body } = item.subject
+    const about = summary ? `\n所属资料摘要：${summary}` : body ? `\n所属资料摘录：${body}` : ""
+    return `${SECTION_RELEVANCE_ASK}\n分节：${title}${excerpt ? `\n分节摘录：${excerpt}` : ""}\n所属资料：${item.subject.title}${about}`
   }
   return `${DEFAULT_RELEVANCE_ASK}\n${head}`
 }
@@ -283,7 +288,7 @@ export function evaluateLookupPlan(
   planDeliveries: DeliveryPlanner,
   options: EvaluateLookupOptions = {},
 ): RetrievalPlan {
-  const lo = options.lo ?? LO
+  const lo = options.lo ?? LOOKUP_LO
   const hi = options.hi ?? HI
   const entries = batch.asked.map((item) => ({ item, p: probabilityOf(answers[item.questionId]) }))
   const notes = batch.askedNotes.map((item) => ({ item, p: probabilityOf(answers[item.questionId]) }))
@@ -317,6 +322,8 @@ export function evaluateLookupPlan(
   )
   const packed = packValidatedSelection(candidates, noteCandidates, planDeliveries)
   const uncertainEntries = entries.filter(({ item }) => {
+    // An overview its own section already carries is delivered whatever its answer.
+    if (packed.selection.markedIds.has(item.resourceId)) return false
     if (item.kind !== "section" || item.parentResident || !item.parentHasJudge) return true
     return zones.get(item.parentId) !== "miss"
   })

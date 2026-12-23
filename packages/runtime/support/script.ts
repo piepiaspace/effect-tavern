@@ -68,7 +68,7 @@ export const readStage = (o: FakeCall): StageDoc => {
     ? "polish"
     : last.startsWith("<scene>")
       ? "record"
-      : msgs.some((m) => m.includes("Available ("))
+      : msgs.some((m) => /Available \(|entries available, too many/.test(m))
         ? "lookup"
         : "direct"
   return {
@@ -127,8 +127,8 @@ export const lookupAnswer = (o: FakeCall, query?: string): FakeReply => {
   const lines = o.prompt.map(fakeText).join("\n").split("\n")
   const deliver: string[] = []
   for (const line of lines) {
-    const m = /^\s*((?:card|pack):[^\s]+)\s+(.*)$/.exec(line)
-    if (m && (m[1].toLowerCase().includes(needle) || m[2].toLowerCase().includes(needle))) deliver.push(m[1])
+    const m = /^\s*((?:card|pack):\S+)(?: \| (.*))?$/.exec(line)
+    if (m && (m[1].toLowerCase().includes(needle) || m[2]?.toLowerCase().includes(needle))) deliver.push(m[1])
   }
   return answer(deliver)
 }

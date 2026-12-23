@@ -79,7 +79,7 @@ test("the lookup view is the document the turn sends, and none when the turn may
 })
 
 test("the catalog view, the same block in the preview and the turn (#168)", async () => {
-  assert.match(sent("lookup").join("\n"), /\nAvailable \(1, complete\):\ncard:yandao /)
+  assert.match(sent("lookup").join("\n"), /\nAvailable \(1, complete\):\ncard:yandao\n/)
   const r = at("record")
   assert.doesNotMatch(r.sections[0].text, /冷峻白描|全知群像视角/)
   assert.deepEqual(sent("record").slice(0, -1), r.doc.map(text).slice(0, -1))
@@ -220,7 +220,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       withPack("lookup").sections.find((s) => s.name === "lore")!.text,
       /craft\/cinema {2}\(craft\) {2}2 sections {2}in the index\n {4}电影化场景调度 — 潜台词与空间张力\n {4}#subtext 潜台词节奏\n {4}#blocking$/m,
     )
-    assert.match(withPack("lookup").doc.map(text).join("\n"), /pack:craft\/cinema 电影化场景调度 — 潜台词与空间张力/)
+    assert.match(withPack("lookup").doc.map(text).join("\n"), /pack:craft\/cinema \| 电影化场景调度 — 潜台词与空间张力/)
   }
   // Empty-history preview uses the same state, permissions and state-expanded asks as a real turn.
   {

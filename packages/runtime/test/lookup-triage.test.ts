@@ -2,13 +2,14 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { contextLookup, freeze, type Resource, type RetrievalUnit } from "../src/context.ts"
 import { ResourceId } from "../src/ids.ts"
-import { HI, LO } from "../src/decision-thresholds.ts"
+import { HI, LOOKUP_LO } from "../src/decision-thresholds.ts"
 import { CODE_MODE_PROMPTS, hostApi } from "../src/context-engine/prompts.ts"
 import {
   buildLookupQuestions,
   evaluateLookupPlan,
   CUSTOM_JUDGE_ASK,
   DEFAULT_RELEVANCE_ASK,
+  SECTION_RELEVANCE_ASK,
   DECISION_MAX_CHARS,
   DECISION_MAX_QUESTIONS,
   type BuildLookupQuestionsInput,
@@ -70,7 +71,7 @@ test("lookup questions keep the subject when a judge replaces default relevance"
   assert.equal(built.asked[1].kind, "section")
   assert.equal(
     built.questions.u1.instructions,
-    `${DEFAULT_RELEVANCE_ASK}\n资料：Imperial Archive\n摘要：Provincial tax records.\n分节：Northern exemptions`,
+    `${SECTION_RELEVANCE_ASK}\n分节：Northern exemptions\n所属资料：Imperial Archive\n所属资料摘要：Provincial tax records.`,
   )
 })
 
@@ -192,9 +193,9 @@ test("high-confidence selections settle with bands and delivery marks", () => {
   assert.deepEqual(
     plan.lines.map((line) => line.band),
     [
-      [LO, HI],
-      [LO, HI],
-      [LO, HI],
+      [LOOKUP_LO, HI],
+      [LOOKUP_LO, HI],
+      [LOOKUP_LO, HI],
     ],
   )
   assert.deepEqual(
@@ -204,7 +205,7 @@ test("high-confidence selections settle with bands and delivery marks", () => {
 })
 
 test("uncertain, missing and invalid probabilities escalate with only confident fallback items", () => {
-  for (const value of [LO, HI, 0.5, undefined, null, "0.9", NaN, Infinity, -0.1, 1.1]) {
+  for (const value of [LOOKUP_LO, HI, 0.5, undefined, null, "0.9", NaN, Infinity, -0.1, 1.1]) {
     const built = batch([unit("sure"), unit("uncertain")])
     const plan = evaluateLookupPlan(answers(built, [0.95, value]), built, planner)
     assert.equal(plan.kind, "escalate")
@@ -213,6 +214,13 @@ test("uncertain, missing and invalid probabilities escalate with only confident 
     assert.deepEqual(plan.fallback.deliverIds, ["sure"])
     assert.ok(plan.lines.every((line) => line.read === undefined))
   }
+})
+
+test("an uncertain parent its own section already carries does not escalate", () => {
+  const built = batch([sectioned()])
+  const plan = evaluateLookupPlan(answers(built, [0.5, 0.95]), built, planner)
+  assert.equal(plan.kind, "settled")
+  assert.deepEqual(selection(plan).deliverIds, ["parent", "parent#north"])
 })
 
 test("a child hit carries its unheld parent when the parent has no judge", () => {
@@ -388,7 +396,7 @@ test("section excerpts inform only their own question and never replace the visi
   assert.equal(built.asked[1].label, "Archive › archive#s")
   assert.equal(
     built.questions.u1.instructions,
-    `${DEFAULT_RELEVANCE_ASK}\n资料：Archive\n分节：archive#s\n分节摘录：North ledger records the ferry toll.`,
+    `${SECTION_RELEVANCE_ASK}\n分节：archive#s\n分节摘录：North ledger records the ferry toll.\n所属资料：Archive`,
   )
   const resident = batch([
     unit("resident", {

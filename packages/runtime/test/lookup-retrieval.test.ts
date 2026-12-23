@@ -100,7 +100,7 @@ test("slow evidence can reconsider a judged fast miss without a closed lookup sc
   const f = fixture(
     (call) => {
       const prompt = call.prompt.map(fakeText).join("\n")
-      assert.match(prompt, /card:a A — First subject/)
+      assert.match(prompt, /card:a \| A — First subject/)
       return { text: JSON.stringify({ deliver: ["card:a"] }) }
     },
     [0.02, 0.5],

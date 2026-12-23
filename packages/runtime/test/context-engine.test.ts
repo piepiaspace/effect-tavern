@@ -492,7 +492,7 @@ test("Pre-turn Fast Path B asks for deliveries only and degrades with BM25 Top-K
   assert.ok("deliver" in props)
   assert.ok(!("nextDirection" in props))
   // BM25 Top-K matched e42 into the prompt
-  assert.ok(JSON.stringify(seenCalls[0].prompt).includes("card:e42 Crimson Compass"))
+  assert.ok(JSON.stringify(seenCalls[0].prompt).includes("card:e42 | Crimson Compass"))
   assert.deepEqual(
     node.deliveries.map((d) => d.resourceId),
     ["card:e42"],
