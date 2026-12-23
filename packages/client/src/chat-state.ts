@@ -21,7 +21,8 @@ import type { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
-import { endRevision, lines, revisions, setLine } from "./chat-lines.ts"
+import { cancelReviseLine, landLine, refuseLine, revisions, takeOffLine } from "./chat-lines.ts"
+import type { Sent } from "./revision.ts"
 import { createDeltaQueue, type DeltaQueue } from "./chat-delta.ts"
 import { sameCompletedTools } from "./chat-index.ts"
 import {
@@ -97,8 +98,8 @@ export const live: Atom.Writable<Live | null> = Object.assign(() => liveRaw(), {
 export const failure = Atom.make<ChatFailure | null>(null).pipe(Atom.keepAlive)
 /** The stream of a run dropped before its end: the run may go on; an attach picks it up again. */
 export const lost = Atom.make(false).pipe(Atom.keepAlive)
-/** Until the pending node arrives, this text belongs to the outgoing bubble. */
-export const outgoing = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+/** Until the pending node arrives, the sent line and the revision it was sent as belong to the outgoing bubble. */
+export const outgoing = Atom.make<Sent<string> | null>(null).pipe(Atom.keepAlive)
 /** Every conversation, as the listing last said. */
 export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
 /** A run is going on the open conversation, as far as this reader knows. */
@@ -122,7 +123,7 @@ export const line = Atom.make(
 export const drawnLine = Atom.make(
   (get) => {
     const turns = get(line)
-    const r = get(outgoing) === null ? undefined : get(revision)
+    const r = get(outgoing)?.revising
     const at = r ? turns.findIndex((n) => n.id === r.node) : -1
     return at < 0 ? turns : turns.slice(0, at)
   },
@@ -140,18 +141,19 @@ export const revision = Atom.make((get) => {
   return id === undefined ? undefined : get(revisions)[id]
 })
 export const isRevisingLine = Atom.selector<NodeId>(() => revision()?.node ?? null)
-/** The line on its way has its node: no longer outgoing, and no longer a revision. */
+/** The line on its way has its node. */
 const landed = (): void => {
-  if (registry.get(outgoing) === null) return
+  const sent = registry.get(outgoing)
+  if (sent === null) return
   registry.set(outgoing, null)
   const h = registry.get(held)
-  if (h) endRevision(h.id)
+  if (h) landLine(h.id, sent)
 }
-/** A revised turn no longer in the conversation leaves its words as a plain unsent line. */
+/** A revised turn no longer in the conversation ends its revision. */
 const checkRevision = (): void => {
   const h = registry.get(held)
   const r = registry.get(revision)
-  if (h && r && !h.log.nodes.has(r.node)) endRevision(h.id)
+  if (h && r && !h.log.nodes.has(r.node)) cancelReviseLine(h.id)
 }
 
 // ───────── The listing ─────────
@@ -341,9 +343,9 @@ const follow = async (
   }
   const h = registry.get(held)
   const refused = registry.get(outgoing)
-  if (refused && h && !registry.get(lines)[h.id]) setLine(h.id, refused)
-  setLiveStructural(null)
   registry.set(outgoing, null)
+  if (refused && h) refuseLine(h.id, refused)
+  setLiveStructural(null)
   const synced = track.eligible(ended, h)
   if (synced) {
     const { chat, inherited } = synced
@@ -387,7 +389,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   registry.set(held, null)
   if (to === "draft") {
     const pending = opening.get(registry.get(tabs).active)
-    if (pending) registry.set(outgoing, pending.text)
+    if (pending) registry.set(outgoing, { line: pending.text, revising: null })
     return
   }
   if (to === null) return
@@ -433,7 +435,7 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   const s = storedChatSettings(settings)
   const first = { tab, text: input.text, settings: s, opened }
   opening.set(tab, first)
-  registry.set(outgoing, input.text)
+  registry.set(outgoing, { line: input.text, revising: null })
   const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
   return follow((emit, signal) => wire.openChat(body, emit, signal), first)
 }
@@ -443,10 +445,7 @@ export const run = (cmd: ChatWireCommand): Promise<void> => {
   const h = registry.get(held)
   if (!h) return Promise.resolve()
   registry.set(failure, null)
-  if (cmd.kind === "send" || cmd.kind === "edit") {
-    setLine(h.id, "")
-    registry.set(outgoing, cmd.input.text)
-  }
+  if (cmd.kind === "send" || cmd.kind === "edit") registry.set(outgoing, takeOffLine(h.id, cmd.input.text))
   const guarded: ChatWireCommand =
     h.revision === null || cmd.expectedRevision !== undefined ? cmd : { ...cmd, expectedRevision: h.revision }
   return follow((emit, signal) => wire.command(h.id, guarded, emit, signal))

@@ -1,7 +1,7 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { ProductId, ResourceId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
-import { emptyDraft, type DraftModel, inputOf, composition, revising, withdraw } from "./composition.ts"
+import { emptyDraft, type DraftModel, inputOf, composition, takeOff, withdraw } from "./composition.ts"
 // The server owns each turn. This client sends actions and applies its stream (story-events.ts). Prose actions put a draft
 // under the node's parent. Stop withdraws before a node is written, halts prose after, or cuts a later stage. Attach
 // reads a running turn, while abandon drops this client's draft when switching stories. Stop and skip name the run.
@@ -10,6 +10,7 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { whenActive as watched } from "./host.ts"
 import { answered, grew } from "./turn-landed.ts"
+import type { Sent } from "./revision.ts"
 import { known, run } from "./run-id.ts"
 import { make, registry } from "./atom.ts"
 import { t } from "./i18n.ts"
@@ -154,7 +155,7 @@ export const createTurn = ({
       // its action does (one attached on landing that had none is shown as the timeline now stands)
       if (a?.kind === "runStage" ? answered(a, was) : d ? grew(was, d.parent) : !a || answered(a, was)) {
         clearCheckout()
-        settle(!!d)
+        settle()
         running(null)
       } else apply({ kind: "error", code: "unfinished", message: "" }) // the ghost and its line back, as a failed turn
     }
@@ -178,9 +179,8 @@ export const createTurn = ({
             ...ends,
             done: () => {
               if (mine !== era || registry.get(error)) return
-              const prev = about === null ? undefined : snap.nodes.get(about)?.prose
-              const next = about === null ? undefined : registry.get(log).nodes.get(about)?.prose
-              if (prev !== undefined && next === prev) notifyInfo?.(t("readings.polishUnchanged"))
+              const now = about === null ? undefined : registry.get(log).nodes.get(about)
+              if (now && now.take !== "polished") notifyInfo?.(t("readings.polishUnchanged"))
             },
           }
         : ends
@@ -258,7 +258,7 @@ export const createTurn = ({
     input: Input,
     action: WireCommand,
     text = "",
-    submitted?: DraftModel,
+    sent?: Sent<DraftModel>,
     onDone?: Done,
   ) => {
     if (registry.get(opening)) return onDone?.("aborted")
@@ -266,19 +266,20 @@ export const createTurn = ({
     registry.set(draft, {
       parent,
       input,
-      composition: submitted,
+      composition: sent?.line,
+      revision: sent?.revising,
       invocations:
-        submitted?.invocations ??
+        sent?.line.invocations ??
         ("node" in action && action.node != null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
-      fresh: action.kind === "advance" || registry.get(revising) !== null,
+      fresh: action.kind === "advance" || sent !== undefined,
     })
     registry.set(draftText, text)
     go(action, undefined, onDone)
   }
   const node = (id: Id) => L.get(registry.get(log), id)
   /** The revised input (the invoke kept, a cleared note gone) and the node it revises. */
-  const revised = (text: string, note: string, selected: readonly ResourceId[]) => {
-    const n = node(registry.get(revising)!.node)
+  const revised = (id: Id, text: string, note: string, selected: readonly ResourceId[]) => {
+    const n = node(id)
     const { note: _, invoke: __, ...kept } = n.input
     return { n, input: { ...kept, ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) } }
   }
@@ -326,17 +327,16 @@ export const createTurn = ({
     /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent. */
     act: (): void => {
       if (registry.get(opening)) return
-      const submitted = registry.get(composition)
-      const text = submitted.text.trim()
-      const note = submitted.note.trim()
-      const selected = submitted.invocations.map((i) => i.resourceId)
-      registry.set(composition, emptyDraft())
-      if (registry.get(revising)) {
-        const { n, input } = revised(text, note, selected)
-        return start(n.parent, input, { kind: "advance", parent: n.parent, input }, "", submitted)
+      const sent = takeOff()
+      const text = sent.line.text.trim()
+      const note = sent.line.note.trim()
+      const selected = sent.line.invocations.map((i) => i.resourceId)
+      if (sent.revising) {
+        const { n, input } = revised(sent.revising.node, text, note, selected)
+        return start(n.parent, input, { kind: "advance", parent: n.parent, input }, "", sent)
       }
       const input = { ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) }
-      start(registry.get(log).head, input, { kind: "advance", input }, "", submitted) // under head: the server knows where that is
+      start(registry.get(log).head, input, { kind: "advance", input }, "", sent) // under head: the server knows where that is
     },
     /** The story starts from an opening (none on the card: an empty line, the player's first words start it). The
      *  caller (pages.ts `begin`) goes to the reader once it is there: this module sits under pages.ts and moves no page. */
@@ -354,16 +354,14 @@ export const createTurn = ({
     /** The revised line sent with the prose kept: a sibling whose record is redone over the same prose. */
     keep: (): void => {
       if (registry.get(opening)) return
-      const submitted = registry.get(composition)
-      const rawText = submitted.text.trim()
-      const rawNote = submitted.note.trim()
-      registry.set(composition, emptyDraft())
+      const sent = takeOff()
       const { n, input } = revised(
-        rawText,
-        rawNote,
-        submitted.invocations.map((i) => i.resourceId),
+        sent.revising!.node,
+        sent.line.text.trim(),
+        sent.line.note.trim(),
+        sent.line.invocations.map((i) => i.resourceId),
       )
-      start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), submitted)
+      start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), sent)
     },
     /** A node that failed, or stopped before any prose, narrated again in place on the pre and plan it keeps (its
      *  verdict never rolled again): its draft streams over it, and the stages after the prose follow. */
@@ -428,16 +426,18 @@ export const createTurn = ({
         streams = []
         withdraw()
         running(null) // no node or error will come down the stream to say the turn is over
-        return clear() // the revision, if any, stays: its line is back in the box under it
+        return clear() // the line is back in the box, under the revision it was sent as
       }
       // the stream was lost: the stop got through, so the story is read again for what it did
       if (registry.get(lost)) return reconnect()
       if (late) cut() // it ended while the stop was on its way, and the turn was not withdrawn
       // halted: the turn ends on the server at once; its stopped node, if the prose had begun, comes down the stream
     },
-    /** Landing on a story: the turn already in flight there, if any, drawn as it stands and read to its end. */
+    /** Landing on a story: the turn already in flight there, if any, drawn as it stands and read to its end. A line
+     *  sent before the story was left and not landed since (reading.ts) is settled as a lost stream's is. */
     attach: (): void => {
       registry.set(run, null)
+      if (registry.get(draft)) return void reconnect()
       before = registry.get(log)
       asked = undefined
       streams.push(attach(ends))
@@ -452,7 +452,7 @@ export const createTurn = ({
       registry.set(run, null)
       for (const close of streams) close()
       streams = []
-      settle() // the revision and the error were the old story's too
+      settle() // the draft and the error were the old story's too
     },
   }
 }

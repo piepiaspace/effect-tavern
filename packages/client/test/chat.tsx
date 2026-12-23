@@ -8,7 +8,7 @@ import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
 import { failure, held, lost, outgoing, reattach, run, running } from "../src/chat-state.ts"
-import { draftSettings, lines, setLine } from "../src/chat-lines.ts"
+import { draftSettings, lines, revisions, setLine } from "../src/chat-lines.ts"
 import { calls, listChats, patchChat } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
@@ -66,7 +66,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(registry.get(page) === "chat", "Home opened the chat page")
   // Simulate a dropped connection after "run", before the node's pending change.
   registry.update(held, (h) => h && { ...h, log: L.of<ChatTurn>() })
-  registry.set(outgoing, "chatneedle")
+  registry.set(outgoing, { line: "chatneedle", revising: null })
   const reconnect = reattach()
   check(await until(() => deny() && !registry.get(outgoing)), "reattach restores the missed turn and its approval")
   check(document.querySelectorAll(".chat-turn").length === 1, "the pending line appears only once")
@@ -414,6 +414,10 @@ runBrowserFixture(async ({ check, post }) => {
   check(strip() && line().value === "chatneedle, revised", "a refused revision keeps its words and its turn")
   const siblings = registry.get(held)!.log.nodes.size
   key({ key: "Enter", ctrlKey: true })
+  check(
+    registry.get(outgoing)?.revising && !registry.get(revisions)[id] && !registry.get(lines)[id],
+    "a sent revision leaves the box at once, its turn with it",
+  )
   check(
     await until(() => !registry.get(running) && registry.get(held)!.log.nodes.size === siblings + 1),
     "the revised line is sent as a version of its turn",

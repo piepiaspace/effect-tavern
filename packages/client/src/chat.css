@@ -193,7 +193,8 @@ main.chat-flow {
   max-width: var(--chat-measure);
   width: 100%;
   margin: 0 auto;
-  padding: var(--space-4) max(var(--space-5), var(--safe-right)) var(--foot) max(var(--space-5), var(--safe-left));
+  padding: var(--space-4) max(var(--space-5), var(--safe-right)) calc(var(--foot) + var(--lift))
+    max(var(--space-5), var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: var(--gap-turn);

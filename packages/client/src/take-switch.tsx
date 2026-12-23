@@ -17,9 +17,10 @@ export const TakeSwitch = (props: { node: Node; n: number }) => {
   // the take asked for, until the story says it: the thumb goes with the finger
   const [asked, setAsked] = createSignal<boolean | null>(null)
   const polished = () => asked() ?? props.node.take === "polished"
-  const flip = () => {
-    if (busy()) return
-    const shown = !polished()
+  let settled: ReturnType<typeof setTimeout> | undefined
+  const flip = (shown: boolean, details: { cancel: () => void }) => {
+    if (busy()) return details.cancel()
+    clearTimeout(settled)
     const section = document.getElementById(`node-${props.node.id}`)
     section?.setAttribute("data-retold", "")
     setAsked(shown)
@@ -28,7 +29,7 @@ export const TakeSwitch = (props: { node: Node; n: number }) => {
       .catch(() => {}) // said where the row's failures are
       .finally(() => {
         setAsked(null)
-        setTimeout(() => section?.removeAttribute("data-retold"), RETOLD_MS)
+        settled = setTimeout(() => section?.removeAttribute("data-retold"), RETOLD_MS)
       })
   }
   return (

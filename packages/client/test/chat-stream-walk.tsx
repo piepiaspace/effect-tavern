@@ -27,6 +27,7 @@ const mulberry32 = (seed: number) => () => {
 const id = StoryId.make(1)
 const runId = RunId.make("walk")
 const node = NodeId.make(2)
+const source = "```js\nif (a)\n    b()\n```\n\n- one\n  - two\n\n" + "A paragraph of the earlier reply.\n\n".repeat(42)
 const old: ChatTurn = {
   id: NodeId.make(0),
   parent: null,
@@ -55,7 +56,7 @@ const old: ChatTurn = {
             output: { storage: "inline", value: "result" },
           },
         },
-        { type: "text", text: "A paragraph of the earlier reply.\n\n".repeat(42) },
+        { type: "text", text: source },
       ],
     },
   ],
@@ -117,6 +118,19 @@ runBrowserFixture(async ({ check }) => {
     gap() < 2 && viewport.scrollTop > 120,
     `a long conversation starts at its live edge ${viewport.scrollTop}/${gap()}`,
   )
+  const box = element(".chat-composer .box")
+  const area = element(".chat-composer textarea") as HTMLTextAreaElement
+  const typeLine = async (value: string) => {
+    area.value = value
+    area.dispatchEvent(new Event("input", { bubbles: true }))
+    await frame()
+    await frame()
+  }
+  const clear = () => element("#chat-node-2").getBoundingClientRect().bottom <= box.getBoundingClientRect().top
+  await typeLine("a line\n".repeat(7))
+  check(gap() < 2 && clear(), `a tall line leaves the last turn in view above it ${gap()}`)
+  await typeLine("")
+  check(gap() < 2 && clear(), "and gives the room back")
   const raise = () => {
     viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }))
     viewport.scrollTop = 80
@@ -143,12 +157,12 @@ runBrowserFixture(async ({ check }) => {
   await frame()
   key(t("chat.supply")).click()
   await frame()
-  const prose = () => element(history + " > .editor[contenteditable]")
+  const prose = () => element(history + " > textarea.editor") as HTMLTextAreaElement
   check(
-    prose()?.innerText.includes("A paragraph of the earlier reply.") &&
+    prose()?.value === source.trim() &&
       prose().scrollHeight <= prose().clientHeight + 1 &&
       !element(history + " > .prose"),
-    "a reply is rewritten in place, all of it in view",
+    "a reply is rewritten in place, in its own Markdown, all of it in view",
   )
   prose().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
   await frame()

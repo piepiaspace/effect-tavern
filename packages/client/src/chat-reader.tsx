@@ -5,10 +5,10 @@
 // its settings can be chosen, then its first line opens the conversation in one step.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createEffect, createMemo, createProjection, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { ComposerBox, keepFocus } from "./composer-box.tsx"
-import { turnOf } from "./reading-line.ts"
+import { revisedTurn } from "./revision.ts"
 import { Said } from "./said.tsx"
 import { openChat, sendFirst } from "./chat-pages.ts"
 import { SidebarKey } from "./shell.tsx"
@@ -51,7 +51,9 @@ import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
 import { t } from "./i18n.ts"
 
-const Composer = () => {
+const Composer = (props: { under: (box: HTMLElement) => () => void }) => {
+  let area!: HTMLTextAreaElement
+  onSettled(() => props.under(area.closest<HTMLElement>(".box")!))
   const strip = read(tabs)
   const going = read(running)
   const typed = read(lines)
@@ -59,6 +61,21 @@ const Composer = () => {
   const settings = read(draftSettings)
   const revised = read(revision)
   const turns = read(line)
+  const conversation = read(held)
+  const revising = () => {
+    const r = revised()
+    const h = conversation()
+    if (!r || !h) return undefined
+    const { name, place } = revisedTurn(h.log, r.node)
+    return {
+      turn: name,
+      locate: () =>
+        document
+          .getElementById(`chat-node-${turns()[place]?.id}`)
+          ?.scrollIntoView({ block: "start", behavior: "instant" }),
+      cancel: () => cancelReviseLine(h.id),
+    }
+  }
   const tab = () => activeOf(strip())
   const isDraft = () => tab().chat === "draft"
   const assistant = () => settings()[tab().id]?.mode === "agent"
@@ -101,16 +118,8 @@ const Composer = () => {
       busy={going()}
       submit={submit}
       stop={() => void stop()}
-      revising={
-        revised() && {
-          turn: turnOf(turns(), revised()!.node),
-          locate: () =>
-            document
-              .getElementById(`chat-node-${revised()!.node}`)
-              ?.scrollIntoView({ block: "start", behavior: "instant" }),
-          cancel: () => cancelReviseLine(registry.get(held)!.id),
-        }
-      }
+      boxRef={(el) => (area = el)}
+      revising={revising()}
       lead={
         <Show when={isDraft() && !going()}>
           <Tip
@@ -262,9 +271,9 @@ export const ChatPage = () => {
     () => h()?.id,
     () => scroll.follow(),
   )
-  createEffect(out, (line) => {
-    if (line === null) return
-    if (registry.get(revision)) setCompared(undefined)
+  createEffect(out, (sent) => {
+    if (sent === null) return
+    if (sent.revising) setCompared(undefined)
     scroll.follow()
   })
   const back = (id: StoryId) => {
@@ -403,7 +412,7 @@ export const ChatPage = () => {
               <Show when={out()}>
                 {(o) => (
                   <section class="chat-turn outgoing">
-                    <Said input={{ text: o() }} eager />
+                    <Said input={{ text: o().line }} eager />
                     <ChatWaiting />
                   </section>
                 )}
@@ -424,7 +433,7 @@ export const ChatPage = () => {
               <Show when={asks().length}>{t("chat.pendingAction")}</Show>
             </button>
           </Show>
-          <Composer />
+          <Composer under={scroll.under} />
         </Show>
       </div>
       <Show when={ready()}>

@@ -20,6 +20,7 @@ import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import * as Atom from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import type { DraftModel } from "./composition.ts"
+import type { Revision as Revised } from "./revision.ts"
 import type { Key } from "./i18n.ts"
 
 export const stageNames: Record<Phase, Key> = {
@@ -31,8 +32,10 @@ export const stageNames: Record<Phase, Key> = {
 }
 
 export type Id = NodeId
-export type DraftMeta = Omit<SharedDraft, "text"> & { composition?: DraftModel; thinking?: boolean }
-export type Draft = SharedDraft & { composition?: DraftModel; thinking?: boolean }
+/** What this client sent the draft with (composition.ts): the box as it was, and the revision it was sent as. */
+type SentWith = { composition?: DraftModel; revision?: Revised<DraftModel> | null; thinking?: boolean }
+export type DraftMeta = Omit<SharedDraft, "text"> & SentWith
+export type Draft = SharedDraft & SentWith
 export type Wire = Event | ({ kind: "error" } & Failure) | Attach | { kind: "streamEnd" }
 
 export const log = Atom.make<L.Log<Node>>(L.of<Node>())

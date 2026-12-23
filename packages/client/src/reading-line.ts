@@ -1,5 +1,5 @@
 // The reading line the reader draws: root → head (`path`), each turn's siblings (`childrenByParent`), what an open
-// draft leaves of it (`drawn`), the last turn and the one before (`latest`), a node's name in the chrome, the head
+// draft leaves of it (`drawn`), the last turn and the one before (`latest`), the head
 // that still owes its record (`isUnsettledHead`), and the edit in place that the system's back closes (`editCloser`).
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -8,7 +8,6 @@ import { registry } from "./atom.ts"
 import { closable, type Closable } from "./back.ts"
 import { storyCard } from "./card-view.ts"
 import { compiledOf } from "./card-state.ts"
-import { t } from "./i18n.ts"
 import { page } from "./tab-state.ts"
 import { type Draft, draftParent, editing, type Id, log } from "./turn-state.ts"
 
@@ -69,12 +68,6 @@ export const latest = Atom.make((get) => {
   const node = line.at(-1)
   return node ? { node, prev: line.at(-2) } : null
 })
-
-/** A node's name in the chrome: its place on the reading line, or its id when it is off the line. */
-export const turnOf = (line: readonly { readonly id: Id }[], id: Id): string => {
-  const i = line.findIndex((n) => n.id === id)
-  return i >= 0 ? t("common.turnN", { n: i + 1 }) : `#${id}`
-}
 
 export const prose = (n: Node): string => n.prose
 

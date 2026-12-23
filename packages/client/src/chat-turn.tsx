@@ -3,7 +3,7 @@ import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { closable } from "./back.ts"
-import { ProseEditor } from "./prose-editor.tsx"
+import { SourceEditor } from "./prose-editor.tsx"
 import { Said } from "./said.tsx"
 import { page } from "./tab-state.ts"
 import { focusComposer, openCalls } from "./chat-pages.ts"
@@ -29,10 +29,10 @@ import { t } from "./i18n.ts"
 
 type Turn = ChatTurn | ChatLiveTurn
 
-/** The reply rewritten in place, as a story's prose is; the system's back lets it go, as Escape does. */
+/** The reply rewritten in place, in the Markdown it was written in; the system's back lets it go, as Escape does. */
 const Supply = (props: { text: string; onDone: (text?: string) => void }) => {
   onSettled(() => closable({ steps: () => (page() === "chat" ? 1 : 0), close: () => props.onDone() }))
-  return <ProseEditor text={props.text} label={t("chat.supply")} onDone={props.onDone} />
+  return <SourceEditor text={props.text} label={t("chat.supply")} onDone={props.onDone} />
 }
 
 /** What the turn's run came to: its time, its tools, its tokens, its model. */
@@ -152,6 +152,7 @@ export const TurnView = (props: {
                 class="icon"
                 label={t("chat.compare")}
                 aria-expanded={comparing() ? "true" : "false"}
+                disabled={supplying()}
                 onClick={() => props.toggleCompare()}
               >
                 <CompareIcon />
@@ -200,7 +201,10 @@ export const TurnView = (props: {
                 class="icon"
                 aria-label={t("chat.supply")}
                 disabled={props.busy}
-                onClick={() => setSupplying(true)}
+                onClick={() => {
+                  if (comparing()) props.toggleCompare()
+                  setSupplying(true)
+                }}
               >
                 <Edit />
               </button>

@@ -25,11 +25,12 @@ import { Check, Close, Insert, Plus, Stop } from "./icons.tsx"
 import { imeController } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
-import { path, turnOf } from "./reading-line.ts"
+import { path } from "./reading-line.ts"
+import { revisedTurn } from "./revision.ts"
 import { preparing } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
-import { working } from "./turn-state.ts"
+import { log, working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { t } from "./i18n.ts"
@@ -53,8 +54,15 @@ export const Composer = () => {
   const revise = read(revising)
   const selected = () => model().invocations
   const line = read(path)
-  const locate = () =>
-    document.getElementById(`node-${revise()!.node}`)?.scrollIntoView({ block: "start", behavior: "instant" })
+  const tree = read(log)
+  const revised = () => {
+    const r = revise()
+    if (!r) return undefined
+    const { name, place } = revisedTurn(tree(), r.node)
+    const locate = () =>
+      document.getElementById(`node-${line()[place]?.id}`)?.scrollIntoView({ block: "start", behavior: "instant" })
+    return { turn: name, locate, cancel: cancelRevise }
+  }
   // An empty line on a card with openings: the story starts from one of them (the card page), not from a typed root.
   const waiting = () => line().length === 0 && (view()?.greetings.length ?? 0) > 0
   // The placeholder is one line of invitation; the keys live on the buttons' tooltips, not in the writing space.
@@ -154,7 +162,7 @@ export const Composer = () => {
       submit={submit}
       stop={() => void turn.stop()}
       boxRef={(el) => (box = el)}
-      revising={revise() ? { turn: turnOf(line(), revise()!.node), locate, cancel: cancelRevise } : undefined}
+      revising={revised()}
       onKey={(e, composing) => {
         if (e.key === "Backspace") {
           const before = registry.get(composition)
@@ -191,6 +199,7 @@ export const Composer = () => {
               onCompositionStart={noteIme.compositionStart}
               onCompositionEnd={noteIme.compositionEnd}
               onKeyDown={(e) => {
+                if (e.isComposing || noteIme.compositionActive()) return
                 if (e.key === "Escape" && revise()) cancelRevise()
                 else if (e.key === "Escape" && !noteText()) {
                   updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)

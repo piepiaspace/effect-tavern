@@ -6,6 +6,7 @@ import { normalizeChatSettings, normalizeChatSettingsPatch } from "@effect-taver
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { cancel, type Desk, land, open, refuse, type Revision, type Sent } from "./revision.ts"
 import { clearHomeDraft } from "./tab-state.ts"
 
 const without = <A>(m: Readonly<Record<number, A>>, tab: number) => {
@@ -39,31 +40,30 @@ export const lines = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.k
 export const setLine = (id: StoryId, text: string): void =>
   registry.update(lines, (m) => (!text ? without(m, id) : m[id] === text ? m : { ...m, [id]: text }))
 
-/** A landed line back in the composer (composition.ts `revise`): its turn, and the unsent line it displaced. */
-export interface LineRevision {
-  readonly node: NodeId
-  readonly previous: string
+/** The conversations' lines being revised. */
+export const revisions = Atom.make<Readonly<Record<number, Revision<string>>>>({}).pipe(Atom.keepAlive)
+const empty = (line: string): boolean => !line
+const desk = (id: StoryId): Desk<string> => ({
+  box: registry.get(lines)[id] ?? "",
+  revising: registry.get(revisions)[id] ?? null,
+})
+const setDesk = (id: StoryId, { box, revising }: Desk<string>): void => {
+  setLine(id, box)
+  registry.update(revisions, (m) => (revising ? (m[id] === revising ? m : { ...m, [id]: revising }) : without(m, id)))
 }
-export const revisions = Atom.make<Readonly<Record<number, LineRevision>>>({}).pipe(Atom.keepAlive)
-export const reviseLine = (id: StoryId, turn: { readonly id: NodeId; readonly input: ChatInput }): void => {
-  const previous = registry.get(revisions)[id]?.previous ?? registry.get(lines)[id] ?? ""
-  registry.update(revisions, (m) => ({ ...m, [id]: { node: turn.id, previous } }))
-  setLine(id, turn.input.text)
-}
+export const reviseLine = (id: StoryId, turn: { readonly id: NodeId; readonly input: ChatInput }): void =>
+  setDesk(id, open(desk(id), turn.id, "text", turn.input.text))
 /** Revising given up: the displaced line restored. */
-export const cancelReviseLine = (id: StoryId): void => {
-  const r = registry.get(revisions)[id]
-  if (!r) return
-  registry.update(revisions, (m) => without(m, id))
-  setLine(id, r.previous)
+export const cancelReviseLine = (id: StoryId): void => setDesk(id, cancel(desk(id)))
+/** The box and its revision leave with the request (chat-state.ts `outgoing`), sent as `line`. */
+export const takeOffLine = (id: StoryId, line: string): Sent<string> => {
+  const { revising } = desk(id)
+  setDesk(id, { box: "", revising: null })
+  return { line, revising }
 }
-/** The revision is over (its line landed, or its turn is gone): the displaced line back, unless words are in the box. */
-export const endRevision = (id: StoryId): void => {
-  if (!registry.get(lines)[id]) return cancelReviseLine(id)
-  registry.update(revisions, (m) => without(m, id))
-}
+/** The sent line has its node. */
+export const landLine = (id: StoryId, sent: Sent<string>): void => setDesk(id, land(desk(id), sent, empty))
+/** The sent line became no node. */
+export const refuseLine = (id: StoryId, sent: Sent<string>): void => setDesk(id, refuse(desk(id), sent, empty))
 /** A conversation closed or deleted: what was unsent in it is gone. */
-export const dropLine = (id: StoryId): void => {
-  registry.update(revisions, (m) => without(m, id))
-  setLine(id, "")
-}
+export const dropLine = (id: StoryId): void => setDesk(id, { box: "", revising: null })

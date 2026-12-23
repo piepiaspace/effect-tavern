@@ -1,5 +1,6 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { emptyDraft, type DraftModel, cancelRevise, composition, revising, type Revision } from "./composition.ts"
+import { emptyDraft, type DraftModel, cancelRevise, composition, landRevise, revising } from "./composition.ts"
+import type { Revision } from "./revision.ts"
 // A Reading (#123): everything the client holds of one story. The slots are the atoms the
 // components draw (the timeline, the card, the running prose, the typewriter's queue, the editor and the unified
 // composition) and the turn's streams; this module is the one list of which of them are a story's. One Reading is
@@ -18,7 +19,7 @@ import { emptyDraft, type DraftModel, cancelRevise, composition, revising, type 
 // before any read, so a switch away mid-read records the line, not the emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { draft, editing, log } from "./turn-state.ts"
+import { draft, type DraftMeta, draftText, editing, error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { stories } from "./library.ts"
 import { acceptListing } from "./story-wire.ts"
@@ -33,27 +34,34 @@ export interface Deps {
   attach: () => void
   abandon: () => void
 }
-type Kept = { composition: DraftModel; revising: Revision | null }
+/** A line sent and not landed when the story was left: its draft, and the id the timeline would have given next (a node
+ *  under the draft's parent from there on is that line's). */
+type InFlight = { readonly draft: DraftMeta; readonly next: number }
+type Kept = { composition: DraftModel; revising: Revision<DraftModel> | null; sent: InFlight | null }
 const cap = 8 // the tab cap
 
 export const createReading = (d: Deps) => {
   const records = new Map<StoryId, Kept>() // insertion order is age: a write moves the story to the newest end
   let active: StoryId | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
+  let sent: InFlight | null = null // the record's, from its story's activation until its reads land
   let loaded = false // draft ownership begins before the reads; only a completed activation can be skipped
   /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
   const deactivate = (): void => {
     if (active != null) {
       records.delete(active)
-      // Only keep an unsubmitted revision; once a draft is in flight, the server owns settling it.
+      const d = registry.get(draft)
       records.set(active, {
         composition: registry.get(composition),
-        revising: registry.get(draft) ? null : registry.get(revising),
+        revising: registry.get(revising),
+        // a failed turn's line is back in the box already
+        sent: d?.composition && !registry.get(error) ? { draft: d, next: registry.get(log).next } : sent,
       })
       if (records.size > cap) records.delete(records.keys().next().value!)
     }
     active = undefined
     loaded = false
-    d.abandon() // the streams, the draft and its queue, the revision, the error
+    sent = null
+    d.abandon() // the streams, the draft and its queue, the error
     registry.set(composition, emptyDraft())
     registry.set(revising, null)
     registry.set(editing, null)
@@ -73,6 +81,7 @@ export const createReading = (d: Deps) => {
     if (r) {
       registry.set(composition, r.composition)
       registry.set(revising, r.revising)
+      sent = r.sent
     }
     registry.set(opening, true)
     try {
@@ -91,6 +100,16 @@ export const createReading = (d: Deps) => {
     }
     const rev = registry.get(revising)
     if (rev && !registry.get(log).nodes.has(rev.node)) cancelRevise()
+    if (sent) {
+      const { draft: left, next } = sent
+      sent = null
+      registry.set(draft, left)
+      registry.set(draftText, "")
+      if ([...registry.get(log).nodes.values()].some((n) => n.parent === left.parent && n.id >= next)) {
+        landRevise()
+        registry.set(draft, null)
+      }
+    }
     d.attach()
     loaded = true
   }

@@ -5,7 +5,16 @@ import { settle } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
-import { emptyDraft, composition, revise, revising, updateComposition } from "../src/composition.ts"
+import {
+  cancelRevise,
+  emptyDraft,
+  composition,
+  revise,
+  revising,
+  takeOff,
+  updateComposition,
+  withdraw,
+} from "../src/composition.ts"
 import { makeCardView, timelineNode, token } from "./fixtures.ts"
 // The Reading (src/reading.ts) on a faked wire: a story left keeps its boxes and invoke in a record and gets them back,
 // while its log is read again every time (open, nodes, attach); the same story again asks nothing; a ninth record
@@ -235,22 +244,47 @@ test("revising survives story switch and cancels gracefully if the revised node 
   assert.equal(registry.get(revising), null)
   assert.deepEqual(registry.get(composition), line("pre-typed"))
 
-  // Switching away after a revision was already submitted (draft in flight) drops revising so returning
-  // after the server settles does not re-attach the next ordinary message to the old revised parent.
+  // A revision sent and not landed when the story is left is settled on the way back: landed, the draft it displaced
+  // returns; still on its way, it is on the draft for the attach to settle.
+  const send = () => {
+    updateComposition(line("pre-typed"))
+    revise(n1, "text")
+    updateComposition({ text: "submitted revision" })
+    const sent = takeOff()
+    assert.deepEqual([registry.get(revising), registry.get(composition)], [null, line("")])
+    registry.set(draft, {
+      parent: null,
+      input: { text: "submitted revision" },
+      invocations: [],
+      fresh: true,
+      composition: sent.line,
+      revision: sent.revising,
+    })
+  }
   story1Nodes = [n1]
   await r.activate(StoryId.make(302))
   await r.activate(StoryId.make(301))
-  revise(n1, "text")
-  registry.set(draft, {
-    parent: null,
-    input: { text: "submitted revision" },
-    invocations: [],
-    fresh: true,
-    composition: line("submitted revision"),
-  })
+  send()
+  await r.activate(StoryId.make(302))
+  assert.equal(registry.get(draft), null)
+  story1Nodes = [n1, timelineNode(2, null, "prose", "submitted revision")]
+  await r.activate(StoryId.make(301))
+  assert.deepEqual(
+    [registry.get(draft), registry.get(revising), registry.get(composition)],
+    [null, null, line("pre-typed")],
+  )
+
+  send()
   await r.activate(StoryId.make(302))
   await r.activate(StoryId.make(301))
   assert.equal(registry.get(revising), null)
+  assert.equal(registry.get(draft)?.revision?.node, n1.id)
+  withdraw()
+  assert.equal(registry.get(revising)?.node, n1.id)
+  assert.equal(registry.get(composition).text, "submitted revision")
+  cancelRevise()
+  assert.deepEqual(registry.get(composition), line("pre-typed"))
+  registry.set(draft, null)
 
   r.deactivate()
 })

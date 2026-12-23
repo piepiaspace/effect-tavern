@@ -6,7 +6,7 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { registry } from "./atom.ts"
-import { landRevise, withdraw } from "./composition.ts"
+import { cancelRevise, landRevise, revising, withdraw } from "./composition.ts"
 import { stories } from "./library.ts"
 import { latest } from "./reading-line.ts"
 import {
@@ -35,6 +35,8 @@ export const updateTimeline = (e: L.Change<Node> & { updated?: readonly Node[]; 
     for (const n of e.updated) nodes.set(n.id, n)
     return { ...next, nodes }
   })
+  const revised = registry.get(revising)
+  if (revised && !registry.get(log).nodes.has(revised.node)) cancelRevise()
 }
 
 /** The open story's row in the listing as its stream says (a stage, or the turn over): the server writes `busy` too,
@@ -72,15 +74,23 @@ export const apply = (e: Wire): void => {
       // that fails from here goes back in the box, a swipe's or an edit's is already on its node.
       if (e.draft) {
         const { text, ...meta } = e.draft
-        registry.set(draft, meta)
+        const own = registry.get(draft) // the same turn, sent from here: what it was sent with is this client's alone
+        registry.set(
+          draft,
+          own?.composition && own.parent === meta.parent
+            ? { ...meta, composition: own.composition, revision: own.revision }
+            : meta,
+        )
         registry.set(draftText, text)
       } else {
+        landRevise()
         registry.set(draft, null)
         registry.set(draftText, "")
       }
       registry.set(stage, e.phase)
       registry.set(runNode, e.node ?? null)
       written = e.node !== undefined && registry.get(log).nodes.get(e.node)?.proseStatus === "pending" ? e.node : null
+      if (written !== null) landRevise()
       running(e.phase)
       return
     case "stage": {
@@ -116,14 +126,13 @@ export const apply = (e: Wire): void => {
       return
     case "change": {
       const id = e.node?.id
-      const amended = id !== undefined && id !== written && registry.get(log).nodes.has(id) // its pending node lands new
       updateTimeline(e)
       written = e.node?.proseStatus === "pending" ? e.node.id : id === written ? null : written
       if (id !== undefined && registry.get(openStreams)) registry.set(runNode, id)
       // written before its first call: the draft streams on over it until it lands (App.tsx draws it in its place)
-      if (id !== undefined && id === written) return
+      if (id !== undefined && id === written) return landRevise()
       if (id !== undefined || !registry.get(draft)) {
-        landDraft(!amended)
+        landDraft()
         if (!registry.get(openStreams)) {
           registry.set(stage, null)
           running(null)
@@ -156,9 +165,9 @@ const clearDraft = (): void => {
   registry.set(draftText, "")
   registry.set(lost, false)
 }
-const landDraft = (revision: boolean): void => {
+const landDraft = (): void => {
+  landRevise()
   clearDraft()
-  if (revision) landRevise()
   registry.set(error, null)
 }
 const clearTurn = (): void => {
@@ -168,15 +177,15 @@ const clearTurn = (): void => {
   registry.set(runNode, null)
   registry.set(demanded, null)
 }
-/** A withdrawn draft leaves its revision in the composer. */
+/** The turn put away with nothing landed. */
 export const clear = (): void => {
   clearTurn()
   clearDraft()
 }
 /** The story was left or the server confirmed that its turn ended. */
-export const settle = (revision = true): void => {
+export const settle = (): void => {
   clearTurn()
-  landDraft(revision)
+  landDraft()
 }
 /** The ghost of a failed turn put away. */
 export const dismiss = (): void => {

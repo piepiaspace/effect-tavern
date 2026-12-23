@@ -2,7 +2,7 @@ import { test } from "vite-plus/test"
 import { NodeId, ProductId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
-import { apply, dismiss } from "../src/story-events.ts"
+import { apply, dismiss, updateTimeline } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import { draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
@@ -37,12 +37,13 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 // the scripted wire: each send or attach is a stream the test feeds; an aborted one applies nothing more. A failure
 // the server sends ends its stream failed, as wire.ts `listen` ends it. A stop answers what the server would decide
 // (`stopping`).
-type Stream = { action?: SessionCommand; aborted: boolean; emit: (...es: Wire[]) => void }
+type Stream = { action?: SessionCommand; ends?: Ends; aborted: boolean; emit: (...es: Wire[]) => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
 const open = (action?: SessionCommand, ends?: Ends) => {
   const s: Stream = {
     action,
+    ends,
     aborted: false,
     emit: (...es) =>
       es.forEach((e) => {
@@ -58,11 +59,13 @@ const open = (action?: SessionCommand, ends?: Ends) => {
 let stopping: "withdrawn" | "halted" | null = null
 let stops = 0
 const notices: string[] = []
+const infos: string[] = []
 const turn = createTurn({
   send: open,
   attach: () => open(),
   stop: async () => (stops++, stopping),
   notifyError: (msg) => void notices.push(msg),
+  notifyInfo: (msg) => void infos.push(msg),
 })
 
 registry.set(card, makeCardView())
@@ -150,6 +153,50 @@ test("(e) a revision that fails: the revision stays, the revised line is back in
   cancelRevise()
   assert.equal(registry.get(composition).text, "typed") // the displaced draft back
   updateComposition({ text: "", note: "", noteOpen: false })
+})
+
+test("(e2) a swipe and a checkout beside an unsent revision leave it be, off the line too; its turn deleted, the draft is back", () => {
+  const was = registry.get(log)
+  updateComposition({ text: "typed", note: "", noteOpen: false })
+  revise(L.get(was, NodeId.make(1)), "text")
+  updateComposition({ text: "half revised" })
+  const kept = () => [registry.get(revising)?.node, registry.get(composition).text]
+  turn.swipe(NodeId.make(1))
+  last().emit({ kind: "change", revision: "r.1", node: node(90, 0, "other", "hi"), head: NodeId.make(90) })
+  assert.deepEqual(kept(), [1, "half revised"])
+  turn.checkout(NodeId.make(0))
+  last().emit({ kind: "change", revision: "r.1", head: NodeId.make(0) })
+  assert.deepEqual(kept(), [1, "half revised"])
+  turn.act()
+  assert.deepEqual([registry.get(revising), registry.get(composition).text], [null, ""]) // gone with the request
+  const pending = { ...node(91, 0, "", "half revised"), proseStatus: "pending" as const }
+  last().emit({ kind: "change", revision: "r.1", node: pending, head: pending.id })
+  assert.equal(registry.get(composition).text, "typed") // it has its node
+  last().emit({ kind: "change", revision: "r.1", node: node(91, 0, "p", "half revised"), head: pending.id })
+  revise(L.get(registry.get(log), pending.id), "text")
+  updateTimeline({ dropped: [pending.id], head: NodeId.make(1) })
+  assert.deepEqual([registry.get(revising), registry.get(composition).text], [null, "typed"])
+  registry.set(log, was)
+  updateComposition({ text: "", note: "", noteOpen: false })
+})
+
+test("(e3) polish says it changed nothing by the take the turn is left on", () => {
+  const was = registry.get(log)
+  const at = NodeId.make(1)
+  const polish = (take: "original" | "polished" | undefined) => {
+    infos.length = 0
+    turn.runStage(at, "polish")
+    last().emit({
+      kind: "change",
+      revision: "r.1",
+      node: { ...node(1, 0, "same", "hi"), ...(take && { take }) },
+      head: at,
+    })
+    last().ends?.done?.()
+    return infos.length
+  }
+  assert.deepEqual([polish("polished"), polish("polished"), polish("original"), polish(undefined)], [0, 0, 1, 1])
+  registry.set(log, was)
 })
 
 test("(f) another story while streaming: the stream is closed, the draft gone, nothing withdrawn", () => {

@@ -1,8 +1,11 @@
 import { createSignal, onSettled } from "solid-js"
+import { createLift, liftOf } from "./lift.ts"
 
 /** Watch layout, including late prose layout and composer growth, independently of token arrival. */
 export const chatFollow = () => {
   let viewport!: HTMLDivElement
+  let box: HTMLElement | null = null
+  const rise = createLift()
   let following = true
   let lastGesture = -Infinity
   let previous = 0
@@ -28,7 +31,9 @@ export const chatFollow = () => {
     const hadPendingScroll = scrollFrame !== undefined
     cancelScrollFrame()
     // Read phase: capture all geometry before any scrollTop write to avoid forced sync layout.
-    const sh = viewport.scrollHeight
+    // The flow's foot grows with the box over it (chat.css), so what the box is about to add counts already.
+    const grown = (box ? liftOf(viewport, box) : 0) - rise.now()
+    const sh = viewport.scrollHeight + grown
     const ch = viewport.clientHeight
     const st = viewport.scrollTop
     const gap = sh - ch - st
@@ -38,13 +43,14 @@ export const chatFollow = () => {
       else if (delta > 0 && gap < 40) following = true
     }
     const delay = lastGesture + 150 - performance.now()
+    const target = following && delay <= 0 ? Math.max(0, sh - ch) : st
+    rise.write(viewport, box ? rise.read(viewport, box, target - st) : { lift: 0, covered: [] })
     // Write phase: apply scrollTop if following, then update reactive state from already-read geometry.
     if (following && delay > 0) {
       previous = st
       setAway(gap > 120)
       timer = setTimeout(layout, delay)
     } else if (following) {
-      const target = Math.max(0, sh - ch)
       if (st !== target) viewport.scrollTop = target
       previous = target
       setAway(false)
@@ -76,8 +82,20 @@ export const chatFollow = () => {
       cancelScrollFrame()
     }
   })
+  /** The composer's box, for as long as it is on the page. */
+  const under = (el: HTMLElement) => {
+    box = el
+    const observer = new ResizeObserver(layout)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      box = null
+      if (viewport.isConnected) layout()
+    }
+  }
   return {
     away,
+    under,
     follow,
     pause,
     jump: () => {
@@ -109,6 +127,7 @@ export const chatFollow = () => {
           if (delta < 0 && gap > 0) pause()
           if (delta > 0 && gap < 40) following = true
           setAway(gap > 120)
+          rise.write(viewport, rise.read(viewport, box))
         })
       },
     },

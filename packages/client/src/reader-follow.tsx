@@ -2,6 +2,7 @@
 // All layout measurements and DOM writes are batched into read-then-write passes with cached element refs.
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { createLift } from "./lift.ts"
 import { t } from "./i18n.ts"
 import { Down } from "./icons.tsx"
 import { stories } from "./library.ts"
@@ -71,76 +72,8 @@ const hidden = (s: HTMLElement = scroller(), main: HTMLElement | null = mainHost
   const last = lastEl(main)
   return last ? last.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom : gap(s)
 }
-/** Tracks how far the composer's box rises above its one-line slot into `.scroll` (`--lift`), and hides any turn's
- *  action row the raised box reaches so outer keys never hang beside the narrower box on a wide stage. Strictly
- *  read-before-write: O(1) when the box sits at rest (`lift === 0`), and O(log N) binary search on the ordered
- *  sections when raised, avoiding forced layouts across off-screen `content-visibility: auto` turns. */
-let lastLift = -1
+const rise = createLift()
 let lastFoot: string | null = null
-let coveredActions = new Set<HTMLElement>()
-interface LiftPlan {
-  readonly lift: number
-  readonly covered: readonly HTMLElement[]
-}
-const readLift = (s: HTMLElement, box: HTMLElement | null, scrollDelta = 0, scrollBottom?: number): LiftPlan | null => {
-  if (!box) return null
-  const sb = scrollBottom ?? s.getBoundingClientRect().bottom
-  const bt = box.getBoundingClientRect().top
-  const lift = Math.max(0, Math.round(sb - bt))
-  const covered: HTMLElement[] = []
-  if (lift > 0) {
-    const sections = s.firstElementChild?.children
-    if (sections && sections.length > 0) {
-      const shiftedBt = bt + scrollDelta
-      const shiftedSb = sb + scrollDelta
-      // Sections are strictly ordered top-to-bottom; binary-search the first section whose bottom clears `shiftedBt - 6`.
-      let lo = 0
-      let hi = sections.length
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if (sections[mid].getBoundingClientRect().bottom <= shiftedBt - 6) lo = mid + 1
-        else hi = mid
-      }
-      for (let i = lo; i < sections.length; i++) {
-        const sec = sections[i]
-        const sr = sec.getBoundingClientRect()
-        if (sr.top >= shiftedSb) break
-        if (sr.bottom > shiftedBt - 6) {
-          const a = sec.querySelector<HTMLElement>(":scope > .actions")
-          if (a) {
-            const ar = a.getBoundingClientRect()
-            if (ar.bottom > shiftedBt - 6 && ar.top < shiftedSb) covered.push(a)
-          }
-        }
-      }
-    }
-  }
-  return { lift, covered }
-}
-const writeLift = (s: HTMLElement, plan: LiftPlan | null) => {
-  if (!plan) return
-  if (plan.lift !== lastLift) {
-    lastLift = plan.lift
-    const v = `${plan.lift}px`
-    s.style.setProperty("--lift", v)
-    s.parentElement?.style.setProperty("--lift", v)
-  }
-  if (plan.covered.length === 0) {
-    if (coveredActions.size > 0) {
-      for (const a of coveredActions) a.removeAttribute("data-covered")
-      coveredActions.clear()
-    }
-  } else {
-    const nextSet = new Set(plan.covered)
-    for (const a of coveredActions) {
-      if (!nextSet.has(a)) a.removeAttribute("data-covered")
-    }
-    for (const a of nextSet) {
-      if (!coveredActions.has(a)) a.setAttribute("data-covered", "")
-    }
-    coveredActions = nextSet
-  }
-}
 /** Clamps `--foot` when the whole story down to its last action row already fits in `.scroll` with at least 12px to
  *  spare, so the 40px reserve for a two-row composer never causes a ghost scroll on a single-screen opening. */
 const computeFoot = (
@@ -189,7 +122,7 @@ export const anchor = () => {
   lastSec?.scrollIntoView({ block: "start", behavior: "instant" })
   if (s) {
     follow.ours = s.scrollTop
-    writeLift(s, readLift(s, composerBox()))
+    rise.write(s, rise.read(s, composerBox()))
   }
 }
 const stick = () => {
@@ -206,12 +139,12 @@ const stick = () => {
   const mainTop = main ? main.getBoundingClientRect().top : 0
   const nextFoot = main ? computeFoot(clientHeight, mainTop, lastBottom, hasDraftChild(main)) : null
   const targetTop = Math.max(0, scrollHeight - clientHeight)
-  const liftPlan = readLift(s, composerBox(), targetTop - scrollTop, scrollBottom)
+  const liftPlan = rise.read(s, composerBox(), targetTop - scrollTop, scrollBottom)
   // Write phase
   writeFoot(s, nextFoot)
   if (scrollTop !== targetTop) s.scrollTo({ top: targetTop, behavior: "instant" })
   follow.ours = targetTop
-  writeLift(s, liftPlan)
+  rise.write(s, liftPlan)
 }
 const hasSelection = () => {
   const sel = document.getSelection?.()
@@ -334,8 +267,8 @@ export const Latest = () => {
           ? last.getBoundingClientRect().bottom - scrollBottom
           : scrollEl.scrollHeight - scrollEl.clientHeight - scrollEl.scrollTop
         const isAway = !follow.on && hiddenPx > 120
-        const liftPlan = readLift(scrollEl, composerBox(), 0, scrollBottom)
-        writeLift(scrollEl, liftPlan)
+        const liftPlan = rise.read(scrollEl, composerBox(), 0, scrollBottom)
+        rise.write(scrollEl, liftPlan)
         setAway(isAway)
       })
     }
@@ -379,7 +312,7 @@ export const Latest = () => {
       const hiddenPx =
         lastBottom !== null ? lastBottom - scrollDelta - scrollBottom : scrollHeight - clientHeight - targetTop
       const isAway = !nextFollow && hiddenPx > 120
-      const liftPlan = readLift(scrollEl, composerBox(), scrollDelta, scrollBottom)
+      const liftPlan = rise.read(scrollEl, composerBox(), scrollDelta, scrollBottom)
       // Single write phase
       follow.on = nextFollow
       writeFoot(scrollEl, nextFoot)
@@ -387,7 +320,7 @@ export const Latest = () => {
         if (scrollTop !== targetTop) scrollEl.scrollTo({ top: targetTop, behavior: "instant" })
         follow.ours = targetTop
       }
-      writeLift(scrollEl, liftPlan)
+      rise.write(scrollEl, liftPlan)
       setAway(isAway)
     })
     ro.observe(mainEl)
@@ -416,13 +349,13 @@ export const Latest = () => {
         const nextFollow = scrollHeight - clientHeight - clampedTop <= 40
         const hiddenPx =
           lastBottom !== null ? lastBottom - scrollDelta - scrollBottom : scrollHeight - clientHeight - clampedTop
-        const liftPlan = readLift(scrollEl, composerBox(), scrollDelta, scrollBottom)
+        const liftPlan = rise.read(scrollEl, composerBox(), scrollDelta, scrollBottom)
         // Write phase
         writeFoot(scrollEl, nextFoot)
         scrollEl.scrollTop = clampedTop
         follow.ours = clampedTop
         follow.on = nextFollow
-        writeLift(scrollEl, liftPlan)
+        rise.write(scrollEl, liftPlan)
         setAway(!nextFollow && hiddenPx > 120)
       })
     const inputs = ["wheel", "touchmove", "keydown", "pointerdown"] as const
@@ -435,9 +368,8 @@ export const Latest = () => {
       stageRefs.main = null
       stageRefs.scroll = null
       stageRefs.box = null
-      lastLift = -1
       lastFoot = null
-      coveredActions.clear()
+      rise.reset()
       document.removeEventListener("selectionchange", onSelectionChange)
       mediaChanges.disconnect()
       ro.disconnect()

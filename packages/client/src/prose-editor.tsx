@@ -1,6 +1,7 @@
-// A turn's prose editable where it stands: the story reader's Edit (App.tsx) and a chat reply written by the player
-// (chat-turn.tsx).
+// A turn's text editable where it stands: a story's prose as the paragraphs the reader drew (App.tsx's Edit), and a chat
+// reply as the Markdown it was written in (chat-turn.tsx's Supply).
 import { onSettled } from "solid-js"
+import { autosize } from "./autosize.ts"
 import { Check, Close } from "./icons.tsx"
 import { imeController } from "./ime.ts"
 import { blocks } from "./markdown.ts"
@@ -32,6 +33,7 @@ export const ProseEditor = (props: { text: string; label: string; onDone: (text?
     box.focus()
     const end = box.lastChild?.lastChild ?? box // the caret inside the last paragraph's text, after its last character
     getSelection()?.collapse(end, end.textContent?.length ?? 0)
+    return ime.dispose
   })
   return (
     <>
@@ -48,16 +50,57 @@ export const ProseEditor = (props: { text: string; label: string; onDone: (text?
         }}
         onCompositionStart={ime.compositionStart}
         onCompositionEnd={ime.compositionEnd}
-        onKeyDown={(e) => (e.key === "Escape" ? props.onDone() : ime.keyDown(e))}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !e.isComposing && !ime.compositionActive()) props.onDone()
+          else ime.keyDown(e)
+        }}
       />
-      <div class="editkeys">
-        <Tip label={t("common.cancel")} shortcut="esc" class="icon" onClick={() => props.onDone()}>
-          <Close />
-        </Tip>
-        <Tip label={t("common.save")} shortcut="mod+enter" class="icon" onClick={submit}>
-          <Check />
-        </Tip>
-      </div>
+      <EditKeys cancel={() => props.onDone()} submit={submit} />
     </>
   )
 }
+
+/** A reply's source in place, every character of it kept: fences, indents, tables and lone newlines mean something in
+ *  Markdown. The keys are the prose editor's. */
+export const SourceEditor = (props: { text: string; label: string; onDone: (text?: string) => void }) => {
+  let box!: HTMLTextAreaElement
+  const submit = () => {
+    props.onDone(box.value.trim() && box.value !== props.text ? box.value : undefined)
+    return true
+  }
+  // oxlint-disable-next-line solid/reactivity -- submit runs inside the keydown handler, where its reads are current
+  const ime = imeController(submit)
+  onSettled(() => {
+    box.focus()
+    box.setSelectionRange(box.value.length, box.value.length)
+    return ime.dispose
+  })
+  return (
+    <>
+      <textarea
+        class="editor"
+        aria-label={props.label}
+        ref={[(el) => (box = el), autosize(() => props.text)]}
+        defaultValue={props.text}
+        onCompositionStart={ime.compositionStart}
+        onCompositionEnd={ime.compositionEnd}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !e.isComposing && !ime.compositionActive()) props.onDone()
+          else ime.keyDown(e)
+        }}
+      />
+      <EditKeys cancel={() => props.onDone()} submit={submit} />
+    </>
+  )
+}
+
+const EditKeys = (props: { cancel: () => void; submit: () => void }) => (
+  <div class="editkeys">
+    <Tip label={t("common.cancel")} shortcut="esc" class="icon" onClick={() => props.cancel()}>
+      <Close />
+    </Tip>
+    <Tip label={t("common.save")} shortcut="mod+enter" class="icon" onClick={() => props.submit()}>
+      <Check />
+    </Tip>
+  </div>
+)
