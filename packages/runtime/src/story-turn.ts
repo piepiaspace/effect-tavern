@@ -90,8 +90,16 @@ const reduce = (r: Standing, e: Event): Standing => {
   switch (e.kind) {
     case "change":
       if (!e.node) return r
-      // a node written pending is the draft's own: its prose streams into the draft until it lands
-      return { ...r, node: e.node.id, draft: e.node.turn.proseStatus === "pending" ? r.draft : null }
+      // a node written pending is the draft's own: its prose streams into the draft until it lands. A move with no line
+      // put up none, so its node opens it.
+      return {
+        ...r,
+        node: e.node.id,
+        draft:
+          e.node.turn.proseStatus === "pending"
+            ? (r.draft ?? { parent: e.node.parent, input: e.node.turn.input, text: "" })
+            : null,
+      }
     case "stage":
       // A new passage opens under its own parent. Keep an advance's original draft with its resolved invocations.
       if (e.draft)

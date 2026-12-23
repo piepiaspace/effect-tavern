@@ -455,6 +455,24 @@ test("a node written pending keeps the act's draft streaming over it until it la
   turn.abandon()
 })
 
+test("a move with no line draws its turn from the node it writes, and one that narrates nothing draws none", () => {
+  registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
+  const move = () => void turn.perform({ kind: "advance", action: { type: "travel" } }).catch(() => undefined)
+  move()
+  assert.equal(registry.get(draft), null)
+  const pending = { ...node(1, 0, ""), proseStatus: "pending" as const }
+  last().emit({ kind: "change", revision: "r.1", node: pending, head: pending.id }, { kind: "stage", phase: "lookup" })
+  assert.deepEqual([registry.get(draft)?.parent, registry.get(draftText)], [0, ""])
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "prose"), head: NodeId.make(1) })
+  assert.equal(registry.get(draft), null)
+  turn.abandon()
+  move()
+  const omitted = { ...node(2, 1, ""), proseStatus: "omitted" as const }
+  last().emit({ kind: "change", revision: "r.1", node: omitted, head: omitted.id })
+  assert.equal(registry.get(draft), null)
+  turn.abandon()
+})
+
 test("a narration that fails leaves its node failed with the line on it; narrating it again streams over it in place", () => {
   registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
   updateComposition({ text: "roll", note: "", noteOpen: false })

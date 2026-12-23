@@ -99,8 +99,10 @@ export const StageCapsule = (props: { readonly children: JSX.Element }) => {
   const prose = read(draftText)
   const status = () => {
     if (settling(phase())) return settleKind(phase())
+    if (prose()) return undefined
     const d = ghost()
-    return d && !prose() ? leadKind(phase(), d) : undefined
+    const looking = phase() === "lookup" || phase() === "direct" // said by its phase, a draft up or not
+    return d || looking ? leadKind(phase(), d ?? {}) : undefined
   }
   return (
     <div class="stage-corner">

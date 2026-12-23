@@ -130,7 +130,14 @@ export const apply = (e: Wire): void => {
       written = e.node?.proseStatus === "pending" ? e.node.id : id === written ? null : written
       if (id !== undefined && registry.get(openStreams)) registry.set(runNode, id)
       // written before its first call: the draft streams on over it until it lands (App.tsx draws it in its place)
-      if (id !== undefined && id === written) return landRevise()
+      if (e.node && id === written) {
+        // a move with no line put up no draft: its node, once it owes prose, opens it (story-turn.ts `reduce` alike)
+        if (!registry.get(draft)) {
+          registry.set(draft, { parent: e.node.parent, input: e.node.input })
+          registry.set(draftText, "")
+        }
+        return landRevise()
+      }
       if (id !== undefined || !registry.get(draft)) {
         landDraft()
         if (!registry.get(openStreams)) {

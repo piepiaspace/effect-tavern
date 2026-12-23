@@ -53,6 +53,31 @@ test("a story opened over a store where a run left its node pending opens it fai
   }
 })
 
+test("a move sent with no line is attached to with its draft and its pending node", async () => {
+  const { lib, data, entered, open: release } = held()
+  lib.cards.install(chat, { via: "file" })
+  const id = lib.stories.create(chat.id)
+  try {
+    await Effect.runPromise(Stream.runDrain(lib.submit(id, { kind: "greet" })))
+    const drafts: unknown[] = [] // as each change lands, ahead of the first call
+    const run = Effect.runPromise(
+      Stream.runForEach(lib.submit(id, { kind: "advance", facts: "The bell rings." }), (e) =>
+        Effect.sync(() => {
+          if (e.kind === "change") drafts.push(lib.turn(id).attach()?.draft)
+        }),
+      ),
+    )
+    await entered
+    assert.deepEqual(drafts[0], { parent: 0, input: { text: "" }, text: "" })
+    release()
+    await run
+  } finally {
+    release()
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
 test("while a run is in flight an act or a field set by hand answers Busy, and lands once it ends", async () => {
   const { lib, data, entered, open: release } = held()
   lib.cards.install(chat, { via: "file" })
