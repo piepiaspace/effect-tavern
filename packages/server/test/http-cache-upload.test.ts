@@ -135,6 +135,13 @@ test("GET /models/names and GET /nodes emit ETags, answer 304, invalidate on mut
     assert.equal(n1Cached.status, 304)
     assert.equal(await n1Cached.text(), "")
 
+    // Another story at the same revision is not that one: its own nodes, whatever tag the browser holds
+    const other = lib.stories.create(chat.id)
+    const n1Other = await wire(
+      new Request("http://tavern/nodes", { headers: { "x-tavern-story": String(other), "if-none-match": etag1 } }),
+    )
+    assert.equal(n1Other.status, 200)
+
     // GET /turn while idle returns 204 with current x-tavern-revision
     const idleTurn = await wire(new Request("http://tavern/turn", { headers: nodesHeaders }))
     assert.equal(idleTurn.status, 204)

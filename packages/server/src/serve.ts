@@ -487,9 +487,10 @@ export const handle = (
         onStory(headers, (_, s) => s().activeContext(query.node === "root" ? null : readNode(query.node)), 404),
       )
       .handle("nodes", ({ headers, request }) =>
-        onStory(headers, (_, session) => {
+        onStory(headers, (story, session) => {
           const s = session()
-          const etag = `"rev-${s.revision()}-v${lib.configVersion()}"`
+          // named by its story: one URL serves them all, and a browser offers one story's tag when it asks for another
+          const etag = `"story-${story}-rev-${s.revision()}-v${lib.configVersion()}"`
           const cacheHeaders = { etag, "cache-control": "no-cache", vary: "x-tavern-story" }
           if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
             return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
