@@ -127,8 +127,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const fresh = await told()
     assert.deepEqual(fresh.policy, null)
     assert.ok(
-      Object.entries(fresh.plan.stages).every(([stage, mode]) => mode === (stage === "offstage" ? true : "direct")) &&
-        Object.values(fresh.plan.from).every((s) => s === "default"),
+      Object.entries(fresh.plan.stages).every(([stage, mode]) => mode === (stage === "offstage" ? true : "direct")) && Object.values(fresh.plan.from).every((s) => s === "default"),
     )
     const closed = await told("dream=off", "record=agent")
     assert.deepEqual(closed.policy, { dream: false, record: "agent" })
@@ -199,6 +198,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
   }
   // As processes: the shared library, serve, --server and the terminal loop.
   const env = { ...process.env, DATA: dir, MODEL: "fake" }
+  /** The command as a process of its own: for what only a process shows. */
   const spawned = async (...args: string[]) => {
     const child = Bun.spawn(["bun", bin, ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" })
     const [code, out, err] = await Promise.all([
@@ -208,8 +208,10 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     ])
     return { code, out, err }
   }
+  /** The same command in this process, on the same directory. A process costs a cold start and shows nothing more. */
+  const ran = (...args: string[]) => run(args, { DATA: dir })
   const ok = async (...args: string[]) => {
-    const result = await spawned(...args)
+    const result = await ran(...args)
     assert.equal(result.code, 0, result.err)
     return result.out
   }
@@ -228,34 +230,28 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     reader.releaseLock()
     return /http:\/\/\S+/.exec(text)![0]
   }
-  /** The same commands in this process, on the same directory: run(argv, world), stdout as a string, no spawn. */
-  const here = async (...args: string[]) => {
-    const result = await run(args, { DATA: dir })
-    assert.equal(result.code, 0, result.err)
-    return result.out
-  }
   try {
     // A valid card file in the working directory does not install itself.
-    assert.deepEqual(JSON.parse(await here("card", "list", "--json")), [])
-    await here("card", "check", file)
-    assert.deepEqual(JSON.parse(await here("card", "install", file, "--json")), { id: "cli", installed: true })
-    const { id: story } = JSON.parse(await here("story", "new", "cli", "--json"))
-    assert.equal(JSON.parse(await here("story", "list", "--json"))[0].id, story)
+    assert.deepEqual(JSON.parse(await ok("card", "list", "--json")), [])
+    await ok("card", "check", file)
+    assert.deepEqual(JSON.parse(await ok("card", "install", file, "--json")), { id: "cli", installed: true })
+    const { id: story } = JSON.parse(await ok("story", "new", "cli", "--json"))
+    assert.equal(JSON.parse(await ok("story", "list", "--json"))[0].id, story)
     const numericFile = join(dir, "numeric.yaml")
     writeFileSync(numericFile, scaffold(String(story), "rp"))
-    await here("card", "install", numericFile)
+    await ok("card", "install", numericFile)
     const numericEvents = (await ok("play", String(story), "--card", "--user", "阿青", "--input", "/greet", "--jsonl"))
       .trim()
       .split("\n")
       .map((s) => JSON.parse(s))
     const numericId = numericEvents.find((e) => e.kind === "story").id
     assert.notEqual(numericId, story)
-    assert.equal(JSON.parse(await here("story", "export", String(numericId), "--json")).card.id, String(story))
-    assert.deepEqual(JSON.parse(await here("story", "remove", String(numericId), "--json")), {
+    assert.equal(JSON.parse(await ok("story", "export", String(numericId), "--json")).card.id, String(story))
+    assert.deepEqual(JSON.parse(await ok("story", "remove", String(numericId), "--json")), {
       id: numericId,
       removed: true,
     })
-    assert.match(await here("story", "show", String(story)), /Story .*head root/)
+    assert.match(await ok("story", "show", String(story)), /Story .*head root/)
     // The template can run unnamed, and --user selects a persona for this story.
     const turn = async (...flags: string[]) =>
       (await ok("play", String(story), ...flags, "--input", "hello", "--model", "fake", "--jsonl"))
@@ -267,11 +263,11 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const events = await turn("--user", "阿青")
     assert.ok(events.some((e) => e.kind === "delta"))
     assert.ok(events.some((e) => e.kind === "change" && e.node?.proseStatus === "generated"))
-    const saved = JSON.parse(await here("story", "export", String(story), "--format", "json"))
+    const saved = JSON.parse(await ok("story", "export", String(story), "--format", "json"))
     assert.equal(saved.snapshot.nodes.length, 2)
-    assert.match(await here("story", "export", String(story)), /hello world/)
+    assert.match(await ok("story", "export", String(story)), /hello world/)
     await ok("play", String(story), "--input", "/greet")
-    const before = JSON.parse(await here("story", "show", String(story), "--json"))
+    const before = JSON.parse(await ok("story", "show", String(story), "--json"))
 
     server = Bun.spawn(["bun", bin, "start", "--headless", "-p", "0"], {
       cwd: dir,
@@ -324,7 +320,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       .map((line) => JSON.parse(line).kind as string)
     assert.ok(commandEvents.includes("change"), commandEvents.join())
     const afterCommand = JSON.parse(await ok("story", "show", String(story), "--json"))
-    const staleCommand = await spawned("story", "do", String(story), doCommand, "--json")
+    const staleCommand = await ran("story", "do", String(story), doCommand, "--json")
     assert.equal(staleCommand.code, 1)
     assert.match(staleCommand.err, /stale|过期/i)
     // a command that is not JSON, or no command of the story's, is the caller's mistake, not the tavern's
@@ -332,7 +328,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       ["greet", /not JSON/],
       ['{"kind":"nope"}', /not one of the story's commands/],
     ] as const) {
-      const refused = await spawned("story", "do", String(story), bad)
+      const refused = await ran("story", "do", String(story), bad)
       assert.equal(refused.code, 1)
       assert.match(refused.err, said)
       assert.doesNotMatch(refused.err, /内部错误|Internal error/)
@@ -349,7 +345,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       return result.value
     }
     const playArgs = ["play", String(remote), "--server", url, "--jsonl", "--input"]
-    const typo = await spawned(...playArgs, '/notes {"key":"地点/河","summaries":"misspelled"}')
+    const typo = await ran(...playArgs, '/notes {"key":"地点/河","summaries":"misspelled"}')
     assert.equal(typo.code, 1)
     assert.match(typo.err, /Invalid turn action/)
     await ok(...playArgs, '/notes {"key":"地点/河","summary":"a river","body":"It runs north."}')
@@ -358,7 +354,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     await ok(...playArgs, "/forget 地点/河")
     assert.deepEqual(await readCommand("/notes", "notes"), [])
     assert.deepEqual(await readCommand("/dream", "notes"), [])
-    const kept = await spawned(...playArgs, "/dream")
+    const kept = await ran(...playArgs, "/dream")
     assert.equal(kept.code, 1) // nothing new since
     await ok(...playArgs, "/checkout root")
     const tree = await readCommand("/tree", "tree")
@@ -374,7 +370,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       removed: true,
     })
     // the server's refusal in its own words, not its JSON body
-    const gone = await spawned("story", "show", String(remote), "--server", url)
+    const gone = await ran("story", "show", String(remote), "--server", url)
     assert.equal(gone.code, 1)
     assert.doesNotMatch(gone.err, /^\{|"error"/)
     const invalid = await fetch(`${url}/cards`, { method: "POST", body: JSON.stringify({ id: "bad" }) })
@@ -385,7 +381,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     // stopped: its address and its lock are gone, and the next command opens the library itself, saying nothing
     assert.ok(!existsSync(join(dir, "tavern.db.address")))
     assert.ok(!existsSync(join(dir, "tavern.db.lock")))
-    const alone = await spawned("story", "list", "--json")
+    const alone = await ran("story", "list", "--json")
     assert.deepEqual([alone.code, alone.err, JSON.parse(alone.out).length], [0, "", 1])
     // Starting with PORT honors it, the trace carries the call bodies, and it shuts down cleanly.
     {
@@ -431,7 +427,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const cliCard = Bun.YAML.parse(scaffold("cli", "rp")) as Record<string, unknown>
     cliCard.lore = [{ id: "guide", text: "Follow the river.", access: { model: false, player: true } }]
     writeFileSync(file, Bun.YAML.stringify(cliCard))
-    await here("card", "install", file)
+    await ok("card", "install", file)
     await ok("play", String(story), "--input", "/pin card:guide Follow  the river", "--jsonl")
     const pinned = JSON.parse(await ok("story", "export", String(story), "--json"))
     const pinnedTurn = pinned.snapshot.nodes.at(-1)

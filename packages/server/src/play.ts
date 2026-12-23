@@ -6,6 +6,9 @@ import { decodeCommand, type WireCommand } from "@effect-tavern/runtime/src/sess
 import { InvalidRequest } from "./errors.ts"
 import { terminalText } from "./term/screen.ts"
 import type { CliEvent, CliHost } from "./cli-host.ts"
+import type { World } from "./cli/config.ts"
+
+type Output = Pick<World, "out" | "err" | "terminal">
 
 const idOf = (text: string) => {
   if (!/^\d+$/.test(text)) throw new Error(`expected node id, got ${text}`)
@@ -51,18 +54,19 @@ const commandOf = (text: string): WireCommand => {
  *  `tavern.perform` (session-command.ts `WireCommand`: a node left out is the head, an `expectedRevision` the story
  *  has moved past refused before anything runs). Its events as they come, JSONL with `jsonl`, else its prose and the
  *  story's head and revision after it. */
-export const doCommand = async (host: CliHost, story: StoryId, text: string, jsonl: boolean) => {
+export const doCommand = async (host: CliHost, story: StoryId, text: string, jsonl: boolean, world: Output) => {
+  const out = (s: string) => world.out.write(`${s}\n`)
   const command = commandOf(text)
   let error: Error | undefined
   await host.submit(story, command, (e) => {
-    if (jsonl) console.log(JSON.stringify(e))
-    else if (e.kind === "delta" && e.part.type === "text-delta") process.stdout.write(e.part.text)
+    if (jsonl) out(JSON.stringify(e))
+    else if (e.kind === "delta" && e.part.type === "text-delta") world.out.write(e.part.text)
     if (e.kind === "error") error = failureOf(story, e)
   })
   if (error) throw error
   if (!jsonl) {
     const t = await host.timeline(story)
-    console.log(`\nhead ${t.head ?? "root"} · revision ${t.revision}`)
+    out(`\nhead ${t.head ?? "root"} · revision ${t.revision}`)
   }
 }
 
@@ -79,7 +83,10 @@ export const play = async (
     note?: string
     user?: string
   },
+  world: Output,
 ) => {
+  const out = (s: string) => world.out.write(`${s}\n`)
+  const note = (s: string) => world.err.write(`${s}\n`)
   const numeric = /^\d+$/.test(target) && !options.card
   const opens = options.greeting !== undefined || options.set !== undefined || options.note !== undefined
   if (numeric && opens) throw new Error("--greeting, --set and --note open a new story: pass a card")
@@ -91,11 +98,11 @@ export const play = async (
   const suggestions = view.layer.theaters.filter(isComposerTheater)
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
-    if (options.jsonl) console.log(JSON.stringify(event))
-    else if (event.kind === "run" || (event.kind === "attach" && event.runId)) console.error(`[run ${event.runId}]`)
-    else if (event.kind === "stage") console.error(`[${event.phase}]`)
-    else if (event.kind === "delta" && event.part.type === "text-delta") process.stdout.write(event.part.text)
-    else if (event.kind === "attach" && event.draft?.text) process.stdout.write(event.draft.text)
+    if (options.jsonl) out(JSON.stringify(event))
+    else if (event.kind === "run" || (event.kind === "attach" && event.runId)) note(`[run ${event.runId}]`)
+    else if (event.kind === "stage") note(`[${event.phase}]`)
+    else if (event.kind === "delta" && event.part.type === "text-delta") world.out.write(event.part.text)
+    else if (event.kind === "attach" && event.draft?.text) world.out.write(event.draft.text)
   }
   const failure = (e: Extract<CliEvent, { kind: "error" }>) => failureOf(story, e)
   const attach = async () => {
@@ -116,19 +123,18 @@ export const play = async (
       if (e.kind === "delta") streamed = true
     })
     if (!options.jsonl) {
-      console.log()
+      world.out.write("\n")
       if (head !== null) {
         const [detail, timeline] = await Promise.all([
           host.detail(story, head),
           action.kind === "greet" && !streamed ? host.timeline(story) : undefined,
         ])
         for (const p of detail.patches)
-          console.log(
+          out(
             `${p.path}: ${JSON.stringify(getAtPointer(detail.beforeState, p.path)) ?? "—"} → ${JSON.stringify(getAtPointer(detail.afterState, p.path)) ?? "—"}`,
           )
-        for (const p of suggestions)
-          if (detail.theaters[p.id] !== undefined) console.log(JSON.stringify(detail.theaters[p.id]))
-        if (timeline) console.log(timeline.nodes.find((n) => n.id === head)?.prose ?? "")
+        for (const p of suggestions) if (detail.theaters[p.id] !== undefined) out(JSON.stringify(detail.theaters[p.id]))
+        if (timeline) out(timeline.nodes.find((n) => n.id === head)?.prose ?? "")
       }
     }
     if (error) throw error
@@ -139,7 +145,7 @@ export const play = async (
     return head
   }
   const show = (kind: string, value: unknown) =>
-    console.log(JSON.stringify(options.jsonl ? { kind, value } : value, null, options.jsonl ? undefined : 2))
+    out(JSON.stringify(options.jsonl ? { kind, value } : value, null, options.jsonl ? undefined : 2))
   const line = async (text: string) => {
     if (!text.trim()) return
     if (!text.startsWith("/")) return send({ kind: "advance", input: { text } })
@@ -147,7 +153,7 @@ export const play = async (
     const rest = parts.join(" ").trim()
     switch (command) {
       case "/help":
-        console.error(help)
+        note(help)
         return
       case "/greet":
         return send({ kind: "greet", greeting: rest ? idOf(rest) : 0 })
@@ -216,11 +222,11 @@ export const play = async (
         throw new Error(`unknown command ${command}; /help lists commands`)
     }
   }
-  console.error(`story ${story}`)
-  if (options.jsonl) console.log(JSON.stringify({ kind: "story", id: story }))
+  note(`story ${story}`)
+  if (options.jsonl) out(JSON.stringify({ kind: "story", id: story }))
   // a person's stop: the run named, or whatever runs now
   const stop = (runId?: RunId) => {
-    void host.stop(story, runId).catch((e) => console.error(String(e)))
+    void host.stop(story, runId).catch((e) => note(String(e)))
   }
   const interrupt = () => stop()
   process.on("SIGINT", interrupt)
@@ -238,13 +244,13 @@ export const play = async (
       await host.drain?.(30_000)
       return
     }
-    const interactive = Boolean(process.stdin.isTTY)
+    const interactive = world.terminal?.in === true
     const terminal = interactive && !options.jsonl
     // Serialize regular lines; stop bypasses the queue so it can interrupt the active turn.
     let pending = Promise.resolve()
     if (terminal) {
-      console.error(help)
-      process.stderr.write("> ")
+      note(help)
+      world.err.write("> ")
     }
     for await (const raw of console) {
       const text = raw.replace(/\r$/, "")
@@ -262,10 +268,10 @@ export const play = async (
         try {
           await line(text)
         } catch (e) {
-          console.error(String(e))
+          note(String(e))
           process.exitCode = 1
         }
-        if (terminal) process.stderr.write("> ")
+        if (terminal) world.err.write("> ")
       })
     }
     await pending

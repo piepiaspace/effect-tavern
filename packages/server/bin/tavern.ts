@@ -629,8 +629,8 @@ const tree = (world: World) => {
         },
         ({ id, command }) =>
           hosted(async (host, c) => {
-            const raw = command === "-" ? await Bun.stdin.text() : command
-            await doCommand(host, StoryId.make(id), raw, c.json)
+            const raw = command === "-" ? ((await world.stdin?.()) ?? "") : command
+            await doCommand(host, StoryId.make(id), raw, c.json, world)
           }),
       ).pipe(
         Command.withDescription(
@@ -779,15 +779,20 @@ const tree = (world: World) => {
     ({ target, card, input, jsonl, model, greeting, set, note, user }) =>
       hosted(
         async (host) => {
-          await play(host, target, {
-            input: Option.getOrUndefined(input),
-            jsonl,
-            card,
-            greeting: Option.getOrUndefined(greeting),
-            set: Option.getOrUndefined(set),
-            note: Option.getOrUndefined(note),
-            user: Option.getOrUndefined(user),
-          })
+          await play(
+            host,
+            target,
+            {
+              input: Option.getOrUndefined(input),
+              jsonl,
+              card,
+              greeting: Option.getOrUndefined(greeting),
+              set: Option.getOrUndefined(set),
+              note: Option.getOrUndefined(note),
+              user: Option.getOrUndefined(user),
+            },
+            world,
+          )
         },
         Option.isSome(model) ? { fake: true } : {},
       ),

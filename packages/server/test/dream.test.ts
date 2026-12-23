@@ -238,9 +238,8 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
 })
 
 test("play /dream throws when dream fails mid-flight, and --input drains background work before returning", async () => {
-  const log = vi.spyOn(console, "log").mockImplementation(() => {})
-  const err = vi.spyOn(console, "error").mockImplementation(() => {})
-  try {
+  const quiet = { out: { write: () => {} }, err: { write: () => {} } }
+  {
     // 1. Mid-flight dream failure in /dream
     const data = open(":memory:")
     const failing = fake((call) => {
@@ -261,7 +260,10 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
           drained = true
         },
       }
-      await assert.rejects(() => play(cli, String(story), { input: "/dream", jsonl: true }), /story \d+ · direct/)
+      await assert.rejects(
+        () => play(cli, String(story), { input: "/dream", jsonl: true }, quiet),
+        /story \d+ · direct/,
+      )
       assert.equal(drained, false)
     } finally {
       await Effect.runPromise(lib.close)
@@ -281,7 +283,7 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
           drained = true
         },
       }
-      const p = play(cli, String(d.story), { input: "/tree", jsonl: true })
+      const p = play(cli, String(d.story), { input: "/tree", jsonl: true }, quiet)
       await drainEntered.promise
       assert.equal(drained, false)
       d.release.resolve()
@@ -293,9 +295,6 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
       await Effect.runPromise(d.lib.close)
       d.data.close()
     }
-  } finally {
-    log.mockRestore()
-    err.mockRestore()
   }
 })
 
