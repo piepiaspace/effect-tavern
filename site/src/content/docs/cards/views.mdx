@@ -69,7 +69,7 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
   - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
   - Docks in one slot share it by `frame.weight` (1 by default), each scrolling on its own.
 - `surface: "stream"` is one page in the place of the reading flow, mounted once and kept across turns and checkouts, while the tavern keeps its top bar, composer and docks around it. The stream draws the whole flow: the turns, the theaters under them, the reply being written, the actions on a turn. It takes no `frame`, and a card has at most one.
-- `surface: "stage"` takes over the whole reader and takes no `frame`; a card has at most one. With `chrome: "minimal"` the tavern's top bar and side rail give way to one small floating capsule: the reply being written and its stop, the inspector, and the way back to the tavern's own reader.
+- `surface: "stage"` takes over the whole reader and takes no `frame`; a card has at most one. With `chrome: "minimal"` the tavern's top bar and side rail give way to one small capsule in the top right corner: the reply being written and its stop, the sidebar, the timeline, the inspector, any error the card's views threw, and, once the story has a turn, the way to the tavern's own reader.
 
 Use `consumes` to take over one or more theaters, replacing their default display. Set `history` (a number of turns, or `"all"`) for a view that reads the story line, as a stream or a stage does.
 
@@ -83,7 +83,7 @@ Before the first turn a story is empty: the view sees no turn, the card's starti
 
 ## The `window.tavern` SDK
 
-Every view receives a synchronous first-frame snapshot on `tavern.current` and can subscribe to live updates. The snapshot keeps two things apart: `turn`, the committed turn the view stands on, and `draft`, the reply being written, which says where its turn will stand (a rewrite of an earlier turn stands at that turn's place). A turn's `siblings` are its versions under the same parent, oldest first and itself among them; `tavern.checkout(id)` of one reads the story on from that version.
+Every view receives a synchronous first-frame snapshot on `tavern.current` and can subscribe to live updates. The snapshot keeps two things apart: `turn`, the committed turn the view stands on, and `draft`, the reply being written, which says where its turn will stand (a rewrite of an earlier turn stands at that turn's place) and, once that turn is written down, its `state` and `derived` ahead of the prose. A turn's `siblings` are its versions under the same parent, oldest first and itself among them; `tavern.checkout(id)` of one reads the story on from that version.
 
 | API | Use |
 | --- | --- |

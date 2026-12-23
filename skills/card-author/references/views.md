@@ -68,7 +68,7 @@ Inline views and docks declare their box via `frame`; the host never measures do
   - Multiple docks in one slot take the largest declared extent and divide space by `weight` (default `1`).
 - **`surface: "stream"`**: single persistent document replacing the host reading flow across turns and checkouts while keeping the host top bar, composer, and docks. Draws turns, player lines, consumed `turn.theaters`, streaming `draft`, and turn actions (swipe, retry, sibling versions). Declare `history` (§7) and update one DOM node per turn via `history:delta`.
 - **`surface: "stage"`**: full-screen view reading the head turn and optional `history`.
-  - `chrome: "minimal"` replaces the host top bar and side rail with a compact floating capsule (in-flight status + Stop, Inspector, return to native reader); `"default"` keeps the host chrome around the stage.
+  - `chrome: "minimal"` replaces the host top bar and side rail with one small capsule in the top right corner: in-flight status + Stop, sidebar, Timeline, Inspector, readings, any error your views threw, and (once a turn exists) the native reader; a failed run is reported under it. Keep that corner free of your own controls. `"default"` keeps the host chrome around the stage.
 
 ## 4. The Empty Story (`mountOnEmpty`)
 
@@ -128,9 +128,9 @@ tavern.subscribe(render)
 | `history`                             | Committed path up to `turn`, oldest first, when `history` is declared                                                                   |
 | `names`, `media`, `composer`, `theme` | Expanded names, resolved media map, host composer `{ text, note }`, `{ scheme }`                                                        |
 
-**`turn` ⊥ `draft`:** `turn` holds only committed turns (`{ id, parentId, number, siblings, heading?, input, prose, proseStatus, theaters, told, events, sources, illustrations, over? }`, `number` 1-based from root; `illustrations` carry `afterParagraph`, 1-based). An active generation lives exclusively in `draft` (`{ runId, parentId, targetNumber, phase, input, text, nodeId, events, told }`) until prose settles. Render `draft` at `targetNumber`: on a swipe, reword, or edit of an earlier turn, `draft` replaces turns at `targetNumber` and below while streaming via `draft:delta`, then lands via `history:delta` (`id === draft.nodeId`) while `record`/theaters finish under `status.busy`.
+**`turn` ⊥ `draft`:** `turn` holds only committed turns (`{ id, parentId, number, siblings, heading?, input, prose, proseStatus, theaters, told, events, sources, illustrations, over? }`, `number` 1-based from root; `illustrations` carry `afterParagraph`, 1-based). An active generation lives exclusively in `draft` (`{ runId, parentId, targetNumber, phase, input, text, nodeId, events, told, state, derived }`) until prose settles. `draft.state` and `draft.derived` are `null` until the turn's node is written, then hold that turn's state (an `advance({ action })` resolves its dice before the first word), so draw gauges from `draft?.state ?? state`. Render `draft` at `targetNumber`: on a swipe, reword, or edit of an earlier turn, `draft` replaces turns at `targetNumber` and below while streaming via `draft:delta`, then lands via `history:delta` (`id === draft.nodeId`) while `record`/theaters finish under `status.busy`.
 
-**Events (`tavern.on(event, fn)` fires before `tavern.subscribe(fn)`):**
+**Events:** what changed in one frame arrives together. `tavern.current` is updated whole first, then each event fires (`tavern.on`), then every `tavern.subscribe(fn)` runs once.
 
 | Event             | Payload                                                                                    |
 | :---------------- | :----------------------------------------------------------------------------------------- |
@@ -160,7 +160,7 @@ tavern.on("snapshot", ({ reason, snapshot }) => {
 
 ## 8. Acting on the Story
 
-Writes require `view.interactive === true` and attach `current.revision` automatically. Each returns a Promise of the new snapshot or rejects with `Error & { code }`: `"stale-revision"` (story moved ahead; host pushes a fresh snapshot—redraw and let the player act again rather than auto-retrying), `"busy"`, or `"rejected"`.
+Writes require `view.interactive === true` (where the view stands; it does not change during a run, so disable buttons on `status.busy`) and attach `current.revision` automatically. Each returns a Promise of the new snapshot or rejects with `Error & { code }`: `"stale-revision"` (story moved ahead; host pushes a fresh snapshot—redraw and let the player act again rather than auto-retrying), `"busy"`, or `"rejected"`.
 
 | Write                                                                   | Effect                                                                                    |
 | :---------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
@@ -177,7 +177,7 @@ Writes require `view.interactive === true` and attach `current.revision` automat
 | `setNote({ key, summary, body }, nodeId?)` / `forgetNote(key, nodeId?)` | Writes or deletes a branch memory note                                                    |
 | `perform(command)`                                                      | Sends a raw story command (`{ kind, node?, … }`)                                          |
 
-**Reads & host controls:**
+**Reads & host controls** (answered at once, also while a write is still running):
 
 | Call                                            | Effect                                                                                                             |
 | :---------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
@@ -186,7 +186,7 @@ Writes require `view.interactive === true` and attach `current.revision` automat
 | `media(catalog, item)` / `media(portrait)`      | Synchronous lookup `{ id, src?, label, aspect?, focus? }` (`contract-warn` on unknown IDs)                         |
 | `fill(text \| { text?, note? })`                | Populates the host composer without submitting                                                                     |
 | `lightbox(catalog, item)`                       | Opens the host media lightbox                                                                                      |
-| `stop()`                                        | Cancels the active run (`current.status.runId`) immediately, bypassing any pending write queue                     |
+| `stop()`                                        | Cancels the active run (`current.status.runId`) immediately, ahead of any pending write                            |
 | `skipStage(stage, nodeId?)`                     | Skips one remaining stage (`"polish" \| "record" \| "theater" \| "passage"`) on the active run                     |
 
 **`previewAct` seed alignment:** When `seed` is omitted on an empty story, `previewAct` uses the exact seed the first turn's `advance({ action })` will draw—dice rolls included. On a non-empty story, the default seed matches the head's next in-place `act`, not a new child turn.
