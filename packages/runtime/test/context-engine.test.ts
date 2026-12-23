@@ -406,7 +406,6 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
   let inFlight = 0
   let maxInFlight = 0
   const decision: BoundDecision = {
-    mode: "native",
     modelId: "fake-decision",
     decide: () =>
       Effect.promise(async () => {
@@ -648,7 +647,6 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
   let lookupCallCount = 0
   let step2Attempt = 0
   const decision: BoundDecision = {
-    mode: "llm",
     modelId: "fake-decision",
     decide: () => {
       return Effect.succeed({

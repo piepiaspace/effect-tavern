@@ -3,7 +3,6 @@
 // 2. 0ms pass-through when !needLookup
 // 3. One lookup stage with optional read-only probes before submission
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
-import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Option, Schema } from "effect"
 import {
   AGENT_CATALOG_CHARS,
@@ -15,7 +14,14 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "../context.ts"
-import { lookupQuestions, lookupSelect, TOP } from "../decision.ts"
+import { TOP } from "../decision.ts"
+import {
+  buildLookupQuestions,
+  evaluateLookupPlan,
+  EMPTY_SELECTION,
+  type LookupQuestionBatch,
+  type ValidatedSelection,
+} from "../lookup-triage.ts"
 import type { NodeId, ResourceId } from "../ids.ts"
 import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
@@ -30,7 +36,7 @@ import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import type { CompiledState } from "../state.ts"
 import { noteDirectory } from "./notes-host.ts"
-import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
+import { cleanKey, dormantNotes, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import type { ExecutionMode } from "../plan.ts"
 import type { CommitCheck } from "../stage-execution.ts"
 import { dataStageFor } from "./data-stage.ts"
@@ -40,8 +46,6 @@ const LookupOutput = Schema.Struct({
   deliver: Schema.Array(Schema.String),
   recallNotes: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-
-const MAX_DECISION_NOTES = 64
 
 /** What a turn reads before its lookup: what the player invoked (each a resource they may read), delivered frozen at
  *  what is resident; a rerun (`base`) keeps its own deliveries and adds what it newly invokes. */
@@ -282,17 +286,16 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         applyOffers,
       } = args
 
-      let deliveries = [...initialDeliveries]
+      const deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
       const reading = readingOf(compiledState, args)
-      const { lookup, notes: recallNotes, queryText, standing } = reading
+      const { lookup, notes: recallNotes, standing } = reading
       const noteList = [...recallNotes.values()]
       // Snapshot the recallable notes' bodies from CAS before any async LLM call so a concurrent background dream
       // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
       const noteBodies = noteList.length ? evidence.readNoteBodies(noteList.map((n) => n.bodyHash)) : undefined
 
-      const recalledKeys: string[] = []
       const snapshotNotes = (keys: readonly string[]): NoteRecallSnapshot[] => {
         const out: NoteRecallSnapshot[] = []
         const seen = new Set<string>()
@@ -313,103 +316,87 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         return out
       }
 
-      // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
-      let decider: Decided | undefined
-      let needLookup = false
-      let decisionFailed = false
-      if (reading.skipped === undefined) {
-        const scene = standing.map(sceneText).join("\n\n")
-        const pass = (
-          units: ReturnType<typeof lookup.units>,
-          passNotes: readonly NoteMeta[],
-          settles: boolean,
-          semantic: boolean,
-          d: Decided,
-        ) => {
-          const q = lookupQuestions({ scene, input, units, notes: passNotes })
-          return router.decide(
-            "lookup",
-            q.state,
-            q.questions,
-            (answers) => {
-              const s = lookupSelect(answers, units, passNotes)
-              const r = s.ids && lookup.read(s.ids)
-              if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
-              // a judge the pass settled against is not the lookup model's to open again
-              lookup.close(q.asked.flatMap((u) => (u.judge && !s.ids!.includes(u.resourceId) ? [u.resourceId] : [])))
-              if (s.noteKeys?.length) recalledKeys.push(...s.noteKeys)
-              const delivered = [
-                ...(s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []),
-                ...(s.noteKeys?.map((k) => q.askedNotes.find((n) => n.key === k)!.label) ?? []),
-              ]
-              return {
-                lines: s.lines,
-                ...(settles &&
-                  !(
-                    args.execution === "agent" && r.value.some((item) => "sections" in item && item.sections?.length)
-                  ) && {
-                    value: delivered,
-                  }),
-                delivered,
-              }
-            },
-            {
-              semantic,
-              decided: d,
-              exposure: q.needsScene ? "full" : undefined,
-              onError: () => {
-                decisionFailed = true
-              },
-            },
-          )
-        }
-        const preLookup = Effect.gen(function* () {
-          decider = yield* Effect.result(router.decision("lookup"))
-          const llm = decider._tag === "Success" && decider.success?.mode === "llm"
-          const firstView = lookup.catalog(queryText)
-          const units = lookup.units()
-          const judged = units.filter((u) => u.judge)
-          const settled =
-            !llm && firstView.complete && noteList.length <= MAX_DECISION_NOTES
-              ? yield* pass(firstView.units, noteList, true, false, decider)
-              : judged.length
-                ? yield* pass(judged, [], judged.length === units.length && noteList.length === 0, true, decider)
-                : undefined
-          return settled === undefined
+      // All evaluation and slow-stage validation are pure. Only this exit delivers resources and notes.
+      const commitValidatedOnce = (selection: ValidatedSelection) =>
+        Effect.sync(() => {
+          if (signal.stopped()) return undefined
+          if (selection.deliverIds.length) {
+            const result = lookup.read(selection.deliverIds)
+            if (!result.ok) throw new Error(`lookup invariant violated on validated selection: ${result.message}`)
+            deliveries.push(...lookup.delivered)
+            looked.push(...lookup.disclosures)
+          }
+          const gate = runGate(looked)
+          const bound = bindRecalled(snapshotNotes(selection.noteKeys), noteBodies)
+          return {
+            deliveries: applyOffers(deliveries, gate.offered),
+            recalledNotes: bound.recalledNotes,
+            recalledBodies: bound.recalledBodies,
+            disclosures: gate.disclosures,
+            stages,
+          }
         })
-        const done = yield* untilStop(signal, Effect.result(preLookup))
-        if (Option.isNone(done)) return undefined
-        if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
-        else needLookup = done.value.success
-        if (lookup.delivered.length) {
-          deliveries.push(...lookup.delivered)
-          looked.push(...lookup.disclosures)
+
+      if (reading.skipped !== undefined) return yield* commitValidatedOnce(EMPTY_SELECTION)
+
+      let decider: Decided | undefined
+      let decisionFailed = false
+      let fastFallback = EMPTY_SELECTION
+      const labelsForSelection = (batch: LookupQuestionBatch, selection: ValidatedSelection) => [
+        ...batch.asked.filter((item) => selection.markedIds.has(item.resourceId)).map((item) => item.label),
+        ...batch.askedNotes.filter((item) => selection.markedNotes.has(item.key)).map((item) => item.label),
+      ]
+      const fastStep = Effect.gen(function* () {
+        decider = yield* Effect.result(router.decision("lookup"))
+        if (decider._tag === "Failure") {
+          decisionFailed = true
+          yield* router.decide("lookup", "", {}, () => ({ lines: [] }), { decided: decider })
+          return undefined
         }
-      }
-
-      // Pure gate preview; actual `applyOffers` runs after lookup so layer-1 deliveries always precede layer-2 offers.
-      const preGate = runGate(looked)
-
-      // ── Phase 2: 0ms zero-call pass-through ──
-      if (!needLookup) {
-        deliveries = applyOffers(deliveries, preGate.offered)
-        const bound = bindRecalled(snapshotNotes(recalledKeys), noteBodies)
-        return {
-          deliveries,
-          recalledNotes: bound.recalledNotes,
-          recalledBodies: bound.recalledBodies,
-          disclosures: preGate.disclosures,
-          stages,
-        }
-      }
-
-      // ── Phase 3: one lookup stage choosing what to deliver ──
+        if (!decider.success) return undefined
+        const batch = buildLookupQuestions({
+          scene: standing.map(sceneText).join("\n\n"),
+          input,
+          hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
+          units: lookup.units(),
+          notes: noteList,
+        })
+        if ("skipped" in batch) return undefined
+        return yield* router.decide(
+          "lookup",
+          batch.state,
+          batch.questions,
+          (answers) => {
+            const plan = evaluateLookupPlan(answers, batch, lookup.planDeliveries)
+            if (plan.kind === "settled")
+              return {
+                lines: [...plan.lines],
+                value: plan.selection,
+                delivered: labelsForSelection(batch, plan.selection),
+              }
+            fastFallback = plan.fallback
+            const fallback = labelsForSelection(batch, plan.fallback)
+            return { lines: [...plan.lines], ...(fallback.length && { fallback }) }
+          },
+          {
+            decided: decider,
+            exposure: batch.needsScene ? "full" : undefined,
+            onError: () => {
+              decisionFailed = true
+            },
+          },
+        )
+      })
+      const fast = yield* untilStop(signal, Effect.result(fastStep))
+      if (Option.isNone(fast)) return undefined
+      if (fast.value._tag === "Failure") stages.lookup = failed(fast.value.failure)
+      else if (fast.value.success) return yield* commitValidatedOnce(fast.value.success)
 
       const llmStep = Effect.gen(function* () {
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
           documentOf(deps, args, reading, latest([...resident, ...deliveries]), codeMode)
-        const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
+        const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<ValidatedSelection> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)
           if (!check.ok) return { ok: false, message: check.message }
@@ -418,9 +405,18 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
           for (const key of keys)
             if (!recallNotes.has(key)) return { ok: false, message: `"${key}": not a note in <notes>` }
-          return { ok: true, value: { deliver, ...(keys.length && { recallNotes: keys }) } }
+          return {
+            ok: true,
+            value: {
+              _brand: "ValidatedSelection",
+              deliverIds: check.value.map((resource) => resource.resourceId),
+              noteKeys: keys,
+              markedIds: new Set(check.value.map((resource) => resource.resourceId)),
+              markedNotes: new Set(keys),
+            },
+          }
         }
-        const result = yield* runStage({
+        return yield* runStage({
           execution: args.execution,
           phase: "lookup",
           model,
@@ -442,33 +438,16 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           validateCommit,
           direct: () => Effect.succeed(messages(false)),
         })
-        const res = lookup.read(result.deliver)
-        if (!res.ok) return yield* modelError(new Error(res.message))
-        if (result.recallNotes) recalledKeys.push(...result.recallNotes)
       })
 
-      const beforeDelivered = lookup.delivered.length
-      const beforeDisclosures = lookup.disclosures.length
       const done = yield* untilStop(signal, Effect.result(llmStep))
       if (Option.isNone(done)) return undefined
       if (done.value._tag === "Failure") {
         const failure = failed(done.value.failure)
         if (failure.code === "protocol-conflict") return yield* Effect.fail(done.value.failure)
         stages.lookup = failure
+        return yield* commitValidatedOnce(fastFallback)
       }
-
-      if (lookup.delivered.length > beforeDelivered) deliveries.push(...lookup.delivered.slice(beforeDelivered))
-      if (lookup.disclosures.length > beforeDisclosures) looked.push(...lookup.disclosures.slice(beforeDisclosures))
-      const gate = lookup.disclosures.length > beforeDisclosures ? runGate(looked) : preGate
-      deliveries = applyOffers(deliveries, gate.offered)
-
-      const bound = bindRecalled(snapshotNotes(recalledKeys), noteBodies)
-      return {
-        deliveries,
-        recalledNotes: bound.recalledNotes,
-        recalledBodies: bound.recalledBodies,
-        disclosures: gate.disclosures,
-        stages,
-      }
+      return yield* commitValidatedOnce(done.value.success)
     })
 }

@@ -61,7 +61,6 @@ test("within a turn only its own blocked probe stops the rest", () => {
 const refused = (card: Partial<Card> = {}) => {
   const at = { connection: "one", sent: 0 }
   const decision = (): BoundDecision => ({
-    mode: "native",
     modelId: "m",
     connection: at.connection,
     decide: () => {
@@ -125,32 +124,30 @@ test("a turn's first blocked probe stands for the rest of that turn", async () =
   ])
 })
 
-test("a lookup pass over plain entries shows no scene: its refusal is the line's own, never the branch's", async () => {
+test("a lookup pass over plain entries includes the scene and shares branch refusal backoff", async () => {
   const { turn, root } = refused({
     lore: [{ id: "a", title: "Harbor", layers: ["Fog."], unlock: { all: [] }, offer: { any: [] } }],
   })
-  // refused on the line alone: the turn's scene probes still go, and the lookup is left to its model
   const one = await turn(root)
   assert.deepEqual(
     [one.sent, one.probes],
     [
-      2,
+      1,
       [
         ["lookup", "blocked:safety"],
-        ["record", "blocked:safety"],
+        ["record", "backoff:blocked"],
       ],
     ],
   )
   const two = await turn(one.id)
-  assert.equal(two.sent, 2)
-  // the branch cools down from its blocked scenes, never a plain pass: it is asked still, and the theater waits
+  assert.equal(two.sent, 1)
   const three = await turn(two.id)
   assert.deepEqual(
     [three.sent, three.probes],
     [
-      1,
+      0,
       [
-        ["lookup", "blocked:safety"],
+        ["lookup", "backoff:blocked"],
         ["record", "backoff:blocked"],
       ],
     ],
@@ -173,7 +170,6 @@ test("polish gate slice probe runs during cooldown without resetting it, and a b
   let blockFull = true
   const calls: string[] = []
   const decision = (): BoundDecision => ({
-    mode: "native",
     modelId: "m",
     connection: "one",
     decide: (state, questions) => {
@@ -279,7 +275,6 @@ test("a blocked slice probe during an active cooldown does not extend or reset t
   let blockFull = true
   const calls: string[] = []
   const decision = (): BoundDecision => ({
-    mode: "native",
     modelId: "m",
     connection: "one",
     decide: (_state, questions) => {

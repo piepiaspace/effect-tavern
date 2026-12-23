@@ -1,5 +1,4 @@
-// #314 slice A: an author's `judge` read by the decision model. An on_demand entry's surfaces it in lookup (never matched
-// or listed); an automatic theater's skips it only on a clear no. The decision model is scripted (provider `fakeDecision`).
+// An entry's judge is carried through its retrieval question and catalog, while a theater skips only on a clear no.
 import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
@@ -8,7 +7,7 @@ import { fake, fakeDecision, type BoundDecision, type FakeCall, type ScriptedAns
 import { makeSession, outcome, type Event, type Turn } from "../src/session.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { catalogBlock, contextLookup, loreResource } from "../src/context.ts"
-import { lookupQuestions } from "../src/decision.ts"
+import { buildLookupQuestions } from "../src/lookup-triage.ts"
 import { PackId, ProductId } from "../src/ids.ts"
 import { validateTheater, type Theater } from "../src/theater.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
@@ -38,20 +37,29 @@ const run = (S: ReturnType<typeof makeSession>, from: Turn["id"] | null) => {
   ).pipe(Effect.map((t) => ({ t, calls })))
 }
 
-it.effect(
-  "a judge stays out of literal matching; the catalog line carries it, the question asks it instead of the title",
-  () =>
-    Effect.sync(() => {
-      const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
-      assert.deepEqual(look.search("zzz"), [])
-      const view = look.catalog("zzz")
-      assert.ok(view.complete)
-      assert.ok(catalogBlock(view).endsWith(`card:j J [judge: ${JUDGE}]`))
-      const q = lookupQuestions({ scene: "", input: { text: "hi" }, units: view.units })
-      assert.deepEqual(q.asked, [{ resourceId: "card:j", label: "J", judge: JUDGE }])
-      assert.ok(q.questions.u0.instructions.endsWith(JUDGE))
-      assert.ok(!q.questions.u0.instructions.includes("J\n") && !q.questions.u0.instructions.endsWith("J"))
-    }),
+it.effect("a judge stays out of literal matching and its question preserves the entry's identity", () =>
+  Effect.sync(() => {
+    const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
+    assert.deepEqual(look.search("zzz"), [])
+    const view = look.catalog("zzz")
+    assert.ok(view.complete)
+    assert.ok(catalogBlock(view).endsWith(`card:j J [judge: ${JUDGE}]`))
+    const q = buildLookupQuestions({ scene: "", input: { text: "hi" }, hasInput: true, units: view.units })
+    assert.ok(!("skipped" in q))
+    assert.deepEqual(q.asked, [
+      {
+        kind: "entry",
+        questionId: "u0",
+        resourceId: "card:j",
+        label: "J",
+        subject: { title: "J" },
+        judge: JUDGE,
+        hasUnreadSections: false,
+      },
+    ])
+    assert.ok(q.questions.u0.instructions.endsWith(JUDGE))
+    assert.ok(q.questions.u0.instructions.includes("资料：J\n"))
+  }),
 )
 
 it.effect("judge is allowed on on_demand entries and automatic theaters only", () =>
@@ -68,9 +76,6 @@ it.effect("judge is allowed on on_demand entries and automatic theaters only", (
   }),
 )
 
-// lookup on an llm decision model: the plain catalog is not pre-checked; the judged entries alone go to one call,
-// what clears HI is delivered, and the LLM lookup still runs for the rest. When every unread entry is judged and
-// answered, lookup settles with no LLM call.
 const lookupSession = (entries: Card["lore"], decision: BoundDecision) => {
   const lookup: FakeCall[] = []
   const light = fake((o) => {
@@ -86,46 +91,12 @@ const lookupSession = (entries: Card["lore"], decision: BoundDecision) => {
   })
   return { S, g: laid(S, { text: "opening" }).node!, lookup }
 }
-it.effect("llm mode: only judged entries are asked, hits over HI delivered, the rest left to the LLM lookup", () =>
+it.effect("a dedicated decision model settles confident hits over the whole catalog", () =>
   Effect.gen(function* () {
     const asked: string[][] = []
     const decision = fakeDecision((c) => {
       asked.push(Object.values(c.questions).map((q) => q.instructions))
-      return Object.fromEntries(
-        Object.entries(c.questions).map(([k, q]) => [k, yes(q.instructions.includes("hit") ? 0.9 : 0.6)]),
-      ) as ScriptedAnswers
-    }, "llm")
-    const mixed = lookupSession([lore("a"), lore("b"), lore("j", `hit ${JUDGE}`), lore("k", JUDGE)], decision)
-    const { t, calls } = yield* run(mixed.S, mixed.g.id)
-    assert.equal(asked.length, 1)
-    assert.deepEqual(asked[0].length, 2) // j and k: a and b are never pre-checked
-    assert.ok(asked[0].every((q) => q.includes(JUDGE)))
-    assert.deepEqual(
-      t.deliveries.map((d) => d.resourceId),
-      ["card:j"], // k at 0.6 is under HI
-    )
-    assert.equal(mixed.lookup.length, 1)
-    const row = calls.find((c) => c.via === "decision")!
-    assert.deepEqual([row.phase, (row.out as { verdict: string }).verdict], ["lookup", "escalate"])
-
-    asked.length = 0
-    const judged = lookupSession([lore("j", `hit ${JUDGE}`), lore("k", JUDGE)], decision)
-    const settled = yield* run(judged.S, judged.g.id)
-    assert.equal(asked.length, 1)
-    assert.equal(judged.lookup.length, 0)
-    assert.deepEqual(
-      settled.t.deliveries.map((d) => d.resourceId),
-      ["card:j"],
-    )
-  }),
-)
-
-it.effect("native mode: one call over the whole catalog, a judged entry over HI, a plain one over LOOKUP", () =>
-  Effect.gen(function* () {
-    const asked: string[][] = []
-    const decision = fakeDecision((c) => {
-      asked.push(Object.values(c.questions).map((q) => q.instructions))
-      return Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.6)])) as ScriptedAnswers
+      return Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.9)])) as ScriptedAnswers
     })
     const s = lookupSession([lore("a"), lore("j", JUDGE)], decision)
     const { t, calls } = yield* run(s.S, s.g.id)
@@ -134,12 +105,11 @@ it.effect("native mode: one call over the whole catalog, a judged entry over HI,
     assert.equal(s.lookup.length, 0)
     assert.deepEqual(
       t.deliveries.map((d) => d.resourceId),
-      ["card:a"],
+      ["card:a", "card:j"],
     )
-    // the judged line carries its own threshold (HI); the plain one reads against lookup's own
     assert.deepEqual((calls.find((c) => c.via === "decision")!.out as { lines: unknown }).lines, [
-      { label: "a title", p: 0.6, read: true },
-      { label: "j title", p: 0.6, band: [0.75, 0.75] },
+      { label: "a title", p: 0.9, read: true, band: [0.25, 0.75] },
+      { label: "j title", p: 0.9, read: true, band: [0.25, 0.75] },
     ])
   }),
 )
@@ -161,33 +131,29 @@ const theaterRun = (decision: BoundDecision | undefined) =>
     })
     return yield* run(S, S.log.head)
   })
-const gate = (answer: () => ScriptedAnswers, mode: "native" | "llm" = "native") => {
+const gate = (answer: () => ScriptedAnswers) => {
   const asked: string[][] = []
   return {
     asked,
     decision: fakeDecision((c) => {
       asked.push(Object.keys(c.questions))
       return answer()
-    }, mode),
+    }),
   }
 }
 it.effect("an automatic theater is skipped only on a clear no", () =>
   Effect.gen(function* () {
-    yield* Effect.forEach(["native", "llm"] as const, (mode) =>
-      Effect.gen(function* () {
-        const no = gate(() => ({ aside: yes(0.1) }), mode)
-        const { t, calls } = yield* theaterRun(no.decision)
-        assert.deepEqual(no.asked, [["aside"]])
-        assert.equal(t.theaters.aside, undefined)
-        assert.equal(t.theaters.plain, "a line")
-        assert.deepEqual(t.stages?.theater, { status: "committed" })
-        assert.ok(!calls.some((c) => c.product === "aside"))
-        const row = calls.find((c) => c.via === "decision")!
-        assert.equal(row.phase, "record")
-        // read against LO alone: the row says so (the inspector's default for a record row is LO and HI)
-        assert.deepEqual((row.out as { lines: unknown }).lines, [{ label: "aside", p: 0.1, band: [0.25, 0.25] }])
-      }),
-    )
+    const no = gate(() => ({ aside: yes(0.1) }))
+    const { t, calls } = yield* theaterRun(no.decision)
+    assert.deepEqual(no.asked, [["aside"]])
+    assert.equal(t.theaters.aside, undefined)
+    assert.equal(t.theaters.plain, "a line")
+    assert.deepEqual(t.stages?.theater, { status: "committed" })
+    assert.ok(!calls.some((c) => c.product === "aside"))
+    const row = calls.find((c) => c.via === "decision")!
+    assert.equal(row.phase, "record")
+    // read against LO alone: the row says so (the inspector's default for a record row is LO and HI)
+    assert.deepEqual((row.out as { lines: unknown }).lines, [{ label: "aside", p: 0.1, band: [0.25, 0.25] }])
     yield* Effect.forEach([0.6, 0.9], (p) =>
       theaterRun(gate(() => ({ aside: yes(p) })).decision).pipe(
         Effect.map(({ t }) => assert.equal(t.theaters.aside, "an aside")),
@@ -304,84 +270,57 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
   }),
 )
 
-it.effect(
-  "blocked native decision on a judged pack entry with section escalates to single-step obj with adjacent scene and [judge], while settled low-probability rejection never leaks judge",
-  () =>
-    Effect.gen(function* () {
-      const styleJudge = "当前场景进入亲密或古风戏码时启用"
-      const pack = {
-        id: PackId.make("p1"),
-        name: "p1",
-        entries: [
-          {
-            id: "style",
-            title: "古风文风",
-            text: "请用古白话行文。",
-            activation: "on_demand" as const,
-            residency: "window" as const,
-            judge: styleJudge,
-            sections: [{ id: "few", title: "示例片段", text: "花房玉茎示例。" }],
-          },
-        ],
-      }
-      // 1) Blocked native decision -> single-step calls.obj (no code_run), receives adjacent scene + [judge] + section, delivers both
-      const blockedLookupCalls: FakeCall[] = []
-      const blockedSession = makeSession({
-        card: { ...chat, lore: [], theaters: [] },
-        rows: () => ({ pack }),
-        model: (p) =>
-          p === "lookup"
-            ? fake((o) => {
-                blockedLookupCalls.push(o)
-                return { text: JSON.stringify({ deliver: ["pack:p1/style", "pack:p1/style#few"] }) }
-              })
-            : fake((o) => defaultAnswer(readStage(o))),
-        decision: () => ({
-          mode: "native",
-          modelId: "fake-decision",
-          decide: () => Effect.fail(safetyBlocked()),
-        }),
-      })
-      const g1 = laid(blockedSession, { text: "太虚宗主峰，涵玉殿内暖香袅袅。" }).node!
-      const res1 = yield* run(blockedSession, g1.id)
-      assert.equal(blockedLookupCalls.length, 1)
-      assert.ok(
-        !blockedLookupCalls[0].tools?.length,
-        "small catalog with section should use single-step obj, not code_run",
-      )
-      const prompt1 = JSON.stringify(blockedLookupCalls[0].prompt)
-      assert.ok(
-        prompt1.includes("太虚宗主峰，涵玉殿内暖香袅袅。"),
-        "lookup without director must receive adjacent scene",
-      )
-      assert.ok(prompt1.includes(`[judge: ${styleJudge}]`), "unsettled judge must pass through to fallback lookup")
-      assert.ok(prompt1.includes("pack:p1/style#few"), "unread entry sections must appear in catalog")
-      assert.deepEqual(
-        res1.t.deliveries.map((d) => d.resourceId),
-        ["pack:p1/style", "pack:p1/style#few"],
-      )
-
-      // 2) Normal low-probability settlement (llm decision settled judged entry, plain entry still escalates) -> judge must NOT leak
-      const settledLookupCalls: FakeCall[] = []
-      const settledSession = makeSession({
-        card: { ...chat, lore: [lore("plain")], theaters: [] },
-        rows: () => ({ pack }),
-        model: (p) =>
-          p === "lookup"
-            ? fake((o) => {
-                settledLookupCalls.push(o)
-                return { text: JSON.stringify({ deliver: [] }) }
-              })
-            : fake((o) => defaultAnswer(readStage(o))),
-        decision: () =>
-          fakeDecision((c) => Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.1)])), "llm"),
-      })
-      const g2 = laid(settledSession, { text: "寻常午后。" }).node!
-      yield* run(settledSession, g2.id)
-      assert.equal(settledLookupCalls.length, 1)
-      const prompt2 = JSON.stringify(settledLookupCalls[0].prompt)
-      assert.ok(!prompt2.includes(styleJudge), "settled judged entry must not leak [judge] to downstream lookup")
-    }),
+it.effect("a blocked dedicated decision on a judged pack entry with section preserves scene and judge for lookup", () =>
+  Effect.gen(function* () {
+    const styleJudge = "当前场景进入亲密或古风戏码时启用"
+    const pack = {
+      id: PackId.make("p1"),
+      name: "p1",
+      entries: [
+        {
+          id: "style",
+          title: "古风文风",
+          text: "请用古白话行文。",
+          activation: "on_demand" as const,
+          residency: "window" as const,
+          judge: styleJudge,
+          sections: [{ id: "few", title: "示例片段", text: "花房玉茎示例。" }],
+        },
+      ],
+    }
+    // 1) Blocked native decision -> single-step calls.obj (no code_run), receives adjacent scene + [judge] + section, delivers both
+    const blockedLookupCalls: FakeCall[] = []
+    const blockedSession = makeSession({
+      card: { ...chat, lore: [], theaters: [] },
+      rows: () => ({ pack }),
+      model: (p) =>
+        p === "lookup"
+          ? fake((o) => {
+              blockedLookupCalls.push(o)
+              return { text: JSON.stringify({ deliver: ["pack:p1/style", "pack:p1/style#few"] }) }
+            })
+          : fake((o) => defaultAnswer(readStage(o))),
+      decision: () => ({
+        modelId: "fake-decision",
+        decide: () => Effect.fail(safetyBlocked()),
+      }),
+    })
+    const g1 = laid(blockedSession, { text: "太虚宗主峰，涵玉殿内暖香袅袅。" }).node!
+    const res1 = yield* run(blockedSession, g1.id)
+    assert.equal(blockedLookupCalls.length, 1)
+    assert.ok(
+      !blockedLookupCalls[0].tools?.length,
+      "small catalog with section should use single-step obj, not code_run",
+    )
+    const prompt1 = JSON.stringify(blockedLookupCalls[0].prompt)
+    assert.ok(prompt1.includes("太虚宗主峰，涵玉殿内暖香袅袅。"), "lookup without director must receive adjacent scene")
+    assert.ok(prompt1.includes(`[judge: ${styleJudge}]`), "unsettled judge must pass through to fallback lookup")
+    assert.ok(prompt1.includes("pack:p1/style#few"), "unread entry sections must appear in catalog")
+    assert.deepEqual(
+      res1.t.deliveries.map((d) => d.resourceId),
+      ["pack:p1/style", "pack:p1/style#few"],
+    )
+  }),
 )
 
 it.effect(
@@ -411,8 +350,10 @@ it.effect(
         card: {
           ...chat,
           pipeline: { lookup: "agent" },
-          // an incomplete catalog is what sends lookup to Code Mode
-          lore: [lore("j", "亲密古风戏码时启用"), ...Array.from({ length: 260 }, (_, i) => lore(`e${i}`))],
+          lore: [
+            lore("j", "亲密古风戏码时启用"),
+            ...Array.from({ length: 99 }, (_, i) => ({ ...lore(`e${i}`), summary: "catalog description ".repeat(8) })),
+          ],
           theaters: [],
         },
         rows: () => ({}),
@@ -433,7 +374,6 @@ it.effect(
               }))
             : fake((o) => defaultAnswer(readStage(o))),
         decision: () => ({
-          mode: "native",
           modelId: "fake-decision",
           decide: () => {
             decideCalls++

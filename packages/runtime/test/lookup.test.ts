@@ -17,12 +17,11 @@ import {
   residentOn,
   sectionResources,
   type Resource,
-  type Unit,
 } from "../src/context.ts"
 import { snapshot } from "../src/log.ts"
 import type { PackEntry } from "../src/layer.ts"
 import type { Card } from "../src/card.ts"
-import { lookupQuestions, lookupSelect } from "../src/decision.ts"
+import { buildLookupQuestions } from "../src/lookup-triage.ts"
 import { makeLore } from "../src/lore.ts"
 import { chat } from "./cards/index.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
@@ -636,34 +635,7 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
   assert.ok(narrated[1].includes("Mira keeps the lighthouse") && !narrated.some((m) => m.includes("#past")))
 })
 
-// ───────── The decision model over a complete catalog (#168, decision.ts) ─────────
-// Selection, pure: over the threshold, highest first, at most 8 ids, the lines to be read marked; an answer with no
-// probability settles nothing. A unit is an unread face or an unread section of a held face.
-test("The decision model over a complete catalog (#168, decision.ts) Selection, pure: over the threshold", () => {
-  const units: Unit[] = [
-    ...Array.from({ length: 8 }, (_, i) => ({ resourceId: `card:e${i}`, title: `E${i}.` })),
-    { resourceId: "card:r", title: "R.", resident: true, sections: [{ resourceId: "card:r#s", title: "RS." }] },
-    { resourceId: "card:low", title: "Low." },
-  ]
-  // asked: e0..e7, r#s (r's face is held: not asked), low
-  const ps = [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.62, 0.61, 0.95, 0.5]
-  const answers = Object.fromEntries(ps.map((p, i) => [`u${i}`, { type: "boolean", probability: p }]))
-  const s = lookupSelect(answers, units)
-  assert.deepEqual(
-    s.lines.map((l) => l.label),
-    ["E0.", "E1.", "E2.", "E3.", "E4.", "E5.", "E6.", "E7.", "R. › RS.", "Low."],
-  )
-  // r#s ranks first, e0..e6 fill the 8; e7 (0.61) no longer fits; low is at 0.5, not over it
-  assert.deepEqual(s.ids, ["card:r#s", ...Array.from({ length: 7 }, (_, i) => `card:e${i}`)])
-  assert.deepEqual(
-    s.lines.map((l) => !!l.read),
-    [true, true, true, true, true, true, true, false, true, false],
-  )
-  assert.deepEqual(lookupSelect({ ...answers, u3: { type: "refusal" } }, units).ids, undefined)
-  assert.deepEqual(lookupSelect(Object.fromEntries(ps.map((_, i) => [`u${i}`, { probability: 0.1 }])), units).ids, [])
-})
-
-// Native decisions read the parent face first, then Code Mode can inspect and select its sections in the same turn.
+// A single decision batch evaluates the unread parent and sections before either is delivered.
 test("Native lookup continues into sections during the same turn", async () => {
   const mira = {
     ...lore("mira", "Mira keeps the lighthouse."),
@@ -692,30 +664,30 @@ test("Native lookup continues into sections during the same turn", async () => {
   const t = await f.go(
     f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "her years at sea", note: "slow down" } }),
   )
-  assert.equal(f.lookup.length, 1)
+  assert.equal(f.lookup.length, 0)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:mira", "card:mira#past"],
   )
   assert.deepEqual(t.read, [{ id: "mira", layer: 1 }])
   assert.equal(sent.length, 1)
-  // plain entries only: the decision model reads the line and the note, never the scene (decision.ts `needsScene`)
+  // The scene supplies referents for the current input, including ordinary catalog entries.
   for (const text of ["her years at sea", "slow down"]) assert.ok(sent[0].state.includes(text))
-  assert.ok(!sent[0].state.includes("<scene>") && !sent[0].state.includes("钟声从教堂传来"))
+  assert.ok(sent[0].state.includes("<scene>") && sent[0].state.includes("钟声从教堂传来"))
   assert.ok(sent[0].questions.some((q) => q.includes("Mira keeps the lighthouse.")))
-  assert.ok(sent[0].questions.every((q) => !q.includes("Mira's years at sea.")))
+  assert.ok(sent[0].questions.some((q) => q.includes("Mira's years at sea.")))
   const row = f.calls.find((c) => c.via === "decision")!
   assert.equal(row.phase, "lookup")
   const out = row.out as { lines: { label: string; read?: true }[]; verdict: string; delivered: string[] }
-  assert.equal(out.verdict, "escalate")
-  assert.equal(out.lines.length, 5)
-  assert.deepEqual(out.delivered, ["Mira keeps the lighthouse."])
+  assert.equal(out.verdict, "pass")
+  assert.equal(out.lines.length, 6)
+  assert.deepEqual(out.delivered, ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. — Mira's years at sea."])
   assert.deepEqual(
     out.lines.filter((l) => l.read).map((l) => l.label),
-    ["Mira keeps the lighthouse."],
+    ["Mira keeps the lighthouse.", "Mira keeps the lighthouse. — Mira's years at sea."],
   )
   const t2 = await f.go(f.S.perform({ kind: "advance", parent: t.id, input: { text: "her years at sea" } }))
-  assert.equal(f.lookup.length, 1)
+  assert.equal(f.lookup.length, 0)
   assert.ok(!t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
 })
 
@@ -744,7 +716,7 @@ test("Unlabeled faces and sections still use a single Decision pass, with author
     )
     const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "dock" } }))
     assert.equal(seen.length, 1)
-    assert.ok(seen[0].endsWith((section ? "Atlas › " : "") + body.slice(0, 160)))
+    assert.ok(seen[0].includes(body.slice(0, 120)))
     assert.equal(f.lookup.length, 0)
     assert.deepEqual(
       t.deliveries.map((r) => [r.resourceId, r.title, r.text]),
@@ -879,16 +851,24 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     ["pack:craft/outline#transition", "pack:craft/outline#climax"],
   )
 
-  // Decision model `lookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
+  // Decision model `buildLookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
   const input = { text: "两人隔桌对视，谁都没先开口" }
-  const q = lookupQuestions({ scene: "", input, units: l.units() })
+  const q = buildLookupQuestions({ scene: "", input, hasInput: true, units: l.units() })
+  assert.ok(!("skipped" in q))
   assert.deepEqual(
     q.asked.map((a) => a.resourceId),
-    ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline#climax", "pack:craft/outline#transition"],
+    [
+      "pack:craft/cinema",
+      "pack:craft/cinema#subtext",
+      "pack:craft/cinema#blocking",
+      "pack:craft/bare",
+      "pack:craft/outline#climax",
+      "pack:craft/outline#transition",
+    ],
   )
-  assert.ok(q.questions.u0.instructions.includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
-  assert.ok(q.questions.u1.instructions.endsWith(packs[1].text))
-  assert.ok(q.questions.u2.instructions.includes("高潮收束技法"))
+  assert.ok(q.questions.u0.instructions.includes("摘要：当对白存在潜台词博弈、视线交锋或留白张力时读取"))
+  assert.ok(q.questions.u3.instructions.endsWith(packs[1].text))
+  assert.ok(q.questions.u4.instructions.includes("高潮收束技法"))
 
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;
   // `manual` stays invisible until `/` invoked, then unlocks its sections.

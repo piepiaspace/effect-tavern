@@ -1,4 +1,4 @@
-import { LO, HI, LOOKUP } from "./decision-thresholds.ts"
+import { LO, HI } from "./decision-thresholds.ts"
 export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 // Typed questions for lookup, record, theater and polish.
 //
@@ -6,21 +6,12 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 // A value import here pulls the whole provider package, Node-only code included, into the browser (a white page,
 // #180); client test/imports.test.ts holds the line.
 import type { Question } from "@effect-tavern/provider/src/decide.ts"
-import type { Unit } from "./context.ts"
-import { sectionTitle } from "./lore.ts"
 import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
 import { tag } from "./request.ts"
 export const TOP = 8 // per-call lore delivery cap (contextLookup.read)
 
-// The questions, each followed by the unit's title, the rule or the entry's text. LOOKUP_ASK and JUDGE_ASK were measured
-// in Chinese on the decision model (#168) and are kept as measured.
-const LOOKUP_ASK = "<input> 本轮的言行或要求，是否点名、询问或正面牵涉下面这项（明确说不用或无关的选否）？\n"
 // An author's own criterion (#314: an on_demand entry's or an automatic theater's `judge`), over the same scene + input.
 const JUDGE_ASK = "依据 <scene> 与 <input>，下面这条判据是否成立？\n判据："
-// A dormant note is the story's own past, not a name the player calls: whether it bears on where the scene stands
-// (a reunion on the old pier as the player says only "go on", a step the turn's own action just took).
-const NOTE_ASK =
-  "结合 <scene> 当前的场景局势与 <input> 玩家的言行，下面这段过往记录是否有助于理解或续写眼前这一幕（无关或已被明确岔开的选否）？\n"
 /** One answered question as the trace row shows it: its label and its probability (null: none came back); `read`: a
  *  lookup unit the host then delivered (by id: two units may share a title); `band`: the thresholds it was read
  *  against when they are not the stage's own; `choice`: the option a choice question took; `score`: a score's reading
@@ -54,90 +45,6 @@ const boolLines = <T>(
     const b = typeof band === "function" ? band(item) : band
     return { label: label(item, i), p: probabilityOf(answers[key(item, i)]), ...(b && { band: b }) }
   })
-
-/** Lookup's state and one boolean question per catalog unit (`u<i>`) and dormant note (`n<i>`): an unread entry's face
- *  (LOOKUP_ASK, over `<input>` alone) or its author's `judge` (JUDGE_ASK), an unread section of a held one, a dormant
- *  note's key + summary (NOTE_ASK). `scene` is where the story stands (context-engine/shared.ts `lastScene`, with what
- *  the turn's own steps told before its prose); it is sent only when a question reads it, a judge or a note
- *  (`needsScene`): a pass over plain entries alone shows the decision model nothing of the story but the input. */
-export const lookupQuestions = (o: {
-  scene: string
-  input: { text?: string; note?: string }
-  units: readonly Unit[]
-  notes?: readonly { readonly key: string; readonly summary: string }[]
-}): {
-  state: string
-  /** The state carries `<scene>`: the pass shows the scene's text whole (pre-turn.ts reads it as `exposure`). */
-  needsScene: boolean
-  questions: Record<string, Question>
-  asked: { resourceId: string; label: string; judge?: string }[]
-  askedNotes: { key: string; label: string }[]
-} => {
-  const asked = askedOf(o.units)
-  const askedNotes = (o.notes ?? []).map((n) => ({ key: n.key, label: `${n.key} — ${n.summary}` }))
-  const scene = asked.some((u) => u.judge) || askedNotes.length ? o.scene : ""
-  return {
-    state: sceneState(scene, o.input),
-    needsScene: scene !== "",
-    questions: Object.fromEntries([
-      ...asked.map((u, i) => [`u${i}`, boolQ(u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}`)]),
-      ...askedNotes.map((n, i) => [`n${i}`, boolQ(`${NOTE_ASK}${n.label}`)]),
-    ]),
-    asked,
-    askedNotes,
-  }
-}
-const unitLabel = (u: Unit) => [u.title, u.summary].filter(Boolean).join(" — ") || u.excerpt || ""
-// an unread entry's face (with optional front-matter summary), or the unread sections of a face the request holds
-const askedOf = (units: readonly Unit[]): { resourceId: string; label: string; judge?: string }[] =>
-  units.flatMap((u) =>
-    u.resident
-      ? (u.sections ?? []).map((s) => ({ resourceId: s.resourceId, label: sectionTitle(u.title, unitLabel(s)) }))
-      : [{ resourceId: u.resourceId, label: unitLabel(u), ...(u.judge && { judge: u.judge }) }],
-  )
-/** The answers read back per unit (`asked` order) and dormant note (`n<i>`), and what to read: over `LOOKUP` (a judged
- *  unit: over `HI`), highest first, at most `TOP` ids and `TOP` note keys; the lines to be read are marked. `ids` and
- *  `noteKeys` are undefined when any answer has no probability: the pass does not settle then. */
-export const lookupSelect = (
-  answers: Readonly<Record<string, unknown>>,
-  units: readonly Unit[],
-  notes: readonly { readonly key: string; readonly summary: string }[] = [],
-): { lines: Line[]; ids?: string[]; noteKeys?: string[] } => {
-  const asked = askedOf(units)
-  const unitLines = boolLines(
-    answers,
-    asked,
-    (_, i) => `u${i}`,
-    (u) => u.label,
-    (u) => (u.judge ? [HI, HI] : undefined),
-  )
-  const noteLines = boolLines(
-    answers,
-    notes,
-    (_, i) => `n${i}`,
-    (n) => `${n.key} — ${n.summary}`,
-  )
-  const lines = [...unitLines, ...noteLines]
-  if (lines.some((l) => l.p === null)) return { lines }
-  const picked = asked
-    .map((_, i) => i)
-    .filter((i) => unitLines[i].p! > (asked[i].judge ? HI : LOOKUP))
-    .sort((a, b) => unitLines[b].p! - unitLines[a].p!)
-    .slice(0, TOP)
-  const pickedNotes = notes
-    .map((_, i) => i)
-    .filter((i) => noteLines[i].p! > LOOKUP)
-    .sort((a, b) => noteLines[b].p! - noteLines[a].p!)
-    .slice(0, TOP)
-  return {
-    lines: [
-      ...unitLines.map((l, i) => (picked.includes(i) ? { ...l, read: true as const } : l)),
-      ...noteLines.map((l, i) => (pickedNotes.includes(i) ? { ...l, read: true as const } : l)),
-    ],
-    ids: picked.map((i) => asked[i].resourceId),
-    noteKeys: pickedNotes.map((i) => notes[i].key),
-  }
-}
 
 /** An automatic theater's gate (#314): the state (this turn's prose, its input) and one boolean question per judged
  *  theater, keyed by its product id: JUDGE_ASK and its `judge`. */

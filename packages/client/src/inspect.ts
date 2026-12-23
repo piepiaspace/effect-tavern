@@ -488,6 +488,7 @@ export const precheck = (
   lines: DecisionLine[]
   escalate: boolean
   delivered: string[]
+  fallback: readonly string[]
   error?: string
 } => {
   const o = (out ?? {}) as {
@@ -495,8 +496,10 @@ export const precheck = (
     verdict?: string
     error?: string
     delivered?: string[]
+    fallback?: readonly string[]
   }
   const delivered = o.delivered ?? []
+  const fallback = o.fallback ?? []
   const lines = (o.lines ?? []).map(({ label, p, read, band, choice, score }): DecisionLine => ({
     label,
     p: p ?? null,
@@ -510,6 +513,7 @@ export const precheck = (
     lines: phase === "lookup" ? lines.sort((a, b) => (b.p ?? -1) - (a.p ?? -1)).slice(0, RANKED) : lines,
     escalate: o.verdict === "escalate",
     delivered,
+    fallback,
     ...(o.error !== undefined && { error: o.error }),
   }
 }

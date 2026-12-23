@@ -1054,7 +1054,7 @@ test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note
   assert.match(node3.reply.map((p) => p.text).join(""), /刻着竹叶的青玉扣/)
 })
 
-test("step 4 decision model: dormant note joins lookupQuestions and delivers body from CAS with zero LLM lookup calls", async () => {
+test("step 4 decision model: dormant note joins buildLookupQuestions and delivers body from CAS with zero LLM lookup calls", async () => {
   const freeCard = { ...chat, lore: [], state: undefined }
   let llmLookupCalls = 0
   let decisionCalls = 0
@@ -1063,7 +1063,6 @@ test("step 4 decision model: dormant note joins lookupQuestions and delivers bod
     card: freeCard,
     rows: () => ({}),
     decision: () => ({
-      mode: "native",
       modelId: "test-decision",
       decide: (_state, questions) => {
         decisionCalls++

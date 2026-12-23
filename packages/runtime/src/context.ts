@@ -183,7 +183,7 @@ interface CatalogLabel {
   resourceId: string
   title: string
   summary?: string
-  excerpt?: string // verbatim input to Decision when the author supplied neither title nor summary
+  excerpt?: string // short body cue when no summary is available and no judge replaces relevance
 }
 export interface Unit extends CatalogLabel {
   judge?: string // an unread face's author criterion (decision.ts asks it in place of the title)
@@ -195,8 +195,7 @@ export interface Unit extends CatalogLabel {
 export type Catalog =
   | { complete: true; units: Unit[] }
   | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
-// A native decision request holds ~227 questions. For an agent with QuickJS, reserve room for
-// the tool schemas so the chat-card lookup stays under 16,000 characters (test/lookup.test.ts).
+// Catalog budgets limit the slow prompt display. Decision requests have separate limits in lookup-triage.ts.
 const CATALOG_UNITS = 256
 const CATALOG_CHARS = 10_000
 export const AGENT_CATALOG_CHARS = 7_600
@@ -245,10 +244,9 @@ export const contextLookup = (
   const disclosures: Disclosure[] = []
   const unheld = (r: Resource) => held.get(r.resourceId)?.revision !== r.revision
   const accessible = (r: Resource) => r.access.model || !unheld(r)
-  const closed = new Set<string>()
   const inScope = (r: Resource) => {
     const id = r.of ?? r.resourceId
-    return !closed.has(id) && (!scope || scope.has(id))
+    return !scope || scope.has(id)
   }
   const open = (r: Resource) => {
     if (!r.access.model || r.activation !== "on_demand" || !inScope(r)) return false
@@ -352,8 +350,8 @@ export const contextLookup = (
         }
       // A section supplements its entry, never goes on alone: an entry not in the request comes first (§3).
       const face = r.of === undefined ? undefined : byId.get(r.of)
-      if (face && unheld(face) && !ids.includes(face.resourceId) && !selected.includes(face)) selected.push(face)
-      selected.push(r)
+      if (face && unheld(face) && !selected.includes(face)) selected.push(face)
+      if (!selected.includes(r)) selected.push(r)
     }
     if (selected.length > 8)
       return {
@@ -396,7 +394,7 @@ export const contextLookup = (
       resourceId: r.resourceId,
       title: r.title.slice(0, 160),
       ...(summary && { summary }),
-      ...(!r.title && !summary && { excerpt: r.text.trim().slice(0, 160) }),
+      ...(!summary && !r.judge && { excerpt: r.text.replace(/\s+/g, " ").trim().slice(0, 120) }),
     }
   }
   const units = (): Unit[] =>
@@ -416,15 +414,6 @@ export const contextLookup = (
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }
-  }
-  /** Takes entries out of `scope` for the rest of the turn: a judge the decision model settled against. */
-  const close = (ids: readonly string[]) => {
-    const affected = new Set<string>()
-    for (const id of ids) {
-      closed.add(id)
-      affected.add(id)
-    }
-    updateSearchIndex(affected)
   }
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {
@@ -451,7 +440,6 @@ export const contextLookup = (
   return {
     snapshot: () => {
       const frozen = contextLookup(resources, [...injected, ...delivered], scope && new Set(scope))
-      frozen.close([...closed])
       return { units: frozen.units, catalog: frozen.catalog, search: frozen.search, peek: frozen.peek }
     },
     readable,
@@ -461,7 +449,6 @@ export const contextLookup = (
     planDeliveries,
     read,
     peek,
-    close,
     told,
     delivered,
     disclosures,

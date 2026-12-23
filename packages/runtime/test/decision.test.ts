@@ -19,7 +19,7 @@ test("a Decision request prepared before Stop refuses to send when executed afte
       fakeDecision(() => {
         sent++
         return { reply: { type: "boolean", probability: 1 } }
-      }, "llm"),
+      }),
   }
   const calls = callsFor(models, makeBlockedBackoff())
   const run = emitting(

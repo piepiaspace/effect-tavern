@@ -139,6 +139,7 @@ const refusedStep = step(1, 900, [
     },
   ),
 ])
+const fallbackLabel = "帝国档案 — 北方行省税制的高置信备选。".repeat(6)
 const trace: Call[] = [
   call("lookup", 0, 4500, {
     status: "completed",
@@ -189,6 +190,29 @@ const trace: Call[] = [
   ),
   // a job this client does not run (the call log outlives its jobs): read by the name it was filed under, as stored
   call("direct", 25003, 800, { folded: "渡口的旧船已经不在。" }, { task: "fold-v0" }),
+  call(
+    "lookup",
+    26000,
+    100,
+    {
+      lines: [{ label: "北方税制", p: 0.96, band: [0.25, 0.75] }],
+      verdict: "escalate",
+      fallback: [fallbackLabel],
+    },
+    { via: "decision" },
+  ),
+  call(
+    "lookup",
+    26100,
+    100,
+    {
+      lines: [{ label: "旧版已交付", p: 0.95, read: true }],
+      verdict: "pass",
+      delivered: ["旧版已交付"],
+      fallback: ["不应显示的备选"],
+    },
+    { via: "decision" },
+  ),
 ]
 registry.set(
   log,
@@ -347,6 +371,8 @@ const run = async () => {
         "接下来的行动",
         `direct${t("inspector.dream")}`,
         "directfold-v0",
+        "lookup1",
+        "lookup2",
         t("inspector.untold"),
         t("notes.title"),
       ]),
@@ -364,6 +390,31 @@ const run = async () => {
       (b) => b.textContent?.trim() === t("common.save"),
     )
   const named = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  line("lookup1")!.click()
+  const fallback = () => document.querySelector<HTMLElement>(`section[aria-label="${t("inspector.fastFallback")}"]`)
+  check(
+    await until(() => fallback()?.textContent?.includes(fallbackLabel)),
+    "an escalated pre-check lists its fallback",
+  )
+  check(!$(".dscroll .text-ok"), "the fallback marks no resource as delivered")
+  const probability = () => $(".dscroll .bar")
+  check(probability()?.style.getPropertyValue("--bar-lo") === "0.25", "new lookup rows use their lower threshold")
+  check(probability()?.style.getPropertyValue("--bar-hi") === "0.75", "new lookup rows use their upper threshold")
+  check(document.documentElement.scrollWidth <= innerWidth, "long fallback labels wrap within the detail")
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line("lookup2")!.click()
+  check(await until(() => body().includes("旧版已交付")), "a historical pre-check remains readable")
+  check(!fallback(), "a settled pre-check does not present a fallback")
+  check($(".dscroll .text-ok"), "historical delivered markers remain visible")
+  check(probability()?.style.getPropertyValue("--bar-lo") === "0.5", "historical lookup rows keep their threshold")
+  check(probability()?.style.getPropertyValue("--bar-hi") === "0.5", "historical lookup rows keep a single threshold")
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
   const key = "阿列/钥匙"
   line(t("notes.title"))!.click()
   check(

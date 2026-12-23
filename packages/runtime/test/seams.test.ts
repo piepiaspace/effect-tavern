@@ -156,7 +156,6 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
     card,
     rows: () => ({}),
     decision: () => ({
-      mode: "native",
       modelId: "test-decision",
       decide: (_state, questions) => {
         for (const q of Object.values(questions)) seenCues.push(q.instructions)
@@ -229,7 +228,6 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
     card,
     rows: () => ({}),
     decision: () => ({
-      mode: "native",
       modelId: "test-decision",
       decide: (_state, questions) => {
         const answers = Object.fromEntries(Object.keys(questions).map((k) => [k, { probability: 0.9 }]))

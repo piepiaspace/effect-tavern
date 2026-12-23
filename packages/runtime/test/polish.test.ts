@@ -578,7 +578,6 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
         return defaultAnswer(readStage(o))
       }),
     decision: () => ({
-      mode: "native",
       modelId: "fake-decision",
       decide: (state) => {
         seenStates.push(typeof state === "string" ? state : JSON.stringify(state))
@@ -607,7 +606,7 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
 
   const polishDecisions = calls.filter((c) => c.phase === "polish" && c.via === "decision")
   assert.equal(polishDecisions.length, 3)
-  assert.equal((polishDecisions[0].out as { verdict: string }).verdict, "escalate")
+  assert.equal((polishDecisions[0].out as { verdict: string }).verdict, "skip")
   assert.equal((polishDecisions[1].out as { verdict: string }).verdict, "skip")
   assert.equal((polishDecisions[2].out as { verdict: string }).verdict, "skip")
   assert.equal((polishDecisions[2].out as { error?: string }).error, "backoff:blocked")

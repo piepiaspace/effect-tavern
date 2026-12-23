@@ -183,8 +183,8 @@ test("contextLookup incremental searchIndex updates match fresh lookup after rea
   assert.equal(lookup.read(["card:harbor#tavern"]).ok, true)
   assert.deepEqual(lookup.search("harbor"), contextLookup(resources, [...lookup.delivered]).search("harbor"))
 
-  // Close citadel -> leaves searchIndex
-  lookup.close(["card:citadel"])
+  // Reading the last entry empties the search index.
+  assert.equal(lookup.read(["card:citadel"]).ok, true)
   assert.deepEqual(lookup.search("harbor"), [])
 })
 

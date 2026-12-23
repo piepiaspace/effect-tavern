@@ -87,7 +87,10 @@ export const DREAM_PICK = `This is an off-stage request, not the player's line: 
 Answer with one JSON object and nothing else: {"inspect":string[]}, the keys most relevant first; an empty list when none.`
 
 const lookupTask = (delivery: string) =>
-  `Choose the context this turn needs. Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from. ${delivery}`
+  `Choose the context needed to advance <input> from <recent_scenes>. ` +
+  `An entry's title and summary describe its subject. Its [judge: ...] question replaces default relevance with this subject still in context. Select it only when <recent_scenes> and <input> satisfy the judge. A bare name mention does not bypass its judge. A child #section of an unheld judged entry requires its parent's judge to hold. ` +
+  `Select other entries or #sections when <input> or the player note directly or indirectly involves them. Resolve references from <recent_scenes>, ignoring details left behind or declined. ` +
+  `Select a dormant note in <notes> when it helps continue the current scene into <input>. ${delivery}`
 
 export const CODE_MODE_PROMPTS = {
   lookupObj: lookupTask(

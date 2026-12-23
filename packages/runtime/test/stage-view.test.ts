@@ -42,7 +42,7 @@ test("history, recent scenes and diffs share the same branch ceiling", () => {
   assert.deepEqual(state!.diff(null), [{ op: "replace", path: "/open", value: true }])
 })
 
-test("a lookup's exclusions and deliveries stay local, with no new authority during a probe", () => {
+test("a lookup's candidate scope and deliveries stay local, with no new authority during a probe", () => {
   const resources = resourcesAt({
     lore: makeLore([
       { id: "door", layers: ["Knock.", "Open."], unlock: () => 1 },
@@ -52,8 +52,7 @@ test("a lookup's exclusions and deliveries stay local, with no new authority dur
     seen: [],
     packs: [],
   })
-  const lookup = contextLookup(resources, [])
-  lookup.close(["card:chart"])
+  const lookup = contextLookup(resources, [], new Set(["card:door"]))
   const view = stageView({ lookup }).lore!
   assert.equal(view.peek(["card:chart"]).ok, false)
   assert.deepEqual(view.peek(["card:door"]), { ok: true, value: { "card:door": "Knock." } })

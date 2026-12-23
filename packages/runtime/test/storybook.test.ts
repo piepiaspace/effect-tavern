@@ -204,7 +204,6 @@ test("runtime: cue divert advances on clear Decision hit and stays put when Deci
     card: { ...chat, lore: [], storybook: validBook },
     rows: () => ({}),
     decision: () => ({
-      mode: "native",
       modelId: "test-decision",
       decide: (_state, questions) => {
         if (mode === "blocked") {
@@ -305,7 +304,6 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
     card,
     rows: () => ({}),
     decision: () => ({
-      mode: "native",
       modelId: "test-decision",
       decide: (_state, questions) => {
         for (const q of Object.values(questions)) seenQuestions.push(q.instructions)
@@ -346,7 +344,6 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
 
 const cueDecision = (asked: string[][], probability: () => number) => () =>
   ({
-    mode: "native",
     modelId: "test-decision",
     decide: (_state: unknown, questions: Record<string, { instructions: string }>) => {
       asked.push(Object.values(questions).map((q) => q.instructions))

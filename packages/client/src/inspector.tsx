@@ -457,6 +457,7 @@ const Fault = (props: { call: Call }) => (
 const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   const c = () => props.row.call
   const output = createMemo(() => committedValue(c().out))
+  const decision = createMemo(() => precheck(c().out, props.row.phase))
   const value = () => productValue(c().product, output())
   return (
     <>
@@ -482,7 +483,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
         </Match>
         <Match when={c().via === "decision"}>
           <div>
-            <For each={precheck(c().out, props.row.phase).lines} keyed={false}>
+            <For each={decision().lines} keyed={false}>
               {(l) => {
                 // a line's own thresholds, else the stage's: lookup has one, both ticks on it; a score has none
                 const band = () =>
@@ -513,7 +514,13 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
                 )
               }}
             </For>
-            <Show when={precheck(c().out, props.row.phase).error}>{(e) => <KeyValues of={{ error: e() }} />}</Show>
+            <Show when={decision().escalate && decision().fallback.length}>
+              <section aria-label={t("inspector.fastFallback")} class="mt-3 text-body text-ink-2 wrap-anywhere">
+                <span class="text-caption font-medium">{t("inspector.fastFallback")}</span>
+                <For each={decision().fallback}>{(label) => <p class="m-0 ps-5">{label}</p>}</For>
+              </section>
+            </Show>
+            <Show when={decision().error}>{(e) => <KeyValues of={{ error: e() }} />}</Show>
           </div>
         </Match>
         <Match when={typeof output() === "string"}>

@@ -68,7 +68,6 @@ const OUT_OF_SET: readonly Pick[] = [
 ]
 
 const failing = (fail: () => ModelError): BoundDecision => ({
-  mode: "native",
   modelId: "m",
   connection: "one",
   decide: () => Effect.fail(fail()),
@@ -80,11 +79,11 @@ const badRequest = () =>
     fault: { code: "upstream", status: 400, message: "Bad Request", body: JSON.stringify({ error: { code: 400 } }) },
   })
 /** A decision model that answers every question no, and keeps what it was asked. */
-const declining = (mode: "native" | "llm", asked: string[][]) =>
+const declining = (asked: string[][]) =>
   fakeDecision(({ questions }) => {
     asked.push(Object.values(questions).map((q) => q.instructions))
     return Object.fromEntries(Object.keys(questions).map((k) => [k, { type: "boolean" as const, probability: 0.05 }]))
-  }, mode)
+  })
 
 /** A story whose card walks (its act tells where it went): a turn with a line leaves the note SLEEVE, a chapter boundary
  *  puts that turn out of the window, and the chapter's opening leaves HERE, in the window. A step with no line then
@@ -195,12 +194,12 @@ it.effect("with no line, the same candidates reach the lookup model whatever bec
   ),
 )
 
-it.effect("a decision pass is asked about the set alone, and a judge it settled is not opened again", () =>
+it.effect("a dedicated decision pass is asked about the candidate set alone", () =>
   Effect.gen(function* () {
     // a native decision model settles the turn over the judged entry and the dormant note, never the plain entry
     const native: string[][] = []
     const settled = yield* story()
-    settled.at.decision = declining("native", native)
+    settled.at.decision = declining(native)
     const t = yield* settled.walk(settled.ch2, { deliver: [] })
     assert.equal(native.length, 1)
     assert.deepEqual(
@@ -211,20 +210,6 @@ it.effect("a decision pass is asked about the set alone, and a judge it settled 
       ],
     )
     assert.deepEqual(t.docs, [], "it settles the turn")
-
-    // an llm decision model judges the entry alone; the note is the lookup model's, the judge it declined is closed
-    const llm: string[][] = []
-    const judged = yield* story()
-    judged.at.decision = declining("llm", llm)
-    yield* Effect.forEach([...OUT_OF_SET, { deliver: ["card:j"] }], (pick) =>
-      judged.walk(judged.ch2, pick).pipe(
-        Effect.map((t) => {
-          assert.deepEqual(llm.at(-1), [`依据 <scene> 与 <input>，下面这条判据是否成立？\n判据：${JUDGE}`])
-          assert.deepEqual(offered(t.docs[0]), { pier: false, j: false, sleeve: true, here: false }, t.docs[0])
-          assert.deepEqual(landed(t.node), { deliveries: [], notes: [] }, JSON.stringify(pick))
-        }),
-      ),
-    )
   }),
 )
 

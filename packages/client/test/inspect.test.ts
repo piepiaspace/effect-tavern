@@ -289,7 +289,17 @@ test("the digest shows what each record call wrote", () => {
     lines: checked,
     escalate: true,
     delivered: [],
+    fallback: [],
   })
+  const pending = { label: "Northern taxes", p: 0.96, band: [0.25, 0.75] as const }
+  const escalated = { lines: [pending], verdict: "escalate", fallback: [pending.label] }
+  assert.deepEqual(precheck(escalated, "lookup"), {
+    lines: [pending],
+    escalate: true,
+    delivered: [],
+    fallback: [pending.label],
+  })
+  assert.deepEqual(pre(escalated, "lookup"), [{ word: "precheck" }, { word: "escalate" }])
   // a choice's option, a score on its scale and a line's own thresholds come through (#314); old rows read as before
   const typed = [
     { label: "warmth", p: 0.9, band: [0.75, 0.75] as const, choice: "close" },
