@@ -46,7 +46,10 @@ const entry = (id: string, judge?: string): Card["lore"][number] => ({
   ...(judge && { judge }),
 })
 /** A plain entry the line would have to name, and an entry whose author's criterion reads the scene. */
-const lore = [entry("pier"), entry("j", JUDGE)]
+const lore = [
+  entry("pier"),
+  { ...entry("j", JUDGE), sections: [{ id: "ledger", title: "Ledger", text: "Dock receipts." }] },
+]
 const card: Card = {
   ...chat,
   lore,
@@ -60,9 +63,10 @@ const submit = (d: StageDoc, value: unknown): FakeReply =>
     : { text: JSON.stringify(value) }
 
 type Pick = { readonly deliver: readonly string[]; readonly recallNotes?: readonly string[] }
-/** What a lookup model may try to land: a plain entry, an id no card has, a note still in the window. */
+/** A turn without player input excludes plain entries, sections, unknown IDs and notes still in the window. */
 const OUT_OF_SET: readonly Pick[] = [
   { deliver: ["card:pier"] },
+  { deliver: ["card:j#ledger"] },
   { deliver: ["card:ghost"] },
   { deliver: [], recallNotes: [HERE.key] },
 ]
@@ -152,6 +156,7 @@ const landed = (t: Turn) => ({
 const offered = (doc: string) => ({
   pier: doc.includes("card:pier"),
   j: doc.includes("card:j"),
+  ledger: doc.includes("card:j#ledger"),
   sleeve: doc.includes(SLEEVE.key),
   here: doc.includes(HERE.key),
 })
@@ -160,6 +165,12 @@ it.effect("with no line, the same candidates reach the lookup model whatever bec
   Effect.forEach(
     [
       ["no decision model", undefined, false, undefined],
+      [
+        "uncertain judge",
+        fakeDecision(() => ({ u0: { type: "boolean", probability: 0.5 }, n0: { type: "boolean", probability: 0.05 } })),
+        false,
+        undefined,
+      ],
       ["refused", failing(safetyBlocked), false, "blocked:safety"],
       ["failed", failing(badRequest), false, "Bad Request"],
       ["cooling down", failing(safetyBlocked), true, "backoff:blocked"],
@@ -180,7 +191,7 @@ it.effect("with no line, the same candidates reach the lookup model whatever bec
               assert.equal(t.docs.length > 0, true, `${name}: the lookup model is asked`)
               assert.deepEqual(
                 offered(t.docs[0]),
-                { pier: false, j: true, sleeve: true, here: false },
+                { pier: false, j: true, ledger: false, sleeve: true, here: false },
                 `${name}: ${t.docs[0]}`,
               )
               assert.deepEqual(landed(t.node), { deliveries: [], notes: [] }, `${name}: ${JSON.stringify(pick)}`)
@@ -217,8 +228,10 @@ it.effect("with a line, a plain entry is the lookup model's to recall as ever", 
   Effect.gen(function* () {
     const { ch2, said: say } = yield* story()
     const t = yield* say(ch2, "去旧栈桥看看。", { deliver: ["card:pier"] })
-    assert.deepEqual(offered(t.docs[0]), { pier: true, j: true, sleeve: true, here: false })
+    assert.deepEqual(offered(t.docs[0]), { pier: true, j: true, ledger: true, sleeve: true, here: false })
     assert.deepEqual(landed(t.node).deliveries, ["card:pier"])
+    const section = yield* say(ch2, "翻开栈桥的账簿。", { deliver: ["card:j#ledger"] })
+    assert.deepEqual(landed(section.node).deliveries, ["card:j", "card:j#ledger"])
     // a note still in the window is not the line's to recall either
     const kept = yield* say(ch2, "去旧栈桥看看。", { deliver: [], recallNotes: [HERE.key] })
     assert.deepEqual(landed(kept.node).notes, [])
@@ -247,7 +260,11 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     yield* Effect.forEach(OUT_OF_SET, (pick) =>
       run(pick).pipe(
         Effect.map(({ out, docs }) => {
-          assert.deepEqual(offered(docs[0]), { pier: false, j: true, sleeve: true, here: false }, docs[0])
+          assert.deepEqual(
+            offered(docs[0]),
+            { pier: false, j: true, ledger: false, sleeve: true, here: false },
+            docs[0],
+          )
           assert.deepEqual(
             [out.deliveries.map((d) => d.resourceId), out.recalledNotes.map((n) => n.key)],
             [[], []],
@@ -266,8 +283,10 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     // Code Mode: the sandbox's catalog, search, reads and notes are the set's
     const probe = `
       const out = {}
-      out.catalog = (await host.lore.catalog()).map((u) => u.resourceId)
+      out.catalog = (await host.lore.catalog()).flatMap((u) => [u.resourceId, ...(u.sections ?? []).map((s) => s.resourceId)])
       out.search = (await host.lore.search("pier")).map((u) => u.resourceId)
+      out.ledger = await host.lore.search("ledger")
+      try { await host.lore.read(["card:j#ledger"]); out.section = "read" } catch { out.section = "refused" }
       try { await host.lore.read(["card:pier"]); out.pier = "read" } catch { out.pier = "refused" }
       out.notes = (await host.notes.list()).notes.map((n) => n.key)
       out.found = (await host.notes.search("旅馆")).notes.map((n) => n.key)
@@ -291,6 +310,8 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     assert.deepEqual(JSON.parse(part).value, {
       catalog: ["card:j"],
       search: [],
+      ledger: [],
+      section: "refused",
       pier: "refused",
       notes: [SLEEVE.key],
       found: [],

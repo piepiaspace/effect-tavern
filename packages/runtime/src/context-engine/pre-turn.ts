@@ -129,11 +129,8 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
     : [...scene, { kind: "interlude", told }]
 }
 
-/** What a turn may recall on its own, settled before any model is asked and whichever then answers (a decision model,
- *  the lookup model, its sandbox, none): nothing when it does not recall, or when neither the player nor its own steps
- *  said anything; else the entries still to read (under a line every one; with none only the judged ones, whose
- *  criterion reads the scene, a plain entry being asked whether the line names it) and the notes dormant outside its
- *  window. What the player invoked and what the gates offer are not recall and never pass through it. */
+/** Freeze the same resource IDs for the decision pass, lookup model and sandbox. Player input admits entries
+ *  and their unread sections. World narration alone admits only unheld judged faces. Both admit dormant notes. */
 export const recallable = (
   args: Pick<
     PrepareTurnInput,
@@ -152,8 +149,11 @@ export const recallable = (
         ? "Recall is off."
         : "Nothing to recall from: no player line, note, invocation or told text.",
     }
-  const units = contextLookup(resources, held).units()
-  const entries = new Set(units.filter((u) => hasInput || (!u.resident && u.judge)).map((u) => u.resourceId))
+  const entries = new Set<string>()
+  for (const unit of contextLookup(resources, held).units()) {
+    if (hasInput || (!unit.resident && unit.judge)) entries.add(unit.resourceId)
+    if (hasInput) for (const section of unit.sections ?? []) entries.add(section.resourceId)
+  }
   const dormant = dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id)))
   return {
     entries,

@@ -219,7 +219,7 @@ export const catalogBlock = (c: Catalog) =>
         ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
       ].join("\n")
 
-/** Lookup views are limited to injected resources and, during recall, the scoped entries and their sections. */
+/** A recall scope lists each permitted resource ID explicitly, including readable sections. */
 export const contextLookup = (
   resources: readonly Resource[],
   injected: readonly DeliverySnapshot[],
@@ -245,15 +245,12 @@ export const contextLookup = (
   const disclosures: Disclosure[] = []
   const unheld = (r: Resource) => held.get(r.resourceId)?.revision !== r.revision
   const accessible = (r: Resource) => r.access.model || !unheld(r)
-  const inScope = (r: Resource) => {
-    const id = r.of ?? r.resourceId
-    return !scope || scope.has(id)
-  }
+  const inScope = (id: string) => !scope || scope.has(id)
   const open = (r: Resource) => {
-    if (!r.access.model || r.activation !== "on_demand" || !inScope(r)) return false
+    if (!r.access.model || r.activation !== "on_demand" || !inScope(r.resourceId)) return false
     if (!r.of) return true
     const parent = byId.get(r.of)
-    return !!parent && accessible(parent)
+    return !!parent && inScope(r.of) && accessible(parent)
   }
   /** An entry's sections not in this request: its directory, on the lookup side only (§3), never in a snapshot. */
   const sectionsOf = (id: string) => {
@@ -391,31 +388,22 @@ export const contextLookup = (
     const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
     return { resourceId: r.resourceId, title: r.title.slice(0, 160), ...(summary && { summary }) }
   }
-  const retrievalLabel = (r: Resource, includeExcerpt: boolean): RetrievalLabel => ({
-    ...label(r),
-    ...(includeExcerpt &&
-      !label(r).summary &&
-      !r.judge && { excerpt: r.text.replace(/\s+/g, " ").trim().slice(0, 120) }),
-  })
-  const units = (): Unit[] =>
+  const describeUnits = (describe: (r: Resource) => RetrievalLabel): RetrievalUnit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
       return {
-        ...label(r),
+        ...describe(r),
         ...(unheld(r) ? r.judge && { judge: r.judge } : { resident: true as const }),
-        ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
+        ...(xs.length > 0 ? { sections: xs.map(describe) } : {}),
       }
     })
+  const units = (): Unit[] => describeUnits(label)
   /** Private quick-triage subjects, with bounded excerpts kept out of host-facing catalog and search results. */
   const retrievalUnits = (): RetrievalUnit[] =>
-    readable().map((r) => {
-      const resident = !unheld(r)
-      const sections = sectionsOf(r.resourceId)
-      return {
-        ...retrievalLabel(r, true),
-        ...(resident ? { resident: true as const } : r.judge && { judge: r.judge }),
-        ...(sections.length ? { sections: sections.map((section) => retrievalLabel(section, true)) } : {}),
-      }
+    describeUnits((r) => {
+      const item: RetrievalLabel = label(r)
+      if (!item.summary && !r.judge) item.excerpt = r.text.replace(/\s+/g, " ").trim().slice(0, 120)
+      return item
     })
   const catalog = (query: string, maxChars = CATALOG_CHARS): Catalog => {
     const pool = readable()
