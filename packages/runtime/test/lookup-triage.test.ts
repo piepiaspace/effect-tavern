@@ -68,10 +68,9 @@ test("lookup questions keep the subject when a judge replaces default relevance"
   assert.match(parent, /Provincial tax records/)
   assert.match(parent, /Does the current exchange rely on a tax record/)
   assert.equal(built.asked[1].kind, "section")
-  assert.ok(built.questions.u1.instructions.startsWith(DEFAULT_RELEVANCE_ASK))
-  assert.match(
+  assert.equal(
     built.questions.u1.instructions,
-    /Imperial Archive[\s\S]*Provincial tax records[\s\S]*Northern exemptions/,
+    `${DEFAULT_RELEVANCE_ASK}\n资料：Imperial Archive\n摘要：Provincial tax records.\n分节：Northern exemptions`,
   )
 })
 
@@ -114,7 +113,7 @@ test("inputless turns ask only nonresident entry judges and dormant notes", () =
   const built = batch(
     [
       unit("plain", { sections: [{ resourceId: "plain#s", title: "Input-only section" }] }),
-      unit("judged", { judge: "Does the current scene require the archive?" }),
+      sectioned("Does the current scene require the archive?"),
       unit("resident", { resident: true, sections: [{ resourceId: "resident#s", title: "Resident section" }] }),
     ],
     {
@@ -126,7 +125,7 @@ test("inputless turns ask only nonresident entry judges and dormant notes", () =
   )
   assert.deepEqual(
     built.asked.map((item) => item.resourceId),
-    ["judged"],
+    ["parent"],
   )
   assert.equal(built.askedNotes.length, 1)
   assert.equal(Object.keys(built.questions).length, 2)
@@ -387,8 +386,10 @@ test("section excerpts inform only their own question and never replace the visi
     }),
   ])
   assert.equal(built.asked[1].label, "Archive › archive#s")
-  assert.match(built.questions.u1.instructions, /摘录：North ledger records the ferry toll\./)
-  assert.doesNotMatch(built.asked[1].label, /North ledger/)
+  assert.equal(
+    built.questions.u1.instructions,
+    `${DEFAULT_RELEVANCE_ASK}\n资料：Archive\n分节：archive#s\n分节摘录：North ledger records the ferry toll.`,
+  )
   const resident = batch([
     unit("resident", {
       title: "Resident archive",

@@ -31,9 +31,8 @@ export type AskedEntryItem =
       readonly parentResident: boolean
       readonly parentHasJudge: boolean
       readonly label: string
-      readonly sectionLabel: string
       readonly subject: RetrievalSubject
-      readonly sectionSubject: RetrievalSubject
+      readonly sectionSubject: Pick<RetrievalSubject, "title" | "excerpt">
     }
 
 export interface AskedNoteItem {
@@ -127,8 +126,10 @@ const formatSubject = (subject: RetrievalSubject): string =>
 const entryInstruction = (item: AskedEntryItem): string => {
   const head = formatSubject(item.subject)
   if (item.kind === "entry" && item.judge) return `${CUSTOM_JUDGE_ASK}\n${head}\n判据：${item.judge}`
-  if (item.kind === "section")
-    return `${DEFAULT_RELEVANCE_ASK}\n${head}\n分节：${formatSubject(item.sectionSubject)} (${item.sectionLabel})`
+  if (item.kind === "section") {
+    const { title, excerpt } = item.sectionSubject
+    return `${DEFAULT_RELEVANCE_ASK}\n${head}\n分节：${title}${excerpt ? `\n分节摘录：${excerpt}` : ""}`
+  }
   return `${DEFAULT_RELEVANCE_ASK}\n${head}`
 }
 
@@ -185,12 +186,6 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
     for (const section of unit.sections ?? []) {
       const questionId = `u${asked.length}`
       const sectionName = section.title || section.resourceId
-      const sectionLabel = sectionTitle(unit.title || unit.resourceId, sectionName)
-      const sectionSubject: RetrievalSubject = {
-        title: sectionName,
-        ...(section.summary && { summary: section.summary }),
-        ...(section.excerpt && { excerpt: section.excerpt }),
-      }
       asked.push({
         kind: "section",
         questionId,
@@ -198,10 +193,9 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
         parentId: unit.resourceId,
         parentResident: Boolean(unit.resident),
         parentHasJudge: Boolean(unit.judge),
-        label: sectionLabel,
-        sectionLabel,
+        label: sectionTitle(subject.title, sectionName),
         subject,
-        sectionSubject,
+        sectionSubject: { title: sectionName, ...(section.excerpt && { excerpt: section.excerpt }) },
       })
     }
   }
