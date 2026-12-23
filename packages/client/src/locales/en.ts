@@ -878,6 +878,7 @@ const en: Dict = {
     exportTitle: "Export “{title}”",
     inspector: "Inspector",
     faultLine: "line {n}",
+    clearFaults: "Clear",
     faults: "Card view errors",
     leaveStage: "Show the reader",
     returnToStage: "Back to the stage",

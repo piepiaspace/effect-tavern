@@ -1351,6 +1351,10 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   color: var(--warn);
 }
 .faults-pop {
+  > .btn {
+    display: flex;
+    margin: var(--space-2) 0 0 auto;
+  }
   width: min(24rem, calc(100vw - 2 * var(--space-4)));
   max-height: min(20rem, var(--available-height, 20rem));
   padding: var(--space-3);

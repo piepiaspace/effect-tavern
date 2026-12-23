@@ -874,6 +874,7 @@ const zh = {
     exportTitle: "导出「{title}」",
     inspector: "检查器",
     faultLine: "第 {n} 行",
+    clearFaults: "清空",
     faults: "卡片视图报错",
     leaveStage: "显示阅读视图",
     returnToStage: "回到卡片舞台",

@@ -3,7 +3,7 @@ import { For, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { t } from "../i18n.ts"
 import { Warning } from "../icons.tsx"
-import { faults } from "./faults.ts"
+import { dismissFaults, faults } from "./faults.ts"
 
 /** With the reader's keys while a view of the card has failed at something, and gone when none has: what each one said,
  *  its text free to copy. */
@@ -34,6 +34,9 @@ export const FaultsKey = (props: { readonly small?: boolean }) => {
               )}
             </For>
           </ul>
+          <button type="button" class="btn sm ghost" onClick={dismissFaults}>
+            {t("side.clearFaults")}
+          </button>
         </PopoverContent>
       </Popover>
     </Show>

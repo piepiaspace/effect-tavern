@@ -2,7 +2,7 @@ import { test } from "vite-plus/test"
 // What a card's views fail at (src/frontend/faults.ts): each thing once, a frame's own gone with it.
 import assert from "node:assert/strict"
 import { registry } from "../src/atom.ts"
-import { clearFaults, faults, reportFault } from "../src/frontend/faults.ts"
+import { clearFaults, dismissFaults, faults, reportFault } from "../src/frontend/faults.ts"
 
 const said = () => registry.get(faults).map((f) => `${f.view}: ${f.message}`)
 const threw = (message: string, line = 1) => ({ kind: "runtime-error", viewId: "v", message, line }) as const
@@ -17,6 +17,16 @@ test("a view that fails every frame is listed once for each thing, and only so m
   assert.equal(said().length, 20)
   clearFaults(frame)
   assert.deepEqual(said(), [])
+})
+
+test("put away, the same failure is told again when it comes back", () => {
+  const frame = Symbol("a")
+  reportFault(frame, "店", threw("one"))
+  dismissFaults()
+  assert.deepEqual(said(), [])
+  reportFault(frame, "店", threw("one"))
+  assert.deepEqual(said(), ["店: one"])
+  clearFaults(frame)
 })
 
 test("a frame gone takes its own and leaves another's", () => {

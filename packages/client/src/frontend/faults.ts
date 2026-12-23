@@ -31,6 +31,8 @@ export const reportFault = (frame: symbol, view: string, d: FrontendDiagnostic):
   if (held.length >= KEPT || held.some((f) => f.message === fault.message && f.line === fault.line)) return
   registry.set(byFrame, new Map(registry.get(byFrame)).set(frame, [...held, fault]))
 }
+/** All put away; what fails from here is listed anew. */
+export const dismissFaults = (): void => registry.set(byFrame, new Map())
 export const clearFaults = (frame: symbol): void => {
   if (!registry.get(byFrame).has(frame)) return
   const next = new Map(registry.get(byFrame))
