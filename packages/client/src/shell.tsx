@@ -11,10 +11,12 @@
 // as a key that opens the play sheet (play-sheet.tsx: the model, template, persona and writing in place, and the
 // Inspector), and two keys, Timeline and 读数, with a third for the card's side dock when it has one (a drawer here,
 // frontend dock-drawer.tsx); home's strip names home in plain text. A card's stage adds a key to and from it (frontend
-// stage-chrome.tsx), and a minimal one on the reader trades all of this chrome for a capsule of its own (`bare`).
+// stage-chrome.tsx), and a minimal one on the reader trades all of this chrome for one capsule (`bare`): the reader's
+// keys and one for the sidebar, which floats over the stage as a folded one does (the drawer on the phone).
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { bindLayer } from "@ui-sdk/core"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
@@ -41,12 +43,15 @@ import { StripTab } from "./shell-tab.tsx"
 import { path } from "./reading-line.ts"
 import { add } from "./tabs.ts"
 import { DockKey } from "./frontend/dock-drawer.tsx"
-import { bare, StageKey } from "./frontend/stage-chrome.tsx"
+import { FaultsKey } from "./frontend/faults-key.tsx"
+import { bare, StageCapsule, StageKey } from "./frontend/stage-chrome.tsx"
 import { close, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 
 const FOLDED = "side-folded"
 const WIDTH = "side-w"
+/** The capsule's key to the sidebar. */
+const NAV_KEY = "[data-nav-key]"
 const grapheme = new Intl.Segmenter()
 const initialOf = (s: string): string => grapheme.segment(s.trim())[Symbol.iterator]().next().value?.segment ?? "?"
 const stored = (key: string): string | null => {
@@ -84,7 +89,8 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   // ── the sidebar's fold, float and width (fold.ts for the arithmetic) ──
   const wasFolded = stored(FOLDED) === "true"
   const [folded, setFolded] = createSignal(wasFolded)
-  const [peek, setPeek] = createSignal(false)
+  // put away as the window turns narrow or a minimal stage takes or gives back the shell
+  const [peek, setPeek] = createSignal(() => (wide(), bare(), false))
   const [width, setWidth] = createSignal(wasFolded ? SIDE.default : remembered(stored(WIDTH)))
   const [shown, setShown] = createSignal<number | null>(null) // the track under the hand or the spring
   let resetTimer: ReturnType<typeof setTimeout> | undefined
@@ -106,7 +112,34 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
     store(FOLDED, "false")
     store(WIDTH, String(w))
   }
-  const toggle = () => (folded() ? dock() : fold())
+  /** The sidebar holds no space of its own: folded, or a minimal stage has the window. */
+  const tucked = () => folded() || bare()
+  /** Under a minimal stage the key floats the sidebar over it and leaves the fold as the player has it. */
+  const toggle = () => {
+    if (!bare()) return folded() ? dock() : fold()
+    clearTimeout(peekTimer)
+    called = !peek()
+    setPeek(called)
+  }
+  let called = false // floated by its key: it takes the focus, and gives it back
+  createEffect(
+    () => wide() && bare() && peek(),
+    (floating) => {
+      const panel = space
+      if (!floating || !panel) return
+      if (called) panel.focus({ preventScroll: true })
+      const unbind = bindLayer(panel, {
+        contains: (target) => target instanceof Element && target.closest(NAV_KEY) !== null,
+        onDismiss: () => setPeek(false),
+      })
+      return () => {
+        unbind()
+        if (called && panel.contains(document.activeElement))
+          document.querySelector<HTMLElement>(NAV_KEY)?.focus({ preventScroll: true })
+        called = false
+      }
+    },
+  )
   // the float: the pointer at the screen's left edge brings the folded sidebar over the stage after a brief rest;
   // leaving it (not onto the key, which docks it) holds a 300ms grace window so a slight slip does not collapse it
   const PEEK_OPEN_MS = 200
@@ -114,11 +147,13 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   let peekTimer: ReturnType<typeof setTimeout> | undefined
   const openPeek = () => {
     clearTimeout(peekTimer)
-    if (!folded() || peek()) return
+    if (!tucked() || peek()) return
     peekTimer = setTimeout(() => {
-      if (!folded()) return
-      clearTimeout(resetTimer)
-      setWidth(SIDE.default)
+      if (!tucked()) return
+      if (folded()) {
+        clearTimeout(resetTimer)
+        setWidth(SIDE.default)
+      }
       setPeek(true)
     }, PEEK_OPEN_MS)
   }
@@ -133,7 +168,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   let key: HTMLButtonElement | undefined
   let space: HTMLElement | undefined
   const leaving = (e: PointerEvent, other: HTMLElement | undefined) => {
-    if (!folded() || !peek()) return
+    if (!tucked() || !peek()) return
     if (other && e.relatedTarget instanceof Node && other.contains(e.relatedTarget)) return
     closePeek()
   }
@@ -185,15 +220,15 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
    *  Back to return); small on the canvas, the strip's size on the phone, where the Inspector is the play sheet's (its
    *  foot) and the strip keeps two. They are the reader's, so no page they open is ever under them: no key has a
    *  pressed state. */
-  const Keys = (keys: { inspector: boolean }) => (
+  const Keys = (keys: { inspector: boolean; small: boolean }) => (
     <>
-      <Tip label={t("common.timeline")} class={{ icon: true, sm: wide() }} onClick={() => open("timeline")}>
+      <Tip label={t("common.timeline")} class={{ icon: true, sm: keys.small }} onClick={() => open("timeline")}>
         <Tree />
       </Tip>
       <Show when={keys.inspector}>
         <Tip
           label={t("side.inspector")}
-          class={{ icon: true, sm: wide() }}
+          class={{ icon: true, sm: keys.small }}
           disabled={line().length === 0}
           onClick={() => {
             const id = line().at(-1)?.id
@@ -207,19 +242,21 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <Show when={hasReadings(view())}>
         <Tip
           label={t("side.readings")}
-          class={{ icon: true, sm: wide() }}
+          class={{ icon: true, sm: keys.small }}
           disabled={line().length === 0}
           onClick={() => open("status")}
         >
           <Status />
         </Tip>
       </Show>
+      <FaultsKey small={keys.small} />
     </>
   )
   return (
     <>
-      <Show when={wide() && !bare()}>
-        <header class="shell-top">
+      <Show when={wide()}>
+        {/* a minimal stage puts it out of sight, not away: the palette's and the sidebar's shortcuts live in it */}
+        <header class="shell-top" data-tucked={bare() ? "true" : undefined}>
           <Show
             when={pg() !== "settings"}
             fallback={
@@ -251,7 +288,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             </Tip>
           </Show>
           <span class="top-end">
-            <CommandPalette onToggleSidebar={toggle} sidebarFolded={folded()} />
+            <CommandPalette onToggleSidebar={toggle} sidebarFolded={bare() ? !peek() : folded()} />
             <InstallKeys />
           </span>
         </header>
@@ -259,19 +296,21 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <div
         class="canvas"
         inert={pg() === "settings"}
-        data-folded={folded() ? "true" : "false"}
-        data-peek={folded() && peek() ? "true" : "false"}
+        data-folded={tucked() ? "true" : "false"}
+        data-peek={tucked() && peek() ? "true" : "false"}
         data-resizing={resizing() ? "true" : undefined}
         data-chrome={bare() ? "minimal" : undefined}
         style={{ "--side-w": `${shown() ?? width()}px` }}
       >
-        <Show when={wide() && !bare()}>
+        <Show when={wide()}>
           {/* the screen's left edge, live while folded: the pointer there floats the sidebar */}
           <div class="edge" onPointerEnter={openPeek} onPointerLeave={cancelOpenPeek} />
           <aside
             class="side"
             ref={(el) => (space = el)}
             aria-label={t("side.navigation")}
+            tabindex={-1}
+            inert={tucked() && !peek()}
             onPointerEnter={holdPeek}
             onPointerLeave={(e) => leaving(e, key)}
           >
@@ -354,7 +393,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                     </Show>
                     <span class="strip-end">
                       <Show when={pg() !== "home"}>
-                        <Keys inspector={false} />
+                        <Keys inspector={false} small={false} />
                       </Show>
                       <Show when={pg() === "reader"}>
                         <DockKey />
@@ -374,12 +413,28 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                 head (reader.css `--head`) is that row's height, so the first line starts under them */}
               <Show when={pg() === "reader" && !bare()}>
                 <div class="stage-keys">
-                  <Keys inspector />
+                  <Keys inspector small />
                   <StageKey />
                 </div>
               </Show>
             </Show>
             {props.children}
+            <Show when={bare()}>
+              <StageCapsule>
+                <Tip
+                  label={t("side.navigation")}
+                  class="icon sm"
+                  data-nav-key=""
+                  aria-expanded={wide() ? (peek() ? "true" : "false") : undefined}
+                  onClick={() => (wide() ? toggle() : openDrawer())}
+                >
+                  <Show when={wide()} fallback={<List />}>
+                    <SidebarGlyph />
+                  </Show>
+                </Tip>
+                <Keys inspector small />
+              </StageCapsule>
+            </Show>
             <div class="peek-scrim" aria-hidden="true" />
           </section>
         </div>

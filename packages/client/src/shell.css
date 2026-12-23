@@ -1254,6 +1254,14 @@
     .icon {
       color: var(--ink-3);
     }
+    /* under a minimal stage only what its shortcuts raise shows */
+    &[data-tucked] {
+      position: absolute;
+      visibility: hidden;
+      :is(.cmd-dialog, .cmd-backdrop) {
+        visibility: visible;
+      }
+    }
   }
   .shell-tab {
     position: relative;
@@ -1357,11 +1365,15 @@
     corner-shape: var(--corner);
     box-shadow: var(--shadow-2);
   }
-  /* a minimal stage on the reader (shell.tsx `bare`): no strip, no sidebar, the stage card the whole window */
+  /* a minimal stage on the reader (shell.tsx `bare`): no strip, the sidebar only ever over it, the stage card the whole
+     window; the scrim takes the press that puts the sidebar away, which the stage's own document would keep */
   .canvas[data-chrome="minimal"] {
     padding: 0;
-    > .stage {
+    &[data-folded="true"] > .stage {
       margin-left: 0;
+    }
+    &[data-peek="true"] .peek-scrim {
+      pointer-events: auto;
     }
     .stage-card {
       border-radius: 0;
@@ -1439,6 +1451,10 @@
     translate: 0 0;
     opacity: 1;
     overflow: hidden;
+    /* it takes the focus as it floats only to hold it inside */
+    &:focus {
+      outline: none;
+    }
     transition:
       translate var(--dur-3) var(--ease),
       opacity var(--dur-3) var(--ease),

@@ -10,22 +10,41 @@ import { t } from "./i18n.ts"
 import { Close, Insert, Warning } from "./icons.tsx"
 import { dismiss } from "./story-events.ts"
 import { suggestions } from "./record.ts"
-import { Analyze, Failed } from "./stage-failures.tsx"
+import { Analyze, Failed, Settlement } from "./stage-failures.tsx"
 import { claimedNodeTheaters } from "./theater-blocks.tsx"
 import { turn } from "./turn.ts"
 import { draft, drafting, error, log, lost, stageNames, working } from "./turn-state.ts"
 
-/** A run that failed (its stage and why, dismissed by the player) or whose stream was lost (read again on retry). */
-export const RunFailure = (props: { readonly error: Failure | null; readonly lost?: boolean }) => {
+/** The head turn while its prose or a stage after it stands failed. */
+const useFailedHead = () => {
   const tree = read(log)
-  // the turn the run failed on, when it wrote one: what "analyze in free chat" binds the conversation to
-  const failedHead = () => {
+  return () => {
     const head = tree().head
     const n = head === null ? undefined : tree().nodes.get(head)
     return n && (n.proseStatus === "failed" || Object.values(n.stages ?? {}).some((s) => s?.status === "failed"))
       ? n
       : undefined
   }
+}
+
+/** What stands failed at the head, for a stage that draws the turn itself: the turn's own failed stages with their retry
+ *  once the failure is written on it, else the run's. */
+export const StageFailures = () => {
+  const failed = read(error)
+  const gone = read(lost)
+  const landed = useFailedHead()
+  const run = () => gone() || (failed() !== null && failed()?.node !== landed()?.id)
+  return (
+    <Show when={run()} fallback={<Show when={landed()}>{(n) => <Settlement node={n()} />}</Show>}>
+      <RunFailure error={failed()} lost={gone()} />
+    </Show>
+  )
+}
+
+/** A run that failed (its stage and why, dismissed by the player) or whose stream was lost (read again on retry). */
+export const RunFailure = (props: { readonly error: Failure | null; readonly lost?: boolean }) => {
+  // the turn the run failed on, when it wrote one: what "analyze in free chat" binds the conversation to
+  const failedHead = useFailedHead()
   return (
     <>
       <Show when={props.error}>

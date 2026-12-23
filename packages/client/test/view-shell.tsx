@@ -8,17 +8,19 @@ import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
 import { App } from "../src/App.tsx"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
-import { boot, showCard } from "../src/pages.ts"
+import { boot, close, openStory, showCard } from "../src/pages.ts"
+import { stories } from "../src/library.ts"
 import * as tabs from "../src/tabs.ts"
 import { turn } from "../src/turn.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { log, working } from "../src/turn-state.ts"
 import { revealing } from "../src/reveal.ts"
 import { registry } from "../src/atom.ts"
-import { tabs as tabsAtom } from "../src/tab-state.ts"
+import { page, tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
+import type { InputCommand } from "./ui.ts"
 import { t } from "../src/i18n.ts"
 import "../src/app.css"
 
@@ -278,6 +280,7 @@ views:
     script: |
       tavern.on("composer:change", (c) => {
         if (c.text === "OPEN_SHOP") void tavern.advance({ input: "开张" }).catch(() => {})
+        if (c.text === "BREAK_SHOP") throw new Error("the till is stuck")
       })
 `
 
@@ -847,15 +850,23 @@ views:
     require(await until(() =>
       Boolean(document.querySelector(".frontend-stage iframe") && capsule()),
     ), "the minimal stage and its capsule")
-    require(!document.querySelector(
-      ".shell-top, .strip-end, .stage-keys, .scroll",
-    ), "no strip, keys or reader beside it")
+    require(!document.querySelector(".strip-end, .stage-keys, .scroll"), "no strip, keys or reader beside it")
     require(Boolean(
       document.querySelector('.canvas[data-chrome="minimal"]'),
     ), "the canvas gives the stage its whole box")
-    require(!keyNamed(t("side.inspector"), capsule()!) &&
-      !keyNamed(t("composer.stop"), capsule()!), "idle and empty: the way out alone")
-    await leaveAndReturn("the minimal stage, empty", minimalFrames)
+    require(keyNamed(t("side.inspector"), capsule()!)?.disabled &&
+      Boolean(keyNamed(t("side.navigation"), capsule()!)) &&
+      Boolean(keyNamed(t("common.timeline"), capsule()!)) &&
+      !keyNamed(t("composer.stop"), capsule()!), "idle and empty: the ways about, nothing to stop or inspect")
+    require(!keyNamed(t("side.leaveStage")), "the first frame is the stage's: no reader to leave it for")
+    // the empty story entered again is the stage, not the card's page
+    const emptyId = registry.get(stories)!.current!
+    await tabs.add()
+    await openStory(emptyId)
+    await quiet()
+    require(registry.get(page) === "reader" && Boolean(capsule()), "the empty story is entered on its stage")
+    minimalFrames.clear()
+    for (const el of document.querySelectorAll(".frontend-stage iframe")) minimalFrames.add(el)
     await model({ clear: true, turns: [{ prose: "开张。".repeat(40), narrateDelay: 60 }] })
     updateComposition({ text: "OPEN_SHOP" })
     require(await until(
@@ -869,9 +880,102 @@ views:
       () => registry.get(log).head !== null && !registry.get(working),
       10_000,
     ), "the stage's first turn lands")
-    require(await until(() => Boolean(keyNamed(t("side.inspector"), capsule()!))), "a node brings the Inspector")
+    require(registry.get(log).head === 0, `the first turn is #0 (${registry.get(log).head})`)
+    require(await until(
+      () => keyNamed(t("side.inspector"), capsule()!)?.disabled === false,
+    ), "a node opens the Inspector")
+    keyNamed(t("side.inspector"), capsule()!)?.click()
+    require(await until(() => Boolean(document.querySelector(".inspect"))), "the Inspector draws turn #0")
+    require(!capsule() && document.querySelector(".frontend-stage iframe") !== null, "over the stage, kept under it")
+    close()
+    require(await until(() => Boolean(capsule())), "and back to the stage")
     seen.disconnect()
     await leaveAndReturn("the minimal stage", minimalFrames)
+
+    // a run that fails under the stage says so by the capsule, and is put away there
+    await model({ clear: true, turns: [{ fail: "upstream" }] })
+    updateComposition({ text: "" })
+    await quiet() // the view hears one change a frame
+    updateComposition({ text: "OPEN_SHOP" })
+    const said = () => document.querySelector<HTMLElement>(".stage-corner > :is(.error, .settlement)")
+    require(await until(() => !registry.get(working) && Boolean(said()), 10_000), "a failed run is said by the capsule")
+    await model({ clear: true, turns: [{ prose: "又开张了。", canned: { inner: "静", options: ["等客"] } }] })
+    keyNamed(t("readings.retryStage", { stage: t("settings.stageNarrate") }), said()!)?.click()
+    require(await until(() => !registry.get(working) && !said(), 10_000), "and retried there")
+
+    // what the view's own script fails at is behind a key of its own
+    require(!keyNamed(t("side.faults")), "no faults, no key")
+    updateComposition({ text: "BREAK_SHOP" })
+    require(await until(() => Boolean(keyNamed(t("side.faults"), capsule()!))), "a view's error brings its key")
+    keyNamed(t("side.faults"), capsule()!)?.click()
+    require(await until(() =>
+      Boolean(document.querySelector(".faults-pop")?.textContent?.includes("the till is stuck")),
+    ), "which says what it was")
+    keyNamed(t("side.faults"), capsule()!)?.click()
+
+    // On a wide window the capsule's key floats the sidebar over the stage, which keeps its box and its document, and
+    // the shell's shortcuts still answer.
+    const narrow = { width: innerWidth, height: innerHeight }
+    const input = (cmd: InputCommand) => rawFetch("/__input", { method: "POST", body: JSON.stringify(cmd) })
+    await input({ kind: "size", width: 1280, height: 800 })
+    const side = () => document.querySelector<HTMLElement>("aside.side")
+    const canvas = () => document.querySelector<HTMLElement>(".canvas")!
+    require(await until(() => Boolean(side()?.inert)), "a wide minimal stage tucks the sidebar away")
+    const box = () => JSON.stringify(document.querySelector(".frontend-stage iframe")!.getBoundingClientRect())
+    await quiet()
+    const whole = box()
+    require(document.querySelector(".frontend-stage iframe")!.clientWidth === 1280, "the stage is the whole window")
+    const navKey = () => keyNamed(t("side.navigation"), capsule()!)
+    navKey()?.click()
+    require(await until(
+      () => canvas().dataset.peek === "true" && side()!.contains(document.activeElement),
+    ), "its key floats the sidebar and gives it the focus")
+    require(box() === whole, "over the stage, not beside it")
+    await input({ kind: "key", key: "Escape" })
+    require(await until(
+      () => canvas().dataset.peek === "false" && document.activeElement === navKey(),
+    ), "Escape puts it away and the focus back")
+    navKey()?.click()
+    await until(() => canvas().dataset.peek === "true")
+    await quiet()
+    const story = registry.get(stories)!.current
+    side()!.querySelector<HTMLElement>(".back-shelf")!.click()
+    require(await until(
+      () => side()!.querySelector('.sidebar[data-layer="shelf"]') !== null,
+    ), "the shelf is looked over from the story")
+    require(registry.get(page) === "reader" &&
+      registry.get(stories)!.current === story &&
+      Boolean(capsule()), "which stays open on its stage")
+    await input({ kind: "click", x: 900, y: 500 })
+    require(await until(() => canvas().dataset.peek === "false"), "so does a press on the stage beside it")
+    const mac = /Mac/.test(navigator.platform)
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "k",
+        code: "KeyK",
+        metaKey: mac,
+        ctrlKey: !mac,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    const palette = () => document.querySelector<HTMLElement>(".cmd-dialog")
+    require(await until(() =>
+      Boolean(palette()?.checkVisibility({ visibilityProperty: true })),
+    ), "the palette opens over the stage")
+    const at = palette()?.getBoundingClientRect()
+    require(at &&
+      at.width > 300 &&
+      at.left > 0 &&
+      at.right < 1280 &&
+      at.top >= 0, `and stands in the window (${JSON.stringify(at)})`)
+    await input({ kind: "key", key: "Escape" })
+    require(await until(() => !palette()), "and closes")
+    require([...document.querySelectorAll(".frontend-stage iframe")].every((el) =>
+      minimalFrames.has(el),
+    ), "the same document throughout")
+    await input({ kind: "size", ...narrow })
+    await quiet()
 
     // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {

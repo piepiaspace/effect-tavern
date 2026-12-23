@@ -534,6 +534,8 @@ type ScriptedTurnPlan = {
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
+  /** The narration's call fails, saying this. */
+  fail?: string
   /** The record call answers once the fixture posts `releaseRecord`. */
   holdRecord?: boolean
 }
@@ -633,6 +635,7 @@ function createMediaUiHost(): FixtureHost {
     const doc = readStage(o)
     if (doc.phase === "narrate") {
       currentTurn = turnPlans.shift()
+      if (currentTurn?.fail) throw new Error(currentTurn.fail)
       return {
         text: currentTurn?.prose ?? "第一段江风吹拂青石阶。\n\n第二段远浦渔火微明。",
         ...(currentTurn?.narrateDelay ? { delay: currentTurn.narrateDelay } : {}),

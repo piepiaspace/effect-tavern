@@ -12,7 +12,7 @@ import { StreamFoot } from "../reader-foot.tsx"
 import { wide } from "../viewport.ts"
 import { closeDock, dockOpen, docksAt } from "./dock-drawer.tsx"
 import { createHeadViews, HeadViews, readerHead, readerStage } from "./head-views.tsx"
-import { StageCapsule, stageShown } from "./stage-chrome.tsx"
+import { stageShown } from "./stage-chrome.tsx"
 
 /** The side dock's key in the narrow strip (dock-drawer.tsx `DockKey`). */
 const DOCK_KEY = '[aria-controls="side-dock"]'
@@ -111,9 +111,6 @@ export const ReaderFrontendShell = (props: {
       <Show when={stageViews().length > 0 && card()}>
         {(c) => (
           <div class="frontend-stage" data-slot="stage-view" hidden={!onStage()}>
-            <Show when={stageShown() === "minimal"}>
-              <StageCapsule node={readerHead.node()?.id} />
-            </Show>
             <HeadViews card={c()} views={stageViews()} />
           </div>
         )}

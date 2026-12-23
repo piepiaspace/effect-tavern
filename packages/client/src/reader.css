@@ -1298,6 +1298,7 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
 /* A stage is the whole reader, kept mounted (hidden) while the player reads beneath it (stage-chrome.tsx). */
 .frontend-stage {
   position: relative;
+  z-index: 2; /* over the reader's edge fades, as a dock and a stream are */
   display: flex;
   flex: 1;
   width: 100%;
@@ -1307,16 +1308,32 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   }
 }
 /* A minimal stage's one piece of host chrome: a small pill in its top corner, clear of the safe areas, as wide as its
-   keys and never more of the stage than that. */
-.stage-capsule {
+   keys and never more of the stage than that; a failed run's words under it while there is one. */
+.stage-corner {
   position: absolute;
   z-index: 3;
   inset-block-start: max(var(--safe-top), var(--space-2));
   inset-inline-end: max(var(--safe-right), var(--space-2));
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-2));
+  pointer-events: none;
+  > * {
+    pointer-events: auto;
+  }
+  > :is(.error, .settlement) {
+    max-width: 24rem;
+    background: var(--surface-2);
+    box-shadow: var(--shadow-1);
+  }
+}
+.stage-capsule {
+  display: flex;
   align-items: center;
   gap: var(--space-half);
-  max-width: calc(100% - 2 * var(--space-2));
+  max-width: 100%;
   padding: var(--space-half);
   border-radius: var(--radius-pill);
   background: color-mix(in oklab, var(--surface-2) 86%, transparent);
