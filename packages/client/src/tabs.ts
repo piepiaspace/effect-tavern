@@ -16,6 +16,7 @@ import { untrack } from "solid-js"
 import { registry } from "./atom.ts"
 import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
+import { entryOf } from "./frontend/opens.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import { activeOf, homeDrafts, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
 import { dropDraft, dropLine, setLine } from "./chat-lines.ts"
@@ -43,7 +44,7 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
 }
 
 /** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
- *  tab back on an empty log is on its card page (a restored tab), and the scroll it was left at comes back. The
+ *  tab on a page an empty story has not is where that story is entered (frontend/opens.ts), and the scroll it was left at comes back. The
  *  sidebar's depth (`layer`) derives directly from `focus` (the active tab's `card`). */
 const show = async (id: number, current: () => boolean): Promise<void> => {
   const t = now().list.find((x) => x.id === id)
@@ -59,7 +60,7 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
     !registry.get(log).nodes.size &&
     (t.page === "reader" || t.page === "timeline" || t.page === "status" || typeof t.page === "object")
   )
-    edit({ page: "card", under: [] })
+    edit({ page: entryOf(), under: [] })
   else if (typeof t.page === "object" && "inspect" in t.page && !registry.get(log).nodes.has(t.page.inspect))
     edit({ page: "reader", under: [] })
   else if (typeof t.page === "object" && "calls" in t.page && !registry.get(held)?.log.nodes.has(t.page.calls))

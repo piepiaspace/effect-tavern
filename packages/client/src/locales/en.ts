@@ -41,6 +41,7 @@ const en: Dict = {
     narrated: "Written live",
     nextOpening: "Next opening",
     noOpening: "No opening",
+    stageOpens: "Opens on “{name}”",
     noOpeningMatch: "No opening matches",
     opening: "Opening",
     openingsCount: "{n} openings",

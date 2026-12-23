@@ -16,6 +16,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { Segment, Switch } from "./controls.tsx"
+import { NoOpening } from "./frontend/no-opening.tsx"
 import { Back, Change, Clue, Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
@@ -429,14 +430,7 @@ export const CardPage = () => {
             </Show>
             <Show when={activeTab() === "opening"}>
               <section class="opening flex flex-col min-h-0 w-full" aria-label={t("card.opening")}>
-                <Show
-                  when={opening()}
-                  fallback={
-                    <div class="well empty min-h-0 flex flex-col items-center justify-center text-center text-ink-3">
-                      <p class="text-body leading-body">{t("card.noOpening")}</p>
-                    </div>
-                  }
-                >
+                <Show when={opening()} fallback={<NoOpening card={view()} />}>
                   {(g) => (
                     <div class="well min-h-0 flex flex-col">
                       <div class="wscroll flex flex-col flex-1 min-h-0 w-full overscroll-contain gap-(--gap-item) font-prose text-prose leading-prose wrap-anywhere">

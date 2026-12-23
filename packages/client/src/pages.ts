@@ -8,6 +8,7 @@ import "./reading-line.ts" // the reader's inline editor registers its closer ah
 import { host } from "./host.ts"
 import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
+import { entryOf } from "./frontend/opens.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
 import { activeOf, focusCard, isHome, page, type Page, type Tab, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
@@ -158,15 +159,15 @@ const current = () => {
   const lib = registry.get(stories)
   return lib?.stories.find((s) => s.id === lib.current)
 }
-/** On the story as if just opened, in the active tab: an empty log lands on the card page (pick an opening, or
- *  begin), a story in progress in the reader; nothing to go back to. The sidebar follows `focus` onto the card's
+/** On the story as if just opened, in the active tab: its reader, or its card's page while it has an opening to pick
+ *  (frontend/opens.ts); nothing to go back to. The sidebar follows `focus` onto the card's
  *  workspace. No story at all (an empty library) is the first card's page over home. */
 const arrive = async (valid: () => boolean): Promise<void> => {
   const cur = current()
   if (!cur && !registry.get(cards).length) await wire.fetchCards()
   if (!valid()) return
   const id = cur?.card ?? registry.get(cards)[0]?.id ?? null
-  const at: Page = cur ? (registry.get(log).nodes.size ? "reader" : "card") : id === null ? "home" : "card"
+  const at: Page = cur ? entryOf() : id === null ? "home" : "card"
   edit({ story: cur?.id ?? null, card: id, chat: null, page: at, under: cur || id === null ? [] : ["home"] })
   if (at === "card" && id !== null) await wire.fetchCardOf(id, valid)
 }

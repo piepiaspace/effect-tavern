@@ -40,6 +40,7 @@ const zh = {
     narrated: "现场生成",
     nextOpening: "下一个开场白",
     noOpening: "无开场白",
+    stageOpens: "由「{name}」开场",
     noOpeningMatch: "没有匹配的开场白",
     opening: "开场白",
     openingsCount: "{n} 个开场白",

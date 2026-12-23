@@ -21,6 +21,7 @@ import {
   openStory,
   toHome,
 } from "../src/pages.ts"
+import { add, select } from "../src/tabs.ts"
 import { activeOf, focus, page, tabs, focusCard } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
 import { cards, stories } from "../src/library.ts"
@@ -35,6 +36,8 @@ const layerOf = () =>
 
 const node = (id: number, parent: number | null) => timelineNode(id, parent, "", "")
 let nodes: unknown[] = [] // what GET /nodes answers
+let greetings: unknown[] = [] // the story's card's, as GET /card answers
+let views: unknown[] = []
 const rows = [1, 2, 3, 7].map(
   (id) => ({ id: StoryId.make(id), card: CardId.make("first"), busy: null, title: null }) as unknown as StoryRow,
 )
@@ -70,7 +73,8 @@ let stream: AbortSignal
             id: "first",
             origin: { via: "file" },
             input: "act",
-            greetings: [],
+            greetings,
+            views,
             local: {},
           }
         : path === "/api/cards"
@@ -212,14 +216,38 @@ test("Inspect from the Timeline returns to the Timeline; walking the Inspect pag
   assert.equal(at(), "timeline")
 })
 
-test("landing: an empty log lands on the card page with nothing under it, the old stream closed", async () => {
+test("landing: an empty log with an opening to pick lands on the card page with nothing under it, the old stream closed", async () => {
   nodes = []
+  greetings = [{ text: "开场" }]
   open({ inspect: NodeId.make(1) })
   const previousStream = stream!
   await land(listing(3))
   assert.deepEqual([at(), previousStream.aborted, registry.get(stories)?.current], ["card", true, 3])
   close()
   assert.equal(at(), "reader")
+})
+
+test("an empty story that its reader can open is entered there: its stage takes it, or the card has no opening", async () => {
+  nodes = []
+  const stage = { id: "s", surface: "stage", html: "", mountOnEmpty: true }
+  const entered = async (g: unknown[], v: unknown[]) => {
+    greetings = g
+    views = v
+    await openStory(StoryId.make(1)) // away and back: the card's view is read afresh
+    await openStory(StoryId.make(3))
+    const landed = at()
+    open("timeline")
+    const mine = activeOf(registry.get(tabs)).id
+    await add()
+    await select(mine)
+    assert.equal(at(), landed, "a tab come back to it is where it is entered")
+    return landed
+  }
+  assert.equal(await entered([{ text: "开场" }], []), "card")
+  assert.equal(await entered([{ text: "开场" }], [stage]), "reader")
+  assert.equal(await entered([{ text: "开场" }], [{ ...stage, mountOnEmpty: undefined }]), "card")
+  assert.equal(await entered([], []), "reader")
+  greetings = views = []
 })
 
 test("a story in progress lands in the reader", async () => {
