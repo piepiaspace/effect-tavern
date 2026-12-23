@@ -533,7 +533,7 @@ test("level 3: missing model fails cleanly with no-model while preserving commit
       await new Promise<void>((r) => queueMicrotask(r))
       const { nodes } = await partialModelSession.timeline()
       assert.equal(nodes.length, 3)
-      assert.equal(nodes[2].canUnpolish, true)
+      assert.equal(nodes[2].take, "polished")
     } finally {
       await partialModelSession.close()
     }

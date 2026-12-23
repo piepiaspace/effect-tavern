@@ -634,7 +634,7 @@ const tree = (world: World) => {
           }),
       ).pipe(
         Command.withDescription(
-          "Run one of the story's commands (advance, act, setField, greet, swipe, reword, edit, checkout, runStage, skipStage, setNote, forgetNote); --json streams its events as JSONL",
+          "Run one of the story's commands (advance, act, setField, greet, swipe, reword, edit, checkout, runStage, skipStage, showPolished, setNote, forgetNote); --json streams its events as JSONL",
         ),
       ),
       Command.make(

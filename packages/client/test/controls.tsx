@@ -69,6 +69,7 @@ import { closable, mountBack } from "../src/back.ts"
 import { open as openPage } from "../src/pages.ts"
 import { Swipe } from "../src/swipe.ts"
 import { Settlement } from "../src/stage-failures.tsx"
+import { TakeSwitch } from "../src/take-switch.tsx"
 import { StageMenu } from "../src/turn-actions.tsx"
 import { Sheet } from "../src/sheet.tsx"
 import { t } from "../src/i18n.ts"
@@ -115,6 +116,7 @@ let releaseStop: (() => void) | undefined
 let refusePick = false
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (typeof init?.body === "string") requests.push(init.body)
+  if (requests.at(-1)?.includes('"kind":"showPolished"')) setTake("original")
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   if (url.endsWith("/stop")) {
     stopCalls++
@@ -234,6 +236,7 @@ const [deliver, setDeliver] = createSignal<"text" | "tool">("text")
 const [sectionPicked, setSectionPicked] = createSignal<"a" | "b">("a")
 const [searchProbe, setSearchProbe] = createSignal("")
 const [stream, setStream] = createSignal(false)
+const [take, setTake] = createSignal<"original" | "polished">("polished")
 const [tickOn, setTickOn] = createSignal(false)
 const [warmth, setWarmth] = createSignal(15)
 let stepped = 15
@@ -356,9 +359,11 @@ render(
             stages: { narrate: { status: "failed", code: "upstream" } },
           }}
         />
-        <StageMenu node={{ ...timelineNode(1, null, "正文"), plan, canUnpolish: true }} n={1} />
+        <StageMenu node={{ ...timelineNode(1, null, "正文"), plan, take: "polished" }} n={1} />
+        <TakeSwitch node={{ ...timelineNode(1, null, "正文"), take: take() }} n={1} />
+        <TakeSwitch node={timelineNode(3, null, "聊天")} n={3} />
         <StageMenu node={{ ...timelineNode(3, null, "聊天"), plan }} n={3} />
-        <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />
+        <StageMenu node={{ ...timelineNode(4, null, "开场", ""), take: "original" }} n={4} />
       </footer>
       {/* Mount Confirm far down the page so top-layer viewport positioning is verified. */}
       <div style={{ height: "200vh" }} />
@@ -677,12 +682,13 @@ const run = async () => {
       !document.querySelector(`[aria-label="${t("readings.stagesOf", { n })}"]`),
       "static openings and free chat have no empty stage menu",
     )
-  const restore = await agent.act({
-    steps: [{ ref: t("readings.stagesOf", { n: 1 }), action: "press", args: [t("readings.restoreProse")] }],
+  check(document.querySelectorAll(".take").length === 1, "only a turn with two takes has the switch")
+  const original = await agent.act({
+    steps: [{ ref: t("readings.polishedOf", { n: 1 }), action: "setChecked", args: [false] }],
   })
   check(
-    restore.ok && requests.some((b) => b.includes('"kind":"skipStage"') && b.includes('"stage":"polish"')),
-    "restore sends skipStage for polish",
+    original.ok && requests.some((b) => b.includes('"kind":"showPolished"') && b.includes('"shown":false')),
+    "the take switch asks for the narrator's prose",
   )
   await quiet()
   const priorLog = registry.get(log)

@@ -60,6 +60,13 @@ export type TurnAmendment =
   | { readonly kind: "setField"; readonly patches: readonly JsonPatch.JsonPatchOperation[] }
   | { readonly kind: "migrated"; readonly patches: readonly JsonPatch.JsonPatchOperation[] }
 
+/** The prose as polish left it, and whether the turn reads as it. The event is the same in either wording, so it hangs
+ *  on the node as `record` does: a version with a future of its own is a sibling. */
+export interface Polished {
+  readonly text: string
+  readonly shown: boolean
+}
+
 export interface Turn {
   id: NodeId
   parent: NodeId | null
@@ -84,8 +91,8 @@ export interface Turn {
   motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
-  reply: readonly Part[] // model output as parts; prose is `textOf(reply)` and non-authoritative
-  rawProse?: string // narrator prose before polish, kept only when polish changed it
+  reply: readonly Part[] // the narrator's output as parts, never rewritten; what the turn reads as is `prose(t)`
+  polished?: Polished // polish's take on the same prose, beside the narrator's; absent when polish changed nothing
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn
   theaters: Readonly<Record<string, unknown>> // per-turn reader-facing companion theater outputs
   stageRevision?: number // counts committed stage writes, including reruns that produced the same output
@@ -108,7 +115,17 @@ export const textOf = (parts: readonly Part[]): string =>
     .map((p) => p.text)
     .join("")
 
-export const prose = (t: Turn): string => textOf(t.reply)
+/** The prose the turn reads as, for every reader of it: the polished take while shown, else the narrator's. */
+export const prose = (t: Pick<Turn, "reply" | "polished">): string =>
+  t.polished?.shown ? t.polished.text : textOf(t.reply)
+
+/** The reply with `prose(t)` as its text, its other parts in place: what the model transcript carries. */
+export const shownReply = (t: Pick<Turn, "reply" | "polished">): readonly Part[] => {
+  if (!t.polished?.shown) return t.reply
+  const { text } = t.polished
+  let first = true
+  return t.reply.flatMap((p): Part[] => (p.type !== "text" ? [p] : first ? ((first = false), [{ ...p, text }]) : []))
+}
 
 export const deliveredIn = (t: Turn): Disclosure[] => [...t.read]
 export const deliveredOn = (path: readonly Turn[], extra: readonly Disclosure[] = []): Disclosure[] => [

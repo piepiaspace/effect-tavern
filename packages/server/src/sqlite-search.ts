@@ -7,7 +7,7 @@
 import { chatTurnProse, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { isTurnInput, type Turn } from "@effect-tavern/runtime/src/journal.ts"
+import { isTurnInput, prose as proseOf, type Turn } from "@effect-tavern/runtime/src/journal.ts"
 import { historyOf } from "@effect-tavern/runtime/src/history.ts"
 import type { Hit } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
@@ -33,19 +33,12 @@ export const extractNodeText = (node: unknown): NodeText => {
   const note = typeof input?.note === "string" ? input.note : ""
   const isTurn: 0 | 1 = isTurnInput(input) ? 1 : 0
   if (Array.isArray(n.steps)) return { text, note, prose: chatTurnProse(node as ChatTurn), told: "", isTurn }
-  let prose = ""
-  if (Array.isArray(n.reply)) {
-    for (const p of n.reply) {
-      if (p && p.type === "text" && typeof p.text === "string") prose += p.text
-    }
-  }
+  const turn = { ...(node as Turn), input: { text, note }, reply: (n.reply ?? []) as Turn["reply"] }
   return {
     text,
     note,
-    prose,
-    told: historyOf({ ...(node as Turn), input: { text, note }, reply: (n.reply ?? []) as Turn["reply"] }).told.join(
-      "\n",
-    ),
+    prose: proseOf(turn),
+    told: historyOf(turn).told.join("\n"),
     isTurn,
   }
 }

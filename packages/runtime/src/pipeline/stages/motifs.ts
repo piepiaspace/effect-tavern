@@ -33,7 +33,7 @@ export const motifsFor = (
     // `recentScenes`), and a step that wrote none, its interlude included, is passed over
     if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
     // A dormant rule alone never starts a model call.
-    if (node.rawProse === undefined && !calls.hasDecision()) return
+    if (node.polished === undefined && !calls.hasDecision()) return
     const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
     return emitting(
       (emit) =>

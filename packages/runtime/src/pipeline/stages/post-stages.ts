@@ -5,7 +5,7 @@ import { Rejected } from "../../rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Semaphore } from "effect"
-import { textOf as proseOf } from "../../journal.ts"
+import { textOf } from "../../journal.ts"
 import { executePolish, planPolish, type PolishInput } from "../../capabilities/polish.ts"
 import { standingContextOf } from "../../capabilities/prompt.ts"
 import { judgeTheaters } from "../../capabilities/theater.ts"
@@ -39,10 +39,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     mark,
   } = scene
   const { turnOf, chain } = story
-  /** polish (capabilities/polish.ts) on the prose as the narrator wrote it (`rawProse` when an earlier polish changed
-   *  it), with the lexicon as it stands now, the branch's last scenes for the echo scan, and the card's guard. The
-   *  narrator's prose stays as `rawProse` when it changed. In a turn, no hit asks nothing and writes nothing; run again
-   *  on a node (`again`), no hit gives the narrator's prose back, committed, with no call. */
+  /** polish (capabilities/polish.ts) on the prose as the narrator wrote it, whatever an earlier polish made of it, with
+   *  the lexicon as it stands now, the branch's last scenes for the echo scan, and the card's guard. Its take is kept
+   *  beside the narrator's (outcome.ts `polishedTo`). In a turn, no hit asks nothing and writes nothing; run again on a
+   *  node (`again`), no hit shows the narrator's prose, committed, with no call. */
   const polishStage = (
     emit: Emit,
     signal: TurnSignal,
@@ -53,7 +53,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
   ) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
-      const text = t.rawProse ?? proseOf(t.reply)
+      const text = textOf(t.reply)
       const resolved = layer
       const input: PolishInput = {
         ...(execution === "agent" && {
@@ -79,11 +79,11 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         ...(!t.boundary && t.parent !== null && turnOf(t.parent).motifs && { avoidMotifs: turnOf(t.parent).motifs }),
         standingContext: standingContextOf(resolved, card, reading.pre, reading.input),
       }
-      const polished = (to: (cur: Turn) => string) =>
-        patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))
+      const polished = (to: string) =>
+        patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to), "polish", { status: "committed" }))
       const plan = planPolish(input, calls.hasDecision())
       if (plan.idle) {
-        if (again) yield* polished((cur) => cur.rawProse ?? proseOf(cur.reply))
+        if (again) yield* polished(text)
         return undefined
       }
       // Skip and Stop cut the decision passes and the rewrite alike.
@@ -93,8 +93,8 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       }).pipe(bound(calls, emit, signal, { scene: { node: nodeId, path: chain(t.parent), asked: again } }))
       const g = yield* guard(signal, nodeId, "polish", work)
       const kind = yield* concluded(emit, nodeId, "polish", g, (res) => {
-        if (res.rawProse !== undefined) return polished(() => res.prose)
-        return again ? polished((cur) => cur.rawProse ?? proseOf(cur.reply)) : Effect.void
+        if (res.rawProse !== undefined) return polished(res.prose)
+        return again ? polished(text) : Effect.void
       })
       return kind === "stop" ? ("stop" as const) : undefined
     })

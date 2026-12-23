@@ -33,6 +33,7 @@ import { Home } from "./home.tsx"
 import { Back, Warning } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
+import { TakeSwitch } from "./take-switch.tsx"
 import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
 import { narratesAgain, Settlement } from "./stage-failures.tsx"
 import { RecordSheet } from "./turn-record.tsx"
@@ -194,6 +195,7 @@ const TurnFooter = (props: {
               onGo={go}
             />
           </Show>
+          <TakeSwitch node={props.node} n={props.n} />
           <Show when={props.node.proseStatus === "stopped" && !narratesAgain(props.node)}>
             <span class="end">{t("app.stopped")}</span>
           </Show>

@@ -104,6 +104,8 @@ const over = <N extends Schema.Top>(node: N) => {
       Schema.Struct({ kind: Schema.Literal("act"), node, action: LogicTrigger, ...guard }),
       /** The player's own edit of state fields on a node, in place. */
       Schema.Struct({ kind: Schema.Literal("setField"), node, patches: JsonPatchSchema, ...guard }),
+      /** The turn read as polish left it (`shown`) or as the narrator wrote it, in place: both takes are kept. */
+      Schema.Struct({ kind: Schema.Literal("showPolished"), node, shown: Schema.Boolean, ...guard }),
       ...stage,
       // head to a version's newest leaf, or an empty line: always named, null being a place of its own
       Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(NodeId), ...guard }),

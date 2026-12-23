@@ -117,7 +117,7 @@ export const SettleTurn = (props: { node: Node }) => {
 export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOnly?: boolean }) => {
   const busy = read(working)
   const polish = () =>
-    props.node.canUnpolish ||
+    !!props.node.take ||
     !!props.node.stages?.polish ||
     !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
@@ -133,15 +133,11 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
         align="end"
         icon={() => <More />}
         onAction={(id) => {
-          if (id === "restore") turn.skipStage(props.node.id, "polish")
           if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
         }}
       >
         <MenuItem class="item" value="polish" disabled={!polish()}>
           {t("readings.repolish")}
-        </MenuItem>
-        <MenuItem class="item" value="restore" disabled={!props.node.canUnpolish}>
-          {t("readings.restoreProse")}
         </MenuItem>
         <MenuItem class="item" value="record" disabled={!record()}>
           {t("readings.recalculate")}

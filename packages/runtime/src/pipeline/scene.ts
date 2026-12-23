@@ -9,7 +9,7 @@ import type { ContextEngine } from "../context-engine/index.ts"
 import { holds } from "../cond.ts"
 import type { Derived, Node } from "../derived.ts"
 import { NodeId } from "../ids.ts"
-import { textOf as proseOf, type Input, type RecordFact } from "../journal.ts"
+import { prose as proseOf, type Input, type RecordFact } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
@@ -24,7 +24,7 @@ import { executeTheater } from "../capabilities/theater.ts"
 import { bound } from "./bind.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
-import { unpolished, unrecordedTo } from "./outcome.ts"
+import { unrecordedTo } from "./outcome.ts"
 import type { Guarded, TurnSignal } from "./signal.ts"
 import type { StoryLog } from "./story.ts"
 
@@ -81,7 +81,7 @@ export const sceneFor = (
    *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
    *  a scene. */
   const established = (t: Turn): EstablishedScene | undefined => {
-    const text = proseOf(t.reply)
+    const text = proseOf(t)
     if (text) {
       return {
         kind: "prose",
@@ -274,7 +274,6 @@ export const sceneFor = (
     const was = t.stages?.[stage]?.status
     if (was === "skipped") return undefined
     if (was !== "committed") return { node: setStage(t, stage, { status: "skipped" }), fold: false }
-    if (stage === "polish") return { node: unpolished(t), fold: false }
     if (stage === "record") return { node: closeScene(unrecordedTo(t)), fold: true }
     return undefined
   }

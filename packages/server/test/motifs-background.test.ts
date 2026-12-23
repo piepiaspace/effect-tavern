@@ -10,7 +10,7 @@ import { library } from "../src/library.ts"
 import { collect } from "./helpers.ts"
 
 // Sleep-time motifs (runtime pipeline/stages/motifs.ts) run in the background after a turn settles, once three recent
-// scenes stand. Polish rewrites a cliché in every scene so each turn keeps a draft (rawProse) to compare against, the
+// scenes stand. Polish rewrites a cliché in every scene so each turn keeps a second take to compare against, the
 // condition under which motifs are gathered without a decision model.
 const MOTIF = "Gates compared with closed eyes."
 const card = { ...chat, lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }] }

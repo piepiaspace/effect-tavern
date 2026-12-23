@@ -6,7 +6,7 @@ import { Arbitrary, Cause, Effect, Exit, Schema, Stream } from "effect"
 import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { makeSession, outcome, type Event, type Phase, type Turn } from "../src/session.ts"
-import { prose } from "../src/journal.ts"
+import { prose, textOf } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { chat, full, recordingPlayer } from "./cards/index.ts"
@@ -101,7 +101,7 @@ it.effect.prop(
       assert.ok(!written.at(-1)!.includes('"pending"'), String(written.at(-1)))
       const [turn, ...siblings] = versions(S, root.id)
       assert.deepEqual(siblings, [])
-      assert.equal(turn.rawProse ?? prose(turn), FIRST)
+      assert.equal(textOf(turn.reply), FIRST)
       if (on("lookup")) assert.equal(turn.stages?.lookup?.status, "failed")
       assert.ok(turn.deliveries.length)
       for (const stage of ["lookup", "polish"] as const) {
@@ -168,7 +168,7 @@ test("an edit lands the player's prose first, whatever the models do after, on i
     const exit = await Effect.runPromiseExit(Stream.runDrain(dead.perform({ kind: "edit", node: target, text })))
     assert.ok(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "")
     const edited = dead.log.nodes.get(dead.log.head!)!
-    assert.deepEqual([edited.sibling, prose(edited), edited.rawProse], ["edit", text, undefined])
+    assert.deepEqual([edited.sibling, prose(edited), edited.polished], ["edit", text, undefined])
     // nothing of the version it was made from but its lookup, settled (what it landed, read with no call; a
     // greeting's edit is a greeting, with none): no narration or polish outcome, no raw prose; the rest is this
     // edit's own (its record and theaters, failed with no model)
@@ -208,7 +208,7 @@ test("a guard uses paragraph polish and preserves the narrator's single streamed
     outcome(S.perform({ kind: "advance", parent: null, input: { text: "open the door" } })),
   )
   assert.deepEqual(
-    [S.log.nodes.size, node.rawProse, prose(node)],
+    [S.log.nodes.size, textOf(node.reply), prose(node)],
     [1, raw, "The lantern flickered.\n\nThe room was still."],
   )
 })
@@ -266,7 +266,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
       return { text: JSON.stringify({ motifs: [` ${motif} `, "", motif] }) }
     // each scene's prose names its action: the motifs pass reads prose alone
     if (d.phase === "narrate") return { text: `${FIRST}${scene}` }
-    // polish rewrites its targets, so each turn keeps a draft (rawProse) for motifs to compare against
+    // polish rewrites its targets, so each turn keeps a second take for motifs to compare against
     if (d.phase === "polish")
       return { text: JSON.stringify(Object.fromEntries(d.targets.map(([id]) => [id, "改过的一句。"]))) }
     return defaultAnswer(d)

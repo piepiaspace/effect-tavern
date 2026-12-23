@@ -408,7 +408,7 @@ export const narrationFor = (
       const pending = yield* Effect.uninterruptible(
         Effect.suspend(() => {
           if (signal.stopped()) return Effect.succeed(false)
-          const again = setStage(turnOf(nodeId), "narrate", undefined)
+          const { polished: _, ...again } = setStage(turnOf(nodeId), "narrate", undefined)
           return write(emit, { ...again, proseStatus: "pending", reply: [] }).pipe(Effect.as(true))
         }),
       )

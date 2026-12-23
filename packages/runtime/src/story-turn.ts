@@ -13,7 +13,7 @@ import type { NodeId, RunId } from "./ids.ts"
 // whoever listens.
 import type { Activity } from "./library.ts"
 import type { Draft } from "./projection.ts"
-import { textOf } from "./journal.ts"
+import { prose } from "./journal.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision } from "./revision.ts"
 import { commandAt, decodeCommand } from "./session-command.ts"
@@ -58,7 +58,7 @@ const draftInput = (s: Session, a: SessionCommand): Draft | null => {
     const note = [n.input.note, a.note].filter(Boolean).join("\n") // joined as the session joins it
     return { parent: n.parent, input: note ? { ...n.input, note } : n.input, text: "" }
   }
-  return { parent: n.parent, input: a.input ?? n.input, text: a.text ?? textOf(n.reply) }
+  return { parent: n.parent, input: a.input ?? n.input, text: a.text ?? prose(n) }
 }
 
 const draftOf = (s: Session, a: SessionCommand): Draft | null => {

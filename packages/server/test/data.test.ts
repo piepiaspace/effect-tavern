@@ -524,6 +524,39 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
   }
 })
 
+test("v41 gives the reply back to the narrator and keeps polish's take beside it", () => {
+  const db = new Database(":memory:")
+  try {
+    upgrade(db, 0)
+    db.exec("pragma user_version = 40; insert into story (id, card, updated) values (1, 'card', 0)")
+    const thought = { type: "reasoning", text: "想", providerOptions: { p: { signature: "s" } } }
+    const plain = { reply: [thought, { type: "text", text: "没润色过" }] }
+    const nodes = [
+      { reply: [thought, { type: "text", text: '改过的"一句"' }], rawProse: "原来的\n一句", theaters: {} },
+      plain,
+    ]
+    for (const [id, node] of nodes.entries())
+      db.query("insert into node (story, id, json) values (1, ?, ?)").run(id, JSON.stringify(node))
+    upgrade(db, 40)
+    assert.deepEqual(
+      db
+        .query("select json from node order by id")
+        .values()
+        .map(([v]) => JSON.parse(String(v))),
+      [
+        {
+          reply: [thought, { type: "text", text: "原来的\n一句" }],
+          theaters: {},
+          polished: { text: '改过的"一句"', shown: true },
+        },
+        plain,
+      ],
+    )
+  } finally {
+    db.close()
+  }
+})
+
 test("v39 restores the frozen plan stored as text by v38", () => {
   const db = new Database(":memory:")
   try {

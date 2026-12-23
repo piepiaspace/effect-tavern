@@ -76,4 +76,4 @@ A story mounts at most one `Layer` (`pack`) supplying `entries`, `theaters`, `le
 
 1. Enabled `lexicon` regex patterns (outside dialogue) and occurrence `max` caps are scanned deterministically.
 2. Cross-turn `echo` checks run when at least 3 non-empty scenes exist in the last 5 turns (ignoring whitelisted names and phrases), alongside `DecisionModel` paragraph checks and card `guard` rules.
-3. Adjacent hits merge into sentence groups. With zero flagged targets, `polish` makes no model call (`callsMade: 0`, `changed: false`). When it rewrites flagged spans, the untouched draft remains in `Turn.rawProse`.
+3. Adjacent hits merge into sentence groups. With zero flagged targets, `polish` makes no model call (`callsMade: 0`, `changed: false`). When it rewrites flagged spans, `Turn.reply` keeps the narrator's prose and `Turn.polished` holds polish's take beside it, with which of the two is `shown`; `prose(t)` is what every reader (later turns, search, export) gets.

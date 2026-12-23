@@ -9,7 +9,9 @@ import { prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { ProductId } from "../src/ids.ts"
 import type { Theater } from "../src/theater.ts"
-import { prose } from "../src/journal.ts"
+import { prose, textOf } from "../src/journal.ts"
+import { historyOf } from "../src/history.ts"
+import { turnTranscript } from "../src/projection.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import * as Log from "../src/log.ts"
@@ -115,30 +117,53 @@ it.effect("failed and stopped reruns keep the committed journal byte-for-byte an
   }),
 )
 
-it.effect("repolish reads the original against today's lexicon and skip restores every word", () =>
-  Effect.gen(function* () {
-    const text = "他缓缓转身。她微微点头。".repeat(50)
-    let pattern = "缓缓"
-    const card = () => prepareCard({ ...chat, lexicon: [{ id: "rule", pattern }] }, 0)
-    const model = fake((o) => {
-      const d = readStage(o)
-      if (d.phase === "narrate") return { text }
-      if (d.phase === "polish")
-        return { text: JSON.stringify(Object.fromEntries(d.targets.map(([id]) => [id, "灯亮了。"]))) }
-      return defaultAnswer(d)
-    })
-    const s = makeSession({ card, rows: () => ({}), model: () => model })
-    const t = yield* act(s)
-    assert.equal(t.rawProse, text)
-    assert.ok(s.timelineNode(t.id).canUnpolish)
-    pattern = "微微"
-    const next = yield* outcome(s.perform(again(t.id, "polish")))
-    assert.notEqual(prose(next), prose(t))
-    assert.equal(s.detail(t.id).rawProse, text)
-    yield* Stream.runDrain(s.perform({ kind: "skipStage", node: t.id, stage: "polish" }))
-    assert.equal(s.timelineNode(t.id).prose, text)
-    assert.equal(s.detail(t.id).rawProse, undefined)
-  }),
+it.effect(
+  "polish keeps both takes: repolish reads the narrator's, and either is a switch away, for the turns after too",
+  () =>
+    Effect.gen(function* () {
+      const text = "他缓缓转身。她微微点头。".repeat(50)
+      let pattern = "缓缓"
+      const card = () => prepareCard({ ...chat, lexicon: [{ id: "rule", pattern }] }, 0)
+      const model = fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "narrate") return { text }
+        if (d.phase === "polish")
+          return { text: JSON.stringify(Object.fromEntries(d.targets.map(([id]) => [id, "灯亮了。"]))) }
+        return defaultAnswer(d)
+      })
+      const s = makeSession({ card, rows: () => ({}), model: () => model })
+      const t = yield* act(s)
+      assert.deepEqual([textOf(t.reply), s.timelineNode(t.id).take], [text, "polished"])
+      pattern = "微微"
+      const next = yield* outcome(s.perform(again(t.id, "polish")))
+      assert.notEqual(prose(next), prose(t))
+      const after = prose(next)
+      assert.deepEqual(s.detail(t.id).takes, { original: text, polished: after })
+      const reads = () => {
+        const cur = s.log.nodes.get(t.id)!
+        const node = s.timelineNode(t.id)
+        const [unit] = turnTranscript(cur)
+        return [node.take, node.prose, historyOf(cur).prose, unit.kind === "exchange" && textOf(unit.assistant)]
+      }
+      const show = (shown: boolean) => Stream.runDrain(s.perform({ kind: "showPolished", node: t.id, shown }))
+      yield* show(false)
+      assert.deepEqual(reads(), ["original", text, text, text])
+      yield* show(true)
+      assert.deepEqual(reads(), ["polished", after, after, after])
+      // today's lexicon finds nothing: the narrator's prose shows, the take before it stays to go back to
+      pattern = "没有这个词"
+      yield* Stream.runDrain(s.perform(again(t.id, "polish")))
+      assert.deepEqual(reads(), ["original", text, text, text])
+      yield* show(true)
+      assert.deepEqual(reads(), ["polished", after, after, after])
+      // a revised line keeps the prose as it reads
+      const kept = yield* outcome(s.perform({ kind: "edit", node: t.id, input: { text: "换句话" } }))
+      assert.deepEqual([prose(kept), kept.polished], [after, undefined])
+      const refused = yield* Effect.result(
+        Stream.runDrain(s.perform({ kind: "showPolished", node: kept.id, shown: true })),
+      )
+      assert.equal(refused._tag, "Failure")
+    }),
 )
 
 it.effect("a passage's own record can close and reopen the leaf while preserving its opening", () =>

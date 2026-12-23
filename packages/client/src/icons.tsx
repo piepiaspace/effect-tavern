@@ -63,6 +63,7 @@ import search from "kubai-icons/line/icons/search"
 import settings from "kubai-icons/line/icons/settings"
 import sidebar from "kubai-icons/line/icons/sidebar"
 import sliders from "kubai-icons/line/icons/sliders"
+import sparkle from "kubai-icons/line/icons/sparkle"
 import square from "kubai-icons/line/icons/square"
 import squarePen from "kubai-icons/line/icons/square-pen"
 import star from "kubai-icons/line/icons/star"
@@ -184,6 +185,7 @@ export const Die = /* @__PURE__ */ make(dice)
 export const Tree = /* @__PURE__ */ make(storyFork) // custom: the Timeline — a story's horizontal branching, not a repo's
 export const Probe = /* @__PURE__ */ make(promptProbe) // custom: the Inspector — looking into the request, not a terminal
 export const Reword = /* @__PURE__ */ make(wand)
+export const Polish = /* @__PURE__ */ make(sparkle) // the polished take of a turn's prose (take-switch.tsx)
 export const Edit = /* @__PURE__ */ make(squarePen)
 export const Ban = /* @__PURE__ */ make(ban)
 export const Bot = /* @__PURE__ */ make(bot)

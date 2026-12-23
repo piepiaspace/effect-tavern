@@ -47,7 +47,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         throughV36 = 0,
         throughV37 = 0,
         throughV38 = 0,
-        throughV39 = 0
+        throughV39 = 0,
+        throughV40 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -62,6 +63,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
           if (c.sql === "pragma user_version = 37; commit") throughV37 = modes.length
           if (c.sql === "pragma user_version = 38; commit") throughV38 = modes.length
           if (c.sql === "pragma user_version = 39; commit") throughV39 = modes.length
+          if (c.sql === "pragma user_version = 40; commit") throughV40 = modes.length
           if (c.sql === "pragma user_version = 36; commit") throughV36 = modes.length
           try {
             if (c.mode === "exec") {
@@ -96,13 +98,14 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ])
       db.close()
       assert.ok(!modes.includes("batch") && !modes.includes("read-batch"), modes.join(","))
-      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3.
+      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3; v41 needs 3.
       assert.ok(throughV35 > 0)
       assert.equal(throughV36 - throughV35, 3)
       assert.equal(throughV37 - throughV36, 3)
       assert.equal(throughV38 - throughV37, 3)
       assert.equal(throughV39 - throughV38, 3)
-      assert.equal(modes.length - throughV39, 4)
+      assert.equal(throughV40 - throughV39, 4)
+      assert.equal(modes.length - throughV40, 3)
       return throughV35
     })
     assert.equal(counts[0], counts[1])

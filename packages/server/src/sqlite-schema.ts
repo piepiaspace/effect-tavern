@@ -149,6 +149,23 @@ const steps: readonly UpgradeStep[] = [
       ) where kind = 'chat';`)
     },
   },
+  // v40 -> v41: the reply is the narrator's again, polish's take beside it. Polish had left the reply one text part, its
+  // own, with the narrator's prose in rawProse. The prose a turn reads as is the same, so its search text stands.
+  {
+    run: (db) =>
+      db.exec(`
+      update node set json = json_remove(json_set(json,
+        '$.polished', json_object('text', (
+          select json_extract(value, '$.text') from json_each(node.json, '$.reply')
+          where json_extract(value, '$.type') = 'text'
+        ), 'shown', json('true')),
+        '$.reply', json((
+          select json_group_array(json(case json_extract(value, '$.type')
+            when 'text' then json_set(value, '$.text', json_extract(node.json, '$.rawProse')) else value end))
+          from json_each(node.json, '$.reply')
+        ))), '$.rawProse')
+      where json_type(json, '$.rawProse') = 'text';`),
+  },
 ]
 
 export const latest = baseline + steps.length

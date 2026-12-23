@@ -4,7 +4,7 @@ import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
 import type { Msg, Part } from "./fragment.ts"
-import { textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
+import { prose as proseOf, shownReply, textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
 import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
@@ -61,7 +61,8 @@ export interface TimelineNode {
   plan?: Turn["frozenPlan"]
   stages?: Turn["stages"]
   stageRevision?: number
-  canUnpolish?: boolean
+  /** Which of its two takes `prose` is; none on a turn polish never changed. */
+  take?: "original" | "polished"
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { patches: number; deliveries: number; theaters: number }
 }
@@ -81,7 +82,8 @@ export interface TurnDetail {
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
   theaters: Readonly<Record<string, unknown>>
-  rawProse?: string
+  /** Both takes of the prose, on a turn polish changed. */
+  takes?: { readonly original: string; readonly polished: string }
 }
 
 /** One source of a node's facts: its pre (with the action it rolled, if any), its record, or one amendment. */
@@ -174,7 +176,7 @@ export const timelineNode = (
       const entryId = resourceId.slice("pack:".length)
       return [{ resourceId, title: packTitle?.(entryId) ?? "", source: "pack" as const }]
     }),
-    prose: textOf(n.turn.reply),
+    prose: proseOf(n.turn),
     ...(told.length && { told }),
     theater,
     ...(n.events.length && { events: n.events }),
@@ -186,7 +188,7 @@ export const timelineNode = (
     ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
     ...(n.turn.frozenPlan && { plan: n.turn.frozenPlan }),
     ...(n.turn.stages && { stages: n.turn.stages }),
-    ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
+    ...(n.turn.polished && { take: n.turn.polished.shown ? ("polished" as const) : ("original" as const) }),
     deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
       resourceId,
       title,
@@ -233,7 +235,7 @@ export const turnDetail = (
     notes: [...notes.values()].reverse(),
     freshTurns,
     theaters: n.turn.theaters,
-    ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
+    ...(n.turn.polished && { takes: { original: textOf(n.turn.reply), polished: n.turn.polished.text } }),
   }
 }
 
@@ -334,7 +336,7 @@ export const turnTranscript = (t: Turn): readonly TranscriptUnit[] => {
   let hit = unitsMemo.get(t)
   if (hit) return hit
   const { before, facts, after } = toldOf(t)
-  const prose = textOf(t.reply)
+  const prose = proseOf(t)
   const user = userLine(t)
   hit = prose.trim()
     ? [
@@ -343,7 +345,7 @@ export const turnTranscript = (t: Turn): readonly TranscriptUnit[] => {
           nodeId: t.id,
           ...(user !== undefined && { user }),
           lines: before,
-          assistant: t.reply,
+          assistant: shownReply(t),
           tokens: tokens([user ?? "", ...before, prose].join("\n")),
         },
         ...fragment(t.id, after),

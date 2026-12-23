@@ -1,22 +1,12 @@
 import { textOf, type RecordFact, type Turn } from "../journal.ts"
 import { setStage } from "../stage-state.ts"
 
-const withProse = (reply: Turn["reply"], text: string): Turn["reply"] => {
-  let first = true
-  return reply.flatMap((p): Turn["reply"][number][] =>
-    p.type !== "text" ? [p] : first ? ((first = false), [{ ...p, text }]) : [],
-  )
-}
-
+/** The node with polish's answer beside the narrator's prose, and shown. An answer that changed nothing shows the
+ *  narrator's again; an earlier take stays to go back to. */
 export const polishedTo = (t: Turn, text: string): Turn => {
-  const raw = t.rawProse ?? textOf(t.reply)
-  const { rawProse: _, ...rest } = t
-  if (text !== raw) return { ...rest, reply: withProse(t.reply, text), rawProse: raw }
-  return t.rawProse === undefined ? rest : { ...rest, reply: withProse(t.reply, raw) }
+  if (text !== textOf(t.reply)) return { ...t, polished: { text, shown: true } }
+  return t.polished ? { ...t, polished: { ...t.polished, shown: false } } : t
 }
-
-export const unpolished = (t: Turn): Turn =>
-  setStage(polishedTo(t, t.rawProse ?? textOf(t.reply)), "polish", { status: "skipped" })
 
 /** The node with record's answer as its record segment, and nothing else of it moved: its pre, its amendments and every
  *  node after it stand as they were. An answer that wrote nothing leaves no segment. */

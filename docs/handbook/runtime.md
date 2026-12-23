@@ -83,6 +83,7 @@ Plain assistant text never settles an agent stage. Tool outputs exceeding `maxTo
 | `reword`                 | New sibling                                | `pre` action/roll and `lookup` snapshot (optional new `note`)                                       | Fresh `frozenPlan` under current policy, then `narrate`        |
 | `swipe`                  | New sibling                                | Original turn input                                                                                 | Fresh node seed → `logic.act` → `lookup` → `narrate`           |
 | `edit`                   | New sibling                                | `pre` action/roll and `lookup` snapshot                                                             | Settlement (`record` / `theater`) over the player's prose      |
+| `showPolished`           | In-place on landed node                    | Everything, both takes of the prose included                                                        | Nothing; later turns read the take shown                       |
 | `runStage` / `skipStage` | In-place on landed node                    | Prose, `pre`, and later `amendments`                                                                | Failed `record` or `passage`; descendants refold automatically |
 
 ## Transcript `Budget` vs prefix cache

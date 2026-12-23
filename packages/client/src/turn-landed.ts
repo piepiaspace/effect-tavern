@@ -29,6 +29,7 @@ export const answered = (a: WireCommand, was: L.Log<Node>): boolean => {
     case "checkout":
       return now.head !== was.head
     case "setField":
+    case "showPolished":
     case "act":
       return !same(at(now), at(was))
     case "greet":

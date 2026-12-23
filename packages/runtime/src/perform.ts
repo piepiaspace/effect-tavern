@@ -4,7 +4,7 @@
 import type { JsonPatch } from "effect"
 import { Stream } from "effect"
 import type { NodeId } from "./ids.ts"
-import { laid, textOf, type Input, type Turn } from "./journal.ts"
+import { laid, shownReply, textOf, type Input, type Turn } from "./journal.ts"
 import * as Log from "./log.ts"
 import { expandInput } from "./names.ts"
 import { emitting } from "./pipeline/events.ts"
@@ -153,7 +153,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
       const {
         id: _,
         stages: __,
-        rawProse: ___,
+        polished: ___,
         stageRevision: _rev,
         motifs: _motifs,
         noteOps: _noteOps,
@@ -181,7 +181,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
         ),
       )
     }
-    const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : t.reply
+    const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : shownReply(t)
     if (!textOf(reply))
       return Stream.fail(new Rejected({ message: `node ${nodeId}: no prose to keep under a revised line` }))
     return S.sibling(nodeId, "record", signal, {
@@ -206,6 +206,14 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
       fold: true,
     }))!
     return { invalidated: [], ...res }
+  }
+
+  /** Which take the turn reads as from here on, for the reader and for every turn after it. Only the wording moves: what
+   *  the turn recorded and the nodes after it stand. */
+  const showPolished = (nodeId: NodeId, shown: boolean): Change => {
+    const { polished } = turnOf(nodeId)
+    if (!polished) throw new Rejected({ message: `node ${nodeId}: polish left no other take of its prose` })
+    return now().scene.amend(nodeId, (cur) => ({ node: { ...cur, polished: { ...polished, shown } }, fold: false }))!
   }
 
   /** The notes kept up to `node` on the player's ask, never over a turn whose prose is still being written. */
@@ -241,6 +249,8 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
             return now().runStage(a, signal)
           case "skipStage":
             return now().skipStage(a.node, a.stage, signal)
+          case "showPolished":
+            return once(() => showPolished(a.node, a.shown))
           case "dream":
             return dream(a.node)
           case "checkout":
