@@ -485,7 +485,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
           <div>
             <For each={decision().lines} keyed={false}>
               {(l) => {
-                // a line's own thresholds, else the stage's: lookup has one, both ticks on it; a score has none
+                // A missing lookup band is a legacy trace. Keep its former threshold view while new rows carry bands.
                 const band = () =>
                   l().band ?? (l().score ? [0, 0] : props.row.phase === "lookup" ? [LOOKUP, LOOKUP] : [LO, HI])
                 const fill = () => {

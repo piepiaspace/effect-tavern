@@ -31,7 +31,7 @@ The Context Engine keeps three planes distinct (after Obelisk's evidence separat
 An on-demand entry has three separate controls:
 
 - **`summary` describes the subject.** It appears in the catalog and is sent with the title as context for a relevance decision. It should identify the entry's subject, contents, or scope without requiring the body to be opened. It is not itself a trigger rule.
-- **`judge` replaces the default relevance question.** It is evaluated against the current input and recent scene. The entry's title and summary remain available while the custom question is evaluated. A bare mention of a name does not bypass the question.
+- **`judge` replaces the default relevance question.** It is one direct, affirmative yes/no question with an observable boundary, evaluated against the current input and recent scene. The entry's title and summary remain available while it is evaluated, and the criterion appears in the lookup catalog. A bare mention of a name does not bypass the question.
 - **`unlock` controls deterministic access.** It decides whether the entry can be read at all. It is separate from semantic relevance, so a model cannot use a `judge` answer to open a locked entry.
 
 For example, a setting entry might be described like this:
@@ -47,6 +47,15 @@ For example, a setting entry might be described like this:
 ```
 
 Here the summary helps identify the subject, the judge defines the relevance question, and `unlock` makes the record accessible. If `summary` is absent and no `judge` is supplied, the retrieval subject can include a short excerpt from the entry body as a fallback clue. The body itself remains available only through the normal read-and-deliver path.
+
+Keep the subject and relevance test separate. A summary names the contents or scope; it does not instruct the model when to retrieve the entry. A judge tests one concrete fact about the current exchange.
+
+| Field     | Better                                                       | Avoid                                                  |
+| --------- | ------------------------------------------------------------ | ------------------------------------------------------ |
+| `summary` | `Provincial tax offices, exemptions, and levy records.`      | `When the player asks about taxes, recall this entry.` |
+| `judge`   | `Does the current exchange rely on a provincial tax record?` | `Is this lore relevant?`                               |
+
+For multi-stage scenes, make the boundary explicit in the question. For example, `Is the keeper asking to verify the toll collected at the east gate today?` gives a concrete action, subject, place, and time. Avoid stacking unrelated tests into one judge.
 
 Sections are separately addressable retrieval candidates. A section under a nonresident parent can be delivered only if the parent is accessible. If that parent has a `judge`, choosing the child also requires the parent question to hold. When the parent is already resident, the section can be considered on its own. These rules apply to both the quick decision pass and the deeper lookup pass.
 

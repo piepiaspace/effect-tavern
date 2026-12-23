@@ -306,19 +306,27 @@ test("the digest shows what each record call wrote", () => {
     { label: "tone", p: null, score: { value: 3.2, scale: 4 } },
   ]
   assert.deepEqual(precheck({ lines: typed, verdict: "pass" }, "record").lines, typed)
-  // lookup's: the 12 highest, highest first, the delivered ones marked
+  // Lookup's delivered rows stay visible even when their probability is below the ranked screen.
   const many = Array.from({ length: 20 }, (_, i) => ({
     label: `e${i}`,
     p: i / 20,
-    ...(i >= 18 && { read: true as const }),
+    ...(i === 0 && { read: true as const }),
   }))
-  const looked = precheck({ lines: many, verdict: "pass", delivered: ["e19", "e18"] }, "lookup")
+  const looked = precheck({ lines: many, verdict: "pass", delivered: ["e0"] }, "lookup")
   assert.equal(looked.lines.length, 12)
   assert.deepEqual(looked.lines.slice(0, 3), [
-    { label: "e19", p: 0.95, read: true },
-    { label: "e18", p: 0.9, read: true },
-    { label: "e17", p: 0.85 },
+    { label: "e0", p: 0, read: true },
+    { label: "e19", p: 0.95 },
+    { label: "e18", p: 0.9 },
   ])
+  assert.ok(looked.lines.some((line) => line.label === "e0"))
+  assert.ok(looked.lines.some((line) => line.label === "e17"))
+  const manyDelivered = precheck(
+    { lines: many.map((line, i) => ({ ...line, read: i < 14 ? (true as const) : undefined })) },
+    "lookup",
+  ).lines
+  assert.equal(manyDelivered.length, 14)
+  assert.ok(manyDelivered.every((line) => line.read))
   // polish: the sentences that came back changed
   const polished = row({
     phase: "polish",

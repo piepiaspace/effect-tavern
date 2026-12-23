@@ -510,7 +510,12 @@ export const precheck = (
   }))
   return {
     // the runtime marks the delivered lines itself (by id: two units may share a title)
-    lines: phase === "lookup" ? lines.sort((a, b) => (b.p ?? -1) - (a.p ?? -1)).slice(0, RANKED) : lines,
+    lines:
+      phase === "lookup"
+        ? lines
+            .sort((a, b) => Number(Boolean(b.read)) - Number(Boolean(a.read)) || (b.p ?? -1) - (a.p ?? -1))
+            .slice(0, Math.max(RANKED, lines.filter((line) => line.read).length))
+        : lines,
     escalate: o.verdict === "escalate",
     delivered,
     fallback,
@@ -644,17 +649,13 @@ export const runCodeDetail = (c: LoopStep["calls"][number]): RunCodeStepView | u
   }
 }
 
-/** One item of a tool step's line: a `code_run` step, or any other tool. */
 export type Op =
   | { kind: "code"; mode?: "inspect" | "commit"; calls: number; error?: string }
   | { kind: "op"; verb: string; error?: string }
 export const stepOps = (step: LoopStep): Op[] =>
-  step.calls.flatMap((c): Op[] => {
-    const error = c.result.ok ? undefined : c.result.code
-    const e = error === undefined ? {} : { error }
-    if (c.name === "code_run") {
-      const rc = runCodeDetail(c)
-      return [{ kind: "code", ...(rc?.kind && { mode: rc.kind }), calls: rc?.calls.length ?? 0, ...e }]
-    }
-    return [{ kind: "op", verb: c.name, ...e }]
+  step.calls.map((c): Op => {
+    const e = c.result.ok ? {} : { error: c.result.code }
+    if (c.name !== "code_run") return { kind: "op", verb: c.name, ...e }
+    const rc = runCodeDetail(c)
+    return { kind: "code", ...(rc?.kind && { mode: rc.kind }), calls: rc?.calls.length ?? 0, ...e }
   })
