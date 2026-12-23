@@ -52,7 +52,7 @@ import {
 } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { cards, cardTitle, packs, locals, personas, stories } from "./library.ts"
-import { focus, focusCard, page } from "./tab-state.ts"
+import { activeOf, focus, focusCard, page, tabs } from "./tab-state.ts"
 import { InstallKeys } from "./install-keys.tsx"
 import { Mark } from "./mark.tsx"
 import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
@@ -75,8 +75,16 @@ export const Sidebar = (props: {
   // a drawer on its way out (which unmounts this)
   type Space = "shelf" | "workspace" | "chat"
   const [kept, setKept] = createSignal<Space | null>(null)
+  // the shelf looked over from a story's tab: the story stays on the stage as it is until something is picked, or the
+  // tab goes elsewhere
+  const strip = read(tabs)
+  const here = createMemo(() => activeOf(strip()), {
+    equals: (a, b) => a.id === b.id && a.story === b.story && a.card === b.card && a.chat === b.chat,
+  })
+  const [browsing, setBrowsing] = createSignal(() => (here(), false))
   const which = (): Space =>
-    kept() ?? (space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
+    kept() ??
+    (browsing() ? "shelf" : space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
   // the space past the shelf the track's second place holds: the last one open, kept while the track slides home
   const deep = createMemo<"workspace" | "chat">((prev) =>
     which() === "shelf" ? (prev ?? "workspace") : (which() as "workspace" | "chat"),
@@ -150,6 +158,7 @@ export const Sidebar = (props: {
    *  desktop's peek covers nothing that matters: it folds at once. */
   const leaveFor = async (go: () => unknown): Promise<void> => {
     if (!props.inDrawer) {
+      setBrowsing(false)
       props.onLeave?.()
       await go()
       return
@@ -249,7 +258,8 @@ export const Sidebar = (props: {
       equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
     },
   )
-  const toShelf = () => void toHome()
+  /** To the shelf. In the drawer, over a stage it covers whole, that is home; so it is for a tab with no story. */
+  const toShelf = () => (props.inDrawer || here().story === null ? void toHome() : void setBrowsing(true))
   const pickCard = (id: CardId) => void leaveFor(() => browse(id))
   const pickStory = (s: StoryRow) =>
     void leaveFor(() => (s.id !== lib()?.current || pg() !== "reader" ? openStory(s.id) : undefined))
