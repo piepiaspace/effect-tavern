@@ -255,7 +255,7 @@ test("a resident parent's judge does not gate its independently relevant section
   assert.deepEqual(selection(plan).deliverIds, ["parent#north"])
 })
 
-test("packing charges automatically included parents and continues after a candidate does not fit", () => {
+test("overflow escalates and fallback charges unheld parents before filling remaining slots", () => {
   const units = Array.from({ length: 5 }, (_, i) =>
     unit(`p${i}`, {
       sections: [{ resourceId: `p${i}#s`, title: "Detail" }],
@@ -265,7 +265,8 @@ test("packing charges automatically included parents and continues after a candi
   const built = batch(units)
   const scores = units.flatMap((_, i) => (i < 5 ? [0.01, 0.99 - i * 0.01] : [0.9]))
   const plan = evaluateLookupPlan(answers(built, scores), built, planner)
-  assert.equal(plan.kind, "settled")
+  assert.ok(plan.kind === "escalate")
+  assert.equal(plan.reason, "selection-overflow")
   assert.deepEqual(selection(plan).deliverIds, ["p0", "p0#s", "p1", "p1#s", "p2", "p2#s", "p3", "p3#s"])
   assert.equal(selection(plan).deliverIds.length, 8)
   const leavingOne = batch([
@@ -280,6 +281,8 @@ test("packing charges automatically included parents and continues after a candi
     unit("last"),
   ])
   const filled = evaluateLookupPlan(answers(leavingOne, [1, 1, 1, 1, 1, 1, 1, 0.01, 0.99, 0.98]), leavingOne, planner)
+  assert.ok(filled.kind === "escalate")
+  assert.equal(filled.reason, "selection-overflow")
   assert.deepEqual(selection(filled).deliverIds, ["a", "b", "c", "d", "e", "f", "g", "last"])
 })
 
@@ -314,6 +317,8 @@ test("notes are deduplicated before the eight-key budget is spent", () => {
     built,
     planner,
   )
+  assert.ok(plan.kind === "escalate")
+  assert.equal(plan.reason, "selection-overflow")
   assert.deepEqual(selection(plan).noteKeys, ["same", "n0", "n1", "n2", "n3", "n4", "n5", "n6"])
 })
 

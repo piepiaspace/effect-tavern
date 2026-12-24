@@ -89,7 +89,7 @@ export type RetrievalPlan =
       readonly kind: "escalate"
       readonly fallback: ValidatedSelection
       readonly lines: readonly TriageLine[]
-      readonly reason: "uncertain" | "parent-judge-conflict" | "planner-rejected"
+      readonly reason: "uncertain" | "parent-judge-conflict" | "planner-rejected" | "selection-overflow"
     }
 
 export interface EvaluateLookupOptions {
@@ -246,7 +246,7 @@ interface Candidate {
 
 interface Packed {
   readonly selection: ValidatedSelection
-  readonly plannerRejected: boolean
+  readonly reason?: "selection-overflow" | "planner-rejected"
 }
 
 const packValidatedSelection = (
@@ -256,22 +256,23 @@ const packValidatedSelection = (
 ): Packed => {
   const selectedRefs: string[] = []
   let deliverIds: readonly string[] = []
-  let plannerRejected = false
+  let reason: Packed["reason"]
   for (const candidate of [...candidates].sort((a, b) => b.p - a.p)) {
     if (selectedRefs.includes(candidate.resourceId)) continue
     const planned = planDeliveries([...selectedRefs, candidate.resourceId])
     if (!planned.ok) {
-      if (planned.code === "too_many_refs") continue
-      plannerRejected = true
+      reason = planned.code === "too_many_refs" ? (reason ?? "selection-overflow") : "planner-rejected"
       continue
     }
     selectedRefs.push(candidate.resourceId)
     deliverIds = planned.value.map((resource) => resource.resourceId)
   }
 
-  const noteKeys = [...new Set([...notes].sort((a, b) => b.p - a.p).map((note) => note.key))].slice(0, TOP)
+  const ranked = [...new Set([...notes].sort((a, b) => b.p - a.p).map((note) => note.key))]
+  if (ranked.length > TOP) reason ??= "selection-overflow"
+  const noteKeys = ranked.slice(0, TOP)
   return {
-    plannerRejected,
+    ...(reason && { reason }),
     selection: {
       _brand: "ValidatedSelection",
       deliverIds,
@@ -330,11 +331,7 @@ export function evaluateLookupPlan(
   const uncertain = [...uncertainEntries, ...notes].some(({ p }) => zoneOf(p, lo, hi) === "unsure")
   const reason = parentJudgeConflict
     ? "parent-judge-conflict"
-    : packed.plannerRejected
-      ? "planner-rejected"
-      : uncertain
-        ? "uncertain"
-        : undefined
+    : (packed.reason ?? (uncertain ? "uncertain" : undefined))
 
   if (reason) return { kind: "escalate", fallback: packed.selection, lines, reason }
   return {
