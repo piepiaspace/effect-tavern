@@ -77,6 +77,21 @@ On failure, the Promise rejects with a `CapabilityError` carrying the [codes lis
 | `/world` | `act`, `patch`, `holds`, `story`, `createWorld` |
 | `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
 
+### Lookup leads
+
+Pass up to 200 ranked `leads` to `lookup` or `memory.retrieve`. Keep the full card available so the agent can search beyond your suggestions. A lead can name an unread entry or a `#section`, including a section whose parent is already resident.
+
+```ts
+const leads = [
+  { resourceId: "card:diver", evidence: { sourceId: "card:log#rescue", quote: "The diver rescued Lee." } },
+  { resourceId: "card:harbor" },
+]
+```
+
+Optional `evidence` must quote another readable, unread resource exactly, in at most 320 UTF-16 code units. Lookup drops unverifiable quotes and quotes from sources with a pending `judge`. Verified passages inform the decision questions and catalog. The author's criteria still apply. Only selected resources appear in `deliveries`.
+
+Probability triage needs room for all eligible questions, including sections and dormant notes. Beyond 200 questions or 36,000 serialized characters, lookup goes straight to the language model. It also asks that model to choose when confident hits exceed eight resource slots or eight notes. A section's unheld parent takes a resource slot.
+
 ## Level 2: composed with no session
 
 When you manage your own history and storage, connect the deterministic world (`createWorld`), branch memory (`createContextEngine`), and prompt compiler (`compileNarratePrompt`) directly:

@@ -77,6 +77,21 @@ console.log({
 | `/world` | `act`、`patch`、`holds`、`story`、`createWorld` |
 | `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
 
+### 提供检索线索
+
+`lookup` 和 `memory.retrieve` 可以接收按优先级排列的 `leads`，最多 200 条。传入完整卡片，Agent 就能继续查找线索之外的资料。线索可以指向未读条目或 `#section` 分节。即使父条目已驻留，也能推荐它的未读分节。
+
+```ts
+const leads = [
+  { resourceId: "card:diver", evidence: { sourceId: "card:log#rescue", quote: "潜水员救了小李。" } },
+  { resourceId: "card:harbor" },
+]
+```
+
+可选的 `evidence` 必须逐字摘自另一份可读且未读的资料，最多 320 个 UTF-16 码元。原文核验失败或来源仍有待判定的 `judge` 时，检索会忽略这段摘录。核验通过的原句会进入相关判定题和检索目录，作者设定的判据仍然生效。`deliveries` 只包含实际交付的资料。
+
+概率判定需要容纳本轮全部有效问题，包括分节与休眠笔记。超过 200 题或序列化后超过 36,000 字符时，检索直接交给语言模型。高置信命中超过 8 个资源槽位或 8 条笔记时，也会交给语言模型取舍。分节的未驻留父条目占用一个资源槽位。
+
 ## 第二层：无会话组合能力
 
 不想托管完整故事树时，可以把确定性世界（`createWorld`）、分支记忆引擎（`createContextEngine`）与提示词编译器（`compileNarratePrompt`）串联到你自己的状态与历史存储上：

@@ -54,6 +54,29 @@ console.log({
 - Failures reject with a `CapabilityError` (`code`: `model-fault`, `no-model`, `rejected`, `sandbox-fault`, `unreachable`, etc.).
 - Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), and `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`).
 
+### Lookup leads
+
+`lookup` and `memory.retrieve` accept up to 200 ranked leads. Supply the full card so an agent can still search beyond the suggestions.
+
+```ts
+const found = await lookup({
+  card,
+  model,
+  execution: "agent",
+  input: { text: "Who rescued Lee?" },
+  leads: [
+    { resourceId: "card:diver", evidence: { sourceId: "card:log", quote: "The diver rescued Lee." } },
+    { resourceId: "card:harbor" },
+  ],
+})
+```
+
+Use a readable, unread entry or `#section` for each ID. A section can still be suggested after its parent becomes resident. A quote must be a nonblank, contiguous passage of at most 320 UTF-16 code units in a different resource. Lookup checks the current source body and omits the quote if it cannot verify the text or the source still requires a `judge`. A lead leaves the target's own criterion in force.
+
+Verified passages inform the relevant decision questions and the lookup catalog. The decision pass must fit the entire eligible set, including sections and dormant notes, within 200 questions and 36,000 serialized characters. Otherwise the lookup model takes over. A lead never delivers a resource or forwards a passage to the narrator. Use `found.deliveries` for the selected resources.
+
+The model can deliver up to eight resources, counting any unheld parent required by a section. Only turns with dormant notes offer `recallNotes`, with up to eight keys. Invalid selections fail together. If too many high-confidence hits compete for either limit, the lookup model chooses among them. Check `found.stages.lookup` for a failed lookup even when a validated fallback supplied results.
+
 ## Level 2: composed with no session
 
 Connect `world.act` → `memory.retrieve` → `compileNarratePrompt` over your own state and history store:
