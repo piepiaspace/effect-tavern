@@ -15,7 +15,7 @@ import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
-import { cards, cardTitle, locals, packs, type Pack } from "./library.ts"
+import { packs, type Pack } from "./library.ts"
 import { leaveInput, type Save } from "./layer-tabs.tsx"
 import { InputsTab } from "./inputs-tab.tsx"
 import { PolishTab } from "./polish-tab.tsx"
@@ -37,8 +37,6 @@ export const PACK_TABS: [PackTab, Key][] = [
 
 export const Packs = (props: Pane) => {
   const list = read(packs)
-  const allLocals = read(locals)
-  const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
   const packId = createMemo(() => pack()?.id)
@@ -72,17 +70,6 @@ export const Packs = (props: Pane) => {
   const defaultPending = pendingTable<string | null>()
   const activeDefaultId = () => defaultPending.shown("default", list().find((x) => x.default)?.id ?? null)
   const isDefault = (p: Pack) => activeDefaultId() === p.id
-
-  /** Shelf cards that explicitly select this pack for new stories. */
-  const cardsByPack = createMemo(() => {
-    const by = new Map<string, string[]>()
-    for (const [cid, loc] of Object.entries(allLocals())) {
-      const title = cardTitle(known().find((x) => x.id === cid) ?? cid)
-      if (loc.pack) by.set(loc.pack, [...(by.get(loc.pack) ?? []), title])
-    }
-    return by
-  })
-  const onCards = (id: string) => cardsByPack().get(id) ?? []
 
   const savePack = (id: PackId, edit: (p: Pack) => Pack) => putPack(id, edit)
   const toggleDefault = async (p: Pack) => {
@@ -148,7 +135,6 @@ export const Packs = (props: Pane) => {
                 onClick={() => (blurField(), props.onPick(x().id))}
               >
                 <span class="p-name">{x().name}</span>
-                <For each={onCards(x().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
                 <Show when={isDefault(x())}>
                   <StarFill class="p-mark" aria-label={t("packs.defaultPack")} />
                 </Show>
@@ -188,7 +174,6 @@ export const Packs = (props: Pane) => {
                     onCommit={(name) => savePack(p().id, (x) => ({ ...x, name }))}
                     onFailed={() => notify.error(t("common.saveFailed"))}
                   />
-                  <For each={onCards(p().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
                   <span class="spacer" />
                   <TabsList class="wtabs" aria-label={t("writing.sections")}>
                     <For each={PACK_TABS} keyed={(row) => row[0]}>

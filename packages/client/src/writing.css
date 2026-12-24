@@ -137,9 +137,6 @@
   gap: var(--space-3);
 }
 @media (width < 48rem) {
-  .pack-detail-header > .tag {
-    display: none;
-  }
 }
 
 .writing-picks {
@@ -179,12 +176,6 @@
     .writing-pick-check {
       opacity: 1;
     }
-  }
-  small {
-    grid-column: 1 / -1;
-    font-size: var(--text-caption);
-    font-weight: 400;
-    color: var(--ink-3);
   }
 }
 .writing-pick-check {

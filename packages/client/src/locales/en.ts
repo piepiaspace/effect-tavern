@@ -1095,7 +1095,6 @@ const en: Dict = {
     saveFailed: "Could not save writing settings.",
     forkFailed: "Could not duplicate the writing pack.",
     noPack: "No writing pack",
-    followPack: "Follow global default",
 
     fromCard: "From card “{name}”",
 

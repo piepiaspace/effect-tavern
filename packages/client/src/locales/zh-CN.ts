@@ -1091,7 +1091,6 @@ const zh = {
     saveFailed: "未能保存写作设置。",
     forkFailed: "未能复制写作包。",
     noPack: "不用写作包",
-    followPack: "跟随全局默认",
 
     fromCard: "来自卡片《{name}》",
 

@@ -156,21 +156,24 @@ export const WritingPage = () => {
     write.catch(failed)
   }
   const picker = createPopoverController()
-  const choice = () => (story() === undefined ? view()?.local.pack : view()?.pack)
-  const key = (id: string | null | undefined) => JSON.stringify(id) ?? "follow"
+  const choice = () => view()?.pack ?? null
+  const key = (id: string | null) => JSON.stringify(id)
   const options = createMemo(() => [
-    ...(story() === undefined ? [{ id: undefined, title: t("writing.followPack"), star: false }] : []),
     { id: null, title: t("writing.noPack"), star: false },
     ...list().map((p) => ({ id: p.id, title: p.name || t("prompts.untitled"), star: !!p.default })),
   ])
   const choose = (value: string | null) => {
-    const item = options().find((o) => key(o.id) === (value ?? key(choice())))
-    if (!item) return
     picker.close()
+    if (value === null || value === key(choice())) return
+    const item = options().find((o) => key(o.id) === value)
+    if (!item) return
     const s = story()
-    const id = item.id
-    if (s === undefined) act(pickLocalPack(cid()!, id, reuseStory()))
-    else if (id !== undefined) act(pickStoryPack(s, id))
+    if (s === undefined) {
+      const defaultId = list().find((p) => p.default)?.id ?? null
+      act(pickLocalPack(cid()!, item.id === defaultId ? undefined : item.id, reuseStory()))
+    } else {
+      act(pickStoryPack(s, item.id))
+    }
   }
   const preview = async () => {
     const id = cid()
@@ -253,9 +256,6 @@ export const WritingPage = () => {
                             </Show>
                             <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
                           </span>
-                          <Show when={option().id === undefined}>
-                            <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
-                          </Show>
                         </ListboxItem>
                       )}
                     </For>

@@ -515,10 +515,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       saved.pack === null && storyRow.pack === null && saved.tags?.[0] === "原标签",
       "bare card preference reaches its empty story",
     )
-    await choose([t("writing.followPack"), shared.name].join(" "))
+    await choose([shared.name, t("common.default")].join(" "))
     check(
       !("pack" in last().body) && last().body.reuseStory === 3 && storyRow.pack === shared.id,
-      "card follow resolves on the server for the empty story",
+      "picking the global default clears the card override and resolves for the empty story",
     )
     await act(t("promptTree.preview"), "press")
     check(getPromptTreeMemory(activeOf(tabs()).id)?.storyId === undefined, "card preview resolves the card preference")
@@ -597,10 +597,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     registry.set(card, view(true))
     await quiet()
     const items = await openPicker()
-    check(
-      items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),
-      "a story offers only the library packs and bare play",
-    )
+    check(items.length === 3, "a story offers only the library packs and bare play")
     await act(t("writing.packChoices"), "setValue", "备选包")
     check(
       last().path === "/stories/3" && last().body.pack === "other" && saved.pack === undefined,
