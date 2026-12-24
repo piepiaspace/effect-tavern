@@ -27,8 +27,7 @@ export const promptNarrateOp = /* @__PURE__ */ defineOp({
 export const promptOffstageOp = /* @__PURE__ */ defineOp({
   ...offstageCompiler,
   title: "Compile an off-stage document",
-  description:
-    "Compile a lookup, polish, record, theater or dream document from stage-specific input without calling a model. Returns skipped with a reason when no call is needed.",
+  description: "Compile off-stage messages without a model call. Returns a reason in skipped when no call is needed.",
   output: Schema.Struct({
     slot: Schema.optionalKey(Schema.String),
     messages: Schema.Array(Schema.Json),

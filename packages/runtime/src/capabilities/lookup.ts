@@ -9,6 +9,7 @@ import { requestedBudget, WindowRequest } from "../budget.ts"
 import { Card } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
+import { LookupLeads } from "../context-engine/leads.ts"
 import type { Notes } from "../context-engine/notes.ts"
 import { lookupStageDocument, openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
@@ -29,6 +30,8 @@ import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
   execution: Schema.optionalKey(ExecutionMode),
+  /** Ordered suggestions for the lookup model. Never change permissions or replace an author's judge. */
+  leads: Schema.optionalKey(LookupLeads),
   /** The card; its code (`logic`), when it has any, derives what the gates read, in the code sandbox the caller
    *  provides. */
   card: Card,
@@ -75,6 +78,7 @@ export type LookupOutput = typeof LookupOutput.Type
  *  its prose when its command set it down, the state and events it opens at, and what it already reads (what the player invoked, or a rerun's own). */
 export interface LookupAt {
   readonly execution?: ExecutionMode
+  readonly leads?: LookupInput["leads"]
   readonly engine: Pick<ContextEngine, "prepareTurn">
   readonly here: ReturnType<Derived["at"]>
   readonly entries: Parameters<typeof withLoreOffers>[2]
@@ -102,6 +106,7 @@ const turnOf = (at: Omit<LookupAt, "engine">): PrepareTurnInput => {
     boundary,
     recall: at.recall,
     execution: at.execution,
+    leads: at.leads,
     input: at.input,
     ...(at.turnNarrative?.length && { turnNarrative: at.turnNarrative }),
     ...(at.turnProse?.trim() && { turnProse: at.turnProse }),
@@ -179,6 +184,7 @@ export const compileLookupWith = (
       boundary: false,
       recall: true,
       execution: input.execution,
+      leads: input.leads,
       input: line,
       ...(input.turnNarrative?.length && { turnNarrative: input.turnNarrative }),
       ...(input.turnProse?.trim() && { turnProse: input.turnProse }),
