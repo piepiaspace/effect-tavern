@@ -3,7 +3,7 @@
 // own cut), and an edit drafted as changes at pointers into the card as read, opened and undone.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { CardId, HatId, ModelId, PackId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, ModelId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { prose } from "@effect-tavern/runtime/src/journal.ts"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
@@ -170,7 +170,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
       return lib.stories.list().find((s) => s.id === id)!.pack
     }
     const starter = await preview(lamp)
-    assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包", from: "default" })
+    assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包" })
     assert.equal(storyPack(), "starter")
     assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "default" })
     const ferry = dirSource(new URL("../../../samples/ferry/", import.meta.url).pathname)
@@ -213,19 +213,16 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     const { default: _, ...pack } = lib.packs.list().find((p) => p.id === "starter")!
     lib.packs.put({ ...pack, default: false })
     assert.deepEqual((await preview(lamp)).pack, {
-      none: "the player has no default pack and picked none for this card, so a new story of it has none",
+      none: "the player has no default pack, so a new story of this card has none",
     })
     assert.equal(storyPack(), null)
 
-    lib.packs.put({ id: "warm", name: "暖", entries: [{ id: "pov", activation: "always", text: "用第二人称写。" }] })
-    lib.locals.pack(lamp, PackId.make("warm"))
+    const pov = { id: "pov", activation: "always" as const, text: "用第二人称写。" }
+    lib.packs.put({ id: "warm", name: "暖", entries: [pov], default: true })
     const picked = await preview(lamp)
-    assert.deepEqual(picked.pack, { id: "warm", name: "暖", from: "pick" })
+    assert.deepEqual(picked.pack, { id: "warm", name: "暖" })
     assert.match(JSON.stringify(picked.messages), /用第二人称写。/)
     assert.equal(storyPack(), "warm")
-    lib.locals.pack(lamp, null)
-    assert.deepEqual((await preview(lamp)).pack, { none: "the player set this card to no pack" })
-    assert.equal(storyPack(), null)
 
     // the size in the harness's tokens; the ceiling bounds the recent transcript alone, which holds no opening here
     assert.ok(picked.size.tokens > 0)

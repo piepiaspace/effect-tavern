@@ -11,7 +11,7 @@ const row = (names: Record<string, string>): Local => ({
   id: "local",
   name: "渡口",
   card: CardId.make("ferry"),
-  pack: null,
+  persona: null,
   names,
   tags: ["岸"],
 })
@@ -35,6 +35,6 @@ test("sameLocal compares every field of the row, names and tags by value", () =>
   assert.ok(sameLocal(row({ a: "1", b: "2" }), row({ b: "2", a: "1" })))
   assert.ok(!sameLocal(row({ a: "1" }), row({ a: "1", b: "2" })))
   assert.ok(!sameLocal(row({}), { ...row({}), tags: ["岸", "渡"] }))
-  assert.ok(!sameLocal(row({}), { ...row({}), pack: undefined }))
+  assert.ok(!sameLocal(row({}), { ...row({}), persona: undefined }))
   assert.ok(!sameLocal(undefined, row({})))
 })

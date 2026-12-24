@@ -44,7 +44,7 @@ export const picks = (data: Data) => {
     picked: PackId | null | undefined,
     local: Local | undefined,
   ): Rows => {
-    const id = picked === undefined ? (local?.pack === undefined ? p.defaultPack() : local.pack) : picked
+    const id = picked === undefined ? p.defaultPack() : picked
     return { pack: id === null ? undefined : p.pack(id), local, persona }
   }
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */

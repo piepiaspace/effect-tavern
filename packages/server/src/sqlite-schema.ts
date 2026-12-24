@@ -6,6 +6,7 @@
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
 import { MEDIA_TABLES_SQL } from "./sqlite-media.ts"
@@ -172,13 +173,8 @@ const steps: readonly UpgradeStep[] = [
       db.exec(`delete from decision where json_extract(json, '$.mode') = 'llm';
                update decision set json = json_remove(json, '$.mode');`),
   },
-  // v42 -> v43: drop Card.hasPlayerCharacter (author mode is prose, not a schema flag).
-  {
-    run: (db) =>
-      db.exec(
-        `update card set json = json_remove(json, '$.hasPlayerCharacter') where json_type(json, '$.hasPlayerCharacter') is not null;`,
-      ),
-  },
+  // v42 -> v43: a card declares no player character, and keeps no writing pack for its new stories
+  { run: migrateCardPreferences },
 ]
 
 export const latest = baseline + steps.length

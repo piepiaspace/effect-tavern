@@ -94,10 +94,9 @@ export function pickRows(
     ),
     rows(
       `select id, name, json from pack where id in (?1, (select pack from story where id=?2),
-         (select json_extract(json,'$.pack') from local where card=?3), (select pack from pack_default where id=1))`,
+         (select pack from pack_default where id=1))`,
       pack,
       story,
-      cardId,
     ),
     rows(
       `select id, name, json from persona where id in (?1, (select persona from story where id=?2),
@@ -171,10 +170,8 @@ export function viewRows(
       "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
     ),
     rows(
-      `select id, name, json from pack where id in ((select pack from story where id=?1),
-         (select json_extract(json,'$.pack') from local where card=${cardOf}), (select pack from pack_default where id=1))`,
+      `select id, name, json from pack where id in ((select pack from story where id=?1), (select pack from pack_default where id=1))`,
       story,
-      card,
     ),
     rows(
       `select id, name, json from persona where id in ((select persona from story where id=?1),

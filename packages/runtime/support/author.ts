@@ -84,8 +84,7 @@ export const checkSource = async (
   }
 }
 
-export const templates = ["rp", "novel"] as const
-export const scaffold = (id: string, template: (typeof templates)[number]) => {
+export const scaffold = (id: string) => {
   const idError = cardIdError(id)
   if (idError) throw new Error(idError)
   const card: Card = {
@@ -96,5 +95,5 @@ export const scaffold = (id: string, template: (typeof templates)[number]) => {
     lore: [],
     guard: [],
   }
-  return `# ${template}\n# fiction: 世界、人物与条件变体；lore: 分层知识；guard: 叙事约束。\n# greetings[].patches 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
+  return `# fiction: 世界、人物与条件变体；lore: 分层知识；guard: 叙事约束。\n# greetings[].patches 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
 }

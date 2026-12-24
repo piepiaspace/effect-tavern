@@ -25,7 +25,7 @@ test("the card commands author, check, preview and run a card", async () => {
         schema: { type: "string", "x-catalog": "missing_cat" },
       },
     ]) {
-      const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "rp"))), theaters: [theater] }
+      const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid"))), theaters: [theater] }
       assert.ok(checkCard(Bun.YAML.stringify(card)).diagnostics.some((d) => d.level === "error"))
     }
     assert.equal((await run("init", "chat")).exitCode, 0)
@@ -35,15 +35,12 @@ test("the card commands author, check, preview and run a card", async () => {
     assert.equal(unnamedPreview.exitCode, 0)
     assert.match(unnamedPreview.stdout, /河边的旅人/)
     assert.doesNotMatch(unnamedPreview.stdout, /<name>|^\s*你\s*$/m)
-    assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
-    const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
-    assert.equal(novel.persona, undefined)
     assert.equal((await run("init", "chat")).exitCode, 1)
     assert.equal(readFileSync(join(dir, "chat.yaml"), "utf8"), original)
     assert.equal((await run("test", "chat.yaml")).exitCode, 0)
     // Top-level Card.id rule shared by card init (scaffold) and card check (validateCard).
     for (const id of ["a.b", "竹林", "竹林-2.0_b"]) {
-      assert.equal((await run("init", id, "--template", "rp")).exitCode, 0, id)
+      assert.equal((await run("init", id)).exitCode, 0, id)
       assert.equal((await run("check", `${id}.yaml`)).exitCode, 0, id)
     }
     const chatCard = decodeCard(Bun.YAML.parse(original))
@@ -117,7 +114,7 @@ test("the card commands author, check, preview and run a card", async () => {
     }
     assert.equal(JSON.parse((await run("check", "missing.yml", "--json")).stdout).diagnostics[0].rule, "io")
     const card: Card = {
-      ...decodeCard(Bun.YAML.parse(scaffold("contract", "rp"))),
+      ...decodeCard(Bun.YAML.parse(scaffold("contract"))),
       state: {
         schema: {
           type: "object",
@@ -255,7 +252,7 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
   const { cardPaths, selectedText } = await import("../src/paths.ts")
   const { lint } = await import("../src/lint.ts")
 
-  const base = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
+  const base = decodeCard(Bun.YAML.parse(scaffold("workshop")))
   const candidate = applyCompile(base, wiring)
   assert.equal(candidate.fiction[0].text, base.fiction[0].text)
   assert.deepEqual(candidate.state, wiring.state)

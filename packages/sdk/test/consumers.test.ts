@@ -282,7 +282,7 @@ test("level 3: a story runs by commands over the app's own store, and goes on af
     card: lighthouseCard,
     rows: {
       pack: { id: "plain-pack", name: "Plain Pack" },
-      local: { id: "local-1", name: "Local", card: "lighthouse", pack: "plain-pack" },
+      local: { id: "local-1", name: "Local", card: "lighthouse" },
       persona: { name: "Visitor", text: "A wet coat." },
     },
     model,

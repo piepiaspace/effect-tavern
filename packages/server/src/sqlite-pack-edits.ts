@@ -15,21 +15,16 @@ import { PIPELINE_STAGES, type PipelinePolicy } from "@effect-tavern/runtime/src
 import { MissingPack } from "./errors.ts"
 export { MissingPack } from "./errors.ts"
 const globalPack = "(select pack from pack_default where id=1)"
-const currentPack = `case when json_type(l.json,'$.pack') is null then ${globalPack} else json_extract(l.json,'$.pack') end`
-const packOfCard = `select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card`
-const emptyStory = "not exists(select 1 from node where node.story=story.id)"
-const requiredPack = (id: PackId) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
 // the card (`c`) gives the player their persona: a following story wears no library persona
 const cardOwnsPersona = `trim(coalesce(json_extract(c.json,'$.persona.name'),''))!=''
       or trim(coalesce(json_extract(c.json,'$.persona.text'),''))!=''`
 const defaultPersona = "(select persona from persona_default where id=1)"
 const localId = (card: CardId) => ({ id: "local", name: card, card })
-type Fields = Pick<Local, "pack" | "persona" | "tags" | "names">
+type Fields = Pick<Local, "persona" | "tags" | "names">
 type Keys = keyof Fields
 
-function localWrites(card: CardId, fields: Fields, keys: readonly Keys[], reuseStory?: StoryId) {
+function localWrites(card: CardId, fields: Fields, keys: readonly Keys[]) {
   const steps: Step[] = [requireRow(`no card ${card}`, "select 1 from card where id=?", card)]
-  if (keys.includes("pack") && typeof fields.pack === "string") steps.push(requiredPack(fields.pack))
   const args: string[] = []
   let json = `json_remove(json,${keys.map((k) => "'$." + k + "'").join(",")})`
   for (const k of keys) {
@@ -45,27 +40,12 @@ function localWrites(card: CardId, fields: Fields, keys: readonly Keys[], reuseS
       card,
     ),
   )
-  if (reuseStory !== undefined && keys.includes("pack"))
-    steps.push(
-      run(
-        `update story set pack=(${packOfCard}) where id=? and kind='story' and card=? and ${emptyStory}`,
-        reuseStory,
-        card,
-      ),
-    )
   return steps
 }
-export function writeLocal(
-  db: Database,
-  card: CardId,
-  fields: Fields,
-  keys: readonly Keys[],
-  reuseStory?: StoryId,
-): Local {
-  const result = batch(db, [
-    ...localWrites(card, fields, keys, reuseStory),
-    rows("select json from local where card=?", card),
-  ]).at(-1) as { rows: string[][] }
+export function writeLocal(db: Database, card: CardId, fields: Fields, keys: readonly Keys[]): Local {
+  const result = batch(db, [...localWrites(card, fields, keys), rows("select json from local where card=?", card)]).at(
+    -1,
+  ) as { rows: string[][] }
   return result.rows.length ? JSON.parse(result.rows[0][0]) : localId(card)
 }
 /** One story's own metadata, as library.ts `stories.patch` has checked it: every write and the row read back in one
@@ -116,19 +96,12 @@ export function patchStory(
   const [row] = objects(read)
   return row && storyRow(row)
 }
-/** A card page can reuse its existing row only until the first node is written. */
-export function useCardPack(db: Database, story: StoryId) {
-  const result = db
-    .query(`update story set pack=(${packOfCard}) where id=? and kind='story' and ${emptyStory}`)
-    .run(story)
-  return result.changes > 0
-}
 export function newStory(db: Database, card: CardId) {
   const result = db
     .query(`insert into story(card,updated,persona,yields,pack)
     select c.id,?,case when json_type(l.json,'$.persona') is not null then json_extract(l.json,'$.persona')
       when ${cardOwnsPersona} then null else ${defaultPersona} end,
-    json_type(l.json,'$.persona') is null, ${currentPack} from card c left join local l on l.card=c.id where c.id=? returning id`)
+    json_type(l.json,'$.persona') is null, ${globalPack} from card c left join local l on l.card=c.id where c.id=? returning id`)
     .get(Date.now(), card) as { id: number } | null
   if (!result) throw new InvalidRequest({ message: `no card ${card}` })
   return StoryId.make(result.id)

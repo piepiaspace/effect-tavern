@@ -500,16 +500,14 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   }
   await putLocal("", { persona: null, tags: ["收藏"] })
   let before = bridgeRequests
-  const chosen = await putLocal("/pack", { pack: "starter" })
+  const chosen = await putLocal("/names", { names: { place: "渡口" } })
   assert.equal(bridgeRequests - before, 1)
-  assert.deepEqual([chosen.persona, chosen.tags, chosen.pack], [null, ["收藏"], "starter"])
+  assert.deepEqual([chosen.persona, chosen.tags, chosen.names], [null, ["收藏"], { place: "渡口" }])
   before = bridgeRequests
   const fork = await api("/packs/starter/fork", { method: "POST" })
   assert.equal(fork.status, 200)
   assert.equal(bridgeRequests - before, 2)
   const copy = await fork.json()
-  assert.equal((await (await api(localPath)).json()).pack, "starter")
-  await putLocal("/pack", { pack: copy.id })
   // Another editor changes an unrelated field after the first read. Retry against the new body in two more crossings.
   const toggle = (owner: string, kind: string, id: string, enabled: boolean) =>
     api(owner + "/toggle", { method: "PUT", body: JSON.stringify({ kind, id, enabled }) })

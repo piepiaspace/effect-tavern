@@ -23,7 +23,6 @@ export type CardDiagnostic = typeof CardDiagnostic.Type
 
 export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
   code: Schema.Literals([
-    "cannot-reuse-story",
     "no-card",
     "card-exists",
     "card-invalid",

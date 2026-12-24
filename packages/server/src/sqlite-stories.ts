@@ -16,7 +16,7 @@ import type { Database } from "bun:sqlite"
 import { batch, rows, run } from "./sqlite-batch.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
 import { noteSteps } from "./sqlite-notes.ts"
-import { newStory, patchStory, useCardPack } from "./sqlite-pack-edits.ts"
+import { newStory, patchStory } from "./sqlite-pack-edits.ts"
 import {
   STORY_LIST,
   STORY_LIST_BY_CARD,
@@ -54,11 +54,6 @@ export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: 
         const id = newStory(db, card)
         bump()
         return id
-      },
-      useCardPack: (story: StoryId) => {
-        const changed = useCardPack(db, story)
-        if (changed) bump()
-        return changed
       },
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */

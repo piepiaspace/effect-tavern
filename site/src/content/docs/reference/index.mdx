@@ -32,7 +32,7 @@ The first seven commands work on local files and call no models. The last three 
 
 | Command | What it does |
 | --- | --- |
-| `tavern card init <id>` | Creates a card. Choose a template with `--template rp` or `--template novel` |
+| `tavern card init <id>` | Creates a card |
 | `tavern card check <card>` | Checks the format, rules and views, and the files a card folder or `.zip` carries |
 | `tavern card bundle <card> -o <file.zip>` | Packs a card and only the files it names into a `.zip` |
 | `tavern card types <card> --out tavern.d.ts` | Generates `window.tavern` type definitions for a card's state, actions and views |
@@ -71,7 +71,6 @@ Writing pack files (`.pack.json` or `.yaml`) can be checked offline and managed 
 | `tavern pack install <file>` | Validates and installs a writing pack. Add `--id` to override the ID or `--default` to make it the library default |
 | `tavern pack export <id> -o <file>` | Exports a writing pack as JSON (or YAML when `-o` ends in `.yaml`/`.yml`) |
 | `tavern pack remove <id>` | Removes a writing pack |
-| `tavern pack use <card> [pack]` | Binds a writing pack to a card, disables it with `--none`, or reverts to the library default when `pack` is omitted |
 
 ## Shelf and card libraries
 
@@ -99,6 +98,7 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 | `tavern story do <id> <json>` | Executes a structured story command (such as `advance`, `act`, or `checkout`) |
 | `tavern story export <id> --format md` | Exports Markdown, or `json` |
 | `tavern story policy <id> [stage=direct\|agent\|off\|card ...]` | Show effective modes and sources or set a story override. Use `on`, `off` or `card` for `offstage`. Example command `tavern story policy 1 narrate=agent` |
+| `tavern story pack <id> [pack]` | Shows the story's writing pack or changes it. Use `--none` for no pack |
 | `tavern budget [tokens\|none\|default]` | Shows the recent transcript's ceiling every story reads under, or sets it for all of them |
 | `tavern story window <id>` | Shows the recent transcript the story's next turn reads: the ceiling, where it cuts the story, and how many earlier turns that turn does not read |
 | `tavern story remove <id>` | Deletes a story |

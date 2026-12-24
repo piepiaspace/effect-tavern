@@ -60,13 +60,13 @@ test("a shelf installs, replaces and removes cards", async () => {
   assert.ok(!cards.has("blank"))
   // an id is the card's address on the wire and in a file name: same rule across scaffold, checkCard, and Shelf.install
   for (const id of ["a.b", "竹林", "竹林-2.0_b"]) {
-    const yaml = scaffold(id, "rp")
+    const yaml = scaffold(id)
     assert.deepEqual(checkCard(yaml).diagnostics, [], id)
     assert.equal(cards.install(yaml, file).id, id)
     cards.remove(CardId.make(id))
   }
   for (const id of ["a:b", ".", "..", "", "a/b", "a b", "a?b", "a#b"]) {
-    assert.throws(() => scaffold(id, "rp"), /card id/i, JSON.stringify(id))
+    assert.throws(() => scaffold(id), /card id/i, JSON.stringify(id))
     const candidate = { ...chat, id }
     const checked = checkCard(Bun.YAML.stringify(candidate)).diagnostics.filter((d) => d.level === "error")
     assert.ok(

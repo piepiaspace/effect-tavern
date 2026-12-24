@@ -22,7 +22,7 @@ import { node } from "../src/wire.ts"
 const png = (tail: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, tail, tail])
 const cardText = (...files: string[]) =>
   Bun.YAML.stringify({
-    ...(Bun.YAML.parse(scaffold("ferry", "rp")) as object),
+    ...(Bun.YAML.parse(scaffold("ferry")) as object),
     catalogs: [
       { id: "faces", kind: "image", baseUrl: "faces", items: files.map((f, i) => ({ id: `f${i}`, variants: [f] })) },
     ],
@@ -107,7 +107,7 @@ test("card check, bundle, install and export of a card with files of its own", a
     assert.equal((await run("card", "export", "ferry", "-o", "copy.yaml")).out, "Wrote copy.zip\n")
     await carries(await Bun.file(join(root, "copy.zip")).bytes())
     // a card without files exports as its text, as before
-    writeFileSync(join(root, "plain.yaml"), scaffold("plain", "rp"))
+    writeFileSync(join(root, "plain.yaml"), scaffold("plain"))
     assert.equal((await run("card", "install", "plain.yaml")).code, 0)
     assert.match((await run("card", "export", "plain")).out, /^id: plain$/m)
 

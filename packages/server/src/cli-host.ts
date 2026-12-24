@@ -52,8 +52,6 @@ export interface CliHost {
     list(): Promise<readonly (Layer & { default?: true })[]>
     put(id: string, pack: Omit<Layer, "id"> & { default?: boolean }): Promise<readonly (Layer & { default?: true })[]>
     remove(id: string): Promise<readonly (Layer & { default?: true })[]>
-    /** Bind one writing pack to a card (`null` disables writing pack on that card; `undefined` reverts to default). */
-    bindCard(card: string, pack: PackId | null | undefined): Promise<void>
   }
   depots: {
     list(): Promise<readonly DepotRow[]>
@@ -69,6 +67,8 @@ export interface CliHost {
   wearName(story: StoryId, user: string): Promise<void>
   /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
   setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
+  /** The writing pack a story uses (`null`: none). */
+  setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
   budget(): Promise<WindowBudget>
   /** The install's ceiling (`undefined`: the default), written into the routing row beside what it holds. */
@@ -229,14 +229,6 @@ export const host = (wire: Wire): CliHost => {
       put: (id, pack) =>
         runApi(api.packs.put({ params: { id }, payload: pack })) as Promise<readonly (Layer & { default?: true })[]>,
       remove: (id) => runApi(api.packs.remove({ params: { id } })) as Promise<readonly (Layer & { default?: true })[]>,
-      bindCard: async (card, pack) => {
-        await runApi(
-          api.cards.setLocalPack({
-            params: { id: card },
-            payload: pack === undefined ? {} : { pack: pack === null ? null : StoredPackId.make(pack) },
-          }),
-        )
-      },
     },
     depots: {
       list: () => runApi(api.depots.list()),
@@ -263,6 +255,15 @@ export const host = (wire: Wire): CliHost => {
     },
     setPolicy: async (id, policy) =>
       (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { policy } }))).story,
+    setPack: async (id, pack) =>
+      (
+        await runApi(
+          api.stories.patch({
+            params: { id: String(id) },
+            payload: { pack: pack === null ? null : StoredPackId.make(pack) },
+          }),
+        )
+      ).story,
     budget: () => runApi(api.settings.budget()),
     setBudget: async (budget) => {
       const { budget: _, ...rest } = await runApi(api.settings.routing())

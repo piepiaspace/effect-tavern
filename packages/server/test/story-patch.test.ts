@@ -76,7 +76,6 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
   // what PATCH refuses: a session action, a field it does not know, a mistyped value, a pack or persona not here
   for (const body of [
     { open: true },
-    { useCardPack: true },
     { color: "red" },
     { starred: "yes" },
     { dreaming: false }, // the old switch is no field
@@ -147,10 +146,7 @@ test("PUT /stories/:id is the session actions alone, answered with the listing",
     opened.stories.map((s) => s.id),
     [story],
   )
-  const reused = await send("PUT", `/stories/${story}`, { useCardPack: true })
-  assert.equal(reused.status, 200)
-  assert.equal(((await reused.json()) as Listing).current, story)
-  for (const body of [{ title: "x" }, { open: true, starred: true }, { open: true, useCardPack: true }, {}])
+  for (const body of [{ title: "x" }, { open: true, starred: true }, {}])
     assert.equal((await send("PUT", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
   assert.equal((await send("PUT", "/stories/999", { open: true })).status, 404)
 })

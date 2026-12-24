@@ -59,8 +59,8 @@ test("A card-owned theater can be enabled on the stand with no pack", async () =
     data: stocked(open(":memory:"), card),
     model: () => fake((o) => defaultAnswer(readStage(o), canned)),
   })
-  lib.locals.pack(card.id, null)
   const story = lib.stories.create(card.id)
+  lib.stories.patch(story, { pack: null })
   assert.equal(lib.session(story).layer.theaters.find((p) => p.id === "notes")?.on, false)
   lib.toggle("card", card.id, { kind: "products", id: "notes", enabled: true })
   assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, true)
@@ -180,26 +180,15 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.deepEqual(messages, [[{ role: "user", text }]])
     const id = lib.cards.create().id
     lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
-    lib.locals.pack(id, PackId.make("other"))
     const opening = lib.stories.create(id)
-    lib.locals.pack(id, null)
-    assert.equal(lib.view(id).pack, null)
+    lib.stories.patch(opening, { pack: PackId.make("other") })
     await Effect.runPromise(Stream.runDrain(lib.turn(opening).start({ kind: "greet" })))
     assert.ok(messages.at(-1)?.some((m) => m.text.includes("包乙开场")))
     assert.ok(messages.at(-1)?.some((m) => m.text.includes("<stage_directions>") && m.text.includes("从城门说起。")))
-    const reuse = lib.stories.create(id),
-      sibling = lib.stories.create(id)
-    lib.locals.pack(id, PackId.make("starter"), reuse)
-    assert.deepEqual(
-      [reuse, sibling, opening].map((s) => data.stories.get(s)?.pack),
-      ["starter", null, "other"],
-    )
-    lib.locals.pack(id, PackId.make("starter"), opening)
+    // a story's own pick is its alone: a new one takes the default
+    const sibling = lib.stories.create(id)
+    assert.equal(data.stories.get(sibling)?.pack, lib.view(id).pack)
     assert.equal(data.stories.get(opening)?.pack, "other")
-    lib.locals.pack(id, PackId.make("starter"), third)
-    assert.equal(data.stories.get(third)?.pack, "other")
-    lib.stories.useCardPack(sibling)
-    assert.equal(data.stories.get(sibling)?.pack, "starter")
 
     data.close()
   }
@@ -429,18 +418,16 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
     lib.personas.del("nun")
     assert.deepEqual(picks(), [undefined, undefined, undefined])
-    // A pack the same way: off every card it hung on, the others' mounts and order kept, no empty list left; a card's view
-    // shows the mounted pack's quick inputs before the defaults, and an open session reads the row on its next request.
-    lib.packs.put({ id: "k", name: "K", snippets: [{ id: "kq", name: "kq", text: "Q" }] })
+    // A pack the same way: off every story it hung on, and no longer the default; a card's view shows the default pack's
+    // quick inputs before the harness's, and an open session reads the row on its next request.
+    const starter = lib.packs.list().find((p) => p.default)!
+    lib.packs.put({ id: "k", name: "K", snippets: [{ id: "kq", name: "kq", text: "Q" }], default: true })
     lib.packs.put({ id: "l", name: "L" })
-    lib.locals.pack(chat.id, PackId.make("k"))
     lib.stories.patch(a, { pack: PackId.make("k") })
-    lib.locals.pack(CardId.make("other"), PackId.make("k"))
     const quick = (ss: readonly { name: string }[]) => ss.some((x) => x.name === "kq")
     assert.equal(quick(lib.view(chat.id).layer.snippets), true)
     assert.equal(quick(lib.session(a).layer.snippets), true)
     assert.equal(lib.view(chat.id).pack, "k")
-    assert.equal(lib.view(chat.id).local.pack, "k")
     // Its 小剧场 too, and they name the block in an export; the session reads the row like the view.
     lib.packs.put({
       id: "k",
@@ -452,14 +439,12 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.equal(town(lib.session(a).layer.theaters), "T")
     assert.equal(town(lib.stories.export(a)!.theaters), "T")
     lib.packs.del("k")
-    assert.deepEqual(
-      [lib.locals.read(chat.id).pack, lib.locals.read(CardId.make("other")).pack, lib.view(chat.id, a).pack],
-      [undefined, undefined, null],
-    )
+    assert.deepEqual([lib.view(chat.id).pack, lib.view(chat.id, a).pack], [null, null])
     assert.equal(town(lib.view(chat.id).layer.theaters), undefined)
     assert.equal(quick(lib.view(chat.id).layer.snippets), false)
     assert.equal(quick(lib.session(a).layer.snippets), false)
     lib.packs.del("l")
+    lib.packs.put(starter)
     // the install's default pack: listed marked, the mark not in its row, its fragment in the session under the card
     assert.deepEqual(
       lib.packs.list().map((r) => [r.id, r.default]),

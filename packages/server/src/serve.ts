@@ -198,11 +198,10 @@ export const handle = (
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
       )
       .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "")))
-      .handle("update", ({ params, headers, payload }) =>
+      .handle("update", ({ params, headers }) =>
         storyRoute(params.id, (id) =>
           reply(() => {
             if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
-            if ("useCardPack" in payload) lib.stories.useCardPack(id)
             return stories(storyFromHeader(headers["x-tavern-story"]), id)
           }),
         ),
@@ -432,12 +431,6 @@ export const handle = (
         reply(() => {
           const id = routeId(CardId, params.id)
           return withMissingCardCheck(id, () => lib.locals.write(id, payload))
-        }),
-      )
-      .handle("setLocalPack", ({ params, payload }) =>
-        reply(() => {
-          const id = routeId(CardId, params.id)
-          return withMissingCardCheck(id, () => lib.locals.pack(id, payload.pack, payload.reuseStory))
         }),
       )
       .handle("setLocalNames", ({ params, payload }) =>

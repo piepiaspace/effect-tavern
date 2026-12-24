@@ -588,8 +588,8 @@ const run = async () => {
   await put("packs/voice", {
     name: "Voice",
     entries: [{ id: "voice", title: "Third person", text: "Trace this voice.", activation: "always" }],
+    default: true,
   })
-  await put(`cards/${id}/local/pack`, { pack: "voice" })
   await fetchPacks()
   close()
   openPromptTree({ owner: "card", cardId: id })

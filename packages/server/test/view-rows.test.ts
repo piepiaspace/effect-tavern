@@ -32,7 +32,7 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
       : { id: hasCardPersona(c) ? null : data.personas.fallback(), yields: true }
   const picked = storyPersona(on.id, on.yields, (id) => data.personas.list().find((p) => p.id === id))
   const own = data.locals.get(card)
-  const packId = current ? current.pack : own?.pack === undefined ? data.packs.default() : own.pack
+  const packId = current ? current.pack : data.packs.default()
   const rows = { pack: packId === null ? undefined : data.packs.get(packId), local: own, persona: picked }
   const { meta, ...rest } = cardView(prepared, rows)
   return {
@@ -80,60 +80,48 @@ test("viewRows names exactly the candidates, and the view over them is the view 
   let checked = 0
   for (const card of cardIds)
     for (const localPersona of [undefined, null, monk] as const)
-      for (const localPack of [undefined, null, kit] as const)
-        for (const defaultPack of [null, tide] as const)
-          for (const defaultPersona of [null, nun] as const) {
-            data.locals.del(card)
-            if (localPersona !== undefined || localPack !== undefined)
-              data.locals.put({
-                id: "local",
-                name: card,
-                card,
-                ...(localPersona !== undefined && { persona: localPersona }),
-                ...(localPack !== undefined && { pack: localPack }),
-              })
-            data.packs.mark(defaultPack)
-            data.personas.mark(defaultPersona)
-            const stories: (StoryId | undefined)[] = [
-              undefined,
-              data.stories.create(card, monk, false, kit), // a pick and a pack of its own
-              data.stories.create(card, null, true, null), // following, no pack
-              data.stories.create(card, null, false, tide), // explicitly none
-            ]
-            for (const story of stories) {
-              const at = `${card} local(${localPersona},${localPack}) default(${defaultPack},${defaultPersona}) story ${story}`
-              const rows = data.viewRows({ cardId: card, ...(story !== undefined && { storyId: story }), held: [] })
-              const s = story === undefined ? undefined : data.stories.get(story)!
-              const own = data.locals.get(card)
-              const named = (ids: (string | null | undefined)[], have: readonly string[]) =>
-                [...new Set(ids.filter((id): id is string => typeof id === "string" && have.includes(id)))].sort()
+      for (const defaultPack of [null, tide] as const)
+        for (const defaultPersona of [null, nun] as const) {
+          data.locals.del(card)
+          if (localPersona !== undefined) data.locals.put({ id: "local", name: card, card, persona: localPersona })
+          data.packs.mark(defaultPack)
+          data.personas.mark(defaultPersona)
+          const stories: (StoryId | undefined)[] = [
+            undefined,
+            data.stories.create(card, monk, false, kit), // a pick and a pack of its own
+            data.stories.create(card, null, true, null), // following, no pack
+            data.stories.create(card, null, false, tide), // explicitly none
+          ]
+          for (const story of stories) {
+            const at = `${card} local(${localPersona}) default(${defaultPack},${defaultPersona}) story ${story}`
+            const rows = data.viewRows({ cardId: card, ...(story !== undefined && { storyId: story }), held: [] })
+            const s = story === undefined ? undefined : data.stories.get(story)!
+            const own = data.locals.get(card)
+            const named = (ids: (string | null | undefined)[], have: readonly string[]) =>
+              [...new Set(ids.filter((id): id is string => typeof id === "string" && have.includes(id)))].sort()
+            assert.deepEqual(sorted(rows.packs), named([s?.pack, defaultPack], ["starter", kit, tide]), `${at}: packs`)
+            assert.deepEqual(
+              sorted(rows.personas),
+              named([s?.persona, own?.persona, defaultPersona], [monk, nun]),
+              `${at}: personas`,
+            )
+            assert.deepEqual(rows.defaults, { pack: defaultPack, persona: defaultPersona }, at)
+            assert.deepEqual(rows.local, own, at)
+            assert.equal(rows.card?.id, card, at)
+            assert.equal(typeof rows.card?.json, "string", at) // nothing held: the card comes along
+            assert.deepEqual(rows.story, s, at)
+            assert.deepEqual(lib.view(card, story), readEach(lib, data, card, story), `${at}: view`)
+            if (story !== undefined)
               assert.deepEqual(
-                sorted(rows.packs),
-                named([s?.pack, own?.pack, defaultPack], ["starter", kit, tide]),
-                `${at}: packs`,
+                lib.storyView(story),
+                { ...readEach(lib, data, card, story), revision: lib.session(story).revision() },
+                at,
               )
-              assert.deepEqual(
-                sorted(rows.personas),
-                named([s?.persona, own?.persona, defaultPersona], [monk, nun]),
-                `${at}: personas`,
-              )
-              assert.deepEqual(rows.defaults, { pack: defaultPack, persona: defaultPersona }, at)
-              assert.deepEqual(rows.local, own, at)
-              assert.equal(rows.card?.id, card, at)
-              assert.equal(typeof rows.card?.json, "string", at) // nothing held: the card comes along
-              assert.deepEqual(rows.story, s, at)
-              assert.deepEqual(lib.view(card, story), readEach(lib, data, card, story), `${at}: view`)
-              if (story !== undefined)
-                assert.deepEqual(
-                  lib.storyView(story),
-                  { ...readEach(lib, data, card, story), revision: lib.session(story).revision() },
-                  at,
-                )
-              checked++
-            }
-            for (const story of stories) if (story !== undefined) data.stories.del(story)
+            checked++
           }
-  assert.equal(checked, cardIds.length * 3 * 3 * 2 * 2 * 4)
+          for (const story of stories) if (story !== undefined) data.stories.del(story)
+        }
+  assert.equal(checked, cardIds.length * 3 * 2 * 2 * 4)
   data.close()
 })
 

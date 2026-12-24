@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
-import { putLocalMetadata, pickLocalPack, putPack, stage } from "../src/wire.ts"
+import { putLocalMetadata, putPack, stage } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
@@ -17,7 +17,7 @@ const initial: Local = {
 }
 registry.set(locals, { wuxia: initial })
 const requests: {
-  body: Partial<Layer> & Pick<Local, "pack" | "persona" | "tags">
+  body: Partial<Layer> & Pick<Local, "persona" | "tags">
   reply: (response: Response) => void
 }[] = []
 let notify: (() => void) | undefined
@@ -36,7 +36,7 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   }) as typeof fetch
   let sent = requested()
   const tagged = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: ["shelf", "pinned"] }))
-  const mounted = pickLocalPack(CardId.make("wuxia"), PackId.make("starter"))
+  const mounted = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("nun") }))
   await sent
   assert.equal(requests.length, 1)
   assert.equal(registry.get(locals).wuxia, initial)
@@ -45,13 +45,16 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   await tagged
   await sent
   assert.deepEqual(requests[0].body, { persona: null, tags: ["shelf", "pinned"] })
-  assert.deepEqual(requests[1].body, { pack: "starter" })
+  assert.deepEqual(requests[1].body, { persona: "nun", tags: ["shelf", "pinned"] })
   requests[1].reply(Response.json({ ...initial, ...requests[0].body, ...requests[1].body }))
   await mounted
   // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
   const saved = registry.get(locals).wuxia
   sent = requested()
-  const failed = assert.rejects(pickLocalPack(CardId.make("wuxia"), null), /offline/)
+  const failed = assert.rejects(
+    putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: [] })),
+    /offline/,
+  )
   const following = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("me") }))
   await sent
   sent = requested()
@@ -59,7 +62,6 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   await failed
   await sent
   assert.equal(registry.get(locals).wuxia, saved)
-  assert.equal(requests[3].body.pack, undefined)
   assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf", "pinned"] })
   requests[3].reply(Response.json({ ...saved, ...requests[3].body }))
   await following

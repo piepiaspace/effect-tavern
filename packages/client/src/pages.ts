@@ -169,7 +169,7 @@ const arrive = async (valid: () => boolean): Promise<void> => {
   const id = cur?.card ?? registry.get(cards)[0]?.id ?? null
   const at: Page = cur ? entryOf() : id === null ? "home" : "card"
   edit({ story: cur?.id ?? null, card: id, chat: null, page: at, under: cur || id === null ? [] : ["home"] })
-  if (at === "card" && id !== null) await wire.fetchCardOf(id, valid)
+  if (at === "card") await wire.fetchTabCard(tab(), valid)
 }
 /** Back to the reader from any page: what covered it is dropped, and the card view is the tab's story's again (a card
  *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader: a home
@@ -203,7 +203,8 @@ const onCard = (
   const target = tab()
   return navigate(async (valid) => {
     await reading.activate(target.story)
-    if (valid() && (registry.get(card)?.id !== id || reread())) await wire.fetchCardOf(id, valid)
+    if (valid() && (registry.get(card)?.id !== id || reread()))
+      await wire.fetchTabCard({ ...target, page: "card" }, valid)
     if (valid() && tab() === target) {
       if (workshop) workshopTarget = { id, ...workshop }
       open(page)
@@ -213,7 +214,8 @@ const onCard = (
 /** A card's page, by id: the open story's card as the view holds it, another read by id (no story of it needed).
  *  Where "新建故事" and a card's head go: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
- *  too: Begin's new story starts on the card's default persona (#170). */
+ *  too: Begin's new story starts on the card's default persona (#170). Over the tab's own empty story, which Begin
+ *  opens, it is that story's (wire.ts `cardAlone`). */
 export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
@@ -403,10 +405,6 @@ const opened = async (story: StoryId): Promise<boolean> => {
  *  A player who went elsewhere meanwhile stays there. */
 export const begin = async (cardId: CardId, opening: number, empty: StoryId | null): Promise<void> => {
   const origin = tab()
-  if (empty !== null) {
-    await wire.useCardPack(empty)
-    if (tab() !== origin) return
-  }
   const story = empty ?? (await newStory(cardId))
   if (story === null) return
   turn.greet(opening)
@@ -414,7 +412,7 @@ export const begin = async (cardId: CardId, opening: number, empty: StoryId | nu
   const now = tab()
   if (now.id !== origin.id || now.story !== story || now.page !== "card" || now.card !== cardId) return
   if (empty === null) edit({ page: "reader", under: [] }) // its card's view came with the story
-  else toReader() // the page's view was the card's by id: the story's own is read
+  else toReader() // the story's view again, its plan at the opening
 }
 /** A card off the shelf, together with its stories and any tabs that were on it. */
 export const removeCard = async (id: CardId, beforeShed?: () => void): Promise<void> => {

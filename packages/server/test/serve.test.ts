@@ -1,4 +1,3 @@
-import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -79,28 +78,17 @@ const lib = library({
   model,
 })
 
-test("A card-page Begin resolves the current preference on its empty story at the time of reuse", async () => {
+test("a new story takes the default pack of the moment, and an earlier one keeps its own", () => {
   const data = open(":memory:")
   const lib = library({ data, model })
-  const wire = handle(lib)
   const card = lib.cards.create()
   const first = lib.stories.create(card.id)
-  const second = lib.stories.create(card.id)
-  const use = (id: number) =>
-    wire(new Request(`http://localhost/stories/${id}`, { method: "PUT", body: JSON.stringify({ useCardPack: true }) }))
   lib.packs.put({ id: "new", name: "New default", default: true })
-  assert.equal((await use(first)).status, 200)
+  const second = lib.stories.create(card.id)
   assert.deepEqual(
     [first, second].map((s) => data.stories.get(s)?.pack),
-    ["new", "starter"],
+    ["starter", "new"],
   )
-  lib.locals.pack(card.id, null)
-  assert.equal((await use(first)).status, 200)
-  assert.equal(data.stories.get(first)?.pack, null)
-  laid(lib.session(first), { text: "开始" })
-  lib.locals.pack(card.id, PackId.make("starter"))
-  assert.equal((await use(first)).status, 409)
-  assert.equal(data.stories.get(first)?.pack, null)
   data.close()
 })
 
@@ -246,16 +234,16 @@ test("Installation-level checkpoints through the wire, without a story header", 
   assert.deepEqual(data.personas.list(), [{ id: "who", name: "Old", text: "First" }])
   l.packs.put({ id: "p", name: "Second", entries: [{ id: "line", text: "P", activation: "always" }] })
   l.locals.write(id, { persona: null, tags: ["shelf"] })
-  l.locals.pack(id, PackId.make("p"))
   const a = l.stories.create(id),
     b = l.stories.create(id)
+  for (const story of [a, b]) l.stories.patch(story, { pack: PackId.make("p") })
   l.toggle("pack", "p", { kind: "entries", id: "line", enabled: false })
   assert.deepEqual(
     [a, b].map((story) => l.view(id, story).layer.entries.length),
     [0, 0],
   )
   const copy = l.packs.fork("p")
-  assert.deepEqual([l.view(id, a).pack, l.locals.read(id).pack], ["p", "p"])
+  assert.equal(l.view(id, a).pack, "p")
   l.stories.patch(a, { pack: copy.id })
   l.toggle("pack", copy.id, { kind: "entries", id: "line", enabled: true })
   assert.deepEqual(
@@ -365,17 +353,16 @@ test("the HTTP API over a real listener", () =>
     const setting = (field: string, value: object) =>
       fetch(`${base}/cards/${chat.id}/local/${field}`, { method: "PUT", body: JSON.stringify(value) })
     await local({ persona: null, tags: ["shelf"] })
-    const put = await setting("pack", { pack: null })
+    const put = await setting("names", { names: { place: "渡口" } })
     assert.deepEqual(await put.json(), {
       id: "local",
       name: chat.id,
       card: chat.id,
-      pack: null,
+      names: { place: "渡口" },
       tags: ["shelf"],
       persona: null,
     })
-    assert.equal((await setting("pack", { pack: "missing" })).status, 400)
-    await setting("pack", {})
+    assert.equal((await setting("pack", { pack: null })).status, 404)
     const shelved = ((await (await fetch(`${base}/cards`)).json()) as { id: string }[]).map((c) => c.id)
     const batch = await locals()
     assert.deepEqual(Object.keys(batch), shelved)
@@ -737,7 +724,7 @@ test("the HTTP API over a real listener", () =>
     assert.equal((await fetch(`${base}/stories/999/export.md`)).status, 404)
     assert.equal((await row({ method: "PATCH", body: JSON.stringify({ title: "" }) })).title, null)
     // `PUT` is the session actions alone, each requested alone; metadata is `PATCH`'s, and a stranger is a 404
-    for (const body of [{ title: "x" }, { open: true, title: "x" }, { open: true, useCardPack: true }, {}])
+    for (const body of [{ title: "x" }, { open: true, title: "x" }, {}])
       assert.equal(
         (await fetch(`${base}/stories/${story}`, { method: "PUT", body: JSON.stringify(body) })).status,
         400,
@@ -792,8 +779,8 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await (await hat()).json(), [])
     assert.equal((await headOf("gone")).includes("HAT-TAIL"), false)
 
-    // A pack is a library row `local.mounts` names: put and mounted, its fragment is in the next head; a bad body is a
-    // 400; deleted, gone from the list, the mounts and the head. `when` and `role` do not get through the boundary.
+    // A pack is a library row a story names: put and picked, its fragment is in the next head; a bad body is a 400;
+    // deleted, gone from the list, the story and the head. `when` and `role` do not get through the boundary.
     const pack = (v?: unknown, id = "kit") =>
       fetch(`${base}/packs/${id}`, {
         method: v === undefined ? "DELETE" : "PUT",
@@ -818,13 +805,9 @@ test("the HTTP API over a real listener", () =>
       ],
     ) // the install's default marked
     await local({ persona: "monk" })
-    await setting("pack", { pack: "kit" })
     await fetch(`${base}/stories/${story}`, { method: "PATCH", body: JSON.stringify({ pack: "kit" }) })
-    assert.equal((await (await local()).json()).pack, "kit")
-    assert.equal((await (await fetch(`${base}/cards/${chat.id}`)).json()).pack, "kit")
     assert.ok((await headOf("packed")).includes("PACK-STYLE"))
     assert.deepEqual(await packsIn(await pack()), [])
-    assert.equal(((await (await local()).json()) as { pack?: unknown }).pack, undefined)
     assert.equal((await headOf("unpacked")).includes("PACK-STYLE"), false)
     // the mark: `default` on a PUT moves it, a DELETE takes it along; the ranks' names, those before too, are no one's id
     const marked = async (r: Response) =>

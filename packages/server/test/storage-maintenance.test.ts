@@ -591,7 +591,7 @@ test("configVersion invalidates on config/asset/story writes, skips pickRows whe
     await checkInvalidation("persona put", () =>
       lib.personas.put({ id: PersonaId.make("u1"), name: "U1", text: "You are U1." }),
     )
-    await checkInvalidation("local edit", () => lib.locals.pack(chatCard.id, PackId.make("p1")))
+    await checkInvalidation("local edit", () => lib.locals.write(chatCard.id, { tags: ["shelf"] }))
     await checkInvalidation("story policy patch", () => lib.stories.patch(story, { policy: { dream: false } }))
 
     // Cold open of a chat via lib.chats.get(id) reads data.chats.get(id) ONCE (not twice).

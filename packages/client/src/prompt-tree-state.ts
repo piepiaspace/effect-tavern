@@ -12,7 +12,7 @@ import type {
 import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
 
-import { onCardPage, type PreviewRequest } from "./wire.ts"
+import { cardAlone, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
 import { stories } from "./library.ts"
@@ -163,7 +163,7 @@ export const previewFromPlay = (target: { cardId: CardId } | { nodeId: NodeId })
     if (story) openPromptTree({ owner: "play", cardId: story.card, storyId: story.id, nodeId: target.nodeId })
     return
   }
-  const own = story?.card === target.cardId && !onCardPage(tab) ? story : undefined
+  const own = story?.card === target.cardId && !cardAlone(tab) ? story : undefined
   openPromptTree({ owner: "play", cardId: target.cardId, storyId: own?.id })
 }
 

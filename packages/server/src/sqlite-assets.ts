@@ -109,7 +109,6 @@ const personaDelRelated = (id: string): Step[] => [
 const packDelRelated = (id: string): Step[] => [
   run("delete from pack_default where pack=?", id),
   run("update story set pack=null where pack=?", id),
-  run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
   removeEmptyLocals(),
 ]
 
@@ -138,9 +137,8 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
         card: Parameters<typeof writeLocal>[1],
         fields: Parameters<typeof writeLocal>[2],
         keys: Parameters<typeof writeLocal>[3],
-        reuseStory?: Parameters<typeof writeLocal>[4],
       ) => {
-        const res = writeLocal(db, card, fields, keys, reuseStory)
+        const res = writeLocal(db, card, fields, keys)
         bump()
         return res
       },

@@ -99,23 +99,24 @@ views:
     const cardInst = await runCli(["card", "install", cardPath], dir, data)
     assert.equal(cardInst.code, 0)
 
-    const bind = await runCli(["pack", "use", "dock", "noir", "--json"], dir, data)
+    const made = await runCli(["story", "new", "dock", "--json"], dir, data)
+    const { id } = JSON.parse(made.out) as { id: number }
+    const bind = await runCli(["story", "pack", String(id), "noir", "--json"], dir, data)
     assert.equal(bind.code, 0)
-    assert.deepEqual(JSON.parse(bind.out), { card: "dock", pack: "noir" })
+    assert.deepEqual(JSON.parse(bind.out), { id, pack: "noir" })
 
-    const unbind = await runCli(["pack", "use", "dock", "--none", "--json"], dir, data)
+    const shown = await runCli(["story", "pack", String(id), "--json"], dir, data)
+    assert.deepEqual(JSON.parse(shown.out), { id, pack: "noir" })
+
+    const unbind = await runCli(["story", "pack", String(id), "--none", "--json"], dir, data)
     assert.equal(unbind.code, 0)
-    assert.deepEqual(JSON.parse(unbind.out), { card: "dock", pack: null })
-
-    const revert = await runCli(["pack", "use", "dock", "--json"], dir, data)
-    assert.equal(revert.code, 0)
-    assert.deepEqual(JSON.parse(revert.out), { card: "dock", pack: "default" })
+    assert.deepEqual(JSON.parse(unbind.out), { id, pack: null })
 
     const missingExport = await runCli(["pack", "export", "nope", "--json"], dir, data)
     assert.equal(missingExport.code, 1)
     assert.equal(JSON.parse(missingExport.err).error.code, "not-found")
 
-    const useConflict = await runCli(["pack", "use", "dock", "noir", "--none", "--json"], dir, data)
+    const useConflict = await runCli(["story", "pack", String(id), "noir", "--none", "--json"], dir, data)
     assert.equal(useConflict.code, 1)
     assert.equal(JSON.parse(useConflict.err).error.code, "rejected")
 

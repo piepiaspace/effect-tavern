@@ -115,9 +115,9 @@ test("tavern start prints its exchanges in plain text", async () => {
 
     // Reload each saved row through the host. Fresh stories isolate the effective head from prior turns.
     const { card } = await api("/cards/new", "POST", {})
-    const local = `/cards/${card.id}/local/pack`
-    const head = async () => {
+    const head = async (pack: string | null) => {
       story = (await api("/stories", "POST", { card: card.id })).current
+      await api(`/stories/${story}`, "PATCH", { pack })
       requests.length = 0
       await api("/", "POST", { kind: "advance", input: { text: "你好" } })
       assert.equal(requests.length, 1)
@@ -129,13 +129,11 @@ test("tavern start prints its exchanges in plain text", async () => {
       name: "Frame",
       entries: [{ activation: "always" as const, id: "style", title: "style", text: "Pack style" }],
     })
-    await api(local, "PUT", { pack: "frame" })
-    assert.deepEqual(await head(), [standing("style", "Pack style")])
-    await api(local, "PUT", { pack: null })
-    assert.deepEqual(await head(), [])
-    await api(local, "PUT", { pack: "frame" })
-    assert.deepEqual(await head(), [standing("style", "Pack style")])
-    // A pre-game preview and its dynamic opening read the same selected pack at turn zero.
+    assert.deepEqual(await head("frame"), [standing("style", "Pack style")])
+    assert.deepEqual(await head(null), [])
+    // A pre-game preview and its dynamic opening read the same default pack at turn zero.
+    const { name, entries } = (await api("/packs", "GET")).find((p: { id: string }) => p.id === "frame")
+    await api("/packs/frame", "PUT", { name, entries, default: true })
     const whole = await api(`/cards/${card.id}/whole`, "GET")
     await api("/cards?replace=1", "POST", { ...whole.card, greetings: [{ note: "写开场" }] })
     const preview = await api("/preview", "POST", { facet: "card", cardId: card.id, greetingIndex: 0 })

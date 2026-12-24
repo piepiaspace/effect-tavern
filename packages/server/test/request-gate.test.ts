@@ -86,7 +86,7 @@ const serving = async (gate: Gate, fn: (port: number, calls: () => number) => Pr
         return { text: "" }
       }),
   })
-  lib.cards.install(decodeCard(Bun.YAML.parse(scaffold("workshop", "rp"))), { via: "file" })
+  lib.cards.install(decodeCard(Bun.YAML.parse(scaffold("workshop"))), { via: "file" })
   const media = memoryMediaCas()
   await media.put(ObjectId.make(pngHash), PNG)
   const server = listen(app(handle(lib), { dist, media, ...gate }), "127.0.0.1", 0)
@@ -101,7 +101,7 @@ const serving = async (gate: Gate, fn: (port: number, calls: () => number) => Pr
 const en: Gate = { bind: "127.0.0.1", hosts: [], lang: "en" }
 /** Listening beyond loopback: the port is open to the network (`--bind 0.0.0.0`, a phone on the LAN). */
 const lan: Gate = { bind: "0.0.0.0", hosts: [], lang: "en" }
-const review = JSON.stringify({ card: decodeCard(Bun.YAML.parse(scaffold("workshop", "rp"))) })
+const review = JSON.stringify({ card: decodeCard(Bun.YAML.parse(scaffold("workshop"))) })
 const json = (a: Answer) => JSON.parse(a.body) as { code: string; message: string; host?: string }
 
 test("a cross-site text/plain POST is refused before any model call; the tavern's own page spends", async () => {

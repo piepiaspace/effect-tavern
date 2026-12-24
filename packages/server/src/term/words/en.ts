@@ -153,10 +153,6 @@ export const en: Table = {
       kept: "The writing packs in the library were left as they were.",
     }
   },
-  "cannot-reuse-story": () => ({
-    what: "This story cannot be reused for a card opening",
-    next: "Open the card and start a new story.",
-  }),
   "card-changed": () => ({
     what: "The card was changed elsewhere",
     next: "Reread the card, then make the change again.",

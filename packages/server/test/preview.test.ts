@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { HatId, ModelId, PackId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, ModelId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText } from "@effect-tavern/provider"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
@@ -129,7 +129,6 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
     lib.locals.write(lifeOfPi.id, { persona: "p-hero" })
-    lib.locals.pack(lifeOfPi.id, PackId.make("tone-pack"))
 
     const withSavedHat = (await (
       await postPreview({ facet: "card", cardId: lifeOfPi.id })

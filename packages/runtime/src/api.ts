@@ -165,10 +165,6 @@ export const SecretUpdatePayload = Schema.Struct({
 })
 export const TestProviderPayload = Schema.Struct({ model: Schema.optionalKey(ModelId) })
 export const ProxyPayload = Schema.NullOr(ProxySetting)
-export const PackPickPayload = Schema.Struct({
-  pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
-  reuseStory: Schema.optionalKey(StoryId),
-})
 export const BindingsPayload = Schema.Struct({ names: Names })
 /** A card's local tags and persona pick (`PUT /cards/:id/local`); the server decodes it itself. */
 export const LocalMetadataPayload = Schema.Struct({
@@ -181,11 +177,8 @@ export const TogglePayload = Schema.Struct({
   id: Schema.String,
   enabled: Schema.Boolean,
 })
-/** A session action on one story, requested alone: open it, or have an empty one take its card's pack again. */
-export const StoryUpdatePayload = Schema.Union([
-  strictStruct({ open: Schema.Literal(true) }),
-  strictStruct({ useCardPack: Schema.Literal(true) }),
-])
+/** A session action on one story: open it. */
+export const StoryUpdatePayload = strictStruct({ open: Schema.Literal(true) })
 /** One story's own metadata; the story's row comes back alone. */
 export const StoryPatchPayload = strictStruct({
   title: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -300,7 +293,6 @@ const CardsGroup = HttpApiGroup.make("cards")
   .add(put("saveWhole", "/cards/:id/whole", ok<CardSaveResult>(), { payload: WholeCardPayload }))
   .add(get("local", "/cards/:id/local", ok<Local>()))
   .add(put("setLocal", "/cards/:id/local", ok<Local>(), { payload: ok<typeof LocalMetadataPayload.Type>() }))
-  .add(put("setLocalPack", "/cards/:id/local/pack", ok<Local>(), { payload: PackPickPayload }))
   .add(put("setLocalNames", "/cards/:id/local/names", ok<Local>(), { payload: BindingsPayload }))
   .add(put("toggle", "/cards/:id/toggle", ok<{ ok: true; card: CardRow }>(), { payload: TogglePayload }))
 

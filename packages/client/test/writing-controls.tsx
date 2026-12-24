@@ -74,9 +74,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     id: StoryId.make(3),
     card: CardId.make("blank"),
     updated: 0,
+    pack: shared.id, // as a new story takes the default
   })
   const view = (inStory: boolean) => {
-    const id = inStory ? storyRow.pack : saved.pack === undefined ? shared.id : saved.pack
+    const id = inStory ? storyRow.pack : shared.id
     const pack = library.find((p) => p.id === id)
     const { meta, ...projection } = cardView(asset, { pack, local: saved })
     return {
@@ -127,15 +128,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       saved = { ...saved, names: body.names }
       return Response.json(saved)
     }
-    if (init?.method === "PUT" && path === "/cards/blank/local/pack") {
-      saved = { ...saved, pack: body.pack }
-      if (body.reuseStory === 3) storyRow = { ...storyRow, pack: body.pack === undefined ? shared.id : body.pack }
-      return Response.json(saved)
-    }
-    if (init?.method === "PUT" && path === "/stories/3") {
-      if (body.useCardPack) storyRow = { ...storyRow, pack: view(false).pack }
-      return Response.json(listing())
-    }
+    if (init?.method === "PUT" && path === "/stories/3") return Response.json(listing())
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       if ("policy" in body && policyWrite) await withheld(policyWrite)
@@ -309,8 +302,8 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     check(outputChanges.length === 0, "a palette edit leaves the output DOM untouched")
     check(
-      reads.slice(readStart).every((path) => path === "/cards/blank"),
-      "only the card projection is refreshed",
+      reads.slice(readStart).every((path) => path === "/card"),
+      "only the empty story's card projection is refreshed",
     )
     check(
       writes
@@ -512,16 +505,16 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await act(t("prompts.filterLabel"), "setValue", t("prompts.filterAll"))
     await choose(t("writing.noPack"))
     check(
-      saved.pack === null && storyRow.pack === null && saved.tags?.[0] === "原标签",
-      "bare card preference reaches its empty story",
+      last().path === "/stories/3" && storyRow.pack === null && saved.tags?.[0] === "原标签",
+      "from the card's page the empty story Begin opens takes the pick",
     )
     await choose([shared.name, t("common.default")].join(" "))
     check(
-      !("pack" in last().body) && last().body.reuseStory === 3 && storyRow.pack === shared.id,
-      "picking the global default clears the card override and resolves for the empty story",
+      last().path === "/stories/3" && storyRow.pack === shared.id,
+      "the default is picked for the empty story like any other pack",
     )
     await act(t("promptTree.preview"), "press")
-    check(getPromptTreeMemory(activeOf(tabs()).id)?.storyId === undefined, "card preview resolves the card preference")
+    check(getPromptTreeMemory(activeOf(tabs()).id)?.storyId === 3, "the card page previews its empty story")
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
@@ -599,10 +592,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     const items = await openPicker()
     check(items.length === 3, "a story offers only the library packs and bare play")
     await act(t("writing.packChoices"), "setValue", "备选包")
-    check(
-      last().path === "/stories/3" && last().body.pack === "other" && saved.pack === undefined,
-      "story writes one explicit pack without changing the card preference",
-    )
+    check(last().path === "/stories/3" && last().body.pack === "other", "story writes one explicit pack")
     await act(t("promptTree.preview"), "press")
     check(
       getPromptTreeMemory(activeOf(tabs()).id)?.storyId === 3,
@@ -617,19 +607,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       !reads.some((path) => path.endsWith("/whole")) && !writes.some((w) => w.path.endsWith("/fork")),
       "the writing stand uses the projection and never forks",
     )
-    registry.set(card, view(false))
     edit({ page: "card", under: [] })
     await quiet()
-    check(
-      storyRow.pack === null && registry.get(card)?.pack === shared.id,
-      "card preview differs from the old empty story",
-    )
     await act(t("card.begin"), "press")
     check(
-      writes.some((w) => w.path === "/stories/3" && w.body.useCardPack === true) &&
-        storyRow.pack === shared.id &&
-        activeOf(tabs()).page === "reader",
-      "Begin refreshes a reused empty story from the card preference, even without an opening",
+      storyRow.pack === null && activeOf(tabs()).page === "reader",
+      "Begin opens the empty story on the pack picked for it",
     )
   } finally {
     dispose()

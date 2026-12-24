@@ -29,7 +29,6 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     a.id === b.id &&
     a.name === b.name &&
     a.card === b.card &&
-    a.pack === b.pack &&
     a.persona === b.persona &&
     a.tags?.length === b.tags?.length &&
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&

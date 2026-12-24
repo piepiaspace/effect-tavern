@@ -335,8 +335,6 @@ export const library = ({
           "persona",
         ])
       },
-      pack: (card: CardId, pack?: PackId | null, reuseStory?: StoryId) =>
-        data.locals.edit(card, { pack }, ["pack"], reuseStory),
       names: (card: CardId, names: NonNullable<Local["names"]>) => {
         const { user: _user, ...bindings } = names
         return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
@@ -350,15 +348,6 @@ export const library = ({
        *  same greeting, so no line of the text tells them apart: a name the player gave does, and the last line they
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] => data.stories.list(card).map((s) => ({ ...s, ...activity(s.id) })),
-      useCardPack: (id: StoryId) => {
-        if (sessions.peek(id)?.turn.busy) throw new Busy()
-        if (!data.stories.useCardPack(id))
-          throw new Refused({
-            code: "cannot-reuse-story",
-            message: "the card can only reuse an empty story",
-            status: 409,
-          })
-      },
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
        *  `follow`: card/default), pack and the stage policy (whole; null clears; closing dream ends one in flight).
        *  Checked whole, written in one batch, returning the row off its head. */

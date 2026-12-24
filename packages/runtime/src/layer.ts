@@ -38,7 +38,6 @@ export const Local = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   card: CardId,
-  pack: Schema.optionalKey(Schema.NullOr(PackId)),
   names: Schema.optionalKey(Names),
   persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them

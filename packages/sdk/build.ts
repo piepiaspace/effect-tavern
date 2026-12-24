@@ -131,7 +131,7 @@ export async function verifyConsumerSurface() {
 
   const rows: StoryRows = {
     pack: { id: "pack-1", name: "Pack", theaters: [{ id: "aside", text: "Aside." }] },
-    local: { id: "local-1", name: "Local", card: "road", pack: "pack-1", persona: "p-1" },
+    local: { id: "local-1", name: "Local", card: "road", persona: "p-1" },
     persona: { id: "p-1", name: "Traveller", text: "On foot." },
   }
 

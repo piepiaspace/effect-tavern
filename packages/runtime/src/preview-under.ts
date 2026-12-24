@@ -1,6 +1,6 @@
-// What a preview says beside the request it compiled (preview.ts, catalog prompt.preview): the pack and the persona it was compiled under, each with
-// where it came from (the player's pick for the card, their default, the card's own) or that there is none and why, as a
-// new story of the card would take them (server library-picks.ts, the same rule the story's creation snapshots); and the
+// What a preview says beside the request it compiled (preview.ts, catalog prompt.preview): the pack (the player's default) and the
+// persona it was compiled under, with where that came from (the player's pick for the card, their default, the card's
+// own), or that there is none and why, as a new story of the card would take them (server library-picks.ts, the same rule the story's creation snapshots); and the
 // request's size in the unit the harness budgets in (tokens.ts), beside the recent transcript's against the player's
 // ceiling, which bounds that transcript alone, never the card or the rest of the request (budget.ts).
 import { Schema } from "effect"
@@ -10,11 +10,10 @@ import type { Rows } from "./layer.ts"
 import { tokens } from "./tokens.ts"
 
 export const PackUnder = Schema.Union([
-  Schema.Struct({ id: Schema.String, name: Schema.String, from: Schema.Literals(["pick", "default"]) }),
+  Schema.Struct({ id: Schema.String, name: Schema.String }),
   Schema.Struct({ none: Schema.String }),
 ]).annotate({
-  description:
-    "The writing pack: from pick, the one the player picked for this card; from default, the player's default pack. Or none, and why.",
+  description: "The writing pack a new story of the card takes: the player's default pack. Or none, and why.",
 })
 export type PackUnder = typeof PackUnder.Type
 
@@ -44,12 +43,10 @@ export const RequestSize = Schema.Struct({
 })
 export type RequestSize = typeof RequestSize.Type
 
-export const packUnder = ({ pack, local }: Rows): PackUnder => {
-  if (pack) return { id: pack.id, name: pack.name, from: local?.pack === undefined ? "default" : "pick" }
-  if (local?.pack === null) return { none: "the player set this card to no pack" }
-  if (local?.pack !== undefined) return { none: `the pack the player picked for this card, ${local.pack}, is gone` }
-  return { none: "the player has no default pack and picked none for this card, so a new story of it has none" }
-}
+export const packUnder = ({ pack }: Rows): PackUnder =>
+  pack
+    ? { id: pack.id, name: pack.name }
+    : { none: "the player has no default pack, so a new story of this card has none" }
 
 export const personaUnder = (card: Card, rows: Rows): PersonaUnder => {
   const { persona, useCard } = wornPersona(card, rows.persona)

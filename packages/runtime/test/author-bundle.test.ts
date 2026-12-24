@@ -20,7 +20,7 @@ const html = new TextEncoder().encode("<!doctype html><script>alert(1)</script>"
 /** The scaffold with one bundle catalog under faces/, naming `files`. */
 const cardText = (...files: string[]) =>
   Bun.YAML.stringify({
-    ...(Bun.YAML.parse(scaffold("ferry", "rp")) as object),
+    ...(Bun.YAML.parse(scaffold("ferry")) as object),
     catalogs: [
       { id: "faces", kind: "image", baseUrl: "faces", items: files.map((f, i) => ({ id: `f${i}`, variants: [f] })) },
     ],
@@ -39,7 +39,7 @@ const errors = (r: Awaited<ReturnType<typeof checkSource>>) =>
   r.report.diagnostics.filter((d) => d.level === "error").map((d) => [d.rule, d.message])
 
 test("a card without files is checked as it always was", async () => {
-  const text = scaffold("plain", "rp")
+  const text = scaffold("plain")
   const checked = await checkSource(textSource(text), "plain.yaml")
   assert.deepEqual(checked.report, checkCard(text))
   assert.deepEqual([checked.text, checked.assets], [text, []])

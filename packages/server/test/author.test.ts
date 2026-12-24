@@ -17,7 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schema } from "effect"
 
-const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
+const card = decodeCard(Bun.YAML.parse(scaffold("workshop")))
 
 const input = { card, select: ["fiction.setting"], intent: "mechanism" }
 const state = {

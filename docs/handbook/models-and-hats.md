@@ -17,11 +17,11 @@ Following Cherry Studio's format-first model layout, Effect Tavern keeps all fou
 
 Model-level capability overrides take precedence over format defaults. Never guess capabilities from a model's display name or vendor brand.
 
-| `Format`            | `tools` | `prefill` | `structured` | `reasoningBack` | Role normalization                                                                                                                                                    |
-| ------------------- | ------- | --------- | ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openai-compatible` | `true`  | `true`    | `"schema"`   | `true`          | Keeps interleaved `system` messages and assistant prefill when supported by the endpoint.                                                                             |
-| `anthropic`         | `true`  | `false`   | `"schema"`   | `false`         | Drops unsigned prior reasoning (and messages emptied by it); rewrites `system` messages after `assistant`/tool results (or without a leading system block) to `user`. |
-| `gemini`            | `true`  | `false`   | `"schema"`   | `true`          | Keeps the leading `system` block and rewrites later `system` messages to `user`.                                                                                      |
+| `Format`            | `tools` | `prefill` | `structured` | `reasoningBack` | Role normalization                                                                                                                            |
+| ------------------- | ------- | --------- | ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai-compatible` | `true`  | `true`    | `"schema"`   | `true`          | Keeps interleaved `system` messages and assistant prefill when supported by the endpoint.                                                     |
+| `anthropic`         | `true`  | `false`   | `"schema"`   | `false`         | Drops unsigned prior reasoning (and messages emptied by it); keeps the leading `system` block and rewrites later `system` messages to `user`. |
+| `gemini`            | `true`  | `false`   | `"schema"`   | `true`          | Keeps the leading `system` block and rewrites later `system` messages to `user`.                                                              |
 
 - `tools`: Native tool calling (required for `agent` stages, `Hat` tool handshakes, and `deliver: "tool"`).
 - `structured`: Transport for `direct` structured outputs—native JSON Schema (`"schema"`), forced tool (`"tool"`), or JSON object mode with prompt schema (`"json"`).

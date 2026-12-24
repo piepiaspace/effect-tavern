@@ -4,7 +4,7 @@ import { basename } from "node:path"
 import { Console, Context, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"
-import { checkSource, readCard, scaffold, templates, unreadable } from "../support/author.ts"
+import { checkSource, readCard, scaffold, unreadable } from "../support/author.ts"
 import { isZip, packCardZip, textSource, zipSource, type ReadSource } from "../src/bundle.ts"
 import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { playScenario, scenarioNoteText } from "../support/scenario.ts"
@@ -169,19 +169,15 @@ const init = Command.make(
   "init",
   {
     id: Argument.String("id").pipe(Argument.withDescription("card id; writes <id>.yaml in the current directory")),
-    template: Flag.Literals("template", templates).pipe(
-      Flag.withDefault("rp"),
-      Flag.withDescription("card template: rp | novel"),
-    ),
   },
-  ({ id, template }) =>
+  ({ id }) =>
     Effect.gen(function* () {
-      const content = yield* attempt(() => scaffold(id, template))
+      const content = yield* attempt(() => scaffold(id))
       const path = yield* here(`${id}.yaml`)
       yield* (yield* FileSystem.FileSystem).writeFileString(path, content, { flag: "wx" })
       yield* Console.log(`Created ${id}.yaml`)
     }),
-).pipe(Command.withDescription("Scaffold a new <id>.yaml card from one of the four coordinate templates"))
+).pipe(Command.withDescription("Scaffold a new <id>.yaml card"))
 const test = Command.make(
   "test",
   {

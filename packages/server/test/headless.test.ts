@@ -61,7 +61,7 @@ test("a host without a page serves the API alone", async () => {
       assert.equal((await http(remote, "/", "POST", invalid)).status, 400)
       assert.throws(() => lib.packs.put({ id: "p", name: 42 }))
       assert.equal((await http(remote, "/packs/p", "PUT", { name: 42 })).status, 400)
-      assert.equal((await http(remote, `/cards/${card.id}/local/pack`, "PUT", { pack: 42 })).status, 400)
+      assert.equal((await http(remote, `/stories/${remote}`, "PATCH", { pack: 42 })).status, 400)
 
       const greeting = { kind: "greet" }
       const localEvents = await collect(lib.submit(direct, greeting))

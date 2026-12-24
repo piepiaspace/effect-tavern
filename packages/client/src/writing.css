@@ -136,8 +136,6 @@
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: var(--space-3);
 }
-@media (width < 48rem) {
-}
 
 .writing-picks {
   display: flex;

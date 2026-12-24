@@ -455,39 +455,9 @@ const tree = (world: World) => {
       out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
     }),
   ).pipe(Command.withDescription("Remove an installed writing pack"))
-  const packUse = Command.make(
-    "use",
-    {
-      card: Argument.String("card").pipe(Argument.withDescription("installed card id")),
-      pack: Argument.String("pack").pipe(
-        Argument.withDescription("writing pack id to bind (omit to revert to library default)"),
-        Argument.optional,
-      ),
-      none: Flag.Boolean("none").pipe(
-        Flag.withDefault(false),
-        Flag.withDescription("disable writing packs on this card"),
-      ),
-    },
-    ({ card, pack, none }) =>
-      hosted(async (host, c) => {
-        if (none && Option.isSome(pack))
-          throw new InvalidRequest({ message: "--none conflicts with specifying a pack id" })
-        const target = none ? null : Option.isSome(pack) ? PackId.make(pack.value) : undefined
-        await host.packs.bindCard(card, target)
-        out(
-          c.json
-            ? JSON.stringify({ card, pack: target === undefined ? "default" : target })
-            : target === null
-              ? `${card}: writing pack disabled`
-              : target === undefined
-                ? `${card}: reverted to library default`
-                : `${card}: bound to ${target}`,
-        )
-      }),
-  ).pipe(Command.withDescription("Bind one writing pack to a card, disable it (--none), or revert to default"))
   const pack = Command.make("pack").pipe(
-    Command.withDescription("Writing packs: check offline, list, install, export, remove, bind to a card"),
-    Command.withSubcommands([packCheckCommand, packList, packInstall, packExport, packRemove, packUse]),
+    Command.withDescription("Writing packs: check offline, list, install, export, remove"),
+    Command.withSubcommands([packCheckCommand, packList, packInstall, packExport, packRemove]),
   )
 
   const depotId = Argument.String("library").pipe(Argument.withDescription("card library id (see depot list)"))
@@ -581,7 +551,7 @@ const tree = (world: World) => {
     `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}`,
   ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, do, export, policy, window, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, policy, pack, window, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -696,6 +666,29 @@ const tree = (world: World) => {
           "Show each stage’s policy, resolved mode and source at the story head. Set a mode or use card to clear the override.",
         ),
       ),
+      Command.make(
+        "pack",
+        {
+          id: storyId,
+          pack: Argument.String("pack").pipe(
+            Argument.withDescription("writing pack id to use (omit to show the story's)"),
+            Argument.optional,
+          ),
+          none: Flag.Boolean("none").pipe(Flag.withDefault(false), Flag.withDescription("use no writing pack")),
+        },
+        ({ id, pack, none }) =>
+          hosted(async (host, c) => {
+            if (none && Option.isSome(pack))
+              throw new InvalidRequest({ message: "--none conflicts with specifying a pack id" })
+            const story = StoryId.make(id)
+            const row =
+              none || Option.isSome(pack)
+                ? await host.setPack(story, Option.isSome(pack) ? PackId.make(pack.value) : null)
+                : (await host.list()).find((s) => s.id === story)
+            if (!row) throw new Error(`no story ${id}`)
+            out(c.json ? JSON.stringify({ id, pack: row.pack }) : `Story ${id}\t${row.pack ?? "none"}`)
+          }),
+      ).pipe(Command.withDescription("Show a story's writing pack, change it, or use none (--none)")),
       Command.make("window", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
           // the window a line at the head would read, as the story's view carries it (resolved on the server)

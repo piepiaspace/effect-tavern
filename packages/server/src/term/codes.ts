@@ -21,7 +21,6 @@ export const ServerCode = Schema.Literals([
   "card-exists",
   "card-invalid",
   "pack-invalid",
-  "cannot-reuse-story",
   "card-changed",
   "media-missing",
   "no-depot",

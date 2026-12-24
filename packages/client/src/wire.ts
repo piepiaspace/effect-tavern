@@ -43,7 +43,6 @@ import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import {
-  acceptListing,
   fetchStories,
   patchStoryRow,
   patchStoryStanding,
@@ -195,12 +194,15 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
   if (!(synced && patchStoryRow(synced.story))) await fetchStories() // fallback: the row's last line and size follow
 }
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
-/** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
+/** On the card's page with no story to show: the card as a new story would take it. The tab's own story while nothing
+ *  is in it is the one Begin opens, so the page and its tools stand on that story. */
+export const cardAlone = (t: Tab): boolean =>
+  onCardPage(t) && (registry.get(stories)?.current !== t.story || registry.get(log).nodes.size > 0)
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
   if (t.card === null) return
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
-  await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
+  await (own && !cardAlone(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
 const activeTab = () => activeOf(registry.get(tabs))
 /** The open story's view read again once its head may have moved (its runs over, a branch dropped): the plan the view
@@ -325,7 +327,7 @@ export const deletePersona = (id: string): Promise<void> =>
 export const pendingLocalWrite = () => pendingAssetWrite("local")
 /** Apply each edit to the last acknowledged local row for `cardId`, including edits queued in the same blur/click sequence. */
 type LocalMetadata = Pick<Local, "tags" | "persona">
-/** The card view wears the row's pack, names and persona: a write of those reports to the stage, a tags-only one does
+/** The card view wears the row's names and persona: a write of those reports to the stage, a tags-only one does
  *  not (the view's `local` is replaced in place). */
 const writeLocal = (
   cardId: CardId,
@@ -361,13 +363,6 @@ export const putLocalMetadata = (
     },
     { reports },
   )
-export const pickLocalPack = (card: CardId, pack?: PackId | null, reuseStory?: StoryId): Promise<void> =>
-  writeLocal(card, () =>
-    req("PUT /cards/:id/local/pack", { params: { id: card }, payload: { pack, reuseStory } }),
-  ).then(() => (reuseStory === undefined ? undefined : fetchStories()))
-/** At Begin a reused empty story takes the same current card preference as a newly created story. */
-export const useCardPack = async (id: StoryId) =>
-  acceptListing(await req("PUT /stories/:id", { params: { id }, payload: { useCardPack: true } }))
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
