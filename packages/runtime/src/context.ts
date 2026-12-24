@@ -195,10 +195,11 @@ export interface RetrievalUnit extends Unit {
   excerpt?: string
   sections?: readonly RetrievalLabel[]
 }
-/** What lookup can read this turn: the whole pool when it fits, else counts and the top 8 input matches. */
+/** What lookup can read this turn: the whole pool when it fits, else counts, the judged entries the budget holds (a
+ *  judge is a criterion no search term meets: it stays out of the index) and the top 8 input matches. */
 export type Catalog =
   | { complete: true; units: Unit[] }
-  | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
+  | { complete: false; counts: Partial<Record<Source, number>>; judged: Unit[]; matched: Unit[] }
 // Catalog budgets limit the slow prompt display. Decision requests have separate limits in lookup-triage.ts.
 const CATALOG_UNITS = 256
 /** A direct lookup sees only what this lists, so it holds 240 entries with 100-character summaries (#366). The agent
@@ -227,6 +228,7 @@ export const catalogBlock = (c: Catalog) =>
         )
           .map(([s, n]) => `${n} from ${s}`)
           .join(", ")}`,
+        ...(c.judged.length ? ["With a judge:", ...c.judged.map(lineOf)] : []),
         ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
       ].join("\n")
 
@@ -236,19 +238,9 @@ export const contextLookup = (
   injected: readonly DeliverySnapshot[],
   scope?: ReadonlySet<string>,
 ) => {
-  const byId = new Map<string, Resource>()
+  const byId = new Map<string, Resource>(resources.map((r) => [r.resourceId, r]))
   const sectionsByParent = new Map<string, Resource[]>()
-  for (const r of resources) {
-    byId.set(r.resourceId, r)
-    if (r.of !== undefined) {
-      let list = sectionsByParent.get(r.of)
-      if (!list) {
-        list = []
-        sectionsByParent.set(r.of, list)
-      }
-      list.push(r)
-    }
-  }
+  for (const r of resources) if (r.of) sectionsByParent.set(r.of, [...(sectionsByParent.get(r.of) ?? []), r])
   const emptyModelFace = (r: Resource) => !r.of && r.access.model && !r.text.trim()
   const preheld = resources.filter((r) => inStandingHead(r) || emptyModelFace(r))
   const held = new Map([...injected, ...preheld].map((s) => [s.resourceId, s]))
@@ -424,7 +416,10 @@ export const contextLookup = (
       return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
-    return { complete: false, counts, matched: query.trim() ? search(query) : [] }
+    let room = CATALOG_CHARS[execution] // judged entries in order, until one no longer fits
+    const judged = all.filter((u) => u.judge && (room -= lineOf(u).length + 1) >= 0)
+    const matched = query.trim() ? search(query).filter((x) => !judged.some((u) => u.resourceId === x.resourceId)) : []
+    return { complete: false, counts, judged, matched }
   }
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {

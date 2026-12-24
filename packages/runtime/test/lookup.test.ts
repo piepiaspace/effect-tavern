@@ -250,6 +250,32 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   assert.ok(out.includes("card:entry0"))
 })
 
+test("An incomplete catalog lists its judged entries whatever the input", () => {
+  const big = Array.from({ length: 240 }, (_, i) =>
+    loreResource(
+      {
+        id: `e${i}`,
+        summary: "s".repeat(100),
+        layers: ["body"],
+        ...(i === 7 && { judge: "Is the caravan crossing the ford at night?" }),
+      },
+      1,
+    ),
+  )
+  const l = contextLookup(big, [])
+  const quiet = l.catalog("Go on.", "agent")
+  assert.equal(quiet.complete, false)
+  assert.deepEqual(!quiet.complete && quiet.judged.map((u) => u.resourceId), ["card:e7"])
+  assert.ok(
+    catalogBlock(quiet).includes(
+      "card:e7 | " + "s".repeat(100) + " [judge: Is the caravan crossing the ford at night?]",
+    ),
+  )
+  // a judged entry listed above is not listed again among the matches
+  const named = l.catalog("e7", "agent")
+  assert.ok(!named.complete && named.matched.length > 0 && named.matched.every((u) => u.resourceId !== "card:e7"))
+})
+
 test("A direct catalog lists 240 entries with 100-character summaries, where the agent loop's is cut (#366)", () => {
   const wide = Array.from({ length: 240 }, (_, i) =>
     loreResource({ id: `wide${i}`, summary: "s".repeat(100), layers: ["body"] }, 1),
