@@ -18,12 +18,12 @@ export const signedOnly = (m: Message): Message | undefined => {
   return content.length ? { ...m, content } : undefined
 }
 
-/** Wire placement. Anthropic takes a mid-conversation system message only directly after a user message (verified live:
- *  400 after assistant or tool_result), and @ai-sdk/anthropic hoists the first system block to top-level `system` when
- *  no leading system block opened the prompt (`head === 0`); those go out as `user`, content unchanged, while leading
- *  system messages (the head) stay untouched. Gemini takes system messages only as the leading run (they become
- *  systemInstruction; @ai-sdk/google throws on any later one), so every system message after the first non-system one
- *  goes out as user, content unchanged. */
+/** Wire placement. Anthropic and Gemini take system messages only as the leading run (top-level `system` /
+ *  `systemInstruction`): Claude 4.x models reject mid-conversation `role: "system"` with 400 ("role 'system' is not
+ *  supported on this model"), third-party Anthropic-compatible gateways often lack the `mid-conversation-system` beta,
+ *  and `@ai-sdk/google` throws on any system message after the leading run. So on both formats every system message
+ *  after the first non-system one goes out as `user`, content and cache breakpoints unchanged, while leading system
+ *  messages stay untouched. */
 export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean): Message[] => {
   const messages: Message[] = []
   for (const m of assembled) {
@@ -37,13 +37,6 @@ export const wire = (format: Format, assembled: readonly Message[], prefill?: bo
       "request ends in an assistant message, and this connection does not take a prefill (capabilities.prefill is false): end the hat's tail in a user or system message",
     )
   const head = messages.findIndex((m) => m.role !== "system")
-  return messages.map((msg, i) => {
-    if (msg.role !== "system") return msg
-    const prev = messages[i - 1]?.role
-    const rewrite =
-      format === "anthropic"
-        ? head === 0 || prev === "assistant" || prev === "tool"
-        : format === "gemini" && head >= 0 && i > head
-    return rewrite ? { ...msg, role: "user" } : msg
-  })
+  if (format === "openai-compatible" || head < 0) return messages
+  return messages.map((msg, i) => (msg.role === "system" && i > head ? { ...msg, role: "user" } : msg))
 }

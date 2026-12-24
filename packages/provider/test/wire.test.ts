@@ -24,11 +24,8 @@ const seq: Message[] = [
 ]
 const roles = (ms: Message[]) => ms.map((m) => m.role)
 
-test("anthropic: only the system directly after the assistant becomes user", () => {
-  assert.deepEqual(roles(wire("anthropic", seq)), ["system", "user", "system", "assistant", "user"])
-})
-
-test("gemini: the leading system stays, both mid systems become user", () => {
+test("anthropic and gemini: the leading system stays, all mid systems become user", () => {
+  assert.deepEqual(roles(wire("anthropic", seq)), ["system", "user", "user", "assistant", "user"])
   assert.deepEqual(roles(wire("gemini", seq)), ["system", "user", "user", "assistant", "user"])
 })
 
