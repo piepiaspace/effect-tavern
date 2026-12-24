@@ -112,6 +112,7 @@ const found = await memory.retrieve(anchor, {
   turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves (with no line, only judged entries and dormant notes)
   budget: { ceiling: 64_000 }, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
   input: { text: "Make camp by the ford." },
+  execution: "agent", // read entry bodies before choosing, as a story's lookup does by default; a stage call alone defaults to "direct"
 })
 
 // 3. Compile the exact narrate prompt with world state, interlude facts, and retrieved context
