@@ -128,8 +128,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       saved = { ...saved, names: body.names }
       return Response.json(saved)
     }
-    if (init?.method === "PUT" && path === "/stories/3") return Response.json(listing())
-    if (init?.method === "PATCH" && path === "/stories/3") {
+    if (init?.method === "POST" && path === "/stories") {
+      storyRow = { ...storyRow, id: StoryId.make(4), pack: shared.id, policy: null }
+      return Response.json(listing())
+    }
+    if (init?.method === "PUT" && /^\/stories\/\d+$/.test(path)) return Response.json(listing())
+    if (init?.method === "PATCH" && /^\/stories\/\d+$/.test(path)) {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       if ("policy" in body && policyWrite) await withheld(policyWrite)
       if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
@@ -613,6 +617,31 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     check(
       storyRow.pack === null && activeOf(tabs()).page === "reader",
       "Begin opens the empty story on the pack picked for it",
+    )
+    // A card with no stories yet can still pick a pack on Writing: it pre-attaches an empty story that Begin reuses.
+    registry.set(stories, { current: null, stories: [] })
+    registry.set(log, L.of())
+    edit({ card: CardId.make("blank"), story: null, page: "writing", under: ["timeline", "card"] })
+    registry.set(card, view(false))
+    await quiet()
+    await choose("备选包")
+    check(
+      activeOf(tabs()).page === "writing" &&
+        activeOf(tabs()).story === StoryId.make(4) &&
+        JSON.stringify(activeOf(tabs()).under) === '["card"]' &&
+        storyRow.pack === "other" &&
+        registry.get(card)?.pack === "other",
+      "a pack picked with no story is kept on a new empty one, and the page shows it",
+    )
+    edit({ page: "card", under: [] })
+    await quiet()
+    await act(t("card.begin"), "press")
+    check(
+      activeOf(tabs()).page === "reader" &&
+        activeOf(tabs()).story === StoryId.make(4) &&
+        storyRow.pack === "other" &&
+        writes.filter((w) => w.path === "/stories").length === 1,
+      "Begin opens that story on the picked pack and makes no other",
     )
   } finally {
     dispose()

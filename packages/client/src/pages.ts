@@ -364,7 +364,10 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
 }
 /** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
  *  the player left meanwhile: the caller must not greet the story they are on now. */
-const newStory = async (card: CardId): Promise<StoryId | null> => {
+const newStory = async (
+  card: CardId,
+  keep: (under: Tab["under"]) => Tab["under"] = () => [],
+): Promise<StoryId | null> => {
   const made: { id: StoryId | null } = { id: null }
   await navigate(async (valid) => {
     const listing = await wire.newStory(card)
@@ -375,11 +378,17 @@ const newStory = async (card: CardId): Promise<StoryId | null> => {
     acceptListing(listing)
     await reading.activate(listing.current)
     if (!valid()) return
-    edit({ story: listing.current, card, chat: null, under: [] })
+    edit({ story: listing.current, card, chat: null, under: keep(tab().under) })
     made.id = listing.current
   })
   return made.id
 }
+/** An empty story of `card` made before Begin, which then opens it: what a writing pack picked with no story is kept
+ *  on. The pages under stay, less those of the story the tab was on (its timeline, a turn): the new one has none. */
+export const prepareStory = (card: CardId): Promise<StoryId | null> =>
+  newStory(card, (under) =>
+    under.filter((p) => p !== "timeline" && p !== "status" && (typeof p !== "object" || "story" in p)),
+  )
 /** The opening sent to `story`: true once its node is on the timeline, false when another story took the slots.
  *  Rejects when the turn failed. A lost stream ends in one of these too (turn.ts `reconnect`). Not awaited inside
  *  `navigate`: the player can go elsewhere meanwhile. */
