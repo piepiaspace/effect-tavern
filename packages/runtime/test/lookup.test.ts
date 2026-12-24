@@ -323,9 +323,11 @@ test("lookup can commit directly against the native schema even with a complete 
   const tools = f.lookup[0].tools
   assert.deepEqual(
     tools?.map((t) => t.name),
-    ["lore_search", "lore_read", "history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
+    ["lore_search", "lore_read", "history_search", "history_read", "state_diff", "code_run", "commit"],
   )
-  assert.match(JSON.stringify(tools?.at(-1)), /recallNotes/)
+  assert.doesNotMatch(JSON.stringify(tools?.at(-1)), /recallNotes|citeLeads/)
+  assert.doesNotMatch(JSON.stringify(f.lookup[0].prompt), /recallNotes|namespace notes/)
+  assert.match(JSON.stringify(f.lookup[0].prompt), /at most 8 resource slots/)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:a"],
@@ -351,7 +353,7 @@ test("the last step keeps code_run on the wire and says it will not run, even af
     assert.match(JSON.stringify(o.prompt.at(-1)), /last step: .*code_run will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["lore_search", "lore_read", "history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
+      ["lore_search", "lore_read", "history_search", "history_read", "state_diff", "code_run", "commit"],
     )
     return deliver(["card:a"])
   })

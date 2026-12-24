@@ -1,7 +1,5 @@
-// Unified pre-turn decision funnel (`prepareTurn`):
-// 1. 0-LLM pre-checks (BoundDecision lookup + gate offers) -> needLookup
-// 2. 0ms pass-through when !needLookup
-// 3. One lookup stage with optional read-only probes before submission
+// One pre-turn lookup. Skip empty scopes, try decision triage where applicable, then allow read-only probes.
+// Only a validated selection can deliver resources and note bodies.
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
 import { Effect, Option, Schema } from "effect"
 import {
@@ -41,10 +39,10 @@ import type { CommitCheck } from "../stage-execution.ts"
 import { dataStageFor } from "./data-stage.ts"
 import { lastScene, type ContextEngineDeps } from "./shared.ts"
 
-const LookupOutput = Schema.Struct({
-  deliver: Schema.Array(Schema.String),
-  recallNotes: Schema.optionalKey(Schema.Array(Schema.String)),
-})
+// Each combination has a stable schema for the provider's decoder cache.
+const deliver = Schema.Array(Schema.String)
+const entriesOnly = Schema.Struct({ deliver })
+const withNotes = Schema.Struct({ deliver, recallNotes: Schema.optionalKey(deliver) })
 
 /** What a turn reads before its lookup: what the player invoked (each a resource they may read), delivered frozen at
  *  what is resident; a rerun (`base`) keeps its own deliveries and adds what it newly invokes. */
@@ -208,7 +206,13 @@ const documentOf = (
       derived:
         args.execution === "agent" ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
       history: r.standing,
-      hostApi: codeMode ? hostApi("lookup", sources) : undefined,
+      hostApi: codeMode
+        ? hostApi("lookup", {
+            history: sources?.history !== false,
+            state: sources?.state !== false,
+            notes: sources?.notes !== false && r.notes.size > 0,
+          })
+        : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
       catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct")),
     }),
@@ -404,7 +408,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
           documentOf(deps, args, reading, latest([...resident, ...deliveries]), codeMode)
-        const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<ValidatedSelection> => {
+        const validateCommit = (val: typeof withNotes.Type): CommitCheck<ValidatedSelection> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)
           if (!check.ok) return { ok: false, message: check.message }
@@ -438,11 +442,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             compiled: compiledState,
             ...(deps.settleTurn && { settleTurn: deps.settleTurn }),
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-            notes: deps.sources?.notes === false ? undefined : recallNotes,
+            notes: recallNotes.size && deps.sources?.notes !== false ? recallNotes : undefined,
             lookup,
           },
           decided: decisionFailed ? "off" : decider,
-          schema: LookupOutput,
+          schema: recallNotes.size ? withNotes : entriesOnly,
           validateCommit,
           direct: () => Effect.succeed(messages(false)),
         })

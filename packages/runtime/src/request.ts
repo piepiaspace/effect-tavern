@@ -38,7 +38,7 @@ import { expand } from "./names.ts"
 import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
 import {
-  CODE_MODE_PROMPTS,
+  lookupTask,
   NARRATE_AGENT,
   polishTask,
   recordTask,
@@ -667,7 +667,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
             ...noteLine(c.input),
           ),
-          tagged("input", inputText(c.input), a.agent ? CODE_MODE_PROMPTS.lookupAgent : CODE_MODE_PROMPTS.lookupObj),
+          tagged("input", inputText(c.input), lookupTask(a)),
         ],
         traces: [],
         omitted,

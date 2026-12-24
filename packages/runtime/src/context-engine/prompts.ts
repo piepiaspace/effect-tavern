@@ -67,38 +67,42 @@ export const hostApi = (
   return hostDeclaration(spaces)
 }
 
-const DREAM_CORE = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. Keep the story's long-term notes: what later scenes will need once the turns in <turns> are out of the narrator's sight.
+const dreamTask = (
+  delivery: string,
+) => `This is an off-stage request, not the player's line: do not continue the scene or answer in character. Keep the story's long-term notes: what later scenes will need once the turns in <turns> are out of the narrator's sight.
 1. Verify. Check the notes the new turns touch, directly or sideways (another name, an object, a consequence), against what the turns now show. When a note was wrong or the story has turned it, rewrite it and keep the turn: what was believed, and what is known now. What one character claims, or a question the story leaves open, stays open: keep both sides rather than settle it.
 2. Enrich. Keep what the turns establish and later scenes will need: commitments, how relationships changed, facts about people, places and things, open threads. Leave out what the standing context or <state> already holds, passing moods, a passer-by's small talk, and anything the text does not establish. When nothing of the kind happened, change nothing.
 3. Organize. A note is one subject, under a key of one to four names joined by "/", in the story's own language. Keep a subject under the key it already has; when two notes hold one subject, write it under one and forget the other. Point to a related note with [[its/key]]. A longer note opens with where things stand now, then how they came to be; past 16 KiB, split it into linked notes.
-A note you write replaces the one under its key whole, so carry over what still holds. \`summary\`: one line of at most 200 characters, enough to tell whether the note is worth opening. \`body\`: the facts, plainly. \`turnRefs\`: use the numeric node IDs in <turn id="…"> or existing note references. Never use turn ordinals. Include at least one ID. \`forget\`: keys of notes that no longer hold or were merged into another.`
+A note you write replaces the one under its key whole, so carry over what still holds. \`summary\`: one line of at most 200 characters, enough to tell whether the note is worth opening. \`body\`: the facts, plainly. \`turnRefs\`: use the numeric node IDs in <turn id="…"> or existing note references. Never use turn ordinals. Include at least one ID. \`forget\`: keys of notes that no longer hold or were merged into another.\n${delivery}`
 
 /** A dream in one answer: it rewrites only the notes whose bodies it was shown. */
-export const DREAM = `${DREAM_CORE}
-Do not rewrite an existing note unless its body is in <note_bodies>.
-Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when nothing needs keeping.`
+export const DREAM = dreamTask(`Do not rewrite an existing note unless its body is in <note_bodies>.
+Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when nothing needs keeping.`)
 
 /** A dream in the sandbox: it reads what it needs, and rewrites only notes it read whole. */
-export const DREAM_AGENT = `${DREAM_CORE}
-Call \`commit\` directly if you have enough information. Before rewriting a note read its whole body in this session with \`notes_read\`. Use the available tools to verify earlier turns. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`
+export const DREAM_AGENT = dreamTask(
+  `Call \`commit\` directly if you have enough information. Before rewriting a note read its whole body in this session with \`notes_read\`. Use the available tools to verify earlier turns. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`,
+)
 
 /** The first of a dream's two answers, when the notes are too many to show whole: which to open. */
 export const DREAM_PICK = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The turns in <turns> are new since the story's notes were last kept. From <notes>, pick the notes these turns touch, directly or sideways (another name, an object, a consequence), that should be checked against them or extended.
 Answer with one JSON object and nothing else: {"inspect":string[]}, the keys most relevant first; an empty list when none.`
 
-const lookupTask = (delivery: string) =>
+export const lookupTask = (ask: { agent?: boolean; notes?: readonly string[] }) =>
   `Choose context for this turn from <recent_scenes> and <input> when present. ` +
   `An entry's title and summary give subject context; its [judge: ...] replaces default relevance and must hold for the scene and any supplied input. A name alone does not pass it. A child #section of an unheld judged entry also requires its parent's judge. ` +
   `Select other entries or #sections when the input or player note directly or indirectly involves them. Use <recent_scenes> to resolve references and ignore details left behind or declined. ` +
-  `Select a dormant note in <notes> when it helps interpret the current scene or input. ${delivery}`
+  "When a relationship matters, include its source alongside the target so the narrator can see the evidence. " +
+  (ask.agent
+    ? "Use the available tools only for missing evidence. Reads deliver nothing. Call `commit` with "
+    : "Return ") +
+  "the resource IDs in `deliver` (an empty array if none), at most 8 resource slots including each unheld parent of a selected #section. " +
+  (ask.notes?.length
+    ? "Select a dormant note in <notes> when it helps interpret the current scene or input. Put up to 8 such keys in optional `recallNotes`. "
+    : "") +
+  "Never reply to <input>, write dialogue, or continue the story."
 
-export const CODE_MODE_PROMPTS = {
-  lookupObj: lookupTask(
-    `Return the catalog resource IDs to deliver in \`deliver\` and any note keys from <notes> to recall in \`recallNotes\` (empty arrays when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
-  ),
-  lookupAgent: lookupTask(
-    `Use the available tools only for missing evidence. Reads deliver nothing. Call \`commit\` with \`deliver\` (an empty array if none) and optional \`recallNotes\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
-  ),
+const CODE_MODE_PROMPTS = {
   recordAgent:
     "Use state_validate to check a sparse draft if needed. Call commit with only the state changes and events established in <scene>.",
   recordCode:

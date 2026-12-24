@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { contextLookup, freeze, type Resource, type RetrievalUnit } from "../src/context.ts"
 import { ResourceId } from "../src/ids.ts"
 import { HI, LOOKUP_LO } from "../src/decision-thresholds.ts"
-import { CODE_MODE_PROMPTS, hostApi } from "../src/context-engine/prompts.ts"
+import { lookupTask, hostApi } from "../src/context-engine/prompts.ts"
 import {
   buildLookupQuestions,
   evaluateLookupPlan,
@@ -440,7 +440,7 @@ test("context lookup keeps excerpts out of catalog and search results", () => {
 })
 
 test("slow lookup prompts preserve subject context and the parent judge contract", () => {
-  for (const prompt of [CODE_MODE_PROMPTS.lookupObj, CODE_MODE_PROMPTS.lookupAgent]) {
+  for (const prompt of [lookupTask({}), lookupTask({ agent: true })]) {
     assert.match(prompt, /title and summary give subject context/)
     assert.match(prompt, /\[judge: \.\.\.\] replaces default relevance/)
     assert.match(prompt, /A name alone does not pass it/)
