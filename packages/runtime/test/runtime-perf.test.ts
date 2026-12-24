@@ -167,7 +167,7 @@ test("contextLookup incremental searchIndex updates match fresh lookup after rea
   const lookup = contextLookup(resources, [])
 
   // Build searchIndex first
-  assert.equal(lookup.search("harbor").length, 2)
+  assert.equal(lookup.search("harbor").matched, 2)
 
   // Read parent face of harbor (it still has 2 unread sections -> stays resident in searchIndex)
   assert.equal(lookup.read(["card:harbor"]).ok, true)
@@ -185,7 +185,7 @@ test("contextLookup incremental searchIndex updates match fresh lookup after rea
 
   // Reading the last entry empties the search index.
   assert.equal(lookup.read(["card:citadel"]).ok, true)
-  assert.deepEqual(lookup.search("harbor"), [])
+  assert.deepEqual(lookup.search("harbor"), { hits: [], matched: 0, truncated: false })
 })
 
 test("stageView reuses derived settleTurn, matches full replay, and tailModelTranscript matches slice(-limit)", () => {

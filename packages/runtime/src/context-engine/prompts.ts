@@ -26,22 +26,27 @@ const HOST_TS = {
     function diff(sinceNodeId?: number | null): Promise<ReadonlyArray<{ op: "add" | "remove" | "replace"; path: string; value?: unknown }>>;
   }`,
   lore: `  namespace lore {
-    function catalog(): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; judge?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string; summary?: string }> }>>;
-    function search(query: string, limit?: number): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; judge?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string }> }>>;
+    type Label = { resourceId: string; title: string; summary?: string };
+    type Entry = Label & { judge?: string; resident?: true; sections?: readonly Label[] };
+    function catalog(): Promise<readonly Entry[]>;
+    /** matched counts entries before limit. If truncated, narrow the query or raise limit from 8 to 16. */
+    function search(query: string, limit?: number): Promise<{ hits: readonly Entry[]; matched: number; truncated: boolean }>;
     function read(ids: ReadonlyArray<string>): Promise<Record<string, string>>;
   }`,
   history: `  namespace history {
+    type Turn = { nodeId: number; turn: number; input: string; told?: string[]; prose: string; truncated?: boolean };
     /** Newest turns, oldest first; fewer than asked when together they exceed 32 KiB. */
-    function recent(turns?: number): Promise<ReadonlyArray<{ nodeId: number; turn: number; input: string; told?: string[]; prose: string; truncated?: boolean }>>;
+    function recent(turns?: number): Promise<readonly Turn[]>;
     /** Turns that hold every whitespace-separated term of the query; "quote" a phrase to keep it whole. */
     function search(query: string, opts?: number | { limit?: number; cursor?: string; maxBytes?: number }): Promise<{ anchorNodeId: number | null; hits: ReadonlyArray<{ nodeId: number; turn: number; kind: "input" | "note" | "reply" | "told"; snippet: string }>; nextCursor?: string; truncated: boolean }>;
-    function window(aroundNodeId: number, opts?: { before?: number; after?: number; maxBytes?: number }): Promise<{ anchorNodeId: number | null; aroundNodeId: number; turns: ReadonlyArray<{ nodeId: number; turn: number; input: string; note?: string; told?: string[]; prose: string; truncated?: boolean }>; truncated: boolean }>;
+    function window(aroundNodeId: number, opts?: { before?: number; after?: number; maxBytes?: number }): Promise<{ anchorNodeId: number | null; aroundNodeId: number; turns: ReadonlyArray<Turn & { note?: string }>; truncated: boolean }>;
   }`,
   notes: `  /** What this branch has learned and kept, by key ("a/b/c"); turnRefs are nodeIds, readable with history.window. */
   namespace notes {
-    function list(prefix?: string): Promise<{ notes: ReadonlyArray<{ key: string; summary: string; turnRefs: ReadonlyArray<number>; updatedAtTurn: number }>; truncated: boolean }>;
+    type Listing = { notes: ReadonlyArray<{ key: string; summary: string; turnRefs: readonly number[]; updatedAtTurn: number }>; truncated: boolean };
+    function list(prefix?: string): Promise<Listing>;
     /** Notes that hold every term of the query in their key, summary or body, newest first. */
-    function search(query: string): Promise<{ notes: ReadonlyArray<{ key: string; summary: string; turnRefs: ReadonlyArray<number>; updatedAtTurn: number }>; truncated: boolean }>;
+    function search(query: string): Promise<Listing>;
     function read(keys: ReadonlyArray<string>): Promise<ReadonlyArray<{ key: string; body: string; turnRefs: ReadonlyArray<number>; truncated?: boolean }>>;
   }`,
   decide: `  function decide(

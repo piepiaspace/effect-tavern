@@ -75,6 +75,10 @@ In `agent` mode, `stageTools` exposes a fixed key-ordered reader set across step
 
 Plain assistant text never settles an agent stage. Tool outputs exceeding `maxToolResultBytes` (`16,384` UTF-8 bytes) return `{ ok: false, code: "result_too_large" }` instead of truncating silently, keeping `dream`'s full-read guard intact. Stopping a turn aborts and drains the stream, keeping any valid prose prefix already decoded from `deliver({ text })` as `proseStatus: "stopped"`.
 
+`lore_search` and `host.lore.search(query, limit?)` return `{ hits, matched, truncated }`. `matched` counts all readable entries matching the query before the limit (default 8, maximum 16). Multiple matching sections of one entry count once. When `matched > hits.length`, `truncated` is true. Narrow a broad query or raise the limit to see more hits.
+
+Partial catalogs show how many suggested entries, entries with a judge, and input matches are visible out of each group's total. An entry listed once counts toward every group it belongs to. A complete set of literal matches can still leave other entries to explore.
+
 ## Replay and branching
 
 | Operation                | Target                                     | Kept from the turn                                                                                  | Re-runs from                                                   |

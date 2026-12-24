@@ -227,7 +227,7 @@ test("Recoverable permission errors return to the model; forbidden text never re
 
 // A huge catalog is incomplete: the first request carries the counts by source and the host's top 8 for the input,
 // never the whole list, and the decision model is never asked (#168).
-test("A huge catalog is incomplete: the first request carries the counts by source and the host's top 8 for the in", async () => {
+test("a large catalog, native lore_search and Code Mode report the same full match count", async () => {
   const large = Array.from({ length: 2000 }, (_, i) => ({ ...lore(`entry${i}`), title: `Shared hook ${i}.` }))
   let asked = 0
   const never = fakeDecision(() => {
@@ -236,7 +236,11 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   })
   const f = fixture(
     large,
-    (_, n) => (n === 0 ? runCode('return await host.lore.search("shared")') : deliver([])),
+    (_, n) => {
+      if (n === 0) return { text: "", toolCalls: [{ name: "lore_search", input: { query: "shared" } }] }
+      if (n === 1) return runCode('return await host.lore.search("shared", 16)')
+      return done
+    },
     () => never,
   )
   await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "shared hook" } }))
@@ -245,10 +249,37 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   const first = JSON.stringify(f.lookup[0])
   assert.ok(first.length < 16000)
   assert.ok(first.includes("2000 entries available, too many to list. By source: 2000 from card"))
+  assert.ok(first.includes("Matching <input> (8 of 2000):"))
   assert.ok(first.includes("card:entry0 | Shared hook 0.") && first.includes("card:entry7 "))
   assert.ok(!first.includes("card:entry8 ") && !first.includes("entry1999"))
-  const out = JSON.stringify(f.lookup[1].prompt)
-  assert.ok(out.includes("card:entry0"))
+  const results = f.lookup[2].prompt.filter((m) => m.role === "tool")
+  assert.equal(results.length, 2)
+  for (const [i, tool] of results.entries()) {
+    const part = (tool.content as readonly { output: { value: string } }[])[0]
+    const { hits, matched, truncated } = JSON.parse(part.output.value).value
+    assert.equal(hits.length, i === 0 ? 8 : 16)
+    assert.equal(hits[0].resourceId, "card:entry0")
+    assert.equal(matched, 2000)
+    assert.equal(truncated, true)
+  }
+})
+
+test("partial catalog counts each visible parent once, even for matches beyond the top eight", () => {
+  const entries = Array.from({ length: 260 }, (_, i) =>
+    loreResource({ id: "e" + i, layers: [i < 10 ? "Harbor" : "Inland"], ...(i === 9 && { judge: "At sea?" }) }, 1),
+  )
+  const lookup = contextLookup(entries, [])
+  const { suggested } = checkLeads(lookup, [entries[0], entries[9], entries[9]])
+  const view = lookup.catalog("Harbor", "agent", suggested)
+  assert.ok(!view.complete)
+  const block = catalogBlock(view)
+  assert.ok(block.includes("Suggested entries (2 of 2):"))
+  assert.ok(block.includes("With a judge (1 of 1)"))
+  assert.ok(block.includes("Matching <input> (9 of 10):"))
+  assert.equal(view.matched.length, 7)
+  assert.equal(block.match(/card:e9 /g)?.length, 1)
+  assert.ok(catalogBlock(lookup.catalog("missing", "agent")).includes("Matching <input> (0 of 0)"))
+  assert.ok(!catalogBlock(lookup.catalog("", "agent")).includes("Matching <input>"))
 })
 
 test("An incomplete catalog lists its judged entries whatever the input", () => {
@@ -360,12 +391,14 @@ test("a full list of leads leaves room for unlisted judges within both catalog b
   const judges = Array.from({ length: 200 }, (_, i) =>
     loreResource({ id: "rule" + i, judge: "Does the tide matter?", summary: "j".repeat(215), layers: ["Body"] }, 1),
   )
+  const omitted = loreResource({ id: "bell", title: "B".repeat(150), summary: "s".repeat(240), layers: ["Chime"] }, 1)
   for (const mode of ["agent", "direct"] as const) {
-    const late = contextLookup([...ranked, judges[0]], [])
+    const late = contextLookup([...ranked, judges[0], omitted], [])
     const tail = checkLeads(late, [...ranked, judges[0]])
-    const catalog = late.catalog("Continue.", mode, tail.suggested)
+    const catalog = late.catalog("Chime", mode, tail.suggested)
     assert.ok(!catalog.complete)
     assert.equal(catalog.judged[0]?.resourceId, "card:rule0")
+    assert.ok(catalogBlock(catalog).includes("Matching <input> (0 of 1)"))
     assert.ok(catalogBlock(catalog).length <= CATALOG_CHARS[mode])
     for (const count of [2, judges.length]) {
       const lookup = contextLookup([...ranked, ...judges.slice(0, count)], [])
@@ -376,9 +409,11 @@ test("a full list of leads leaves room for unlisted judges within both catalog b
       assert.equal(view.suggested?.[0]?.resourceId, "card:rule0")
       const block = catalogBlock(view)
       assert.equal(block.match(/card:rule0 \|/g)?.length, 1)
-      assert.ok(block.includes("With a judge:") && block.includes("[judge: Does the tide matter?]"))
+      assert.ok(block.includes(`With a judge (${view.judged.length + 1} of ${count}):`))
+      assert.ok(block.includes(`Suggested entries (${view.suggested?.length} of 200):`))
+      assert.ok(block.includes("[judge: Does the tide matter?]"))
       const limit = CATALOG_CHARS[mode]
-      const spent = block.indexOf("With a judge:") - block.indexOf("Suggested entries:")
+      const spent = block.indexOf("With a judge (") - block.indexOf("Suggested entries (")
       assert.ok(spent > (count === 2 ? limit * 0.9 : limit * 0.6))
       assert.ok(block.length <= limit)
     }
@@ -401,6 +436,8 @@ test("partial catalogs keep the requested sections and later leads ahead of unre
   const view = lookup.catalog("Ledger", "agent", suggested)
   assert.ok(!view.complete)
   const block = catalogBlock(view)
+  assert.ok(block.includes("Suggested entries (2 of 2):"))
+  assert.ok(block.includes("Matching <input> (1 of 1)"))
   assert.match(block, /card:ledger \| Ledger \[judge: At sea\?\]\n  card:ledger#p79 \|/)
   assert.deepEqual(
     view.suggested?.map((u) => u.resourceId),
@@ -554,6 +591,23 @@ const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource =>
   ...patch,
 })
 
+test("search counts accessible parent entries in scope before limiting hits", () => {
+  const cards = Array.from({ length: 8 }, (_, i) => r("card:dock" + i, "Dock"))
+  const pack = r("pack:craft/dock8", "Dock", { source: "pack" })
+  const hidden = r("card:hidden", "Dock", { access: { model: false, player: true } })
+  const lookup = contextLookup([...cards, pack, hidden], [])
+  const all = lookup.search("dock")
+  assert.equal(all.hits.length, 8)
+  assert.equal(all.matched, 9)
+  assert.equal(all.truncated, true)
+  const scoped = lookup.search("dock", "card")
+  assert.equal(scoped.hits.length, 8)
+  assert.equal(scoped.matched, 8)
+  assert.equal(scoped.truncated, false)
+  assert.equal(lookup.search("dock", "pack").matched, 1)
+  assert.deepEqual(lookup.search("missing"), { hits: [], matched: 0, truncated: false })
+})
+
 test("Search promotes an exact name without losing single-character substring matches", () => {
   const lookup = contextLookup(
     [
@@ -563,11 +617,11 @@ test("Search promotes an exact name without losing single-character substring ma
     [],
   )
   assert.deepEqual(
-    lookup.search("理").map((x) => x.resourceId),
+    lookup.search("理").hits.map((x) => x.resourceId),
     ["card:hero", "card:friend"],
   )
   assert.deepEqual(
-    lookup.search("真理").map((x) => x.resourceId),
+    lookup.search("真理").hits.map((x) => x.resourceId),
     ["card:friend"],
   )
 })
@@ -580,7 +634,7 @@ test("Search prefers a contiguous phrase to scattered repetitions in the same zo
     ],
     [],
   )
-  assert.equal(lookup.search("Brass Lighter")[0].resourceId, "card:gift")
+  assert.equal(lookup.search("Brass Lighter").hits[0].resourceId, "card:gift")
 })
 
 test("Long Han queries favor a rare name over repeated background words within the visible pool", () => {
@@ -591,7 +645,7 @@ test("Long Han queries favor a rare name over repeated background words within t
     r("card:secret", "拉毗的过去", { title: "密档" }),
   ]
   const lookup = contextLookup(resources, [], new Set(["card:port", "card:road", "card:crew"]))
-  assert.equal(lookup.search("拉毗的过去")[0].resourceId, "card:crew")
+  assert.equal(lookup.search("拉毗的过去").hits[0].resourceId, "card:crew")
 })
 
 test("The old version actually in the request is superseded, not mistaken for the current one", async () => {
@@ -600,13 +654,13 @@ test("The old version actually in the request is superseded, not mistaken for th
     const old = r("card:e_li", "李鹤 青城弃徒 警惕")
     const next = r(old.resourceId, "李鹤 青城弃徒 盟友")
     const lookup = contextLookup([next, r("card:p1", "福记面馆 西栅街面")], [freeze(old)])
-    assert.equal(lookup.search("李鹤 盟友")[0].supersedes, old.revision)
+    assert.equal(lookup.search("李鹤 盟友").hits[0].supersedes, old.revision)
     const got = lookup.read([old.resourceId])
     assert.equal(got.ok, true)
     assert.equal(lookup.delivered[0].superseded, old.revision)
     assert.match(lookup.delivered[0].text, /青城弃徒/)
-    assert.equal(lookup.search("李鹤").length, 0)
-    assert.equal(lookup.search("福记面馆 西栅街面").length, 1)
+    assert.equal(lookup.search("李鹤").matched, 0)
+    assert.equal(lookup.search("福记面馆 西栅街面").matched, 1)
     lookup.read([old.resourceId])
     assert.equal(lookup.delivered.length, 1)
   }
@@ -668,7 +722,7 @@ test("The old version actually in the request is superseded, not mistaken for th
     const ids = (q: string) =>
       contextLookup(ensemble, [])
         .search(q)
-        .map((h) => h.resourceId)
+        .hits.map((h) => h.resourceId)
     assert.equal(ids("茉璃")[0], "card:茉璃")
     assert.equal(ids("茉璃").length, 8)
     // Both words in the anchor, then one word in the anchor and the id, then anchor-only, then body-only mentions.
@@ -711,13 +765,13 @@ test("The old version actually in the request is superseded, not mistaken for th
         { resourceId: past.resourceId, title: past.title },
       ])
       // the face resident, a section unread: still searchable, flagged resident, sections listed with the hit one first
-      const hits = l.search("reach")
+      const { hits } = l.search("reach")
       assert.deepEqual(
         hits.map((h) => h.resourceId),
         ["card:harbor", "card:mira"], // the anchor hit ranks above the section-body hit
       )
       assert.equal(hits[1].resident, true)
-      assert.deepEqual(l.search("tall"), []) // a word only the resident face holds is nothing left to read
+      assert.deepEqual(l.search("tall"), { hits: [], matched: 0, truncated: false }) // a word only the resident face holds is nothing left to read
       assert.deepEqual(
         hits[1].sections!.map((x) => x.resourceId),
         ["card:mira#past", "card:mira#kin"],
@@ -737,7 +791,7 @@ test("The old version actually in the request is superseded, not mistaken for th
         l.readable().map((r) => r.resourceId),
         ["card:harbor"],
       )
-      assert.equal(l.search("mira").length, 0)
+      assert.equal(l.search("mira").matched, 0)
     }
     // reading a section alone brings its face along, ahead of it, within the 8-per-call cap
     {
@@ -1050,10 +1104,10 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   )
 
   // `summary` participates in anchor search ranking; section `title` participates in section hit ordering
-  const sumHit = l.search("视线交锋")
+  const sumHit = l.search("视线交锋").hits
   assert.equal(sumHit[0]?.resourceId, "pack:craft/cinema")
   assert.equal(sumHit[0]?.summary, "当对白存在潜台词博弈、视线交锋或留白张力时读取")
-  const secTitleHit = l.search("转场切镜")
+  const secTitleHit = l.search("转场切镜").hits
   assert.equal(secTitleHit[0]?.resourceId, "pack:craft/outline")
   assert.equal(secTitleHit[0]?.resident, true)
   assert.deepEqual(

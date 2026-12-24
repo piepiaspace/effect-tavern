@@ -20,6 +20,8 @@ export interface Suggestions {
   readonly priority: ReadonlyMap<string, number>
 }
 
+type Coverage = { shown: number; total: number }
+
 /** The first screen shows the whole pool when possible. A partial catalog keeps suggestions,
  *  author criteria (which are never indexed) and input matches together with their parent context. */
 export type Catalog =
@@ -27,6 +29,7 @@ export type Catalog =
   | {
       complete: false
       counts: Partial<Record<Source, number>>
+      coverage: { suggested?: Coverage; judged?: Coverage; matched?: Coverage }
       suggested?: Unit[]
       judged: Unit[]
       matched: Unit[]
@@ -50,10 +53,10 @@ const faceLine = (u: Unit) =>
   )
 const sectionLine = (u: Unit, x: CatalogLabel) => `  ${catalogLine(x, sectionTitle(u.title, x.title))}`
 const lineOf = (u: Unit) => [faceLine(u), ...(u.sections ?? []).map((x) => sectionLine(u, x))].join("\n")
-const suggestedHeading = "Suggested entries:"
-const judgedHeading = "With a judge:"
-const matchedHeading = "Matching <input>:"
 const otherHeading = "Other entries:"
+const group = (title: string, count: Coverage | undefined, rows: Unit[] = []) =>
+  count ? [`${title} (${count.shown} of ${count.total})${rows.length ? ":" : ""}`, ...rows.map(lineOf)] : []
+
 /** The catalog as the LLM loop's first request reads it (and `card view --stage lookup`). */
 export const catalogBlock = (c: Catalog) =>
   c.complete
@@ -64,9 +67,10 @@ export const catalogBlock = (c: Catalog) =>
         )
           .map(([s, n]) => `${n} from ${s}`)
           .join(", ")}`,
-        ...(c.suggested?.length ? [suggestedHeading, ...c.suggested.map(lineOf)] : []),
-        ...(c.judged.length ? [judgedHeading, ...c.judged.map(lineOf)] : []),
-        ...(c.matched.length ? [matchedHeading, ...c.matched.map(lineOf)] : []),
+        ...(Object.keys(c.coverage).length > 1 ? ["Counts include entries listed in other groups."] : []),
+        ...group("Suggested entries", c.coverage.suggested, c.suggested),
+        ...group("With a judge", c.coverage.judged, c.judged),
+        ...group("Matching <input>", c.coverage.matched, c.matched),
         ...(c.other?.length ? [otherHeading, ...c.other.map(lineOf)] : []),
       ].join("\n")
 
@@ -90,7 +94,7 @@ export const buildCatalog = (
   all: Unit[],
   execution: ExecutionMode,
   pool: () => readonly { source: Source }[],
-  matches: () => Unit[],
+  matches: () => { hits: Unit[]; matched: number; includes: (id: string) => boolean } | undefined,
   leads?: Suggestions,
 ): Catalog => {
   const suggested = leads?.entries
@@ -103,23 +107,33 @@ export const buildCatalog = (
   }
   const counts: Partial<Record<Source, number>> = {}
   for (const r of pool()) counts[r.source] = (counts[r.source] ?? 0) + 1
-  const partial: Catalog = { complete: false, counts, judged: [], matched: [] }
+  const judged = all.filter((u) => u.judge)
+  const input = matches()
+  const partial: Catalog = { complete: false, counts, coverage: {}, judged: [], matched: [] }
+  const { coverage } = partial
+  if (suggested?.size) coverage.suggested = { shown: 0, total: suggested.size }
+  if (judged.length) coverage.judged = { shown: 0, total: judged.length }
+  if (input) coverage.matched = { shown: 0, total: input.matched }
+  // Reserve every heading, even when no row fits. The colon and growth from "0" to the
+  // widest possible numerator together cost at most as many characters as the denominator.
   let room = limit - catalogBlock(partial).length
+  for (const { total } of Object.values(coverage)) if (total) room -= String(total).length
   const shown = new Set<string>()
-  const fit = (heading: string, candidates: Iterable<Unit>, rows: Unit[] = [], budget = room) => {
+  const fit = (candidates: Iterable<Unit>, rows: Unit[], budget = room) => {
     for (const unit of candidates) {
       if (shown.has(unit.resourceId)) continue
-      const overhead = rows.length ? 0 : heading.length + 1
-      const row = fitRow(unit, budget - overhead)
+      const row = fitRow(unit, budget)
       if (!row) continue
-      budget -= overhead + row.cost
-      room -= overhead + row.cost
+      budget -= row.cost
+      room -= row.cost
       shown.add(unit.resourceId)
       rows.push(row.unit)
+      // Count a parent once wherever it was rendered, including matches below the search limit.
+      if (coverage.suggested && suggested?.has(unit.resourceId)) coverage.suggested.shown++
+      if (coverage.judged && unit.judge) coverage.judged.shown++
+      if (coverage.matched && input?.includes(unit.resourceId)) coverage.matched.shown++
     }
-    return rows
   }
-  const judged = all.filter((u) => u.judge)
   if (leads && suggested?.size) {
     const ranked = new Map<string, Unit>()
     for (const [id, unit] of suggested) {
@@ -135,7 +149,7 @@ export const buildCatalog = (
     // can safely skip it. A judged lead further down may never make the first screen.
     if (judged.length) {
       const reserve = Math.floor(limit / 3)
-      let guaranteed = room - reserve - suggestedHeading.length - 1
+      let guaranteed = room - reserve
       const visible = new Set<string>()
       for (const unit of ranked.values()) {
         const row = fitRow(unit, guaranteed)
@@ -144,13 +158,17 @@ export const buildCatalog = (
         visible.add(unit.resourceId)
       }
       const unseen = judged.filter((u) => !visible.has(u.resourceId)).map((u) => ranked.get(u.resourceId) ?? u)
-      fit(judgedHeading, unseen, partial.judged, reserve)
+      fit(unseen, partial.judged, reserve)
     }
-    partial.suggested = fit(suggestedHeading, ranked.values())
+    partial.suggested = []
+    fit(ranked.values(), partial.suggested)
   }
-  fit(judgedHeading, judged, partial.judged)
-  partial.matched = fit(matchedHeading, matches())
+  fit(judged, partial.judged)
+  if (input) fit(input.hits, partial.matched)
   // A passage can tip an otherwise complete catalog just past the limit. Preserve the other rows that fit.
-  if (suggested?.size && n <= CATALOG_UNITS) partial.other = fit(otherHeading, all)
+  if (suggested?.size && n <= CATALOG_UNITS) {
+    partial.other = []
+    fit(all, partial.other, room - otherHeading.length - 1)
+  }
   return partial
 }

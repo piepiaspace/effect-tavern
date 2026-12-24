@@ -4,6 +4,7 @@ import { type LoopTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema, Semaphore } from "effect"
 import { NodeId } from "../ids.ts"
+import { loreSearchLimit } from "../context-search.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import {
   SandboxError,
@@ -115,11 +116,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       "lore.catalog": () => asJson(lookup.units()),
       "lore.search": ([query, rawLimit]) => {
         if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
-        const limit =
-          typeof rawLimit === "number" && Number.isFinite(rawLimit)
-            ? Math.max(1, Math.min(16, Math.floor(rawLimit)))
-            : 8
-        return asJson(lookup.search(query, "all", limit))
+        return asJson(lookup.search(query, "all", loreSearchLimit(rawLimit)))
       },
       "lore.read": ([rawIds]) => {
         if (!Array.isArray(rawIds) || !rawIds.every((x) => typeof x === "string"))

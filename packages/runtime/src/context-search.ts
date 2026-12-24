@@ -1,3 +1,7 @@
+/** The native tool and Code Mode share the same bounded hit list. */
+export const loreSearchLimit = (limit: unknown) =>
+  typeof limit === "number" && Number.isFinite(limit) ? Math.max(1, Math.min(16, Math.floor(limit))) : 8
+
 // Whole chunks between spaces and punctuation; a CJK chunk found nowhere (an unspaced phrase such as 拉毗的过去) falls
 // back to its character bigrams. No word segmenter: ICU splits unknown names into single characters.
 export const termsOf = (q: string, haystacks: readonly string[]) => [

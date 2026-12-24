@@ -2,6 +2,7 @@
 import { loopTool, type LoopTool, type ToolContext } from "@effect-tavern/provider/src/tools.ts"
 import { Schema } from "effect"
 import type { StageView } from "../context-engine/stage-view.ts"
+import { loreSearchLimit } from "../context-search.ts"
 import { NodeId } from "../ids.ts"
 import type { ExecutableStage } from "../plan.ts"
 
@@ -60,8 +61,10 @@ export const stageTools = (
         ({ query }) => lore.catalog(query ?? "", "agent"),
       )
     if (on("lookup", "narrate", "theater"))
-      tools.lore_search = probe(S.loreSearch, "Find lore entries and section IDs.", ({ query, limit }) =>
-        lore.search(query, "all", Math.max(1, Math.min(limit ?? 8, 16))),
+      tools.lore_search = probe(
+        S.loreSearch,
+        "Find lore entries and section IDs. Returns { hits, matched, truncated }. Narrow broad queries or raise limit from 8 to 16.",
+        ({ query, limit }) => lore.search(query, "all", loreSearchLimit(limit)),
       )
     if (on("lookup", "narrate", "polish", "theater"))
       tools.lore_read = {

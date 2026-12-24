@@ -239,11 +239,11 @@ test("Shared lore search ranks authored names above body mentions across Chinese
     }),
     [],
   )
-  assert.equal(lookup.search("猩红火漆")[0]?.resourceId, "card:title")
-  assert.equal(lookup.search("brass lighter")[0]?.resourceId, "card:en-title")
-  assert.equal(lookup.search("沈寄舟")[0]?.resourceId, "card:name")
+  assert.equal(lookup.search("猩红火漆").hits[0]?.resourceId, "card:title")
+  assert.equal(lookup.search("brass lighter").hits[0]?.resourceId, "card:en-title")
+  assert.equal(lookup.search("沈寄舟").hits[0]?.resourceId, "card:name")
   lookup.read(["card:name"])
-  assert.ok(!lookup.search("沈寄舟").some((hit) => hit.resourceId === "card:name"))
+  assert.ok(!lookup.search("沈寄舟").hits.some((hit) => hit.resourceId === "card:name"))
 })
 
 test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {

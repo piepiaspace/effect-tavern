@@ -249,13 +249,26 @@ export const contextLookup = (
     }
     searchIndex = next
   }
-  const search = (query: string, scope: "all" | Source = "all", limit = 8) => {
+  const label = (r: Resource) => {
+    const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
+    return { resourceId: r.resourceId, title: r.title.slice(0, 160), ...(summary && { summary }) }
+  }
+  const face = (r: Resource): { judge?: string; resident?: true } => {
+    if (!unheld(r)) return { resident: true } // only its sections are left to read
+    return r.judge ? { judge: r.judge } : {}
+  }
+  const find = (query: string, scope: "all" | Source = "all", limit = 8) => {
     const pool = (searchIndex ??= buildSearchIndex()).filter(({ r }) => scope === "all" || r.source === scope)
     const phrase = query.trim().toLowerCase()
     const haystacks = pool.flatMap((x) => [x.anchor, x.text])
     const terms = termsOf(query, haystacks)
     // Break ties by rarity in the visible pool before counting repeated mentions.
-    const matches = terms.map((t) => new Set(pool.filter((x) => x.anchor.includes(t) || x.text.includes(t))))
+    const matches = terms.map((t) => {
+      const ids = new Set<string>()
+      for (const x of pool) if (x.anchor.includes(t) || x.text.includes(t)) ids.add(x.r.resourceId)
+      return ids
+    })
+    const includes = (id: string) => matches.some((ids) => ids.has(id))
     const score = (x: (typeof pool)[number]) => [
       terms.filter((t) => x.anchor.includes(t)).length,
       Number(x.name === phrase || x.r.title.toLowerCase() === phrase),
@@ -263,32 +276,30 @@ export const contextLookup = (
       Number(x.anchor.includes(phrase)),
       terms.filter((t) => x.text.includes(t)).length,
       Number(x.text.includes(phrase)),
-      matches.reduce((n, entries) => n + (entries.has(x) ? 1 / entries.size : 0), 0),
+      matches.reduce((n, entries) => n + (entries.has(x.r.resourceId) ? 1 / entries.size : 0), 0),
       terms.reduce((n, t) => n + countOccurrences(x.text, t), 0),
     ]
     const hit = (x: Resource) => terms.some((t) => `${x.title}\n${x.text}`.toLowerCase().includes(t))
-    return pool
-      .filter((x) => matches.some((entries) => entries.has(x)))
+    const ranked = pool
+      .filter((x) => includes(x.r.resourceId))
       .map((x) => ({ ...x, s: score(x) }))
       .sort((a, b) => b.s.reduce((d, n, i) => d || n - a.s[i], 0))
-      .slice(0, limit)
-      .map(({ r, sections }) => {
-        const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
-        return {
-          title: r.title.slice(0, 160),
-          ...(summary ? { summary } : {}),
-          source: r.source,
-          resourceId: r.resourceId,
-          revision: r.revision,
-          ...(held.has(r.resourceId) && unheld(r) ? { supersedes: held.get(r.resourceId)!.revision } : {}),
-          ...(unheld(r) && r.judge ? { judge: r.judge } : {}),
-          ...(unheld(r) ? {} : { resident: true as const }), // only its sections are left to read
-          // ponytail: every unread section, bounded by lint's 8 per entry; page them when an entry may hold more
-          ...(sections.length
-            ? { sections: directory([...sections.filter(hit), ...sections.filter((x) => !hit(x))]) }
-            : {}),
-        }
-      })
+    const hits = ranked.slice(0, limit).map(({ r, sections }) => ({
+      ...label(r),
+      ...face(r),
+      source: r.source,
+      revision: r.revision,
+      ...(held.has(r.resourceId) && unheld(r) ? { supersedes: held.get(r.resourceId)!.revision } : {}),
+      // ponytail: every unread section, bounded by lint's 8 per entry; page them when an entry may hold more
+      ...(sections.length
+        ? { sections: directory([...sections.filter(hit), ...sections.filter((x) => !hit(x))]) }
+        : {}),
+    }))
+    return { hits, matched: ranked.length, includes }
+  }
+  const search = (query: string, scope?: "all" | Source, limit?: number) => {
+    const { hits, matched } = find(query, scope, limit)
+    return { hits, matched, truncated: matched > hits.length }
   }
   /** Lookup gets the frozen face plus its current unread directory. */
   const told = (s: DeliverySnapshot) => ({ ...s, sections: directory(sectionsOf(s.resourceId)) })
@@ -342,16 +353,12 @@ export const contextLookup = (
       }),
     }
   }
-  const label = (r: Resource): CatalogLabel => {
-    const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
-    return { resourceId: r.resourceId, title: r.title.slice(0, 160), ...(summary && { summary }) }
-  }
   const describeUnits = (describe: (r: Resource) => RetrievalLabel): RetrievalUnit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
       return {
         ...describe(r),
-        ...(unheld(r) ? r.judge && { judge: r.judge } : { resident: true as const }),
+        ...face(r),
         ...(xs.length > 0 ? { sections: xs.map(describe) } : {}),
       }
     })
@@ -364,7 +371,7 @@ export const contextLookup = (
       return item
     })
   const catalog = (query: string, execution: ExecutionMode, suggested?: Suggestions) =>
-    buildCatalog(units(), execution, readable, () => (query.trim() ? search(query) : []), suggested)
+    buildCatalog(units(), execution, readable, () => (query.trim() ? find(query) : undefined), suggested)
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {
     const ids = [...new Set(refs)]

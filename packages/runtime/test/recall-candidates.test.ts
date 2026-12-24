@@ -272,7 +272,7 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     const probe = `
       const out = {}
       out.catalog = (await host.lore.catalog()).flatMap((u) => [u.resourceId, ...(u.sections ?? []).map((s) => s.resourceId)])
-      out.search = (await host.lore.search("pier")).map((u) => u.resourceId)
+      out.search = (await host.lore.search("pier")).hits.map((u) => u.resourceId)
       out.ledger = await host.lore.search("ledger")
       try { await host.lore.read(["card:j#ledger"]); out.section = "read" } catch { out.section = "refused" }
       try { await host.lore.read(["card:pier"]); out.pier = "read" } catch { out.pier = "refused" }
@@ -298,7 +298,7 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     assert.deepEqual(JSON.parse(part).value, {
       catalog: ["card:j"],
       search: [],
-      ledger: [],
+      ledger: { hits: [], matched: 0, truncated: false },
       section: "refused",
       pier: "refused",
       notes: [SLEEVE.key],

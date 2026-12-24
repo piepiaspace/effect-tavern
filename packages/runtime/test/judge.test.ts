@@ -40,7 +40,7 @@ const run = (S: ReturnType<typeof makeSession>, from: Turn["id"] | null) => {
 it.effect("a judge stays out of literal matching and its question preserves the entry's identity", () =>
   Effect.sync(() => {
     const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
-    assert.deepEqual(look.search("zzz"), [])
+    assert.deepEqual(look.search("zzz"), { hits: [], matched: 0, truncated: false })
     const view = look.catalog("zzz", "direct")
     assert.ok(view.complete)
     assert.ok(catalogBlock(view).endsWith(`card:j | J [judge: ${JUDGE}]`))
