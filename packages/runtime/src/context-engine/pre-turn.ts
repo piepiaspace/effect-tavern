@@ -24,6 +24,7 @@ import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
+import { checkLeads, type LookupLeads } from "./leads.ts"
 import { hostApi } from "./prompts.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../stage-state.ts"
@@ -85,6 +86,7 @@ export const openTurn = (
 
 export interface PrepareTurnInput {
   readonly execution?: ExecutionMode
+  readonly leads?: LookupLeads
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
   readonly seed: number
@@ -174,11 +176,14 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
   const prose = args.turnProse?.trim() ? args.turnProse : undefined
   const held = latest([...resident, ...deliveries])
   const can = recallable(args, held)
+  const lookup = contextLookup(resources, held, can.entries)
+  const queryText = input.text || input.note || ""
   return {
-    lookup: contextLookup(resources, held, can.entries),
+    lookup,
+    leads: args.leads?.length && !can.skipped ? checkLeads(lookup, args.leads) : undefined,
     notes: can.notes,
     skipped: can.skipped,
-    queryText: input.text || input.note || "",
+    queryText,
     standing: prose
       ? [{ kind: "exchange" as const, line: input.text, told, prose }]
       : standingOf(boundary ? [] : lastScene(path), told),
@@ -214,7 +219,7 @@ const documentOf = (
           })
         : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
-      catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct")),
+      catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct", r.leads?.suggested)),
     }),
   )
 
@@ -367,6 +372,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             .map(({ resourceId, title, text }) => ({ resourceId, title, text })),
           hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
           units: lookup.retrievalUnits(),
+          evidence: reading.leads?.evidence,
           notes: noteList,
         })
         if ("skipped" in batch) {

@@ -9,8 +9,10 @@ import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 export { policy } from "./lore.ts"
-import { policy, fixedPosition, maxLayerById, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { policy, fixedPosition, maxLayerById, type Disclosure, type ContextPolicy } from "./lore.ts"
 import { countOccurrences, termsOf } from "./context-search.ts"
+import { buildCatalog, type CatalogLabel, type Suggestions, type Unit } from "./context-catalog.ts"
+export { CATALOG_CHARS, catalogBlock, type Catalog, type Unit } from "./context-catalog.ts"
 
 export type Source = "card" | "pack"
 export interface DeliverySnapshot {
@@ -177,16 +179,6 @@ export const residentOn = (
 }
 
 /** A catalog line gives an entry's id, title, summary, residency and unread sections. */
-interface CatalogLabel {
-  resourceId: string
-  title: string
-  summary?: string
-}
-export interface Unit extends CatalogLabel {
-  judge?: string // an unread face's author criterion (decision.ts asks it in place of the title)
-  resident?: boolean
-  sections?: readonly CatalogLabel[]
-}
 /** Internal quick-triage subjects. Excerpts stay out of catalog, search and host-tool results. */
 interface RetrievalLabel extends CatalogLabel {
   excerpt?: string
@@ -195,43 +187,6 @@ export interface RetrievalUnit extends Unit {
   excerpt?: string
   sections?: readonly RetrievalLabel[]
 }
-/** What lookup can read this turn: the whole pool when it fits, else counts, the judged entries the budget holds (a
- *  judge is a criterion no search term meets: it stays out of the index) and the top 8 input matches. */
-export type Catalog =
-  | { complete: true; units: Unit[] }
-  | { complete: false; counts: Partial<Record<Source, number>>; judged: Unit[]; matched: Unit[] }
-// Catalog budgets limit the slow prompt display. Decision requests have separate limits in lookup-triage.ts.
-const CATALOG_UNITS = 256
-/** A direct lookup sees only what this lists, so it holds 240 entries with 100-character summaries (#366). The agent
- *  loop searches for the rest and stays short, as each of its steps resends the list. */
-export const CATALOG_CHARS: Record<ExecutionMode, number> = { direct: 36_000, agent: 7_600 }
-const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
-/** The bar ends the ID: with only a space there, models copy the title into the resource ID. */
-const catalogLine = (id: string, detail: string) => (detail ? `${id} | ${detail}` : id)
-const lineOf = (u: Unit) =>
-  [
-    catalogLine(
-      u.resourceId,
-      [headOf(u), u.resident ? "(resident: sections only)" : u.judge && `[judge: ${u.judge}]`]
-        .filter(Boolean)
-        .join(" "),
-    ),
-    ...(u.sections ?? []).map((x) => `  ${catalogLine(x.resourceId, sectionTitle(u.title, x.title))}`),
-  ].join("\n")
-/** The catalog as the LLM loop's first request reads it (and `card view --stage lookup`). */
-export const catalogBlock = (c: Catalog) =>
-  c.complete
-    ? [`Available (${c.units.length}, complete):`, ...c.units.map(lineOf)].join("\n")
-    : [
-        `${Object.values(c.counts).reduce((n, x) => n + x, 0)} entries available, too many to list. By source: ${Object.entries(
-          c.counts,
-        )
-          .map(([s, n]) => `${n} from ${s}`)
-          .join(", ")}`,
-        ...(c.judged.length ? ["With a judge:", ...c.judged.map(lineOf)] : []),
-        ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
-      ].join("\n")
-
 /** A recall scope lists each permitted resource ID explicitly, including readable sections. */
 export const contextLookup = (
   resources: readonly Resource[],
@@ -408,19 +363,8 @@ export const contextLookup = (
       if (!item.summary && !r.judge) item.excerpt = r.text.replace(/\s+/g, " ").trim().slice(0, 120)
       return item
     })
-  const catalog = (query: string, execution: ExecutionMode): Catalog => {
-    const pool = readable()
-    const all = units()
-    const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= CATALOG_CHARS[execution])
-      return { complete: true, units: all }
-    const counts: Partial<Record<Source, number>> = {}
-    for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
-    let room = CATALOG_CHARS[execution] // judged entries in order, until one no longer fits
-    const judged = all.filter((u) => u.judge && (room -= lineOf(u).length + 1) >= 0)
-    const matched = query.trim() ? search(query).filter((x) => !judged.some((u) => u.resourceId === x.resourceId)) : []
-    return { complete: false, counts, judged, matched }
-  }
+  const catalog = (query: string, execution: ExecutionMode, suggested?: Suggestions) =>
+    buildCatalog(units(), execution, readable, () => (query.trim() ? search(query) : []), suggested)
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {
     const ids = [...new Set(refs)]

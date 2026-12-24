@@ -18,6 +18,7 @@ import {
   sectionResources,
   type Resource,
 } from "../src/context.ts"
+import { checkLeads } from "../src/context-engine/leads.ts"
 import { snapshot } from "../src/log.ts"
 import type { PackEntry } from "../src/layer.ts"
 import type { Card } from "../src/card.ts"
@@ -300,6 +301,124 @@ test("A complete catalog at its character bound still keeps the first request un
     String(n),
   )
   assert.ok(first.length < 16000, String(first.length))
+})
+
+test("ranked evidence survives both sides of each rendered catalog limit without duplicate rows", () => {
+  const quote = 'A "bell" rang.\n' + "\\".repeat(65)
+  const source = loreResource({ id: "source", layers: [quote] }, 1)
+  const target = loreResource({ id: "target", title: "Tower", layers: ["Body"], judge: "At the tower?" }, 1)
+  const lead = { resourceId: target.resourceId, evidence: { sourceId: source.resourceId, quote } }
+  for (const mode of ["agent", "direct"] as const) {
+    const limit = CATALOG_CHARS[mode]
+    const more = Array.from({ length: mode === "agent" ? 40 : 190 }, (_, i) =>
+      loreResource(
+        {
+          id: "r" + i,
+          title: "Tower",
+          layers: ["Body"],
+          summary: "s".repeat(160),
+        },
+        1,
+      ),
+    )
+    const render = (extra: number, withHint: boolean) => {
+      const lookup = contextLookup([source, ...more, { ...target, title: target.title + "t".repeat(extra) }], [])
+      const hints = withHint ? checkLeads(lookup, [lead, lead]).suggested : undefined
+      return catalogBlock(lookup.catalog("Tower", mode, hints))
+    }
+    const fill = (remaining: number) => {
+      for (const r of more) {
+        const add = Math.min(remaining, 240 - r.summary!.length)
+        r.summary += "s".repeat(add)
+        remaining -= add
+      }
+      assert.equal(remaining, 0)
+    }
+    fill(limit - render(0, true).length)
+    const exact = render(0, true)
+    assert.equal(exact.length, limit)
+    assert.match(exact, /complete\):\ncard:target \| Tower/)
+    assert.ok(exact.includes(JSON.stringify(quote)))
+    assert.match(render(1, false), /complete\):/)
+    const over = render(1, true)
+    fill(limit - render(0, false).length)
+    assert.equal(render(0, false).length, limit)
+    assert.match(render(1, false), /too many to list/)
+    for (const block of [over, render(0, true), render(1, true)]) {
+      assert.ok(block.length <= limit && block.length > limit - 500)
+      assert.match(block, /too many to list/)
+      assert.ok(block.includes("[judge: At the tower?] [from card:source] " + JSON.stringify(quote)))
+      assert.equal(block.match(/card:target \|/g)?.length, 1)
+    }
+  }
+})
+
+test("a full list of leads leaves room for unlisted judges within both catalog budgets", () => {
+  const ranked = Array.from({ length: 199 }, (_, i) =>
+    loreResource({ id: "lead" + i, summary: "l".repeat(215), layers: ["Body"] }, 1),
+  )
+  const judges = Array.from({ length: 200 }, (_, i) =>
+    loreResource({ id: "rule" + i, judge: "Does the tide matter?", summary: "j".repeat(215), layers: ["Body"] }, 1),
+  )
+  for (const mode of ["agent", "direct"] as const) {
+    const late = contextLookup([...ranked, judges[0]], [])
+    const tail = checkLeads(late, [...ranked, judges[0]])
+    const catalog = late.catalog("Continue.", mode, tail.suggested)
+    assert.ok(!catalog.complete)
+    assert.equal(catalog.judged[0]?.resourceId, "card:rule0")
+    assert.ok(catalogBlock(catalog).length <= CATALOG_CHARS[mode])
+    for (const count of [2, judges.length]) {
+      const lookup = contextLookup([...ranked, ...judges.slice(0, count)], [])
+      const { suggested } = checkLeads(lookup, [judges[0], ...ranked])
+      const view = lookup.catalog("Continue.", mode, suggested)
+      assert.ok(!view.complete)
+      assert.equal(view.judged[0]?.resourceId, "card:rule1")
+      assert.equal(view.suggested?.[0]?.resourceId, "card:rule0")
+      const block = catalogBlock(view)
+      assert.equal(block.match(/card:rule0 \|/g)?.length, 1)
+      assert.ok(block.includes("With a judge:") && block.includes("[judge: Does the tide matter?]"))
+      const limit = CATALOG_CHARS[mode]
+      const spent = block.indexOf("With a judge:") - block.indexOf("Suggested entries:")
+      assert.ok(spent > (count === 2 ? limit * 0.9 : limit * 0.6))
+      assert.ok(block.length <= limit)
+    }
+  }
+})
+
+test("partial catalogs keep the requested sections and later leads ahead of unrelated siblings", () => {
+  const entry = {
+    id: "ledger",
+    title: "Ledger",
+    layers: ["At the pier."],
+    judge: "At sea?",
+    sections: Array.from({ length: 80 }, (_, i) => ({ id: "p" + i, title: "s".repeat(150), text: "Page." })),
+  }
+  const sections = sectionResources(entry, 1)
+  const npc = loreResource({ id: "npc", title: "Keeper", layers: ["On duty."], summary: "k".repeat(225) }, 1)
+  const parent = loreResource(entry, 1)
+  const lookup = contextLookup([parent, ...sections, npc], [])
+  const { suggested } = checkLeads(lookup, [sections[79], npc, sections[51]])
+  const view = lookup.catalog("Ledger", "agent", suggested)
+  assert.ok(!view.complete)
+  const block = catalogBlock(view)
+  assert.match(block, /card:ledger \| Ledger \[judge: At sea\?\]\n  card:ledger#p79 \|/)
+  assert.deepEqual(
+    view.suggested?.map((u) => u.resourceId),
+    ["card:ledger", "card:npc"],
+  )
+  assert.deepEqual(
+    view.suggested?.[0].sections?.map((s) => s.resourceId),
+    ["card:ledger#p79", "card:ledger#p51"],
+  )
+  assert.doesNotMatch(block, /card:ledger#p0 /)
+  assert.ok(block.length <= CATALOG_CHARS.agent)
+  const full = lookup.catalog("Ledger", "direct", suggested)
+  assert.ok(full.complete)
+  assert.equal(full.units[0].sections?.length, 80)
+  const both = checkLeads(lookup, [sections[79], parent])
+  const explicit = catalogBlock(lookup.catalog("", "agent", both.suggested))
+  assert.match(explicit, /card:ledger#p0 /)
+  assert.ok(explicit.length > CATALOG_CHARS.agent - 250)
 })
 
 test("Infinite inspect loop is bounded at maxSteps=4", async () => {

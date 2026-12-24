@@ -184,6 +184,16 @@ test("decision character budget includes complete serialized questions and state
   assert.ok(JSON.stringify({ state: built.state, questions: built.questions }).length <= DECISION_MAX_CHARS)
 })
 
+test("serialized evidence can put an otherwise complete decision request over budget", () => {
+  const units = [unit("source"), unit("target")]
+  const input = { scene: "", input: { text: "a" }, hasInput: true, units }
+  const { state, questions } = batch(units, input)
+  input.input.text += "x".repeat(DECISION_MAX_CHARS - JSON.stringify({ state, questions }).length)
+  assert.ok("questions" in buildLookupQuestions(input))
+  const evidence = new Map([["target", { sourceId: "source", quote: '"yes"' }]])
+  assert.deepEqual(buildLookupQuestions({ ...input, evidence }), { skipped: "decision-budget-exceeded" })
+})
+
 test("high-confidence selections settle with bands and delivery marks", () => {
   const built = batch([unit("hit"), unit("miss")], { notes: [{ key: "note", summary: "Past." }] })
   const plan = evaluateLookupPlan(answers(built, [0.95, 0.05, 0.9]), built, planner)

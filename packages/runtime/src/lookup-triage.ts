@@ -47,6 +47,7 @@ export interface BuildLookupQuestionsInput {
   readonly invoked?: readonly { readonly resourceId: string; readonly title: string; readonly text: string }[]
   readonly hasInput: boolean
   readonly units: readonly RetrievalUnit[]
+  readonly evidence?: ReadonlyMap<string, { readonly sourceId: string; readonly quote: string }>
   readonly notes?: readonly { readonly key: string; readonly summary: string }[]
 }
 
@@ -205,6 +206,29 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
     }
   }
 
+  const count = asked.length + (input.notes?.length ?? 0)
+  if (!count) return { skipped: "no-questions" }
+  if (count > DECISION_MAX_QUESTIONS) return { skipped: "decision-budget-exceeded" }
+
+  // Each question must stand alone. A verified passage informs both ends of the relation
+  // and any pending parent criterion, without replacing the author's question.
+  const references = new Map<string, Set<string>>()
+  if (input.evidence?.size) {
+    const parents = new Map(
+      asked.flatMap((item) =>
+        item.kind === "section" && item.parentHasJudge ? [[item.resourceId, item.parentId] as const] : [],
+      ),
+    )
+    for (const [target, { sourceId, quote }] of input.evidence) {
+      const line = `原文（${sourceId}）：${JSON.stringify(quote)}`
+      for (const id of [target, sourceId, parents.get(target), parents.get(sourceId)]) {
+        if (!id) continue
+        const lines = references.get(id) ?? new Set<string>()
+        lines.add(line)
+        references.set(id, lines)
+      }
+    }
+  }
   const askedNotes = (input.notes ?? []).map((note, index) => ({
     questionId: `n${index}`,
     key: note.key,
@@ -215,17 +239,14 @@ export function buildLookupQuestions(input: BuildLookupQuestionsInput): LookupQu
   )
   const state = sceneState(needsScene ? input.scene : "", input.input, input.invoked)
   const questions: Record<string, Question> = Object.fromEntries([
-    ...asked.map((item) => [item.questionId, boolQ(entryInstruction(item))]),
+    ...asked.map((item) => [
+      item.questionId,
+      boolQ([entryInstruction(item), ...(references.get(item.resourceId) ?? [])].join("\n")),
+    ]),
     ...askedNotes.map((note) => [note.questionId, boolQ(`${NOTE_ASK}\n${note.label}`)]),
   ])
 
-  if (!Object.keys(questions).length) return { skipped: "no-questions" }
-
-  if (
-    Object.keys(questions).length > DECISION_MAX_QUESTIONS ||
-    JSON.stringify({ state, questions }).length > DECISION_MAX_CHARS
-  )
-    return { skipped: "decision-budget-exceeded" }
+  if (JSON.stringify({ state, questions }).length > DECISION_MAX_CHARS) return { skipped: "decision-budget-exceeded" }
 
   return { state, needsScene, questions, asked, askedNotes }
 }
