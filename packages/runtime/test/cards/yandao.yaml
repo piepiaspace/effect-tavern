@@ -5,7 +5,6 @@ summary: |-
   大世界指导续写：川南盐运码头上，官府与盐帮在新立的查验卡前对峙；没有玩家角色，输入是给叙述者的指示。
 version: "1.0"
 source: hand
-hasPlayerCharacter: false
 fiction:
   - id: style
     label: 冷峻白描

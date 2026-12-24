@@ -157,10 +157,9 @@ const intNode = (prop: Record<string, unknown>) =>
 
 test("facets (assembly.ts): what a card is, off its structure", async () => {
   // facets: what a card is, off its structure. 竹林 has state, lore and more than one opening; 伴星 (no state, no
-  // lore) has none, and a note-default card reads as author mode. `tokens` is the head estimate cardView reports too.
+  // lore) has none. `tokens` is the head estimate cardView reports too.
   const { tokens: head, ...wuxia } = facets(full)
   assert.deepEqual(wuxia, {
-    hasPlayerCharacter: true,
     fields: true,
     logic: false,
     theaters: false,
@@ -172,7 +171,6 @@ test("facets (assembly.ts): what a card is, off its structure", async () => {
   assert.deepEqual(
     { ...facets(banxing), tokens: 0 },
     {
-      hasPlayerCharacter: true,
       fields: false,
       logic: false,
       theaters: false,
@@ -181,7 +179,6 @@ test("facets (assembly.ts): what a card is, off its structure", async () => {
       tokens: 0,
     },
   )
-  assert.equal(facets({ ...banxing, hasPlayerCharacter: false }).hasPlayerCharacter, false)
   assert.equal(
     facets({
       ...full,

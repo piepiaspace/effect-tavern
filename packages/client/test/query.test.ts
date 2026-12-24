@@ -28,7 +28,6 @@ import en from "../src/locales/en.ts"
 import zh from "../src/locales/zh-CN.ts"
 
 const off = {
-  hasPlayerCharacter: true,
   fields: false,
   logic: false,
   theaters: false,
@@ -46,7 +45,7 @@ const shelf: ShelfCard[] = [
     origin,
   },
   { id: CardId.make("banxing"), title: "伴星 Star", facets: off, origin },
-  { id: CardId.make("yandao"), title: "盐道", facets: { ...off, hasPlayerCharacter: false, openings: true }, origin },
+  { id: CardId.make("yandao"), title: "盐道", facets: { ...off, openings: true }, origin },
   { id: CardId.make("table"), title: "表里", origin }, // a row with no facets
 ]
 const tags: Record<string, string[]> = { wuxia: ["武侠", "对峙"], banxing: ["日常"] } // the player's, per card
@@ -61,17 +60,15 @@ test("plain words match title, summary and tags", () => {
   assert.deepEqual(ids("#对"), []) // `#` is exact
   assert.deepEqual(ids("#日常"), ["banxing"]) // a player's word
   assert.deepEqual(ids("#状态"), ["wuxia"]) // a facet's word
-  assert.deepEqual(ids("#作者模式"), ["yandao"]) // the mode facet
-  assert.deepEqual(ids("#参与模式"), ["wuxia", "banxing"])
   assert.deepEqual(ids("#多开场"), ["yandao"])
   assert.deepEqual(ids("-#状态"), ["banxing", "yandao", "table"]) // negated
   assert.deepEqual(ids("-竹"), ["banxing", "yandao", "table"])
-  assert.deepEqual(ids("#参与模式 -#武侠"), ["banxing"]) // AND across terms
+  assert.deepEqual(ids("#状态 -#日常"), ["wuxia"]) // AND across terms
   assert.deepEqual(ids("#线索 star"), [])
 })
 
 test("the facet panel stays open over `#` terms alone or a `#…` being typed; a plain word closes it", () => {
-  assert.deepEqual(["", "#作者模式 -#状态 ", "竹 #", "竹 #作", "竹", "#作者模式 竹"].map(facetsWanted), [
+  assert.deepEqual(["", "#多开场 -#状态 ", "竹 #", "竹 #多", "竹", "#多开场 竹"].map(facetsWanted), [
     true,
     true,
     true,
@@ -85,14 +82,14 @@ test("the facet panel: system facets and the player's tags in separate groups", 
   // the facet panel: system facets and the player's tags in separate groups, each with how many admitted rows carry it
   assert.deepEqual(
     facetCounts(
-      shelf.filter((c) => admits(c, [], tags[c.id], ["参与模式"])),
+      shelf.filter((c) => admits(c, [], tags[c.id], [])),
       (id) => tags[id] ?? [],
     ),
     {
       facets: [
-        ["参与模式", 2],
         ["状态", 1],
         ["线索", 1],
+        ["多开场", 1],
       ],
       tags: [
         ["武侠", 1],
@@ -101,7 +98,7 @@ test("the facet panel: system facets and the player's tags in separate groups", 
       ],
     },
   )
-  assert.deepEqual([isFacet("参与模式"), isFacet("状态"), isFacet("武侠")], [true, true, false])
+  assert.deepEqual([isFacet("多开场"), isFacet("状态"), isFacet("武侠")], [true, true, false])
 })
 
 test("only the plain, positive words are marked; several at once", () => {

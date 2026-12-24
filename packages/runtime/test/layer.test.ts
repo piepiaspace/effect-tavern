@@ -300,8 +300,6 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       [ri, null, undefined, undefined],
       [ri, { name: "", text: "{{state.missing}}" }, undefined, undefined],
       [ri, { name: "张三", text: " {{state.missing}} " }, "张三", undefined],
-      [{ ...ri, hasPlayerCharacter: false }, inherited, undefined, undefined],
-      [{ ...ri, hasPlayerCharacter: false }, { name: "张三", text: "剑客" }, undefined, undefined],
     ] as const) {
       const r = resolve(card, { persona: pick })
       const persona = staged(r, {}).frame.find((fragment) => fragment.persona)?.persona
@@ -409,11 +407,11 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       }),
     })
     assert.deepEqual(reworded.theaters.find((p) => p.id === "q")!.text, "Q {{x}}")
-    // An ensemble card cannot bind the user hole brought in by a pack.
+    // A card with no active persona leaves the user hole brought in by a pack unbound.
     const ensemble = resolve(
-      { ...chat, hasPlayerCharacter: false, greetings: [], lore: [] },
+      { ...chat, greetings: [], lore: [] },
       {
-        persona: { name: "阿青", text: "" },
+        persona: null,
         local: here({ names: { user: "local" } }),
         pack: row("base", {
           names: { user: "pack" },

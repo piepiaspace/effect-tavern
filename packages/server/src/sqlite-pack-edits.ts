@@ -19,8 +19,8 @@ const currentPack = `case when json_type(l.json,'$.pack') is null then ${globalP
 const packOfCard = `select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card`
 const emptyStory = "not exists(select 1 from node where node.story=story.id)"
 const requiredPack = (id: PackId) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
-// the card (`c`) gives the player their persona, or has no player character: a following story wears no library persona
-const cardOwnsPersona = `json_extract(c.json,'$.hasPlayerCharacter')=0 or trim(coalesce(json_extract(c.json,'$.persona.name'),''))!=''
+// the card (`c`) gives the player their persona: a following story wears no library persona
+const cardOwnsPersona = `trim(coalesce(json_extract(c.json,'$.persona.name'),''))!=''
       or trim(coalesce(json_extract(c.json,'$.persona.text'),''))!=''`
 const defaultPersona = "(select persona from persona_default where id=1)"
 const localId = (card: CardId) => ({ id: "local", name: card, card })

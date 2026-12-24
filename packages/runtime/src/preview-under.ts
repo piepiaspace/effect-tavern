@@ -61,7 +61,6 @@ export const personaUnder = (card: Card, rows: Rows): PersonaUnder => {
     const picked = rows.persona
     return { ...(picked?.id && { id: picked.id }), ...identity, from: picked?.yields ? "default" : "pick" }
   }
-  if (card.hasPlayerCharacter === false) return { none: "the card has no player character" }
   if (rows.persona === null) return { none: "the player set this card to no persona" }
   return { none: "the player has no default persona and picked none for this card" }
 }

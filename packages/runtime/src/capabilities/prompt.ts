@@ -305,7 +305,6 @@ export const OffstageContext = Schema.Struct({
   frame: Schema.optionalKey(Schema.Array(StandingMessage)),
   tail: Schema.optionalKey(Schema.Array(StandingMessage)),
   input: Schema.optionalKey(PlayerLine),
-  hasPlayerCharacter: Schema.optionalKey(Schema.Boolean),
   names: Schema.optionalKey(Names),
 })
 export type OffstageContext = typeof OffstageContext.Type
@@ -321,7 +320,6 @@ const compileOffstage = (o: OffstagePromptInput): Message[] => {
   const prepHat = o.hat ? prepareHat(o.hat, o.names ?? {}) : undefined
   return request(
     {
-      hasPlayerCharacter: o.hasPlayerCharacter,
       frame: o.frame ?? [],
       tail: o.tail,
       input: o.input ?? { text: "" },
@@ -345,26 +343,20 @@ export const offstageFor =
  *  `state`, the input, the stage's ask. */
 export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => Message[]
 
-/** The standing context an off-stage stage reads at `state`: the frame and tail evaluated there, the card's
- *  player-character flag, and the layer's names, with `input` when given separately from a scene. */
-export const standingContextOf = (
-  resolved: Assembly["resolved"],
-  card: Pick<Card, "hasPlayerCharacter">,
-  state: Paths,
-  input?: Input,
-): OffstageContext => ({
+/** The standing context an off-stage stage reads at `state`: the frame and tail evaluated there and the layer's names,
+ *  with `input` when given separately from a scene. */
+export const standingContextOf = (resolved: Assembly["resolved"], state: Paths, input?: Input): OffstageContext => ({
   ...staged(resolved, state),
   ...(input !== undefined && { input }),
-  hasPlayerCharacter: card.hasPlayerCharacter,
   names: resolved.names,
 })
 
 /** A stage's document over an assembled card: the frame at the state the stage reads, the player's line, then the
  *  stage's own ask, for the model that reads it. */
 export const offstageOver =
-  (A: Pick<Assembly, "resolved" | "prepared">, hatOf: (id: string) => Hat | undefined): OffstageAsk =>
+  (A: Pick<Assembly, "resolved">, hatOf: (id: string) => Hat | undefined): OffstageAsk =>
   (state, input, ask) =>
-    offstageFor(standingContextOf(A.resolved, A.prepared.card, state, input), hatOf)(ask)
+    offstageFor(standingContextOf(A.resolved, state, input), hatOf)(ask)
 
 /** The player's rows on a card: their pack, their local row, their persona. */
 export const StoryRows = Schema.Struct({

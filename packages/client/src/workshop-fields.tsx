@@ -1,5 +1,5 @@
 import { Show } from "solid-js"
-import { dialogHandle, Modal, Switch } from "./controls.tsx"
+import { dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Trash } from "./icons.tsx"
 import { leaveInput } from "./layer-tabs.tsx"
@@ -56,24 +56,17 @@ export const PersonaFields = (props: {
   return (
     <section aria-labelledby="workshop-role" class="workshop-toggle-section">
       <div class="workshop-head flex items-center justify-between min-h-control-sm pl-0.5">
-        <h2 id="workshop-role">{t("workshop.playerCharacter")}</h2>
-        <Switch
-          label={t("workshop.playerCharacter")}
-          on={props.manuscript.hasPlayerCharacter}
-          onFlip={() => props.write((m) => ({ ...m, hasPlayerCharacter: !m.hasPlayerCharacter }))}
-        />
+        <h2 id="workshop-role">{t("workshop.defaultPersona")}</h2>
       </div>
-      <Show when={props.manuscript.hasPlayerCharacter}>
-        <ul>
-          <WorkshopRow
-            label={t("settings.personaText")}
-            lead={props.manuscript.personaName}
-            text={props.manuscript.personaText}
-            empty={t("workshop.defaultPersona")}
-            onOpen={() => void personaEditor.open()}
-          />
-        </ul>
-      </Show>
+      <ul>
+        <WorkshopRow
+          label={t("settings.personaText")}
+          lead={props.manuscript.personaName}
+          text={props.manuscript.personaText}
+          empty={t("workshop.defaultPersona")}
+          onOpen={() => void personaEditor.open()}
+        />
+      </ul>
       <Modal title={t("workshop.defaultPersona")} full controller={personaEditor}>
         <div class="flex flex-1 min-h-0 flex-col">
           <label class="grid gap-1 pt-2 px-4 min-[72rem]:px-5 pb-2 text-footnote text-ink-2">

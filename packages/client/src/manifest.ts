@@ -27,10 +27,7 @@ export const chips = (c: CardView): Chip[] => {
     openings: [t("card.openingsCount", { n: c.greetings.length })],
   }
   const has = (k: keyof typeof items) => (k === "fields" ? items.fields.length > 0 : c.facets[k])
-  return [
-    { label: t(c.facets.hasPlayerCharacter === false ? "card.modeAuthor" : "card.modeParticipant") },
-    ...FLAGS.filter(([k]) => has(k)).map(([k, key]) => ({ label: t(key), items: items[k] })),
-  ]
+  return FLAGS.filter(([k]) => has(k)).map(([k, key]) => ({ label: t(key), items: items[k] }))
 }
 /** The start of an opening's prose for its card, under its marks: its first paragraphs run together, enough of them to
  *  fill the card's two lines at its widest. */

@@ -312,14 +312,7 @@ const run = async () => {
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
   check(key("卡面与开场") && key("提示词") && key("源码"), "the tab bar holds 卡面与开场, 提示词 and 源码")
-  check(key("角色设定"), "the persona's row shows when the card has a player character")
-
-  const role = () => document.querySelector<HTMLElement>('[aria-label="有固定玩家角色"]')!
-  role().click()
-  await settled()
-  check(last().hasPlayerCharacter === false && !key("角色设定"), "no fixed character hides the persona fields")
-  role().click()
-  await quiet()
+  check(key("角色设定"), "the persona's row shows on Tab 1")
   // a long text is written full size, saved as it is typed, and shows with the character name on the page
   const persona = "落魄书生，寄居在城南的旧书铺里。\n".repeat(60).trim()
   await press("角色设定")
@@ -342,10 +335,7 @@ const run = async () => {
   await type("卡片名", "雨夜")
   await settled()
   check(
-    last().title === "雨夜" &&
-      last().hasPlayerCharacter !== false &&
-      last().persona?.text === persona &&
-      last().persona?.name === "沈青",
+    last().title === "雨夜" && last().persona?.text === persona && last().persona?.name === "沈青",
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
 

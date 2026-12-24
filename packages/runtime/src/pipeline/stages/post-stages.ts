@@ -77,7 +77,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           ]),
         ],
         ...(!t.boundary && t.parent !== null && turnOf(t.parent).motifs && { avoidMotifs: turnOf(t.parent).motifs }),
-        standingContext: standingContextOf(resolved, card, reading.pre, reading.input),
+        standingContext: standingContextOf(resolved, reading.pre, reading.input),
       }
       const polished = (to: string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to), "polish", { status: "committed" }))

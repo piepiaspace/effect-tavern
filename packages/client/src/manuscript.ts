@@ -1,5 +1,5 @@
 // The workshop's reading of a card, and its way back:
-// Tab 1 (卡面与开场): title, summary, player character (`card.hasPlayerCharacter`), default player persona (`card.persona`), and
+// Tab 1 (卡面与开场): title, summary, default player persona (`card.persona`), and
 // openings (`card.greetings`).
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.
 //
@@ -38,16 +38,7 @@ export const manuscriptTab = (paths: readonly string[]): "card" | "prompts" => {
   const prompts = parts.has("fiction") || parts.has("lore")
   return prompts && !CARD_TAB.some((part) => parts.has(part)) ? "prompts" : "card"
 }
-const CARD_TAB: readonly (keyof Card)[] = [
-  "title",
-  "summary",
-  "hasPlayerCharacter",
-  "persona",
-  "names",
-  "greetings",
-  "pipeline",
-  "storybook",
-]
+const CARD_TAB: readonly (keyof Card)[] = ["title", "summary", "persona", "names", "greetings", "pipeline", "storybook"]
 
 export interface Opening {
   key: number
@@ -60,7 +51,6 @@ export interface Opening {
 export interface Manuscript {
   title: string
   summary: string
-  hasPlayerCharacter: boolean
   pipeline?: PipelinePolicy
   storybook?: StorybookSpec
   personaName: string
@@ -156,7 +146,6 @@ const cardPromptsOf = (card: Card): PromptItem[] => {
 export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
-  hasPlayerCharacter: card.hasPlayerCharacter !== false,
   ...(card.pipeline && { pipeline: card.pipeline }),
   ...(card.storybook && { storybook: card.storybook }),
   personaName: card.persona?.name ?? "",
@@ -176,7 +165,7 @@ const BLANK_CARD: Omit<Card, "id"> = { fiction: [], greetings: [], lore: [], gua
 
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
-  const text = cardTextSlots(cardOf(card ?? BLANK_CARD, m), { includePersona: m.hasPlayerCharacter })
+  const text = cardTextSlots(cardOf(card ?? BLANK_CARD, m))
     .map(([, slot]) => slot)
     .join("\n")
   const found = holes(text)
@@ -338,8 +327,6 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
 
   let next = put(card, "title", word(m.title, card.title))
   next = put(next, "summary", word(m.summary, card.summary))
-  if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
-    next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
   if (m.pipeline !== card.pipeline) next = put(next, "pipeline", m.pipeline)
   if (m.storybook !== card.storybook) next = put(next, "storybook", m.storybook)
   const name = word(m.personaName, card.persona?.name)

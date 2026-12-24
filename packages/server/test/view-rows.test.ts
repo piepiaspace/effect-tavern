@@ -29,7 +29,7 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     ? { id: current.persona, yields: current.yields }
     : local.persona !== undefined
       ? { id: local.persona, yields: false }
-      : { id: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(), yields: true }
+      : { id: hasCardPersona(c) ? null : data.personas.fallback(), yields: true }
   const picked = storyPersona(on.id, on.yields, (id) => data.personas.list().find((p) => p.id === id))
   const own = data.locals.get(card)
   const packId = current ? current.pack : own?.pack === undefined ? data.packs.default() : own.pack
@@ -41,10 +41,10 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     origin: data.cards.row(card)!.origin,
     local,
     pack: rows.pack?.id ?? null,
-    persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+    persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
     cardPersonaLabel: personaLabel(c.persona) || undefined,
     personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-    follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(),
+    follows: hasCardPersona(c) ? null : data.personas.fallback(),
     // a story with no turn yet: no knot active, the card's pipeline under the story's policy
     ...(current && {
       plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),

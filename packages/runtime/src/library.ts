@@ -60,7 +60,6 @@ export interface CardView {
   origin: Origin
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
-  hasPlayerCharacter?: boolean
   pipeline?: PipelinePolicy // card + active knots before a story override, for the story policy controls
   /** A story's view: the plan a player's line at its head would run now, resolved once on the server (session.ts
    *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives

@@ -34,20 +34,13 @@ export const plain = (terms: readonly Term[]): string[] => terms.filter((x) => !
 const facetWords = (c: ShelfCard): string[] => {
   const f = c.facets
   if (!f) return []
-  return [
-    t(f.hasPlayerCharacter === false ? "card.modeAuthor" : "card.modeParticipant"),
-    ...FLAGS.filter(([k]) => f[k]).map(([, key]) => t(key)),
-  ]
+  return FLAGS.filter(([k]) => f[k]).map(([, key]) => t(key))
 }
 
 /** Whether `w` is one of the harness's facet words in the locale in force. */
 export const isFacet = (w: string): boolean => {
   const f = fold(w)
-  return (
-    f === fold(t("card.modeAuthor")) ||
-    f === fold(t("card.modeParticipant")) ||
-    FLAGS.some(([, key]) => f === fold(t(key)))
-  )
+  return FLAGS.some(([, key]) => f === fold(t(key)))
 }
 
 /** A card's `#` words: the player's words on it, then its facets in the locale in force (none on a row without facets). */

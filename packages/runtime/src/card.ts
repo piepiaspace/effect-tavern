@@ -113,15 +113,15 @@ export const personaName = (p?: CardPersona): string | undefined =>
   p?.name && nameOk(p.name) ? p.name.trim() || undefined : undefined
 export const personaLabel = (p?: CardPersona): string =>
   personaName(p) ?? (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
-/** The persona a card is drawn under (layer.ts): none when the card has no player character or the player set none
- *  (`worn` null), the card's own when the player's yields to it or there is none, else the player's. */
+/** The persona a card is drawn under (layer.ts): none when the player set none (`worn` null), the card's own when the
+ *  player's yields to it or there is none, else the player's. */
 export const wornPersona = <W extends { readonly yields?: boolean | undefined }>(
-  card: { persona?: CardPersona; hasPlayerCharacter?: boolean } | undefined,
+  card: { persona?: CardPersona } | undefined,
   worn: W | null | undefined,
 ) => {
   const useCard = !!card && (!worn || !!worn.yields) && hasCardPersona(card)
   return {
-    persona: card?.hasPlayerCharacter === false || worn === null ? undefined : useCard ? card.persona : worn,
+    persona: worn === null ? undefined : useCard ? card.persona : worn,
     useCard,
   }
 }
@@ -175,7 +175,6 @@ export const Card = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   source: Schema.optionalKey(Schema.String),
   persona: Schema.optionalKey(CardPersona),
-  hasPlayerCharacter: Schema.optionalKey(Schema.Boolean),
   fiction: Schema.Array(Fragment),
   greetings: Schema.Array(Greeting),
   passages: Schema.optionalKey(Schema.Array(Passage)),

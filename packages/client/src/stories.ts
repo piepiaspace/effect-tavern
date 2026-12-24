@@ -38,13 +38,11 @@ export const openOn = (
 export const personaDisplayName = (p: Pick<Persona, "name" | "text">): string =>
   personaLabel(p) || t("settings.unnamedPersona")
 
-export const canPickPersona = (view: CardView | null, card: string | null): boolean =>
-  !!view && view.id === card && view.hasPlayerCharacter !== false
+export const canPickPersona = (view: CardView | null, card: string | null): boolean => !!view && view.id === card
 
 /** The server resolves the persona for the current story or card page, including a following story’s snapshot. */
 export const personaLine = (people: readonly Persona[], view: CardView | null, card: string | null): string => {
   if (!view || view.id !== card) return t("side.noPersona")
-  if (view.hasPlayerCharacter === false) return t("card.modeAuthor")
   const picked = people.find((p) => p.id === view.persona)
   if (picked) return personaDisplayName(picked)
   return (view.personaChoice === "follow" && view.cardPersonaLabel) || t("side.noPersona")

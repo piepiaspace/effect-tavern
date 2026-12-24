@@ -618,7 +618,6 @@ test("Preview persona names reflect bindings and labels only summarize unnamed p
     from: "pick",
   })
   assert.ok("none" in personaUnder(unnamed, { persona: null }))
-  assert.ok("none" in personaUnder({ ...unnamed, hasPlayerCharacter: false }, {}))
 })
 
 // 6. Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and head `when` vs `events` consistency

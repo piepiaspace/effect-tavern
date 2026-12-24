@@ -140,7 +140,7 @@ export const sceneFor = (
         stateSpec: compiledState,
         priorState: baseState,
         scene: est,
-        standingContext: standingContextOf(layer, card, context),
+        standingContext: standingContextOf(layer, context),
         catalogs,
         context,
         ...(scene.seed !== undefined && { seed: scene.seed }),
@@ -190,7 +190,7 @@ export const sceneFor = (
       context,
       ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
       catalogs,
-      standingContext: standingContextOf(layer, card, context),
+      standingContext: standingContextOf(layer, context),
       asks: askedOf([t]),
     }).pipe(
       bound(calls, emit, signal),

@@ -27,6 +27,6 @@ Inspect these cards in progressive order for Idiomatic YAML patterns:
 - **`packages/runtime/test/cards/banxing.yaml`** — Pure 1-on-1 chat remastered from V3 (`fiction` voice samples, zero `state`, zero `lore`).
 - **`packages/runtime/test/cards/ri.yaml`** — Multi-stage relationship card (`x-bands` + `meta.*`, `side` dock with `<details>` folds, `x-hidden` route switches, 3 greetings, latching switch, expression catalogs).
 - **`packages/runtime/test/cards/wuxia.yaml`** — Adventure & memory (`x-prompt` combat and `bond` events, 3-layer `lore`, nested `scene` object, `x-fold: append` roster, `over`, `guard`).
-- **`packages/runtime/test/cards/yandao.yaml`** — Novel / ensemble mode (`hasPlayerCharacter: false`, standing perspective entry, greeting `patches` + `events` opening a turn-1 lore window, append chronicle).
+- **`packages/runtime/test/cards/yandao.yaml`** — Novel / ensemble card (standing perspective entry, greeting `patches` + `events` opening a turn-1 lore window, append chronicle).
 - **`samples/ferry/ferry.yaml`** — Bundled media directory card (state-gated portraits, after-paragraph illustrations, audio track theater, `inline` signboard with `tavern.media` + lightbox).
 - **`samples/life-of-pi/life-of-pi.yaml`** — Multi-day time loop (`passages` with `boundary: true` and `end: true`, append-only day log counted by `logic.derive`, `logic.normalize` clock lock).

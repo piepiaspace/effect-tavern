@@ -18,7 +18,6 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const base = await loadCard("wuxia")
 const card = {
   ...base,
-  hasPlayerCharacter: false,
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
 }
 const canned = { notes: "N", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }

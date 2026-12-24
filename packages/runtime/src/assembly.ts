@@ -20,7 +20,6 @@ export const facets = (
   compiled: CompiledState = compileState(card.state),
   logic?: CompiledLogic,
 ) => ({
-  hasPlayerCharacter: card.hasPlayerCharacter !== false,
   fields: compiled.listFields().some((f) => !f.annotations.hidden),
   logic: !!card.logic,
   ...(logic && { exports: logicExports(logic) }),
@@ -51,7 +50,6 @@ const cardMeta = (card: Card, compiled: CompiledState, logic?: CompiledLogic) =>
     version: card.version,
     source: card.source,
     heading: card.heading,
-    hasPlayerCharacter: f.hasPlayerCharacter,
     guard: card.guard.length,
     lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) },
     tokens: { head: f.tokens },
@@ -181,7 +179,6 @@ export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve
     card: {
       id: card.id,
       heading: card.heading,
-      hasPlayerCharacter: card.hasPlayerCharacter,
       state: card.state,
       logic: card.logic,
       over: card.over,

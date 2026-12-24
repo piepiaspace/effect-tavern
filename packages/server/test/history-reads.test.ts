@@ -43,7 +43,6 @@ const ports = () => {
   data.cards.put(
     card,
     {
-      hasPlayerCharacter: false,
       fields: false,
       logic: false,
       theaters: false,

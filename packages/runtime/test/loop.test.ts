@@ -103,10 +103,7 @@ const keepTwo = (head: NodeId) => {
   budget = { ...budget, ceiling: exchanges.reduce((s, e) => s + e.tokens, 0) }
 }
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
-  assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
-  const N = makeSession({ card: { ...full, hasPlayerCharacter: false }, rows: () => player, model })
-  assert.equal(N.meta.hasPlayerCharacter, false)
-  assert.deepEqual(N.layer.snippets, S.layer.snippets)
+  const N = makeSession({ card: full, rows: () => player, model })
   // With no lore, it takes a prefill, so truncated prose can continue (the `cut` turn)
   const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
   // no state and every theater off: a turn is narrate alone, record has nothing to ask and makes no call

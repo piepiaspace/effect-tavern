@@ -223,7 +223,6 @@ const leaveSingleLine = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement
 const EMPTY: Manuscript = {
   title: "",
   summary: "",
-  hasPlayerCharacter: true,
   personaName: "",
   personaText: "",
   names: {},

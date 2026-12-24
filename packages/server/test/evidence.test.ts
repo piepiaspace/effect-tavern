@@ -23,7 +23,6 @@ const makeTurn = (id: number, parent: number | null, text: string, prose: string
 })
 
 const stubFacets = {
-  hasPlayerCharacter: false,
   fields: false,
   logic: false,
   theaters: false,

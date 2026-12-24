@@ -37,7 +37,6 @@ test("the card commands author, check, preview and run a card", async () => {
     assert.doesNotMatch(unnamedPreview.stdout, /<name>|^\s*你\s*$/m)
     assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
     const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
-    assert.equal(novel.hasPlayerCharacter, false)
     assert.equal(novel.persona, undefined)
     assert.equal((await run("init", "chat")).exitCode, 1)
     assert.equal(readFileSync(join(dir, "chat.yaml"), "utf8"), original)

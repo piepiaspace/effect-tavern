@@ -286,7 +286,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     if (narrated) return [...narrated.messages]
     if (stage === "lookup") return lookupView(card, rows, o, R.names, pin, s, events, execution, model) ?? []
     const prose = o.prose ?? ""
-    const standingContext = standingContextOf(R, card, gated)
+    const standingContext = standingContextOf(R, gated)
     const hatOf = () => o.hat
     if (stage === "polish") {
       const input: PolishInput = {

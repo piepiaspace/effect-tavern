@@ -197,7 +197,6 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
       {
         ...light,
         id: ensembleId,
-        hasPlayerCharacter: false,
         persona: { name: "阿良", text: "退隐刀客。" },
         greetings: [{ text: "夜色沉沉，{{user}}并未出场。" }],
         lore: [{ id: "rule", activation: "always", text: "群像叙事。" }],
@@ -209,10 +208,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     assert.deepEqual(lib.cards.get(ensembleId).persona, { name: "阿良", text: "退隐刀客。" })
     const validated = await call("cards.validate", { card: lib.cards.get(ensembleId) })
     assert.equal(validated.body.ok, true)
-    assert.deepEqual(
-      validated.body.diagnostics.map((d) => `${d.level}:${d.rule}`),
-      ["warn:persona-without-player", "warn:unbound-user"],
-    )
+    assert.deepEqual(validated.body.diagnostics, [])
 
     const { default: _, ...pack } = lib.packs.list().find((p) => p.id === "starter")!
     lib.packs.put({ ...pack, default: false })

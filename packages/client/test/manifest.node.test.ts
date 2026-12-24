@@ -25,7 +25,6 @@ const view = (over: Partial<CardView>): CardView => ({
   lore: { entries: 0, layers: 0 },
   tokens: { head: 0 },
   facets: {
-    hasPlayerCharacter: true,
     fields: false,
     logic: false,
     theaters: false,
@@ -63,18 +62,15 @@ const ri = view({
   ],
   state: state({ 好感度: { type: "integer" }, 恋人: { type: "boolean", "x-hidden": true } }),
 })
-test("a card's chips name its mode and what it tracks", () => {
-  assert.deepEqual(chips(ri), [{ label: "参与模式" }, { label: "状态", items: ["好感度"] }]) // no module label, no hidden field
-  assert.deepEqual(
-    chips(view({ hasPlayerCharacter: false, facets: { ...view({}).facets, hasPlayerCharacter: false } })),
-    [{ label: "作者模式" }],
-  ) // nothing tracked
+test("a card's chips name what it tracks", () => {
+  assert.deepEqual(chips(ri), [{ label: "状态", items: ["好感度"] }]) // no module label, no hidden field
+  assert.deepEqual(chips(view({})), []) // nothing tracked
 })
 
 test("each mechanism the card has, in the shelf's words (no card tags: the player's words are Local.tags, #133)", () => {
   assert.deepEqual(
     chips(view({ facets: { ...view({}).facets, openings: true } })).map((c) => c.label),
-    ["参与模式", "多开场"],
+    ["多开场"],
   )
 })
 
@@ -87,9 +83,8 @@ test("what each chip lists when tapped: fields by label, the lore's size, the op
       state: state({ hp: { type: "integer", "x-label": "体力" }, gold: { type: "integer" } }),
     }),
   )
-  assert.equal(all[0]?.items, undefined) // the mode chip lists nothing: a plain pill
   assert.deepEqual(
-    all.slice(1).map((c) => [c.label, c.items]),
+    all.map((c) => [c.label, c.items]),
     [
       ["状态", ["体力", "gold"]],
       ["线索", ["4 条", "7 层"]],

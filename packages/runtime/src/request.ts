@@ -88,7 +88,6 @@ export interface Wire {
 export type HatSource = SourceRef & { rawReasoning?: string }
 /** What every stage shares: the evaluated frame and this turn's input. */
 export interface Common {
-  hasPlayerCharacter?: boolean
   frame: readonly Slotted[]
   input: Input
   tail?: readonly Slotted[] // the player's tail-placed fragments; only narrate reads them
@@ -960,7 +959,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ),
           tagged(
             "scene",
-            c.hasPlayerCharacter === false ? a.prose : sceneBody(c.input, a.prose),
+            sceneBody(c.input, a.prose),
             a.asks?.length ? a.asks.join("\n") : recordTask(a),
             ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
           ),

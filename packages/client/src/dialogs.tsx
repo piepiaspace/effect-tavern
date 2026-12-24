@@ -361,10 +361,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
         }
       >
-        <Show
-          when={enabled()}
-          fallback={<div class="py-8 px-4 text-center text-ink-3 text-footnote">{t("card.modeAuthor")}</div>}
-        >
+        <Show when={enabled()}>
           <div class={`picker ${sheetBody}`} ref={(el) => (pickerBox = el)}>
             <div class="input-box sm">
               <Clue aria-hidden="true" />

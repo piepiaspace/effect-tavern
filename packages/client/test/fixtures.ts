@@ -60,7 +60,6 @@ export const makeCardView = (
     title: "Card",
     origin: { via: "file" },
     facets: {
-      hasPlayerCharacter: true,
       fields: false,
       logic: false,
       theaters: false,

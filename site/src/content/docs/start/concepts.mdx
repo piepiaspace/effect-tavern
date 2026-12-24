@@ -40,10 +40,7 @@ Because the pending turn is saved before any model is asked, if narration fails 
 
 ## The player's place
 
-One-on-one chats, ensemble casts, tabletop games and world simulations all use the same `Card`. Its `hasPlayerCharacter` setting decides where the player stands:
-
-- By default, the player plays a character in the story. `persona` says who that is, and can come from the card or the player's own personas.
-- When it is `false`, the player directs from outside the story, the model writes every character, and personas are not used.
+One-on-one chats, ensemble casts, tabletop games and world simulations all use the same `Card`. `persona` describes who the player is when they play a character in the story (from the card or the player's own personas), or can be left unset when directing from outside.
 
 Each turn's main input joins the history. You can also attach a `note` that directs the narrator for that turn only.
 

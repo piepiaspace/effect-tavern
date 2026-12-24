@@ -350,15 +350,14 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
   }
   // The install's default persona (#170): the first persona made takes the mark; a new story on a card that leaves the pick
-  // open takes it, copied; an explicit none and an author-mode card do not; on a card with its own frame persona the
+  // open takes it, copied; an explicit none does not; on a card with its own frame persona the
   // default yields as a whole and an explicit pick overrides; a change of
   // default leaves a running story alone; deleting the default clears the mark and moves it to nobody.
   {
     const { persona: _persona, ...withoutPersona } = chat
     const plain: Card = { ...withoutPersona, id: CardId.make("plain") }
-    const note: Card = { ...plain, id: CardId.make("note"), hasPlayerCharacter: false }
     const data = open(":memory:")
-    const lib = library({ data: stocked(data, chat, plain, note), model })
+    const lib = library({ data: stocked(data, chat, plain), model })
     const persona = (id: number) => lib.stories.list().find((x) => x.id === id)!.persona
     const marked = () => lib.personas.list().flatMap((p) => (p.default ? [p.id] : []))
     assert.equal(persona(lib.stories.create(plain.id)), null) // no persona yet: nothing to inherit
@@ -366,15 +365,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。" })
     assert.deepEqual(marked(), ["monk"]) // the first, and only the first
     const first = lib.stories.create(plain.id)
-    assert.deepEqual(
-      [persona(first), persona(lib.stories.create(note.id)), persona(lib.stories.create(chat.id))],
-      ["monk", null, null],
-    )
-    assert.deepEqual(
-      [lib.view(plain.id).persona, lib.view(note.id).persona, lib.view(chat.id).persona],
-      ["monk", null, null],
-    )
-    assert.deepEqual([lib.view(plain.id).follows, lib.view(note.id).follows], ["monk", null])
+    assert.deepEqual([persona(first), persona(lib.stories.create(chat.id))], ["monk", null])
+    assert.deepEqual([lib.view(plain.id).persona, lib.view(chat.id).persona], ["monk", null])
+    assert.equal(lib.view(plain.id).follows, "monk")
     assert.equal(lib.view(plain.id).layer.names.user, "行脚僧")
     // following takes the card's whole persona, while an explicit pick replaces it
     const slot = (id: number) => lib.session(StoryId.make(id)).layer.frame.find((f) => f.id === "persona")!
@@ -385,8 +378,8 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     lib.stories.patch(worn, { follow: true }) // back on what the card gives: inherited again
     assert.equal(slot(worn).from, "card")
     // an explicit pick stands over the default on any card, an explicit none on a card that would inherit
-    lib.locals.write(note.id, { persona: "nun" })
-    assert.equal(persona(lib.stories.create(note.id)), "nun")
+    lib.locals.write(chat.id, { persona: "nun" })
+    assert.equal(persona(lib.stories.create(chat.id)), "nun")
     lib.locals.write(plain.id, { persona: null })
     assert.equal(lib.locals.read(plain.id).persona, null)
     assert.deepEqual([persona(lib.stories.create(plain.id)), lib.view(plain.id).persona], [null, null])

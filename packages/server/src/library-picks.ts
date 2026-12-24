@@ -37,9 +37,7 @@ export const picks = (data: Data) => {
     pick: PersonaId | null | undefined,
     fallback: Picks["defaultPersona"] = () => data.personas.fallback(),
   ): { id: PersonaId | null; yields: boolean } =>
-    pick !== undefined
-      ? { id: pick, yields: false }
-      : { id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : fallback(), yields: true }
+    pick !== undefined ? { id: pick, yields: false } : { id: hasCardPersona(card) ? null : fallback(), yields: true }
   const rowsFrom = (
     p: Picks,
     persona: Rows["persona"],

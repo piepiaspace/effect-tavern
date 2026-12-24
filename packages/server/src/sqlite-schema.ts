@@ -172,6 +172,13 @@ const steps: readonly UpgradeStep[] = [
       db.exec(`delete from decision where json_extract(json, '$.mode') = 'llm';
                update decision set json = json_remove(json, '$.mode');`),
   },
+  // v42 -> v43: drop Card.hasPlayerCharacter (author mode is prose, not a schema flag).
+  {
+    run: (db) =>
+      db.exec(
+        `update card set json = json_remove(json, '$.hasPlayerCharacter') where json_type(json, '$.hasPlayerCharacter') is not null;`,
+      ),
+  },
 ]
 
 export const latest = baseline + steps.length

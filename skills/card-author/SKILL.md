@@ -25,7 +25,7 @@ Keep the three runtime boundaries distinct:
 
 Two coordinates set a card's play posture:
 
-- **Player character.** RP cards accept the player’s default persona when you omit `persona`. Supply `persona: { name?, text? }` only for a default identity the player can replace or clear in full. Only the active persona’s name binds `{{user}}`. For novels where the player directs from outside, set `hasPlayerCharacter: false` and omit both `persona` and `{{user}}`.
+- **Player character.** Cards accept the player’s default persona when you omit `persona`. Supply `persona: { name?, text? }` only for a default identity the player can replace or clear in full. Only the active persona’s name binds `{{user}}`. For novels where the player directs from outside, describe that posture in prose/standing lore and omit both `persona` and `{{user}}`.
 - **Standing context & writing pack:** Standing directives live in `lore` entries with `activation: "always"` (`at: "head"` shared across stages in `<standing_context>`, or `at: "tail"` on `narrate` only). A story mounts at most one writing pack (`tavern pack`) using the same `Entry` shape.
 
 Branch the card's architecture by intent:

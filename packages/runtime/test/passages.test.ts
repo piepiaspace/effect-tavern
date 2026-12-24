@@ -100,48 +100,6 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(n.boundary, true)
   assert.equal(N.log.nodes.size, 3)
   assert.equal(decodeCard(card).passages?.length, 1)
-  // A free narrator remembers the author's plan. The record sees only the scenes it wrote.
-  {
-    const plan = "下一幕让县令辞官，这幕先写送信"
-    const prose = "信使把信递给了门房。"
-    const scenes = { narrate: [] as string[], record: [] as string[] }
-    let day = 0
-    const s = makeSession({
-      rows: () => ({}),
-      card: {
-        ...card,
-        hasPlayerCharacter: false,
-        passages: [{ ...card.passages![0], when: { path: "clock", is: 3 } }],
-      },
-      model: () =>
-        fake((o) => {
-          const doc = readStage(o)
-          if (doc.phase === "narrate") {
-            scenes.narrate.push(said(o))
-            return { text: prose }
-          }
-          if (doc.phase === "record") {
-            scenes.record.push(said(o))
-            return { text: JSON.stringify({ state: { clock: ++day }, events: ["收到了来信"] }) }
-          }
-          return defaultAnswer(doc)
-        }),
-    })
-    const first = await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: null, input: { text: plan } })))
-    const second = await Effect.runPromise(
-      outcome(s.perform({ kind: "advance", parent: first.id, input: { text: "继续送信" } })),
-    )
-    const third = await Effect.runPromise(
-      outcome(s.perform({ kind: "advance", parent: second.id, input: { text: "把信交给县令" } })),
-    )
-    assert.equal(third.passage, true)
-    assert.ok(scenes.narrate[1].includes(plan))
-    assert.equal(scenes.record.length, 3)
-    for (const request of scenes.record) {
-      assert.ok(request.includes(prose))
-      assert.ok(!request.includes("辞官") && !request.includes("Player's line:"))
-    }
-  }
   // A passage whose prose fails leaves its node failed, the passage committed on the node it follows; the turn itself
   // stands, and the passage's prose narrated again in place lands without rerunning the player's record.
   const dynamic: Card = {

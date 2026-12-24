@@ -200,11 +200,11 @@ export const library = ({
       ...(r.assets && { assets: r.assets }),
       local,
       pack: rows.pack?.id ?? null,
-      persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+      persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
       ...(r.story && standing(r.story, rows, r)),
       personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-      follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
+      follows: hasCardPersona(c) ? null : picks.defaultPersona(),
     }
   }
   const row = (id: StoryId) => data.stories.get(id)

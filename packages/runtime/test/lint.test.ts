@@ -329,19 +329,7 @@ test("user binding depends on the active persona, with one warning per unnamed d
     assert.deepEqual(of({ ...addressed, persona: { ...persona, name } }), ["warn unnamed-persona persona"])
   }
   assert.deepEqual(of({ ...addressed, persona }), ["warn unnamed-persona persona"])
-  assert.deepEqual(of({ ...addressed, hasPlayerCharacter: false }), [
-    "warn unbound-user greetings[0].text",
-    "warn unbound-user guard[0]",
-  ])
-  assert.deepEqual(
-    of({
-      ...addressed,
-      hasPlayerCharacter: false,
-      persona: { text: "与{{user}}和{{mentor}}同行" },
-    }),
-    ["warn persona-without-player persona", "warn unbound-user greetings[0].text", "warn unbound-user guard[0]"],
-  )
-  assert.deepEqual(of({ ...base, hasPlayerCharacter: false, persona: {} }), ["error empty-persona persona"])
+  assert.deepEqual(of({ ...base, persona: {} }), ["error empty-persona persona"])
 })
 
 test("unfilled-name: a non-managed hole the card gives no default, wherever its text is", () => {

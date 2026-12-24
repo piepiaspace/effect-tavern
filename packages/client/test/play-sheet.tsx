@@ -382,15 +382,6 @@ const run = async () => {
     optionNamed("跟随默认人设")!.click()
     await quiet()
   }
-  registry.set(card, {
-    ...activeView,
-    hasPlayerCharacter: false,
-  })
-  check(
-    await until(() => personaRow()?.disabled && personaRow()?.textContent?.includes("作者模式")),
-    "free narration disables the persona picker",
-  )
-  registry.set(card, activeView)
   // a system back with the picker over the sheet closes the picker alone (back.ts), then the sheet; the sheet was
   // opened by a touch, which a headless page never has (no entry is pushed before one)
   const unmountBack = mountBack()

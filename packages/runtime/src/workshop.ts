@@ -13,7 +13,6 @@ export const mechanical = (card: Card) => {
   return {
     id: card.id,
     heading: card.heading,
-    hasPlayerCharacter: card.hasPlayerCharacter,
     fiction: card.fiction.map(fragment),
     greetings: card.greetings.map((g) => ({
       ...(g.patches && { patches: g.patches }),

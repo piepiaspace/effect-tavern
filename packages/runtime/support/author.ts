@@ -91,7 +91,6 @@ export const scaffold = (id: string, template: (typeof templates)[number]) => {
   const card: Card = {
     id: CardId.make(id),
     title: id,
-    ...(template === "novel" && { hasPlayerCharacter: false }),
     fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],
     greetings: [{ text: "门被轻轻推开。" }],
     lore: [],
