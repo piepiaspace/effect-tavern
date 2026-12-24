@@ -353,6 +353,9 @@ test("the digest shows what each record call wrote", () => {
     out: { deliver: ["x", "y"] },
   })
   assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "2" }] })
+  // recalled notes count as the precheck counts them
+  const notesOnly = row({ phase: "lookup", out: { deliver: [], recallNotes: ["a", "b", "a"] } })
+  assert.deepEqual(digest(notesOnly, facts), { pills: [{ text: "2" }] })
   assert.deepEqual(stepOps(step([inspected, committed]) as never), [
     { kind: "code", mode: "inspect", calls: 1 },
     { kind: "code", mode: "commit", calls: 0 },

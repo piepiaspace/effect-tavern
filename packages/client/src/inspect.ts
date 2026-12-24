@@ -430,13 +430,12 @@ export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
 /** Number of distinct fields a settlement actually wrote. */
 const writtenCount = (r: Row, f: Pick<Facts, "label">): number =>
   new Set(recordedDeltas(recorded(r), f).map((d) => d.key)).size
-/** Number of distinct delivered resources from a lookup commit. */
-const deliveredCount = (cvObj: Record<string, unknown> | undefined): number => {
-  if (!cvObj || !Array.isArray(cvObj["deliver"])) return 0
-  const ids = new Set<string>()
-  for (const id of cvObj["deliver"]) if (typeof id === "string") ids.add(id)
-  return ids.size
-}
+/** What a lookup commit hands the narrator: its distinct resources and recalled notes, as the precheck counts them. */
+const deliveredCount = (cvObj: Record<string, unknown> | undefined): number =>
+  ["deliver", "recallNotes"].reduce((n, key) => {
+    const xs = cvObj?.[key]
+    return n + (Array.isArray(xs) ? new Set(xs.filter((x) => typeof x === "string")).size : 0)
+  }, 0)
 const unescapeAttr = (s: string) =>
   s
     .replace(/&gt;/g, ">")
