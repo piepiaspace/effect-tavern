@@ -18,9 +18,9 @@
   "dependencies": {
     "@effect-tavern/provider": "workspace:*",
     "@effect-tavern/runtime": "workspace:*",
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.2",
     "@noble/hashes": "2.4.0",
-    "effect": "4.2.0",
+    "effect": "4.2.2",
     "quickjs-wasi": "3.7.1",
     "undici": "7.30.2"
   },
