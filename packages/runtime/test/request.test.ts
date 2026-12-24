@@ -224,13 +224,15 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(noGuide.length, 3)
   assert.ok(!doc(noGuide).includes("<guide>\n"))
 
-  // record: state + schema + stage_directions (from input.note) above, <scene> with player line + prose, asks, no <invoked_context>
+  // record: state + schema above, <scene> holds the prose alone, <input> the player's line and note, asks, no <invoked_context>
   assert.equal(
     text(line.record[2]),
-    '<state>\n{"scene":{"place":"P"}}\n</state>\n\n<state_schema>\ntype State = { scene: { place: string } };\n</state_schema>\n\n<stage_directions>\nPlayer note: 虚晃一招\n</stage_directions>',
+    '<state>\n{"scene":{"place":"P"}}\n</state>\n\n<state_schema>\ntype State = { scene: { place: string } };\n</state_schema>',
   )
   const recordUser = text(line.record[3])
-  assert.ok(recordUser.startsWith("<scene>\nPlayer's line: 我拔剑。\n\nPROSE#2\n</scene>\n\n"))
+  assert.ok(
+    recordUser.startsWith("<scene>\nPROSE#2\n</scene>\n\n<input>\n我拔剑。\nPlayer note: 虚晃一招\n</input>\n\n"),
+  )
   assert.ok(recordUser.includes("notes: Notes are the record\noptions: Four things"))
   assert.ok(!doc(line.record).includes("<invoked_context>"))
 
@@ -240,7 +242,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
     prose: "Scene",
   })
   assert.equal(
-    text(plainRecord.at(-1)!).split("</scene>\n\n").at(-1),
+    text(plainRecord.at(-1)!).split("</input>\n\n").at(-1),
     "options: Imagine what the player could do next.",
   )
 
@@ -251,7 +253,8 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(read("record").phase, "record")
   assert.equal(read("lookup").phase, "lookup")
   assert.equal(read("lookup").subject, "我拔剑。")
-  assert.equal(read("record").subject, "Player's line: 我拔剑。\n\nPROSE#2")
+  assert.equal(read("record").subject, "PROSE#2")
+  assert.equal(read("record").input, "我拔剑。\nPlayer note: 虚晃一招")
   assert.deepEqual(read("record").asked, ["notes", "options"])
   assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
 })
@@ -266,7 +269,10 @@ test("player note routing and note-only input across stages", () => {
   assert.match(text(noteOnly.lookup.at(-1)!), /^<input>\n继续。\n<\/input>\n\n/)
   assert.equal(text(noteOnly.narrate[4]), "Continue.")
   assert.equal(doc(noteOnly.narrate).split("继续。").length, 2)
-  assert.match(text(noteOnly.record.at(-1)!), /^<scene>\nPROSE#2\n<\/scene>\n\n/)
+  assert.match(
+    text(noteOnly.record.at(-1)!),
+    /^<scene>\nPROSE#2\n<\/scene>\n\n<input>\nPlayer note: 继续。\n<\/input>\n\n/,
+  )
 })
 
 test("no empty XML containers or bare comment messages in any stage", () => {

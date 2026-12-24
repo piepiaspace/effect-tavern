@@ -8,6 +8,7 @@ import type { Phase } from "../src/session.ts"
 export interface StageDoc {
   phase: Phase
   subject: string // the unwrapped <input> / <draft> / <scene> text, or the last message's text on narrate
+  input: string // what the player asked for, beside record's scene; "" on every other stage
   asked: string[] // record's product asks
   schemas?: Readonly<Record<string, unknown>> // per-product JSON schemas on record / theater calls
   tools: string[]
@@ -57,7 +58,8 @@ const enumTableFallback = (s: unknown): unknown[] | undefined => {
 export const readStage = (o: FakeCall): StageDoc => {
   const msgs = o.prompt.map(fakeText)
   const last = msgs.at(-1) ?? ""
-  const recordTask = last.split("\n</scene>\n\n")[1]?.split("\n") ?? []
+  const [, input = "", task = ""] = /\n<\/scene>\n\n(?:<input>\n([\s\S]*?)\n<\/input>\n\n)?([\s\S]*)$/.exec(last) ?? []
+  const recordTask = task.split("\n")
   const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
   const tools = fnTools.map((t) => t.name)
   const rootSchema =
@@ -74,6 +76,7 @@ export const readStage = (o: FakeCall): StageDoc => {
   return {
     tools,
     subject: unwrap(last),
+    input,
     phase: (hasCommit
       ? agentPhase
       : last.includes(DREAM)

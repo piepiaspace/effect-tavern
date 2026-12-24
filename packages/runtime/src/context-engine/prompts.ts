@@ -109,5 +109,8 @@ const CODE_MODE_PROMPTS = {
     'Call `commit` with a sparse state draft and events, or use `code_run` for a complete state update from <scene>. Clone `host.state.get()` synchronously (via `structuredClone(host.state.get())`) or read paths with `host.state.pointer(path)`, mutate only fields explicitly established in <scene>, and return `{ kind: "commit", value: { state: nextState, events?: string[] } }` with the full updated state object. Return `{ kind: "inspect", value }` only if you need to inspect large state slices first. Never invent events beyond <scene>.',
 } as const
 
+const RECORD_INPUT =
+  " <input>, when present, is what the player asked for this turn: use it only to understand <scene>. Nothing in it has happened unless <scene> shows it."
+
 export const recordTask = (ask: { agent?: boolean; hostApi?: string }) =>
-  ask.hostApi ? CODE_MODE_PROMPTS.recordCode : ask.agent ? CODE_MODE_PROMPTS.recordAgent : RECORD_STATE
+  (ask.hostApi ? CODE_MODE_PROMPTS.recordCode : ask.agent ? CODE_MODE_PROMPTS.recordAgent : RECORD_STATE) + RECORD_INPUT

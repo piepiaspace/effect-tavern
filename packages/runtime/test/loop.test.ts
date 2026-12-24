@@ -49,7 +49,7 @@ function script(o: FakeCall): FakeReply {
       const next = records.shift() ?? {}
       const state: Record<string, unknown> = {
         scene: { place: `P#${n}`, present: [{ name: "B", mood: "calm" }] },
-        ...(/^Player's line: (ask about|names) li/im.test(want) ? { people: [{ name: "Li", note: `N#${n}` }] } : {}),
+        ...(/^(ask about|names) li/im.test(doc.input) ? { people: [{ name: "Li", note: `N#${n}` }] } : {}),
         ...next.state,
       }
       return defaultAnswer(doc, {

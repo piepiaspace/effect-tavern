@@ -18,6 +18,7 @@ test("Hand-built StageDoc & raw JSON Schema variants", () => {
   // Hand-built StageDoc without `schemas` stays valid and keeps missing theaters undefined.
   const legacyDoc: StageDoc = {
     phase: "record",
+    input: "",
     subject: "scene",
     asked: ["notes", "custom_cg"],
     tools: [],

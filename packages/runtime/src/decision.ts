@@ -7,7 +7,7 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 // #180); client test/imports.test.ts holds the line.
 import type { Question } from "@effect-tavern/provider/src/decide.ts"
 import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
-import { tag } from "./request.ts"
+import { sceneAndInput, tag } from "./request.ts"
 export const TOP = 8 // per-call lore delivery cap (contextLookup.read)
 
 // An author's own criterion (#314: an on_demand entry's or an automatic theater's `judge`), over the same scene + input.
@@ -23,12 +23,6 @@ export interface Line {
   band?: readonly [number, number]
   choice?: string
   score?: { readonly value: number; readonly scale: number }
-}
-
-/** The scene ("" leaves the tag out), then `<input>`: the line and the note. */
-const sceneState = (scene: string, input: { text?: string; note?: string }) => {
-  const line = [input.text, input.note?.trim() && `Player note: ${input.note}`].filter(Boolean).join("\n")
-  return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
 }
 
 const boolQ = (instructions: string, criteria?: { readonly true: string; readonly false: string }): Question =>
@@ -53,7 +47,7 @@ export const theaterQuestions = (o: {
   input: { text?: string; note?: string }
   products: readonly { id: string; judge?: string }[]
 }): { state: string; questions: Record<string, Question> } => ({
-  state: sceneState(o.scene, o.input),
+  state: sceneAndInput(o.scene, o.input),
   questions: Object.fromEntries(o.products.map((x) => [x.id, boolQ(`${JUDGE_ASK}${x.judge ?? ""}`)])),
 })
 /** The answers read back per theater, and the ones to skip: only a clear no (under `LO`); a middle answer, a clear
@@ -84,7 +78,7 @@ export const divertQuestions = (o: {
   input: { text?: string; note?: string }
   probes: readonly DivertProbe[]
 }): { state: string; questions: Record<string, Question> } => ({
-  state: sceneState(o.scene, o.input),
+  state: sceneAndInput(o.scene, o.input),
   questions: Object.fromEntries(o.probes.map((p) => [p.id, boolQ(`${JUDGE_ASK}${p.cue}`)])),
 })
 

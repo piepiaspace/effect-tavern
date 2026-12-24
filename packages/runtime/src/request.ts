@@ -271,13 +271,17 @@ export const inputText = (i: { text?: string; note?: string; invoke?: readonly u
 }
 /** Derive `<stage_directions>` text directly from the turn's `input.note`. */
 export const noteDirection = (note?: string): string | undefined => (note?.trim() ? `Player note: ${note}` : undefined)
-/** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
-const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
-  usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
+/** An off-stage pass's single user message: the material in its XML tags, then the stage's task after it. */
+const tagged = (material: string, ...tasks: readonly string[]): Message =>
+  usr([material, ...tasks.filter(Boolean)].join("\n\n"))
 /** The note line, only beside a line; alone it is already in the input text. */
 const noteLine = (i: Input) => (i.text.trim() && i.note?.trim() ? [`Player note: ${i.note}`] : [])
-/** The scene record reads: the player's line, marked as theirs, then the prose; an opening or a note-only turn is prose alone. */
-const sceneBody = (i: Input, prose: string) => (i.text.trim() ? `Player's line: ${i.text}\n\n${prose}` : prose)
+/** What has happened, then what the player asked for, never in one tag: `<scene>` ("" leaves it out) holds the
+ *  established text alone, `<input>` this turn's line and note. Record, the theaters and the decision questions read it. */
+export const sceneAndInput = (scene: string, input: { text?: string; note?: string }): string => {
+  const line = [input.text?.trim() && input.text, noteDirection(input.note)].filter(Boolean).join("\n")
+  return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
+}
 
 export interface DetailedRequest {
   /** What goes out as `messages[]`: under a hat's wrap, only the outer shell (the hat's lead and tail, then the
@@ -654,7 +658,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines(
               "recent_scenes",
               (a.history ?? []).map((s) =>
-                s.kind === "exchange" ? tag("scene", sceneBody({ text: s.line }, sceneText(s))) : sceneText(s),
+                s.kind === "exchange"
+                  ? tag("scene", s.line.trim() ? `Player's line: ${s.line}\n\n${sceneText(s)}` : sceneText(s))
+                  : sceneText(s),
               ),
               "\n\n",
             ),
@@ -666,7 +672,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
             ...noteLine(c.input),
           ),
-          tagged("input", inputText(c.input), lookupTask(a)),
+          tagged(tag("input", inputText(c.input)), lookupTask(a)),
         ],
         traces: [],
         omitted,
@@ -934,8 +940,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...offstage(true),
           ...reference(...tailBlock, ...lines("guide", a.guide), ...lines("recent_motifs", a.motifs ?? [])),
           tagged(
-            "draft",
-            a.prose,
+            tag("draft", a.prose),
             polishTask(a.agent),
             ...(a.motifs?.length
               ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
@@ -946,20 +951,17 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         omitted,
       }
     }
-    case "record": {
-      const direction = noteDirection(c.input.note)
+    case "record":
       return {
         messages: [
           ...offstage(true),
           ...reference(
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),
-            ...lines("stage_directions", direction ? [direction] : []),
             ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
           ),
           tagged(
-            "scene",
-            sceneBody(c.input, a.prose),
+            sceneAndInput(a.prose, c.input),
             a.asks?.length ? a.asks.join("\n") : recordTask(a),
             ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
           ),
@@ -967,7 +969,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         traces: [],
         omitted,
       }
-    }
   }
 }
 export const request = (c: Common, a: Ask, w: Wire = {}): Message[] => requestDetailed(c, a, w).messages
