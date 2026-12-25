@@ -14,6 +14,7 @@ import {
   routing,
   secrets,
 } from "../src/library.ts"
+import { externalMcp } from "../src/external-mcp.ts"
 import { themes } from "../src/theme-engine.ts"
 
 const reads: Record<string, () => unknown> = {
@@ -26,6 +27,7 @@ const reads: Record<string, () => unknown> = {
   "/api/packs": () => registry.get(packs),
   "/api/cards": () => registry.get(cards),
   "/api/locals": () => registry.get(locals),
+  "/api/external-mcp": () => registry.get(externalMcp),
   "/api/depots": () => registry.get(depots),
   "/api/models/names": () => registry.get(nameTable),
   "/api/themes": () => registry.get(themes),

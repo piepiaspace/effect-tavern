@@ -10,6 +10,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { read } from "./bridge.ts"
 import { stagePair, takesTools } from "./connections.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
+import { StoryMounts } from "./external-mcp-mounts.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
@@ -369,6 +370,12 @@ export const WritingPage = () => {
                   plan={view()?.plan}
                   lookupTools={takesTools(route().providers, stagePair(route().routing, "lookup"))}
                   onPick={(next) => void savePolicy(sid(), next ?? null)}
+                />
+                <StoryMounts
+                  baseline={view()?.pipeline}
+                  policy={storyPolicy(sid(), ownStoryRow()?.policy)}
+                  lookupTools={takesTools(route().providers, stagePair(route().routing, "lookup"))}
+                  onPick={(next) => void savePolicy(sid(), next)}
                 />
               </section>
             )}

@@ -50,6 +50,7 @@ import {
   readStoryEvents,
   sameLocal,
 } from "./story-wire.ts"
+import { fetchExternalMcp } from "./external-mcp.ts"
 import { callStory as call, req, request } from "./route.ts"
 import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories, sameLocal } from "./story-wire.ts"
@@ -670,6 +671,7 @@ export const fetchSettings = (): Promise<unknown> =>
     fetchCards(),
     fetchLocals(),
     fetchDepots(),
+    fetchExternalMcp(),
     registry.get(nameTable).version ? undefined : fetchNames(),
   ])
 

@@ -20,6 +20,7 @@ import {
   type Phrase,
 } from "./chat-activity.ts"
 import { Body } from "./chat-trace-body.tsx"
+import { externalMcp, externalToolName, isExternalTool } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
 import {
   Card,
@@ -31,6 +32,7 @@ import {
   List,
   Model,
   Play,
+  Plugs,
   Probe,
   Read,
   Restore,
@@ -68,6 +70,7 @@ export const useNames = (): Names => {
   }
   return (kind, id) => {
     if (kind === "routing") return undefined
+    if (kind === "external") return externalToolName(id) ?? externalMcp().find((s) => s.id === id)?.name
     if (kind === "card") return cardName(id)
     if (kind === "setting") return settingName(id)
     if (kind === "draft") {
@@ -113,7 +116,7 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   diagnostics_messages: Probe,
 }
 export const ToolIcon = (props: { name: string }) => (
-  <Dynamic component={ICONS[props.name] ?? Tool} aria-hidden="true" />
+  <Dynamic component={ICONS[props.name] ?? (isExternalTool(props.name) ? Plugs : Tool)} aria-hidden="true" />
 )
 
 const phrase = (p: Phrase): string => t(p.key, p.params)

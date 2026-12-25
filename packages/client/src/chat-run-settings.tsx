@@ -32,6 +32,7 @@ import {
 } from "./connections.ts"
 import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
+import { ChatMounts } from "./external-mcp-mounts.tsx"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
 import { hats, nameTable, packs, providers, routing } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
@@ -340,6 +341,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
               onFlip={() => patch({ autoApply: !settings().autoApply })}
             />
           </div>
+          <ChatMounts mounts={settings().externalMcp} onPick={(externalMcp) => patch({ externalMcp })} />
         </Show>
       </div>
       <Show when={props.retry}>

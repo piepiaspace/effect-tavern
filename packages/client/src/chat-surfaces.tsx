@@ -37,11 +37,15 @@ export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
   const [folded, setFolded] = createSignal(false)
   const names = useNames()
   const question = () => props.ask.question
+  /** The call's wire name; without the call, the one its operation stands for (`catalog.external.<wire>`). */
+  const toolName = () =>
+    props.call?.name ??
+    question()
+      .op.replace(/^catalog\.external\./, "")
+      .replace(".", "_")
   // The catalog validates the input before asking. Only config.apply carries a PlannedWrite.
   const plan = () => question().op === "config.apply" && (question().input as PlannedWrite)
-  const line = createMemo(() =>
-    describe({ name: props.call?.name ?? question().op.replace(".", "_"), input: question().input }, names),
-  )
+  const line = createMemo(() => describe({ name: toolName(), input: question().input }, names))
   const known = () => line().verb !== "trace.tool"
   const title = () => (known() ? t(line().verb) : question().title)
   // An undo names only a receipt: what it would take back is read off the receipt, as its own card reads it.
@@ -97,7 +101,7 @@ export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
       >
         <div class="row title">
           <span class="glyph">
-            <ToolIcon name={props.call?.name ?? question().op.replace(".", "_")} />
+            <ToolIcon name={toolName()} />
           </span>
           <strong>{title()}</strong>
           <Show when={known() && (back()?.what ?? named(line()))}>{(what) => <span class="what">{what()}</span>}</Show>

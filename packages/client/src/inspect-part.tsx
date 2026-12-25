@@ -3,6 +3,7 @@ import { dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
 import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
@@ -53,6 +54,15 @@ export const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; ch
   </section>
 )
 
+/** A tool as a person knows it: an external one by its server and title, any other by its own name. */
+export const toolName = (name: string): string => externalToolName(name) ?? name
+/** A call's title in a step: its tool, and what a script did beside it. */
+export const callTitle = (name: string, kind: string | undefined = name === "commit" ? name : undefined): string =>
+  kind === "commit"
+    ? `${name} · ${t("inspector.codeCommit")}`
+    : kind === "inspect"
+      ? `${name} · ${t("inspector.codeInspect")}`
+      : toolName(name)
 /** An off-stage `direct` call's answer: the motifs it found, or the notes a dream kept. */
 export const DirectResult = (props: { of: Directed; q: string }) => (
   <Show

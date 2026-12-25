@@ -30,6 +30,8 @@ import {
   took,
   useNames,
 } from "./chat-trace.tsx"
+import { externalMedia } from "./external-mcp.ts"
+import { ExternalMedia } from "./external-media.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Model } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
@@ -39,17 +41,20 @@ export const ChatWaiting = () => <NowLine now={{ at: "asking" }} />
 const callsOf = (segments: readonly Segment[]): ChatLiveToolCall[] =>
   segments.flatMap((s) => (s.type === "chain" ? s.calls : []))
 
-/** The calls that left something for the player: each change once (its undo call names the same receipt), each draft. */
+const outputOf = ({ output: o }: ChatLiveToolCall): readonly unknown[] =>
+  !o ? [] : o.storage === "inline" ? [o.value] : [o.head, o.tail]
+/** The calls that left something for the player: each change once (its undo call names the same receipt), each draft,
+ *  each external call that came back with pictures or sounds. */
 const leaving = (calls: readonly ChatLiveToolCall[]): ChatLiveToolCall[] => {
   const receipts = new Set<string>()
   return calls.filter((c) => {
-    if (c.draftId) return true
+    if (c.draftId || externalMedia(c.name, ...outputOf(c)).length) return true
     if (!c.receiptId || receipts.has(c.receiptId)) return false
     receipts.add(c.receiptId)
     return true
   })
 }
-/** What work left behind: a change with its undo, a draft to open. */
+/** What work left behind: a change with its undo, a draft to open, the media an external tool made. */
 const Artifacts = (props: { calls: readonly ChatLiveToolCall[] }) => {
   const kept = createMemo(() => leaving(props.calls), {
     equals: (a, b) => a.length === b.length && a.every((c, i) => c === b[i]),
@@ -64,6 +69,7 @@ const Artifacts = (props: { calls: readonly ChatLiveToolCall[] }) => {
           <Show when={call().draftId} keyed>
             {(id) => <DraftCard id={id} call={call()} />}
           </Show>
+          <ExternalMedia tool={call().name} output={outputOf(call())} />
         </>
       )}
     </For>
