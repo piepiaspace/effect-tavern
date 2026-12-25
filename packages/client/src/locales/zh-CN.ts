@@ -1343,7 +1343,6 @@ const zh = {
     searchPlaceholder: "搜索…",
     searchLabel: "搜索提示词",
     clearSearch: "清除搜索",
-    add: "新建提示词",
     empty: "还没有提示词",
     noMatch: "没有匹配的提示词",
     untitled: "未命名",
@@ -1384,7 +1383,6 @@ const zh = {
     layerN: "第 {n} 层",
   },
   polish: {
-    add: "添加",
     more: "更多操作",
     echo: "跨轮复读检测",
     filterLabel: "筛选规则",
