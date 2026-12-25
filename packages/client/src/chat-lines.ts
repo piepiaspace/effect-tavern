@@ -1,11 +1,12 @@
-// What is chosen and typed in the free chat and not sent, for the page's life: a draft's Run settings, by tab (its line
-// is the tab's, tab-state.ts), and a conversation's line, with the landed turn that line revises. The story's own is
-// composition.ts.
+// What is chosen and typed in the free chat and not sent: a draft's Run settings, by tab (its line is the tab's,
+// tab-state.ts), and a conversation's line, with the landed turn that line revises and the one line waiting for the turn
+// in flight. The device keeps them (draft-store.ts, tabs.ts). The story's own is composition.ts.
 import type { ChatInput, ChatMode, ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import { normalizeChatSettings, normalizeChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { type ChatDraft, draftOf, emptyChatDraft, isEmptyDraft, type Queued } from "./prompt-draft.ts"
 import { cancel, type Desk, land, open, refuse, type Revision, type Sent } from "./revision.ts"
 import { clearHomeDraft } from "./tab-state.ts"
 
@@ -36,34 +37,58 @@ export const dropDraft = (tab: number): void => {
   registry.update(draftSettings, (m) => without(m, tab))
 }
 
-export const lines = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.keepAlive)
-export const setLine = (id: StoryId, text: string): void =>
-  registry.update(lines, (m) => (!text ? without(m, id) : m[id] === text ? m : { ...m, [id]: text }))
+export const lines = Atom.make<Readonly<Record<number, ChatDraft>>>({}).pipe(Atom.keepAlive)
+export const setLine = (id: StoryId, line: ChatDraft): void =>
+  registry.update(lines, (m) => (isEmptyDraft(line) ? without(m, id) : m[id] === line ? m : { ...m, [id]: line }))
+
+/** A conversation's next line, sent when the turn in flight lands (chat-state.ts `sendNext`). */
+export const queued = Atom.make<Readonly<Record<number, Queued<ChatDraft>>>>({}).pipe(Atom.keepAlive)
+export const setQueued = (id: StoryId, next: Queued<ChatDraft> | null): void =>
+  registry.update(queued, (m) => (next ? { ...m, [id]: next } : without(m, id)))
+export const parkNext = (id: StoryId): void => {
+  const next = registry.get(queued)[id]
+  if (next && !next.parked) setQueued(id, { ...next, parked: true })
+}
+/** The waiting line, out of its slot: none while it is parked, and `ok` false parks it. */
+export const takeNext = (id: StoryId, ok: boolean): ChatDraft | null => {
+  const next = registry.get(queued)[id]
+  if (!next || next.parked) return null
+  if (!ok) return (parkNext(id), null)
+  setQueued(id, null)
+  return next.line
+}
 
 /** The conversations' lines being revised. */
-export const revisions = Atom.make<Readonly<Record<number, Revision<string>>>>({}).pipe(Atom.keepAlive)
-const empty = (line: string): boolean => !line
-const desk = (id: StoryId): Desk<string> => ({
-  box: registry.get(lines)[id] ?? "",
+export const revisions = Atom.make<Readonly<Record<number, Revision<ChatDraft>>>>({}).pipe(Atom.keepAlive)
+const desk = (id: StoryId): Desk<ChatDraft> => ({
+  box: registry.get(lines)[id] ?? emptyChatDraft,
   revising: registry.get(revisions)[id] ?? null,
 })
-const setDesk = (id: StoryId, { box, revising }: Desk<string>): void => {
+const setDesk = (id: StoryId, { box, revising }: Desk<ChatDraft>): void => {
   setLine(id, box)
   registry.update(revisions, (m) => (revising ? (m[id] === revising ? m : { ...m, [id]: revising }) : without(m, id)))
 }
 export const reviseLine = (id: StoryId, turn: { readonly id: NodeId; readonly input: ChatInput }): void =>
-  setDesk(id, open(desk(id), turn.id, "text", turn.input.text))
+  setDesk(id, open(desk(id), turn.id, "text", draftOf(turn.input)))
 /** Revising given up: the displaced line restored. */
 export const cancelReviseLine = (id: StoryId): void => setDesk(id, cancel(desk(id)))
 /** The box and its revision leave with the request (chat-state.ts `outgoing`), sent as `line`. */
-export const takeOffLine = (id: StoryId, line: string): Sent<string> => {
+export const takeOffLine = (id: StoryId, line: ChatDraft): Sent<ChatDraft> => {
   const { revising } = desk(id)
-  setDesk(id, { box: "", revising: null })
+  setDesk(id, { box: emptyChatDraft, revising: null })
   return { line, revising }
 }
 /** The sent line has its node. */
-export const landLine = (id: StoryId, sent: Sent<string>): void => setDesk(id, land(desk(id), sent, empty))
-/** The sent line became no node. */
-export const refuseLine = (id: StoryId, sent: Sent<string>): void => setDesk(id, refuse(desk(id), sent, empty))
+export const landLine = (id: StoryId, sent: Sent<ChatDraft>): void => setDesk(id, land(desk(id), sent, isEmptyDraft))
+/** The sent line became no node. With other words in the box by then, it waits in the slot instead. */
+export const refuseLine = (id: StoryId, sent: Sent<ChatDraft>): void => {
+  const now = desk(id)
+  const back = refuse(now, sent, isEmptyDraft)
+  if (back !== now) return setDesk(id, back)
+  if (!sent.revising && !registry.get(queued)[id]) setQueued(id, { line: sent.line, parked: true })
+}
 /** A conversation closed or deleted: what was unsent in it is gone. */
-export const dropLine = (id: StoryId): void => setDesk(id, { box: "", revising: null })
+export const dropLine = (id: StoryId): void => {
+  setDesk(id, { box: emptyChatDraft, revising: null })
+  setQueued(id, null)
+}

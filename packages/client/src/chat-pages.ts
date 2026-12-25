@@ -7,10 +7,12 @@
 import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { registry } from "./atom.ts"
+import { fetchChats, remove } from "./chat-rows.ts"
 import * as chat from "./chat-state.ts"
 import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import { incident } from "./chat-wire.ts"
 import { open } from "./pages.ts"
+import { lineOf } from "./prompt-draft.ts"
 import { reading } from "./reading.ts"
 import { activeOf, homeDrafts, setHomeDraft, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened } from "./tabs.ts"
@@ -65,7 +67,7 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
   const settings = registry.get(draftSettings)[t.id] ?? {}
   if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
   void chat.begin(input, settings, (id) => {
-    void chat.fetchChats().catch(() => {})
+    void fetchChats().catch(() => {})
     return opened(t.id, id)
   })
   return navigate(() => reading.activate(null))
@@ -75,7 +77,7 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
 export const askAssistant = (line: string): Promise<void> => {
   const shown = add("chat")
   const { id } = tab()
-  setHomeDraft(id, line)
+  setHomeDraft(id, lineOf(line))
   setDraftSettings(id, { mode: "agent" })
   return shown
 }
@@ -84,7 +86,7 @@ export const askAssistant = (line: string): Promise<void> => {
 export const openCalls = (node: NodeId): void => open({ calls: node })
 
 export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
-  const deleted = await chat.remove(ids)
+  const deleted = await remove(ids)
   const on = tab().chat
   forgetChats(deleted)
   if (typeof on === "number" && deleted.includes(on)) await navigate((valid) => chat.activate("draft", valid))
@@ -94,7 +96,7 @@ export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
  *  new tab so the story stays where it was. */
 export const analyze = async (story: StoryId, node: NodeId): Promise<void> => {
   const id = await incident(story, node)
-  await chat.fetchChats().catch(() => {})
+  await fetchChats().catch(() => {})
   await add("chat")
   await onChat(id)
 }

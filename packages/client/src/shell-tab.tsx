@@ -4,7 +4,7 @@
 import type { JSX } from "@solidjs/web"
 import { latest, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { chatRows } from "./chat-state.ts"
+import { chatRows } from "./chat-rows.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { BrandGlyph } from "./home.tsx"
 import {

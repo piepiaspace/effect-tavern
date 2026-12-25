@@ -60,6 +60,7 @@ import {
   Switch,
   Tick,
 } from "../src/controls.tsx"
+import { ChatComposer } from "../src/chat-composer.tsx"
 import { installPress } from "../src/press.ts"
 import { openExport, openPicker, StoryDialogs } from "../src/dialogs.tsx"
 import { closeLightbox, Lightbox, MediaFrame, openLightbox } from "../src/lightbox.tsx"
@@ -368,6 +369,7 @@ render(
       {/* Mount Confirm far down the page so top-layer viewport positioning is verified. */}
       <div style={{ height: "200vh" }} />
       <Composer />
+      <ChatComposer placeholder={t("chat.message")} />
       <Confirm />
       <AppToasts />
       <AppTooltip />
@@ -807,7 +809,10 @@ const run = async () => {
   key(line, "/")
   await quiet()
   check(document.activeElement === field(), "the slash key opens the menu with the hand in its field")
-  check(rows().join(" ") === "继续 场外 写作包 卡片", `the first page, no row lit yet: ${rows().join(" ")}`)
+  check(
+    rows().join(" ") === "继续 场外 写作包 卡片 上传文本文件",
+    `the first page, no row lit yet: ${rows().join(" ")}`,
+  )
   key(field()!, "ArrowDown")
   await quiet()
   check(rows()[0] === "继续*", `an arrow lights the first row: ${rows().join(" ")}`)
@@ -843,7 +848,7 @@ const run = async () => {
     registry.get(composition).note === "写细一点。" && document.activeElement === noteBox,
     "a note snippet writes into the note and focuses the note box",
   )
-  const plus = document.querySelector<HTMLElement>(".composer .row > .icon")!
+  const plus = document.querySelector<HTMLElement>(".composer .tools > .icon")!
   const tap = (el: HTMLElement) => {
     const at = { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0 }
     el.dispatchEvent(new PointerEvent("pointerdown", at))

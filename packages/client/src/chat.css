@@ -142,7 +142,7 @@
     content: "";
     position: absolute;
     inset-inline: 0;
-    bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+    bottom: calc(var(--composer-box) + var(--composer-foot));
     height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
     background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
     pointer-events: none;
@@ -198,10 +198,6 @@ main.chat-flow {
   display: flex;
   flex-direction: column;
   gap: var(--gap-turn);
-}
-.chat-composer .chat-draft-mode[aria-pressed="true"] {
-  color: var(--brand);
-  background: var(--alpha-1);
 }
 .chat-turn {
   display: flex;

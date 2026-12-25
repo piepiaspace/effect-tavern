@@ -315,7 +315,7 @@ runBrowserFixture(async ({ check }) => {
   await frame()
   check(element(".chat-incident").innerText.includes("narrate"), "the story failure stays in view before analysis")
   check(
-    !document.querySelector(".chat-draft-mode") &&
+    !document.querySelector('.chat-composer .tools [role="radio"]') &&
       element(".chat-head .chat-mode-badge").getAttribute("data-mode") === "agent",
     "0-turn incident chat has no draft mode toggle and shows agent badge",
   )

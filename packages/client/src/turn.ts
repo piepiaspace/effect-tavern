@@ -1,7 +1,7 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { ProductId, ResourceId, RunId } from "@effect-tavern/runtime/src/ids.ts"
+import type { ProductId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
-import { emptyDraft, type DraftModel, inputOf, composition, takeOff, withdraw } from "./composition.ts"
+import { emptyDraft, type DraftModel, inputOf, composition, parkNext, takeOff, withdraw } from "./composition.ts"
 // The server owns each turn. This client sends actions and applies its stream (story-events.ts). Prose actions put a draft
 // under the node's parent. Stop withdraws before a node is written, halts prose after, or cuts a later stage. Attach
 // reads a running turn, while abandon drops this client's draft when switching stories. Stop and skip name the run.
@@ -277,11 +277,11 @@ export const createTurn = ({
     go(action, undefined, onDone)
   }
   const node = (id: Id) => L.get(registry.get(log), id)
-  /** The revised input (the invoke kept, a cleared note gone) and the node it revises. */
-  const revised = (id: Id, text: string, note: string, selected: readonly ResourceId[]) => {
+  /** The revised input (what the box took out gone, what it does not show kept) and the node it revises. */
+  const revised = (id: Id, line: DraftModel) => {
     const n = node(id)
-    const { note: _, invoke: __, ...kept } = n.input
-    return { n, input: { ...kept, ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) } }
+    const { note: _, invoke: __, attachments: ___, ...kept } = n.input
+    return { n, input: { ...kept, ...inputOf(line) } }
   }
   /** Dispatches any wire command, opening a draft first when this client holds the target node. */
   const dispatch = (a: WireCommand, done?: Done): void => {
@@ -324,18 +324,16 @@ export const createTurn = ({
     }
   }
   return {
-    /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent. */
-    act: (): void => {
+    /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent.
+     *  `next`: the line that waited for the turn before it (story-next.ts), the box left as it is. */
+    act: (next?: DraftModel): void => {
       if (registry.get(opening)) return
-      const sent = takeOff()
-      const text = sent.line.text.trim()
-      const note = sent.line.note.trim()
-      const selected = sent.line.invocations.map((i) => i.resourceId)
+      const sent: Sent<DraftModel> = next ? { line: next, revising: null } : takeOff()
       if (sent.revising) {
-        const { n, input } = revised(sent.revising.node, text, note, selected)
+        const { n, input } = revised(sent.revising.node, sent.line)
         return start(n.parent, input, { kind: "advance", parent: n.parent, input }, "", sent)
       }
-      const input = { ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) }
+      const input = inputOf(sent.line)
       start(registry.get(log).head, input, { kind: "advance", input }, "", sent) // under head: the server knows where that is
     },
     /** The story starts from an opening (none on the card: an empty line, the player's first words start it). The
@@ -355,12 +353,7 @@ export const createTurn = ({
     keep: (): void => {
       if (registry.get(opening)) return
       const sent = takeOff()
-      const { n, input } = revised(
-        sent.revising!.node,
-        sent.line.text.trim(),
-        sent.line.note.trim(),
-        sent.line.invocations.map((i) => i.resourceId),
-      )
+      const { n, input } = revised(sent.revising!.node, sent.line)
       start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), sent)
     },
     /** A node that failed, or stopped before any prose, narrated again in place on the pre and plan it keeps (its
@@ -401,6 +394,7 @@ export const createTurn = ({
         }
         return
       }
+      parkNext()
       const mine = streams
       const asking = (stopping = {})
       let how: Awaited<ReturnType<typeof stop>> | "undelivered"

@@ -1,9 +1,9 @@
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
-// Home page in a real browser (#209, #352): finalized rosette-04 emblem with no dev picker, empty-shelf onboarding
-// until a card exists, home input decoupled from Reader's .composer, mobile surfaces Workshop & Manage cards on the
-// home stage instead of inside the drawer, per-tab drafts stay isolated across home tabs and survive switching away and
-// back, desktop "+" auto-focuses the composer, the composer's Send waits for a line (what a line opens is test/chat.tsx's),
-// and a player's card whose id is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
+// Home page in a real browser (#209, #352): finalized rosette-04 emblem, empty-shelf onboarding until a card exists,
+// shared free-chat composer, mobile surfaces Workshop & Manage cards on the home stage instead of inside the drawer,
+// per-tab drafts stay isolated across home tabs and survive switching away and back, desktop "+" auto-focuses the
+// composer, the composer's Send waits for a line (what a line opens is test/chat.tsx's), and a player's card whose id
+// is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -51,8 +51,7 @@ fixture.run(
   async () => {
     await quiet()
 
-    // 1. Default noir-vinyl-cosmos interactive figure, figure switcher, no dev brand picker, empty-shelf onboarding visible, auto-focused on desktop.
-    check(!document.querySelector(".home-Direction-picker"), "dev brand picker should be removed")
+    // 1. Default noir-vinyl-cosmos interactive figure, figure switcher, empty-shelf onboarding visible, auto-focused on desktop.
     const emblem = () => document.querySelector<SVGSVGElement>(".home-emblem")
     check(
       emblem()?.getAttribute("data-brand") === "noir-vinyl-cosmos" &&
@@ -121,15 +120,10 @@ fixture.run(
       await quiet()
     }
     check(document.querySelector(".home-first") !== null, "empty-shelf onboarding should render when shelf is empty")
-    const box = () => document.querySelector<HTMLTextAreaElement>(".home-composer textarea")!
+    const box = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
     check(document.activeElement === box(), "home composer should auto-focus on desktop entry")
 
-    // 2. Decoupled home input & mobile home actions: home input does not reuse Reader's .composer/.attach classes,
-    // and in the headless 800px (mobile) viewport the drawer omits Workshop & Manage cards while Home surfaces them
-    // once a card exists.
-    const homeForm = document.querySelector<HTMLElement>(".home-composer")!
-    check(!homeForm.classList.contains("composer"), "home input should not share Reader's .composer class")
-    check(document.querySelector(".home-attach") === null, "composer attach strip should be removed from home")
+    // 2. Mobile drawer omits Workshop & Manage cards while Home surfaces them once a card exists.
     document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
     check(
       await until(() => document.querySelector(".drawer .sidebar") !== null),
@@ -212,7 +206,7 @@ fixture.run(
     box().value = ""
     box().dispatchEvent(new Event("input", { bubbles: true }))
     await quiet()
-    const send = document.querySelector<HTMLButtonElement>(".home-row .send")
+    const send = document.querySelector<HTMLButtonElement>(".chat-composer .send")
     check(send?.disabled === true, "home's Send waits for a line")
     const asked = requests.length
     for (const mod of [{ metaKey: true }, { ctrlKey: true }])

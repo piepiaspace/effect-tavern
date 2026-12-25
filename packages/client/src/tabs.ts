@@ -7,7 +7,8 @@ import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // tab's story. Two tabs on one story are two windows on it, never refused. This module is the one writer of the list;
 // pages.ts says what a page is and writes the active tab's page and story through `edit`. "+" is always a home tab.
 // Bounded at eight: a "+" on a full strip drops the oldest tab but the active one; × on the last tab leaves a home
-// tab. The device remembers the list and which one is active, never the page stacks: a tab comes back on its story's
+// tab. The device remembers the list, which one is active and what a tab with nothing sent yet holds (its words, its
+// chat's settings): a tab comes back on its story's
 // reader, on its card's page, or on home (a home tab: no story, no card). A reload comes back on the tab that was
 // active; a fresh start keeps the list on the strip and lands on a home tab (`home`, pages.ts `boot`). A story whose
 // turn lands while no active tab is on it is unread until a tab of it is activated (in memory, from the listing's
@@ -18,9 +19,13 @@ import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
-import { activeOf, homeDrafts, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
-import { dropDraft, dropLine, setLine } from "./chat-lines.ts"
-import { activate as activateChat, chatRows, held } from "./chat-state.ts"
+import { type ChatDraft, emptyChatDraft } from "./prompt-draft.ts"
+import { soon } from "./soon.ts"
+import { activeOf, homeDrafts, isHome, type Page, setHomeDraft, type Tab, tabs, type Tabs } from "./tab-state.ts"
+import { type ChatSettings, normalizeChatSettings } from "@effect-tavern/runtime/src/chat.ts"
+import { draftSettings, dropDraft, dropLine, setLine } from "./chat-lines.ts"
+import { chatRows } from "./chat-rows.ts"
+import { activate as activateChat, held } from "./chat-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -243,11 +248,20 @@ const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
     : stack.filter((p) => p !== "home")
 }
 
+interface SavedTab {
+  story?: unknown
+  card?: unknown
+  chat?: unknown
+  page?: unknown
+  under?: unknown
+  draft?: Partial<ChatDraft>
+  settings?: unknown
+}
 /** The list as the device hands it back: a story the listing does not name, or a story-less tab on a card the shelf
  *  does not have, is dropped; eight at most; the active one by index, the first when it was dropped. Each tab keeps
  *  its page and return stack (`page`, `under`), falling back to `reader`, `card` (over `home`) or `home` when absent.
  *  A tab in the free-chat space comes back on its conversation's reader when the listing still names it, on its draft
- *  when it had nothing sent (the draft's words and settings are the page's life only), and is dropped otherwise. */
+ *  when it had nothing sent, and is dropped otherwise. A home tab's or a draft's own words and settings come with it. */
 export const restore = (
   raw: unknown,
   lib: { stories: readonly { id: StoryId; card: CardId }[] } | null,
@@ -263,51 +277,50 @@ export const restore = (
   if (!v || !Array.isArray(v.tabs)) return null
   const list: Tab[] = []
   let active: number | undefined
-  v.tabs
-    .slice(0, CAP)
-    .forEach(
-      (x: { story?: unknown; card?: unknown; chat?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
-        const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
-        const id = next++
-        const savedCard = shelf.find((c) => c.id === x?.card)
-        const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
-        if (conversation || x?.chat === "draft") {
-          const overlay = (p: unknown): p is Page =>
-            isPage(p) &&
-            (p === "settings" ||
-              p === "workshop" ||
-              (typeof p === "object" && "calls" in p && !!conversation) ||
-              (!!savedCard && (p === "card" || p === "manuscript" || p === "writing" || p === "prompt-tree")))
-          const under = stackOf(x?.under, false).filter(overlay)
-          const page = overlay(x?.page) ? x.page : (under.pop() ?? "chat")
-          const card = page === "chat" ? null : (savedCard?.id ?? null)
-          list.push({ id, story: null, card, chat: conversation?.id ?? "draft", page, under })
-        } else if (x?.chat != null) return
-        else if (row) {
-          const cardId = savedCard?.id ?? row.card
-          const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
-          const under = stackOf(x?.under, false)
-          list.push({ id, story: row.id, card: cardId, chat: null, page, under })
-        } else if (x?.story === null && x.card === null) {
-          // the two pages that need no card: the settings and the workshop's list
-          const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
-          list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
-        } else if (x?.story === null && savedCard) {
-          const page: Page =
-            x.page === "workshop" ||
-            x.page === "manuscript" ||
-            x.page === "writing" ||
-            x.page === "settings" ||
-            x.page === "prompt-tree"
-              ? x.page
-              : "card"
-          const rawUnder = stackOf(x.under, true)
-          const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-          list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
-        } else return
-        if (i === v.active) active = id
-      },
-    )
+  v.tabs.slice(0, CAP).forEach((x: SavedTab | null, i: number) => {
+    const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
+    const id = next++
+    const savedCard = shelf.find((c) => c.id === x?.card)
+    const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
+    if (conversation || x?.chat === "draft") {
+      const overlay = (p: unknown): p is Page =>
+        isPage(p) &&
+        (p === "settings" ||
+          p === "workshop" ||
+          (typeof p === "object" && "calls" in p && !!conversation) ||
+          (!!savedCard && (p === "card" || p === "manuscript" || p === "writing" || p === "prompt-tree")))
+      const under = stackOf(x?.under, false).filter(overlay)
+      const page = overlay(x?.page) ? x.page : (under.pop() ?? "chat")
+      const card = page === "chat" ? null : (savedCard?.id ?? null)
+      list.push({ id, story: null, card, chat: conversation?.id ?? "draft", page, under })
+    } else if (x?.chat != null) return
+    else if (row) {
+      const cardId = savedCard?.id ?? row.card
+      const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
+      const under = stackOf(x?.under, false)
+      list.push({ id, story: row.id, card: cardId, chat: null, page, under })
+    } else if (x?.story === null && x.card === null) {
+      // the two pages that need no card: the settings and the workshop's list
+      const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
+      list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
+    } else if (x?.story === null && savedCard) {
+      const page: Page =
+        x.page === "workshop" ||
+        x.page === "manuscript" ||
+        x.page === "writing" ||
+        x.page === "settings" ||
+        x.page === "prompt-tree"
+          ? x.page
+          : "card"
+      const rawUnder = stackOf(x.under, true)
+      const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
+      list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
+    } else return
+    if (x?.draft) setHomeDraft(id, { ...emptyChatDraft, ...x.draft })
+    if (x?.settings)
+      registry.update(draftSettings, (m) => ({ ...m, [id]: normalizeChatSettings(x.settings as ChatSettings) }))
+    if (i === v.active) active = id
+  })
   return list.length ? { list, active: active ?? list[0].id } : null
 }
 /** The remembered list, when there is one the device still holds and the library still names. */
@@ -337,20 +350,28 @@ export const home = (kept: Tabs | null): Promise<void> => {
   }
   return load({ list, active: at.id })
 }
-registry.subscribe(tabs, (s) => {
+const save = (): void => {
   try {
+    const s = untrack(tabs)
+    const [drafts, settings] = [untrack(homeDrafts), untrack(draftSettings)]
     const list = s.list.map((t) => ({
       story: t.story,
       card: t.card,
       ...(t.chat !== null && { chat: t.chat }),
       page: t.page,
       ...(t.under.length ? { under: t.under } : {}),
+      ...(drafts[t.id] && { draft: drafts[t.id] }),
+      ...(settings[t.id] && { settings: settings[t.id] }),
     }))
     localStorage.setItem(KEY, JSON.stringify({ tabs: list, active: s.list.findIndex((t) => t.id === s.active) }))
   } catch {
     // a browser without storage keeps the tabs for the page's life
   }
-})
+}
+registry.subscribe(tabs, save)
+const saveSoon = soon(save)
+registry.subscribe(homeDrafts, saveSoon)
+registry.subscribe(draftSettings, saveSoon)
 
 // The reveal: a page or tab moving onto a page that draws the card (or the log) makes up what asset writes left owed
 // while it was covered (stage-sync.ts), once the navigation that moved it, queued in the same tick, has done its own

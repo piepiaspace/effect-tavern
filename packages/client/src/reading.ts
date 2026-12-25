@@ -1,11 +1,22 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { emptyDraft, type DraftModel, cancelRevise, composition, landRevise, revising } from "./composition.ts"
+import {
+  emptyDraft,
+  type DraftModel,
+  cancelRevise,
+  composition,
+  hasDraft,
+  landRevise,
+  queued,
+  revising,
+} from "./composition.ts"
+import type { Queued } from "./prompt-draft.ts"
 import type { Revision } from "./revision.ts"
 // A Reading (#123): everything the client holds of one story. The slots are the atoms the
 // components draw (the timeline, the card, the running prose, the typewriter's queue, the editor and the unified
 // composition) and the turn's streams; this module is the one list of which of them are a story's. One Reading is
 // in the slots, the rest are records: what the server does not hold of a story the player left (the half-typed line,
-// its note, the armed invoke), by story id, bounded at the tab cap, the oldest dropped. Activate is the way in: it puts
+// its note, the armed invoke, the line waiting for the turn in flight), by story id, bounded at the tab cap, the oldest
+// dropped; the device keeps them past a reload (draft-store.ts). Activate is the way in: it puts
 // the story's record back, then always reads the story afresh (open, nodes, card, its turn in flight) and lands what it
 // read in one step, its name with it: until then the story before stays whole on the page, so no card is ever drawn over
 // another story's timeline (its views would mount there, scripts and all, and again on their own); activate(null)
@@ -37,7 +48,13 @@ export interface Deps {
 /** A line sent and not landed when the story was left: its draft, and the id the timeline would have given next (a node
  *  under the draft's parent from there on is that line's). */
 type InFlight = { readonly draft: DraftMeta; readonly next: number }
-type Kept = { composition: DraftModel; revising: Revision<DraftModel> | null; sent: InFlight | null }
+export type Unsent = {
+  readonly composition: DraftModel
+  readonly revising: Revision<DraftModel> | null
+  /** Parked by leaving: the turn it waited for lands out of sight. */
+  readonly queued: Queued<DraftModel> | null
+}
+type Kept = Unsent & { readonly sent: InFlight | null }
 const cap = 8 // the tab cap
 
 export const createReading = (d: Deps) => {
@@ -45,14 +62,21 @@ export const createReading = (d: Deps) => {
   let active: StoryId | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
   let sent: InFlight | null = null // the record's, from its story's activation until its reads land
   let loaded = false // draft ownership begins before the reads; only a completed activation can be skipped
+  const inSlots = (): Unsent => {
+    const next = registry.get(queued)
+    return {
+      composition: registry.get(composition),
+      revising: registry.get(revising),
+      queued: next && { ...next, parked: true },
+    }
+  }
   /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
   const deactivate = (): void => {
     if (active != null) {
       records.delete(active)
       const d = registry.get(draft)
       records.set(active, {
-        composition: registry.get(composition),
-        revising: registry.get(revising),
+        ...inSlots(),
         // a failed turn's line is back in the box already
         sent: d?.composition && !registry.get(error) ? { draft: d, next: registry.get(log).next } : sent,
       })
@@ -64,6 +88,7 @@ export const createReading = (d: Deps) => {
     d.abandon() // the streams, the draft and its queue, the error
     registry.set(composition, emptyDraft())
     registry.set(revising, null)
+    registry.set(queued, null)
     registry.set(editing, null)
   }
   const run = async (id: StoryId | null): Promise<void> => {
@@ -81,6 +106,7 @@ export const createReading = (d: Deps) => {
     if (r) {
       registry.set(composition, r.composition)
       registry.set(revising, r.revising)
+      registry.set(queued, r.queued)
       sent = r.sent
     }
     registry.set(opening, true)
@@ -124,7 +150,16 @@ export const createReading = (d: Deps) => {
     for (const id of ids) records.delete(id)
     if (active != null && ids.includes(active)) active = undefined
   }
-  return { activate, deactivate, drop }
+  /** Every story's unsent words, the one in the slots among them; and those of a page before this one put back. */
+  const unsent = (): ReadonlyMap<StoryId, Unsent> => {
+    const all = new Map<StoryId, Unsent>()
+    for (const [id, { composition, revising, queued }] of records) all.set(id, { composition, revising, queued })
+    if (active != null) all.set(active, inSlots())
+    for (const [id, u] of all) if (!hasDraft(u.composition) && !u.revising && !u.queued) all.delete(id)
+    return all
+  }
+  const recall = (id: StoryId, unsent: Unsent): void => void records.set(id, { ...unsent, sent: null })
+  return { activate, deactivate, drop, unsent, recall }
 }
 export type Reading = ReturnType<typeof createReading>
 

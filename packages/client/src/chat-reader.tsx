@@ -7,15 +7,14 @@ import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { createEffect, createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { ComposerBox, keepFocus } from "./composer-box.tsx"
-import { revisedTurn } from "./revision.ts"
+import { ChatComposer } from "./chat-composer.tsx"
+import { inputOf } from "./prompt-draft.ts"
 import { Said } from "./said.tsx"
-import { openChat, sendFirst } from "./chat-pages.ts"
+import { openChat } from "./chat-pages.ts"
 import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
-import { cancelReviseLine, draftSettings, lines, setDraftSettings, setLine } from "./chat-lines.ts"
+import { draftSettings, lines } from "./chat-lines.ts"
 import {
-  chatRows,
   drawnLine,
   failure,
   held,
@@ -25,13 +24,12 @@ import {
   lost,
   outgoing,
   reattach,
-  revision,
   run,
   running,
   siblingsOf,
-  stop,
   type Ask,
 } from "./chat-state.ts"
+import { chatRows } from "./chat-rows.ts"
 import { TurnView } from "./chat-turn.tsx"
 import { ChatFault } from "./chat-fault.tsx"
 import { chatFollow } from "./chat-follow.ts"
@@ -46,7 +44,7 @@ import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { Close, Down, Sliders, Bot, Warning, Write } from "./icons.tsx"
-import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import { activeOf, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
 import { t } from "./i18n.ts"
@@ -54,90 +52,7 @@ import { t } from "./i18n.ts"
 const Composer = (props: { under: (box: HTMLElement) => () => void }) => {
   let area!: HTMLTextAreaElement
   onSettled(() => props.under(area.closest<HTMLElement>(".box")!))
-  const strip = read(tabs)
-  const going = read(running)
-  const typed = read(lines)
-  const drafts = read(homeDrafts)
-  const settings = read(draftSettings)
-  const revised = read(revision)
-  const turns = read(line)
-  const conversation = read(held)
-  const revising = () => {
-    const r = revised()
-    const h = conversation()
-    if (!r || !h) return undefined
-    const { name, place } = revisedTurn(h.log, r.node)
-    return {
-      turn: name,
-      locate: () =>
-        document
-          .getElementById(`chat-node-${turns()[place]?.id}`)
-          ?.scrollIntoView({ block: "start", behavior: "instant" }),
-      cancel: () => cancelReviseLine(h.id),
-    }
-  }
-  const tab = () => activeOf(strip())
-  const isDraft = () => tab().chat === "draft"
-  const assistant = () => settings()[tab().id]?.mode === "agent"
-  // a conversation's unsent line is its own; a draft's is the tab's, the one Home keeps (a line typed there carries in)
-  const text = () => {
-    const { id, chat } = tab()
-    return chat === "draft" ? (drafts()[id] ?? "") : typeof chat === "number" ? (typed()[chat] ?? "") : ""
-  }
-  const setText = (v: string) => {
-    const { id, chat } = tab()
-    if (chat === "draft") setHomeDraft(id, v)
-    else if (typeof chat === "number") setLine(chat, v)
-  }
-  const submit = (): boolean => {
-    const v = text()
-    if (!v.trim() || registry.get(running)) return false
-    const { chat } = activeOf(registry.get(tabs))
-    if (chat === "draft") void sendFirst({ text: v })
-    else {
-      const h = registry.get(held)
-      if (!h || chat !== h.id) return false
-      const r = registry.get(revision)
-      const turn = r && h.log.nodes.get(r.node)
-      void run(
-        turn
-          ? { kind: "edit", node: turn.id, input: { ...turn.input, text: v } }
-          : { kind: "send", input: { text: v } },
-      )
-    }
-    return true
-  }
-  return (
-    <ComposerBox
-      class="chat-composer"
-      text={text()}
-      onText={setText}
-      label={t("chat.message")}
-      placeholder={t("chat.message")}
-      ready={!!text().trim()}
-      busy={going()}
-      submit={submit}
-      stop={() => void stop()}
-      boxRef={(el) => (area = el)}
-      revising={revising()}
-      lead={
-        <Show when={isDraft() && !going()}>
-          <Tip
-            class="icon chat-draft-mode"
-            label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
-            aria-label={t("chat.mode.agent")}
-            aria-pressed={assistant() ? "true" : "false"}
-            onPointerDown={keepFocus}
-            onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
-          >
-            <Show when={assistant()} fallback={<Write />}>
-              <Bot />
-            </Show>
-          </Tip>
-        </Show>
-      }
-    />
-  )
+  return <ChatComposer placeholder={t("chat.message")} boxRef={(el) => (area = el)} />
 }
 
 /** What went wrong with the run as this reader followed it: its failure (dismissed), or its stream lost (picked up). */
@@ -412,7 +327,7 @@ export const ChatPage = () => {
               <Show when={out()}>
                 {(o) => (
                   <section class="chat-turn outgoing">
-                    <Said input={{ text: o().line }} eager />
+                    <Said input={inputOf(o().line)} eager />
                     <ChatWaiting />
                   </section>
                 )}

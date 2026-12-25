@@ -5,6 +5,7 @@
 import { NodeId, type ObjectId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
+import type { TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
@@ -15,6 +16,14 @@ import { extractNodeText, nodeTextStep, type NodeText } from "./sqlite-search.ts
 
 /** Advance the shelf order and Inspector revision even for trace-only writes in the same tick. */
 export const nextStoryUpdate = "max(?, coalesce((select max(updated) from story), 0) + 1)"
+
+/** A turn's input as a listing row keeps it: a text sent with the line by its opening alone. The whole of it stays on
+ *  the node, and a listing is read far more often than one. */
+const SUMMARY_CHARS = 160
+export const summaryInput = (input: TurnInput): TurnInput =>
+  input.attachments?.some((a) => a.text.length > SUMMARY_CHARS)
+    ? { ...input, attachments: input.attachments.map((a) => ({ ...a, text: a.text.slice(0, SUMMARY_CHARS) })) }
+    : input
 
 /** The head line's turns and the input of its last, as the row keeps them (the listings); for chats also the earliest
  *  turn input across the log tree (`first_input`). */
@@ -35,7 +44,7 @@ const storySummary = <T extends Noded>(
       turns++
       if (n.id > lastId) {
         lastId = n.id
-        lastInput = input
+        lastInput = summaryInput(input as TurnInput)
       }
     }
   }
@@ -43,9 +52,10 @@ const storySummary = <T extends Noded>(
   if (withFirst) {
     let firstId = Number.POSITIVE_INFINITY
     for (const n of log.nodes.values()) {
-      if (n.id < firstId && isTurnInput((n as { input?: unknown }).input)) {
+      const input = (n as { input?: unknown }).input
+      if (n.id < firstId && isTurnInput(input)) {
         firstId = n.id
-        firstInput = (n as { input?: unknown }).input
+        firstInput = summaryInput(input as TurnInput)
         if (firstId === 0) break
       }
     }

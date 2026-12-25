@@ -518,43 +518,6 @@
   }
 }
 
-/* Home composer (decoupled from Reader's .composer) */
-.home-composer {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  padding: 0 var(--composer-side) var(--composer-foot);
-  .home-box {
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    width: 100%;
-    max-width: var(--measure);
-    margin: 0 auto;
-    background: var(--surface-3);
-    border-radius: var(--smooth-dialog);
-    corner-shape: var(--corner);
-    box-shadow: var(--shadow-composer);
-    padding: var(--space-2);
-    transition:
-      box-shadow var(--dur-3) var(--ease),
-      translate var(--dur-3) var(--ease);
-    &:focus-within {
-      box-shadow: var(--shadow-composer-focus);
-      translate: 0 -1px;
-    }
-  }
-  .home-mode[aria-pressed="true"] {
-    color: var(--brand);
-    background: var(--alpha-1);
-  }
-  .home-row {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
   /* Own compositor layer only on fine-pointer parallax; iOS drops multiply/screen blends in isolated layers after sheet close. */
   .home-emblem-wrap {
@@ -599,12 +562,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(
-    .home-card:hover .home-card-arrow,
-    .home-nav-prev:hover svg,
-    .home-nav-next:hover svg,
-    .home-composer .home-box:focus-within
-  ) {
+  :is(.home-card:hover .home-card-arrow, .home-nav-prev:hover svg, .home-nav-next:hover svg) {
     translate: 0 0;
   }
 }

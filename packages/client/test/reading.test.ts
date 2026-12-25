@@ -59,6 +59,7 @@ test("a story keeps its own line when another opens", async () => {
     note: "旁注",
     noteOpen: true,
     invocations: [token("pack:clue")],
+    attachments: [],
   })
   assert.deepEqual([nodes, attached, opened.filter((id) => id === 1).length], [3, 3, 2])
   assert.equal(registry.get(stories)?.current, 1)

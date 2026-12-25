@@ -21,7 +21,7 @@ import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
-import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
+import { logStore, nextStoryUpdate, summaryInput, type CommittedSummary } from "./sqlite-log.ts"
 import {
   BOUND_TO,
   CHAT_LIST,
@@ -98,7 +98,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
     ): { chat: StoredChat; node: ChatTurn } => {
       const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
       const text = extractNodeText(node)
-      const firstInput = isTurnInput(node.input) ? JSON.stringify(node.input) : null
+      const firstInput = isTurnInput(node.input) ? JSON.stringify(summaryInput(node.input)) : null
       const newest = "(select max(id) from story)"
       const [row] = objects(
         batch(db, [

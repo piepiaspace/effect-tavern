@@ -53,9 +53,9 @@ export interface Closable {
 }
 
 const LAYER =
-  ":popover-open:not([role=tooltip], [data-slot$=backdrop], [data-slot=toast-region], .facet-pop, [data-ending-style]), dialog[open]:not(:popover-open, [data-ending-style])"
+  ":popover-open:not([role=tooltip], [data-slot$=backdrop], [data-slot=toast-region], .facet-pop, .quote-pop, [data-ending-style]), dialog[open]:not(:popover-open, [data-ending-style])"
 /** The open layers, one element each: a backdrop is its layer's, a toast region is non-modal top-layer chrome, `.facet-pop`
- *  follows the search box's `#` term rather than a press, and a layer on its way out (the SDK's `data-ending-style`) is already closed. */
+ *  follows the search box's `#` term and `.quote-pop` the selection rather than a press, and a layer on its way out (the SDK's `data-ending-style`) is already closed. */
 export const openLayers = (): HTMLElement[] =>
   typeof document === "undefined" ? [] : [...document.querySelectorAll<HTMLElement>(LAYER)]
 const isField = (el: HTMLElement): boolean =>

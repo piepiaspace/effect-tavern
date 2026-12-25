@@ -18,6 +18,7 @@ import { personas } from "../src/library.ts"
 import { req } from "../src/route.ts"
 import { putPersona } from "../src/wire.ts"
 import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
+import { emptyChatDraft, lineOf } from "../src/prompt-draft.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { due, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -51,11 +52,12 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await quiet()
   const modes = () => document.querySelectorAll<HTMLButtonElement>('.chat-mode [role="radio"]')
-  const homeMode = document.querySelector<HTMLButtonElement>(".home-mode")!
-  check(homeMode.getAttribute("aria-pressed") === "false", "Home starts in playground")
-  homeMode.click()
+  // who answers is chosen in the box's own foot, on Home and on a draft, until the first line fixes it
+  const footModes = () => document.querySelectorAll<HTMLButtonElement>('.chat-composer .tools [role="radio"]')
+  check(footModes()[0].getAttribute("aria-checked") === "true", "Home starts in playground")
+  footModes()[1].click()
   await quiet()
-  const box = document.querySelector<HTMLTextAreaElement>(".home-composer textarea")!
+  const box = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
   box.value = "chatneedle"
   box.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
@@ -66,7 +68,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(registry.get(page) === "chat", "Home opened the chat page")
   // Simulate a dropped connection after "run", before the node's pending change.
   registry.update(held, (h) => h && { ...h, log: L.of<ChatTurn>() })
-  registry.set(outgoing, { line: "chatneedle", revising: null })
+  registry.set(outgoing, { line: lineOf("chatneedle"), revising: null })
   const reconnect = reattach()
   check(await until(() => deny() && !registry.get(outgoing)), "reattach restores the missed turn and its approval")
   check(document.querySelectorAll(".chat-turn").length === 1, "the pending line appears only once")
@@ -163,11 +165,11 @@ runBrowserFixture(async ({ check, post }) => {
   await run({ kind: "send", input: { text: "Review before sending" } })
   check(
     registry.get(failure)?.code === "stale-revision" &&
-      registry.get(lines)[id] === "Review before sending" &&
+      registry.get(lines)[id]?.text === "Review before sending" &&
       registry.get(held)?.settings.agentPrompt === "New instruction",
     "a stale send restores the line and reloads the other client's changes",
   )
-  setLine(id, "")
+  setLine(id, emptyChatDraft)
   registry.set(failure, null)
   await quiet()
   const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
@@ -380,7 +382,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   // A sent line is revised in the composer, as a story's is (composer-box.tsx).
   const line = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
-  const strip = () => document.querySelector<HTMLElement>(".chat-composer .attach.revise")
+  const strip = () => document.querySelector<HTMLElement>(".chat-composer .tray-item.revise")
   const typeLine = async (value: string) => {
     line().value = value
     line().dispatchEvent(new Event("input", { bubbles: true }))
@@ -430,7 +432,7 @@ runBrowserFixture(async ({ check, post }) => {
       line().value === "not sent yet",
     "the version stands in the turn's place, and the displaced line is back",
   )
-  setLine(id, "")
+  setLine(id, emptyChatDraft)
   await run({ kind: "checkout", node: null })
   await quiet()
   check(
@@ -446,13 +448,12 @@ runBrowserFixture(async ({ check, post }) => {
   firstLine.click()
   await quiet()
   check(document.activeElement === draft, "empty history points to the composer")
-  const draftModeKey = () => document.querySelector<HTMLButtonElement>(".chat-composer .chat-draft-mode")
-  check(draftModeKey()?.getAttribute("aria-pressed") === "false", "empty draft composer offers one-click mode toggle")
-  draftModeKey()!.click()
+  check(footModes()[0]?.getAttribute("aria-checked") === "true", "a draft's composer offers the mode")
+  footModes()[1].click()
   await quiet()
   check(
-    draftModeKey()?.getAttribute("aria-pressed") === "true" && modeBadge()?.getAttribute("data-mode") === "agent",
-    "draft composer mode toggle switches to agent immediately",
+    footModes()[1].getAttribute("aria-checked") === "true" && modeBadge()?.getAttribute("data-mode") === "agent",
+    "the mode picked in the foot is the draft's at once",
   )
   button(t("chat.runSettings"))!.click()
   await quiet()
@@ -474,15 +475,15 @@ runBrowserFixture(async ({ check, post }) => {
     "send moves the line out of the editor immediately",
   )
   check(
-    !draftModeKey() && modes()[0].disabled && document.querySelector<HTMLElement>(".chat-settings-body")?.inert,
-    "first-send flight locks draft mode toggle and settings drawer",
+    !footModes().length && modes()[0].disabled && document.querySelector<HTMLElement>(".chat-settings-body")?.inert,
+    "the first line on its way takes the mode off the foot and locks the drawer",
   )
   send.resolve(Response.json({ code: "no-model", message: "No model" }, { status: 409 }))
   check(await until(() => registry.get(failure)?.code === "no-model"), "first send is refused")
   check(
     draft.value === "keep this draft" &&
       modeBadge()?.getAttribute("data-mode") === "agent" &&
-      draftModeKey()?.getAttribute("aria-pressed") === "true" &&
+      footModes()[1].getAttribute("aria-checked") === "true" &&
       !modes()[0].disabled &&
       !document.querySelector<HTMLElement>(".chat-settings-body")?.inert,
     "a preflight-refused agent draft restores text, preserves mode and unlocks switching",
@@ -498,7 +499,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   check(
     registry.get(tabs).active !== original &&
-      registry.get(homeDrafts)[original] === "keep this draft" &&
+      registry.get(homeDrafts)[original]?.text === "keep this draft" &&
       document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.value === "",
     "new chat preserves unfinished text on its original tab",
   )
