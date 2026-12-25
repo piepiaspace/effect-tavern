@@ -40,7 +40,7 @@ import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
-import { chatPlace, companionOpen, CompanionKey, openCompanion } from "./workshop-companion.tsx"
+import { CompanionKey, openCompanion } from "./workshop-companion.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
@@ -391,7 +391,7 @@ export const ManuscriptPage = () => {
   return (
     <Tabs
       class="status-page workshop-page"
-      inert={locked() || (chatPlace() === "drawer" && companionOpen())}
+      inert={locked()}
       value={tab()}
       onValueChange={(next) => {
         const to = WORKSHOP_TABS.find((k) => k === next)
