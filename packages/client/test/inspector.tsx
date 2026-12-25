@@ -647,7 +647,7 @@ const run = async () => {
     await until(() => shows(".pane.pipeline"))
   }
   line("阿列没说出口的话")!.click()
-  check(await until(() => $(".dhead")?.textContent?.includes(t("packs.onDemand"))), "a product asked for says so")
+  check(await until(() => $(".dhead")?.textContent?.includes(t("packs.manual"))), "a product asked for says so")
 
   // a query opens the first line that has it, its branch too, and marks it
   if (phone) {

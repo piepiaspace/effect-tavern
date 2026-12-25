@@ -15,7 +15,7 @@ import { read } from "./bridge.ts"
 import { dialogHandle, Modal, Switch, Segment } from "./controls.tsx"
 import { Next, Prev } from "./icons.tsx"
 import { t } from "./i18n.ts"
-import { KIND_LABEL, productKind } from "./pack.ts"
+import { KIND_LABEL, productKind, productMode, productModeLabel } from "./pack.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { card } from "./card-view.ts"
 import { cardTitle, packs } from "./library.ts"
@@ -23,7 +23,7 @@ import { cardTitle, packs } from "./library.ts"
 export type Output = CardView["layer"]["theaters"][number]
 
 export function outputLabel(
-  product: Pick<Output, "id" | "surface" | "trigger">,
+  product: Pick<Output, "id" | "surface" | "trigger" | "judge">,
   card: Pick<CardView, "media" | "views"> | null | undefined,
 ) {
   const media = card?.media
@@ -34,7 +34,7 @@ export function outputLabel(
       : card?.views?.some((view) => view.consumes?.includes(product.id))
         ? "writing.kindView"
         : KIND_LABEL[productKind(product)]
-  return [t(surface), product.trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")].join(" · ")
+  return [t(surface), productModeLabel(productMode(product))].join(" · ")
 }
 
 export function OutputsSection(props: {

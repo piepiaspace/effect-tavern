@@ -1617,13 +1617,13 @@ const run = async () => {
   )
   await quiet()
   checkAllNamed()
-  const demandFilter = await agent.act({ steps: [{ ref: t("packs.onDemand"), action: "press" }] })
+  const manualFilter = await agent.act({ steps: [{ ref: t("packs.manual"), action: "press" }] })
   await quiet()
   check(
-    demandFilter.ok &&
+    manualFilter.ok &&
       !!prodHost.querySelector('[data-pack-item="th-1"]') &&
       !prodHost.querySelector('[data-pack-item="composer-1"]'),
-    "the demand filter includes only products triggered on demand",
+    "the manual filter includes only products triggered manually",
   )
   const turnFilter = await agent.act({ steps: [{ ref: t("packs.everyTurn"), action: "press" }] })
   await quiet()
@@ -1631,12 +1631,12 @@ const run = async () => {
     turnFilter.ok &&
       !!prodHost.querySelector('[data-pack-item="composer-1"]') &&
       !prodHost.querySelector('[data-pack-item="th-1"]'),
-    "the turn filter includes composer products by their trigger",
+    "the every-turn filter includes unjudged automatic products",
   )
   const editComposer = await agent.act({
     steps: [
       { ref: t("packs.editTheater", { name: "输入建议" }), action: "press" },
-      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.onDemand")] },
+      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.manual")] },
       { ref: t("common.save"), action: "press" },
     ],
   })
@@ -1647,7 +1647,7 @@ const run = async () => {
         const composer = untrack(prodPack).theaters?.find((p) => p.id === "composer-1")
         return composer?.trigger === "demand" && composer.schema?.items !== undefined
       })),
-    "composer trigger can change to demand while its custom schema is retained",
+    "composer trigger can change to manual while its custom schema is retained",
   )
   const switchKind = await agent.act({
     steps: [
@@ -1673,14 +1673,19 @@ const run = async () => {
   const editProd = await agent.act({
     steps: [
       { ref: t("packs.editTheater", { name: "小剧场" }), action: "press" },
-      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.everyTurn")] },
+      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.onDemand")] },
+      { ref: t("packs.judge"), action: "setValue", args: ["角色本轮是否有未说出口的心事？"] },
       { ref: t("common.save"), action: "press" },
     ],
   })
   await quiet()
   check(
-    editProd.ok && (await until(() => untrack(prodPack).theaters?.[0].trigger === "turn")),
-    "ProductsTab modal updates trigger via Segment and saves",
+    editProd.ok &&
+      (await until(() => {
+        const th = untrack(prodPack).theaters?.[0]
+        return th?.trigger === "turn" && th.judge === "角色本轮是否有未说出口的心事？"
+      })),
+    "ProductsTab modal sets on-demand mode with a required judge criterion",
   )
   closeProd()
   prodHost.remove()

@@ -1335,6 +1335,7 @@ const en: Dict = {
     judge: "Trigger criterion",
     onDemand: "On demand",
     everyTurn: "Every turn",
+    manual: "Manual",
     prompt: "Prompt",
     restoreDefault: "Restore default",
     defaultPack: "Default pack",

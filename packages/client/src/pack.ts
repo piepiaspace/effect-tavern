@@ -108,6 +108,16 @@ export const KIND_LABEL: Record<ProductKind, Key> = {
 /** A row's kind by its declaration. */
 export const productKind = (p: Pick<Theater, "surface">): ProductKind =>
   p.surface === "composer" ? "composer" : "theater"
+/** How a theater product fires in the UI (`每轮 / 按需 / 手动`, matching Prompts' `常驻 / 按需 / 手动`). */
+export type ProductMode = "turn" | "auto" | "manual"
+const PRODUCT_MODE_LABEL: Record<ProductMode, () => string> = {
+  turn: () => t("packs.everyTurn"),
+  auto: () => t("packs.onDemand"),
+  manual: () => t("packs.manual"),
+}
+export const productModeLabel = (mode: ProductMode) => PRODUCT_MODE_LABEL[mode]()
+export const productMode = (p: Pick<Theater, "trigger" | "judge">): ProductMode =>
+  p.trigger === "demand" ? "manual" : p.judge?.trim() ? "auto" : "turn"
 /** Switching kinds replaces the structural fields of the theater (JSON drops the undefined keys). */
 const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Theater, "id" | "text"> => {
   const none = { surface: undefined, schema: undefined, trigger: undefined }
@@ -154,22 +164,22 @@ export interface ProductEditDraft {
   kind: ProductKind
   label: string
   text: string
-  trigger: "demand" | "turn"
+  mode: ProductMode
   judge?: string
 }
 
 export function editedProduct(original: Theater | undefined, draft: ProductEditDraft): Theater {
+  const trigger = draft.mode === "manual" ? ("demand" as const) : ("turn" as const)
   const { judge: _, ...fields } =
-    original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
-  const auto = draft.trigger === "turn"
-  const judge = auto && draft.judge?.trim()
+    original && draft.kind === productKind(original) ? original : kindFields(draft.kind, trigger)
+  const judge = draft.mode === "auto" && draft.judge?.trim()
   return {
     ...fields,
     id: draft.id,
     label: draft.label.trim(),
     text: draft.text.trim(),
     on: original ? original.on : false,
-    trigger: draft.trigger,
+    trigger,
     ...(judge && { judge }),
   }
 }

@@ -9,16 +9,28 @@ import { autosize } from "./autosize.ts"
 import { ask, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
-import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft, type ProductKind } from "./pack.ts"
+import {
+  editedProduct,
+  KIND_LABEL,
+  productKind,
+  productMode,
+  productModeLabel,
+  type ProductEditDraft,
+  type ProductKind,
+  type ProductMode,
+} from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
-type TheaterFilter = "all" | "demand" | "turn"
-const FILTERS: readonly TheaterFilter[] = ["all", "demand", "turn"]
+type TheaterFilter = "all" | ProductMode
+const FILTERS: readonly TheaterFilter[] = ["all", "turn", "auto", "manual"]
 
 interface EditingProduct extends ProductEditDraft {
   on: boolean
 }
+
+const canSaveProduct = (d: ProductEditDraft) =>
+  Boolean(d.label.trim() && d.text.trim() && (d.mode !== "auto" || d.judge?.trim()))
 
 const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
   a.length === b.length && a.every((item, i) => item === b[i])
@@ -40,13 +52,14 @@ export const ProductsTab = (props: {
   let editName = ""
 
   const openNew = () => {
-    const trigger: "demand" | "turn" = filter() === "turn" ? "turn" : "demand"
+    const f = filter()
+    const mode: ProductMode = f === "all" ? "manual" : f
     ed.open({
       id: newId("th"),
       isNew: true,
       kind: "theater",
       label: "",
-      trigger,
+      mode,
       text: "",
       on: true,
     })
@@ -59,7 +72,7 @@ export const ProductsTab = (props: {
       isNew: false,
       kind: productKind(p),
       label: p.label ?? p.id,
-      trigger: p.trigger ?? "turn",
+      mode: productMode(p),
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
       on: p.on !== false,
@@ -68,7 +81,7 @@ export const ProductsTab = (props: {
 
   const persistDraft = async (): Promise<boolean> => {
     const d = editing()
-    if (!d || !d.label.trim() || !d.text.trim()) return false
+    if (!d || !canSaveProduct(d)) return false
     await props.onSave((pack) => {
       const list = pack.theaters ?? []
       const base = editedProduct(
@@ -83,11 +96,11 @@ export const ProductsTab = (props: {
 
   const saveEditor = async () => {
     const d = editing()
-    if (!d || !d.label.trim() || !d.text.trim()) return
+    if (!d || !canSaveProduct(d)) return
     const finish = ed.beginSave()
     if (!finish) return
     if (await finish(persistDraft())) {
-      if (filter() !== "all" && filter() !== d.trigger) setFilter("all")
+      if (filter() !== "all" && filter() !== d.mode) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
     }
@@ -105,28 +118,31 @@ export const ProductsTab = (props: {
   }
 
   const counts = createMemo(() => {
-    let demand = 0
     let turn = 0
+    let auto = 0
+    let manual = 0
     for (const p of products()) {
-      if (p.trigger === "demand") demand++
+      const m = productMode(p)
+      if (m === "manual") manual++
+      else if (m === "auto") auto++
       else turn++
     }
-    return { all: products().length, demand, turn }
+    return { all: products().length, turn, auto, manual }
   })
 
   const matchesQuery = (p: Theater, needle: string) =>
     !needle ||
     (p.label ?? "").toLowerCase().includes(needle) ||
     p.id.toLowerCase().includes(needle) ||
-    (p.text ?? "").toLowerCase().includes(needle)
+    (p.text ?? "").toLowerCase().includes(needle) ||
+    (p.judge ?? "").toLowerCase().includes(needle)
 
   const shownTheaters = createMemo(
     () => {
       const f = filter()
       const needle = query().trim().toLowerCase()
       return products().filter((p) => {
-        if (f === "demand" && p.trigger !== "demand") return false
-        if (f === "turn" && p.trigger === "demand") return false
+        if (f !== "all" && productMode(p) !== f) return false
         return matchesQuery(p, needle)
       })
     },
@@ -135,17 +151,17 @@ export const ProductsTab = (props: {
 
   const totalShown = () => shownTheaters().length
 
-  const filterLabel = (f: TheaterFilter) =>
-    f === "all" ? t("polish.filterAll") : f === "demand" ? t("packs.onDemand") : t("packs.everyTurn")
+  const filterLabel = (f: TheaterFilter) => (f === "all" ? t("polish.filterAll") : productModeLabel(f))
 
   const kindOptions = (): readonly Option<ProductKind>[] => [
     { value: "theater", label: t(KIND_LABEL.theater) },
     { value: "composer", label: t(KIND_LABEL.composer) },
   ]
 
-  const triggerOptions = (): readonly Option<"demand" | "turn">[] => [
-    { value: "demand", label: t("packs.onDemand") },
-    { value: "turn", label: t("packs.everyTurn") },
+  const triggerOptions = (): readonly Option<ProductMode>[] => [
+    { value: "turn", label: productModeLabel("turn") },
+    { value: "auto", label: productModeLabel("auto") },
+    { value: "manual", label: productModeLabel("manual") },
   ]
 
   return (
@@ -191,9 +207,7 @@ export const ProductsTab = (props: {
                   <span class={ROW_CLS.note}>{p().text ?? ""}</span>
                   <span class={ROW_CLS.meta}>
                     <span class={ROW_CLS.tag}>{t(KIND_LABEL[productKind(p())])}</span>
-                    <span class={ROW_CLS.tag}>
-                      {p().trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")}
-                    </span>
+                    <span class={ROW_CLS.tag}>{productModeLabel(productMode(p()))}</span>
                   </span>
                 </Button>
               )
@@ -274,18 +288,19 @@ export const ProductsTab = (props: {
                   <Segment
                     full
                     label={t("packs.trigger")}
-                    value={d().trigger}
+                    value={d().mode}
                     options={triggerOptions()}
-                    onPick={(trigger) => setEditing({ ...d(), trigger })}
+                    onPick={(mode) => setEditing({ ...d(), mode })}
                   />
                 </div>
-                <Show when={d().trigger === "turn"}>
+                <Show when={d().mode === "auto"}>
                   <div class="mfield">
                     <label for="product-judge">{t("packs.judge")}</label>
                     <Input
                       id="product-judge"
                       class="field"
                       type="text"
+                      required
                       enterkeyhint="done"
                       value={d().judge ?? ""}
                       onValueChange={(judge) => setEditing({ ...d(), judge })}
@@ -334,11 +349,7 @@ export const ProductsTab = (props: {
                 <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
                   {t("common.cancel")}
                 </Button>
-                <Button
-                  type="submit"
-                  class="btn sm primary"
-                  disabled={saving() || !d().label.trim() || !d().text.trim()}
-                >
+                <Button type="submit" class="btn sm primary" disabled={saving() || !canSaveProduct(d())}>
                   {t("common.save")}
                 </Button>
               </div>

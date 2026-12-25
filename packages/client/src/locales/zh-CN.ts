@@ -1331,6 +1331,7 @@ const zh = {
     judge: "触发判据",
     onDemand: "按需",
     everyTurn: "每轮",
+    manual: "手动",
     prompt: "提示词",
     restoreDefault: "恢复默认",
     defaultPack: "全局默认",

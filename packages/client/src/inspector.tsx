@@ -701,7 +701,7 @@ const Detail = (props: {
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>
             <Lightning class="size-[13px]" aria-hidden="true" />
-            {t("packs.onDemand")}
+            {t("packs.manual")}
           </span>
         </Show>
         <Show when={call()?.product}>{(id) => <From of={facts().product(id())?.from} />}</Show>

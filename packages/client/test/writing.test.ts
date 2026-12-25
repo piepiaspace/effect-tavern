@@ -89,7 +89,7 @@ test("product editing, pack export, and reference entry modes preserve canonical
       kind: productKind(item),
       label: "Updated",
       text: item.text,
-      trigger: "turn",
+      mode: "turn",
     })
     assert.deepEqual(edited.schema, item.schema)
     assert.equal(edited.label, "Updated")
@@ -300,8 +300,9 @@ test("judge (#314): kept on an on_demand entry and an automatic theater, dropped
   assert.equal(changed.entries?.[0].judge, "K")
   const theater = { id: ProductId.make("t"), role: "theater" as const, shape: { kind: "text" as const }, text: "T" }
   const draft = { id: theater.id, isNew: false, kind: "theater" as const, label: "T", text: "T", judge: "J" }
-  assert.equal(editedProduct(theater, { ...draft, trigger: "turn" }).judge, "J")
-  assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, trigger: "demand" }).judge, undefined)
+  assert.equal(editedProduct(theater, { ...draft, mode: "auto" }).judge, "J")
+  assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, mode: "turn" }).judge, undefined)
+  assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, mode: "manual" }).judge, undefined)
 })
 
 test("polish helpers: parseMax/formatMax, cleanJudge and cleanPolish normalize cleanly", () => {

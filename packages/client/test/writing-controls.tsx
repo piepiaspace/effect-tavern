@@ -39,7 +39,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     surface,
     trigger: "demand" as const,
   })
-  const expected = (key: Parameters<typeof t>[0]) => `${t(key)} · ${t("packs.onDemand")}`
+  const expected = (key: Parameters<typeof t>[0]) => `${t(key)} · ${t("packs.manual")}`
   const media = {
     media: { illustrations: [{ theater: "illustration" }], bgm: { theater: "soundtrack" } },
   } satisfies Pick<CardView, "media" | "views">
@@ -65,6 +65,15 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   check(
     outputLabel(outputProduct("aside"), undefined) === expected("writing.kindTheater"),
     "unbound products are theaters",
+  )
+  check(
+    outputLabel({ id: ProductId.make("judged"), judge: "有心理波动？" }, undefined) ===
+      `${t("writing.kindTheater")} · ${t("packs.onDemand")}`,
+    "judged automatic products are labeled on-demand",
+  )
+  check(
+    outputLabel({ id: ProductId.make("every") }, undefined) === `${t("writing.kindTheater")} · ${t("packs.everyTurn")}`,
+    "unjudged automatic products are labeled every-turn",
   )
 
   const originalFetch = globalThis.fetch
