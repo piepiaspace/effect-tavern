@@ -10,14 +10,14 @@
 // `export.json` are export-chat.ts's. Closing a stream stops nothing: the run is the chat's.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import type { ChatFrame } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import { NodeId, ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Effect, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { InvalidRequest } from "./errors.ts"
 import { disposition } from "./export.ts"
-import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { Library } from "./library.ts"
+import { blobResponse } from "./serve-blobs.ts"
 
 type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
 
@@ -117,13 +117,7 @@ export const chatDoors = (
           onChat(params.id, (id) => reply(() => chats.incident(id, nodeOf(params.node)))),
         )
         .handle("removeAttachment", ({ params }) =>
-          onChat(params.id, (id) =>
-            reply(() => {
-              const hash = params.hash
-              if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no attachment ${hash}`)
-              return chats.removeAttachment(id, nodeOf(params.node), hash)
-            }),
-          ),
+          onChat(params.id, (id) => reply(() => chats.removeAttachment(id, nodeOf(params.node), params.hash))),
         ),
     ),
     routes: [
@@ -135,42 +129,7 @@ export const chatDoors = (
         onChat(params["id"], (id) => streamed(request, () => chats.attach(id, answers(request.url)))),
       ),
       route("GET", "/chats/:id/blobs/:hash", (request, params) =>
-        onChat(params["id"], (id) =>
-          reply(() => {
-            const hash = params["hash"] ?? ""
-            if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no blob ${hash}`)
-            const etag = `"${hash}"`
-            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
-            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
-              if (!chats.hasBlob(id, hash)) return notFound(`chat ${id} names no blob ${hash}`)
-              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
-            }
-            const body = chats.blob(id, hash)
-            if (body === undefined) return notFound(`chat ${id} names no blob ${hash}`)
-            return HttpServerResponse.text(body, {
-              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
-            })
-          }),
-        ),
-      ),
-      route("GET", "/chats/:id/attachments/:hash", (request, params) =>
-        onChat(params["id"], (id) =>
-          reply(() => {
-            const hash = params["hash"] ?? ""
-            if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no attachment ${hash}`)
-            const etag = `"${hash}"`
-            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
-            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
-              if (!chats.hasAttachment(id, hash)) return notFound(`chat ${id} names no attachment ${hash}`)
-              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
-            }
-            const body = chats.attachment(id, hash)
-            if (body === undefined) return notFound(`chat ${id} names no attachment ${hash}`)
-            return HttpServerResponse.text(body, {
-              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
-            })
-          }),
-        ),
+        onChat(params["id"], (id) => reply(() => blobResponse(request, chats, id, params["hash"]))),
       ),
       exportRoute("md"),
       exportRoute("json"),

@@ -17,6 +17,24 @@ export const inputOf = ({ text, attachments, refs }: ChatDraft): PromptInput => 
 })
 export const isEmptyDraft = (d: ChatDraft): boolean => !d.text && !d.attachments.length && !d.refs.length
 
+/** Drafts as JSON, the story's or a chat's, without the texts attached to them at any depth. */
+export const wordsOnly = (json: string): string =>
+  JSON.stringify(JSON.parse(json, (key, value: unknown) => (key === "attachments" ? [] : value)))
+/** Written under `key` on the device (`null`: nothing to keep); the words alone where the browser has no room for the
+ *  texts. With no storage at all they live as long as the page does. */
+export const keepOnDevice = (key: string, json: string | null): void => {
+  try {
+    if (json === null) return localStorage.removeItem(key)
+    try {
+      localStorage.setItem(key, json)
+    } catch {
+      localStorage.setItem(key, wordsOnly(json))
+    }
+  } catch {
+    // no storage
+  }
+}
+
 /** The one line waiting for the turn in flight to land. `parked`: it goes only when the player says so, the turn having
  *  failed or been stopped, or the reader having left. */
 export interface Queued<D> {

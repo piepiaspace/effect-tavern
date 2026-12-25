@@ -358,7 +358,8 @@ const sendNext = (): void => {
   if (next) void sendLine(next)
 }
 
-const reread = async (id: StoryId, gen: number): Promise<void> => {
+/** The conversation on the stage as the server has it now. */
+export const reread = async (id: StoryId, gen = generation): Promise<void> => {
   const tl = await wire.readChat(id).catch(() => null)
   if (tl && mine(gen) && registry.get(held)?.id === id) {
     registry.set(held, fromTimeline(id, tl))
@@ -493,7 +494,7 @@ export const change = async (id: StoryId, c: wire.ChatChange): Promise<void> => 
     rowWith(id, (r) => ({ ...chat, busy: r.busy }))
     if (registry.get(held)?.id === id) registry.update(held, (x) => x && { ...x, settings: chat.settings, revision })
   } catch (e) {
-    if (onStage) await reread(id, generation)
+    if (onStage) await reread(id)
     throw e
   }
 }

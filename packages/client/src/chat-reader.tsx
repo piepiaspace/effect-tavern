@@ -6,6 +6,7 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { createEffect, createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
+import { chatText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { ChatComposer } from "./chat-composer.tsx"
 import { inputOf } from "./prompt-draft.ts"
@@ -236,7 +237,7 @@ export const ChatPage = () => {
               </Show>
             </h1>
             <div class="chat-head-keys">
-              <ChatAttachmentsKey chatId={convId()} />
+              <ChatAttachmentsKey />
               <Show when={mode()}>
                 {(m) => (
                   <span class="chat-mode-badge" data-mode={m()} role="img" aria-label={modeLabel()}>
@@ -321,7 +322,7 @@ export const ChatPage = () => {
                 <Show when={out()}>
                   {(o) => (
                     <section class="chat-turn outgoing">
-                      <Said input={inputOf(o().line)} eager />
+                      <Said input={inputOf(o().line)} eager load={chatText} />
                       <ChatWaiting />
                     </section>
                   )}

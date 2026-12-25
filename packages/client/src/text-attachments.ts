@@ -10,8 +10,7 @@ import {
   MAX_TURN_ATTACHMENT_BYTES,
   type TextAttachment,
   type TextAttachmentMediaType,
-  utf8Bytes,
-  validateAttachmentText,
+  totalBytes,
 } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Key } from "./i18n.ts"
 
@@ -25,13 +24,6 @@ const MEDIA: Readonly<Record<string, TextAttachmentMediaType>> = {
 export const TEXT_FILES = Object.keys(MEDIA).map((ext) => `.${ext}`)
 const mediaOf = (name: string): TextAttachmentMediaType | undefined => MEDIA[name.split(".").at(-1)!.toLowerCase()]
 
-/** Human-readable byte size (B / KB / MB). */
-export const formatBytes = (bytes: number): string => {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`
-}
-
 /** A paste too long to read in the box: over the characters or the lines the contract sets, not at them. */
 export const isLongPaste = (text: string): boolean =>
   text.length > LONG_PASTE_CHAR_THRESHOLD || text.split(/\r\n?|\n/).length > LONG_PASTE_LINE_THRESHOLD
@@ -44,12 +36,15 @@ const free = (held: readonly TextAttachment[], name: string): string => {
     if (!held.some((a) => a.name === next)) return next
   }
 }
-export const usedBytes = (held: readonly TextAttachment[]): number =>
-  held.reduce((total, item) => total + attachmentBytes(item), 0)
 export const full = (held: readonly TextAttachment[]): boolean => held.length >= MAX_ATTACHMENTS_PER_TURN
+/** `bytes` more still go with the turn. */
+export const fits = (held: readonly TextAttachment[], bytes: number): boolean =>
+  totalBytes(held) + bytes <= MAX_TURN_ATTACHMENT_BYTES
+/** A text as it is brought to the box, its words with it. */
+export type Whole = TextAttachment & { readonly text: string }
 const given =
   (base: string) =>
-  (held: readonly TextAttachment[], text: string): TextAttachment => ({
+  (held: readonly TextAttachment[], text: string): Whole => ({
     name: free(held, `${base}.txt`),
     mediaType: "text/plain",
     text: text.replace(/\r\n?/g, "\n"),
@@ -63,49 +58,31 @@ export const titleOf = (a: TextAttachment): string =>
     ? attachmentExcerpt(a).trim().split("\n", 1)[0].slice(0, 120) || a.name
     : a.name
 
-/** A text a card can hold: valid UTF-8 with no NUL, and fits in the turn's remaining 8 MiB budget. */
-export const fits = (text: string, held: readonly TextAttachment[] = []): boolean =>
-  validateAttachmentText(text) === true && utf8Bytes(text) + usedBytes(held) <= MAX_TURN_ATTACHMENT_BYTES
-
 /** Why a file is not taken, by the words that say so; none for one that may be read. */
 export const refusalOf = (
   file: File,
-  held: readonly TextAttachment[] = [],
+  held: readonly TextAttachment[],
 ): "composer.fileKind" | "composer.fileTooLarge" | null =>
-  !mediaOf(file.name)
-    ? "composer.fileKind"
-    : file.size + usedBytes(held) > MAX_TURN_ATTACHMENT_BYTES
-      ? "composer.fileTooLarge"
-      : null
+  !mediaOf(file.name) ? "composer.fileKind" : fits(held, file.size) ? null : "composer.fileTooLarge"
 /** The file's text, or why there is none: bytes that are not UTF-8, or a NUL among them, are no text. */
-export const readTextFile = async (
-  file: File,
-  held: readonly TextAttachment[] = [],
-): Promise<Omit<TextAttachment, "name"> | { readonly refused: Key }> => {
+export const readTextFile = async (file: File): Promise<Omit<Whole, "name"> | { readonly refused: Key }> => {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
     if (text.includes("\0")) return { refused: "composer.fileNotText" }
-    const normalized = text.replace(/\r\n?/g, "\n")
-    if (utf8Bytes(normalized) + usedBytes(held) > MAX_TURN_ATTACHMENT_BYTES) return { refused: "composer.fileTooLarge" }
-    return { mediaType: mediaOf(file.name)!, text: normalized }
+    return { mediaType: mediaOf(file.name)!, text: text.replace(/\r\n?/g, "\n") }
   } catch {
     return { refused: "composer.fileNotText" }
   }
 }
-export const named = (held: readonly TextAttachment[], file: File, read: Omit<TextAttachment, "name">) => ({
+export const named = (held: readonly TextAttachment[], file: File, read: Omit<Whole, "name">): Whole => ({
   name: free(held, file.name),
   ...read,
 })
 
-/** Two lines' texts together, the first's before the second's, as many as one turn may carry within 8 MiB. */
-export const joinTexts = (a: readonly TextAttachment[], b: readonly TextAttachment[]): readonly TextAttachment[] => {
-  const all = [...a]
-  let bytes = usedBytes(all)
-  for (const item of b) {
-    const size = attachmentBytes(item)
-    if (full(all) || bytes + size > MAX_TURN_ATTACHMENT_BYTES) continue
-    all.push({ ...item, name: free(all, item.name) })
-    bytes += size
-  }
-  return all
-}
+/** Two lines' texts together, the first's before the second's, as many as one turn may carry. */
+export const joinTexts = (a: readonly TextAttachment[], b: readonly TextAttachment[]): readonly TextAttachment[] =>
+  b.reduce(
+    (all, item) =>
+      full(all) || !fits(all, attachmentBytes(item)) ? all : [...all, { ...item, name: free(all, item.name) }],
+    a,
+  )

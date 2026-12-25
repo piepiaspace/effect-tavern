@@ -2,14 +2,14 @@
 // something is in it: the turn being revised, the line waiting for its turn, the texts and the names that go with the line,
 // and what a surface adds. The line itself has the whole width under it, one native textarea. The foot is a toolbar of
 // the surface's own keys, with Send, or Stop while a run goes on; it stands whether or not the hand is in the box, so
-// taking the focus moves nothing.
-import type { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
+// taking the focus moves nothing. `compact` (the story's) has no foot: one key, the line and Send share its last row.
 import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { JSX } from "@solidjs/web"
 import { type createFileInputController, FileInput, FileInputDropzone } from "@ui-sdk/solid/file-input"
 import { type TextEditorAdapter, textFieldAdapter } from "@ui-sdk/solid/trigger-menu"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
 import { type Accessor, createSignal, onSettled, Show, untrack } from "solid-js"
+import type { LoadText } from "./attachment-wire.ts"
 import { autosize } from "./autosize.ts"
 import { composerTexts } from "./composer-texts.ts"
 import { t } from "./i18n.ts"
@@ -68,18 +68,17 @@ export const ComposerBox = (props: {
   tray?: JSX.Element
   /** The names that go with the line, in the tray's last row. */
   chips?: JSX.Element
-  /** Compact single-line layout (leading control + textarea + submit keys on one row, no bottom `.foot` toolbar). */
   compact?: boolean
-  /** The leading control of a single-line composer (when `compact` is set). */
+  /** The key before a compact box's line. */
   lead?: JSX.Element
-  /** The toolbar's keys (rendered inside `<Toolbar>` when not `compact`). */
+  /** The foot's keys. */
   tools?: JSX.Element
   /** Keys beside Send. */
   keys?: JSX.Element
-  /** What works on the line as it is written (the reference menu). */
+  /** What works on the line as it is written (the reference menu), over the foot. */
   menu?: (editor: Accessor<TextEditorAdapter | undefined>) => JSX.Element
-  /** Load an externalized attachment body by hash when previewing or expanding a recalled card. */
-  loadAttachment?: (hash: ObjectId) => Promise<string>
+  /** The whole of a text a line sent before brought back into the box. */
+  load: LoadText
   boxRef?: (el: HTMLTextAreaElement) => void
   onFocus?: (on: boolean) => void
   /** A key the surface takes for itself: true when it did. */
@@ -94,7 +93,7 @@ export const ComposerBox = (props: {
     set: (next) => props.onTexts(next),
     field: () => box,
     editor: () => untrack(editor),
-    load: () => props.loadAttachment,
+    load: (hash) => untrack(() => props.load)(hash),
   })
   const recalled = () => {
     if (!props.recall()) return false
@@ -247,7 +246,7 @@ export const ComposerBox = (props: {
             {props.tray}
             <Show when={props.texts.length > 0}>
               <div class="tray-item">
-                <TextCards of={props.texts} load={props.loadAttachment} expand={texts.expand} remove={texts.drop} />
+                <TextCards of={props.texts} load={props.load} expand={texts.expand} remove={texts.drop} />
               </div>
             </Show>
             {props.chips}

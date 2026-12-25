@@ -1,122 +1,98 @@
-// Settings -> General storage usage and reclamation card (.general-group).
-import type { StorageStats } from "@effect-tavern/runtime/src/api.ts"
+// What the library takes on disk, in the general settings: its size, and what can be given back when there is something:
+// the space deletions left in the file, and the large texts sent with lines long ago.
+import type { StorageReclaimPayload, StorageStats } from "@effect-tavern/runtime/src/api.ts"
 import { createSignal, onSettled, Show } from "solid-js"
-import { fetchStorageStats, reclaimStorage } from "./attachment-wire.ts"
+import { registry } from "./atom.ts"
+import { formatBytes } from "./bytes.ts"
+import { held, reread, running } from "./chat-state.ts"
 import { ask } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Refresh } from "./icons.tsx"
-import { formatBytes } from "./text-attachments.ts"
+import { req } from "./route.ts"
 import { notify } from "./toast.ts"
-import { Tip } from "./tooltip.tsx"
+import { fetchNodes } from "./wire.ts"
+
+const OLD_DAYS = 30
+/** Less free space than this is the file's own slack. */
+const WORTH = 1024 * 1024
 
 export const StoragePrefs = () => {
-  const [stats, setStats] = createSignal<StorageStats | null>(null)
-  const [loading, setLoading] = createSignal(false)
+  const [stats, setStats] = createSignal<StorageStats>()
   const [working, setWorking] = createSignal(false)
-
-  const refresh = () => {
-    setLoading(true)
-    void fetchStorageStats()
-      .then((next) => setStats(next))
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }
-
-  onSettled(() => refresh())
-
-  const runReclaim = (stripDays?: number) => {
-    if (working()) return
+  onSettled(() => {
+    void req("GET /storage").then(setStats, () => {}) // the row stays away
+  })
+  const reclaim = (payload: StorageReclaimPayload) => {
     setWorking(true)
-    void reclaimStorage(stripDays ? { stripAttachmentsOlderThanDays: stripDays } : {})
+    void req("POST /storage/reclaim", { payload })
       .then(
-        (res) => {
-          setStats(res.stats)
-          if (res.reclaimedBytes > 0 || res.strippedAttachments > 0 || res.removedBlobs > 0) {
-            notify.info(
-              res.strippedAttachments > 0
-                ? t("storage.reclaimedWithStripped", {
-                    count: res.strippedAttachments,
-                    size: formatBytes(res.reclaimedBytes),
-                  })
-                : t("storage.reclaimed", { size: formatBytes(res.reclaimedBytes) }),
-              "storage-reclaim",
-            )
-          } else {
-            notify.info(t("storage.nothingToReclaim"), "storage-reclaim")
-          }
+        async (done) => {
+          setStats(done.stats)
+          notify.info(t("storage.reclaimed", { size: formatBytes(done.reclaimedBytes) }), "storage")
+          // the story and the conversation on the stage may have been among those cleared
+          if (done.strippedAttachments === 0) return
+          const chat = registry.get(running) ? undefined : registry.get(held)?.id
+          await Promise.allSettled([fetchNodes(), chat !== undefined && reread(chat)])
         },
-        () => notify.error(t("storage.reclaimFailed"), "storage-reclaim"),
+        () => notify.error(t("storage.reclaimFailed"), "storage"),
       )
       .finally(() => setWorking(false))
   }
-
   return (
-    <div class="general-group">
-      <div class="general-pref-row">
-        <div class="general-pref-line">
-          <span class="text-body font-medium text-ink">{t("storage.title")}</span>
-          <div class="flex items-center gap-2">
-            <Show when={stats()}>
-              {(s) => <span class="text-caption text-ink-3 tabular-nums">{formatBytes(s().dbBytes)}</span>}
-            </Show>
-            <Tip class="icon sm" label={t("storage.refresh")} disabled={loading() || working()} onClick={refresh}>
-              <Refresh />
-            </Tip>
-          </div>
-        </div>
-        <Show when={stats()}>
-          {(s) => (
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-caption text-ink-3 tabular-nums">
-              <span>
-                {t("storage.attachments", { size: formatBytes(s().attachmentBytes), count: s().attachmentCount })}
-              </span>
-              <span>{t("storage.media", { size: formatBytes(s().mediaBytes) })}</span>
-              <Show when={s().freeBytes > 0}>
-                <span>{t("storage.freePages", { size: formatBytes(s().freeBytes) })}</span>
-              </Show>
+    <Show when={stats()}>
+      {(s) => (
+        <div class="general-group">
+          <div class="general-pref-row">
+            <div class="general-pref-line">
+              <div class="flex flex-col min-w-0">
+                <span class="text-body font-medium text-ink">{t("storage.title")}</span>
+                <Show when={s().mediaBytes + s().attachmentBytes > 0}>
+                  <span class="text-caption text-ink-3 tabular-nums">
+                    {t("storage.of", {
+                      media: formatBytes(s().mediaBytes),
+                      attachments: formatBytes(s().attachmentBytes),
+                    })}
+                  </span>
+                </Show>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-caption text-ink-3 tabular-nums">{formatBytes(s().dbBytes + s().mediaBytes)}</span>
+                <Show when={s().freeBytes >= WORTH}>
+                  <button type="button" class="btn sm" disabled={working()} onClick={() => reclaim({})}>
+                    {t("storage.compact", { size: formatBytes(s().freeBytes) })}
+                  </button>
+                </Show>
+              </div>
             </div>
-          )}
-        </Show>
-      </div>
-      <div class="general-pref-row">
-        <div class="general-pref-line">
-          <div class="flex flex-col min-w-0">
-            <span class="text-body font-medium text-ink">{t("storage.stripOld")}</span>
-            <Show when={(stats()?.oldLargeAttachmentCount ?? 0) > 0}>
-              <span class="text-caption text-ink-3 tabular-nums">
-                {t("storage.stripOldCount", {
-                  count: stats()!.oldLargeAttachmentCount,
-                  size: formatBytes(stats()!.oldLargeAttachmentBytes),
-                })}
-              </span>
-            </Show>
           </div>
-          <button
-            type="button"
-            class="btn sm"
-            disabled={working() || (stats()?.oldLargeAttachmentCount ?? 0) === 0}
-            onClick={() =>
-              ask(
-                t("storage.confirmStripOld", {
-                  count: stats()?.oldLargeAttachmentCount ?? 0,
-                  size: formatBytes(stats()?.oldLargeAttachmentBytes ?? 0),
-                }),
-                () => runReclaim(30),
-              )
-            }
-          >
-            {t("storage.stripOldAction")}
-          </button>
+          <Show when={s().oldLargeAttachmentCount > 0}>
+            <div class="general-pref-row">
+              <div class="general-pref-line">
+                <div class="flex flex-col min-w-0 tabular-nums">
+                  <span class="text-body font-medium text-ink">{t("storage.old", { days: OLD_DAYS })}</span>
+                  <span class="text-caption text-ink-3">
+                    {t("storage.oldCount", {
+                      n: s().oldLargeAttachmentCount,
+                      size: formatBytes(s().oldLargeAttachmentBytes),
+                    })}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="btn sm"
+                  disabled={working()}
+                  onClick={() =>
+                    ask(t("storage.confirmOld", { n: s().oldLargeAttachmentCount, days: OLD_DAYS }), () =>
+                      reclaim({ stripAttachmentsOlderThanDays: OLD_DAYS }),
+                    )
+                  }
+                >
+                  {t("storage.clean")}
+                </button>
+              </div>
+            </div>
+          </Show>
         </div>
-      </div>
-      <div class="general-pref-row">
-        <div class="general-pref-line">
-          <span class="text-body font-medium text-ink">{t("storage.compact")}</span>
-          <button type="button" class="btn sm" disabled={working()} onClick={() => runReclaim()}>
-            {t("storage.compactAction")}
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Show>
   )
 }

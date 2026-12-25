@@ -10,7 +10,8 @@ import { AsyncView } from "./async-view.tsx"
 import { Changes, changesOf } from "./chat-diff.tsx"
 import { opVerb } from "./chat-activity.ts"
 import { ActView, isAct, isStory, StoryView } from "./chat-trace-world.tsx"
-import { bytes, elapsed } from "./chat-view.ts"
+import { formatBytes } from "./bytes.ts"
+import { elapsed } from "./chat-view.ts"
 import { blob } from "./chat-wire.ts"
 import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
@@ -102,7 +103,7 @@ const Whole = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
           <Show when={whole() === undefined}>
             <Tip
               class="icon sm"
-              label={t("chat.showWhole", { lines: b().totalLines, size: bytes(b().byteLength) })}
+              label={t("chat.showWhole", { lines: b().totalLines, size: formatBytes(b().byteLength) })}
               disabled={busy()}
               onClick={() => void load()}
             >

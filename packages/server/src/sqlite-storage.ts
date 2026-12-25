@@ -1,195 +1,92 @@
-// SQLite storage introspection and disk reclamation (works identically on bun:sqlite and MyGo's /__db bridge).
+// What the library takes on disk, and what the player can take back: old large attachments off their lines, and the free
+// pages off the file.
 import type { StorageStats } from "@effect-tavern/runtime/src/api.ts"
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { MAX_HISTORY_ATTACHMENT_BYTES, type TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
+import { withoutAttachments } from "@effect-tavern/runtime/src/attachment-cas.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { MAX_HISTORY_ATTACHMENT_BYTES, type PromptInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Database } from "bun:sqlite"
-import { batch, readBatch, rows, run } from "./sqlite-batch.ts"
-import { mediaGcStep } from "./sqlite-media.ts"
-import { unreachable } from "./sqlite-queries.ts"
+import { batch, run } from "./sqlite-batch.ts"
+import { gcSteps } from "./sqlite-queries.ts"
 
 const DAY_MS = 86_400_000
 const OLD_DAYS = 30
+/** An attachment past what a request sends whole again (chat-request.ts), last sent before ?1. */
+const OLD = `created_at < ?1 and byte_len > ${MAX_HISTORY_ATTACHMENT_BYTES}`
 
-const singleNum = (res: unknown): number => {
-  const row = (res as { rows?: unknown[][] } | undefined)?.rows?.[0]
-  return Number(row?.[0] ?? 0)
-}
+export const storageStats = (db: Database, now = Date.now()): StorageStats =>
+  db
+    .query(
+      `select page_count * page_size as dbBytes, freelist_count * page_size as freeBytes,
+         (select coalesce(sum(byte_len), 0) from media_blob) as mediaBytes, a.*
+       from pragma_page_count, pragma_page_size, pragma_freelist_count, (
+         select coalesce(sum(byte_len), 0) as attachmentBytes, count(*) as attachmentCount,
+           coalesce(sum(byte_len) filter (where ${OLD}), 0) as oldLargeAttachmentBytes,
+           count(*) filter (where ${OLD}) as oldLargeAttachmentCount
+         from blob where hash in (select hash from attachment_ref)) a`,
+    )
+    .get(now - OLD_DAYS * DAY_MS) as StorageStats
 
-/** Read current SQLite space usage and attachment/media breakdown in one read batch. */
-export const readStorageStats = (db: Database, now = Date.now()): StorageStats => {
-  const cutoff = now - OLD_DAYS * DAY_MS
-  const results = readBatch(db, [
-    rows("pragma page_count"),
-    rows("pragma page_size"),
-    rows("pragma freelist_count"),
-    rows(
-      `select coalesce(sum(b.byte_len), 0), count(distinct b.hash)
-       from blob b
-       where exists (select 1 from attachment_ref r where r.hash = b.hash)`,
-    ),
-    rows("select coalesce(sum(byte_len), 0) from media_blob"),
-    rows(
-      `select coalesce(sum(b.byte_len), 0), count(distinct b.hash)
-       from blob b
-       where b.created_at < ?1 and b.byte_len > ?2
-         and exists (select 1 from attachment_ref r where r.hash = b.hash)`,
-      cutoff,
-      MAX_HISTORY_ATTACHMENT_BYTES,
-    ),
-  ])
-  const pageCount = singleNum(results[0])
-  const pageSize = singleNum(results[1])
-  const freelistCount = singleNum(results[2])
-  const attRow = (results[3] as { rows: [number, number][] }).rows[0] ?? [0, 0]
-  const mediaBytes = singleNum(results[4])
-  const oldRow = (results[5] as { rows: [number, number][] }).rows[0] ?? [0, 0]
-  return {
-    dbBytes: pageCount * pageSize,
-    freeBytes: freelistCount * pageSize,
-    attachmentBytes: Number(attRow[0] ?? 0),
-    attachmentCount: Number(attRow[1] ?? 0),
-    mediaBytes,
-    oldLargeAttachmentBytes: Number(oldRow[0] ?? 0),
-    oldLargeAttachmentCount: Number(oldRow[1] ?? 0),
-  }
-}
-
-const stripHashesFromInput = (raw: string | null, strip: ReadonlySet<string>): string | null => {
-  if (!raw) return raw
-  const input = JSON.parse(raw) as TurnInput
-  if (!input.attachments?.length) return raw
-  const next = input.attachments.filter((a) => !a.hash || !strip.has(a.hash))
-  if (next.length === input.attachments.length) return raw
-  const { attachments: _, ...rest } = input
-  return JSON.stringify(next.length ? { ...rest, attachments: next } : rest)
-}
-
-/** Optionally strip large attachments older than N days, sweep orphaned blobs/media, truncate WAL and VACUUM. */
-export const reclaimStorage = (
+/** Takes the large attachments last sent over `days` ago off their lines, whose words stay, and every body nothing names
+ *  now, in one write. The conversations in `skip` are left alone. Answers how many went and whose they were. */
+export const stripAttachments = (
   db: Database,
-  released: (result: unknown) => void,
-  options: {
-    readonly stripAttachmentsOlderThanDays?: number
-    readonly skipStories?: ReadonlySet<StoryId>
-    readonly now?: number
-  } = {},
-) => {
-  const now = options.now ?? Date.now()
-  const before = readStorageStats(db, now)
-  const skip = options.skipStories ?? new Set<StoryId>()
-  let strippedAttachments = 0
-  const affectedStories = new Set<StoryId>()
-
-  if (options.stripAttachmentsOlderThanDays !== undefined) {
-    const cutoff = now - options.stripAttachmentsOlderThanDays * DAY_MS
-    const targets = db
-      .query(
-        `select r.story, r.node, r.hash, n.json
-         from attachment_ref r
-         join blob b on b.hash = r.hash
-         join node n on n.story = r.story and n.id = r.node
-         where b.created_at < ?1 and b.byte_len > ?2`,
-      )
-      .all(cutoff, MAX_HISTORY_ATTACHMENT_BYTES) as { story: number; node: number; hash: string; json: string }[]
-
-    const byNode = new Map<string, { story: number; node: number; json: string; hashes: Set<string> }>()
-    const byStory = new Map<number, Set<string>>()
-    for (const row of targets) {
-      const sid = StoryId.make(row.story)
-      if (skip.has(sid)) continue
-      affectedStories.add(sid)
-      const key = `${row.story}:${row.node}`
-      let entry = byNode.get(key)
-      if (!entry) {
-        entry = { story: row.story, node: row.node, json: row.json, hashes: new Set() }
-        byNode.set(key, entry)
-      }
-      entry.hashes.add(row.hash)
-      let storyHashes = byStory.get(row.story)
-      if (!storyHashes) {
-        storyHashes = new Set()
-        byStory.set(row.story, storyHashes)
-      }
-      storyHashes.add(row.hash)
-      strippedAttachments++
-    }
-
-    if (byNode.size > 0) {
-      const nodeUpdates: { story: number; node: number; json: string }[] = []
-      const refDeletes: { story: number; node: number; hash: string }[] = []
-      for (const entry of byNode.values()) {
-        const parsed = JSON.parse(entry.json) as { input?: TurnInput }
-        if (parsed.input?.attachments?.length) {
-          const remaining = parsed.input.attachments.filter((a) => !a.hash || !entry.hashes.has(a.hash))
-          const { attachments: _, ...restInput } = parsed.input
-          const nextInput = remaining.length ? { ...restInput, attachments: remaining } : restInput
-          nodeUpdates.push({
-            story: entry.story,
-            node: entry.node,
-            json: JSON.stringify({ ...parsed, input: nextInput }),
-          })
-        }
-        for (const hash of entry.hashes) refDeletes.push({ story: entry.story, node: entry.node, hash })
-      }
-      const storyIds = [...byStory.keys()]
-      const storyRows = db
-        .query("select id, last_input, first_input from story where id in (select value from json_each(?1))")
-        .all(JSON.stringify(storyIds)) as { id: number; last_input: string | null; first_input: string | null }[]
-      const storyUpdates: { id: number; last_input: string | null; first_input: string | null }[] = []
-      for (const s of storyRows) {
-        const strip = byStory.get(s.id)!
-        const last = stripHashesFromInput(s.last_input, strip)
-        const first = stripHashesFromInput(s.first_input, strip)
-        if (last !== s.last_input || first !== s.first_input)
-          storyUpdates.push({ id: s.id, last_input: last, first_input: first })
-      }
-
-      batch(db, [
-        run(
-          `delete from attachment_ref where exists (
-             select 1 from json_each(?1) j
-             where attachment_ref.story = json_extract(j.value, '$.story')
-               and attachment_ref.node = json_extract(j.value, '$.node')
-               and attachment_ref.hash = json_extract(j.value, '$.hash')
-           )`,
-          JSON.stringify(refDeletes),
-        ),
-        run(
-          `update node set json = json_extract(j.value, '$.json')
-           from json_each(?1) j
-           where node.story = json_extract(j.value, '$.story') and node.id = json_extract(j.value, '$.node')`,
-          JSON.stringify(nodeUpdates),
-        ),
-        ...(storyUpdates.length
-          ? [
-              run(
-                `update story set last_input = json_extract(j.value, '$.last_input'), first_input = json_extract(j.value, '$.first_input')
-                 from json_each(?1) j
-                 where story.id = json_extract(j.value, '$.id')`,
-                JSON.stringify(storyUpdates),
-              ),
-            ]
-          : []),
-      ])
-    }
+  { days, skip, now = Date.now() }: { days: number; skip: readonly StoryId[]; now?: number },
+): { readonly stripped: number; readonly stories: readonly StoryId[] } => {
+  const before = now - days * DAY_MS
+  const skipped = JSON.stringify(skip)
+  const old = `hash in (select hash from blob where ${OLD}) and story not in (select value from json_each(?2))`
+  const nodes = db
+    .query(
+      `select r.story, r.id, r.hashes, node.json from (
+         select story, node as id, json_group_array(hash) as hashes from attachment_ref where ${old} group by story, node
+       ) r join node on node.story = r.story and node.id = r.id`,
+    )
+    .all(before, skipped) as { story: StoryId; id: number; hashes: string; json: string }[]
+  if (!nodes.length) return { stripped: 0, stories: [] }
+  const gone = new Map<StoryId, Set<string>>()
+  let stripped = 0
+  for (const { story, hashes } of nodes) {
+    const list = JSON.parse(hashes) as string[]
+    stripped += list.length
+    gone.set(story, new Set([...(gone.get(story) ?? []), ...list]))
   }
+  const stories = [...gone.keys()]
+  const summaries = db
+    .query(
+      "select id, last_input as last, first_input as first from story where id in (select value from json_each(?))",
+    )
+    .all(JSON.stringify(stories)) as { id: StoryId; last: string | null; first: string | null }[]
+  const left = (story: StoryId, input: PromptInput) =>
+    withoutAttachments(input, (hash) => gone.get(story)!.has(hash)) ?? input
+  const summary = (story: StoryId, raw: string | null) =>
+    raw && JSON.stringify(left(story, JSON.parse(raw) as PromptInput))
+  batch(db, [
+    run(`delete from attachment_ref where ${old}`, before, skipped),
+    run(
+      `update node set json = j.value->>'json' from json_each(?1) j
+       where node.story = j.value->>'story' and node.id = j.value->>'id'`,
+      JSON.stringify(
+        nodes.map(({ story, id, json }) => {
+          const node = JSON.parse(json) as { input: PromptInput }
+          return { story, id, json: JSON.stringify({ ...node, input: left(story, node.input) }) }
+        }),
+      ),
+    ),
+    run(
+      `update story set last_input = j.value->>'last', first_input = j.value->>'first' from json_each(?1) j
+       where story.id = j.value->>'id'`,
+      JSON.stringify(
+        summaries.map(({ id, last, first }) => ({ id, last: summary(id, last), first: summary(id, first) })),
+      ),
+    ),
+    ...gcSteps(0),
+  ])
+  return { stripped, stories }
+}
 
-  const gcResults = batch(db, [run(`delete from blob where ${unreachable}`), mediaGcStep()])
-  const removedBlobs = Number((gcResults[0] as { changes?: number } | undefined)?.changes ?? 0)
-  released(gcResults[1])
-
-  // VACUUM and WAL truncation must run outside any explicit transaction.
+/** Gives every free page back to the disk. The pages move in place (`auto_vacuum = incremental`): a whole VACUUM copies
+ *  the library, in memory on a phone. Outside any transaction: a checkpoint cannot run in one. */
+export const compact = (db: Database): void => {
+  db.exec("pragma incremental_vacuum")
   db.exec("pragma wal_checkpoint(truncate)")
-  db.exec("vacuum")
-  db.exec("pragma wal_checkpoint(truncate)")
-
-  const stats = readStorageStats(db, now)
-  const reclaimedBytes = Math.max(0, before.dbBytes - stats.dbBytes)
-  return {
-    strippedAttachments,
-    removedBlobs,
-    reclaimedBytes,
-    affectedStories: [...affectedStories],
-    stats,
-  }
 }

@@ -1,63 +1,44 @@
 // A text that rides with a line, drawn where the line is: in the box's tray (it can go back into the box, or away) and on
-// the bubble it was sent with. A press opens the whole of it, in the reading face, over the page — fetching externalized
-// CAS bodies on demand by hash when not already inline.
+// the bubble it was sent with. A press opens the whole of it, in the reading face, over the page.
 import type { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
-import { attachmentBytes, attachmentExcerpt, type TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
+import { attachmentBytes, type TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
+import { AsyncView } from "./async-view.tsx"
+import type { LoadText } from "./attachment-wire.ts"
+import { formatBytes } from "./bytes.ts"
 import { t } from "./i18n.ts"
 import { Close, Insert, QuoteMark, TextFile } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
-import { formatBytes, isQuote, titleOf } from "./text-attachments.ts"
+import { isQuote, titleOf } from "./text-attachments.ts"
 import { Tip } from "./tooltip.tsx"
 
-const TextCard = (props: {
-  item: TextAttachment
-  load?: (hash: ObjectId) => Promise<string>
-  expand?: () => void
-  remove?: () => void
-}) => {
+const Stored = (props: { hash: ObjectId; load: LoadText }) => {
+  const text = createMemo(() => props.load(props.hash))
+  return <>{text()}</>
+}
+/** The whole of a text: as the line holds it, or read by its hash. */
+export const TextBody = (props: { item: TextAttachment; load: LoadText }) => (
+  <Show when={props.item.text === undefined && props.item.hash} fallback={props.item.text}>
+    {(hash) => (
+      <AsyncView>
+        <Stored hash={hash()} load={props.load} />
+      </AsyncView>
+    )}
+  </Show>
+)
+
+const TextCard = (props: { item: TextAttachment; load: LoadText; expand?: () => void; remove?: () => void }) => {
   const title = () => titleOf(props.item)
-  const [loaded, setLoaded] = createSignal<{ readonly hash: ObjectId; readonly text: string }>()
-  const [loading, setLoading] = createSignal(false)
-  const [failed, setFailed] = createSignal(false)
-  const body = () => {
-    if (props.item.text !== undefined) return props.item.text
-    const hit = loaded()
-    if (hit && hit.hash === props.item.hash) return hit.text
-    return undefined
-  }
-  const onOpen = (open: boolean) => {
-    if (!open || body() !== undefined || loading()) return
-    const hash = props.item.hash
-    const fetchText = props.load
-    if (!hash || !fetchText) return
-    setLoading(true)
-    setFailed(false)
-    void fetchText(hash).then(
-      (text) => {
-        setLoaded({ hash, text })
-        setLoading(false)
-      },
-      () => {
-        setFailed(true)
-        setLoading(false)
-      },
-    )
-  }
-  const meta = () =>
-    props.item.text !== undefined
-      ? t("common.chars", { n: props.item.text.length.toLocaleString() })
-      : formatBytes(attachmentBytes(props.item))
   return (
     <div class={{ "text-card": true, quote: isQuote(props.item) }}>
-      <Popover onOpenChange={onOpen}>
+      <Popover>
         <PopoverTrigger class="face" aria-label={t("composer.showText", { title: title() })} onPointerDown={keepFocus}>
           <Show when={isQuote(props.item)} fallback={<TextFile aria-hidden="true" />}>
             <QuoteMark aria-hidden="true" />
           </Show>
           <span class="title">{title()}</span>
-          <span class="count">{meta()}</span>
+          <span class="count">{formatBytes(attachmentBytes(props.item))}</span>
         </PopoverTrigger>
         <PopoverContent
           class="text-preview"
@@ -68,14 +49,7 @@ const TextCard = (props: {
           collisionPadding={12}
         >
           <div class="scroller" data-selectable>
-            <Show
-              when={body() !== undefined}
-              fallback={
-                failed() ? t("common.loadFailed") : loading() ? t("common.loading") : attachmentExcerpt(props.item)
-              }
-            >
-              {body()}
-            </Show>
+            <TextBody item={props.item} load={props.load} />
           </div>
         </PopoverContent>
       </Popover>
@@ -112,12 +86,12 @@ const TextCard = (props: {
 /** `expand` and `remove` in the tray; neither on a sent line, whose texts are only read. */
 export const TextCards = (props: {
   of: readonly TextAttachment[]
-  load?: (hash: ObjectId) => Promise<string>
+  load: LoadText
   expand?: (item: TextAttachment) => void
   remove?: (item: TextAttachment) => void
 }) => (
   <div class="text-cards">
-    <For each={props.of} keyed={(a) => (a.hash ? `${a.name}:${a.hash}` : a.name)}>
+    <For each={props.of} keyed={(a) => `${a.name}/${a.hash ?? ""}`}>
       {(item) => (
         <TextCard
           item={item()}

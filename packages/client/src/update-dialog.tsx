@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web"
 import { createMemo, Match, Show, Switch } from "solid-js"
+import { formatBytes } from "./bytes.ts"
 import { ask, Modal } from "./controls.tsx"
 import { host } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -11,7 +12,6 @@ import {
   downloadLabel,
   downloadPercent,
   downloadUpdate,
-  formatBytes,
   formatVersionTag,
   hasRunningTurn,
   installUpdate,

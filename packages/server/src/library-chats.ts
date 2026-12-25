@@ -36,6 +36,7 @@ import { CodeSandbox, ModelRouter } from "@effect-tavern/runtime/src/capabilitie
 import { routeModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { NodeId, type ObjectId, type RunId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ChatRow, Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
+import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
@@ -401,22 +402,19 @@ export const chatLibrary = ({
     hasBlob: (id: StoryId, hash: ObjectId): boolean => data.chats.hasBlob(id, hash),
     /** A blob this chat's nodes name, whole; none for a hash it does not name. */
     blob: (id: StoryId, hash: ObjectId): string | undefined => data.chats.blobs(id, [hash]).get(hash),
-    hasAttachment: (id: StoryId, hash: ObjectId): boolean => data.chats.hasAttachment(id, hash),
-    attachment: (id: StoryId, hash: ObjectId): string | undefined => data.chats.attachment(id, hash),
-    removeAttachment: (id: StoryId, node: NodeId, hash: ObjectId) => {
-      if (held.peek(id)?.gate.current) throw new Busy()
+    /** One attachment off a turn's line, its words kept; `Busy` while a run holds the chat. */
+    removeAttachment: (id: StoryId, node: NodeId, hash: string) => {
       const h = open(id)
+      if (h.gate.current) throw new Busy()
       const removed = h.session.stripAttachment(node, hash)
-      if (!removed) throw new NoChat({ message: `chat ${id} node ${node} has no attachment ${hash}` })
-      const fresh = data.chats.get(id)
-      if (fresh) h.meta = fresh
+      if (!removed) throw new NoChat({ message: `node ${node} has no attachment ${hash}` })
       return { ok: true as const, ...removed }
     },
-    busyIds: (): StoryId[] => holders().flatMap((h) => (h.id !== undefined && h.gate.current ? [h.id] : [])),
-    evict: (ids: readonly StoryId[]) => {
-      for (const id of ids) {
-        if (!held.peek(id)?.gate.current) held.delete(id)
-      }
+    /** The chats held through a write under their sessions (library.ts `storage`), and the rest opened again from it. */
+    pinned: (): StoryId[] => holders().flatMap((h) => (h.id !== undefined && h.gate.pinned ? [h.id] : [])),
+    reopen: (id: StoryId) => {
+      held.delete(id)
+      clocks.get(id)?.tick()
     },
     /** One chat whole for export-chat.ts: its row, its log tree, the blobs its nodes name; none when it is no chat. */
     exported: (id: StoryId): ExportedChat | undefined => {
@@ -428,7 +426,7 @@ export const chatLibrary = ({
       return {
         chat,
         snapshot,
-        blobs: store.readBlobs(snapshot.nodes.flatMap(chatTurnBlobHashes)),
+        blobs: store.readBlobs(snapshot.nodes.flatMap((t) => [...chatTurnBlobHashes(t), ...attachmentHashes(t.input)])),
         ...(grant && { grant }),
       }
     },

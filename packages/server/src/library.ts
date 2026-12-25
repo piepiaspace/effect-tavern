@@ -1,6 +1,5 @@
 // Story and chat sessions share one library. Sessions read current rows and connections on each request.
 import { CardId, NodeId, PackId, PersonaId, type RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { turnNoteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
@@ -32,7 +31,6 @@ import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { depots, type LocalDepotProvider } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
-import type { Exported } from "./export.ts"
 import { cachedNames, pull } from "./names.ts"
 import { readHttpsBytes } from "./remote.ts"
 import { bytesSource } from "./read-source-https.ts"
@@ -45,6 +43,8 @@ import { revisionClocks } from "./revisions.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 import { connections } from "./library-connections.ts"
 import { projectStoryEvents, type PublicError, type PublicEvent } from "./library-events.ts"
+import { exporter } from "./library-export.ts"
+import { storageLibrary } from "./library-storage.ts"
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
@@ -275,7 +275,8 @@ export const library = ({
       budget: conn.budget,
       activity: () => activity(story),
     })
-  const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session })
+  const bodies = (id: StoryId) => data.evidence(id).readNoteBodies
+  const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session, bodies })
   const ports = catalogPorts(cards, resolveRows, data.writes, preview)
   const currentNames = cachedNames(data)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
@@ -383,31 +384,17 @@ export const library = ({
       /** The stories (a card's, or every card's) that hold `q` on their head's line (data.ts `Hit`). The title is the
        *  client's to match. */
       search: (q: string, card?: string) => data.stories.search(card, q),
-      hasAttachment: (id: StoryId, hash: ObjectId): boolean => data.stories.hasAttachment(id, hash),
-      attachment: (id: StoryId, hash: ObjectId): string | undefined => data.stories.attachment(id, hash),
-      removeAttachment: (id: StoryId, node: NodeId, hash: ObjectId) => {
+      hasBlob: data.stories.hasBlob,
+      blob: (id: StoryId, hash: ObjectId): string | undefined => data.stories.blobs(id, [hash]).get(hash),
+      /** One attachment off a turn's line, its words kept; none when the node has no such attachment. */
+      removeAttachment: (id: StoryId, node: NodeId, hash: string) => {
         if (!exists(id)) throw new NoStory({ id })
-        if (sessions.peek(id)?.turn.busy) throw new Busy()
-        const removed = session(id).stripAttachment(node, hash)
+        const { session, turn } = open(id)
+        if (turn.busy) throw new Busy()
+        const removed = session.stripAttachment(node, hash)
         return removed && { ok: true as const, ...removed }
       },
-      /** One story whole for export.ts: its row, the card it is of (and its theaters, to name the 小剧场), and its log
-       *  tree; none when there is no story. A card gone from the shelf exports the prose alone. */
-      export: (id: StoryId): Exported | undefined => {
-        const story = data.stories.list(undefined, id)[0]
-        if (!story) return undefined
-        const found = data.cards.row(story.card)
-        const snapshot = data.store<Logged>(id).read()!
-        return {
-          card: found ?? { id: story.card, title: story.card },
-          story,
-          snapshot,
-          notes: data.evidence(id).readNoteBodies(snapshot.nodes.flatMap(turnNoteHashes)),
-          theaters: found
-            ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.theaters
-            : [],
-        }
-      },
+      export: exporter({ data, cards, rowsOf }),
     },
     /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
@@ -431,7 +418,11 @@ export const library = ({
     hats: conn.hats,
     packs: {
       transfer: (body: unknown) => transferPack(data, body),
+      /** By name, the install's default marked. */
       list: (): (Layer & { default?: true })[] => data.packs.listMarked(),
+      /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
+       *  leaves the mark as it is. A pack's id may not be a rank's name: `from` says which row an item came from; nor
+       *  `base` or `harness`, the ranks of libraries before (sqlite-overlay.ts). */
       put: (value: unknown, rev?: string): (Layer & { default?: true })[] => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
         const id = "id" in rest ? rest.id : undefined
@@ -443,6 +434,7 @@ export const library = ({
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
         return data.packs.putAndList(r, mark, rev)
       },
+      /** A settings copy with its own checkpoint. */
       fork: (source: string, fallbackName?: string) =>
         data.packs.edit([source], true, ([old], nameFor) => {
           const name = old.name.trim() || fallbackName?.trim()
@@ -457,17 +449,24 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
+    /** The install's recent transcript budget as resolved; a story's window rides its view (`CardView.window`). */
     budget: conn.budget,
     decision: conn.decision,
+    /** The model-name table in force (names.ts), cached per configVersion. */
     names: currentNames,
+    /** The same, brought up to models.dev's first; throws when it cannot be read. */
     pullNames: () => pull(data),
+    /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
     depots: depots({ data, shelf: cards, fetch, local: localDepot }),
+    /** One card by its own link: fetched once, through the same gate as a file, the link kept as its origin. A .zip
+     *  link is the card with its files; a text link carries none, so a card naming local files is refused. */
     importLink: async (url: string, { replace = false } = {}) => {
       const at = url.trim()
       const bytes = await readHttpsBytes(at, { fetch, code: "link-unreadable", maxBytes: BUNDLE_UPLOAD_BYTES })
       return cards.installFrom(bytesSource(bytes, at), { via: "link", url: at }, { replace })
     },
+    /** Read-only Stage 1 (`narrate`) Prompt Tree preview of a hat, card or story; no writes, no calls (library-preview.ts). */
     preview,
     personas: {
       list: data.personas.listMarked,
@@ -476,18 +475,15 @@ export const library = ({
       delAndList: data.personas.delAndList,
     },
     themes: { list: data.themes.listMarked, put: data.themes.putAndList, delAndList: data.themes.delAndList },
-    storage: {
-      stats: () => data.storage.stats(),
-      reclaim: (options: { readonly stripAttachmentsOlderThanDays?: number } = {}) => {
-        const skipStories = new Set<StoryId>()
-        for (const [id, entry] of sessions.entries()) if (entry.turn.busy) skipStories.add(id)
-        for (const id of chats.busyIds()) skipStories.add(id)
-        const { affectedStories, ...result } = data.storage.reclaim({ ...options, skipStories })
-        for (const id of affectedStories) if (!sessions.peek(id)?.turn.busy) sessions.delete(id)
-        chats.evict(affectedStories)
-        return result
+    storage: storageLibrary({
+      data,
+      pinned: () => [...[...sessions.entries()].flatMap(([id, s]) => (s.turn.pinned ? [id] : [])), ...chats.pinned()],
+      reopen: (id) => {
+        sessions.delete(id)
+        clocks.of(id).tick()
+        chats.reopen(id)
       },
-    },
+    }),
   }
 }
 export type Library = ReturnType<typeof library>

@@ -15,8 +15,7 @@ import {
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
-import { readAttachmentBodies } from "./sqlite-attachments.ts"
-import { readNoteBodies } from "./sqlite-notes.ts"
+import { namedBodies } from "./sqlite-refs.ts"
 import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 
 /** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
@@ -152,8 +151,7 @@ type WindowRow = {
 }
 
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
-  readNoteBodies: (hashes) => readNoteBodies(db, storyId, hashes),
-  readAttachmentBodies: (hashes) => readAttachmentBodies(db, storyId, hashes),
+  readNoteBodies: (hashes) => namedBodies(db, "story", storyId, hashes),
 
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }

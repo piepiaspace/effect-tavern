@@ -114,6 +114,7 @@ test("the reading copy keeps what a silent step told and leaves out the line of 
       card: { id: "c", title: "雾港卡" },
       story: story as never,
       notes: new Map(),
+      attachments: new Map(),
       snapshot: { nodes: line, head: NodeId.make(4), next: NodeId.make(5) },
       theaters: [{ id: ProductId.make("inner"), label: "心声" }],
     },

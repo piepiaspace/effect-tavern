@@ -10,7 +10,6 @@ import {
   SelectList,
   SelectTrigger,
 } from "@ui-sdk/solid/select"
-import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { Avatar } from "./avatar.tsx"
 import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
@@ -65,14 +64,8 @@ export const Menu = <T extends string>(props: {
   label?: string
   small?: boolean
   fit?: boolean
-  pill?: boolean
-  toolbar?: boolean
-  side?: "top" | "bottom"
-  triggerClass?: JSX.ClassValue
-  triggerText?: string
-  triggerGlyph?: string
-  fallbackIcon?: JSX.Element
-  tip?: string
+  /** A trigger of another place's own (a composer's foot): it holds the `SelectTrigger`, and the list opens above it. */
+  trigger?: () => JSX.Element
   disabled?: boolean
   /** The provider the rail opens on while the pick is no row of its own: followed (the main model's), or gone. */
   home?: string
@@ -80,7 +73,6 @@ export const Menu = <T extends string>(props: {
   const live = () => props.options.find((o) => o.value === props.value)
   const current = () => live() ?? props.stale
   const reason = () => (live() ? undefined : props.stale?.reason)
-  const glyph = () => props.triggerGlyph ?? current()?.glyph
   const rail = createMemo(
     () => {
       const by = new Map(props.options.flatMap((o) => (o.provider ? [[o.provider.id, o.provider] as const] : [])))
@@ -122,15 +114,6 @@ export const Menu = <T extends string>(props: {
       },
       true,
     )
-  const pillBody = () => (
-    <>
-      <Show when={glyph()} fallback={props.fallbackIcon}>
-        {(g) => <Family id={g()} />}
-      </Show>
-      <span class="words">{props.triggerText ?? current()?.label ?? props.placeholder ?? ""}</span>
-      <Caret aria-hidden="true" class="caret" />
-    </>
-  )
   return (
     <Select
       controller={props.controller}
@@ -146,9 +129,9 @@ export const Menu = <T extends string>(props: {
       presentation="auto"
     >
       <Show
-        when={props.pill}
+        when={props.trigger}
         fallback={
-          <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label} data-tip={props.tip}>
+          <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label}>
             <span class="select-face">
               <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
               <OptionName class="label" text={current()?.label ?? props.placeholder ?? ""} detail={current()?.detail} />
@@ -165,30 +148,20 @@ export const Menu = <T extends string>(props: {
           </SelectTrigger>
         }
       >
-        <Show
-          when={props.toolbar}
-          fallback={
-            <SelectTrigger class={["tool-face", props.triggerClass]} aria-label={props.label} data-tip={props.tip}>
-              {pillBody()}
-            </SelectTrigger>
-          }
-        >
-          <ToolbarButton
-            class={["tool-face", props.triggerClass]}
-            aria-label={props.label}
-            data-tip={props.tip}
-            render={(part) => <SelectTrigger {...part} />}
-          >
-            {pillBody()}
-          </ToolbarButton>
-        </Show>
+        {props.trigger?.()}
       </Show>
       <SelectContent
         ref={cross}
-        class={{ "popup-list": true, framed: true, fit: !!props.fit, railed: rail().length > 0 }}
+        class={{
+          "popup-list": true,
+          framed: true,
+          fit: !!props.fit,
+          railed: rail().length > 0,
+          wide: !!props.trigger,
+        }}
         style={{ "--rows": tallest() }}
-        side={props.side ?? "bottom"}
-        sideOffset={props.pill ? 8 : 4}
+        side={props.trigger ? "top" : "bottom"}
+        sideOffset={props.trigger ? 8 : 4}
         align="start"
         collisionPadding={8}
       >

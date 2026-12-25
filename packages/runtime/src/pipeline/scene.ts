@@ -82,9 +82,8 @@ export const sceneFor = (
    *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
    *  a scene. */
   const established = (t: Turn): EstablishedScene | undefined => {
-    const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
-    const hydrated = t.input.attachments?.length ? hydrateInput(t.input, readAtt) : t.input
-    const attachments = hydrated.attachments && { attachments: hydrated.attachments }
+    const input = hydrateInput(t.input, contextEngine.evidence.readNoteBodies)
+    const attachments = input.attachments && { attachments: input.attachments }
     const text = proseOf(t)
     if (text) {
       return {

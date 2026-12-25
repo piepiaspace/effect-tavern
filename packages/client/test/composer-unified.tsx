@@ -269,7 +269,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(await until(() => !$(".quote-pop")), "and the key is gone")
   dispose()
 
-  // The story's: the card's format keys stand in the foot from the start, the note opens in the tray.
+  // The story's: one row at rest, the card's format keys above it once the hand is in it, the note from the `+` menu.
   registry.set(
     card,
     makeCardView({
@@ -298,9 +298,17 @@ runBrowserFixture(async ({ check, post }) => {
     document.getElementById("root")!,
   )
   await quiet()
-  // The story's: single-line at rest, format keys collapse until focus/typing, note opens from the `+` menu.
-  const formatTray = () => $(".composer .format-tray")!
+  const formatTray = () => $(".composer .format-bar")!.parentElement!
   const format = () => $$(".composer .format-bar .format-key")
+  const boxed = () => $(".composer .box")!.getBoundingClientRect()
+  const rest = boxed()
+  check(
+    [line(), named(t("composer.snippets"))!, $(".composer .send")!].every((el) => {
+      const { top, bottom } = el.getBoundingClientRect()
+      return Math.abs(top - rest.top - (rest.bottom - bottom)) < 1 && bottom - top + 8 <= rest.height + 1
+    }),
+    `at rest the story's box is one row, \`+\`, the line and Send on it: ${rest.height}`,
+  )
   check(
     format().length === 2 && formatTray().classList.contains("closed") && document.activeElement !== line(),
     "the format bar stays collapsed at rest before focus",
@@ -310,6 +318,8 @@ runBrowserFixture(async ({ check, post }) => {
     await until(() => !formatTray().classList.contains("closed") && format().every((k) => k.checkVisibility())),
     "focusing and typing opens the format bar above the input",
   )
+  await until(() => Math.abs(format()[0].getBoundingClientRect().top - boxed().top - 4) < 1)
+  check(boxed().bottom === rest.bottom && boxed().height > rest.height, "the box grows upward, the line stays put")
   format()[0].click()
   await quiet()
   check(line().value === "她说「」" && line().selectionStart === 3, `a format key writes at the caret: ${line().value}`)

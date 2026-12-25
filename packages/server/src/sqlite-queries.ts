@@ -30,7 +30,7 @@ export const BOUND_TO = `kind = 'chat' and json_extract(chat_grant, '$.conversat
   and json_extract(chat_grant, '$.nodeId') = ?2 and coalesce(json_extract(chat_grant, '$.callSeq'), -1) = ?3`
 /** The newest free chat bound to one failed call (`BOUND_TO`). */
 export const CHAT_LIST_BOUND = `${CHAT_LIST_COLS} and s.id = (select max(id) from story where ${BOUND_TO})`
-/** The free chat a batch has just created (sqlite-tool-refs.ts `NEW_CHAT`). */
+/** The free chat a batch has just created (sqlite-refs.ts `NEW_CHAT`). */
 export const CHAT_LIST_NEWEST = `${CHAT_LIST_COLS} and s.id = (select max(id) from story)`
 
 const unreferenced = (...tables: string[]) =>
@@ -46,12 +46,15 @@ export const unreachableBeforeAnchors = `${unreachableBeforeWrites}
   and not exists (select 1 from mutation_receipt where after_hash = blob.hash)
   and not exists (select 1 from card_draft where hash = blob.hash)`
 
-export const unreachable = `${unreferenced("anchor", "call_ref", "note_ref", "tool_ref", "attachment_ref")}
+/** What kept a blob before v46 gave attachments their edge: v44's step, and the doctor on such a file. */
+export const unreachableBeforeAttachments = `${unreferenced("anchor", "call_ref", "note_ref", "tool_ref")}
  and not exists (select 1 from mutation_receipt where before_hash=blob.hash)
  and not exists (select 1 from mutation_receipt where after_hash=blob.hash)
  and not exists (select 1 from card_draft where base_hash=blob.hash)
  and not exists (select 1 from card_draft where head_hash=blob.hash)
  and not exists (select 1 from card_draft_step where hash=blob.hash)`
+/** What keeps a blob: an anchor, a call, a note, a chat's output, an attachment, a receipt, a card draft. */
+export const unreachable = `${unreachableBeforeAttachments} and ${unreferenced("attachment_ref")}`
 
 export const draftHashes = (where: string) => `select head_hash from card_draft where ${where}
  union select base_hash from card_draft where base_hash is not null and ${where}

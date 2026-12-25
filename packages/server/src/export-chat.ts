@@ -12,7 +12,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 export interface ExportedChat {
   readonly chat: StoredChat
   readonly snapshot: L.Snapshot<ChatTurn>
-  /** The bodies its nodes name (a tool's output kept apart, a long system prompt), by hash. */
+  /** The bodies its nodes name (a tool's output kept apart, a long system prompt, an attachment), by hash. */
   readonly blobs: ReadonlyMap<ObjectId, string>
   readonly grant?: ChatIncidentGrant
 }
@@ -20,7 +20,7 @@ export interface ExportedChat {
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const chatBackup = (x: ExportedChat, at = new Date()) => ({
   format: "effect-tavern/chat",
-  version: 1,
+  version: 2, // 2: a line's attachments by hash, their texts in `blobs`
   exported: at.toISOString(),
   chat: {
     id: x.chat.id,

@@ -5,10 +5,10 @@ import type { Database } from "bun:sqlite"
 import { extractNodeText } from "../src/sqlite-search.ts"
 import { WRITES_SQL } from "../src/sqlite-writes.ts"
 
-/** A library with no draft yet taken back to v43: no external MCP, one checkpoint an asset, its files keyed by card,
- *  drafts unpinned. */
+/** A library with no draft yet taken back to v43: attachments on their lines, no external MCP, one checkpoint an asset,
+ *  its files keyed by card, drafts unpinned. */
 export function asV43(db: Database) {
-  db.exec(`drop table external_mcp;drop table node_media;drop table media_stage;drop table card_draft_step;drop table card_draft;
+  db.exec(`drop table attachment_ref;drop table external_mcp;drop table node_media;drop table media_stage;drop table card_draft_step;drop table card_draft;
  create table checkpoint_media (card text not null references card(id) on delete cascade, path text not null,
  hash text not null references media_blob(hash) on delete restrict, primary key (card, path));
  create index checkpoint_media_hash on checkpoint_media(hash);

@@ -190,7 +190,7 @@ test("the chat list: search, star, rename, export; a command that asks no model;
     }
     assert.deepEqual(
       [json.format, json.version, json.snapshot.nodes.length, json.snapshot.head],
-      ["effect-tavern/chat", 1, 1, 0],
+      ["effect-tavern/chat", 2, 1, 0],
     )
     assert.equal((await fetch(`${base}/chats/999/export.md`)).status, 404)
     // thinking on an anthropic connection with a temperature: the knob would never leave, so nothing runs

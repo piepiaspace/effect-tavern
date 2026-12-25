@@ -115,8 +115,10 @@ export interface SortResult {
   placements: typeof SortOutput.Type
 }
 
+/** What the library takes on disk; `oldLarge…`: the attachments a reclaim would take off their lines. */
 export interface StorageStats {
   readonly dbBytes: number
+  /** Of `dbBytes`, what a reclaim gives back. */
   readonly freeBytes: number
   readonly attachmentBytes: number
   readonly attachmentCount: number
@@ -132,7 +134,6 @@ export type StorageReclaimPayload = typeof StorageReclaimPayload.Type
 
 export interface StorageReclaimResult {
   readonly strippedAttachments: number
-  readonly removedBlobs: number
   readonly reclaimedBytes: number
   readonly stats: StorageStats
 }

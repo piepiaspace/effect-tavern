@@ -1,6 +1,6 @@
-// The story's composer, in the compact single-line box it shares with the free chat (composer-box.tsx). At rest it is
-// one row (`+`, line, Send); format keys expand smoothly above the line in the tray while typing or focused, alongside
-// the note strip and invoked entries, and the out-of-character note entry lives inside `+` (`InvocationMenu`).
+// The story's composer, on the box it shares with the free chat (composer-box.tsx). At rest it is one row: `+`, the line
+// and Send. `+` (invocation-menu.tsx) holds the card's snippets, the note to the narrator, the tools and a text file; the
+// card's format keys stand over the line while the hand is in it or something is written.
 import type { Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { CommandItem, CommandSeparator } from "@ui-sdk/solid/command"
 import { createFileInputController } from "@ui-sdk/solid/file-input"
@@ -8,7 +8,7 @@ import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { storyAttachment } from "./attachment-wire.ts"
+import { storyText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { ComposerBox } from "./composer-box.tsx"
 import {
@@ -37,7 +37,7 @@ import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
-import { preparing, stories } from "./library.ts"
+import { preparing } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import { log, working } from "./turn-state.ts"
@@ -48,8 +48,6 @@ import { t } from "./i18n.ts"
 export const Composer = () => {
   const busy = read(working)
   const preheating = read(preparing)
-  const lib = read(stories)
-  const storyId = () => lib()?.current ?? null
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
@@ -88,8 +86,7 @@ export const Composer = () => {
   const [menuKeyboard, setMenuKeyboard] = createSignal(false)
   const [focused, setFocused] = createSignal(false)
   const [formatFocus, setFormatFocus] = createSignal(false)
-  // Format keys stay above the input and collapse cleanly at rest so mobile thumbs never graze them.
-  const formatOpen = () => keys().length > 0 && (focused() || formatFocus() || text().length > 0 || menuOpen())
+  const formatOpen = () => focused() || formatFocus() || text() !== "" || menuOpen()
   // a pick puts the hand where its words went (`put`, `choose`); a menu dismissed with the hand in its field gives it
   // back to the line. The popover itself moves no focus on closing.
   let picked = false
@@ -137,9 +134,8 @@ export const Composer = () => {
     picked = true
     menu.close()
     const v = note ? noteText() : text()
-    const active = el && document.activeElement === el
-    const a = active ? (el.selectionStart ?? v.length) : v.length
-    const b = active ? (el.selectionEnd ?? a) : a
+    const a = el?.selectionStart ?? v.length // the box keeps its caret while the hand is in the menu
+    const b = el?.selectionEnd ?? a
     const inner = v.slice(a, b)
     const before = expand(s.text, view()?.layer?.names)
     const after = s.after ? expand(s.after, view()?.layer?.names) : ""
@@ -207,7 +203,7 @@ export const Composer = () => {
         stop={() => void turn.stop()}
         recall={recall}
         files={files}
-        loadAttachment={storyId() !== null ? (hash) => storyAttachment(storyId()!, hash) : undefined}
+        load={storyText}
         boxRef={(el) => (box = el)}
         onFocus={setFocused}
         revising={revised()}
@@ -307,28 +303,24 @@ export const Composer = () => {
             </Show>
             <Show when={keys().length > 0}>
               <div
-                class={{ "tray-item": true, "format-tray": true, closed: !formatOpen() }}
+                class={{ "tray-item": true, closed: !formatOpen() }}
                 inert={!formatOpen()}
                 onFocusIn={() => setFormatFocus(true)}
-                onFocusOut={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFormatFocus(false)
-                }}
+                onFocusOut={() => setFormatFocus(false)}
               >
-                <div class="tray-inner">
-                  <div class="format-bar">
-                    <For each={keys()} keyed={(k) => k.id}>
-                      {(k) => (
-                        <button
-                          type="button"
-                          class="chip format-key"
-                          onPointerDown={keepFocus}
-                          onClick={() => insert(k())}
-                        >
-                          {k().label}
-                        </button>
-                      )}
-                    </For>
-                  </div>
+                <div class="format-bar">
+                  <For each={keys()} keyed={(k) => k.id}>
+                    {(k) => (
+                      <button
+                        type="button"
+                        class="chip format-key"
+                        onPointerDown={keepFocus}
+                        onClick={() => insert(k())}
+                      >
+                        {k().label}
+                      </button>
+                    )}
+                  </For>
                 </div>
               </div>
             </Show>

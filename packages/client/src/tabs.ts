@@ -19,7 +19,7 @@ import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
-import { type ChatDraft, emptyChatDraft } from "./prompt-draft.ts"
+import { type ChatDraft, emptyChatDraft, keepOnDevice } from "./prompt-draft.ts"
 import { soon } from "./soon.ts"
 import {
   activeOf,
@@ -419,22 +419,18 @@ export const home = (kept: Tabs | null): Promise<void> => {
   return load({ list, active: at.id })
 }
 const save = (): void => {
-  try {
-    const s = untrack(tabs)
-    const list = s.list.map((t) => ({
-      story: t.story,
-      card: t.card,
-      ...(t.chat !== null && { chat: t.chat }),
-      ...(t.beside !== undefined && { beside: t.beside }),
-      page: t.page,
-      ...(t.under.length ? { under: t.under } : {}),
-      ...unsentOf(t.id),
-      ...(t.beside === "draft" && { aside: unsentOf(besideDraft(t.id)) }),
-    }))
-    localStorage.setItem(KEY, JSON.stringify({ tabs: list, active: s.list.findIndex((t) => t.id === s.active) }))
-  } catch {
-    // a browser without storage keeps the tabs for the page's life
-  }
+  const s = untrack(tabs)
+  const list = s.list.map((t) => ({
+    story: t.story,
+    card: t.card,
+    ...(t.chat !== null && { chat: t.chat }),
+    ...(t.beside !== undefined && { beside: t.beside }),
+    page: t.page,
+    ...(t.under.length ? { under: t.under } : {}),
+    ...unsentOf(t.id),
+    ...(t.beside === "draft" && { aside: unsentOf(besideDraft(t.id)) }),
+  }))
+  keepOnDevice(KEY, JSON.stringify({ tabs: list, active: s.list.findIndex((t) => t.id === s.active) }))
 }
 registry.subscribe(tabs, save)
 const saveSoon = soon(save)

@@ -49,6 +49,46 @@ func TestDBBatch(t *testing.T) {
 	call(`{"mode":"batch","steps":[{"mode":"exec","sql":"create temp table if not exists _gc_cand(hash text primary key)"},{"mode":"run","sql":"delete from temp._gc_cand"},{"mode":"run","sql":"insert or ignore into temp._gc_cand(hash) values ('h1')"},{"mode":"rows","sql":"select hash from temp._gc_cand"},{"mode":"run","sql":"delete from temp._gc_cand"}]}`, 200)
 }
 
+// What the page's compaction asks (server sqlite-storage.ts `compact`): each pragma run to its end, so every free page
+// leaves the file, with a statement prepared before it.
+func TestDBCompaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tavern.db")
+	t.Setenv("TAVERN_DB", path)
+	openDB()
+	defer closeDB()
+	call := func(body string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		serveDB(w, httptest.NewRequest("POST", "/__db", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	size := func() int64 {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	call(`{"mode":"exec","sql":"pragma auto_vacuum=incremental; pragma journal_mode=wal; create table blob(body text)"}`)
+	call(`{"mode":"run","sql":"insert into blob select hex(zeroblob(4000)) from (with recursive n(i) as (select 1 union all select i+1 from n where i<500) select i from n)"}`)
+	call(`{"mode":"rows","sql":"select count(*) from blob"}`)
+	call(`{"mode":"run","sql":"delete from blob"}`)
+	call(`{"mode":"exec","sql":"pragma wal_checkpoint(truncate)"}`)
+	before := size()
+	call(`{"mode":"exec","sql":"pragma incremental_vacuum"}`)
+	call(`{"mode":"exec","sql":"pragma wal_checkpoint(truncate)"}`)
+	if free := call(`{"mode":"rows","sql":"pragma freelist_count"}`); !strings.Contains(free, `[[0]]`) {
+		t.Fatal(free)
+	}
+	if after := size(); before < 1<<20 || after > 64<<10 {
+		t.Fatalf("the file went from %d to %d bytes", before, after)
+	}
+}
+
 func TestCloseDBLifecycle(t *testing.T) {
 	closeDB() // safe before openDB (e.g. MYGO_GENERATE exits before WhenReady)
 	t.Setenv("TAVERN_DB", filepath.Join(t.TempDir(), "tavern.db"))

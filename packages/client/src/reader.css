@@ -931,6 +931,10 @@ a.btn {
     > * {
       min-height: 0;
       overflow: hidden;
+      transition: margin var(--dur-3) var(--ease);
+      @starting-style {
+        margin-block: 0;
+      }
     }
   }
   .strip-line {
@@ -1025,12 +1029,8 @@ a.btn {
       color: var(--warn);
     }
   }
-  .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
+  &:not(.compact) .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
     margin-top: var(--space-1);
-  }
-  .tray-inner {
-    min-height: 0;
-    overflow: hidden;
   }
   .format-bar {
     display: flex;
@@ -1039,17 +1039,14 @@ a.btn {
     overflow: auto hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
-    padding-bottom: var(--space-1);
     > * {
       flex: none;
     }
   }
+  /* The story's (composer.tsx): `+`, the line and Send in one row, the tray's rows each a step above it. */
   &.compact {
-    .tray-item:not(.closed, .format-tray) {
+    .tray-item:not(.closed) > * {
       margin-bottom: var(--space-1);
-    }
-    .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
-      margin-top: 0;
     }
     .line-row {
       display: flex;
@@ -1252,65 +1249,66 @@ a.btn {
 .attach-pop {
   width: min(24rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-1);
-  .attach-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-half);
-    max-height: min(22rem, calc(var(--available-height, 60dvh) - 2 * var(--space-1)));
+  .scroller {
+    margin: 0;
+    padding: 0;
+    max-height: min(22rem, calc(var(--available-height, 60dvh) - var(--control) - 2 * var(--space-1)));
+    overflow: hidden auto;
+    overscroll-behavior: contain;
   }
   .attach-row {
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    padding-inline-end: var(--space-1);
+    min-height: var(--control);
+    padding-inline: var(--space-half);
     border-radius: var(--radius);
+    &:has(> .attach-open[data-pressed], > .attach-open:active) {
+      background: var(--ghost-hover);
+    }
     @media (hover: hover) and (pointer: fine) {
-      &:hover {
+      &:has(> .attach-open:hover) {
         background: var(--ghost-hover);
       }
+    }
+    .icon {
+      flex: none;
     }
   }
   .attach-open {
     flex: 1;
     min-width: 0;
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-1);
-    padding: var(--space-1) var(--space-2);
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control);
+    padding: 0 var(--space-2);
     border-radius: var(--radius);
     text-align: start;
+    &:focus-visible {
+      outline-offset: -2px; /* inside the list, which scrolls */
+    }
   }
-  .attach-name {
-    max-width: 100%;
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--text-footnote);
     font-weight: 550;
     color: var(--ink);
   }
-  .attach-meta {
+  .meta {
+    flex: none;
     font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-3);
   }
-  .attach-preview {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-  .attach-preview-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2) 0 var(--space-1);
-    .attach-name {
-      flex: 1;
-      min-width: 0;
-    }
-  }
-  .attach-preview-body {
-    max-height: min(22rem, calc(var(--available-height, 60dvh) - 4rem));
+  .whole {
     padding: var(--space-2) var(--space-3) var(--space-3);
     font-size: var(--text-body);
-    line-height: 1.65;
+    line-height: 1.7;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -1385,6 +1383,7 @@ button.chip:active:not(:disabled) {
     align-items: flex-start;
     gap: var(--space-half);
     max-width: none;
+    height: auto;
     padding: var(--space-2) var(--space-3);
     line-height: var(--leading-body);
     white-space: normal;

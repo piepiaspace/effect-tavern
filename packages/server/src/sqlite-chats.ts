@@ -1,12 +1,11 @@
 // A free chat's rows (`kind = 'chat'`, sqlite-conversations.ts): the listing and the row's own metadata beside the
 // stories', its run settings (runtime chat.ts `ChatSettings`, the `chat` column) and the incident grant only the host
 // writes (`chat_grant`), the search over each chat's head line (sqlite-search.ts), and its log tree as log.ts's Store
-// (sqlite-log.ts): a ChatTurn a row, written with its searchable text, the blobs it names (sqlite-tool-refs.ts) and the
+// (sqlite-log.ts): a ChatTurn a row, written with its searchable text, the blobs it names (sqlite-refs.ts) and the
 // calls it files, the same Inspector trace as a story's (sqlite-calls.ts). Every write is one batch: one crossing of the
 // app's /__db bridge.
 import {
   CHAT_SETTING_KEYS,
-  chatTurnBlobHashes,
   normalizeChatSettingsPatch,
   storedChatSettings,
   type ChatIncidentGrant,
@@ -20,15 +19,9 @@ import { NodeId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.t
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
-import {
-  attachmentRefSteps,
-  externalizeNodeAttachments,
-  hasAttachmentBlob,
-  readAttachmentBlob,
-} from "./sqlite-attachments.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
-import { logStore, nextStoryUpdate, summaryInput, type CommittedSummary } from "./sqlite-log.ts"
+import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
 import {
   BOUND_TO,
   CHAT_LIST,
@@ -41,8 +34,8 @@ import {
   gcStoryCollector,
   type Row,
 } from "./sqlite-queries.ts"
+import { namedBodies, namesBlob, NEW_CHAT, refSteps } from "./sqlite-refs.ts"
 import { extractNodeText, searchStories } from "./sqlite-search.ts"
-import { hasToolBlob, NEW_CHAT, readToolBlobs, toolRefSteps } from "./sqlite-tool-refs.ts"
 import { objects } from "./sqlite-view.ts"
 
 /** A row of the chat listing (sqlite-queries.ts `CHAT_LIST`). */
@@ -97,17 +90,15 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
       return r ? chatRow(r) : undefined
     },
     /** A new chat on `settings`, and its first node (id 0, a root, the head) in the same transaction: a chat is
-     *  never an empty row. `bodies` are the blobs that node names (a long system prompt). */
+     *  never an empty row. `bodies` are the blobs that node names (a long system prompt, an attachment). */
     create: (
       settings: ChatSettings,
       first: Omit<ChatTurn, "id" | "parent">,
       bodies?: ReadonlyMap<ObjectId, string>,
     ): { chat: StoredChat; node: ChatTurn } => {
-      const rawNode: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
-      const mergedBodies = new Map<ObjectId, string>(bodies)
-      const { stored: node } = externalizeNodeAttachments(rawNode, mergedBodies)
+      const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
       const text = extractNodeText(node)
-      const firstInput = isTurnInput(node.input) ? JSON.stringify(summaryInput(node.input)) : null
+      const firstInput = isTurnInput(node.input) ? JSON.stringify(node.input) : null
       const json = JSON.stringify(node)
       const newest = "(select max(id) from story)"
       const [row] = objects(
@@ -130,8 +121,7 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
             text.prose,
             text.isTurn,
           ),
-          ...toolRefSteps(NEW_CHAT, [node], mergedBodies),
-          ...attachmentRefSteps(NEW_CHAT, [node], mergedBodies),
+          ...refSteps("chat", NEW_CHAT, [node], bodies),
           rows(CHAT_LIST_NEWEST),
         ]).at(-1),
       )
@@ -225,12 +215,11 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
      *  stories' search reads (sqlite-search.ts). */
     search: (query: string): Hit[] => searchStories(db, { kind: "chat" }, query),
     /** Whether this chat's own nodes name `hash` (without reading the blob body). */
-    hasBlob: (id: StoryId, hash: ObjectId): boolean => hasToolBlob(db, id, hash),
-    /** The bodies of the blobs this chat's nodes name, by hash (a tool card opened in full); a hash it does not
-     *  name is left out. */
-    blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => readToolBlobs(db, id, hashes),
-    hasAttachment: (id: StoryId, hash: ObjectId): boolean => hasAttachmentBlob(db, "chat", id, hash),
-    attachment: (id: StoryId, hash: ObjectId): string | undefined => readAttachmentBlob(db, "chat", id, hash),
+    hasBlob: (id: StoryId, hash: ObjectId): boolean => namesBlob(db, "chat", id, hash),
+    /** The bodies of the blobs this chat's nodes name, by hash (a tool card or an attachment opened in full); a hash
+     *  it does not name is left out. */
+    blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> =>
+      namedBodies(db, "chat", id, hashes),
   }
   return {
     chats,
@@ -247,12 +236,10 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
         closed,
         released,
         decode: (json) => JSON.parse(json) as ChatTurn,
-        edges: toolRefSteps,
-        hashes: chatTurnBlobHashes,
         ...(lost && { lost }),
         ...(onCommitted && { onCommitted }),
       }),
-      readBlobs: (hashes) => readToolBlobs(db, story, hashes),
+      readBlobs: (hashes) => chats.blobs(story, hashes),
       settings: {
         read: () => chats.get(story)?.settings ?? {},
         patch: (patch) => chats.patch(story, { settings: patch })?.settings ?? {},

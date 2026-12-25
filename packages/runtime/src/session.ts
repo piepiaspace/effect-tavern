@@ -31,6 +31,7 @@ import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
 import { performer } from "./perform.ts"
+import { detach } from "./attachment-cas.ts"
 import { sameFlags, sameValue } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
@@ -406,21 +407,13 @@ export const makeSession = ({
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
-    /** Remove one attachment from a node's input in place, keeping its prose intact and updating refs/GC. */
+    /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */
     stripAttachment: (
       id: NodeId,
-      hash: ObjectId,
+      hash: string,
     ): { readonly node: TimelineNode; readonly revision: Revision } | undefined => {
-      const cur = held.log.nodes.get(id)
-      const list = cur?.input.attachments
-      if (!cur || !list?.some((a) => a.hash === hash)) return undefined
-      const remaining = list.filter((a) => a.hash !== hash)
-      const { attachments: _, ...restInput } = cur.input
-      const next: Turn = {
-        ...cur,
-        input: remaining.length ? { ...restInput, attachments: remaining } : restInput,
-      }
-      const written = Log.replace(held.log, next)
+      const written = detach(held.log, id, hash)
+      if (!written) return undefined
       const { revision } = held.commit(written)
       const S = now()
       return { node: S.toTimeline(S.derived.at(chain(id)).node(false)), revision }

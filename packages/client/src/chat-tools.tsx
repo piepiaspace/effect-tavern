@@ -21,14 +21,16 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@ui-sdk/solid/menu"
+import { SelectTrigger } from "@ui-sdk/solid/select"
 import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { createMemo, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { modelOptions, pairKey, pairLabel, pairOf, staleModelOption } from "./connections.ts"
+import { modelOptions, pairKey, pairLabel, pairOf } from "./connections.ts"
 import { Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
+import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
-import { Attach, Bot, Check, Close, Model, Next, Plus, Write } from "./icons.tsx"
+import { Attach, Bot, Caret, Check, Close, Model, Next, Plus, Write } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
 import { nameTable, providers } from "./library.ts"
 import { Menu, type MenuController, type Option } from "./menu.tsx"
@@ -83,7 +85,6 @@ export const ChatTools = (props: {
     { value: FOLLOW, label: t("chat.set.follow", { model: nameOf(props.inherited.model) }) },
     ...modelOptions(ps(), names().names),
   ])
-  const staleModel = createMemo(() => staleModelOption(ps(), props.settings.model ?? undefined, names().names))
   const effortName = () => {
     const known = EFFORTS.find(([level]) => level === props.settings.effort)
     return known && t(known[1])
@@ -141,20 +142,24 @@ export const ChatTools = (props: {
         />
       </Show>
       <Menu
-        pill
-        toolbar
-        side="top"
-        triggerClass="model-key"
         controller={props.models}
         value={props.settings.model ? pairKey(props.settings.model) : FOLLOW}
         options={modelRows()}
-        stale={staleModel()}
         home={props.inherited.model?.provider}
-        label={t("composer.modelIs", { model: nameOf(activeModel()) })}
-        triggerText={nameOf(activeModel())}
-        triggerGlyph={activeModel()?.model}
-        fallbackIcon={<Model aria-hidden="true" />}
-        tip={props.busy ? t("composer.nextTurn") : undefined}
+        trigger={() => (
+          <ToolbarButton
+            class="tool-face model-key"
+            aria-label={t("composer.modelIs", { model: nameOf(activeModel()) })}
+            data-tip={props.busy ? t("composer.nextTurn") : undefined}
+            render={(part) => <SelectTrigger {...part} />}
+          >
+            <Show when={activeModel()?.model} fallback={<Model aria-hidden="true" />}>
+              {(id) => <Family id={id()} />}
+            </Show>
+            <span class="words">{nameOf(activeModel())}</span>
+            <Caret class="caret" aria-hidden="true" />
+          </ToolbarButton>
+        )}
         onPick={(v) => props.patch({ model: v === FOLLOW ? null : pairOf(v) })}
       />
       <Show when={effortName()}>

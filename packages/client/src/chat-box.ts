@@ -2,15 +2,17 @@
 // what is typed and not sent, the way it goes, and what may wait for the turn in flight. A conversation's line is its
 // own; a draft's, and Home's, is the tab's (tab-state.ts `draftKeyOf`), so a line begun on Home carries into the draft.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
+import { filled, type PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
-import { lines, queued, setLine, setQueued } from "./chat-lines.ts"
-import { sendFirst } from "./chat-pages.ts"
-import { held, line, revision, run, running, sendLine } from "./chat-state.ts"
+import { lines, queued, setDraftSettings, setLine, setQueued } from "./chat-lines.ts"
+import { agentHere, sendFirst } from "./chat-pages.ts"
+import { held, line, outgoing, revision, run, running, sendLine } from "./chat-state.ts"
 import { type ChatDraft, draftOf, emptyChatDraft, inputOf, isEmptyDraft } from "./prompt-draft.ts"
+import { refKey } from "./prompt-refs.ts"
 import { joinTexts } from "./text-attachments.ts"
 import { activeOf, conversationOf, draftKeyOf, homeDrafts, setHomeDraft, type Tab, tabs } from "./tab-state.ts"
+import { edit } from "./tabs.ts"
 import { flushDesk } from "./workshop-desk.ts"
 
 /** The conversation on the stage, and what its line is kept under while it has none. */
@@ -121,6 +123,39 @@ export const takeNextBack = (): void => {
     attachments: joinTexts(was.attachments, now.attachments),
     refs: [...was.refs, ...now.refs.filter((r) => !was.refs.some((b) => b.kind === r.kind && b.id === r.id))],
   })
+}
+
+/** The refs the workshop put in the box, apart from the player's own `@`: only these give way to the next card's. */
+const given = new WeakSet<PromptRef>()
+/** The cards the conversation spoke of last, the line on its way among them. */
+const spokenOf = (): readonly PromptRef[] => {
+  if (registry.get(held)?.id !== place().chat) return []
+  const sent = [...registry.get(line).map((n) => n.input.refs), registry.get(outgoing)?.line.refs]
+  return sent.map((refs) => (refs ?? []).filter((r) => r.kind === "card")).findLast((refs) => refs.length > 0) ?? []
+}
+const nameCard = (card: PromptRef): void => {
+  const { refs } = registry.get(box)
+  const own = refs.filter((r) => !given.has(r))
+  if ([...own, ...spokenOf()].some((r) => refKey(r) === refKey(card))) {
+    if (own.length < refs.length) editBox({ refs: own })
+    return
+  }
+  given.add(card)
+  editBox({ refs: [...own, card] })
+}
+/** Another card on the workshop's stage: a talk that has a card in it goes on about this one. */
+export const followCard = (card: PromptRef): void => {
+  if (registry.get(box).refs.some((r) => given.has(r)) || spokenOf().length) nameCard(card)
+}
+/** Agent beside the workshop: the conversation already there, else a draft of its own, with the card named in its box
+ *  and `line` after what is typed there. */
+export const talkBeside = (say: { readonly card?: PromptRef; readonly line?: string }): void => {
+  if (!agentHere()) edit({ beside: "draft" })
+  const { chat, key } = place()
+  if (chat === "draft") setDraftSettings(key, { mode: "agent" })
+  if (say.card) nameCard(say.card)
+  const { text } = registry.get(box)
+  if (say.line && !text.includes(say.line)) editBox({ text: text.trim() ? `${text}\n\n${say.line}` : say.line })
 }
 
 /** ↑ in an empty box: the line sent last on this branch, whole. */

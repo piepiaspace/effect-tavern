@@ -235,15 +235,13 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
             </Tip>
           </div>
         </div>
-        <div class="setting-card mcp-trust-card">
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
-            <Switch
-              label={t("externalMcp.trusted")}
-              on={!!props.server.trusted}
-              onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
-            />
-          </div>
+        <div class="flex items-center justify-between gap-3 min-h-control">
+          <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
+          <Switch
+            label={t("externalMcp.trusted")}
+            on={!!props.server.trusted}
+            onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
+          />
         </div>
         <Tools server={props.server} onPick={pick} />
       </div>
@@ -317,7 +315,10 @@ const Tools = (props: {
             </button>
           </Show>
           <Show when={tools().length}>
-            <CollapsibleTrigger class="icon sm mcp-fold" aria-label={t("externalMcp.toolList")}>
+            <CollapsibleTrigger
+              class="icon sm [&_svg]:transition-transform [&[data-open]_svg]:rotate-180"
+              aria-label={t("externalMcp.toolList")}
+            >
               <Caret trigger="none" aria-hidden="true" />
             </CollapsibleTrigger>
           </Show>
@@ -330,19 +331,20 @@ const Tools = (props: {
           </p>
         )}
       </Show>
-      <CollapsiblePanel class="mcp-tools-panel">
-        <ul class="mcp-tool-list">
+      <CollapsiblePanel>
+        <ul class="flex flex-col gap-1 m-0 p-0">
           <For each={tools()} keyed={(x) => x.name}>
             {(tool) => {
               const title = () => tool().title?.trim() || tool().name
-              const rawName = () => (tool().title?.trim() && tool().title?.trim() !== tool().name ? tool().name : null)
               const on = () => isOn(tool().name)
               return (
-                <li class={{ "mcp-tool-card": true, off: !on() }}>
-                  <div class="mcp-tool-copy">
-                    <div class="mcp-tool-head">
-                      <span class="mcp-tool-title truncate">{title()}</span>
-                      <Show when={rawName()}>{(raw) => <span class="tag soft clip">{raw()}</span>}</Show>
+                <li class="flex items-center gap-3 min-h-control py-1">
+                  <div class="flex flex-col flex-1 min-w-0 gap-0.5">
+                    <div class="flex items-baseline gap-2 min-w-0">
+                      <span class={{ "text-body truncate": true, "text-ink-3": !on() }}>{title()}</span>
+                      <Show when={title() !== tool().name}>
+                        <span class="text-caption text-ink-3 truncate">{tool().name}</span>
+                      </Show>
                     </div>
                     <Show when={tool().description?.trim()}>
                       {(text) => <span class="text-footnote text-ink-3 line-clamp-2 wrap-anywhere">{text()}</span>}

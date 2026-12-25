@@ -12,7 +12,7 @@ import { test } from "vite-plus/test"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { noteSteps } from "../src/sqlite-notes.ts"
+import { refSteps } from "../src/sqlite-refs.ts"
 
 const model = () => fake(() => ({ text: "" }))
 const withLibrary = (
@@ -134,7 +134,7 @@ test("SQLite and memory answer the same for a story's notes", () => {
   }
 })
 
-test("noteSteps skips unreferenced orphan bodies and store.write is a no-op after close", () =>
+test("refSteps skips unreferenced orphan bodies and store.write is a no-op after close", () =>
   withLibrary(({ lib, db }) => {
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
@@ -150,7 +150,8 @@ test("noteSteps skips unreferenced orphan bodies and store.write is a no-op afte
         },
       ],
     }
-    const steps = noteSteps(
+    const steps = refSteps(
+      "story",
       story,
       [node],
       new Map<ObjectId, string>([
@@ -158,7 +159,7 @@ test("noteSteps skips unreferenced orphan bodies and store.write is a no-op afte
         [orphanHash, "orphan body"],
       ]),
     )
-    const blobParams = steps.filter((st) => st.sql.includes("insert or ignore into blob")).map((st) => st.params?.[0])
+    const blobParams = steps.filter((st) => st.sql.includes("insert into blob")).map((st) => st.params?.[0])
     assert.deepEqual(blobParams, [keptHash])
     assert.deepEqual(held(db, "orphan body"), [])
 

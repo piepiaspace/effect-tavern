@@ -67,7 +67,6 @@ const fakeHost: Host = {
 const {
   checkForUpdates,
   downloadPercent,
-  formatBytes,
   formatVersionTag,
   hasAvailableUpdate,
   setUpdatePrefs,
@@ -75,6 +74,7 @@ const {
   updateErrorKey,
   updateState,
 } = await import("../src/updater.ts")
+const { formatBytes } = await import("../src/bytes.ts")
 
 test("updater formatting and error/disabled key mapping", () => {
   assert.equal(formatVersionTag("0.16.0"), "v0.16.0")

@@ -2,9 +2,10 @@ import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import { fake, fakeText } from "@effect-tavern/provider"
+import { storedInput } from "../src/attachment-cas.ts"
 import { ChatInput, type ChatTurn } from "../src/chat.ts"
 import { chatRequest } from "../src/chat-request.ts"
-import { ModelId, NodeId, ProviderId } from "../src/ids.ts"
+import { ModelId, NodeId, type ObjectId, ProviderId } from "../src/ids.ts"
 import {
   filled,
   MAX_ATTACHMENTS_PER_TURN,
@@ -14,47 +15,28 @@ import {
   type TextAttachment,
 } from "../src/prompt-input.ts"
 import { AdvanceCommand } from "../src/session-command.ts"
-import { makeSession } from "../src/session.ts"
+import { makeSession, type Session } from "../src/session.ts"
 import { projectModelTranscript } from "../src/projection.ts"
 import { hashUtf8 } from "../src/storage.ts"
+import { createStoryStore, storyEvidence } from "../src/story-store.ts"
 import { chat, recordingPlayer } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const attachment: TextAttachment = { name: '"<旧卡>.yaml', mediaType: "text/yaml", text: "secret-雪 & <START>" }
 const input = { text: "", attachments: [attachment] }
 
-test("shared chat and story decoders enforce 8 MiB turn budget, 8-file count and NUL limits", () => {
-  const halfBudget = "a".repeat(MAX_TURN_ATTACHMENT_BYTES / 2)
+test("a line takes 8 attachments and 8 MiB of them together, never a NUL nor one with neither text nor hash", () => {
+  const half = { ...attachment, text: "雨a".repeat(MAX_TURN_ATTACHMENT_BYTES / 8) }
   for (const schema of [ChatInput, TurnInput]) {
-    const decode = Schema.decodeUnknownSync(schema)
-    const eight = Array.from({ length: MAX_ATTACHMENTS_PER_TURN }, (_, i) => ({
-      ...attachment,
-      name: `f${i}.txt`,
-      text: "ok",
-    }))
-    assert.equal(decode({ text: "", attachments: eight }).attachments?.length, MAX_ATTACHMENTS_PER_TURN)
-    assert.throws(() => decode({ text: "", attachments: [...eight, attachment] }))
-    // Two 4 MiB attachments fit in the 8 MiB per-turn budget; adding 1 more byte overflows it.
-    assert.equal(
-      decode({
-        text: "",
-        attachments: [
-          { ...attachment, name: "a.txt", text: halfBudget },
-          { ...attachment, name: "b.txt", text: halfBudget },
-        ],
-      }).attachments?.length,
-      2,
-    )
-    assert.throws(() =>
-      decode({
-        text: "",
-        attachments: [
-          { ...attachment, name: "a.txt", text: halfBudget },
-          { ...attachment, name: "b.txt", text: halfBudget + "x" },
-        ],
-      }),
-    )
-    assert.throws(() => decode({ text: "", attachments: [{ ...attachment, text: "a\0b" }] }))
+    const decode = (attachments: readonly object[]) => Schema.decodeUnknownSync(schema)({ text: "", attachments })
+    const full = Array.from({ length: MAX_ATTACHMENTS_PER_TURN }, () => attachment)
+    decode(full)
+    assert.throws(() => decode([...full, attachment]))
+    decode([half, half])
+    // the text's own size counts, whatever size it came with
+    assert.throws(() => decode([half, { ...half, text: `${half.text}x`, byteLen: 1 }]), /8 MiB/)
+    assert.throws(() => decode([{ ...attachment, text: "a\0b" }]), /NUL/)
+    assert.throws(() => decode([{ name: "a.txt", mediaType: "text/plain" }]), /no text/)
   }
   assert.deepEqual(Schema.decodeUnknownSync(AdvanceCommand)({ kind: "advance", input }).input, input)
   assert.ok(!filled({ text: " ", note: " ", refs: [], attachments: [] }))
@@ -96,79 +78,46 @@ secret-雪 & <START>
   ])
 })
 
-test("chat history keeps newest attachments within 64 KiB and degrades older large ones with a read hint in Agent mode", () => {
-  const oldBody = "OLD-BODY-" + "x".repeat(MAX_HISTORY_ATTACHMENT_BYTES)
-  const recentBody = "RECENT-SMALL-BODY"
-  const oldHash = hashUtf8(oldBody)
-  const recentHash = hashUtf8(recentBody)
-  const blobs = new Map([
-    [oldHash, oldBody],
-    [recentHash, recentBody],
-  ])
-  const path: ChatTurn[] = [
-    {
-      id: NodeId.make(0),
-      parent: null,
-      input: {
-        text: "first",
-        attachments: [
-          {
-            name: "old.txt",
-            mediaType: "text/plain",
-            hash: oldHash,
-            byteLen: oldBody.length,
-            preview: oldBody.slice(0, 160),
-          },
-        ],
-      },
-      status: "generated",
-      steps: [{ parts: [{ type: "text", text: "noted old" }] }],
-    },
-    {
-      id: NodeId.make(1),
-      parent: NodeId.make(0),
-      input: {
-        text: "second",
-        attachments: [
-          {
-            name: "recent.txt",
-            mediaType: "text/plain",
-            hash: recentHash,
-            byteLen: recentBody.length,
-            preview: recentBody,
-          },
-        ],
-      },
-      status: "generated",
-      steps: [{ parts: [{ type: "text", text: "noted recent" }] }],
-    },
-  ]
-  const req = chatRequest({
-    format: "anthropic",
-    ceiling: null,
-    path,
-    input: { text: "third" },
-    readAttachment: (h) => blobs.get(h),
-    run: {
-      provider: ProviderId.make("p"),
-      model: ModelId.make("m"),
-      mode: "agent",
-      hasSystemPrompt: false,
-      windowCeiling: null,
-    },
+test("past attachments go back whole while 64 KiB lasts, the newest first; one that does not is its opening and its hash", () => {
+  const large = "OLD " + "x".repeat(MAX_HISTORY_ATTACHMENT_BYTES)
+  const bodies = new Map<ObjectId, string>()
+  const turn = (id: number, text: string): ChatTurn => ({
+    id: NodeId.make(id),
+    parent: id === 0 ? null : NodeId.make(id - 1),
+    input: storedInput({ text: "line", attachments: [{ ...attachment, text }] }, bodies),
+    status: "generated",
+    steps: [{ parts: [{ type: "text", text: "noted" }] }],
   })
-  const textOf = (c: unknown) => (typeof c === "string" ? c : JSON.stringify(c))
-  const firstUser = textOf(req.messages[0].content)
-  const secondUser = textOf(req.messages[2].content)
-  assert.match(firstUser, /omitted="true"/)
-  assert.match(firstUser, /read_with="read_output"/)
-  assert.ok(firstUser.includes(oldHash))
-  assert.ok(!firstUser.includes(oldBody))
-  assert.ok(secondUser.includes(recentBody))
-  assert.ok(!secondUser.includes('omitted="true"'))
+  const path = [turn(0, "SMALL AND OLD"), turn(1, large), turn(2, "SMALL AND NEW")]
+  const read: ObjectId[] = []
+  const lines = (mode: "agent" | "playground") =>
+    chatRequest({
+      format: "anthropic",
+      ceiling: null,
+      path,
+      input: { text: "next" },
+      readBodies: (hashes) => (read.push(...hashes), bodies),
+      run: {
+        provider: ProviderId.make("p"),
+        model: ModelId.make("m"),
+        mode,
+        hasSystemPrompt: false,
+        windowCeiling: null,
+      },
+    })
+      .messages.filter((m) => m.role === "user")
+      .map((m) => (typeof m.content === "string" ? m.content : ""))
+  const [old, omitted, recent] = lines("agent")
+  assert.ok(old.includes("SMALL AND OLD") && recent.includes("SMALL AND NEW"))
+  assert.ok(omitted.includes(hashUtf8(large)) && omitted.includes('read_with="read_output"'))
+  assert.ok(omitted.includes("OLD xxx") && omitted.length < 1000)
+  assert.ok(!read.includes(hashUtf8(large))) // never loaded only to be left out
+  assert.ok(!lines("playground")[1].includes("read_with"))
 })
 
-test("an attachment alone reaches narration, record and theater once, stores as CAS header, and stays out of spoken history", async () => {
+test("a story's attachment reaches narration, record and theater whole, again on a swipe, and stays out of spoken history", async () => {
+  const text = `${attachment.text} ${"雨".repeat(400)} THE END`
+  const line = { text: "", attachments: [{ ...attachment, text }] }
   const requests: string[] = []
   const model = fake((o) => {
     requests.push(o.prompt.map(fakeText).join("\n"))
@@ -180,18 +129,29 @@ test("an attachment alone reaches narration, record and theater once, stores as 
         )
       : { text: "The rain falls." }
   })
-  const session = makeSession({ card: chat, rows: () => recordingPlayer, model: () => model })
-  const send = (line: TurnInput) =>
-    Effect.runPromise(Stream.runDrain(session.perform({ kind: "advance", input: line })))
-  await send(input)
-  assert.equal(requests.length, 3)
-  for (const body of requests) assert.equal(body.split(attachment.text!).length, 2)
-  const storedAtt = session.log.nodes.get(session.log.head!)?.input.attachments?.[0]
-  assert.equal(storedAtt?.text, undefined)
-  assert.equal(storedAtt?.hash, hashUtf8(attachment.text!))
-  assert.equal(storedAtt?.preview, attachment.text)
+  // the store of a host outside the server (the SDK's), which answers for the bodies a node names
+  const store = createStoryStore()
+  const session: Session = makeSession({
+    card: chat,
+    rows: () => recordingPlayer,
+    model: () => model,
+    store,
+    evidence: storyEvidence(store, () => session.log),
+  })
+  const perform = async (command: Parameters<Session["perform"]>[0]) => {
+    requests.length = 0
+    await Effect.runPromise(Stream.runDrain(session.perform(command)))
+    return requests
+  }
+  const whole = (bodies: readonly string[]) => bodies.map((body) => body.split(text).length - 1)
+  assert.deepEqual(whole(await perform({ kind: "advance", input: line })), [1, 1, 1])
+  const node = session.log.head!
+  assert.deepEqual(session.log.nodes.get(node)!.input, storedInput(line, new Map()))
+  assert.doesNotMatch(JSON.stringify(store.read()), /THE END/)
+  assert.deepEqual(whole(await perform({ kind: "swipe", node })), [1, 1, 1])
   assert.doesNotMatch(JSON.stringify(projectModelTranscript([...session.log.nodes.values()])), /secret-雪/)
-  requests.length = 0
-  await send({ text: "Again" })
-  assert.doesNotMatch(requests.join(""), /secret-雪|reference_attachments/)
+  assert.doesNotMatch(
+    (await perform({ kind: "advance", input: { text: "Again" } })).join(""),
+    /secret-雪|reference_attachments/,
+  )
 })

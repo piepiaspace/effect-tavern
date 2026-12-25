@@ -108,7 +108,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ])
       db.close()
       assert.ok(!modes.includes("batch") && !modes.includes("read-batch"), modes.join(","))
-      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3; v41 and v42 need 3 each; v43 reads the cards once + 3; v44 reads the stored values once + 6; v45 needs 3; v46 runs fixed attachment migration queries + 3.
+      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3; v41 and v42 need 3 each; v43 reads the cards once + 3; v44 reads the stored values once + 6; v45 needs 3; v46 reads the lines and the rows' copies of them + 7.
       assert.ok(throughV35 > 0)
       assert.equal(throughV36 - throughV35, 3)
       assert.equal(throughV37 - throughV36, 3)

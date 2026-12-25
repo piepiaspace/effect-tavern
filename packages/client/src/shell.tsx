@@ -46,7 +46,7 @@ import { DockKey } from "./frontend/dock-drawer.tsx"
 import { FaultsKey } from "./frontend/faults-key.tsx"
 import { bare, StageCapsule, StageKey } from "./frontend/stage-chrome.tsx"
 import { StoryAttachmentsKey } from "./session-attachments.tsx"
-import { companionResizing, companionWidth } from "./workshop-companion.tsx"
+import { companionWidth } from "./workshop-companion.tsx"
 import { close, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 
@@ -344,8 +344,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
           <section
             class="stage-card"
             aria-label={t("side.stage")}
-            data-companion-resizing={companionResizing() ? "true" : undefined}
-            style={{ "--companion": `${companionWidth()}px` }}
+            style={{ "--companion": `min(${companionWidth()}px, 52%)` }}
           >
             <Show
               when={wide()}
@@ -422,7 +421,8 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                 prose column, and go with the reader when a page covers it. Bounded: at 72rem with the sidebar dragged
                 to its 320px ceiling the stage card is about 824px, `main` clamps to 672px, 76px of blank plus main's
                 padding is about 100px a side; three 26px keys, two 4px gaps and the 12px right inset are 98px. A
-                stage's fourth key passes over the column's head in its fade. They sit on the centre line of the
+                stage's own key and the attachments' (there only once a line had one) pass over the column's head in its
+                fade. They sit on the centre line of the
                 sidebar's top row, their right edge under the install keys' on the strip above (shell.css); the column's
                 head (reader.css `--head`) is that row's height, so the first line starts under them */}
               <Show when={pg() === "reader" && !bare()}>

@@ -7,7 +7,7 @@ import type { Lore } from "./lore.ts"
 import type { PackEntry } from "./layer.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
-import { bytesToHex } from "@noble/hashes/utils.js"
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 export { policy } from "./lore.ts"
 import { policy, fixedPosition, maxLayerById, type Disclosure, type ContextPolicy } from "./lore.ts"
 import { countOccurrences, termsOf } from "./context-search.ts"
@@ -33,8 +33,7 @@ export interface Resource extends DeliverySnapshot {
   disclosures: readonly Disclosure[]
   of?: ResourceId // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
 }
-const encoder = new TextEncoder()
-const sha256Hex = (text: string): string => bytesToHex(sha256(encoder.encode(text)))
+const sha256Hex = (text: string): string => bytesToHex(sha256(utf8ToBytes(text)))
 const loreRevCache = new WeakMap<readonly string[], Map<number, { text: string; rev: string }>>()
 const sectionRevCache = new WeakMap<{ readonly text: string }, { text: string; rev: string }>()
 const packResourcesCache = new WeakMap<PackEntry, readonly Resource[]>()

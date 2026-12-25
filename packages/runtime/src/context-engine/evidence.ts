@@ -1,5 +1,6 @@
 // Read-only branch-isolated episodic evidence port (Plane 0) for off-stage Context Engine.
 import type { NodeId } from "../ids.ts"
+import { utf8Bytes } from "../prompt-input.ts"
 import type { ObjectId } from "../storage.ts"
 
 /** Hard single-response payload ceiling (32 KiB UTF-8) for evidence queries. */
@@ -72,18 +73,15 @@ export interface StoryEvidencePort {
   readonly readHistoryWindow: (req: HistoryWindowRequest) => HistoryWindowResult
 }
 
-/** What a story keeps outside its turns: the evidence, and the bodies its notes name (notes.ts). Bodies are written with
- *  the node that names them, in the store's one write (session.ts `Filed`), so no note ever points at a missing one. */
+/** What a story keeps outside its turns: the evidence, and the bodies its notes (notes.ts) and its lines' attachments
+ *  (attachment-cas.ts) name. Bodies are written with the node that names them, in the store's one write (session.ts
+ *  `Filed`), so nothing ever points at a missing one. */
 export interface StoryContextPort extends StoryEvidencePort {
-  /** The bodies of this story's notes by hash; one no live node names is absent. */
+  /** The bodies of this story's notes and attachments by hash; one no live node names is absent. */
   readonly readNoteBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
-  /** The bodies of this story's externalized attachments by hash; one no live node names is absent. */
-  readonly readAttachmentBodies?: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 }
 
-const encoder = new TextEncoder()
-
-export const utf8Bytes = (text: string): number => encoder.encode(text).byteLength
+export { utf8Bytes }
 
 const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value))
 
@@ -178,33 +176,24 @@ export const matchTerms = (
   return at && { kind: at.kind, snippet: extractSnippet(at.text, at.own[0]) }
 }
 
-export const clampMaxBytes = (maxBytes?: number): number => {
-  if (maxBytes === undefined || !Number.isFinite(maxBytes)) return MAX_EVIDENCE_BYTES
-  return Math.max(256, Math.min(MAX_EVIDENCE_BYTES, Math.floor(maxBytes)))
-}
-
-export const clampLimit = (limit?: number): number => {
-  if (limit === undefined || !Number.isFinite(limit)) return DEFAULT_SEARCH_LIMIT
-  return Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(limit)))
-}
-
-export const clampRadius = (radius?: number): number => {
-  if (radius === undefined || !Number.isFinite(radius)) return DEFAULT_WINDOW_RADIUS
-  return Math.max(0, Math.min(MAX_WINDOW_RADIUS, Math.floor(radius)))
-}
+/** A whole number inside [least, most]; `otherwise` for one not given. */
+const within =
+  (least: number, most: number, otherwise: number) =>
+  (n: number = otherwise): number =>
+    Number.isFinite(n) ? Math.max(least, Math.min(most, Math.floor(n))) : otherwise
+export const clampMaxBytes = within(256, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_BYTES)
+export const clampLimit = within(1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT)
+export const clampRadius = within(0, MAX_WINDOW_RADIUS, DEFAULT_WINDOW_RADIUS)
 
 export const encodeEvidenceCursor = (anchorNodeId: NodeId, offset: number): string => `e1:${anchorNodeId}:${offset}`
 
 export const decodeEvidenceCursor = (cursor: string | undefined, anchorNodeId: NodeId): number => {
   if (cursor === undefined) return 0
-  const m = /^e1:(\d+):(\d+)$/.exec(cursor)
-  if (!m) throw new Error(`invalid evidence cursor: ${cursor}`)
-  const cursorAnchor = Number(m[1])
-  const offset = Number(m[2])
-  if (!Number.isSafeInteger(cursorAnchor) || !Number.isSafeInteger(offset))
+  const [anchor, offset] = /^e1:(\d+):(\d+)$/.exec(cursor)?.slice(1).map(Number) ?? []
+  if (!Number.isSafeInteger(anchor) || !Number.isSafeInteger(offset))
     throw new Error(`invalid evidence cursor: ${cursor}`)
-  if (cursorAnchor !== anchorNodeId)
-    throw new Error(`evidence cursor anchor mismatch: expected ${anchorNodeId}, got ${cursorAnchor}`)
+  if (anchor !== anchorNodeId)
+    throw new Error(`evidence cursor anchor mismatch: expected ${anchorNodeId}, got ${anchor}`)
   return offset
 }
 
@@ -232,7 +221,7 @@ export const packSearchHits = (
     const snippetBudget = Math.max(32, remaining - baseBytes)
     const clipped = truncateUtf8(raw.snippet, snippetBudget)
     const hit: HistorySearchHit = clipped.truncated ? { ...raw, snippet: clipped.text } : raw
-    const hitBytes = utf8Bytes(JSON.stringify(hit)) + 1
+    const hitBytes = jsonBytes(hit) + 1
     if (hits.length > 0 && usedBytes + hitBytes > maxBytes) {
       truncated = true
       break
@@ -320,7 +309,7 @@ export const packWindowTurns = (
 
   for (const idx of order) {
     const raw = slice[idx]
-    const rawBytes = utf8Bytes(JSON.stringify(raw)) + 1
+    const rawBytes = jsonBytes(raw) + 1
     if (usedBytes + rawBytes <= maxBytes) {
       chosen.set(idx, raw)
       usedBytes += rawBytes

@@ -2,22 +2,15 @@
 // (sqlite-search.ts), and its log tree as log.ts's Store (sqlite-log.ts): a node a row, a Change written in one batch
 // with the nodes' searchable text, the notes they name and the calls they file. The row keeps the head line's turns and
 // last input, so a listing never walks a line. A free chat's rows are sqlite-chats.ts's.
-import {
-  turnNoteHashes,
-  type NoteDeltaOp,
-  type NoteRecallSnapshot,
-} from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { CardId, ObjectId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Hit, StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
-import { hasAttachmentBlob, readAttachmentBlob } from "./sqlite-attachments.ts"
 import { batch, rows, run } from "./sqlite-batch.ts"
 import { mediaGcStep } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
-import { noteSteps } from "./sqlite-notes.ts"
 import { newStory, patchStory } from "./sqlite-pack-edits.ts"
 import {
   STORY_LIST,
@@ -31,6 +24,7 @@ import {
   gcStoryCollector,
   type Row,
 } from "./sqlite-queries.ts"
+import { namedBodies, namesBlob } from "./sqlite-refs.ts"
 import { searchStories } from "./sqlite-search.ts"
 import { storyHead, storyRow, type StoryHead } from "./sqlite-view.ts"
 
@@ -153,26 +147,20 @@ export const storyStore = (
        *  `node_text` for >=3-codepoint NUL-free queries and `node_text` direct scan for shorter/NUL queries. */
       search: (card: string | undefined, query: string): Hit[] =>
         searchStories(db, card === undefined ? { kind: "story" } : { kind: "story", card }, query),
-      hasAttachment: (id: StoryId, hash: ObjectId): boolean => hasAttachmentBlob(db, "story", id, hash),
-      attachment: (id: StoryId, hash: ObjectId): string | undefined => readAttachmentBlob(db, "story", id, hash),
+      /** The bodies this story's nodes name, its notes' and its attachments' (sqlite-refs.ts). */
+      hasBlob: (id: StoryId, hash: ObjectId): boolean => namesBlob(db, "story", id, hash),
+      blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> =>
+        namedBodies(db, "story", id, hashes),
     },
     /** log.ts's Store over one story (sqlite-log.ts): the calls it files (session.ts `Filed`) in the same batch as the
-     *  change, after the node's row (sqlite-calls.ts `file`). A note's body is part of the change: it lands in the same
-     *  batch as the node that names it, and leaves with the last node that does. */
+     *  change, after the node's row (sqlite-calls.ts `file`). A body a node names is part of the change: it lands in the
+     *  same batch as the node, and leaves with the last node that names it. */
     store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> =>
       logStore<T, Filed>(db, story, {
         kind: "story",
         closed,
         released,
         decode: (json) => known(JSON.parse(json) as T),
-        edges: noteSteps,
-        hashes: (node) =>
-          turnNoteHashes(
-            node as {
-              readonly noteOps?: readonly NoteDeltaOp[]
-              readonly recalledNotes?: readonly NoteRecallSnapshot[]
-            },
-          ),
         ...(lost && { lost }),
       }),
   }

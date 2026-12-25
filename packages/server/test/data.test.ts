@@ -12,7 +12,6 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { library } from "../src/library.ts"
-import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Call, Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { traced } from "../src/sqlite-calls.ts"
@@ -59,7 +58,7 @@ test("Previous releases allowed whitespace in player-owned IDs", () => {
 
 interface N extends L.Noded {
   text: string
-  input?: { text: string; note?: string; invoke?: readonly string[]; attachments?: readonly TextAttachment[] } // a turn's player input, what `turns` counts
+  input?: { text: string; note?: string; invoke?: readonly string[] } // a turn's player input, what `turns` counts
   reply?: { type: string; text: string }[] // the model's parts; the text ones are the prose the search reads
 }
 
@@ -266,24 +265,6 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
     assert.equal(data.stories.list("chips", id)[0].turns, 1)
     assert.equal(data.stories.search("chips", "CHIP ONLY RESPONSE")[0].turn, 1)
     assert.deepEqual(data.stories.list("chips", id)[0].last, n.input)
-    // a text sent with a line is externalized to blob CAS: summary & stored node carry header + 160-char preview
-    const text = "潮".repeat(5000)
-    const long = h.commit(
-      L.add(h.log, {
-        parent: n.id,
-        text: "file",
-        input: { text: "看", attachments: [{ name: "log.txt", mediaType: "text/plain", text }] },
-      }),
-    ).node!
-    const listedAtt = data.stories.list("chips", id)[0].last?.attachments?.[0]
-    assert.equal(listedAtt?.preview, text.slice(0, 160))
-    assert.equal(listedAtt?.text, undefined)
-    assert.ok(listedAtt?.hash)
-    const storedAtt = L.hold(data.store<N>(id)).log.nodes.get(long.id)?.input?.attachments?.[0]
-    assert.equal(storedAtt?.hash, listedAtt.hash)
-    assert.equal(storedAtt?.preview, text.slice(0, 160))
-    assert.equal(storedAtt?.text, undefined)
-    assert.equal(data.stories.attachment(id, listedAtt.hash), text)
     data.stories.del(id)
   }
   data.stories.del(story)

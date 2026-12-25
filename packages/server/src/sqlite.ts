@@ -23,7 +23,7 @@ import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
 import { gcCollectSteps, gcFinishSteps, gcSteps, gcTargetCollector, parse, type Row } from "./sqlite-queries.ts"
 import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
-import { readStorageStats, reclaimStorage } from "./sqlite-storage.ts"
+import { compact, storageStats, stripAttachments } from "./sqlite-storage.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
 import { holdRevision, targetGoneSteps, writeStore } from "./sqlite-writes.ts"
@@ -65,12 +65,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     checkpoints,
     gc: (pages?: number) => void batch(db, gcSteps(pages)),
     storage: {
-      stats: () => readStorageStats(db),
-      reclaim: (options?: Parameters<typeof reclaimStorage>[2]) => {
-        const res = reclaimStorage(db, released, options)
-        bumpConfig()
-        return res
-      },
+      stats: () => storageStats(db),
+      strip: (options: Parameters<typeof stripAttachments>[1]) => stripAttachments(db, options),
+      compact: () => compact(db),
     },
     media, // a card's bundle files as pointers (sqlite-media.ts); the bytes are the MediaCas's
     /** The file open: the one asked for, or this process's own when another process holds that one. */

@@ -16,7 +16,7 @@ import type { Database } from "bun:sqlite"
 import { Schema } from "effect"
 import { gcSteps, unreachableBeforeWrites } from "./sqlite-queries.ts"
 import { extractNodeText } from "./sqlite-search.ts"
-import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
+import { TOOL_REF_SQL } from "./sqlite-refs.ts"
 
 /** The `story` table under `name` (the schema's, and the step's rebuild before it takes the name). */
 export const storyTableSql = (name: string) => `create table if not exists ${name} (

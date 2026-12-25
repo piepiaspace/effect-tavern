@@ -97,14 +97,12 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
 export const createMemoryContextPort = (
   getLog: () => Log.Log<Turn>,
   bodies: ReadonlyMap<ObjectId, string>,
-): StoryContextPort => {
-  const readLive = (ofNode: (n: Turn) => readonly ObjectId[]) => (hashes: readonly ObjectId[]) => {
-    const live = new Set([...getLog().nodes.values()].flatMap(ofNode))
+): StoryContextPort => ({
+  ...createMemoryEvidencePort(getLog),
+  readNoteBodies: (hashes) => {
+    const live = new Set(
+      [...getLog().nodes.values()].flatMap((n) => [...turnNoteHashes(n), ...attachmentHashes(n.input)]),
+    )
     return new Map(hashes.flatMap((h) => (live.has(h) && bodies.has(h) ? [[h, bodies.get(h)!] as const] : [])))
-  }
-  return {
-    ...createMemoryEvidencePort(getLog),
-    readNoteBodies: readLive(turnNoteHashes),
-    readAttachmentBodies: readLive((n) => attachmentHashes(n.input)),
-  }
-}
+  },
+})

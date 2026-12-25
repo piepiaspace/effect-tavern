@@ -1676,7 +1676,7 @@ const run = async () => {
   const closeAsks = render(
     () => (
       <>
-        <CompanionKey card={() => ({ kind: "card", id: "fixture", label: "这张卡" })} />
+        <CompanionKey card={{ kind: "card", id: "fixture", label: "这张卡" }} />
         <ChatChoiceCard
           ask={asking({
             kind: "choice",

@@ -35,6 +35,7 @@ const x: Exported = {
   card: { id: "wuxia", title: "竹林" },
   story,
   notes: new Map([[hashUtf8("他怕剑。"), "他怕剑。"]]),
+  attachments: new Map([[hashUtf8("旧信"), "旧信"]]),
   snapshot: {
     nodes: [
       turn(0, null, { text: "" }, [{ type: "text", text: "暮春的雨刚歇。\n\n竹叶间还在滴水。" }]),
@@ -83,12 +84,13 @@ test("a story exports as Markdown", () => {
   const snapshot = structuredClone(x.snapshot)
   assert.deepEqual(backup(x, at), {
     format: "effect-tavern/story",
-    version: 7,
+    version: 8,
     exported: "2026-10-28T12:00:00.000Z",
     card: { id: "wuxia", title: "竹林" },
     story: { id: 7, title: "竹林夜话", starred: true, policy: { dream: false }, updated: 1700000000000 },
     snapshot,
     notes: { [hashUtf8("他怕剑。")]: "他怕剑。" },
+    attachments: { [hashUtf8("旧信")]: "旧信" },
   })
   assert.equal(
     disposition(story, "md"),

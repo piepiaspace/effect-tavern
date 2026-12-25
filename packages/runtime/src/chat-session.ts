@@ -1,4 +1,8 @@
-// Free chat runtime (#352): Playground and Agent log session under chat-protocol.ts and chat-fold.ts.
+// Free chat's runtime (#352): one conversation, its log of `ChatTurn`s and its Run settings, run by the protocol in
+// chat-protocol.ts. Playground goes straight to the model with an optional hat, writing pack and system prompt.
+// Agent uses the tavern's catalog and its own instructions. Neither mode runs a story pipeline.
+// Resolve the request before claiming the gate. Write the pending turn before calling the provider and file each
+// step before asking for the next one. The session and any attached readers fold the same events via chat-fold.ts.
 import type { LibraryChanged } from "./outside.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
@@ -14,6 +18,7 @@ import { runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
 import { Cause, Effect, Exit, Queue, Stream, type Schema } from "effect"
 import {
   chatTurnProse,
+  chatTurnWrote,
   effectiveChatSettings,
   filterChatSettingsPatch,
   type ChatInput,
@@ -36,9 +41,9 @@ import {
   type ChatStreamEvent,
   type ChatTimeline,
 } from "./chat-protocol.ts"
-import { externalizeInput, withoutAttachment } from "./attachment-cas.ts"
+import { detach, externalizeInput } from "./attachment-cas.ts"
 import { type ChatModels, chatCallOptions, chatRequest, inheritedOf, runSnapshot } from "./chat-request.ts"
-import { attachmentHashes, filled } from "./prompt-input.ts"
+import { filled } from "./prompt-input.ts"
 import { hatProtocol } from "./hat-messages.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import {
@@ -90,9 +95,6 @@ const unattended: ChatSignal = { stopped: () => false, onStop: Effect.never, ask
 
 /** A failed turn's fault as the node keeps it: no stack. */
 const kept = ({ stack: _stack, ...f }: Fault): Fault => f
-/** Whether a turn holds anything the model or the player wrote. */
-const wrote = (t: ChatTurn) =>
-  !!chatTurnProse(t).trim() || t.steps.some((s) => s.parts.some((p) => p.type === "tool-call"))
 
 export const makeChatSession = ({
   store = createChatStore(),
@@ -143,7 +145,7 @@ export const makeChatSession = ({
     return t
   }
   /** A failed turn with nothing written and nothing after it: asked again, it is asked in place. */
-  const again = (t: ChatTurn) => t.status === "failed" && !wrote(t) && !Log.children(inner.log, t.id).length
+  const again = (t: ChatTurn) => t.status === "failed" && !chatTurnWrote(t) && !Log.children(inner.log, t.id).length
 
   /** The turn a run command asks for, refused before anything is written when it cannot go: no line, a parent still
    *  running, no model, a broken connection, a missing hat, a protocol conflict. */
@@ -182,30 +184,26 @@ export const makeChatSession = ({
     })
     if (conflicts.length) throw new ProtocolConflict({ conflicts })
     const blobs = new Map<ObjectId, string>()
-    const path = Log.chain(inner.log, parent)
-    const hashes = [...new Set([...path.flatMap((t) => attachmentHashes(t.input)), ...attachmentHashes(input)])]
-    const existing = hashes.length ? store.readBlobs(hashes) : new Map<ObjectId, string>()
-    const readAtt = (h: ObjectId) => blobs.get(h) ?? existing.get(h) ?? store.readBlobs([h]).get(h)
-    const { stored: storedInput, resolved: resolvedInput } = externalizeInput(input, blobs, readAtt)
+    const { resolved, stored } = externalizeInput(input, blobs, store.readBlobs)
     const run = runSnapshot(s, pair, model, hat, names, blobs)
     const request = chatRequest({
-      path,
+      path: Log.chain(inner.log, parent),
       run,
-      input: resolvedInput,
+      input: resolved,
       systemPrompt: s.mode === "agent" ? chatInstructions(!!grant, s.agentPrompt) : s.systemPrompt,
       hat,
       pack,
       format: model.format,
       reasoningBack: model.reasoningBack,
       ceiling: s.window?.ceiling ?? null,
-      readAttachment: readAtt,
+      readBodies: store.readBlobs,
     })
     const inPlace = command.kind === "retry" && again(base!)
     const sibling = inPlace ? base!.sibling : base && (command.kind === "edit" ? "edit" : "retry")
     const node: ChatTurn = {
       id: inPlace ? base!.id : inner.log.next,
       parent,
-      input: storedInput,
+      input: stored,
       status: "pending",
       ...(sibling && { sibling }),
       run: request.thinkingPrefix ? { ...run, thinkingPrefix: request.thinkingPrefix } : run,
@@ -435,14 +433,14 @@ export const makeChatSession = ({
       return settings
     },
     revision: clock.now,
-    stripAttachment: (id: NodeId, hash: ObjectId) => {
-      const cur = inner.log.nodes.get(id)
-      const input = cur && withoutAttachment(cur.input, hash)
-      if (!cur || !input) return undefined
-      const next: ChatTurn = { ...cur, input }
-      return { node: next, revision: commit(Log.replace(inner.log, next)).revision }
+    /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */
+    stripAttachment: (id: NodeId, hash: string) => {
+      const written = detach(inner.log, id, hash)
+      return written && { node: written[1].node!, revision: commit(written).revision }
     },
     perform,
+    /** A write that asks no model (`checkout`, `drop`, `supply`), now, as the change a reader receives; a door
+     *  holding the conversation's gate calls it only while no run holds it. Throws `Rejected` naming a missing node. */
     write,
     patchSettings,
     inherited,
@@ -458,6 +456,8 @@ export const makeChatSession = ({
         ...(grant && { grant }),
       }
     },
+    /** A caller's command, before the gate: decoded, its revision checked, its node named, and a run that could not go
+     *  refused here, so a door answers that before any stream or write. Throws what the wire answers. */
     command: (raw: unknown): ChatCommand => {
       const c = decodeChatCommand(raw)
       checkRevision(clock.now(), c.expectedRevision)
@@ -474,6 +474,7 @@ export const makeChatSession = ({
       }
       return command
     },
+    /** The conversation as the run gate holds it (run-gate.ts `RunAdapter`). */
     adapter: {
       accepts: acceptsAnswer,
       signal: (signal: ChatSignal, aborted: () => boolean): SessionSignal => ({ ...signal, aborted }),

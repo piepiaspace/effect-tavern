@@ -5,7 +5,6 @@ import {
   DepotId,
   HatId,
   NodeId,
-  ObjectId,
   PackId,
   PersonaId,
   ProviderId,
@@ -15,6 +14,7 @@ import {
 import { makeExternalMcpLive } from "./serve-external-mcp.ts"
 import { makeThemesLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
+import { blobResponse } from "./serve-blobs.ts"
 import { chatDoors } from "./serve-chats.ts"
 import { checkpointDoors, writesDoors } from "./serve-writes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
@@ -45,6 +45,7 @@ import type { Wire } from "./wire.ts"
 
 export { KEEPALIVE_MS, SLACK, sseFrames }
 
+/** A line with its attachments (`MAX_TURN_ATTACHMENT_BYTES`), escaped as JSON. */
 const TURN_UPLOAD_BYTES = 16 << 20
 
 const isTurnBodyRoute = (method: string, pathname: string): boolean =>
@@ -212,14 +213,11 @@ export const handle = (
       )
       .handle("removeAttachment", ({ params }) =>
         storyRoute(params.id, (id) =>
-          reply(() => {
-            const hash = params.hash
-            if (!Schema.is(ObjectId)(hash)) return notFoundResponse(`story ${id} has no attachment ${hash}`)
-            return (
-              lib.stories.removeAttachment(id, readNode(params.node), hash) ??
-              notFoundResponse(`story ${id} has no attachment ${hash}`)
-            )
-          }),
+          reply(
+            () =>
+              lib.stories.removeAttachment(id, readNode(params.node), params.hash) ??
+              notFoundResponse(`node ${params.node} has no attachment ${params.hash}`),
+          ),
         ),
       ),
   )
@@ -546,26 +544,9 @@ export const handle = (
     ),
     exportStoryRoute("md", "text/markdown; charset=utf-8", markdown),
     exportStoryRoute("json", "application/json", (x) => JSON.stringify(backup(x), null, 2)),
-    HttpRouter.route("GET", "/stories/:id/attachments/:hash", (request: HttpServerRequest.HttpServerRequest) =>
+    HttpRouter.route("GET", "/stories/:id/blobs/:hash", (request: HttpServerRequest.HttpServerRequest) =>
       Effect.flatMap(HttpRouter.RouteContext, ({ params }) =>
-        storyRoute(params["id"] ?? "", (id) =>
-          reply(() => {
-            const hash = params["hash"] ?? ""
-            if (!Schema.is(ObjectId)(hash)) return notFoundResponse(`story ${id} names no attachment ${hash}`)
-            const etag = `"${hash}"`
-            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
-            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
-              if (!lib.stories.hasAttachment(id, hash))
-                return notFoundResponse(`story ${id} names no attachment ${hash}`)
-              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
-            }
-            const body = lib.stories.attachment(id, hash)
-            if (body === undefined) return notFoundResponse(`story ${id} names no attachment ${hash}`)
-            return HttpServerResponse.text(body, {
-              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
-            })
-          }),
-        ),
+        storyRoute(params["id"] ?? "", (id) => reply(() => blobResponse(request, lib.stories, id, params["hash"]))),
       ),
     ),
     storybookParseRoute(reply),

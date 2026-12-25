@@ -8,7 +8,7 @@ import { registry } from "../src/atom.ts"
 import { dropLine, lines, queued, refuseLine, setLine, setQueued, takeNext } from "../src/chat-lines.ts"
 import { emptyDraft, joinDrafts } from "../src/composition.ts"
 import { restoreDrafts } from "../src/draft-store.ts"
-import { draftOf, emptyChatDraft, inputOf, lineOf } from "../src/prompt-draft.ts"
+import { type ChatDraft, draftOf, emptyChatDraft, inputOf, lineOf } from "../src/prompt-draft.ts"
 import { matching } from "../src/prompt-refs.ts"
 import { isLongPaste, isQuote, joinTexts, pasted, quoted, readTextFile, titleOf } from "../src/text-attachments.ts"
 import { token } from "./fixtures.ts"
@@ -131,9 +131,43 @@ test("a reload brings back the box and its waiting line, which then waits for th
     [registry.get(lines)[id], registry.get(queued)[id]],
     [line, { line: lineOf("下一句"), parked: true }],
   )
-  // After 7 days of inactivity, restore strips staged draft attachments while keeping typed text.
-  dropLine(id)
-  store.set("drafts", kept)
-  restoreDrafts(Date.now() + 8 * 86_400_000)
-  assert.deepEqual(registry.get(lines)[id], { ...emptyChatDraft, text: "写到一半" })
+})
+
+test("the words outlast their attached texts: past the room for them, on a full device, and a week on", () => {
+  restoreDrafts()
+  const other = StoryId.make(8)
+  const line = (words: string, held: string) => ({ ...lineOf(words), attachments: [text("a.txt", held)] })
+  const written = () => {
+    registry.get(lines)
+    vi.advanceTimersByTime(400)
+    return new Map((JSON.parse(store.get("drafts")!) as [string, { box: ChatDraft }][]).map(([k, v]) => [k, v.box]))
+  }
+  setLine(id, line("旧的", "潮".repeat(1_500_000)))
+  written()
+  setLine(other, line("新的", "汐".repeat(1_500_000)))
+  const kept = written()
+  assert.deepEqual(kept.get(`chat/${id}`), lineOf("旧的"))
+  assert.equal(kept.get(`chat/${other}`)?.attachments.length, 1)
+
+  const setItem = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+    if (value.length > 1_000) throw new Error("QuotaExceededError")
+    store.set(key, value)
+  })
+  setLine(other, line("改过", "汐".repeat(1_500_000)))
+  assert.deepEqual(written().get(`chat/${other}`), lineOf("改过"))
+  setItem.mockRestore()
+
+  dropLine(other)
+  setLine(id, line("写到一半", "潮汐"))
+  written()
+  const [saved, at] = [store.get("drafts")!, Date.now()]
+  for (const [days, texts] of [
+    [6, 1],
+    [8, 0],
+  ]) {
+    dropLine(id)
+    store.set("drafts", saved)
+    restoreDrafts(at + days * 86_400_000)
+    assert.deepEqual([registry.get(lines)[id]?.text, registry.get(lines)[id]?.attachments.length], ["写到一半", texts])
+  }
 })

@@ -5,7 +5,7 @@ import { createFileInputController } from "@ui-sdk/solid/file-input"
 import { createSelectController } from "@ui-sdk/solid/select"
 import { For, Show } from "solid-js"
 import { registry } from "./atom.ts"
-import { chatAttachment } from "./attachment-wire.ts"
+import { chatText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { box, canWait, dropNext, editBox, recallLast, releaseNext, sendBox, takeNextBack, waiting } from "./chat-box.ts"
 import { cancelReviseLine } from "./chat-lines.ts"
@@ -93,10 +93,7 @@ export const ChatComposer = (props: {
         stop={() => void stop()}
         recall={recallLast}
         files={files}
-        loadAttachment={(() => {
-          const id = chat()
-          return typeof id === "number" ? (hash) => chatAttachment(id, hash) : undefined
-        })()}
+        load={chatText}
         revising={revising()}
         next={(() => {
           const n = next()

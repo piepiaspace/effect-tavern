@@ -17,12 +17,13 @@ export interface Exported {
   story: StoryRow
   snapshot: L.Snapshot<Turn>
   notes: ReadonlyMap<ObjectId, string> // the bodies the snapshot's `noteOps` name, by hash
+  attachments: ReadonlyMap<ObjectId, string> // the texts sent with its lines, by hash
   theaters: readonly Pick<Theater, "id" | "label" | "surface">[] // the card's, as declared
 }
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
   format: "effect-tavern/story",
-  version: 7, // 7: facts by source, the stage policy for the dreaming switch (#348), no handoff on a node (#350)
+  version: 8, // 8: a line's attachments by hash, their texts in `attachments`
   exported: at.toISOString(),
   card: x.card,
   story: {
@@ -34,6 +35,7 @@ export const backup = (x: Exported, at = new Date()) => ({
   },
   snapshot: x.snapshot,
   notes: Object.fromEntries(x.notes),
+  attachments: Object.fromEntries(x.attachments),
 })
 
 /** What a turn asked for, as a quote: the line, and under it the note to the narrator, marked. */

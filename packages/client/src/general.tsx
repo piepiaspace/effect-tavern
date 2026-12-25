@@ -251,7 +251,6 @@ export const General = () => {
                 </div>
               </Show>
             </div>
-            <StoragePrefs />
           </div>
 
           <div class="general-links">

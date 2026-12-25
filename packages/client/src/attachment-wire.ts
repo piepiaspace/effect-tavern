@@ -1,26 +1,18 @@
-// On-demand attachment body reads, single-attachment removal, and SQLite storage management APIs.
-import type { StorageReclaimPayload } from "@effect-tavern/runtime/src/api.ts"
-import type { NodeId, ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+// The texts sent with a line, whose bodies the server keeps apart from it (runtime attachment-cas.ts): the whole of one
+// of the open story's or conversation's, read by its hash when it is opened.
+import type { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { registry } from "./atom.ts"
+import { held } from "./chat-state.ts"
+import { blob } from "./chat-wire.ts"
+import { stories } from "./library.ts"
 import { responseError } from "./response.ts"
-import { req } from "./route.ts"
 
-export const storyAttachment = async (id: StoryId, hash: ObjectId, signal?: AbortSignal): Promise<string> => {
-  const r = await fetch(`/api/stories/${id}/attachments/${hash}`, signal && { signal })
+export type LoadText = (hash: ObjectId) => Promise<string>
+
+const storyBlob = async (id: StoryId, hash: ObjectId): Promise<string> => {
+  const r = await fetch(`/api/stories/${id}/blobs/${hash}`)
   if (!r.ok) throw await responseError(r)
   return r.text()
 }
-
-export const chatAttachment = async (id: StoryId, hash: ObjectId, signal?: AbortSignal): Promise<string> => {
-  const r = await fetch(`/api/chats/${id}/attachments/${hash}`, signal && { signal })
-  if (!r.ok) throw await responseError(r)
-  return r.text()
-}
-
-export const removeStoryAttachment = (id: StoryId, node: NodeId, hash: ObjectId) =>
-  req("DELETE /stories/:id/nodes/:node/attachments/:hash", { params: { id, node, hash } })
-
-export const removeChatAttachment = (id: StoryId, node: NodeId, hash: ObjectId) =>
-  req("DELETE /chats/:id/nodes/:node/attachments/:hash", { params: { id, node, hash } })
-
-export const fetchStorageStats = () => req("GET /storage")
-export const reclaimStorage = (payload: StorageReclaimPayload = {}) => req("POST /storage/reclaim", { payload })
+export const storyText: LoadText = async (hash) => storyBlob(registry.get(stories)!.current!, hash)
+export const chatText: LoadText = async (hash) => blob(registry.get(held)!.id, hash)

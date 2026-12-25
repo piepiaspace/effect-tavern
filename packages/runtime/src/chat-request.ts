@@ -24,11 +24,14 @@ import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
 import { writingBlocks } from "./request.ts"
 import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
+import type { ReadBodies } from "./attachment-cas.ts"
 import {
   attachmentBytes,
   attachmentExcerpt,
-  attribute,
+  attachmentHashes,
+  attachmentTag,
   filled,
+  formatAttachments,
   formatReferences,
   MAX_HISTORY_ATTACHMENT_BYTES,
   utf8Bytes,
@@ -50,8 +53,8 @@ export interface ChatRequestSpec {
   readonly reasoningBack?: boolean | undefined
   /** The conversation's own ceiling on the past, in tokens; null: the whole path goes. */
   readonly ceiling: number | null
-  /** Resolves an externalized attachment hash from the conversation's CAS store. */
-  readonly readAttachment?: (hash: ObjectId) => string | undefined
+  /** The bodies of past attachments; the line's own come whole in `input` (attachment-cas.ts). */
+  readonly readBodies?: ReadBodies
 }
 export interface ChatRequest {
   readonly thinkingPrefix?: ObjectId
@@ -60,68 +63,35 @@ export interface ChatRequest {
   readonly window: WindowView
 }
 
-interface FormatAttachmentsOptions {
-  readonly resolve?: (hash: ObjectId) => string | undefined
-  readonly omit?: (attachment: TextAttachment, index: number) => boolean
-  readonly toolName?: string
-}
-
-const omittedAttachmentTag = (a: TextAttachment, toolName?: string): string => {
-  const bytes = attachmentBytes(a)
-  const excerpt = attachmentExcerpt(a)
-  const suffix = bytes > utf8Bytes(excerpt) ? "…" : ""
-  const hashAttr = a.hash ? ` hash="${a.hash}"` : ""
-  const readAttr = a.hash && toolName ? ` read_with="${attribute(toolName)}"` : ""
-  return `<attachment name="${attribute(a.name)}" media_type="${a.mediaType}" bytes="${bytes}"${hashAttr} omitted="true"${readAttr}>\n${excerpt}${suffix}\n</attachment>`
-}
-
-const formatChatAttachments = (attachments?: readonly TextAttachment[], options?: FormatAttachmentsOptions) =>
-  attachments?.length
-    ? [
-        "<reference_attachments>",
-        ...attachments.map((a, index) => {
-          if (options?.omit?.(a, index)) return omittedAttachmentTag(a, options.toolName)
-          const body = a.text ?? (a.hash ? options?.resolve?.(a.hash) : undefined)
-          if (body === undefined) return omittedAttachmentTag(a, options?.toolName)
-          return `<attachment name="${attribute(a.name)}" media_type="${a.mediaType}">\n${body}\n</attachment>`
-        }),
-        "</reference_attachments>",
-      ].join("\n")
-    : ""
-
 /** Keep migrated notes beside the text, then all reference material in the user message. */
-const userText = (input: ChatInput, attachments?: FormatAttachmentsOptions): string =>
-  [input.text, input.note, formatChatAttachments(input.attachments, attachments), formatReferences(input.refs)]
+const userText = (input: ChatInput, tag?: (a: TextAttachment) => string): string =>
+  [input.text, input.note, formatAttachments(input.attachments, tag), formatReferences(input.refs)]
     .filter((s): s is string => !!s?.trim())
     .join("\n\n")
 
-/** Decide which past attachments stay inline within the 64 KiB history budget (newest turns first). */
-const planHistoryAttachments = (
-  kept: readonly ChatTurn[],
-  readAttachment?: (hash: ObjectId) => string | undefined,
-): Map<number, Set<number>> => {
-  const omitted = new Map<number, Set<number>>()
-  let remaining = MAX_HISTORY_ATTACHMENT_BYTES
-  for (let i = kept.length - 1; i >= 0; i--) {
-    const list = kept[i].input.attachments
-    if (!list?.length) continue
-    for (let j = list.length - 1; j >= 0; j--) {
-      const a = list[j]
-      const bytes = attachmentBytes(a)
-      const hasBody = a.text !== undefined || (a.hash !== undefined && readAttachment?.(a.hash) !== undefined)
-      if (hasBody && bytes <= remaining) {
-        remaining -= bytes
-      } else {
-        let set = omitted.get(i)
-        if (!set) {
-          set = new Set<number>()
-          omitted.set(i, set)
-        }
-        set.add(j)
-      }
-    }
+/** A past attachment that does not go back whole: its opening and, for an Agent, the tool that reads the rest. */
+const omittedTag = (a: TextAttachment, reader?: string): string => {
+  const [opening, bytes] = [attachmentExcerpt(a), attachmentBytes(a)]
+  const by = a.hash ? ` hash="${a.hash}" omitted="true"${reader ? ` read_with="${reader}"` : ""}` : ` omitted="true"`
+  return attachmentTag(a, bytes > utf8Bytes(opening) ? `${opening}…` : opening, ` bytes="${bytes}"${by}`)
+}
+
+/** How the past's attachments go back: whole while `MAX_HISTORY_ATTACHMENT_BYTES` lasts, the newest first. Only the bodies
+ *  that go back are read. */
+const pastAttachments = (kept: readonly ChatTurn[], read?: ReadBodies, reader?: string) => {
+  let left = MAX_HISTORY_ATTACHMENT_BYTES
+  const whole = new Set<TextAttachment>()
+  for (const a of kept.flatMap((t) => t.input.attachments ?? []).reverse()) {
+    if (attachmentBytes(a) > left) continue
+    left -= attachmentBytes(a)
+    whole.add(a)
   }
-  return omitted
+  const wanted = attachmentHashes({ attachments: [...whole].filter((a) => a.text === undefined) })
+  const bodies = wanted.length ? read?.(wanted) : undefined
+  return (a: TextAttachment): string => {
+    const text = whole.has(a) ? (a.text ?? (a.hash && bodies?.get(a.hash))) : undefined
+    return text === undefined ? omittedTag(a, reader) : attachmentTag(a, text)
+  }
 }
 
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
@@ -133,8 +103,8 @@ type ToolResultPart = Exclude<Extract<Message, { role: "tool" }>["content"], str
 
 const sent = (call: ChatToolCallFact) => !(call.status === "aborted" && call.input === null)
 
-const turnMessages = (t: ChatTurn, reasoningBack: boolean, attachments?: FormatAttachmentsOptions): Message[] => {
-  const line = userText(t.input, attachments)
+const turnMessages = (t: ChatTurn, reasoningBack: boolean, tag: (a: TextAttachment) => string): Message[] => {
+  const line = userText(t.input, tag)
   const out: Message[] = line ? [{ role: "user", content: line }] : []
   for (const step of t.steps) {
     const content = step.parts.flatMap((p): AssistantPart[] => {
@@ -178,22 +148,14 @@ const turnTokensCache = new WeakMap<ChatTurn, number>()
 export const turnTokens = (t: ChatTurn): number => {
   let hit = turnTokensCache.get(t)
   if (hit !== undefined) return hit
-  const attachmentCost = (t.input.attachments ?? []).reduce((sum, a) => {
+  // an attachment that may go back whole weighs by its size (no body is read to count), a larger one by its opening
+  const weigh = (a: TextAttachment) => {
     const bytes = attachmentBytes(a)
-    return (
-      sum +
-      (bytes <= MAX_HISTORY_ATTACHMENT_BYTES
-        ? a.text !== undefined
-          ? tokens(a.text)
-          : Math.ceil(bytes / 4)
-        : tokens(attachmentExcerpt(a)) + 24)
-    )
-  }, 0)
+    return bytes <= MAX_HISTORY_ATTACHMENT_BYTES ? Math.ceil(bytes / 4) : tokens(omittedTag(a))
+  }
   hit =
-    tokens(
-      [t.input.text, t.input.note, formatReferences(t.input.refs)].filter((s): s is string => !!s?.trim()).join("\n\n"),
-    ) +
-    attachmentCost +
+    tokens(userText({ ...t.input, attachments: [] })) +
+    (t.input.attachments ?? []).reduce((n, a) => n + weigh(a), 0) +
     t.steps
       .flatMap((s) => s.parts)
       .reduce((n, p) => {
@@ -274,17 +236,9 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       )
     : undefined
   const boundary = thinkingBoundary(kept, thinkingPrefix)
-  const toolName = spec.run.mode === "agent" ? READ_OUTPUT : undefined
-  const omittedHistory = planHistoryAttachments(kept, spec.readAttachment)
-  const past = kept.flatMap((t, i) => {
-    const omittedSet = omittedHistory.get(i)
-    return turnMessages(t, i >= boundary, {
-      resolve: spec.readAttachment,
-      omit: omittedSet ? (_a, idx) => omittedSet.has(idx) : undefined,
-      toolName,
-    })
-  })
-  const line = userText(spec.input, { resolve: spec.readAttachment, toolName })
+  const tag = pastAttachments(kept, spec.readBodies, spec.run.mode === "agent" ? READ_OUTPUT : undefined)
+  const past = kept.flatMap((t, i) => turnMessages(t, i >= boundary, tag))
+  const line = userText(spec.input)
   const mark = (ms: Message[], zone: "static" | "prefix") =>
     ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
   return {

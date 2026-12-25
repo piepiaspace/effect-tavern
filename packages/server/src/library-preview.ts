@@ -3,6 +3,7 @@
 // A connection that would refuse a send is a diagnostic beside the tree, never a failure of it.
 import { connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import { hydrateInput, type ReadBodies } from "@effect-tavern/runtime/src/attachment-cas.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -37,6 +38,7 @@ export const previewer =
     resolveRows,
     row,
     session,
+    bodies,
   }: {
     cards: Pick<ReturnType<typeof shelf>, "prepared">
     conn: ReturnType<typeof connections>
@@ -49,6 +51,7 @@ export const previewer =
     ) => { rows: Rows }
     row: (id: StoryId) => StoryHead | undefined
     session: (id: StoryId, pre?: StoryHead) => Session
+    bodies: (id: StoryId) => ReadBodies
   }) =>
   (raw: unknown): PreviewNarrateResult => {
     const { routedEntry, capabilitiesOf, secretOf, hat, hatFor, budgetIn, pinned } = conn
@@ -65,6 +68,8 @@ export const previewer =
     }
 
     const assumed = ({ assumedReads }: Assumed) => ({ ...(assumedReads !== undefined && { assumedReads }) })
+    // a line taken back up from the story keeps its attachments by hash
+    const input = req.input && req.facet === "story" ? hydrateInput(req.input, bodies(req.storyId)) : req.input
     const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 
     const at =
@@ -206,7 +211,7 @@ export const previewer =
       lookupTools: conn.lookupTools(),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
-      ...(req.input !== undefined && { input: req.input }),
+      ...(input !== undefined && { input }),
     })
     return routeError
       ? {

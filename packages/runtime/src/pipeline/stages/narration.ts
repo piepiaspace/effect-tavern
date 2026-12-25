@@ -132,9 +132,8 @@ export const narrationFor = (
           message: base ? `node ${base.id}: nothing to rerun` : "a turn needs input, an action, facts or prose",
         })
       const attBodies = new Map<ObjectId, string>()
-      const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
       const { stored: storedInput, resolved: input } = yield* Effect.try({
-        try: () => externalizeInput(rawInput, attBodies, readAtt),
+        try: () => externalizeInput(rawInput, attBodies, contextEngine.evidence.readNoteBodies),
         catch: toRejected,
       })
       if (parent !== null) {
@@ -400,8 +399,7 @@ export const narrationFor = (
       if (stages.narrate === "off") return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
       const path = chain(t.parent)
       const here = derived.at(path)
-      const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
-      const resolvedInput = hydrateInput(t.input, readAtt)
+      const resolvedInput = hydrateInput(t.input, contextEngine.evidence.readNoteBodies)
       const frozen = freeze({
         id: nodeId,
         from: "lookup",

@@ -15,7 +15,7 @@ import { ChatFault, statusText } from "./chat-fault.tsx"
 import { ask } from "./controls.tsx"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { nameTable } from "./library.ts"
-import { chatAttachment } from "./attachment-wire.ts"
+import { chatText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { gutter } from "./viewport.ts"
@@ -90,7 +90,7 @@ export const TurnView = (props: {
         input={props.turn.input}
         canCopy
         revising={isRevisingLine(id()) ? "text" : undefined}
-        loadAttachment={(hash) => chatAttachment(props.conv, hash)}
+        load={chatText}
         onRevise={
           props.busy
             ? undefined

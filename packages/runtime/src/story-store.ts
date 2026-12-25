@@ -1,5 +1,6 @@
 // A story's store as a host outside the server keeps it (the SDK's story session): the log's nodes, written change by
-// change, and the note bodies its nodes name, filed in the same write. The server's is its SQLite rows (sqlite.ts).
+// change, and the bodies its nodes name (its notes' and its attachments'), filed in the same write. The server's is its
+// SQLite rows (sqlite.ts).
 import type { StoryContextPort } from "./context-engine/evidence.ts"
 import { createMemoryEvidencePort } from "./context-engine/memory-port.ts"
 import type { Turn } from "./journal.ts"
@@ -7,7 +8,7 @@ import * as Log from "./log.ts"
 import type { Store } from "./session.ts"
 import { ObjectId } from "./ids.ts"
 
-/** A story's persistence and the bodies of its notes. One holder at a time (session.ts `Store`): opening a story turns
+/** A story's persistence and the bodies its nodes name. One holder at a time (session.ts `Store`): opening a story turns
  *  a node a dead run left `pending` into `failed` before any action, which is sound only because no other live
  *  holder can be running that node's turn. A store two live sessions share would need a lease per pending node. */
 export interface StoryStore extends Store {
@@ -15,7 +16,7 @@ export interface StoryStore extends Store {
   readonly readNoteBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 }
 
-/** A story kept as JSON: its log and its notes' bodies by hash. */
+/** A story kept as JSON: its log and the bodies its nodes name, by hash. */
 export interface StoryStoreJson {
   readonly log: Log.Snapshot<Turn>
   readonly bodies: Readonly<Record<string, string>>

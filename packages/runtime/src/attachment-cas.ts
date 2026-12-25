@@ -1,74 +1,65 @@
-// Externalize text attachment bodies into CAS blobs (SHA-256 ObjectId) so nodes, SSE frames and summaries stay
-// lightweight while current-turn prompts read full bodies.
-import type { ObjectId } from "./ids.ts"
-import { attachmentPreview, utf8Bytes, type PromptInput, type TextAttachment } from "./prompt-input.ts"
+// A text that goes with a line, kept apart from its node: the body in the store by its hash (filed as a story's notes and
+// a chat's outputs are), its opening and size on the node. A node, a frame and a listing stay light, and a request reads
+// the bodies it needs.
+import type { NodeId, ObjectId } from "./ids.ts"
+import * as Log from "./log.ts"
+import { attachmentExcerpt, utf8Bytes, type PromptInput, type TextAttachment } from "./prompt-input.ts"
 import { Rejected } from "./rejected.ts"
 import { hashUtf8 } from "./storage.ts"
 
-const externalizeAttachment = (
-  a: TextAttachment,
-  blobs: Map<ObjectId, string>,
-  read?: (hash: ObjectId) => string | undefined,
-): { readonly stored: TextAttachment; readonly resolved: TextAttachment } => {
-  if (a.text !== undefined) {
-    const hash = hashUtf8(a.text)
-    const byteLen = utf8Bytes(a.text)
-    const preview = attachmentPreview(a.text)
-    blobs.set(hash, a.text)
-    return {
-      stored: { name: a.name, mediaType: a.mediaType, hash, byteLen, preview },
-      resolved: { name: a.name, mediaType: a.mediaType, text: a.text, hash, byteLen, preview },
-    }
-  }
-  const hash = a.hash!
-  const body = blobs.get(hash) ?? read?.(hash)
-  if (body === undefined) throw new Rejected({ message: `attachment ${hash} is not available in this conversation` })
-  const byteLen = utf8Bytes(body)
-  const preview = attachmentPreview(body)
-  blobs.set(hash, body)
-  return {
-    stored: { name: a.name, mediaType: a.mediaType, hash, byteLen, preview },
-    resolved: { name: a.name, mediaType: a.mediaType, text: body, hash, byteLen, preview },
-  }
-}
+/** Bodies by hash, all in one read; one that is not there is left out. */
+export type ReadBodies = (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 
-export const externalizeInput = <T extends PromptInput>(
-  input: T,
-  blobs: Map<ObjectId, string>,
-  read?: (hash: ObjectId) => string | undefined,
-): { readonly stored: T; readonly resolved: T } => {
-  if (!input.attachments?.length) return { stored: input, resolved: input }
-  const stored: TextAttachment[] = []
-  const resolved: TextAttachment[] = []
-  for (const a of input.attachments) {
-    const next = externalizeAttachment(a, blobs, read)
-    stored.push(next.stored)
-    resolved.push(next.resolved)
-  }
-  return {
-    stored: { ...input, attachments: stored },
-    resolved: { ...input, attachments: resolved },
-  }
-}
+const mapped = <T extends PromptInput>(input: T, f: (a: TextAttachment) => TextAttachment): T =>
+  input.attachments?.length ? { ...input, attachments: input.attachments.map(f) } : input
 
-export const hydrateInput = <T extends PromptInput>(input: T, read?: (hash: ObjectId) => string | undefined): T => {
-  if (!input.attachments?.length) return input
-  let changed = false
-  const attachments = input.attachments.map((a) => {
-    if (a.text !== undefined || !a.hash) return a
-    const body = read?.(a.hash)
-    if (body === undefined) return a
-    changed = true
-    return { ...a, text: body }
+/** The input with every body `read` still has in place. */
+export const hydrateInput = <T extends PromptInput>(input: T, read: ReadBodies): T => {
+  const wanted = input.attachments?.flatMap((a) => (a.text === undefined ? (a.hash ?? []) : []))
+  if (!wanted?.length) return input
+  const bodies = read(wanted)
+  return mapped(input, (a) => {
+    const text = a.text ?? (a.hash && bodies.get(a.hash))
+    return text === undefined ? a : { ...a, text }
   })
-  return changed ? { ...input, attachments } : input
 }
 
-/** Return a copy of `input` with all attachments matching `hash` removed, or `undefined` if none matched. */
-export const withoutAttachment = <T extends PromptInput>(input: T, hash: ObjectId): T | undefined => {
-  const list = input.attachments
-  if (!list?.some((a) => a.hash === hash)) return undefined
-  const remaining = list.filter((a) => a.hash !== hash)
-  const { attachments: _, ...rest } = input
-  return (remaining.length ? { ...rest, attachments: remaining } : rest) as T
+/** The input as its node keeps it, each body put in `bodies` under its own hash (never the one it came with). */
+export const storedInput = <T extends PromptInput>(input: T, bodies: Map<ObjectId, string>): T =>
+  mapped(input, ({ name, mediaType, text, ...kept }) => {
+    if (text === undefined) return { name, mediaType, ...kept }
+    const hash = hashUtf8(text)
+    bodies.set(hash, text)
+    return { name, mediaType, hash, byteLen: utf8Bytes(text), preview: attachmentExcerpt({ name, mediaType, text }) }
+  })
+
+/** A line about to be asked: `resolved`, whole, for its request, and `stored`, as its node keeps it. Refused when a body
+ *  it names is no longer in the conversation. */
+export const externalizeInput = <T extends PromptInput>(input: T, bodies: Map<ObjectId, string>, read: ReadBodies) => {
+  const resolved = hydrateInput(input, read)
+  const gone = resolved.attachments?.find((a) => a.text === undefined)
+  if (gone) throw new Rejected({ message: `attachment ${gone.name} is no longer in this conversation` })
+  return { resolved, stored: storedInput(resolved, bodies) }
+}
+
+/** The input without the attachments `gone` picks; undefined when it holds none of them. */
+export const withoutAttachments = <T extends PromptInput>(
+  input: T,
+  gone: (hash: ObjectId) => boolean,
+): T | undefined => {
+  const { attachments = [], ...rest } = input
+  const left = attachments.filter((a) => a.hash === undefined || !gone(a.hash))
+  if (left.length === attachments.length) return undefined
+  return (left.length ? { ...rest, attachments: left } : rest) as T
+}
+
+/** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */
+export const detach = <T extends Log.Noded & { readonly input: PromptInput }>(
+  log: Log.Log<T>,
+  id: NodeId,
+  hash: string,
+): Log.Written<T> | undefined => {
+  const node = log.nodes.get(id)
+  const input = node && withoutAttachments(node.input, (h) => h === hash)
+  return node && input && Log.replace(log, { ...node, input })
 }

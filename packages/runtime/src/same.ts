@@ -15,7 +15,7 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
   const ob = b as Record<string, unknown>
   for (let i = 0; i < ka.length; i++) {
     const k = ka[i]
-    if (!Object.prototype.hasOwnProperty.call(ob, k) || !sameValue(oa[k], ob[k])) return false
+    if (!Object.hasOwn(ob, k) || !sameValue(oa[k], ob[k])) return false
   }
   return true
 }

@@ -1,6 +1,7 @@
 // Pure polish engine (#3, #267, #320). RegExp rules scan narration within sentence and dialogue-mask boundaries.
 // Hits mark exact sentence coordinates. Adjacent hits in a paragraph may merge into one target group.
 import { Schema } from "effect"
+import { attribute } from "./prompt-input.ts"
 
 export const POLISH_TAGS = ["cliche", "filler", "density", "tone"] as const
 export const PolishTag = Schema.Literals(POLISH_TAGS)
@@ -651,9 +652,6 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
   return out
 }
 
-const escapeAttr = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-
 /** The prose as polish reads it: every target span wrapped in `<target id tags judges hits>`. */
 export const marked = (text: string, targets: readonly Target[]) => {
   const parts: string[] = []
@@ -662,7 +660,7 @@ export const marked = (text: string, targets: readonly Target[]) => {
     const judges = t.notes?.length ? t.notes.map((n) => n.split("：")[0]).filter(Boolean) : []
     parts.push(
       text.slice(at, t.start),
-      `<target id="${t.id}"${t.tags.length ? ` tags="${t.tags.join(",")}"` : ""}${judges.length ? ` judges="${escapeAttr(judges.join("、"))}"` : ""} hits="${escapeAttr(t.hits.join("、"))}">`,
+      `<target id="${t.id}"${t.tags.length ? ` tags="${t.tags.join(",")}"` : ""}${judges.length ? ` judges="${attribute(judges.join("、"))}"` : ""} hits="${attribute(t.hits.join("、"))}">`,
       text.slice(t.start, t.end),
       "</target>",
     )

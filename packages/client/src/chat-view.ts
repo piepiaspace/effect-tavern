@@ -164,10 +164,6 @@ export const shown = (v: unknown): string => (typeof v === "string" ? v : (JSON.
 /** The whole text of a turn's reply, for a copy. */
 export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string => chatTurnProse(t).trim()
 
-/** A byte count as a person reads it. */
-export const bytes = (b: number): string =>
-  b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KiB` : `${(b / 1024 / 1024).toFixed(1)} MiB`
-
 export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "internal") return t("app.stageInternalFailure")
   if (fault.code === "upstream") {

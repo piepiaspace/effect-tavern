@@ -321,7 +321,11 @@ export const chatTurnProse = (turn: {
     .filter(Boolean)
     .join("\n\n")
 
-/** 提取节点上引用的全部超大工具输出与长系统提示词 CAS 哈希（供 `sqlite-tool-refs.ts` 维护 `tool_ref` 引用边与 GC）。 */
+/** Whether a turn holds anything the model or the player wrote. */
+export const chatTurnWrote = (turn: Pick<ChatTurn, "steps">): boolean =>
+  !!chatTurnProse(turn).trim() || turn.steps.some((s) => s.parts.some((p) => p.type === "tool-call"))
+
+/** The hashes a turn names for its large tool outputs and its long system prompt (the server's `tool_ref`). */
 export const chatTurnBlobHashes = (turn: Pick<ChatTurn, "steps" | "run">): ObjectId[] => {
   const out: ObjectId[] = []
   if (turn.run?.systemPromptHash) out.push(turn.run.systemPromptHash)

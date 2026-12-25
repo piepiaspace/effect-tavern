@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
-import { talkBeside } from "./chat-pages.ts"
+import { talkBeside } from "./chat-box.ts"
 import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
 import { workshopDesk } from "./workshop-desk.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -308,8 +308,7 @@ export const ManuscriptPage = () => {
     const last = here()?.desk?.manuscript().openings.at(-1)
     if (last) openOpening(last.key)
   }
-  const editingOpening = () =>
-    editingKey() !== null ? manuscript().openings.find((x) => x.key === editingKey()) : undefined
+  const editingOpening = () => manuscript().openings.find((x) => x.key === editingKey())
   /** Off the page by one of its own keys, once the shelf holds what it shows: a save that does not go through keeps
    *  the page, with the notice saying why. */
   const leave = async (to: (id: CardId) => void) => {
@@ -322,10 +321,7 @@ export const ManuscriptPage = () => {
   const handOver = () => {
     const id = here()?.id
     if (id === undefined) return
-    talkBeside({
-      ref: { kind: "card", id, label: cardName() },
-      line: handOverLine(manuscript().prompts, cardName(), id),
-    })
+    talkBeside({ line: handOverLine(manuscript().prompts, cardName(), id) }) // which names the card itself
     openCompanion()
   }
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
@@ -385,7 +381,10 @@ export const ManuscriptPage = () => {
   const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   })
-  const notice = () => (unsaved(standing()) ? (standing() as UnsavedStanding) : null)
+  const notice = () => {
+    const s = standing()
+    return unsaved(s) ? s : null
+  }
   return (
     <Tabs
       class="status-page workshop-page"
@@ -414,7 +413,7 @@ export const ManuscriptPage = () => {
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
-                <CompanionKey card={() => ({ kind: "card", id: id(), label: cardName() })} />
+                <CompanionKey card={{ kind: "card", id: id(), label: cardName() }} />
                 <CheckpointControl
                   kind="card"
                   id={id()}

@@ -8,6 +8,7 @@ import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
+import { editBox } from "../src/chat-box.ts"
 import { held, running } from "../src/chat-state.ts"
 import { t } from "../src/i18n.ts"
 import { cards } from "../src/library.ts"
@@ -289,9 +290,28 @@ runBrowserFixture(async ({ check, post }) => {
     await quiet()
     one(".chat-composer button[type=submit]")!.click()
   }
+  editBox({ attachments: [{ name: "log.txt", mediaType: "text/plain", text: "灯油记账\n三两" }] })
+  await quiet()
   await say("试试灯铺。")
   check(await until(() => all(".chat-turn").length === 2 && !registry.get(running)), "the tries end")
   await quiet()
+
+  // the text sent with that line: kept by the library, read whole from the head, taken off the turn for good
+  const texts = () => one<HTMLButtonElement>(".chat-head .attach-key")
+  check(texts()?.textContent === "1", "the head counts the texts sent")
+  texts()!.click()
+  check(await until(() => one(".attach-open")), "and lists them")
+  one(".attach-open")!.click()
+  check(await until(() => one(".attach-pop .whole")?.textContent.includes("三两")), "each opens in place")
+  keyed(t("common.back"), ".attach-pop")!.click()
+  await quiet()
+  one(".attach-row .icon")!.click()
+  check(await until(() => one(".confirm")), "taking one off asks first")
+  keyed(t("common.delete"), ".confirm")!.click()
+  check(await until(() => !texts()), "the last one gone, so is its key")
+  await quiet()
+  const spoke = registry.get(held)!.log.nodes.get(registry.get(held)!.log.head!)!.input
+  check(spoke.text === "试试灯铺。" && !spoke.attachments?.length, "the turn keeps its words")
   const tried = () => [...all(".chat-turn")].at(-1)!
   if (tried().querySelector(".chat-chain > .head")!.ariaExpanded !== "true")
     tried().querySelector<HTMLElement>(".chat-chain > .head")!.click()
@@ -318,7 +338,7 @@ runBrowserFixture(async ({ check, post }) => {
   await until(() => tab().page === "chat")
   await quiet()
 
-  // ── beside the workshop: a floating card beside the workshop card, with `@` card ref chip and clean textarea
+  // ── beside the workshop: a card of its own next to the workshop's, the card there named in its box
   await editCard(FERRY)
   await quiet()
   const place = () => one("#chat-page")!
@@ -334,10 +354,18 @@ runBrowserFixture(async ({ check, post }) => {
     place().dataset.place === "column" && !place().inert && desk.right < column.left,
     `the conversation is a separate floating card beside the workshop: ${desk.right} | ${column.left}–${column.right}`,
   )
+  const about = () => [...all(".chat-composer .tray .chip.ref")].map((el) => el.textContent.trim()).join()
   check(
-    one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" &&
-      [...all(".chat-composer .tray .chip.ref")].some((el) => el.textContent.includes("渡口")),
-    "opening the companion attaches the card as a @ ref chip while keeping the textarea empty",
+    one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" && about().endsWith("渡口"),
+    `opened, the talk has the card in its box and no words: ${about()}`,
+  )
+  const seam = () => one(".companion-resizer")!
+  seam().focus()
+  press("ArrowLeft")
+  await quiet()
+  check(
+    seam().ariaValueNow === "400" && Math.abs(box("#chat-page").width - 400) < 1,
+    `the seam between them is stepped from the keyboard: ${box("#chat-page").width}`,
   )
   check(tab().page === "manuscript" && registry.get(held)?.id === talk, "the card keeps the stage, the talk goes on")
 
@@ -364,6 +392,7 @@ runBrowserFixture(async ({ check, post }) => {
     registry.get(cards).some((c) => c.title === "守灯人") && !place().inert && registry.get(held)?.id === talk,
     "the conversation stays beside it",
   )
+  check(about().endsWith("守灯人") && !about().includes("渡"), `and goes on about the card now open: ${about()}`)
 
   // ── a write is asked for; allowing the rest of them says so in the settings, and its receipt leads to what changed
   const persona = { id: "guest", name: "船客", text: "渡河。" }

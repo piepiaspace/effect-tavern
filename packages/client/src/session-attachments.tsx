@@ -1,107 +1,71 @@
-// Session-level attachment manager in the topbar: lists persisted attachments across turns with size, turn number,
-// on-demand full-text preview, and single-item removal that reclaims its CAS blob without altering turn prose.
-import type { NodeId, ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+// The texts sent along the line being read, in a story's and a conversation's head: how many, and in its popover each with
+// its turn and size, opened in place or taken off its turn for good (the turn keeps its words).
+import type { NodeId, ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { attachmentBytes, attachmentExcerpt, type TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
+import { attachmentBytes, type PromptInput, type TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { registry } from "./atom.ts"
-import { chatAttachment, removeChatAttachment, removeStoryAttachment, storyAttachment } from "./attachment-wire.ts"
+import { chatText, type LoadText, storyText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
-import { held, line as chatLine, running as chatRunning } from "./chat-state.ts"
+import { formatBytes } from "./bytes.ts"
+import { held, line as chatLine, running } from "./chat-state.ts"
+import { ask } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Attach, Back, Trash } from "./icons.tsx"
 import { stories } from "./library.ts"
-import { path as storyPath } from "./reading-line.ts"
-import { formatBytes, titleOf } from "./text-attachments.ts"
+import { path } from "./reading-line.ts"
+import { req } from "./route.ts"
+import { titleOf } from "./text-attachments.ts"
+import { TextBody } from "./text-cards.tsx"
 import { notify } from "./toast.ts"
-import { log as storyLog, revision as storyRevision, working as storyWorking } from "./turn-state.ts"
+import { log, revision, working } from "./turn-state.ts"
 
-interface Entry {
-  readonly key: string
-  readonly nodeId: NodeId
+interface Sent {
+  readonly node: NodeId
   readonly turn: number
   readonly hash: ObjectId
-  readonly attachment: TextAttachment
+  readonly item: TextAttachment
 }
+const keyOf = (s: Sent): string => `${s.node}/${s.hash}/${s.item.name}`
+const createSent = (line: () => readonly { readonly id: NodeId; readonly input: PromptInput }[]) =>
+  createMemo(
+    () =>
+      line().flatMap(({ id, input }, i) =>
+        (input.attachments ?? []).flatMap((item): Sent[] =>
+          item.hash ? [{ node: id, turn: i + 1, hash: item.hash, item }] : [],
+        ),
+      ),
+    { equals: (a, b) => a.length === b.length && a.every((s, i) => s.turn === b[i].turn && keyOf(s) === keyOf(b[i])) },
+  )
 
-const sameEntries = (a: readonly Entry[], b: readonly Entry[]): boolean =>
-  a.length === b.length &&
-  a.every((x, i) => {
-    const y = b[i]
-    return x.key === y.key && x.turn === y.turn && x.attachment === y.attachment
-  })
-
-const collectEntries = (
-  nodes: readonly { readonly id: NodeId; readonly input?: { readonly attachments?: readonly TextAttachment[] } }[],
-): Entry[] => {
-  const out: Entry[] = []
-  let turn = 0
-  for (const n of nodes) {
-    turn++
-    const list = n.input?.attachments
-    if (!list?.length) continue
-    for (const a of list) {
-      if (!a.hash) continue
-      out.push({ key: `${n.id}:${a.hash}:${a.name}`, nodeId: n.id, turn, hash: a.hash, attachment: a })
-    }
-  }
-  return out
-}
-
-const AttachmentManager = (props: {
-  entries: readonly Entry[]
+const AttachmentsKey = (props: {
+  sent: readonly Sent[]
+  /** A run may be reading them. */
   busy: boolean
   small?: boolean
-  load: (hash: ObjectId) => Promise<string>
-  remove: (nodeId: NodeId, hash: ObjectId) => Promise<void>
+  load: LoadText
+  remove: (node: NodeId, hash: ObjectId) => Promise<void>
 }) => {
-  const [preview, setPreview] = createSignal<{
-    readonly entry: Entry
-    readonly text?: string
-    readonly loading: boolean
-    readonly failed: boolean
-  } | null>(null)
-  const [removing, setRemoving] = createSignal<string | null>(null)
-
-  const openPreview = (entry: Entry) => {
-    if (entry.attachment.text !== undefined) {
-      setPreview({ entry, text: entry.attachment.text, loading: false, failed: false })
-      return
-    }
-    setPreview({ entry, loading: true, failed: false })
-    void props.load(entry.hash).then(
-      (text) =>
-        setPreview((cur) => (cur?.entry.key === entry.key ? { entry, text, loading: false, failed: false } : cur)),
-      () => setPreview((cur) => (cur?.entry.key === entry.key ? { entry, loading: false, failed: true } : cur)),
-    )
-  }
-
-  const doRemove = (entry: Entry) => {
-    if (props.busy || removing()) return
-    setRemoving(entry.key)
+  const [opened, setOpened] = createSignal<Sent>()
+  const [removing, setRemoving] = createSignal(false)
+  const remove = ({ node, hash }: Sent) => {
+    setRemoving(true)
     void props
-      .remove(entry.nodeId, entry.hash)
-      .then(
-        () => {
-          if (preview()?.entry.key === entry.key) setPreview(null)
-          notify.info(t("attachments.removed"))
-        },
-        () => notify.error(t("common.deleteFailed")),
-      )
-      .finally(() => setRemoving(null))
+      .remove(node, hash)
+      .catch(() => notify.error(t("common.deleteFailed")))
+      .finally(() => setRemoving(false))
   }
-
   return (
-    <Show when={props.entries.length > 0}>
-      <Popover presentation="auto" onOpenChange={(open) => !open && setPreview(null)}>
+    <Show when={props.sent.length > 0}>
+      <Popover presentation="auto" onOpenChange={(open) => open && setOpened(undefined)}>
         <PopoverTrigger
           class={{ "attach-key": true, sm: !!props.small }}
-          aria-label={t("attachments.manage", { n: props.entries.length })}
-          data-tip={t("attachments.manage", { n: props.entries.length })}
+          aria-label={t("attachments.manage", { n: props.sent.length })}
+          data-tip={t("attachments.title")}
         >
           <Attach aria-hidden="true" />
-          <span class="tabular-nums">{props.entries.length}</span>
+          <span class="tabular-nums">{props.sent.length}</span>
         </PopoverTrigger>
         <PopoverContent
           class="attach-pop"
@@ -112,60 +76,53 @@ const AttachmentManager = (props: {
           collisionPadding={12}
         >
           <Show
-            when={preview()}
+            when={opened()}
             fallback={
-              <div class="attach-list scroller">
-                <For each={props.entries} keyed={(e) => e.key}>
-                  {(entry) => (
-                    <div class="attach-row">
-                      <button type="button" class="attach-open" onClick={() => openPreview(entry())}>
-                        <span class="attach-name truncate">{titleOf(entry().attachment)}</span>
-                        <span class="attach-meta tabular-nums">
-                          {t("attachments.turnMeta", {
-                            turn: entry().turn,
-                            size: formatBytes(attachmentBytes(entry().attachment)),
-                          })}
+              <ul class="scroller">
+                <For each={props.sent} keyed={keyOf}>
+                  {(s) => (
+                    <li class="attach-row">
+                      <button type="button" class="attach-open" onClick={() => setOpened(s())}>
+                        <span class="title">{titleOf(s().item)}</span>
+                        <span class="meta">
+                          {t("common.turnN", { n: s().turn })} · {formatBytes(attachmentBytes(s().item))}
                         </span>
                       </button>
                       <button
                         type="button"
                         class="icon sm"
-                        aria-label={t("attachments.removeNamed", { title: titleOf(entry().attachment) })}
-                        disabled={props.busy || removing() !== null}
-                        onClick={() => doRemove(entry())}
+                        aria-label={t("attachments.remove", { title: titleOf(s().item) })}
+                        disabled={props.busy || removing()}
+                        onClick={() => {
+                          const at = s()
+                          ask(t("attachments.confirmRemove", { title: titleOf(at.item) }), () => remove(at))
+                        }}
                       >
                         <Trash />
                       </button>
-                    </div>
+                    </li>
                   )}
                 </For>
-              </div>
+              </ul>
             }
           >
-            {(p) => (
-              <div class="attach-preview">
-                <div class="attach-preview-head">
-                  <button type="button" class="icon sm" aria-label={t("common.back")} onClick={() => setPreview(null)}>
+            {(s) => (
+              <>
+                <div class="attach-row">
+                  <button
+                    type="button"
+                    class="icon sm"
+                    aria-label={t("common.back")}
+                    onClick={() => setOpened(undefined)}
+                  >
                     <Back />
                   </button>
-                  <span class="attach-name truncate">{titleOf(p().entry.attachment)}</span>
-                  <span class="attach-meta tabular-nums">{formatBytes(attachmentBytes(p().entry.attachment))}</span>
+                  <span class="title">{titleOf(s().item)}</span>
                 </div>
-                <div class="scroller attach-preview-body" data-selectable>
-                  <Show
-                    when={p().text !== undefined}
-                    fallback={
-                      p().failed
-                        ? t("common.loadFailed")
-                        : p().loading
-                          ? t("common.loading")
-                          : attachmentExcerpt(p().entry.attachment)
-                    }
-                  >
-                    {p().text}
-                  </Show>
+                <div class="scroller whole" data-selectable>
+                  <TextBody item={s().item} load={props.load} />
                 </div>
-              </div>
+              </>
             )}
           </Show>
         </PopoverContent>
@@ -175,52 +132,31 @@ const AttachmentManager = (props: {
 }
 
 export const StoryAttachmentsKey = (props: { small?: boolean }) => {
-  const lib = read(stories)
-  const line = read(storyPath)
-  const busy = read(storyWorking)
-  const storyId = () => lib()?.current ?? null
-  const entries = createMemo(() => collectEntries(line()), { equals: sameEntries })
-  const load = (hash: ObjectId) => {
-    const id = registry.get(stories)?.current
-    return id != null ? storyAttachment(id, hash) : Promise.reject(new Error())
+  const line = read(path)
+  const busy = read(working)
+  const sent = createSent(line)
+  const remove = async (node: NodeId, hash: ObjectId) => {
+    const id = registry.get(stories)!.current!
+    const left = await req("DELETE /stories/:id/nodes/:node/attachments/:hash", { params: { id, node, hash } })
+    if (registry.get(stories)?.current !== id) return // node ids are each story's own
+    registry.update(log, (l) => (l.nodes.has(node) ? L.replace(l, left.node)[0] : l))
+    registry.set(revision, left.revision)
   }
-  const remove = (nodeId: NodeId, hash: ObjectId): Promise<void> => {
-    const id = registry.get(stories)?.current
-    if (id == null) return Promise.resolve()
-    return removeStoryAttachment(id, nodeId, hash).then((res) => {
-      registry.update(storyLog, (cur) => (cur.nodes.has(res.node.id) ? L.replace(cur, res.node)[0] : cur))
-      registry.set(storyRevision, res.revision)
-    })
-  }
-  return (
-    <Show when={storyId() !== null && entries().length > 0}>
-      <AttachmentManager entries={entries()} busy={busy()} small={props.small} load={load} remove={remove} />
-    </Show>
-  )
+  return <AttachmentsKey sent={sent()} busy={busy()} small={props.small} load={storyText} remove={remove} />
 }
 
-export const ChatAttachmentsKey = (props: { chatId: StoryId | undefined }) => {
-  const turns = read(chatLine)
-  const busy = read(chatRunning)
-  const entries = createMemo(() => collectEntries(turns()), { equals: sameEntries })
-  const load = (hash: ObjectId) => {
-    const id = props.chatId
-    return id !== undefined ? chatAttachment(id, hash) : Promise.reject(new Error())
+export const ChatAttachmentsKey = () => {
+  const line = read(chatLine)
+  const busy = read(running)
+  const sent = createSent(line)
+  const remove = async (node: NodeId, hash: ObjectId) => {
+    const { id } = registry.get(held)!
+    const left = await req("DELETE /chats/:id/nodes/:node/attachments/:hash", { params: { id, node, hash } })
+    registry.update(held, (h) =>
+      h?.id === id && h.log.nodes.has(node)
+        ? { ...h, log: L.replace(h.log, left.node)[0], revision: left.revision }
+        : h,
+    )
   }
-  const remove = (nodeId: NodeId, hash: ObjectId): Promise<void> => {
-    const id = props.chatId
-    if (id === undefined) return Promise.resolve()
-    return removeChatAttachment(id, nodeId, hash).then((res) => {
-      registry.update(held, (cur) =>
-        cur && cur.id === id && cur.log.nodes.has(res.node.id)
-          ? { ...cur, log: L.replace(cur.log, res.node)[0], revision: res.revision }
-          : cur,
-      )
-    })
-  }
-  return (
-    <Show when={props.chatId !== undefined && entries().length > 0}>
-      <AttachmentManager entries={entries()} busy={busy()} small load={load} remove={remove} />
-    </Show>
-  )
+  return <AttachmentsKey sent={sent()} busy={busy()} small load={chatText} remove={remove} />
 }

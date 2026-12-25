@@ -16,7 +16,8 @@ import {
   focusCard,
 } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
-import { sendFirst, talkBeside } from "../src/chat-pages.ts"
+import { followCard, talkBeside } from "../src/chat-box.ts"
+import { sendFirst } from "../src/chat-pages.ts"
 import { failure, held, running, sendLine } from "../src/chat-state.ts"
 import { draftSettings, dropLine, setDraftSettings, lines, setLine } from "../src/chat-lines.ts"
 import { card } from "../src/card-view.ts"
@@ -504,6 +505,25 @@ test("a talk beside the workshop is a place of its own: the tab's address, line 
   assert.deepEqual([tab().page, draftKeyOf(tab()), registry.get(homeDrafts)[id]?.text], ["chat", id, "自己的话"])
   await remove(id)
   assert.equal(registry.get(homeDrafts)[besideDraft(id)], undefined)
+})
+
+test("the talk beside the workshop names the card on the stage, one at a time, and leaves the player's own @ alone", async () => {
+  const card = (id: string) => ({ kind: "card", id, label: id }) as const
+  await add("chat")
+  await editCard(CardId.make("a"))
+  followCard(card("a"))
+  const key = () => draftKeyOf(tab())
+  const named = () => registry.get(homeDrafts)[key()]?.refs.map((r) => r.id)
+  assert.equal(named(), undefined, "a talk with no card in it is given none unasked")
+  talkBeside({ card: card("a") })
+  talkBeside({ card: card("a") })
+  assert.deepEqual(named(), ["a"])
+  const mentioned = registry.get(homeDrafts)[key()]
+  setHomeDraft(key(), { ...mentioned, refs: [card("c"), ...mentioned.refs] })
+  followCard(card("b"))
+  assert.deepEqual(named(), ["c", "b"])
+  followCard(card("c"))
+  assert.deepEqual(named(), ["c"], "the one the player named is not named twice")
 })
 
 test("a waiting line beside the workshop goes once the card is saved, and is unsent again when it could not be", async () => {

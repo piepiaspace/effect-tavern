@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import type { TargetKind } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { checkpointObject } from "./checkpoint.ts"
-import { unreachable } from "./sqlite-queries.ts"
+import { unreachableBeforeAttachments } from "./sqlite-queries.ts"
 
 export const VERSION_SQL = `
 create table anchor(id text primary key, kind text not null, entity_id text not null, name text,
@@ -67,6 +67,6 @@ export function migrateVersions(db: Database) {
  update mutation_receipt set before_hash=(select hash from revisions where kind=target_kind and was=before_hash),
  after_hash=(select hash from revisions where kind=target_kind and was=after_hash);
  drop table checkpoint; drop table checkpoint_media; drop table old_draft;
- delete from blob where hash in (select was from revisions union select hash from revisions) and ${unreachable};
+ delete from blob where hash in (select was from revisions union select hash from revisions) and ${unreachableBeforeAttachments};
  drop table revisions;`)
 }

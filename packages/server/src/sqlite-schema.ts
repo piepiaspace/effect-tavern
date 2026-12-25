@@ -6,18 +6,17 @@
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { ATTACHMENT_REF_SQL, migrateAttachments } from "./sqlite-attachments.ts"
+import { migrateAttachments } from "./sqlite-attachments.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
 import { EXTERNAL_MCP_SQL, MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
 import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
-import { NOTE_REF_SQL } from "./sqlite-notes.ts"
+import { ATTACHMENT_REF_SQL, NOTE_REF_SQL, TOOL_REF_SQL } from "./sqlite-refs.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
-import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
 import { VERSION_SQL, migrateVersions } from "./sqlite-versions.ts"
 import { RECEIPT_SQL, WRITES_SQL } from "./sqlite-writes.ts"
 
@@ -184,7 +183,7 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateVersions },
   // v44 -> v45 (#371): external MCP servers, and the media that nodes and runs in flight hold
   { run: (db) => db.exec(EXTERNAL_MCP_SQL) },
-  // v45 -> v46: externalize text attachments into shared CAS blobs with `attachment_ref`
+  // v45 -> v46: an attachment's text leaves its node for the shared blobs
   { run: migrateAttachments },
 ]
 
