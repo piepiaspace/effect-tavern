@@ -11,7 +11,7 @@ export type CallEmit = ((e: Event) => Effect.Effect<void>) & {
   stopped: () => boolean
 }
 /** `take`: the calls reported since the last take, for the action's next commit to file. */
-export type Emit = CallEmit & { take: () => Call[] }
+export type Emit = CallEmit & { take: () => Call[]; mediaLease?: string }
 /** The events an action causes, as a stream: the body runs forked, emitting as it goes; the stream ends when it does.
  *  A defect in the body (an invalid action found mid-turn, such as an unavailable invocation) fails the stream too;
  *  swallowing it would leave the stream open forever. The calls it reports are kept for its commits to file (`take`);

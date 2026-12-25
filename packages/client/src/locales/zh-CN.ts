@@ -239,6 +239,7 @@ const zh = {
     notSent: "不发送",
     risk: {
       spendsModel: "会调用模型，可能产生费用",
+      reachesOutside: "会向外部服务器发送请求",
       mutatesAsset: "会修改当前设置",
     },
     call: {

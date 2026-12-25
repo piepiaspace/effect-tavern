@@ -57,6 +57,7 @@ const notFound = (id: StoryId) => new NoChat({ message: `no chat ${id}` })
 export const chatLibrary = ({
   data,
   conn,
+  externalMcp,
   ports,
   sandbox,
   logbook,
@@ -65,6 +66,7 @@ export const chatLibrary = ({
   ops = catalog,
 }: {
   data: Data
+  externalMcp: import("./external-mcp.ts").ExternalMcpRegistry
   conn: ReturnType<typeof connections>
   ports: OpPorts
   sandbox?: CodeSandbox["Service"] | undefined
@@ -114,6 +116,7 @@ export const chatLibrary = ({
     // A chat opened by its first line acquires its id when the pending node lands, before its tools are bound.
     return {
       ops,
+      external: externalMcp.forStory(chat),
       ports,
       services: services as Context.Context<unknown>,
       get conversation() {

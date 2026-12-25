@@ -364,6 +364,22 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const report = <A extends { status: string }>(out: A, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
           reported = true
+          const messages = [...(narration?.trace ?? [])]
+          for (const step of trace)
+            for (const call of step.calls) {
+              if (!call.name.startsWith("mcp__") || !call.result.detail) continue
+              const external = call.result.detail as NonNullable<import("../trace.ts").MessageTrace["external"]>
+              messages.push({
+                index: messages.length,
+                zone: "turn",
+                subzone: "context",
+                role: "tool",
+                contentKind: "text",
+                chars: 0,
+                spans: [],
+                external,
+              })
+            }
           const deliveredText = out.status !== "completed" && narration?.deliveredText()
           yield* emit({
             kind: "call",
@@ -371,7 +387,8 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
             ...sending.sent(),
             ...askAbout,
             execution: "agent",
-            ...(narration && { trace: narration.trace, window: narration.window }),
+            ...(narration && { window: narration.window }),
+            ...(messages.length && { trace: messages }),
             out: { ...out, ...(deliveredText && deliveredText.trim() && { deliveredText }), budget: options.budget },
             usage: sumUsage(usage),
             at: started,

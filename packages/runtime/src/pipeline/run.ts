@@ -1,3 +1,5 @@
+import { stageMounts } from "../external-tools.ts"
+import type { ExternalTools } from "../external-mcp.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import { Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
@@ -35,6 +37,7 @@ export const pipelineFor = (
   derived: Derived,
   models: ModelServices,
   runtime: {
+    readonly external?: ExternalTools | undefined
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
     /** The story's policy: the player's outer clamp (plan.ts). */
@@ -53,9 +56,10 @@ export const pipelineFor = (
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, runtime)
+  const { freeze, withExternal } = stageMounts(runtime.external, runtime.story)
+  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, { ...runtime, freeze })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, withExternal)
   const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
@@ -310,6 +314,7 @@ export const pipelineFor = (
     compose(emit, signal, spec).pipe(
       Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
       inSession,
+      (e) => withExternal(e, emit),
     )
 
   /** A sibling of `nodeId`: the same turn under the same parent, started at a later stage, from what that turn was
@@ -369,7 +374,11 @@ export const pipelineFor = (
           )
       }
       const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) =>
-        emitting((emit) => inSession(body(emit)), rest(a.node), signal)
+        emitting(
+          (emit) => withExternal(inSession(body(emit)), emit, a.stage === "narrate" ? t.frozenPlan : undefined),
+          rest(a.node),
+          signal,
+        )
       switch (a.stage) {
         case "narrate":
           return run((emit) =>
@@ -460,7 +469,7 @@ export const pipelineFor = (
             if (!c) return yield* new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
             yield* emit({ kind: "change", ...c })
             if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId, planAt(nodeId))
-          }).pipe(inSession),
+          }).pipe(inSession, (e) => withExternal(e, emit)),
         rest(nodeId),
         signal,
       ),

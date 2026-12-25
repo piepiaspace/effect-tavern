@@ -21,6 +21,7 @@ import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
+import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
 import {
   BOUND_TO,
@@ -78,7 +79,7 @@ const settingsUpdate = (raw: ChatSettingsPatch): { sql: string; params: string[]
 }
 
 /** `closed`: the file is closed, and a late write lands nowhere. */
-export const chatStore = (db: Database, closed: () => boolean) => {
+export const chatStore = (db: Database, closed: () => boolean, released: (result: unknown) => void = () => {}) => {
   const q = (sql: string) => db.query(sql)
   const chats = {
     /** Every free chat, newest first, each with its title (the player's, or none), its star, its settings, its turns
@@ -99,6 +100,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
       const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
       const text = extractNodeText(node)
       const firstInput = isTurnInput(node.input) ? JSON.stringify(node.input) : null
+      const json = JSON.stringify(node)
       const newest = "(select max(id) from story)"
       const [row] = objects(
         batch(db, [
@@ -111,7 +113,8 @@ export const chatStore = (db: Database, closed: () => boolean) => {
             firstInput,
             firstInput,
           ),
-          run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, JSON.stringify(node)),
+          run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, json),
+          ...nodeMediaSteps(NEW_CHAT, node.id, json, false),
           run(
             `insert into node_text (story, node, text, note, prose, told, is_turn) values (${newest}, 0, ?, ?, ?, '', ?)`,
             text.text,
@@ -190,7 +193,9 @@ export const chatStore = (db: Database, closed: () => boolean) => {
         ...collect,
         rows("delete from story where id=? and kind='chat' returning id", id),
         ...gcFinishSteps(),
+        mediaGcStep(),
       ])
+      released(results.at(-1))
       return (results[collect.length] as { rows: unknown[] }).rows.length > 0
     },
     /** Several at once, one transaction: the chats among `ids` go, a story's id or no row is skipped. The ids
@@ -202,7 +207,9 @@ export const chatStore = (db: Database, closed: () => boolean) => {
         ...collect,
         rows("delete from story where id in (select value from json_each(?)) and kind='chat' returning id", idsJson),
         ...gcFinishSteps(),
+        mediaGcStep(),
       ])
+      released(results.at(-1))
       return (results[collect.length] as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
     },
     /** The chats whose head's line holds `q` in a line, a note or the text of a step, one Hit per chat, as the
@@ -227,6 +234,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
       ...logStore<ChatTurn, ChatFiled>(db, story, {
         kind: "chat",
         closed,
+        released,
         decode: (json) => JSON.parse(json) as ChatTurn,
         edges: toolRefSteps,
         hashes: chatTurnBlobHashes,

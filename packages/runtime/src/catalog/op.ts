@@ -31,6 +31,7 @@ import type { WritePorts } from "./writes.ts"
 export interface SideEffectProfile {
   /** Asks a model, spending the player's credit. */
   readonly spendsModel?: true
+  readonly reachesOutside?: true
   /** Writes a persistent asset or setting (a card, a pack, a persona, the routing); each write leaves a receipt. */
   readonly mutatesAsset?: true
   /** A write that, repeated with the same input, changes nothing more (MCP's idempotentHint). */

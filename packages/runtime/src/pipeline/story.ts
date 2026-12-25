@@ -52,8 +52,13 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
   ) => {
     const node = written[1].node ?? written[1].nodes?.[0]
     const calls = node && emit ? emit.take() : []
-    const filed = node && (calls.length || bodies?.size)
-    return held.commit(written, filed ? { node: node.id, calls, ...(bodies?.size && { bodies }) } : undefined, quiet)
+    const mediaLease = emit?.mediaLease
+    const filed = node && (calls.length || bodies?.size || mediaLease)
+    return held.commit(
+      written,
+      filed ? { node: node.id, calls, ...(mediaLease && { mediaLease }), ...(bodies?.size && { bodies }) } : undefined,
+      quiet,
+    )
   }
   /** Calls no node change took, filed under `at` with a node-less change (head where it is): nothing on the stream. A
    *  node no longer in the log files nothing; the store files nothing under a node its rows no longer hold (a late

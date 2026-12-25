@@ -5,6 +5,7 @@
 // free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the themes, the model names, the calls,
 // the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
 // providers, depots, routing, network, decision, outside.
+import { ExternalMcpId, type ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
@@ -67,6 +68,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     file,
     ...assetStores(db, bumpConfig),
     themes: themesStore(db),
+    externalMcp: named<ExternalMcpServer>(db, "external_mcp", ExternalMcpId, bumpConfig),
     secrets: named<Secret>(db, "secret", SecretId, bumpConfig),
     providers: {
       ...named<Provider>(db, "provider", ProviderId, bumpConfig),
@@ -117,8 +119,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     names: nameStore(db, bumpConfig),
     cards: cardStore(db, released, bumpConfig),
     depots: named<DepotRow>(db, "depot", DepotId),
-    ...storyStore(db, () => closed, bumpConfig),
-    ...chatStore(db, () => closed),
+    ...storyStore(db, () => closed, released, bumpConfig),
+    ...chatStore(db, () => closed, released),
     calls: (story: StoryId) => storyCalls(db, story),
     /** A free chat's calls, read as `ChatCall`s (sqlite-calls.ts). */
     chatCalls: (story: StoryId) => storyCalls<ChatCall>(db, story),

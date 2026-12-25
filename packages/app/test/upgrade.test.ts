@@ -50,7 +50,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         throughV39 = 0,
         throughV40 = 0,
         throughV41 = 0,
-        throughV42 = 0
+        throughV42 = 0,
+        throughV43 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -67,6 +68,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
           if (c.sql === "pragma user_version = 39; commit") throughV39 = modes.length
           if (c.sql === "pragma user_version = 40; commit") throughV40 = modes.length
           if (c.sql === "pragma user_version = 41; commit") throughV41 = modes.length
+          if (c.sql === "pragma user_version = 43; commit") throughV43 = modes.length
           if (c.sql === "pragma user_version = 42; commit") throughV42 = modes.length
           if (c.sql === "pragma user_version = 36; commit") throughV36 = modes.length
           try {
@@ -111,7 +113,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV40 - throughV39, 4)
       assert.equal(throughV41 - throughV40, 3)
       assert.equal(throughV42 - throughV41, 3)
-      assert.equal(modes.length - throughV42, 4)
+      assert.equal(throughV43 - throughV42, 4)
+      assert.equal(modes.length - throughV43, 3)
       return throughV35
     })
     assert.equal(counts[0], counts[1])

@@ -2,15 +2,15 @@ import { Schema } from "effect"
 
 const storedId = Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed())
 
-export const StoryId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("StoryId"))
+export const StoryId = /* @__PURE__ */ (() => Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("StoryId")))()
 export type StoryId = typeof StoryId.Type
 
-export const NodeId = Schema.Natural.pipe(Schema.brand("NodeId"))
+export const NodeId = /* @__PURE__ */ (() => Schema.Natural.pipe(Schema.brand("NodeId")))()
 export type NodeId = typeof NodeId.Type
 
 /** One run on a conversation (run-gate.ts): minted by its gate when the run starts, opaque, unique across restarts,
  *  never stored. A stop, a cut or an answer that names it reaches that run alone. */
-export const RunId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("RunId"))
+export const RunId = /* @__PURE__ */ (() => Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("RunId")))()
 export type RunId = typeof RunId.Type
 
 export const CardId = storedId.pipe(Schema.brand("CardId"))
@@ -71,3 +71,4 @@ export function parseResourceId(id: ResourceId) {
 }
 
 export { ProviderId, SecretId, ModelId } from "@effect-tavern/provider/src/ids.ts"
+export { ExternalMcpId } from "./external-mcp-id.ts"

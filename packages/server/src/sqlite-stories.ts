@@ -14,6 +14,7 @@ import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run } from "./sqlite-batch.ts"
+import { mediaGcStep } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
 import { noteSteps } from "./sqlite-notes.ts"
 import { newStory, patchStory } from "./sqlite-pack-edits.ts"
@@ -38,7 +39,12 @@ const known = <T>(n: T): T => {
   return reply ? { ...n, reply: reply.filter((p) => p.type === "text" || p.type === "reasoning") } : n
 }
 /** `closed`: the file is closed, and a late write lands nowhere. */
-export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: () => void) => {
+export const storyStore = (
+  db: Database,
+  closed: () => boolean,
+  released: (result: unknown) => void,
+  onConfigWrite?: () => void,
+) => {
   const q = (sql: string) => db.query(sql)
   const bump = () => onConfigWrite?.()
   return {
@@ -110,11 +116,13 @@ export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: 
         return id
       },
       del: (id: StoryId) => {
-        batch(db, [
+        const results = batch(db, [
           ...gcCollectSteps([gcStoryCollector(id)]),
           run("delete from story where id = ? and kind = 'story'", id),
           ...gcFinishSteps(),
+          mediaGcStep(),
         ])
+        released(results.at(-1))
         bump()
       },
       /** Several at once, one transaction: the batch cleanup. Only the card's own go (any card's when it is absent);
@@ -130,7 +138,9 @@ export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: 
             card ?? null,
           ),
           ...gcFinishSteps(),
+          mediaGcStep(),
         ])
+        released(results.at(-1))
         bump()
         return (results[collect.length] as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
       },
@@ -150,6 +160,7 @@ export const storyStore = (db: Database, closed: () => boolean, onConfigWrite?: 
       logStore<T, Filed>(db, story, {
         kind: "story",
         closed,
+        released,
         decode: (json) => known(JSON.parse(json) as T),
         edges: noteSteps,
         hashes: (node) =>

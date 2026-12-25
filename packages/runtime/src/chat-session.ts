@@ -5,7 +5,6 @@
 // step before asking for the next one. The session and any attached readers fold the same events via chat-fold.ts.
 import type { LibraryChanged } from "./outside.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
-import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import {
@@ -22,7 +21,6 @@ import {
   effectiveChatSettings,
   filterChatSettingsPatch,
   type ChatInput,
-  type ChatModelPair,
   type ChatSettingsPatch,
   type ChatTurn,
   type ChatTurnStatus,
@@ -41,7 +39,7 @@ import {
   type ChatStreamEvent,
   type ChatTimeline,
 } from "./chat-protocol.ts"
-import { chatCallOptions, chatRequest, inheritedOf, runSnapshot, userText } from "./chat-request.ts"
+import { type ChatModels, chatCallOptions, chatRequest, inheritedOf, runSnapshot, userText } from "./chat-request.ts"
 import { hatProtocol } from "./hat-messages.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import {
@@ -62,15 +60,7 @@ import { checkRevision, revisionClock, type Revision, type RevisionClock, type S
 import type { ChatCall } from "./session.ts"
 import type { ObjectId } from "./storage.ts"
 
-/** The models a chat runs on: the conversation's pair, or the main model when it names none (with the pair that is,
- *  for the snapshot). Throws `NoModel` or `ConnectionError`. A connection's routing hat is never the chat's. */
-export interface ChatModels {
-  readonly resolve: (
-    pair: ChatModelPair | undefined,
-    onExchange?: OnExchange,
-  ) => { readonly pair: ChatModelPair; readonly model: Model }
-}
-
+export type { ChatModels } from "./chat-request.ts"
 /** What a chat command's stream can fail with. */
 export type ChatError =
   | ModelError
@@ -177,7 +167,8 @@ export const makeChatSession = ({
     if (active.pack && !pack) throw new Rejected({ message: `no pack ${active.pack}` })
     const grant = active.mode === "agent" ? store.grant() : undefined
     const ops = chatOps(catalog, active, grant)
-    const names = chatToolNames(ops)
+    const foreign = active.externalMcp ? (catalog?.external?.offer(active.externalMcp) ?? []) : []
+    const names = chatToolNames(ops, foreign)
     const defaults =
       active.mode === "agent"
         ? undefined
@@ -215,7 +206,7 @@ export const makeChatSession = ({
       run: request.thinkingPrefix ? { ...run, thinkingPrefix: request.thinkingPrefix } : run,
       steps: [],
     }
-    return { node, inPlace, model, ops, grant, request, options: chatCallOptions(s, hat), blobs }
+    return { node, inPlace, model, ops, foreign, grant, request, options: chatCallOptions(s, hat), blobs }
   }
 
   // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
@@ -226,6 +217,7 @@ export const makeChatSession = ({
     command: RunCommand,
     signal: SessionSignal,
     emit: (e: ChatEvent) => void,
+    lease: string,
   ): Effect.Effect<void, ChatError> =>
     Effect.gen(function* () {
       const at: { node?: NodeId } = {}
@@ -244,12 +236,11 @@ export const makeChatSession = ({
       const { blobs } = p
       /** A write of the run's node, with the calls and the kept texts gathered since the last one. */
       const file = (written: Log.Written<ChatTurn>) => {
-        const meta: ChatFiled | undefined =
-          calls.length || blobs.size
-            ? { node: written[1].node!.id, calls: calls.splice(0), ...(blobs.size && { bodies: new Map(blobs) }) }
-            : undefined
+        if (!calls.length && !blobs.size && !p.foreign.length) return commit(written)
+        const bodies = blobs.size ? new Map(blobs) : undefined
         blobs.clear()
-        return commit(written, meta)
+        const node = written[1].node!.id
+        return commit(written, { node, calls: calls.splice(0), mediaLease: lease, ...(bodies && { bodies }) })
       }
       let view: ChatRunView = chatRunStart
       const say = (e: ChatStreamEvent) => {
@@ -326,6 +317,8 @@ export const makeChatSession = ({
         say(change)
       }
       const tools = yield* chatTools({
+        foreign: p.foreign,
+        lease,
         format: p.model.format,
         catalog,
         ops: p.ops,
@@ -399,9 +392,12 @@ export const makeChatSession = ({
   const perform = (command: ChatCommand, signal: SessionSignal = unattended): Stream.Stream<ChatEvent, ChatError> =>
     Stream.callback<ChatEvent, ChatError>((q) => {
       const emit = (e: ChatEvent) => void Queue.offerUnsafe(q, e)
+      const lease = crypto.randomUUID()
       const body =
         command.kind === "send" || command.kind === "retry" || command.kind === "edit"
-          ? run(command, signal, emit)
+          ? run(command, signal, emit, lease).pipe(
+              Effect.ensuring(Effect.sync(() => catalog?.external?.release(lease))),
+            )
           : Effect.try({ try: () => emit(write(command)), catch: (e) => e as ChatError })
       return Effect.exit(body).pipe(
         Effect.andThen((x) => (x._tag === "Success" ? Queue.end(q) : Queue.failCause(q, x.cause))),

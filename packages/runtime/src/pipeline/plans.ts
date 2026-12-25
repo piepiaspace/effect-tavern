@@ -50,6 +50,7 @@ export const plansFor = (
     readonly story?: () => PipelinePolicy | undefined
     /** The card as it stands now (its latest version): work outside a turn reads an edit made since it began. */
     readonly card: () => Card
+    readonly freeze: (plan: ExecutionPlan) => ExecutionPlan
     /** Whether the model lookup runs on now can call tools. */
     readonly lookupTools: () => boolean
   },
@@ -78,7 +79,7 @@ export const plansFor = (
       ...layers(),
       lookupTools: runtime.lookupTools(),
       supplied,
-    })
+    }).pipe(Result.map(runtime.freeze))
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
    *  run again): its command's stages over the knots active there and the layers as they are now, so
    *  the player's switch, closed since, closes it at once. A plan the knots there refuse closes everything. */

@@ -8,6 +8,7 @@
     "./support/author.ts": "./support/author.ts",
     "./support/chat-tools.ts": "./support/chat-tools.ts",
     "./support/chat-writes.ts": "./support/chat-writes.ts",
+    "./support/mcp-double.ts": "./support/mcp-double.ts",
     "./support/pack.ts": "./support/pack.ts",
     "./support/perform.ts": "./support/perform.ts",
     "./support/rows.ts": "./support/rows.ts",

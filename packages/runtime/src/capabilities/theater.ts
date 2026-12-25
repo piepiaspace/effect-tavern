@@ -98,6 +98,7 @@ export const executeTheater = (input: TheaterInput) =>
       input.execution === "agent"
         ? yield* runCommittedAgentStage({
             slot: "record",
+            stage: "theater",
             messages: call.document,
             about,
             commitSchema: call.schema,

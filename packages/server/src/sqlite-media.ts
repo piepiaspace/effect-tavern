@@ -5,7 +5,9 @@
 // unreferenced ends on `mediaGcStep`, in the same transaction: the hashes it deletes are what the caller hands the pool
 // to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
-import { rows, run, type Step } from "./sqlite-batch.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { isMediaExt } from "@effect-tavern/runtime/src/media.ts"
+import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import type { checkpointStore } from "./sqlite-checkpoints.ts"
 import { objects } from "./sqlite-view.ts"
 
@@ -28,10 +30,56 @@ export interface MediaRow {
   readonly bytes: number
 }
 
+export const EXTERNAL_MCP_SQL = `create table if not exists external_mcp (id text primary key,name text not null,json text not null);
+create table if not exists node_media (story integer not null,node integer not null,hash text not null references media_blob(hash) on delete restrict,
+ primary key(story,node,hash),foreign key(story,node) references node(story,id) on delete cascade);
+create index if not exists node_media_hash on node_media(hash);
+create table if not exists media_stage (lease text not null, story integer not null references story(id) on delete cascade,
+ hash text not null references media_blob(hash) on delete restrict,expires_at integer not null,primary key(lease,hash));
+create index if not exists media_stage_hash on media_stage(hash);`
+
+/** Only locally stored objects can become edges. The node may contain prose, nested theater JSON or chat tool outputs. */
+export const nodeMediaSteps = (
+  story: StoryId | "new",
+  node: number,
+  json: string,
+  existing: boolean,
+  lease?: string,
+): Step[] => {
+  const steps: Step[] = []
+  if (existing && story !== "new") steps.push(run("delete from node_media where story=? and node=?", story, node))
+  if (!json.includes("/__media/")) return steps
+  const hashes = new Set<string>()
+  for (const match of json.matchAll(/\/__media\/([a-f0-9]{64})\.([a-z0-9]+)\b/g))
+    if (isMediaExt(match[2])) hashes.add(match[1])
+  if (!hashes.size) return steps
+  const at = story === "new" ? "(select max(id) from story)" : "?"
+  steps.push(
+    run(
+      `insert into node_media(story,node,hash) select ${at},?,hash from media_blob where hash in(select value from json_each(?))`,
+      ...(story === "new" ? [] : [story]),
+      node,
+      JSON.stringify([...hashes]),
+    ),
+  )
+  if (lease && story !== "new")
+    steps.push(
+      run(
+        `delete from media_stage where lease=? and story=? and hash in (select hash from node_media where story=? and node=?)`,
+        lease,
+        story,
+        story,
+        node,
+      ),
+    )
+  return steps
+}
 const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
-  and not exists (select 1 from checkpoint_media where checkpoint_media.hash = media_blob.hash) returning hash`
+  and not exists (select 1 from checkpoint_media where checkpoint_media.hash = media_blob.hash)
+ and not exists(select 1 from node_media where node_media.hash=media_blob.hash)
+ and not exists(select 1 from media_stage where media_stage.hash=media_blob.hash) returning hash`
 /** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
-const mediaGcStep = (): Step => rows(GC_SQL)
+export const mediaGcStep = (): Step => rows(GC_SQL)
 /** The hashes a `mediaGcStep` released, from its result in the batch. */
 const releasedOf = (result: unknown): string[] => objects(result).map((r) => r["hash"] as string)
 
@@ -150,6 +198,30 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
       },
     },
     media: {
+      stage: (lease: string, story: StoryId, row: Omit<MediaRow, "path">) => {
+        const now = Date.now()
+        batch(db, [
+          run(
+            "insert or ignore into media_blob(hash,ext,mime,byte_len,created_at) values(?,?,?,?,?)",
+            row.hash,
+            row.ext,
+            row.mime,
+            row.bytes,
+            now,
+          ),
+          run(
+            "insert or replace into media_stage(lease,story,hash,expires_at) values(?,?,?,?)",
+            lease,
+            story,
+            row.hash,
+            now + 30 * 60_000,
+          ),
+        ])
+      },
+      finish: (lease: string) =>
+        released(batch(db, [run("delete from media_stage where lease=?", lease), mediaGcStep()]).at(-1)),
+      sweep: () =>
+        released(batch(db, [run("delete from media_stage where expires_at<=?", Date.now()), mediaGcStep()]).at(-1)),
       onRelease: (f: (hashes: readonly string[]) => void) => void (release = f),
       of: (card: string) => cardMedia(db, card),
       blobs: () => mediaBlobs(db),

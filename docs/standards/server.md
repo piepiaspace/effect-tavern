@@ -10,7 +10,10 @@ Irreducible invariants for the SQLite library, card shelf, HTTP/SSE host, and `t
 
 ## Network & Shelf Boundaries
 
-- Every remote fetch for the player goes through `packages/server/src/remote.ts` (https-only, timeout, size ceiling).
+- Player-initiated card downloads go through `packages/server/src/remote.ts` (HTTPS only, timeout, size ceiling).
+- External MCP uses explicitly configured HTTP(S) Streamable HTTP endpoints. Run Effect's MCP transport through `conn.network`, bypass the proxy for loopback, reject redirects, omit ambient credentials and disable trace propagation. Resolve vault references per request. The default is Bearer authentication and a named header takes the raw value.
+- Offer tools synchronously from the saved listing in mount and listing order. Refresh only on explicit requests. Retry a call once only when the transport confirms session expiry. Chat applies live approval policy and stories require a player grant for the stage.
+- Stage generated media with the blob in one transaction for 30 minutes. Write node references in the node transaction, release unused leases when the run ends and sweep expired leases on open. GC must respect card, checkpoint, node and live staging references.
 - Every request a listener serves passes `packages/server/src/request-gate.ts` first. A name counts by who can answer for it, never by "public DNS cannot hand it out": with a loopback bind only addresses, `localhost` and `TAVERN_HOSTS` pass.
 - No GET (or HEAD) on the API changes anything: a cross-site GET can arrive with neither `Origin` nor `Sec-Fetch-Site` (a plain-http page, an older browser) and pass the gate. State changes take POST, PUT, PATCH or DELETE.
 - Ship no embedded cards and read no card directory beside the binary.

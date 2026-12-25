@@ -33,6 +33,7 @@ export const dreamerFor = (
   contextEngine: ReturnType<typeof createContextEngine>,
   /** The plan at a node (run.ts `planAt`): its `dream` opens the story's own dreams. */
   planAt: (id: NodeId) => ExecutionPlan["stages"],
+  withExternal: <A, E, R>(effect: Effect.Effect<A, E, R>, run: { mediaLease?: string }) => Effect.Effect<A, E, R>,
 ) => {
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
    *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
@@ -106,6 +107,7 @@ export const dreamerFor = (
           for (const turn of branch.slice(path.length - 1)) story.tried.delete(turn.id)
           yield* emit({ kind: "change", ...change })
         }).pipe(
+          (e) => withExternal(e, emit),
           Effect.tapError(() =>
             Effect.sync(() => {
               if (!asked && !story.held.log.nodes.has(base)) story.tried.delete(base)

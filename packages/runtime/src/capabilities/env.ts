@@ -2,6 +2,8 @@
 // may ask, and the sandbox that runs card code. A capability called alone needs none of the references (each has a
 // default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
 // provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
+import type { LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import type { ExecutableStage } from "../plan.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
@@ -29,6 +31,10 @@ export const NEVER_STOPPED_SIGNAL: TurnSignal = {
   onSkip: () => Effect.never,
 }
 
+export type ExternalToolSet = Readonly<Partial<Record<ExecutableStage, Readonly<Record<string, LoopTool>>>>>
+export const ExternalStageToolsRef = Context.Reference<ExternalToolSet>("tavern/ExternalStageTools", {
+  defaultValue: () => Object.freeze({}),
+})
 export const TurnSignalRef: Context.Reference<TurnSignal> = Context.Reference("tavern/TurnSignal", {
   defaultValue: () => NEVER_STOPPED_SIGNAL,
 })
