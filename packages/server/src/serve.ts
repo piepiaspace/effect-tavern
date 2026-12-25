@@ -5,6 +5,7 @@ import {
   DepotId,
   HatId,
   NodeId,
+  ObjectId,
   PackId,
   PersonaId,
   ProviderId,
@@ -44,11 +45,14 @@ import type { Wire } from "./wire.ts"
 
 export { KEEPALIVE_MS, SLACK, sseFrames }
 
+const TURN_UPLOAD_BYTES = 16 << 20
+
+const isTurnBodyRoute = (method: string, pathname: string): boolean =>
+  method === "POST" && (pathname === "/" || /^\/chats(\/\d+\/commands)?$/.test(pathname))
+
 const isCardBodyRoute = (method: string, pathname: string): boolean =>
   (method === "POST" &&
-    /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review)|capabilities\/.+|chats(\/\d+\/commands)?)$/.test(
-      pathname,
-    )) ||
+    /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review)|capabilities\/.+)$/.test(pathname)) ||
   (method === "PUT" && /^\/cards\/[^/]+\/whole$/.test(pathname))
 
 const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>
@@ -205,6 +209,18 @@ export const handle = (
             return stories(storyFromHeader(headers["x-tavern-story"]))
           }, 409),
         ),
+      )
+      .handle("removeAttachment", ({ params }) =>
+        storyRoute(params.id, (id) =>
+          reply(() => {
+            const hash = params.hash
+            if (!Schema.is(ObjectId)(hash)) return notFoundResponse(`story ${id} has no attachment ${hash}`)
+            return (
+              lib.stories.removeAttachment(id, readNode(params.node), hash) ??
+              notFoundResponse(`story ${id} has no attachment ${hash}`)
+            )
+          }),
+        ),
       ),
   )
 
@@ -355,7 +371,9 @@ export const handle = (
         reply(() => (lib.routing.write(body, rev), lib.routing.read())),
       )
       .handle("outside", () => reply(() => lib.outside.settings.read()))
-      .handle("setOutside", ({ payload }) => reply(() => lib.outside.settings.write(payload))),
+      .handle("setOutside", ({ payload }) => reply(() => lib.outside.settings.write(payload)))
+      .handle("storage", () => reply(() => lib.storage.stats()))
+      .handle("reclaimStorage", ({ payload }) => reply(() => lib.storage.reclaim(payload))),
   )
 
   const withMissingCardCheck = <A>(card: CardId, f: () => A): A => {
@@ -528,6 +546,28 @@ export const handle = (
     ),
     exportStoryRoute("md", "text/markdown; charset=utf-8", markdown),
     exportStoryRoute("json", "application/json", (x) => JSON.stringify(backup(x), null, 2)),
+    HttpRouter.route("GET", "/stories/:id/attachments/:hash", (request: HttpServerRequest.HttpServerRequest) =>
+      Effect.flatMap(HttpRouter.RouteContext, ({ params }) =>
+        storyRoute(params["id"] ?? "", (id) =>
+          reply(() => {
+            const hash = params["hash"] ?? ""
+            if (!Schema.is(ObjectId)(hash)) return notFoundResponse(`story ${id} names no attachment ${hash}`)
+            const etag = `"${hash}"`
+            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
+            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
+              if (!lib.stories.hasAttachment(id, hash))
+                return notFoundResponse(`story ${id} names no attachment ${hash}`)
+              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
+            }
+            const body = lib.stories.attachment(id, hash)
+            if (body === undefined) return notFoundResponse(`story ${id} names no attachment ${hash}`)
+            return HttpServerResponse.text(body, {
+              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
+            })
+          }),
+        ),
+      ),
+    ),
     storybookParseRoute(reply),
     ...cardFileRoutes(lib, reply, (raw) => routeId(CardId, raw), takePreReadBody),
     ...Capabilities.routes,
@@ -585,7 +625,13 @@ export const handle = (
       let preRead = false
       if (method !== "GET" && method !== "HEAD") {
         const isCardUpload = method === "POST" && at.pathname === "/cards"
-        const limit = isCardUpload ? BUNDLE_UPLOAD_BYTES : isCardBodyRoute(method, at.pathname) ? CARD_BYTES : 1 << 20
+        const limit = isCardUpload
+          ? BUNDLE_UPLOAD_BYTES
+          : isTurnBodyRoute(method, at.pathname)
+            ? TURN_UPLOAD_BYTES
+            : isCardBodyRoute(method, at.pathname)
+              ? CARD_BYTES
+              : 1 << 20
         const bytes = await readLimitedBytes(request, limit)
         const headers = new Headers(request.headers)
         const bodyBytes =

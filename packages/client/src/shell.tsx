@@ -45,6 +45,8 @@ import { add } from "./tabs.ts"
 import { DockKey } from "./frontend/dock-drawer.tsx"
 import { FaultsKey } from "./frontend/faults-key.tsx"
 import { bare, StageCapsule, StageKey } from "./frontend/stage-chrome.tsx"
+import { StoryAttachmentsKey } from "./session-attachments.tsx"
+import { companionResizing, companionWidth } from "./workshop-companion.tsx"
 import { close, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 
@@ -339,7 +341,12 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               onDock={dockFromEdge}
             />
           </Show>
-          <section class="stage-card" aria-label={t("side.stage")}>
+          <section
+            class="stage-card"
+            aria-label={t("side.stage")}
+            data-companion-resizing={companionResizing() ? "true" : undefined}
+            style={{ "--companion": `${companionWidth()}px` }}
+          >
             <Show
               when={wide()}
               fallback={
@@ -396,6 +403,9 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                       </button>
                     </Show>
                     <span class="strip-end">
+                      <Show when={pg() === "reader"}>
+                        <StoryAttachmentsKey />
+                      </Show>
                       <Show when={pg() !== "home"}>
                         <Keys inspector={false} small={false} />
                       </Show>
@@ -417,6 +427,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                 head (reader.css `--head`) is that row's height, so the first line starts under them */}
               <Show when={pg() === "reader" && !bare()}>
                 <div class="stage-keys">
+                  <StoryAttachmentsKey small />
                   <Keys inspector small />
                   <StageKey />
                 </div>

@@ -7,12 +7,13 @@ import {
   type NoteDeltaOp,
   type NoteRecallSnapshot,
 } from "@effect-tavern/runtime/src/context-engine/notes.ts"
-import type { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, ObjectId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Hit, StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
+import { hasAttachmentBlob, readAttachmentBlob } from "./sqlite-attachments.ts"
 import { batch, rows, run } from "./sqlite-batch.ts"
 import { mediaGcStep } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
@@ -152,6 +153,8 @@ export const storyStore = (
        *  `node_text` for >=3-codepoint NUL-free queries and `node_text` direct scan for shorter/NUL queries. */
       search: (card: string | undefined, query: string): Hit[] =>
         searchStories(db, card === undefined ? { kind: "story" } : { kind: "story", card }, query),
+      hasAttachment: (id: StoryId, hash: ObjectId): boolean => hasAttachmentBlob(db, "story", id, hash),
+      attachment: (id: StoryId, hash: ObjectId): string | undefined => readAttachmentBlob(db, "story", id, hash),
     },
     /** log.ts's Store over one story (sqlite-log.ts): the calls it files (session.ts `Filed`) in the same batch as the
      *  change, after the node's row (sqlite-calls.ts `file`). A note's body is part of the change: it lands in the same

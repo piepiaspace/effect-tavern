@@ -20,6 +20,12 @@ import { NodeId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.t
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
+import {
+  attachmentRefSteps,
+  externalizeNodeAttachments,
+  hasAttachmentBlob,
+  readAttachmentBlob,
+} from "./sqlite-attachments.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate, summaryInput, type CommittedSummary } from "./sqlite-log.ts"
@@ -97,7 +103,9 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
       first: Omit<ChatTurn, "id" | "parent">,
       bodies?: ReadonlyMap<ObjectId, string>,
     ): { chat: StoredChat; node: ChatTurn } => {
-      const node: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
+      const rawNode: ChatTurn = { ...first, id: NodeId.make(0), parent: null }
+      const mergedBodies = new Map<ObjectId, string>(bodies)
+      const { stored: node } = externalizeNodeAttachments(rawNode, mergedBodies)
       const text = extractNodeText(node)
       const firstInput = isTurnInput(node.input) ? JSON.stringify(summaryInput(node.input)) : null
       const json = JSON.stringify(node)
@@ -122,7 +130,8 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
             text.prose,
             text.isTurn,
           ),
-          ...toolRefSteps(NEW_CHAT, [node], bodies),
+          ...toolRefSteps(NEW_CHAT, [node], mergedBodies),
+          ...attachmentRefSteps(NEW_CHAT, [node], mergedBodies),
           rows(CHAT_LIST_NEWEST),
         ]).at(-1),
       )
@@ -220,6 +229,8 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
     /** The bodies of the blobs this chat's nodes name, by hash (a tool card opened in full); a hash it does not
      *  name is left out. */
     blobs: (id: StoryId, hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => readToolBlobs(db, id, hashes),
+    hasAttachment: (id: StoryId, hash: ObjectId): boolean => hasAttachmentBlob(db, "chat", id, hash),
+    attachment: (id: StoryId, hash: ObjectId): string | undefined => readAttachmentBlob(db, "chat", id, hash),
   }
   return {
     chats,

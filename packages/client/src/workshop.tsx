@@ -308,10 +308,8 @@ export const ManuscriptPage = () => {
     const last = here()?.desk?.manuscript().openings.at(-1)
     if (last) openOpening(last.key)
   }
-  const editingOpening = () => {
-    const k = editingKey()
-    return k !== null ? manuscript().openings.find((x) => x.key === k) : undefined
-  }
+  const editingOpening = () =>
+    editingKey() !== null ? manuscript().openings.find((x) => x.key === editingKey()) : undefined
   /** Off the page by one of its own keys, once the shelf holds what it shows: a save that does not go through keeps
    *  the page, with the notice saying why. */
   const leave = async (to: (id: CardId) => void) => {
@@ -324,7 +322,10 @@ export const ManuscriptPage = () => {
   const handOver = () => {
     const id = here()?.id
     if (id === undefined) return
-    talkBeside(handOverLine(manuscript().prompts, cardName(), id))
+    talkBeside({
+      ref: { kind: "card", id, label: cardName() },
+      line: handOverLine(manuscript().prompts, cardName(), id),
+    })
     openCompanion()
   }
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
@@ -384,10 +385,7 @@ export const ManuscriptPage = () => {
   const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   })
-  const notice = () => {
-    const s = standing()
-    return unsaved(s) ? s : null
-  }
+  const notice = () => (unsaved(standing()) ? (standing() as UnsavedStanding) : null)
   return (
     <Tabs
       class="status-page workshop-page"
@@ -416,7 +414,7 @@ export const ManuscriptPage = () => {
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
-                <CompanionKey line={() => t("workshop.companionLine", { card: cardName(), id: id() })} />
+                <CompanionKey card={() => ({ kind: "card", id: id(), label: cardName() })} />
                 <CheckpointControl
                   kind="card"
                   id={id()}

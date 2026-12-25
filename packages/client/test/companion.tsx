@@ -318,17 +318,26 @@ runBrowserFixture(async ({ check, post }) => {
   await until(() => tab().page === "chat")
   await quiet()
 
-  // ── beside the workshop: a column of its own, the card laid out in what is left
+  // ── beside the workshop: a floating card beside the workshop card, with `@` card ref chip and clean textarea
   await editCard(FERRY)
   await quiet()
   const place = () => one("#chat-page")!
   const key = () => one<HTMLButtonElement>('[aria-controls="chat-page"]')!
-  if (key().ariaExpanded !== "true") key().click()
+  if (key().ariaExpanded === "true") {
+    key().click()
+    await quiet()
+  }
+  key().click()
   await quiet()
   const [desk, column] = [box(".workshop-page"), box("#chat-page")]
   check(
-    place().dataset.place === "column" && !place().inert && desk.right <= column.left + 1,
-    `the conversation is a column beside the card: ${desk.right} | ${column.left}–${column.right}`,
+    place().dataset.place === "column" && !place().inert && desk.right < column.left,
+    `the conversation is a separate floating card beside the workshop: ${desk.right} | ${column.left}–${column.right}`,
+  )
+  check(
+    one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" &&
+      [...all(".chat-composer .tray .chip.ref")].some((el) => el.textContent.includes("渡口")),
+    "opening the companion attaches the card as a @ ref chip while keeping the textarea empty",
   )
   check(tab().page === "manuscript" && registry.get(held)?.id === talk, "the card keeps the stage, the talk goes on")
 

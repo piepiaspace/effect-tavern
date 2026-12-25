@@ -2,6 +2,7 @@
 import { historyOf } from "../history.ts"
 import { isTurnInput, type Turn } from "../journal.ts"
 import * as Log from "../log.ts"
+import { attachmentHashes } from "../prompt-input.ts"
 import type { ObjectId } from "../storage.ts"
 import {
   clampLimit,
@@ -96,15 +97,14 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
 export const createMemoryContextPort = (
   getLog: () => Log.Log<Turn>,
   bodies: ReadonlyMap<ObjectId, string>,
-): StoryContextPort => ({
-  ...createMemoryEvidencePort(getLog),
-  readNoteBodies: (hashes) => {
-    const live = new Set([...getLog().nodes.values()].flatMap(turnNoteHashes))
-    return new Map(
-      hashes.flatMap((h) => {
-        const body = live.has(h) ? bodies.get(h) : undefined
-        return body === undefined ? [] : [[h, body] as const]
-      }),
-    )
-  },
-})
+): StoryContextPort => {
+  const readLive = (ofNode: (n: Turn) => readonly ObjectId[]) => (hashes: readonly ObjectId[]) => {
+    const live = new Set([...getLog().nodes.values()].flatMap(ofNode))
+    return new Map(hashes.flatMap((h) => (live.has(h) && bodies.has(h) ? [[h, bodies.get(h)!] as const] : [])))
+  }
+  return {
+    ...createMemoryEvidencePort(getLog),
+    readNoteBodies: readLive(turnNoteHashes),
+    readAttachmentBodies: readLive((n) => attachmentHashes(n.input)),
+  }
+}

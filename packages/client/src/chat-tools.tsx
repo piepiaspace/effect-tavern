@@ -1,9 +1,15 @@
 // The foot of the free chat's composer: what can be put in (a text file), who answers (the mode, until the first line
 // fixes it), on which model, and, only once they are set, how hard it thinks and whether an Agent asks before it writes.
-import type { ChatMode, ChatSettings, ChatSettingsPatch, EffortLevel } from "@effect-tavern/runtime/src/chat.ts"
+import type {
+  ChatMode,
+  ChatModelPair,
+  ChatSettings,
+  ChatSettingsPatch,
+  EffortLevel,
+} from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import {
-  Menu,
+  Menu as ActionMenu,
   MenuCheckboxItem,
   MenuContent,
   MenuItem,
@@ -16,13 +22,18 @@ import {
   MenuTrigger,
 } from "@ui-sdk/solid/menu"
 import { ToolbarButton } from "@ui-sdk/solid/toolbar"
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
+import { read } from "./bridge.ts"
+import { modelOptions, pairKey, pairLabel, pairOf, staleModelOption } from "./connections.ts"
 import { Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { t } from "./i18n.ts"
-import { Attach, Bot, Check, Close, Next, Plus, Write } from "./icons.tsx"
+import { Attach, Bot, Check, Close, Model, Next, Plus, Write } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
-import { ModelPicker, type PopoverHandle } from "./model-picker.tsx"
+import { nameTable, providers } from "./library.ts"
+import { Menu, type MenuController, type Option } from "./menu.tsx"
+
+const FOLLOW = "follow"
 
 const Ticked = () => (
   <MenuItemIndicator keepMounted class="tick" aria-hidden="true">
@@ -60,16 +71,26 @@ export const ChatTools = (props: {
   pickMode: (mode: ChatMode) => void
   busy: boolean
   upload: () => void
-  models: PopoverHandle
+  models: MenuController<string>
 }) => {
+  const ps = read(providers)
+  const names = read(nameTable)
   const agent = () => props.settings.mode === "agent"
+  const nameOf = (pair: ChatModelPair | null | undefined) =>
+    pairLabel(ps(), pair ?? undefined, names().names) ?? t("settings.unset")
+  const activeModel = () => props.settings.model ?? props.inherited.model
+  const modelRows = createMemo<Option<string>[]>(() => [
+    { value: FOLLOW, label: t("chat.set.follow", { model: nameOf(props.inherited.model) }) },
+    ...modelOptions(ps(), names().names),
+  ])
+  const staleModel = createMemo(() => staleModelOption(ps(), props.settings.model ?? undefined, names().names))
   const effortName = () => {
     const known = EFFORTS.find(([level]) => level === props.settings.effort)
     return known && t(known[1])
   }
   return (
     <>
-      <Menu presentation="auto">
+      <ActionMenu presentation="auto">
         <ToolbarButton
           class="icon"
           aria-label={t("composer.more")}
@@ -106,7 +127,7 @@ export const ChatTools = (props: {
             </MenuCheckboxItem>
           </Show>
         </MenuContent>
-      </Menu>
+      </ActionMenu>
       <Show when={!props.locked}>
         <Segment<ChatMode>
           small
@@ -119,16 +140,26 @@ export const ChatTools = (props: {
           onPick={(mode) => props.pickMode(mode)}
         />
       </Show>
-      <ModelPicker
-        own={props.settings.model}
-        main={props.inherited.model}
-        busy={props.busy}
+      <Menu
+        pill
+        toolbar
+        side="top"
+        triggerClass="model-key"
         controller={props.models}
-        pick={(model) => props.patch({ model })}
+        value={props.settings.model ? pairKey(props.settings.model) : FOLLOW}
+        options={modelRows()}
+        stale={staleModel()}
+        home={props.inherited.model?.provider}
+        label={t("composer.modelIs", { model: nameOf(activeModel()) })}
+        triggerText={nameOf(activeModel())}
+        triggerGlyph={activeModel()?.model}
+        fallbackIcon={<Model aria-hidden="true" />}
+        tip={props.busy ? t("composer.nextTurn") : undefined}
+        onPick={(v) => props.patch({ model: v === FOLLOW ? null : pairOf(v) })}
       />
       <Show when={effortName()}>
         {(name) => (
-          <Menu presentation="auto">
+          <ActionMenu presentation="auto">
             <ToolbarButton
               class="tool-face set"
               aria-label={t("composer.effortIs", { level: name() })}
@@ -140,7 +171,7 @@ export const ChatTools = (props: {
             <MenuContent class="popup-list" side="top" align="start" sideOffset={8}>
               <EffortRows value={props.settings.effort} pick={(effort) => props.patch({ effort })} />
             </MenuContent>
-          </Menu>
+          </ActionMenu>
         )}
       </Show>
       <Show when={agent() && props.settings.autoApply}>

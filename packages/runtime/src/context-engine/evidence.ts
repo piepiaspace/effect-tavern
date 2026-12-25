@@ -77,6 +77,8 @@ export interface StoryEvidencePort {
 export interface StoryContextPort extends StoryEvidencePort {
   /** The bodies of this story's notes by hash; one no live node names is absent. */
   readonly readNoteBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
+  /** The bodies of this story's externalized attachments by hash; one no live node names is absent. */
+  readonly readAttachmentBodies?: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 }
 
 const encoder = new TextEncoder()

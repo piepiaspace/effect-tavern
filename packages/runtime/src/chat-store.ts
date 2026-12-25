@@ -15,6 +15,7 @@ import {
 } from "./chat.ts"
 import { ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
+import { attachmentHashes } from "./prompt-input.ts"
 import type { ChatCall, Filed } from "./session.ts"
 
 /** What a chat's holder files beside a change, in the same write: the model calls under the node they belong to, and
@@ -44,7 +45,8 @@ export interface ChatStoreJson {
   readonly grant?: ChatIncidentGrant
 }
 
-const named = (log: Log.Log<ChatTurn>): Set<ObjectId> => new Set([...log.nodes.values()].flatMap(chatTurnBlobHashes))
+const named = (log: Log.Log<ChatTurn>): Set<ObjectId> =>
+  new Set([...log.nodes.values()].flatMap((t) => [...chatTurnBlobHashes(t), ...attachmentHashes(t.input)]))
 
 /** A chat store held in memory, empty or from a chat saved as JSON, and saved again with `toJSON`; `calls` is every
  *  call filed, in order (what the server's call table would hold). */

@@ -71,7 +71,7 @@ export const toolRefSteps = (
 export const hasToolBlob = (db: Database, story: StoryId, hash: ObjectId): boolean =>
   db.query("select 1 from tool_ref where story = ?1 and hash = ?2 limit 1").get(story, hash) !== null
 
-/** Bodies by hash, of this chat's own blobs only: the blob is shared, the reading is not. */
+/** Bodies by hash, of this chat's own blobs (tool outputs, system prompts, and attachments): the blob is shared, the reading is not. */
 export const readToolBlobs = (
   db: Database,
   story: StoryId,
@@ -81,7 +81,10 @@ export const readToolBlobs = (
   const rows = db
     .query(
       `select hash, body from blob where hash in (select value from json_each(?2))
-       and exists (select 1 from tool_ref r where r.hash = blob.hash and r.story = ?1)`,
+       and (
+         exists (select 1 from tool_ref r where r.hash = blob.hash and r.story = ?1)
+         or exists (select 1 from attachment_ref r where r.hash = blob.hash and r.story = ?1)
+       )`,
     )
     .all(story, JSON.stringify(hashes)) as { hash: ObjectId; body: string }[]
   return new Map(rows.map((r) => [r.hash, r.body]))

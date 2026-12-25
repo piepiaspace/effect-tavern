@@ -9,6 +9,7 @@ import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icon
 import { OutsidePrefs } from "./outside.tsx"
 import { LoopbackPrefs } from "./loopback.tsx"
 import { SavedProxy } from "./providers.tsx"
+import { StoragePrefs } from "./storage-prefs.tsx"
 import { outsideEnabled, serverVersion, loadHost } from "./host-facts.ts"
 import { defaultProxy, nameTable } from "./library.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
@@ -117,7 +118,7 @@ export const General = () => {
       </header>
       <div class="detail-scroll scroller general-scroll">
         <div class="general-stage">
-          <div class="general-prefs">
+          <div class="general-prefs flex flex-col gap-3">
             <div class="general-group">
               <div class="general-pref-row">
                 <div class="general-pref-line">
@@ -184,6 +185,7 @@ export const General = () => {
                 </Show>
               </Show>
             </div>
+            <StoragePrefs />
           </div>
 
           <div class="general-plinth">
@@ -249,6 +251,7 @@ export const General = () => {
                 </div>
               </Show>
             </div>
+            <StoragePrefs />
           </div>
 
           <div class="general-links">

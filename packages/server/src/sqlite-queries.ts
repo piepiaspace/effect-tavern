@@ -46,7 +46,7 @@ export const unreachableBeforeAnchors = `${unreachableBeforeWrites}
   and not exists (select 1 from mutation_receipt where after_hash = blob.hash)
   and not exists (select 1 from card_draft where hash = blob.hash)`
 
-export const unreachable = `${unreferenced("anchor", "call_ref", "note_ref", "tool_ref")}
+export const unreachable = `${unreferenced("anchor", "call_ref", "note_ref", "tool_ref", "attachment_ref")}
  and not exists (select 1 from mutation_receipt where before_hash=blob.hash)
  and not exists (select 1 from mutation_receipt where after_hash=blob.hash)
  and not exists (select 1 from card_draft where base_hash=blob.hash)
@@ -111,6 +111,7 @@ export const gcStoryCollector = (story: number): Step =>
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story=?1
      union select hash from note_ref where story=?1
      union select hash from tool_ref where story=?1
+     union select hash from attachment_ref where story=?1
      union ${draftHashes("conversation=?1")}`,
     story,
   )
@@ -124,6 +125,7 @@ export const gcStoriesCollector = (idsJson: string, kind: "story" | "chat", card
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
      union select hash from note_ref where story in (select id from doomed)
      union select hash from tool_ref where story in (select id from doomed)
+     union select hash from attachment_ref where story in (select id from doomed)
      union ${draftHashes("conversation in (select id from doomed)")}`,
     idsJson,
     kind,
@@ -137,6 +139,7 @@ export const gcCardStoriesCollector = (card: string): Step =>
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
      union select hash from note_ref where story in (select id from doomed)
      union select hash from tool_ref where story in (select id from doomed)
+     union select hash from attachment_ref where story in (select id from doomed)
      union ${draftHashes("conversation in (select id from doomed)")}`,
     card,
   )

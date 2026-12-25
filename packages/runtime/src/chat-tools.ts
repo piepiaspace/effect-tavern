@@ -77,17 +77,21 @@ const ReadInput = Schema.Struct({
   offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 
-/** The paging tool over what `read` finds by hash (this run's outputs, then the conversation's kept ones). */
+/** The paging tool over what `read` finds by hash (this run's outputs, then the conversation's kept outputs and attachments). */
 const readOutputTool = (read: (hash: ObjectId) => string | undefined): LoopTool =>
   loopTool(
     ReadInput,
-    "Read a tool output that was too large to show whole, a page at a time, by the blob hash its excerpt names. " +
-      "Start at offset 0 (or leave it out) and continue from nextOffset until it is absent.",
+    "Read a large tool output or an omitted conversation attachment a page at a time, by the blob hash named in its " +
+      "excerpt or omitted attachment tag. Start at offset 0 (or leave it out) and continue from nextOffset until it is absent.",
     ({ hash, offset }) => {
       const text = read(hash)
       return Effect.succeed<ToolResult>(
         text === undefined
-          ? { ok: false, code: "not_found", message: `no output is kept under ${hash} in this conversation` }
+          ? {
+              ok: false,
+              code: "not_found",
+              message: `no output or attachment is kept under ${hash} in this conversation`,
+            }
           : { ok: true, value: pageOf(text, offset ?? 0) },
       )
     },

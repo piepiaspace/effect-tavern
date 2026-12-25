@@ -383,6 +383,14 @@ export const library = ({
       /** The stories (a card's, or every card's) that hold `q` on their head's line (data.ts `Hit`). The title is the
        *  client's to match. */
       search: (q: string, card?: string) => data.stories.search(card, q),
+      hasAttachment: (id: StoryId, hash: ObjectId): boolean => data.stories.hasAttachment(id, hash),
+      attachment: (id: StoryId, hash: ObjectId): string | undefined => data.stories.attachment(id, hash),
+      removeAttachment: (id: StoryId, node: NodeId, hash: ObjectId) => {
+        if (!exists(id)) throw new NoStory({ id })
+        if (sessions.peek(id)?.turn.busy) throw new Busy()
+        const removed = session(id).stripAttachment(node, hash)
+        return removed && { ok: true as const, ...removed }
+      },
       /** One story whole for export.ts: its row, the card it is of (and its theaters, to name the 小剧场), and its log
        *  tree; none when there is no story. A card gone from the shelf exports the prose alone. */
       export: (id: StoryId): Exported | undefined => {
@@ -423,11 +431,7 @@ export const library = ({
     hats: conn.hats,
     packs: {
       transfer: (body: unknown) => transferPack(data, body),
-      /** By name, the install's default marked. */
       list: (): (Layer & { default?: true })[] => data.packs.listMarked(),
-      /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
-       *  leaves the mark as it is. A pack's id may not be a rank's name: `from` says which row an item came from; nor
-       *  `base` or `harness`, the ranks of libraries before (sqlite-overlay.ts). */
       put: (value: unknown, rev?: string): (Layer & { default?: true })[] => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
         const id = "id" in rest ? rest.id : undefined
@@ -439,16 +443,11 @@ export const library = ({
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
         return data.packs.putAndList(r, mark, rev)
       },
-      /** A settings copy with its own checkpoint. */
       fork: (source: string, fallbackName?: string) =>
         data.packs.edit([source], true, ([old], nameFor) => {
           const name = old.name.trim() || fallbackName?.trim()
           if (!name) throw new InvalidRequest({ message: "a copy of an unnamed pack needs a name" })
-          const copy = {
-            ...old,
-            id: PackId.make(crypto.randomUUID()),
-            name: nameFor(name),
-          }
+          const copy = { ...old, id: PackId.make(crypto.randomUUID()), name: nameFor(name) }
           return { write: [copy], result: copy }
         }),
       del: data.packs.del,
@@ -458,24 +457,17 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
-    /** The install's recent transcript budget as resolved; a story's window rides its view (`CardView.window`). */
     budget: conn.budget,
     decision: conn.decision,
-    /** The model-name table in force (names.ts), cached per configVersion. */
     names: currentNames,
-    /** The same, brought up to models.dev's first; throws when it cannot be read. */
     pullNames: () => pull(data),
-    /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
     depots: depots({ data, shelf: cards, fetch, local: localDepot }),
-    /** One card by its own link: fetched once, through the same gate as a file, the link kept as its origin. A .zip
-     *  link is the card with its files; a text link carries none, so a card naming local files is refused. */
     importLink: async (url: string, { replace = false } = {}) => {
       const at = url.trim()
       const bytes = await readHttpsBytes(at, { fetch, code: "link-unreadable", maxBytes: BUNDLE_UPLOAD_BYTES })
       return cards.installFrom(bytesSource(bytes, at), { via: "link", url: at }, { replace })
     },
-    /** Read-only Stage 1 (`narrate`) Prompt Tree preview of a hat, card or story; no writes, no calls (library-preview.ts). */
     preview,
     personas: {
       list: data.personas.listMarked,
@@ -484,6 +476,18 @@ export const library = ({
       delAndList: data.personas.delAndList,
     },
     themes: { list: data.themes.listMarked, put: data.themes.putAndList, delAndList: data.themes.delAndList },
+    storage: {
+      stats: () => data.storage.stats(),
+      reclaim: (options: { readonly stripAttachmentsOlderThanDays?: number } = {}) => {
+        const skipStories = new Set<StoryId>()
+        for (const [id, entry] of sessions.entries()) if (entry.turn.busy) skipStories.add(id)
+        for (const id of chats.busyIds()) skipStories.add(id)
+        const { affectedStories, ...result } = data.storage.reclaim({ ...options, skipStories })
+        for (const id of affectedStories) if (!sessions.peek(id)?.turn.busy) sessions.delete(id)
+        chats.evict(affectedStories)
+        return result
+      },
+    },
   }
 }
 export type Library = ReturnType<typeof library>

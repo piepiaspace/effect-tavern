@@ -44,7 +44,7 @@ test("texts are named apart, quotes told from pastes, and each called by its fir
   assert.equal(one.text, "\n第一行\n第二行")
   assert.deepEqual(
     joinTexts([one, two, quote], [text("pasted.txt"), text("late.txt")]).map((a) => a.name),
-    ["pasted.txt", "pasted-2.txt", "quote.txt", "pasted-3.txt"],
+    ["pasted.txt", "pasted-2.txt", "quote.txt", "pasted-3.txt", "late.txt"],
   )
 })
 
@@ -131,4 +131,9 @@ test("a reload brings back the box and its waiting line, which then waits for th
     [registry.get(lines)[id], registry.get(queued)[id]],
     [line, { line: lineOf("下一句"), parked: true }],
   )
+  // After 7 days of inactivity, restore strips staged draft attachments while keeping typed text.
+  dropLine(id)
+  store.set("drafts", kept)
+  restoreDrafts(Date.now() + 8 * 86_400_000)
+  assert.deepEqual(registry.get(lines)[id], { ...emptyChatDraft, text: "写到一半" })
 })

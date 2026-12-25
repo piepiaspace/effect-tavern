@@ -89,7 +89,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(registry.get(draftSettings)[tab]?.externalMcp?.[0] === server()?.id, "the chat's draft mounts the server")
   setOpen(false)
   await quiet()
-  const box = [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].at(-1)!
+  const box = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
   type(box, "paint")
   await quiet()
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))

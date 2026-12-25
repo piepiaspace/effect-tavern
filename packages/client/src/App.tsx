@@ -20,6 +20,7 @@ import {
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createMemo, Errored, For, isPending, Loading, onSettled, Show } from "solid-js"
+import { storyAttachment } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { hasLatestViews, LatestViewSlot } from "./frontend/head-views.tsx"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
@@ -266,6 +267,10 @@ const Section = (props: {
           onRevise={busy() ? undefined : reviseHere}
           revising={isRevising(props.node.id) ? revised()?.field : undefined}
           eager={props.head}
+          loadAttachment={(hash) => {
+            const id = registry.get(stories)?.current
+            return id != null ? storyAttachment(id, hash) : Promise.reject(new Error())
+          }}
         />
         <Show
           when={isEditing(props.node.id)}

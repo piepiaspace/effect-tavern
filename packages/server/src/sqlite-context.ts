@@ -15,6 +15,7 @@ import {
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
+import { readAttachmentBodies } from "./sqlite-attachments.ts"
 import { readNoteBodies } from "./sqlite-notes.ts"
 import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 
@@ -152,6 +153,7 @@ type WindowRow = {
 
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
   readNoteBodies: (hashes) => readNoteBodies(db, storyId, hashes),
+  readAttachmentBodies: (hashes) => readAttachmentBodies(db, storyId, hashes),
 
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }

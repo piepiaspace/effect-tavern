@@ -1,5 +1,6 @@
+import { externalizeInput, hydrateInput } from "../../attachment-cas.ts"
 import { filled } from "../../prompt-input.ts"
-import { NodeId } from "../../ids.ts"
+import { NodeId, type ObjectId } from "../../ids.ts"
 import { Rejected, toRejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
@@ -122,14 +123,20 @@ export const narrationFor = (
   const pend = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<Frozen | undefined, TurnError> =>
     Effect.gen(function* () {
       const { parent, base, from, transition } = spec
-      const input = base ? spec.input : expandInput(spec.input, layer.names)
+      const rawInput = base ? spec.input : expandInput(spec.input, layer.names)
       const facts = spec.facts?.trim() ? spec.facts : undefined
       const supplied = spec.prose?.reply.some((p) => p.type === "text" && p.text) ? spec.prose : undefined
-      const said = filled(input)
+      const said = filled(rawInput)
       if (from !== "record" && !said && !spec.action && facts === undefined && !supplied)
         return yield* new Rejected({
           message: base ? `node ${base.id}: nothing to rerun` : "a turn needs input, an action, facts or prose",
         })
+      const attBodies = new Map<ObjectId, string>()
+      const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
+      const { stored: storedInput, resolved: input } = yield* Effect.try({
+        try: () => externalizeInput(rawInput, attBodies, readAtt),
+        catch: toRejected,
+      })
       if (parent !== null) {
         const p = turnOf(parent)
         if (p.over) return yield* new Rejected({ message: "terminal node cannot accept children" })
@@ -182,7 +189,7 @@ export const narrationFor = (
       const node: Omit<Turn, "id"> = {
         parent,
         seed: id,
-        input,
+        input: storedInput,
         ...(facts !== undefined && { facts }),
         ...(spec.stages && { commandStages: spec.stages }),
         frozenPlan: plan.stages,
@@ -208,7 +215,7 @@ export const narrationFor = (
         path,
         here,
         input,
-        said: transition ? { text: "" } : input,
+        said: transition ? { text: "" } : storedInput,
         boundary,
         openState,
         openEvents,
@@ -223,7 +230,7 @@ export const narrationFor = (
             transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
           const written = amendedParent ? Log.addWith(held.log, node, [amendedParent]) : Log.add(held.log, node)
           if (written[1].node!.id !== id) throw new Error(`node ${id}: the log handed out ${written[1].node!.id}`)
-          const added = commit(emit, written)
+          const added = commit(emit, written, attBodies.size ? attBodies : undefined)
           return (
             amendedParent
               ? emit({ kind: "change", head: parent!, revision: added.revision, node: project(turnOf(parent!)) })
@@ -393,13 +400,15 @@ export const narrationFor = (
       if (stages.narrate === "off") return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
       const path = chain(t.parent)
       const here = derived.at(path)
+      const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
+      const resolvedInput = hydrateInput(t.input, readAtt)
       const frozen = freeze({
         id: nodeId,
         from: "lookup",
         parent: t.parent,
         path,
         here,
-        input: t.input,
+        input: resolvedInput,
         said: t.passage ? { text: "" } : t.input,
         boundary: !!t.boundary,
         openState: here.settle(t).pre,

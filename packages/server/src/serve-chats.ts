@@ -115,6 +115,15 @@ export const chatDoors = (
         )
         .handle("incident", ({ params }) =>
           onChat(params.id, (id) => reply(() => chats.incident(id, nodeOf(params.node)))),
+        )
+        .handle("removeAttachment", ({ params }) =>
+          onChat(params.id, (id) =>
+            reply(() => {
+              const hash = params.hash
+              if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no attachment ${hash}`)
+              return chats.removeAttachment(id, nodeOf(params.node), hash)
+            }),
+          ),
         ),
     ),
     routes: [
@@ -138,6 +147,25 @@ export const chatDoors = (
             }
             const body = chats.blob(id, hash)
             if (body === undefined) return notFound(`chat ${id} names no blob ${hash}`)
+            return HttpServerResponse.text(body, {
+              headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
+            })
+          }),
+        ),
+      ),
+      route("GET", "/chats/:id/attachments/:hash", (request, params) =>
+        onChat(params["id"], (id) =>
+          reply(() => {
+            const hash = params["hash"] ?? ""
+            if (!Schema.is(ObjectId)(hash)) return notFound(`chat ${id} names no attachment ${hash}`)
+            const etag = `"${hash}"`
+            const cacheHeaders = { etag, "cache-control": "private, max-age=31536000, immutable" }
+            if (ifNoneMatchMatches(request.headers["if-none-match"], etag)) {
+              if (!chats.hasAttachment(id, hash)) return notFound(`chat ${id} names no attachment ${hash}`)
+              return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
+            }
+            const body = chats.attachment(id, hash)
+            if (body === undefined) return notFound(`chat ${id} names no attachment ${hash}`)
             return HttpServerResponse.text(body, {
               headers: { "content-type": "text/plain; charset=utf-8", ...cacheHeaders },
             })

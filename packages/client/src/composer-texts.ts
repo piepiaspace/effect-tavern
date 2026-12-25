@@ -2,10 +2,15 @@
 // box, and undo right after it (the next key, before anything else is typed) puts the words in the box after all; files are
 // read and taken up to the turn's limit; any card's words can go back into the box. Every one of these reaches the box
 // through its editor, so the browser's own undo steps over it.
-import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
+import type { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  attachmentBytes,
+  MAX_TURN_ATTACHMENT_BYTES,
+  type TextAttachment,
+} from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { TextEditorAdapter } from "@ui-sdk/solid/trigger-menu"
 import { type Key, t } from "./i18n.ts"
-import { fits, full, isLongPaste, named, pasted, readTextFile } from "./text-attachments.ts"
+import { fits, full, isLongPaste, named, pasted, readTextFile, usedBytes } from "./text-attachments.ts"
 import { notify } from "./toast.ts"
 
 export const composerTexts = (box: {
@@ -13,6 +18,7 @@ export const composerTexts = (box: {
   readonly set: (next: readonly TextAttachment[]) => void
   readonly field: () => HTMLTextAreaElement | undefined
   readonly editor: () => TextEditorAdapter | undefined
+  readonly load?: () => ((hash: ObjectId) => Promise<string>) | undefined
 }) => {
   /** The card the last paste became, and where in the box its words would have gone. */
   let last: { readonly item: TextAttachment; readonly start: number; readonly end: number } | undefined
@@ -25,10 +31,11 @@ export const composerTexts = (box: {
     paste: (text: string): boolean => {
       const field = box.field()
       last = undefined
-      if (!field || !isLongPaste(text) || full(box.held()) || !fits(text)) return false
-      const item = pasted(box.held(), text)
+      const held = box.held()
+      if (!field || !isLongPaste(text) || full(held) || !fits(text, held)) return false
+      const item = pasted(held, text)
       last = { item, start: field.selectionStart, end: field.selectionEnd }
-      box.set([...box.held(), item])
+      box.set([...held, item])
       return true
     },
     /** Something else was typed: undo is the browser's again. */
@@ -37,7 +44,7 @@ export const composerTexts = (box: {
     undo: (): boolean => {
       const was = last
       last = undefined
-      if (!was || !box.held().some((a) => a.name === was.item.name)) return false
+      if (!was || was.item.text === undefined || !box.held().some((a) => a.name === was.item.name)) return false
       write(was.item.text, was) // before the card goes: a store read while the field is being written puts its old words back
       drop(was.item)
       return true
@@ -46,8 +53,22 @@ export const composerTexts = (box: {
       const field = box.field()
       if (!field) return
       last = undefined
-      write(item.text, { start: field.selectionStart, end: field.selectionEnd })
-      drop(item)
+      if (item.text !== undefined) {
+        write(item.text, { start: field.selectionStart, end: field.selectionEnd })
+        drop(item)
+        return
+      }
+      const loader = box.load?.()
+      if (!item.hash || !loader) return
+      void loader(item.hash).then(
+        (text) => {
+          const cur = box.field()
+          if (!cur || !box.held().some((a) => a.name === item.name)) return
+          write(text, { start: cur.selectionStart, end: cur.selectionEnd })
+          drop(item)
+        },
+        () => refuse("common.loadFailed"),
+      )
     },
     files: async (files: readonly File[]): Promise<void> => {
       const read = await Promise.all(files.map(async (file) => ({ file, text: await readTextFile(file) })))
@@ -55,6 +76,8 @@ export const composerTexts = (box: {
       for (const { file, text } of read) {
         if ("refused" in text) refuse(text.refused)
         else if (full(next)) return (box.set(next), refuse("composer.fileTooMany"))
+        else if (usedBytes(next) + attachmentBytes({ name: file.name, ...text }) > MAX_TURN_ATTACHMENT_BYTES)
+          return (box.set(next), refuse("composer.fileTooLarge"))
         else next = [...next, named(next, file, text)]
       }
       box.set(next)

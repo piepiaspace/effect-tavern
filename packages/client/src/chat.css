@@ -130,8 +130,8 @@
 .chat-page[inert] {
   visibility: hidden;
 }
-/* Beside the card in the workshop (workshop-companion.tsx): a column of the stage, the card laid out in what is left;
-   under 72rem a drawer over it. The page is a stage of its own width there, so what follows the stage follows it. */
+/* Beside the card in the workshop (workshop-companion.tsx): on desktop (72rem+), two independent floating rounded
+   cards over the `--surface-0` canvas with a draggable breathing seam; under 72rem a drawer over it. */
 .chat-page:is([data-place="column"], [data-place="drawer"]) {
   container: stage / inline-size;
   inset-inline-start: auto;
@@ -140,15 +140,104 @@
     outline: none;
   }
 }
-.stage-card:has(> .chat-page[data-place="column"]:not([inert])) {
-  > .workshop-page {
-    inset-inline-end: var(--companion);
-    container: stage / inline-size;
+.companion-key[data-pressed] {
+  border-radius: var(--radius-pill);
+  background: var(--alpha-2);
+  color: var(--ink);
+}
+.companion-resizer {
+  position: absolute;
+  inset-block: var(--space-4);
+  inset-inline-end: var(--companion);
+  width: var(--space-2);
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: 38%;
+    left: 50%;
+    width: 3px;
+    translate: -50% 0;
+    border-radius: var(--radius-pill);
+    background: var(--alpha-3);
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease);
+  }
+  &:focus-visible::after,
+  &:active::after {
+    opacity: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    &:hover::after {
+      opacity: 1;
+    }
   }
 }
-.chat-page[data-place="column"] {
-  width: var(--companion);
-  background: var(--surface-2);
+@media (width >= 72rem) {
+  .stage-card {
+    &:has(> .chat-page[data-place="column"]:not([inert])) {
+      background: transparent;
+      box-shadow: none;
+      border-radius: 0;
+      corner-shape: round;
+      overflow: visible;
+      > .workshop-page {
+        inset-inline-end: calc(var(--companion) + var(--space-2));
+        border-radius: var(--smooth-dialog);
+        corner-shape: var(--corner);
+        box-shadow: var(--shadow-2);
+        overflow: hidden;
+        container: stage / inline-size;
+      }
+    }
+    > .workshop-page {
+      transition: inset-inline-end var(--dur-3) var(--ease);
+    }
+    &[data-companion-resizing] {
+      user-select: none;
+      cursor: col-resize;
+      > .workshop-page,
+      > .chat-page[data-place="column"] {
+        transition: none;
+      }
+    }
+  }
+  .chat-page[data-place="column"] {
+    width: var(--companion);
+    border-radius: var(--smooth-dialog);
+    corner-shape: var(--corner);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-1);
+    overflow: hidden;
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity var(--dur-2) var(--ease),
+      translate var(--dur-3) var(--ease);
+    &[inert] {
+      opacity: 0;
+      translate: var(--space-3) 0;
+      box-shadow: none;
+      pointer-events: none;
+      transition:
+        opacity var(--dur-2) var(--ease),
+        translate var(--dur-3) var(--ease),
+        visibility 0s var(--dur-3);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stage-card > .workshop-page,
+    .chat-page[data-place="column"] {
+      transition: none;
+    }
+    .chat-page[data-place="column"][inert] {
+      translate: 0 0;
+      transition: none;
+    }
+  }
 }
 .chat-page[data-place="drawer"] {
   z-index: 4;
@@ -162,9 +251,6 @@
       translate var(--dur-4) var(--ease),
       visibility 0s var(--dur-4);
   }
-}
-.chat-page[data-place="column"] > .chat-main::after {
-  background: linear-gradient(to top, var(--surface-2) var(--lift), transparent 100%);
 }
 .chat-main {
   position: relative;

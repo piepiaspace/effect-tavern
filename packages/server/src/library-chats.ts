@@ -401,6 +401,23 @@ export const chatLibrary = ({
     hasBlob: (id: StoryId, hash: ObjectId): boolean => data.chats.hasBlob(id, hash),
     /** A blob this chat's nodes name, whole; none for a hash it does not name. */
     blob: (id: StoryId, hash: ObjectId): string | undefined => data.chats.blobs(id, [hash]).get(hash),
+    hasAttachment: (id: StoryId, hash: ObjectId): boolean => data.chats.hasAttachment(id, hash),
+    attachment: (id: StoryId, hash: ObjectId): string | undefined => data.chats.attachment(id, hash),
+    removeAttachment: (id: StoryId, node: NodeId, hash: ObjectId) => {
+      if (held.peek(id)?.gate.current) throw new Busy()
+      const h = open(id)
+      const removed = h.session.stripAttachment(node, hash)
+      if (!removed) throw new NoChat({ message: `chat ${id} node ${node} has no attachment ${hash}` })
+      const fresh = data.chats.get(id)
+      if (fresh) h.meta = fresh
+      return { ok: true as const, ...removed }
+    },
+    busyIds: (): StoryId[] => holders().flatMap((h) => (h.id !== undefined && h.gate.current ? [h.id] : [])),
+    evict: (ids: readonly StoryId[]) => {
+      for (const id of ids) {
+        if (!held.peek(id)?.gate.current) held.delete(id)
+      }
+    },
     /** One chat whole for export-chat.ts: its row, its log tree, the blobs its nodes name; none when it is no chat. */
     exported: (id: StoryId): ExportedChat | undefined => {
       const chat = data.chats.get(id)

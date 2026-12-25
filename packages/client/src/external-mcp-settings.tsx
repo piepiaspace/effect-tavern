@@ -35,7 +35,7 @@ import {
   withTools,
 } from "./external-mcp.ts"
 import { t, type Words, words } from "./i18n.ts"
-import { Caret, Key, Plus, Refresh, Trash, Warning } from "./icons.tsx"
+import { Caret, Key, Plus, Refresh, Settings as Gear, Trash, Warning } from "./icons.tsx"
 import { secrets } from "./library.ts"
 import { SavedProxy } from "./providers.tsx"
 import { notify } from "./toast.tsx"
@@ -105,13 +105,16 @@ export const ExternalMcp = (props: Pane) => {
 const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
   const vault = read(secrets)
   const [vaultOpen, setVaultOpen] = createSignal(false)
+  const [reqOpen, setReqOpen] = createSignal(false)
   const [urlError, setUrlError] = createSignal<Words | null>(null)
   const [headerError, setHeaderError] = createSignal<Words | null>(null)
   const id = () => props.server.id
+  const asking = () => isAsking(id())
   const save = async (edit: (p: ExternalMcpPayload) => ExternalMcpPayload) => {
     if (!(await editExternalMcp(id(), edit))) throw new Error("save")
   }
   const pick = (edit: (p: ExternalMcpPayload) => ExternalMcpPayload) => void save(edit).catch(saveFail)
+  const refresh = () => void refreshExternalMcp(id()).then((ok) => !ok && saveFail())
   const refuse = (error: unknown) => {
     saveFail()
     throw error
@@ -143,6 +146,13 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
       await save((p) => (next ? { ...p, header: next } : without(p, "header"))).catch(refuse)
     },
   })
+  const proxyTag = () => {
+    const p = props.server.proxy
+    if (p === undefined) return undefined
+    if (p === false) return t("providers.proxyDirect")
+    if (p === "system") return t("providers.proxySystem")
+    return t("providers.proxyCustom")
+  }
   const remove = () => void removeExternalMcp(id()).catch(() => notify.error(t("common.deleteFailed")))
   return (
     <>
@@ -156,6 +166,9 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
           onFailed={saveFail}
         />
         <span class="spacer" />
+        <Tip class="icon sm" label={t("externalMcp.refresh")} disabled={asking()} onClick={refresh}>
+          <Refresh />
+        </Tip>
         <Tip
           class="icon sm"
           label={t("externalMcp.delete")}
@@ -168,22 +181,33 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
         <div class="flex flex-col gap-2">
           <div class="block-title">
             <h3>{t("externalMcp.url")}</h3>
+            <Show when={props.server.header || proxyTag()}>
+              <div class="right">
+                <Show when={props.server.header}>{(h) => <span class="tag clip">{h()}</span>}</Show>
+                <Show when={proxyTag()}>{(p) => <span class="tag">{p()}</span>}</Show>
+              </div>
+            </Show>
           </div>
-          <div class="input-box">
-            <input
-              type="url"
-              inputmode="url"
-              autocomplete="off"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              value={url.text()}
-              aria-label={t("externalMcp.url")}
-              aria-invalid={urlError() ? "true" : undefined}
-              onInput={(e) => (setUrlError(null), url.onInput(e))}
-              onChange={url.onChange}
-              onBlur={url.onBlur}
-            />
+          <div class="row">
+            <div class="input-box grow">
+              <input
+                type="url"
+                inputmode="url"
+                autocomplete="off"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                value={url.text()}
+                aria-label={t("externalMcp.url")}
+                aria-invalid={urlError() ? "true" : undefined}
+                onInput={(e) => (setUrlError(null), url.onInput(e))}
+                onChange={url.onChange}
+                onBlur={url.onBlur}
+              />
+            </div>
+            <Tip class="icon boxed" label={t("externalMcp.requestSettings")} onClick={() => setReqOpen(true)}>
+              <Gear />
+            </Tip>
           </div>
           <FieldError text={urlError()?.text()} />
         </div>
@@ -210,7 +234,22 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
               <Key />
             </Tip>
           </div>
-          <Show when={props.server.secret}>
+        </div>
+        <div class="setting-card mcp-trust-card">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
+            <Switch
+              label={t("externalMcp.trusted")}
+              on={!!props.server.trusted}
+              onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
+            />
+          </div>
+        </div>
+        <Tools server={props.server} onPick={pick} />
+      </div>
+      <Drawer open={reqOpen()} label={t("externalMcp.requestSettings")} onClose={() => setReqOpen(false)}>
+        <div class="drawer-body scroller">
+          <div class="flex flex-col gap-2">
             <label class="field-group">
               <span class="label">{t("externalMcp.header")}</span>
               <div class="input-box sm">
@@ -222,6 +261,7 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
                   spellcheck="false"
                   value={header.text()}
                   placeholder="Authorization"
+                  disabled={!props.server.secret}
                   aria-invalid={headerError() ? "true" : undefined}
                   onInput={(e) => (setHeaderError(null), header.onInput(e))}
                   onChange={header.onChange}
@@ -230,22 +270,13 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
               </div>
             </label>
             <FieldError text={headerError()?.text()} />
-          </Show>
-        </div>
-        <SavedProxy
-          value={props.server.proxy}
-          save={(proxy) => save((p) => (proxy === undefined ? without(p, "proxy") : { ...p, proxy }))}
-        />
-        <div class="flex items-center justify-between gap-3 min-h-control">
-          <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
-          <Switch
-            label={t("externalMcp.trusted")}
-            on={!!props.server.trusted}
-            onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
+          </div>
+          <SavedProxy
+            value={props.server.proxy}
+            save={(proxy) => save((p) => (proxy === undefined ? without(p, "proxy") : { ...p, proxy }))}
           />
         </div>
-        <Tools server={props.server} onPick={pick} />
-      </div>
+      </Drawer>
       <Drawer open={vaultOpen()} label={t("common.vault")} onClose={() => setVaultOpen(false)}>
         <VaultDrawer for={undefined} onClose={() => setVaultOpen(false)} />
       </Drawer>
@@ -261,7 +292,6 @@ const Tools = (props: {
   const asking = () => isAsking(props.server.id)
   const isOn = (name: string) => !props.server.off?.includes(name)
   const allOn = () => tools().every((x) => isOn(x.name))
-  const refresh = () => void refreshExternalMcp(props.server.id).then((ok) => !ok && saveFail())
   return (
     <Collapsible class="flex flex-col gap-2" defaultOpen aria-busy={asking() ? "true" : undefined}>
       <div class="block-title">
@@ -286,15 +316,9 @@ const Tools = (props: {
               {t(allOn() ? "externalMcp.allOff" : "externalMcp.allOn")}
             </button>
           </Show>
-          <Tip class="icon sm" label={t("externalMcp.refresh")} disabled={asking()} onClick={refresh}>
-            <Refresh />
-          </Tip>
           <Show when={tools().length}>
-            <CollapsibleTrigger
-              class="icon sm [&_svg]:transition-transform [&[data-open]_svg]:rotate-180"
-              aria-label={t("externalMcp.toolList")}
-            >
-              <Caret aria-hidden="true" />
+            <CollapsibleTrigger class="icon sm mcp-fold" aria-label={t("externalMcp.toolList")}>
+              <Caret trigger="none" aria-hidden="true" />
             </CollapsibleTrigger>
           </Show>
         </div>
@@ -306,28 +330,31 @@ const Tools = (props: {
           </p>
         )}
       </Show>
-      <CollapsiblePanel>
-        <ul class="flex flex-col gap-1">
+      <CollapsiblePanel class="mcp-tools-panel">
+        <ul class="mcp-tool-list">
           <For each={tools()} keyed={(x) => x.name}>
             {(tool) => {
               const title = () => tool().title?.trim() || tool().name
+              const rawName = () => (tool().title?.trim() && tool().title?.trim() !== tool().name ? tool().name : null)
+              const on = () => isOn(tool().name)
               return (
-                <li class="flex items-center gap-3 min-h-control py-1">
-                  <div class="flex flex-col flex-1 min-w-0 gap-0.5">
-                    <span class={isOn(tool().name) ? "text-body truncate text-ink" : "text-body truncate text-ink-3"}>
-                      {title()}
-                    </span>
+                <li class={{ "mcp-tool-card": true, off: !on() }}>
+                  <div class="mcp-tool-copy">
+                    <div class="mcp-tool-head">
+                      <span class="mcp-tool-title truncate">{title()}</span>
+                      <Show when={rawName()}>{(raw) => <span class="tag soft clip">{raw()}</span>}</Show>
+                    </div>
                     <Show when={tool().description?.trim()}>
                       {(text) => <span class="text-footnote text-ink-3 line-clamp-2 wrap-anywhere">{text()}</span>}
                     </Show>
                   </div>
                   <Switch
                     label={title()}
-                    on={isOn(tool().name)}
+                    on={on()}
                     onFlip={() => {
                       const { name } = tool()
-                      const on = !isOn(name)
-                      props.onPick((p) => withTools(p, [name], on))
+                      const next = !isOn(name)
+                      props.onPick((p) => withTools(p, [name], next))
                     }}
                   />
                 </li>

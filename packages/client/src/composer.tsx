@@ -1,15 +1,14 @@
-// The story's composer, in the box it shares with the free chat (composer-box.tsx). The tray holds the note to the
-// narrator (a word that goes with the line, or alone) and the entries invoked for this turn; the foot, `+` (the snippets,
-// the entries and a text file, or / on an empty box), the card's format keys and the note's own key.
+// The story's composer, in the compact single-line box it shares with the free chat (composer-box.tsx). At rest it is
+// one row (`+`, line, Send); format keys expand smoothly above the line in the tray while typing or focused, alongside
+// the note strip and invoked entries, and the out-of-character note entry lives inside `+` (`InvocationMenu`).
 import type { Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { CommandItem, CommandSeparator } from "@ui-sdk/solid/command"
 import { createFileInputController } from "@ui-sdk/solid/file-input"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
-import { Toggle } from "@ui-sdk/solid/toggle"
-import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
+import { storyAttachment } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { ComposerBox } from "./composer-box.tsx"
 import {
@@ -27,7 +26,7 @@ import {
   revising,
   updateComposition,
 } from "./composition.ts"
-import { Check, Close, Insert, Plus, Record, Stop } from "./icons.tsx"
+import { Check, Close, Insert, Plus, Stop } from "./icons.tsx"
 import { imeController, keepFocus } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { InvocationMenu } from "./invocation-menu.tsx"
@@ -38,7 +37,7 @@ import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
-import { preparing } from "./library.ts"
+import { preparing, stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
 import { log, working } from "./turn-state.ts"
@@ -49,6 +48,8 @@ import { t } from "./i18n.ts"
 export const Composer = () => {
   const busy = read(working)
   const preheating = read(preparing)
+  const lib = read(stories)
+  const storyId = () => lib()?.current ?? null
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
@@ -83,7 +84,12 @@ export const Composer = () => {
   // the snippets menu: opened by a press it keeps the hand in the box; opened from the keyboard (`/`, or Enter on its
   // button) its search field takes the focus
   const menu = createPopoverController()
+  const [menuOpen, setMenuOpen] = createSignal(false)
   const [menuKeyboard, setMenuKeyboard] = createSignal(false)
+  const [focused, setFocused] = createSignal(false)
+  const [formatFocus, setFormatFocus] = createSignal(false)
+  // Format keys stay above the input and collapse cleanly at rest so mobile thumbs never graze them.
+  const formatOpen = () => keys().length > 0 && (focused() || formatFocus() || text().length > 0 || menuOpen())
   // a pick puts the hand where its words went (`put`, `choose`); a menu dismissed with the hand in its field gives it
   // back to the line. The popover itself moves no focus on closing.
   let picked = false
@@ -93,6 +99,7 @@ export const Composer = () => {
     void menu.open()
   }
   const menuChanged = (open: boolean) => {
+    setMenuOpen(open)
     if (open) picked = false
     if (!open && !picked && document.activeElement?.closest("#snippets")) box?.focus()
   }
@@ -130,8 +137,9 @@ export const Composer = () => {
     picked = true
     menu.close()
     const v = note ? noteText() : text()
-    const a = el?.selectionStart ?? v.length
-    const b = el?.selectionEnd ?? a
+    const active = el && document.activeElement === el
+    const a = active ? (el.selectionStart ?? v.length) : v.length
+    const b = active ? (el.selectionEnd ?? a) : a
     const inner = v.slice(a, b)
     const before = expand(s.text, view()?.layer?.names)
     const after = s.after ? expand(s.after, view()?.layer?.names) : ""
@@ -185,6 +193,7 @@ export const Composer = () => {
   return (
     <>
       <ComposerBox
+        compact
         text={text()}
         onText={(v) => updateComposition({ text: v })}
         texts={model().attachments}
@@ -198,7 +207,9 @@ export const Composer = () => {
         stop={() => void turn.stop()}
         recall={recall}
         files={files}
+        loadAttachment={storyId() !== null ? (hash) => storyAttachment(storyId()!, hash) : undefined}
         boxRef={(el) => (box = el)}
+        onFocus={setFocused}
         revising={revised()}
         next={(() => {
           const n = next()
@@ -270,118 +281,119 @@ export const Composer = () => {
           </div>
         }
         chips={
-          <Show when={selected().length > 0}>
-            <div class="tray-item">
-              <div class="tray-chips">
-                <For each={selected()} keyed={(i) => i.resourceId}>
-                  {(item) => (
-                    <button
-                      type="button"
-                      class="chip invocation"
-                      aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
-                      onPointerDown={keepFocus}
-                      onClick={() => {
-                        const id = item().resourceId
-                        registry.update(composition, (d) => removeInvocation(d, id))
-                      }}
-                    >
-                      {item().title || t("prompts.untitled")}
-                      <Close />
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-          </Show>
-        }
-        tools={
           <>
-            <Popover controller={menu} onOpenChange={menuChanged}>
-              {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
-                press would count as one outside the menu and its click would open it again */}
-              <ToolbarButton
-                class="icon"
-                aria-label={t("composer.snippets")}
-                data-tip={t("composer.snippets")}
-                data-tip-key="/"
-                onPointerDown={(e: PointerEvent) => {
-                  setMenuKeyboard(false)
-                  keepFocus(e)
+            <Show when={selected().length > 0}>
+              <div class="tray-item">
+                <div class="tray-chips">
+                  <For each={selected()} keyed={(i) => i.resourceId}>
+                    {(item) => (
+                      <button
+                        type="button"
+                        class="chip invocation"
+                        aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
+                        onPointerDown={keepFocus}
+                        onClick={() => {
+                          const id = item().resourceId
+                          registry.update(composition, (d) => removeInvocation(d, id))
+                        }}
+                      >
+                        {item().title || t("prompts.untitled")}
+                        <Close />
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+            <Show when={keys().length > 0}>
+              <div
+                class={{ "tray-item": true, "format-tray": true, closed: !formatOpen() }}
+                inert={!formatOpen()}
+                onFocusIn={() => setFormatFocus(true)}
+                onFocusOut={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFormatFocus(false)
                 }}
-                onKeyDown={(e: KeyboardEvent) => {
-                  if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") setMenuKeyboard(true)
-                }}
-                render={(part) => <PopoverTrigger {...part} />}
               >
-                <Plus />
-              </ToolbarButton>
-              <PopoverContent
-                id="snippets"
-                class="snippets"
-                aria-label={t("composer.snippets")}
-                anchor=".composer .box"
-                side="top"
-                align="start"
-                sideOffset={8}
-                initialFocus="none"
-                finalFocus="none"
-              >
-                <InvocationMenu
-                  keyboard={menuKeyboard()}
-                  quick={
-                    <>
-                      <Items of={inStory()} />
-                      <Show when={inStory().length > 0 && toNarrator().length > 0}>
-                        <CommandSeparator class="rule" />
-                      </Show>
-                      <Items of={toNarrator()} />
-                    </>
-                  }
-                  insert={(id) => {
-                    const s = quick().find((x) => x.id === id)
-                    if (s) insert(s)
-                  }}
-                  upload={() => {
-                    picked = true
-                    menu.close()
-                    files.open()
-                  }}
-                  choose={(item) => {
-                    registry.update(composition, (d) => addInvocation(d, item))
-                    picked = true
-                    menu.close()
-                    requestAnimationFrame(() => box?.focus())
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
-            <Toggle
+                <div class="tray-inner">
+                  <div class="format-bar">
+                    <For each={keys()} keyed={(k) => k.id}>
+                      {(k) => (
+                        <button
+                          type="button"
+                          class="chip format-key"
+                          onPointerDown={keepFocus}
+                          onClick={() => insert(k())}
+                        >
+                          {k().label}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </div>
+            </Show>
+          </>
+        }
+        lead={
+          <Popover controller={menu} onOpenChange={menuChanged}>
+            {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
+              press would count as one outside the menu and its click would open it again */}
+            <PopoverTrigger
               class="icon"
-              aria-label={t("composer.note")}
-              data-tip=""
-              pressed={toNarratorOn()}
-              onPointerDown={keepFocus}
-              onPressedChange={(on, details) => {
-                // open with words in it, the key leads to them; only × gives them up
-                if (!on && noteText()) {
-                  details.cancel()
-                  insert({ text: "", note: true })
-                  return
-                }
-                if (!on) closeNote()
-                else insert({ text: "", note: true })
+              aria-label={t("composer.snippets")}
+              data-tip={t("composer.snippets")}
+              data-tip-key="/"
+              onPointerDown={(e: PointerEvent) => {
+                setMenuKeyboard(false)
+                keepFocus(e)
+              }}
+              onKeyDown={(e: KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") setMenuKeyboard(true)
               }}
             >
-              <Record />
-            </Toggle>
-            <For each={keys()} keyed={(k) => k.id}>
-              {(k) => (
-                <ToolbarButton class="chip format-key" onPointerDown={keepFocus} onClick={() => insert(k())}>
-                  {k().label}
-                </ToolbarButton>
-              )}
-            </For>
-          </>
+              <Plus />
+            </PopoverTrigger>
+            <PopoverContent
+              id="snippets"
+              class="snippets"
+              aria-label={t("composer.snippets")}
+              anchor=".composer .box"
+              side="top"
+              align="start"
+              sideOffset={8}
+              initialFocus="none"
+              finalFocus="none"
+            >
+              <InvocationMenu
+                keyboard={menuKeyboard()}
+                quick={
+                  <>
+                    <Items of={inStory()} />
+                    <Show when={inStory().length > 0 && toNarrator().length > 0}>
+                      <CommandSeparator class="rule" />
+                    </Show>
+                    <Items of={toNarrator()} />
+                  </>
+                }
+                insert={(id) => {
+                  const s = quick().find((x) => x.id === id)
+                  if (s) insert(s)
+                }}
+                note={() => insert({ text: "", note: true })}
+                upload={() => {
+                  picked = true
+                  menu.close()
+                  files.open()
+                }}
+                choose={(item) => {
+                  registry.update(composition, (d) => addInvocation(d, item))
+                  picked = true
+                  menu.close()
+                  requestAnimationFrame(() => box?.focus())
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         }
         keys={
           <>

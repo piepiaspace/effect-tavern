@@ -477,7 +477,7 @@ test("a talk beside the workshop is a place of its own: the tab's address, line 
   const { id } = tab()
   setHomeDraft(id, lineOf("自己的话"))
   await editCard(CardId.make("b"))
-  talkBeside("看看这张卡")
+  talkBeside({ line: "看看这张卡" })
   assert.deepEqual(
     [tab().page, tab().chat, tab().beside, conversationOf(tab())],
     ["manuscript", "draft", "draft", "draft"],
@@ -485,7 +485,7 @@ test("a talk beside the workshop is a place of its own: the tab's address, line 
   assert.equal(draftKeyOf(tab()), besideDraft(id))
   assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡")
   assert.equal(registry.get(draftSettings)[besideDraft(id)]?.mode, "agent")
-  talkBeside("看看这张卡")
+  talkBeside({ line: "看看这张卡" })
   assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡", "handed over twice, said once")
   // a reload brings the talk back with what is typed in it, apart from the tab's own
   const saved = {

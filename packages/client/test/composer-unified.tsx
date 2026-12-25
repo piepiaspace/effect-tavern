@@ -165,25 +165,23 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   check($$(".composer .tool-face.set").length === 1, "whose own key turns it off")
 
-  // The model, searched for and picked in the foot.
-  $(".composer .model-key")!.click()
+  // The model menu uses the shared Menu + createSelectController, opened via trigger or `/model`.
+  await type("/model")
+  await until(() => rows().length === 1)
+  await key({ key: "Enter" })
   check(
-    await until(() => $$(".model-pop .item").length === 3),
-    `every model of a connection: ${names(".model-pop .item").join(", ")}`,
+    await until(() => $$(".popup-list .item").length === 3),
+    `/model opens the shared Menu via controller: ${names(".popup-list .item").join(", ")}`,
   )
-  const search = $<HTMLInputElement>(".model-pop input")!
-  search.value = "small"
-  search.dispatchEvent(new InputEvent("input", { bubbles: true }))
-  await until(() => $$(".model-pop .item").filter((r) => r.getClientRects().length).length === 1)
-  $$(".model-pop .item")
-    .find((r) => r.getClientRects().length)!
+  $$(".popup-list .item")
+    .find((r) => r.textContent.includes("tide-small"))!
     .click()
   check(await until(() => $(".composer .model-key")!.textContent.includes("tide-small")), "the pick is on the key")
   await quiet()
   // back on the main model: a named connection would be called over the network
   $(".composer .model-key")!.click()
-  await until(() => $$(".model-pop .item").length === 3)
-  $$(".model-pop .item")[0].click()
+  await until(() => $$(".popup-list .item").length === 3)
+  $$(".popup-list .item")[0].click()
   check(await until(() => $(".composer .model-key")!.textContent.includes("tide-large")), "or follows the main one")
   await quiet()
 
@@ -197,8 +195,11 @@ runBrowserFixture(async ({ check, post }) => {
   await until(() => registry.get(turns).length === 1)
   const sent = registry.get(turns)[0]?.input
   check(
-    sent?.attachments?.[0]?.text === "title: 旧卡\n" && sent.refs?.[0]?.id === "tower",
-    `the text and the reference are the turn's input: ${JSON.stringify(sent)}`,
+    sent?.attachments?.[0]?.name === "old-card.yaml" &&
+      typeof sent.attachments[0].hash === "string" &&
+      sent.attachments[0].text === undefined &&
+      sent.refs?.[0]?.id === "tower",
+    `the attachment lands as a CAS header with its reference: ${JSON.stringify(sent)}`,
   )
   check(
     names(".spoke .text-card .title").join() === "old-card.yaml" && $$(".spoke .chip.invocation").length === 1,
@@ -297,18 +298,31 @@ runBrowserFixture(async ({ check, post }) => {
     document.getElementById("root")!,
   )
   await quiet()
-  const format = () => $$(".composer .tools .format-key")
+  // The story's: single-line at rest, format keys collapse until focus/typing, note opens from the `+` menu.
+  const formatTray = () => $(".composer .format-tray")!
+  const format = () => $$(".composer .format-bar .format-key")
   check(
-    format().length === 2 && format().every((k) => k.checkVisibility()) && document.activeElement !== line(),
-    "the format keys stand without the focus",
+    format().length === 2 && formatTray().classList.contains("closed") && document.activeElement !== line(),
+    "the format bar stays collapsed at rest before focus",
   )
   await type("她说")
+  check(
+    await until(() => !formatTray().classList.contains("closed") && format().every((k) => k.checkVisibility())),
+    "focusing and typing opens the format bar above the input",
+  )
   format()[0].click()
   await quiet()
   check(line().value === "她说「」" && line().selectionStart === 3, `a format key writes at the caret: ${line().value}`)
   check($(".composer .tray-item.closed textarea.note"), "the note stands closed until it is asked for")
-  named(t("composer.note"))!.click()
-  check(await until(() => document.activeElement?.matches("textarea.note")), "the note's key opens it, the hand in it")
+  named(t("composer.snippets"))!.click()
+  check(
+    await until(() => $$("#snippets .item").some((i) => i.textContent.includes(t("composer.note")))),
+    "the + menu lists the out-of-character note entry",
+  )
+  $$("#snippets .item")
+    .find((i) => i.textContent.includes(t("composer.note")))!
+    .click()
+  check(await until(() => document.activeElement?.matches("textarea.note")), "picking note opens it, the hand in it")
   await quiet()
   await paste(scroll(30))
   check(registry.get(composition).attachments.length === 1, "a story's line carries texts too")

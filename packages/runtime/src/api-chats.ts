@@ -6,7 +6,7 @@
 import { Schema } from "effect"
 import { HttpApiGroup } from "effect/http-api"
 import { del, get, ok, patch, post, strictStruct } from "./api-route.ts"
-import { ChatSettingsPatch } from "./chat.ts"
+import { ChatSettingsPatch, type ChatTurn } from "./chat.ts"
 import { ChatWireAnswer, ChatStop, type ChatStopped, type ChatTimeline } from "./chat-protocol.ts"
 import { StoryId } from "./ids.ts"
 import type { ChatRow, Hit } from "./library.ts"
@@ -35,6 +35,12 @@ export interface ChatPatched {
   readonly revision: Revision
 }
 
+export interface ChatAttachmentRemovedResult {
+  readonly ok: true
+  readonly node: ChatTurn
+  readonly revision: Revision
+}
+
 export const ChatIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 
 export const ChatsGroup = HttpApiGroup.make("chats")
@@ -48,3 +54,4 @@ export const ChatsGroup = HttpApiGroup.make("chats")
   .add(post("answer", "/chats/:id/answers", ok<{ answered: boolean }>(), { payload: ChatWireAnswer }))
   .add(get("calls", "/chats/:id/nodes/:node/calls", ok<readonly ChatCall[]>()))
   .add(post("incident", "/stories/:id/nodes/:node/incident", ok<{ chat: ChatRow }>()))
+  .add(del("removeAttachment", "/chats/:id/nodes/:node/attachments/:hash", ok<ChatAttachmentRemovedResult>()))

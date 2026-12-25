@@ -845,7 +845,7 @@ const run = async () => {
   await quiet()
   check(document.activeElement === field(), "the slash key opens the menu with the hand in its field")
   check(
-    rows().join(" ") === "继续 场外 写作包 卡片 上传文本文件",
+    rows().join(" ") === "继续 场外 写作包 卡片 写一句场外 上传文本文件",
     `the first page, no row lit yet: ${rows().join(" ")}`,
   )
   key(field()!, "ArrowDown")
@@ -883,7 +883,7 @@ const run = async () => {
     registry.get(composition).note === "写细一点。" && document.activeElement === noteBox,
     "a note snippet writes into the note and focuses the note box",
   )
-  const plus = document.querySelector<HTMLElement>(".composer .tools > .icon")!
+  const plus = document.querySelector<HTMLElement>(".composer .line-row > .icon")!
   const tap = (el: HTMLElement) => {
     const at = { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0 }
     el.dispatchEvent(new PointerEvent("pointerdown", at))
@@ -1676,7 +1676,7 @@ const run = async () => {
   const closeAsks = render(
     () => (
       <>
-        <CompanionKey line={() => "这张卡"} />
+        <CompanionKey card={() => ({ kind: "card", id: "fixture", label: "这张卡" })} />
         <ChatChoiceCard
           ask={asking({
             kind: "choice",
@@ -2292,9 +2292,20 @@ const run = async () => {
       mcpUpdated?.trusted === true &&
       mcpUpdated.off?.includes("mute") &&
       mcpUpdated.secret === "sec-mcp" &&
-      Boolean(mcpHost.querySelector('input[placeholder="Authorization"]')),
+      !mcpHost.querySelector('input[placeholder="Authorization"]'),
     `ExternalMcp controls update server declaration via @ui-sdk: ${mcpTrust.error?.message}`,
   )
+  const mcpReqBtn = [...mcpHost.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.getAttribute("aria-label") === t("externalMcp.requestSettings"),
+  )
+  mcpReqBtn?.click()
+  await quiet()
+  check(
+    Boolean(document.querySelector('input[placeholder="Authorization"]')),
+    "ExternalMcp request settings drawer exposes custom header field",
+  )
+  escape()
+  await quiet()
   const foldTools = await agent.act({ steps: [{ ref: t("externalMcp.toolList"), action: "setOpen", args: [false] }] })
   await quiet()
   check(

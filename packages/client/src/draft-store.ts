@@ -14,6 +14,8 @@ const KEY = "drafts"
 const MOST = 40
 /** Half of what a browser grants a page's storage, in characters: attachments are the bulk of it. */
 const ROOM = 2_000_000
+/** Strip staged draft attachments after 7 days of inactivity while preserving typed text. */
+const DRAFT_ATTACHMENT_TTL_MS = 7 * 86_400_000
 
 interface ChatUnsent {
   readonly box: ChatDraft
@@ -21,8 +23,33 @@ interface ChatUnsent {
   readonly queued: Queued<ChatDraft> | null
 }
 
-/** Each record as last written, its JSON by its key. */
-const kept = new Map<string, string>()
+interface StoredRecord {
+  readonly savedAt: number
+  readonly value: unknown
+}
+
+const isRecord = (v: unknown): v is StoredRecord =>
+  !!v && typeof v === "object" && "savedAt" in v && "value" in v && typeof (v as StoredRecord).savedAt === "number"
+
+const stripStoryAttachments = (story: Unsent): Unsent => ({
+  ...story,
+  composition: { ...emptyDraft(), ...story.composition, attachments: [] },
+  revising: story.revising
+    ? { ...story.revising, previous: { ...emptyDraft(), ...story.revising.previous, attachments: [] } }
+    : null,
+  queued: story.queued ? { ...story.queued, line: { ...emptyDraft(), ...story.queued.line, attachments: [] } } : null,
+})
+
+const stripChatAttachments = (chat: ChatUnsent): ChatUnsent => ({
+  box: { ...emptyChatDraft, ...chat.box, attachments: [] },
+  revising: chat.revising
+    ? { ...chat.revising, previous: { ...emptyChatDraft, ...chat.revising.previous, attachments: [] } }
+    : null,
+  queued: chat.queued ? { ...chat.queued, line: { ...emptyChatDraft, ...chat.queued.line, attachments: [] } } : null,
+})
+
+/** Each record as last written: raw value JSON (for change detection) and persisted envelope JSON. */
+const kept = new Map<string, { valueJson: string; envelopeJson: string }>()
 
 const unsentNow = (): ReadonlyMap<string, unknown> => {
   const all = new Map<string, unknown>()
@@ -42,21 +69,22 @@ const unsentNow = (): ReadonlyMap<string, unknown> => {
 
 const save = (): void => {
   const now = unsentNow()
+  const ts = Date.now()
   for (const key of kept.keys()) if (!now.has(key)) kept.delete(key)
   for (const [key, value] of now) {
-    const json = JSON.stringify(value)
-    if (kept.get(key) === json) continue
+    const valueJson = JSON.stringify(value)
+    if (kept.get(key)?.valueJson === valueJson) continue
     kept.delete(key) // written again at the newest end
-    kept.set(key, json)
+    kept.set(key, { valueJson, envelopeJson: JSON.stringify({ savedAt: ts, value }) })
   }
-  let size = [...kept.values()].reduce((n, json) => n + json.length, 0)
-  for (const [key, json] of kept) {
+  let size = [...kept.values()].reduce((n, row) => n + row.envelopeJson.length, 0)
+  for (const [key, row] of kept) {
     if (kept.size <= MOST && size <= ROOM) break
     kept.delete(key)
-    size -= json.length
+    size -= row.envelopeJson.length
   }
   try {
-    const rows = [...kept].map(([key, json]) => `[${JSON.stringify(key)},${json}]`)
+    const rows = [...kept].map(([key, row]) => `[${JSON.stringify(key)},${row.envelopeJson}]`)
     if (rows.length) localStorage.setItem(KEY, `[${rows.join(",")}]`)
     else localStorage.removeItem(KEY)
   } catch {
@@ -67,28 +95,43 @@ const save = (): void => {
 let unwire: (() => void) | undefined
 
 /** Once, as the page boots, before any tab is entered: what the last page left, then every change after it. */
-export const restoreDrafts = (): void => {
+export const restoreDrafts = (now = Date.now()): void => {
   unwire?.()
   kept.clear()
+  let expiredAny = false
   try {
     const rows = JSON.parse(localStorage.getItem(KEY) ?? "[]") as [string, unknown][]
-    for (const [key, value] of rows) {
+    for (const [key, raw] of rows) {
       const [kind, n] = key.split("/")
       const id: StoryId = JSON.parse(n)
+      const savedAt = isRecord(raw) ? raw.savedAt : now
+      const expired = now - savedAt > DRAFT_ATTACHMENT_TTL_MS
+      const rawValue = isRecord(raw) ? raw.value : raw
+      let value: unknown = rawValue
       if (kind === "story") {
-        const story = value as Unsent
-        reading.recall(id, { ...story, composition: { ...emptyDraft(), ...story.composition } })
+        const story = rawValue as Unsent
+        const next = expired
+          ? stripStoryAttachments(story)
+          : { ...story, composition: { ...emptyDraft(), ...story.composition } }
+        if (expired) expiredAny = true
+        reading.recall(id, next)
+        value = next
       } else {
-        const chat = value as ChatUnsent
-        setLine(id, { ...emptyChatDraft, ...chat.box })
-        if (chat.queued) setQueued(id, chat.queued)
-        if (chat.revising) registry.update(revisions, (m) => ({ ...m, [id]: chat.revising! }))
+        const chat = rawValue as ChatUnsent
+        const next = expired ? stripChatAttachments(chat) : { ...chat, box: { ...emptyChatDraft, ...chat.box } }
+        if (expired) expiredAny = true
+        setLine(id, next.box)
+        if (next.queued) setQueued(id, next.queued)
+        if (next.revising) registry.update(revisions, (m) => ({ ...m, [id]: next.revising! }))
+        value = next
       }
-      kept.set(key, JSON.stringify(value))
+      const valueJson = JSON.stringify(value)
+      kept.set(key, { valueJson, envelopeJson: JSON.stringify({ savedAt, value }) })
     }
   } catch {
     // nothing kept, or nothing readable
   }
+  if (expiredAny) save()
   const later = soon(save)
   const stops = [composition, revising, queued, lines, revisions, queuedLines].map((atom) =>
     registry.subscribe<unknown>(atom, later),

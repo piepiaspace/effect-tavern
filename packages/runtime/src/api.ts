@@ -115,6 +115,34 @@ export interface SortResult {
   placements: typeof SortOutput.Type
 }
 
+export interface StorageStats {
+  readonly dbBytes: number
+  readonly freeBytes: number
+  readonly attachmentBytes: number
+  readonly attachmentCount: number
+  readonly mediaBytes: number
+  readonly oldLargeAttachmentBytes: number
+  readonly oldLargeAttachmentCount: number
+}
+
+export const StorageReclaimPayload = Schema.Struct({
+  stripAttachmentsOlderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+})
+export type StorageReclaimPayload = typeof StorageReclaimPayload.Type
+
+export interface StorageReclaimResult {
+  readonly strippedAttachments: number
+  readonly removedBlobs: number
+  readonly reclaimedBytes: number
+  readonly stats: StorageStats
+}
+
+export interface AttachmentRemovedResult {
+  readonly ok: true
+  readonly node: TimelineNode
+  readonly revision: Revision
+}
+
 export interface ReviewResult {
   diagnostics: readonly { path: string; level: string; rule: string; message: string }[]
 }
@@ -227,6 +255,7 @@ const StoriesGroup = HttpApiGroup.make("stories")
   .add(put("update", "/stories/:id", ok<Listing>(), { headers: StoryHeader, payload: StoryUpdatePayload }))
   .add(patch("patch", "/stories/:id", ok<{ story: StoryRow }>(), { payload: StoryPatchPayload }))
   .add(del("remove", "/stories/:id", ok<Listing>(), withStory))
+  .add(del("removeAttachment", "/stories/:id/nodes/:node/attachments/:hash", ok<AttachmentRemovedResult>()))
 
 const anchorName = Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1))
 const CheckpointsGroup = HttpApiGroup.make("checkpoints")
@@ -309,6 +338,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
   // what outside agents (MCP) may do, read at each of their calls (outside.ts)
   .add(get("outside", "/outside", ok<OutsideSettings>()))
   .add(put("setOutside", "/outside", ok<OutsideSettings>(), { payload: OutsideSettings }))
+  .add(get("storage", "/storage", ok<StorageStats>()))
+  .add(post("reclaimStorage", "/storage/reclaim", ok<StorageReclaimResult>(), { payload: StorageReclaimPayload }))
 
 const CardsGroup = HttpApiGroup.make("cards")
   .add(get("list", "/cards", ok<readonly CardRow[]>()))

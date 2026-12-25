@@ -12,6 +12,7 @@
   .checkpoint-pop,
   .snippets,
   .text-preview,
+  .attach-pop,
   .quote-pop,
   .popup-list:not([data-presentation="sheet"])
 ) {

@@ -31,6 +31,15 @@ const reads: Record<string, () => unknown> = {
   "/api/depots": () => registry.get(depots),
   "/api/models/names": () => registry.get(nameTable),
   "/api/themes": () => registry.get(themes),
+  "/api/storage": () => ({
+    dbBytes: 65_536,
+    freeBytes: 0,
+    attachmentBytes: 0,
+    attachmentCount: 0,
+    mediaBytes: 0,
+    oldLargeAttachmentBytes: 0,
+    oldLargeAttachmentCount: 0,
+  }),
 }
 /** The answer to a GET of `url` when the settings page asks it, undefined for any other. */
 export const settingsRead = (url: string): Response | undefined => {

@@ -6,6 +6,7 @@
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { ATTACHMENT_REF_SQL, migrateAttachments } from "./sqlite-attachments.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
@@ -46,6 +47,7 @@ create index if not exists call_story_seq on call (story, seq desc);
 ${CHECKPOINT_TABLES_SQL}
 ${NOTE_REF_SQL};
 ${TOOL_REF_SQL};
+${ATTACHMENT_REF_SQL};
 ${RECEIPT_SQL}
 ${VERSION_SQL}
 ${SEARCH_TABLES_SQL}
@@ -182,6 +184,8 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateVersions },
   // v44 -> v45 (#371): external MCP servers, and the media that nodes and runs in flight hold
   { run: (db) => db.exec(EXTERNAL_MCP_SQL) },
+  // v45 -> v46: externalize text attachments into shared CAS blobs with `attachment_ref`
+  { run: migrateAttachments },
 ]
 
 export const latest = baseline + steps.length

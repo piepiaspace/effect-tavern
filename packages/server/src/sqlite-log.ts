@@ -5,9 +5,15 @@
 import { NodeId, type ObjectId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
-import type { TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
+import {
+  attachmentBytes,
+  attachmentExcerpt,
+  attachmentHashes,
+  type TurnInput,
+} from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
+import { attachmentRefSteps, externalizeNodeAttachments } from "./sqlite-attachments.ts"
 import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
 import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { storyCalls } from "./sqlite-calls.ts"
@@ -20,10 +26,22 @@ export const nextStoryUpdate = "max(?, coalesce((select max(updated) from story)
 
 /** A turn's input as a listing row keeps it: a text sent with the line by its opening alone. The whole of it stays on
  *  the node, and a listing is read far more often than one. */
-const SUMMARY_CHARS = 160
 export const summaryInput = (input: TurnInput): TurnInput =>
-  input.attachments?.some((a) => a.text.length > SUMMARY_CHARS)
-    ? { ...input, attachments: input.attachments.map((a) => ({ ...a, text: a.text.slice(0, SUMMARY_CHARS) })) }
+  input.attachments?.some((a) => a.text !== undefined)
+    ? {
+        ...input,
+        attachments: input.attachments.map((a) =>
+          a.text === undefined
+            ? a
+            : {
+                name: a.name,
+                mediaType: a.mediaType,
+                ...(a.hash && { hash: a.hash }),
+                byteLen: attachmentBytes(a),
+                preview: attachmentExcerpt(a),
+              },
+        ),
+      }
     : input
 
 /** The head line's turns and the input of its last, as the row keeps them (the listings); for chats also the earliest
@@ -31,14 +49,16 @@ export const summaryInput = (input: TurnInput): TurnInput =>
 const storySummary = <T extends Noded>(
   log: Log<T>,
   withFirst: boolean,
+  overrides?: ReadonlyMap<NodeId, T>,
 ): { turns: number; lastInput: string | null; firstInput: string | null; last: unknown; first: unknown } => {
+  const nodeOf = (id: NodeId) => overrides?.get(id) ?? log.nodes.get(id)
   let turns = 0
   let lastId = -1
   let lastInput: unknown = undefined
   for (
-    let n = log.head === null ? undefined : log.nodes.get(log.head);
+    let n = log.head === null ? undefined : nodeOf(log.head);
     n;
-    n = n.parent === null ? undefined : log.nodes.get(n.parent)
+    n = n.parent === null ? undefined : nodeOf(n.parent)
   ) {
     const input = (n as { input?: unknown }).input
     if (isTurnInput(input)) {
@@ -52,7 +72,8 @@ const storySummary = <T extends Noded>(
   let firstInput: unknown = undefined
   if (withFirst) {
     let firstId = Number.POSITIVE_INFINITY
-    for (const n of log.nodes.values()) {
+    for (const raw of log.nodes.values()) {
+      const n = overrides?.get(raw.id) ?? raw
       const input = (n as { input?: unknown }).input
       if (n.id < firstId && isTurnInput(input)) {
         firstId = n.id
@@ -148,7 +169,9 @@ export const logStore = <T extends Noded, M extends Filing>(
       if (closed()) return
       const dropped = c.dropped ?? []
       const steps = dropped.map((id) => run("delete from node where story=? and id=?", story, id))
-      const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
+      const landedRaw = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
+      const attBodies = new Map<ObjectId, string>(filed?.bodies)
+      const landed = landedRaw.map((n) => externalizeNodeAttachments(n, attBodies).stored)
       const single = !dropped.length && landed.length === 1 ? landed[0] : undefined
       const sameNode = single !== undefined && last?.id === single.id
       const allNew = existing !== undefined && dropped.length === 0 && landed.every((n) => !existing!.has(n.id))
@@ -178,21 +201,25 @@ export const logStore = <T extends Noded, M extends Filing>(
           steps.push(nodeTextStep(story, node.id, extracted))
       }
       const priorRefs = sameNode ? last!.refs : undefined
-      const nextRefs = single && hashes ? new Set(hashes(single)) : undefined
+      const nextRefs =
+        single && hashes
+          ? new Set([...hashes(single), ...attachmentHashes((single as { input?: TurnInput }).input)])
+          : undefined
       const refsUnchanged =
         (priorRefs !== undefined && nextRefs !== undefined && sameSet(priorRefs, nextRefs)) ||
         (allNew && nextRefs !== undefined && nextRefs.size === 0)
       if (!refsUnchanged) {
-        const bodies = filed?.bodies
-        steps.push(
-          ...edges(
-            story,
-            landed,
-            priorRefs && bodies ? new Map([...bodies].filter(([id]) => !priorRefs.has(id))) : bodies,
-          ),
-        )
+        const bodies = attBodies.size ? attBodies : filed?.bodies
+        const filteredBodies = priorRefs && bodies ? new Map([...bodies].filter(([id]) => !priorRefs.has(id))) : bodies
+        steps.push(...edges(story, landed, filteredBodies), ...attachmentRefSteps(story, landed, filteredBodies))
       }
-      const { turns, lastInput, firstInput, last: lastVal, first: firstVal } = storySummary(log, kind === "chat")
+      const {
+        turns,
+        lastInput,
+        firstInput,
+        last: lastVal,
+        first: firstVal,
+      } = storySummary(log, kind === "chat", landed.length ? new Map(landed.map((n) => [n.id, n])) : undefined)
       const updateIdx = steps.length
       steps.push(
         kind === "chat"

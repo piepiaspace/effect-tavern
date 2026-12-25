@@ -13,7 +13,7 @@ import { Said } from "./said.tsx"
 import { openChat } from "./chat-pages.ts"
 import { ChatChoiceCard, isChoice } from "./chat-choice-card.tsx"
 import { Incident } from "./chat-incident.tsx"
-import { chatPlace, CompanionClose, companionLayer, companionOpen } from "./workshop-companion.tsx"
+import { chatPlace, CompanionClose, companionLayer, companionOpen, CompanionResizer } from "./workshop-companion.tsx"
 import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
 import { draftSettings } from "./chat-lines.ts"
@@ -46,6 +46,7 @@ import { routing } from "./library.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { Close, Down, Sliders, Bot, Warning, Write } from "./icons.tsx"
+import { ChatAttachmentsKey } from "./session-attachments.tsx"
 import { activeOf, conversationOf, draftKeyOf, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
@@ -204,6 +205,7 @@ export const ChatPage = () => {
       <Show when={chatPlace() === "drawer"}>
         <div class="dock-scrim" data-open={companionOpen() ? "" : undefined} aria-hidden="true" />
       </Show>
+      <CompanionResizer />
       <section
         ref={(at) => (el = at)}
         id="chat-page"
@@ -234,6 +236,7 @@ export const ChatPage = () => {
               </Show>
             </h1>
             <div class="chat-head-keys">
+              <ChatAttachmentsKey chatId={convId()} />
               <Show when={mode()}>
                 {(m) => (
                   <span class="chat-mode-badge" data-mode={m()} role="img" aria-label={modeLabel()}>

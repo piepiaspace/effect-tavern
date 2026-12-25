@@ -2,9 +2,10 @@
 // (chat-box.ts), so a line begun on Home is the draft's, and what the foot offers follows from where the tab is.
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createFileInputController } from "@ui-sdk/solid/file-input"
-import { createPopoverController } from "@ui-sdk/solid/popover"
+import { createSelectController } from "@ui-sdk/solid/select"
 import { For, Show } from "solid-js"
 import { registry } from "./atom.ts"
+import { chatAttachment } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
 import { box, canWait, dropNext, editBox, recallLast, releaseNext, sendBox, takeNextBack, waiting } from "./chat-box.ts"
 import { cancelReviseLine } from "./chat-lines.ts"
@@ -49,7 +50,7 @@ export const ChatComposer = (props: {
   const run = read(running)
   const { settings, inherited, patch, locked, pickMode } = chatSettings()
   const files = createFileInputController()
-  const models = createPopoverController()
+  const models = createSelectController<string>()
   const chat = () => conversationOf(activeOf(strip()))
   const going = () => chat() !== null && run()
   const agent = () => settings().mode === "agent"
@@ -92,6 +93,10 @@ export const ChatComposer = (props: {
         stop={() => void stop()}
         recall={recallLast}
         files={files}
+        loadAttachment={(() => {
+          const id = chat()
+          return typeof id === "number" ? (hash) => chatAttachment(id, hash) : undefined
+        })()}
         revising={revising()}
         next={(() => {
           const n = next()

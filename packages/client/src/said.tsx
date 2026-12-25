@@ -1,5 +1,6 @@
 // The player's block at the head of a turn, in a story and in a free chat alike: the texts that went with the line, the
 // line and what it names, the note under it, and their row (revise puts it all back in the composer; copy).
+import type { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import type { InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
 import { filled, type TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, For, onSettled, Show } from "solid-js"
@@ -19,6 +20,7 @@ export const Said = (props: {
   canCopy?: boolean
   revising?: "text" | "note"
   eager?: boolean
+  loadAttachment?: (hash: ObjectId) => Promise<string>
 }) => {
   // Selectable text bubble with hover/touch actions: revise (landed turns) and copy (landed or failed draft).
   const Bubble = (p: { field: "text" | "note"; text: string }) => (
@@ -55,7 +57,7 @@ export const Said = (props: {
     <Show when={filled(props.input)}>
       <div class="spoke" ref={(el) => (block = el)}>
         <Show when={props.input.attachments?.length}>
-          <TextCards of={props.input.attachments!} />
+          <TextCards of={props.input.attachments!} load={props.loadAttachment} />
         </Show>
         <Show
           when={props.input.text || (!props.input.note && (props.input.invoke?.length || props.input.refs?.length))}

@@ -1,3 +1,4 @@
+import { hydrateInput } from "../attachment-cas.ts"
 import { contextLookup, latest } from "../context.ts"
 import { stageView } from "../context-engine/stage-view.ts"
 import type { FrozenStageState } from "../plan.ts"
@@ -81,7 +82,9 @@ export const sceneFor = (
    *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
    *  a scene. */
   const established = (t: Turn): EstablishedScene | undefined => {
-    const attachments = t.input.attachments && { attachments: t.input.attachments }
+    const readAtt = (h: ObjectId) => contextEngine.evidence.readAttachmentBodies?.([h]).get(h)
+    const hydrated = t.input.attachments?.length ? hydrateInput(t.input, readAtt) : t.input
+    const attachments = hydrated.attachments && { attachments: hydrated.attachments }
     const text = proseOf(t)
     if (text) {
       return {

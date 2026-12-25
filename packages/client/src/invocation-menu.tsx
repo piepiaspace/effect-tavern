@@ -19,6 +19,7 @@ import {
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { path } from "./reading-line.ts"
 import { registry } from "./atom.ts"
+import { Attach, Record } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
 import { fetchContext } from "./wire.ts"
 import { t } from "./i18n.ts"
@@ -28,6 +29,8 @@ export const InvocationMenu = (props: {
   /** The card's snippets as rows, each valued `snippet/<id>`; `insert` gets the ID of the one that ran. */
   quick: JSX.Element
   insert: (id: string) => void
+  /** Open (or focus) the out-of-character note strip. */
+  note: () => void
   /** A text file to go with the line. */
   upload: () => void
   /** Opened from the keyboard: the field takes the focus, so the arrows and typing work at once. */
@@ -86,6 +89,7 @@ export const InvocationMenu = (props: {
       // a row that opens a page runs nothing: its value names no snippet and no entry
       onAction={(value) => {
         if (value.startsWith("snippet/")) return props.insert(value.slice(8))
+        if (value === "note") return props.note()
         if (value === "upload") return props.upload()
         const item = available().find((i) => i.resourceId === value)
         if (item) props.choose(item)
@@ -133,8 +137,17 @@ export const InvocationMenu = (props: {
               </Show>
             )}
           </For>
+          <CommandItem class="item" value="note" onPointerDown={keepFocus}>
+            <span class="name">
+              <Record aria-hidden="true" />
+              {t("composer.note")}
+            </span>
+          </CommandItem>
           <CommandItem class="item" value="upload" onPointerDown={keepFocus}>
-            <span class="name">{t("composer.upload")}</span>
+            <span class="name">
+              <Attach aria-hidden="true" />
+              {t("composer.upload")}
+            </span>
           </CommandItem>
           {/* a search from the first page reaches every entry, wherever it is filed */}
           <Show when={query()}>

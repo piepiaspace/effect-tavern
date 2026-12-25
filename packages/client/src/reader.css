@@ -850,7 +850,7 @@ a.btn {
 
 /* Composer (#117, #369): a slot as tall as the box at rest, the box growing upward over the column. The tray, the line at
    full width, the foot. */
-.composer textarea {
+.composer textarea:not([data-slot="select-form-input"]) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -875,6 +875,10 @@ a.btn {
     #000 calc(100% - var(--space-1)),
     transparent
   );
+}
+.panel:has(.composer.compact),
+.composer.compact {
+  --composer-box: calc(var(--control) + 2 * var(--space-1));
 }
 .composer {
   position: relative;
@@ -1021,8 +1025,43 @@ a.btn {
       color: var(--warn);
     }
   }
-  .tray-item + .tray-item:not(.closed) > * {
+  .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
     margin-top: var(--space-1);
+  }
+  .tray-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .format-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-bottom: var(--space-1);
+    > * {
+      flex: none;
+    }
+  }
+  &.compact {
+    .tray-item:not(.closed, .format-tray) {
+      margin-bottom: var(--space-1);
+    }
+    .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
+      margin-top: 0;
+    }
+    .line-row {
+      display: flex;
+      align-items: flex-end;
+      gap: var(--space-1);
+      > textarea {
+        flex: 1;
+      }
+      > :not(textarea) {
+        flex: none;
+      }
+    }
   }
   .tray-chips {
     display: flex;
@@ -1084,6 +1123,16 @@ a.btn {
     &[data-open] {
       background: var(--ghost-hover);
       color: var(--ink);
+      .caret {
+        rotate: 180deg;
+      }
+    }
+    .family {
+      width: 16px;
+      height: 16px;
+    }
+    .caret {
+      transition: rotate var(--dur-2) var(--ease);
     }
     .words {
       min-width: 0;
@@ -1166,8 +1215,105 @@ a.btn {
     overflow-wrap: anywhere;
   }
 }
-.model-pop {
-  width: min(22rem, calc(100vw - 2 * var(--space-4)));
+.attach-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  font-weight: 550;
+  white-space: nowrap;
+  &.sm {
+    height: var(--control-key);
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-caption);
+  }
+  svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-3);
+  }
+  &[data-open],
+  &:active:not(:disabled) {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled) {
+      background: var(--ghost-hover);
+      color: var(--ink);
+    }
+  }
+}
+.attach-pop {
+  width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-1);
+  .attach-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+    max-height: min(22rem, calc(var(--available-height, 60dvh) - 2 * var(--space-1)));
+  }
+  .attach-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-inline-end: var(--space-1);
+    border-radius: var(--radius);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--ghost-hover);
+      }
+    }
+  }
+  .attach-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    text-align: start;
+  }
+  .attach-name {
+    max-width: 100%;
+    font-size: var(--text-footnote);
+    font-weight: 550;
+    color: var(--ink);
+  }
+  .attach-meta {
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+  }
+  .attach-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .attach-preview-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) 0 var(--space-1);
+    .attach-name {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .attach-preview-body {
+    max-height: min(22rem, calc(var(--available-height, 60dvh) - 4rem));
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    font-size: var(--text-body);
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 .quote-pop {
   padding: var(--space-half);

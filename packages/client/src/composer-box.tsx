@@ -3,6 +3,7 @@
 // and what a surface adds. The line itself has the whole width under it, one native textarea. The foot is a toolbar of
 // the surface's own keys, with Send, or Stop while a run goes on; it stands whether or not the hand is in the box, so
 // taking the focus moves nothing.
+import type { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { JSX } from "@solidjs/web"
 import { type createFileInputController, FileInput, FileInputDropzone } from "@ui-sdk/solid/file-input"
@@ -67,12 +68,18 @@ export const ComposerBox = (props: {
   tray?: JSX.Element
   /** The names that go with the line, in the tray's last row. */
   chips?: JSX.Element
-  /** The toolbar's keys. */
-  tools: JSX.Element
+  /** Compact single-line layout (leading control + textarea + submit keys on one row, no bottom `.foot` toolbar). */
+  compact?: boolean
+  /** The leading control of a single-line composer (when `compact` is set). */
+  lead?: JSX.Element
+  /** The toolbar's keys (rendered inside `<Toolbar>` when not `compact`). */
+  tools?: JSX.Element
   /** Keys beside Send. */
   keys?: JSX.Element
   /** What works on the line as it is written (the reference menu). */
   menu?: (editor: Accessor<TextEditorAdapter | undefined>) => JSX.Element
+  /** Load an externalized attachment body by hash when previewing or expanding a recalled card. */
+  loadAttachment?: (hash: ObjectId) => Promise<string>
   boxRef?: (el: HTMLTextAreaElement) => void
   onFocus?: (on: boolean) => void
   /** A key the surface takes for itself: true when it did. */
@@ -87,15 +94,80 @@ export const ComposerBox = (props: {
     set: (next) => props.onTexts(next),
     field: () => box,
     editor: () => untrack(editor),
+    load: () => props.loadAttachment,
   })
   const recalled = () => {
     if (!props.recall()) return false
     requestAnimationFrame(() => box?.setSelectionRange(box.value.length, box.value.length))
     return true
   }
+  const field = () => (
+    <textarea
+      ref={[
+        (el) => {
+          box = el
+          setEditor(textFieldAdapter(el))
+          props.boxRef?.(el)
+        },
+        autosize(() => props.text),
+      ]}
+      value={props.text}
+      placeholder={props.placeholder}
+      aria-label={props.label}
+      enterkeyhint="enter"
+      onInput={(e) => {
+        texts.typed()
+        props.onText(e.currentTarget.value)
+      }}
+      onPaste={(e) => {
+        if (texts.paste(e.clipboardData?.getData("text/plain") ?? "")) e.preventDefault()
+      }}
+      onFocus={() => props.onFocus?.(true)}
+      onBlur={() => props.onFocus?.(false)}
+      onCompositionStart={ime.compositionStart}
+      onCompositionEnd={ime.compositionEnd}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented) return // the reference menu took it
+        const composing = e.isComposing || ime.compositionActive()
+        const mod = e.metaKey || e.ctrlKey
+        if (!composing && mod && !e.shiftKey && e.key.toLowerCase() === "z" && texts.undo()) e.preventDefault()
+        else if (props.onKey?.(e, composing)) return
+        else if (e.key === "ArrowUp" && !composing && !mod && !e.shiftKey && !e.altKey && recalled()) e.preventDefault()
+        else if (e.key === "Escape" && !composing && props.revising) props.revising.cancel()
+        else ime.keyDown(e)
+      }}
+    />
+  )
+  const submitKeys = () => (
+    <>
+      {props.keys}
+      <Show when={!props.busy || props.waits}>
+        <Tip
+          label={t(props.busy ? "composer.queue" : "composer.send")}
+          shortcut="mod+enter"
+          type="submit"
+          class="send"
+          disabled={!props.ready}
+          onPointerDown={keepFocus}
+        >
+          <Send />
+        </Tip>
+      </Show>
+      <Show when={props.busy}>
+        <Tip
+          label={t("composer.stop")}
+          class={{ send: true, quiet: props.waits }}
+          onPointerDown={keepFocus}
+          onClick={() => props.stop()}
+        >
+          <Stop />
+        </Tip>
+      </Show>
+    </>
+  )
   return (
     <form
-      class={["composer", props.class]}
+      class={["composer", { compact: !!props.compact }, props.class]}
       onSubmit={(e) => {
         e.preventDefault()
         props.submit()
@@ -108,7 +180,7 @@ export const ComposerBox = (props: {
         multiple
         controller={props.files}
         accept={coarse() ? undefined : TEXT_FILES}
-        validate={refusalOf}
+        validate={(file) => refusalOf(file, props.texts)}
         onValueChange={(_held, details) => {
           details.cancel() // read here and now: the input itself holds nothing
           void texts.files(details.added)
@@ -175,76 +247,30 @@ export const ComposerBox = (props: {
             {props.tray}
             <Show when={props.texts.length > 0}>
               <div class="tray-item">
-                <TextCards of={props.texts} expand={texts.expand} remove={texts.drop} />
+                <TextCards of={props.texts} load={props.loadAttachment} expand={texts.expand} remove={texts.drop} />
               </div>
             </Show>
             {props.chips}
           </div>
-          <textarea
-            ref={[
-              (el) => {
-                box = el
-                setEditor(textFieldAdapter(el))
-                props.boxRef?.(el)
-              },
-              autosize(() => props.text),
-            ]}
-            value={props.text}
-            placeholder={props.placeholder}
-            aria-label={props.label}
-            enterkeyhint="enter"
-            onInput={(e) => {
-              texts.typed()
-              props.onText(e.currentTarget.value)
-            }}
-            onPaste={(e) => {
-              if (texts.paste(e.clipboardData?.getData("text/plain") ?? "")) e.preventDefault()
-            }}
-            onFocus={() => props.onFocus?.(true)}
-            onBlur={() => props.onFocus?.(false)}
-            onCompositionStart={ime.compositionStart}
-            onCompositionEnd={ime.compositionEnd}
-            onKeyDown={(e) => {
-              if (e.defaultPrevented) return // the reference menu took it
-              const composing = e.isComposing || ime.compositionActive()
-              const mod = e.metaKey || e.ctrlKey
-              if (!composing && mod && !e.shiftKey && e.key.toLowerCase() === "z" && texts.undo()) e.preventDefault()
-              else if (props.onKey?.(e, composing)) return
-              else if (e.key === "ArrowUp" && !composing && !mod && !e.shiftKey && !e.altKey && recalled())
-                e.preventDefault()
-              else if (e.key === "Escape" && !composing && props.revising) props.revising.cancel()
-              else ime.keyDown(e)
-            }}
-          />
-          {props.menu?.(editor)}
-          <div class="foot">
-            <Toolbar class="tools" aria-label={t("composer.tools")}>
-              {props.tools}
-            </Toolbar>
-            {props.keys}
-            <Show when={!props.busy || props.waits}>
-              <Tip
-                label={t(props.busy ? "composer.queue" : "composer.send")}
-                shortcut="mod+enter"
-                type="submit"
-                class="send"
-                disabled={!props.ready}
-                onPointerDown={keepFocus}
-              >
-                <Send />
-              </Tip>
-            </Show>
-            <Show when={props.busy}>
-              <Tip
-                label={t("composer.stop")}
-                class={{ send: true, quiet: props.waits }}
-                onPointerDown={keepFocus}
-                onClick={() => props.stop()}
-              >
-                <Stop />
-              </Tip>
-            </Show>
-          </div>
+          <Show
+            when={!props.compact}
+            fallback={
+              <div class="line-row">
+                {props.lead}
+                {field()}
+                {submitKeys()}
+              </div>
+            }
+          >
+            {field()}
+            {props.menu?.(editor)}
+            <div class="foot">
+              <Toolbar class="tools" aria-label={t("composer.tools")}>
+                {props.tools}
+              </Toolbar>
+              {submitKeys()}
+            </div>
+          </Show>
         </FileInputDropzone>
       </FileInput>
     </form>

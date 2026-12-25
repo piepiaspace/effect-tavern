@@ -6,6 +6,7 @@
 // story's failed node opens as a conversation bound to it, in a tab of its own so the story stays where it was.
 import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { registry } from "./atom.ts"
 import { chatRows, fetchChats, remove } from "./chat-rows.ts"
 import * as chat from "./chat-state.ts"
@@ -13,6 +14,7 @@ import { draftSettings, lines, setDraftSettings, setLine } from "./chat-lines.ts
 import { incident } from "./chat-wire.ts"
 import { open, reached } from "./pages.ts"
 import { lineOf } from "./prompt-draft.ts"
+import { withRef } from "./prompt-refs.ts"
 import { reading } from "./reading.ts"
 import { activeOf, conversationOf, draftKeyOf, homeDrafts, setHomeDraft, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened, openChatTab, openStoryTab } from "./tabs.ts"
@@ -87,17 +89,23 @@ export const agentHere = (): boolean => {
   return (open?.id === on ? open : chatRows().find((r) => r.id === on))?.settings.mode === "agent"
 }
 
-/** Agent beside the workshop: the conversation already there, else a draft of its own, with `line` in its composer after
- *  what is typed in it. A playground conversation the workshop was opened from is no place for the line. */
-export const talkBeside = (line?: string): void => {
+/** Agent beside the workshop: the conversation already there, else a draft of its own, with optional structured
+ *  `@` reference chip (`ref`, keeping the textarea clean) and/or optional initial `line`. */
+export const talkBeside = (input?: { readonly ref?: PromptRef; readonly line?: string }): void => {
   if (!agentHere()) edit({ beside: "draft" })
   const t = tab()
   const on = conversationOf(t)
   if (on === "draft") setDraftSettings(draftKeyOf(t), { mode: "agent" })
-  if (!line) return
+  if (!input?.ref && !input?.line) return
   const typed =
     (typeof on === "number" ? registry.get(lines)[on] : registry.get(homeDrafts)[draftKeyOf(t)]) ?? lineOf("")
-  const next = { ...typed, text: typed.text.trim() && typed.text !== line ? `${typed.text}\n\n${line}` : line }
+  const refs = input.ref ? withRef(typed.refs, input.ref) : typed.refs
+  const text = input.line
+    ? typed.text.trim() && typed.text !== input.line
+      ? `${typed.text}\n\n${input.line}`
+      : input.line
+    : typed.text
+  const next = { ...typed, refs, text }
   if (typeof on === "number") setLine(on, next)
   else setHomeDraft(draftKeyOf(t), next)
 }

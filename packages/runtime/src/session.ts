@@ -406,6 +406,25 @@ export const makeSession = ({
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
+    /** Remove one attachment from a node's input in place, keeping its prose intact and updating refs/GC. */
+    stripAttachment: (
+      id: NodeId,
+      hash: ObjectId,
+    ): { readonly node: TimelineNode; readonly revision: Revision } | undefined => {
+      const cur = held.log.nodes.get(id)
+      const list = cur?.input.attachments
+      if (!cur || !list?.some((a) => a.hash === hash)) return undefined
+      const remaining = list.filter((a) => a.hash !== hash)
+      const { attachments: _, ...restInput } = cur.input
+      const next: Turn = {
+        ...cur,
+        input: remaining.length ? { ...restInput, attachments: remaining } : restInput,
+      }
+      const written = Log.replace(held.log, next)
+      const { revision } = held.commit(written)
+      const S = now()
+      return { node: S.toTimeline(S.derived.at(chain(id)).node(false)), revision }
+    },
   }
 }
 export type Session = ReturnType<typeof makeSession>
