@@ -34,6 +34,7 @@ import {
   type Held,
 } from "./chat-sync.ts"
 import { refreshChange } from "./wire.ts"
+import { ensureExternalMcp } from "./external-mcp.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
@@ -374,6 +375,7 @@ const reread = async (id: StoryId, gen: number): Promise<void> => {
 /** The conversation a tab is on put on the stage: none, a draft (nothing to read), or one by id, read whole and, when
  *  a run may be on it, attached to. What was on the stage before lets go of its stream (its run goes on). */
 export const activate = async (to: StoryId | "draft" | null, valid: () => boolean = () => true): Promise<void> => {
+  if (to !== null) void ensureExternalMcp()
   const was = registry.get(held)
   if (to !== "draft" && to !== null && was?.id === to) return
   generation++
@@ -425,6 +427,7 @@ export const reattach = (): Promise<void> => {
 export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => boolean): Promise<void> => {
   const tab = registry.get(tabs).active
   if (opening.has(tab)) return Promise.resolve()
+  void ensureExternalMcp()
   clearHomeDraft(tab)
   generation++
   activeDeltas?.cancel()

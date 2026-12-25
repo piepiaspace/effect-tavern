@@ -37,7 +37,7 @@ import {
 import { t, type Words, words } from "./i18n.ts"
 import { Caret, Key, Plus, Refresh, Trash, Warning } from "./icons.tsx"
 import { secrets } from "./library.ts"
-import { CodeInput, ErrLine, SavedProxy, UrlInput } from "./providers.tsx"
+import { SavedProxy } from "./providers.tsx"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { createTyped } from "./typed.ts"
@@ -45,6 +45,15 @@ import { VaultDrawer } from "./vault.tsx"
 import { addSecret } from "./wire.ts"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
+const FieldError = (props: { text?: string }) => (
+  <Show when={props.text}>
+    {(text) => (
+      <p class="pl-0.5 text-caption text-danger wrap-anywhere" role="alert">
+        {text()}
+      </p>
+    )}
+  </Show>
+)
 
 export const ExternalMcp = (props: Pane) => {
   const servers = read(shownServers)
@@ -161,16 +170,22 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
             <h3>{t("externalMcp.url")}</h3>
           </div>
           <div class="input-box">
-            <UrlInput
+            <input
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
               value={url.text()}
               aria-label={t("externalMcp.url")}
               aria-invalid={urlError() ? "true" : undefined}
-              onInput={url.onInput}
+              onInput={(e) => (setUrlError(null), url.onInput(e))}
               onChange={url.onChange}
               onBlur={url.onBlur}
             />
           </div>
-          <ErrLine text={urlError()?.text()} />
+          <FieldError text={urlError()?.text()} />
         </div>
         <div class="flex flex-col gap-2">
           <div class="block-title">
@@ -186,7 +201,10 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
                 ...vault().map((s) => ({ value: s.id, label: `${s.name} · ${s.hint}` })),
               ]}
               stale={props.server.secret ? { value: props.server.secret, label: t("settings.removed") } : undefined}
-              onPick={(k) => pick((p) => (k ? { ...p, secret: k } : without(p, "secret", "header")))}
+              onPick={(k) => {
+                if (!k) setHeaderError(null)
+                pick((p) => (k ? { ...p, secret: k } : without(p, "secret", "header")))
+              }}
             />
             <Tip class="icon boxed" label={t("common.vault")} onClick={() => setVaultOpen(true)}>
               <Key />
@@ -196,18 +214,22 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
             <label class="field-group">
               <span class="label">{t("externalMcp.header")}</span>
               <div class="input-box sm">
-                <CodeInput
+                <input
                   type="text"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
                   value={header.text()}
                   placeholder="Authorization"
                   aria-invalid={headerError() ? "true" : undefined}
-                  onInput={header.onInput}
+                  onInput={(e) => (setHeaderError(null), header.onInput(e))}
                   onChange={header.onChange}
                   onBlur={header.onBlur}
                 />
               </div>
             </label>
-            <ErrLine text={headerError()?.text()} />
+            <FieldError text={headerError()?.text()} />
           </Show>
         </div>
         <SavedProxy
@@ -268,7 +290,10 @@ const Tools = (props: {
             <Refresh />
           </Tip>
           <Show when={tools().length}>
-            <CollapsibleTrigger class="icon sm" aria-label={t("externalMcp.toolList")}>
+            <CollapsibleTrigger
+              class="icon sm [&_svg]:transition-transform [&[data-open]_svg]:rotate-180"
+              aria-label={t("externalMcp.toolList")}
+            >
               <Caret aria-hidden="true" />
             </CollapsibleTrigger>
           </Show>
@@ -369,14 +394,21 @@ const AddServer = (props: { opener: Opener<undefined>; onAdded: (id: string) => 
           </label>
           <label class="field-group">
             <span class="label">{t("externalMcp.url")}</span>
-            <UrlInput
+            <input
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
               class="field"
               required
+              aria-invalid={error() ? "true" : undefined}
               value={draft().url}
-              onInput={(e) => setDraft((d) => ({ ...d, url: e.currentTarget.value }))}
+              onInput={(e) => (setError(null), setDraft((d) => ({ ...d, url: e.currentTarget.value })))}
             />
           </label>
-          <ErrLine text={error()?.text()} />
+          <FieldError text={error()?.text()} />
           <label class="field-group">
             <span class="label">{t("externalMcp.key")}</span>
             <SecretInput

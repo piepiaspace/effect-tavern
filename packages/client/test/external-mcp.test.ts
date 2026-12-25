@@ -6,13 +6,14 @@ import { afterEach, test } from "vite-plus/test"
 import { registry } from "../src/atom.ts"
 import { describe } from "../src/chat-activity.ts"
 import {
-  addExternalMcp,
   countText,
   editExternalMcp,
+  ensureExternalMcp,
   externalMcp,
   externalMcpId,
   externalMedia,
   externalToolName,
+  fetchExternalMcp,
   isHeaderName,
   isServerUrl,
   mountedStages,
@@ -188,17 +189,37 @@ test("a refused edit shows what the server keeps, and a removed server is not wr
   assert.deepEqual(registry.get(externalMcp), [])
 })
 
-test("a new server is written under a free id and joins the list", async () => {
-  registry.set(externalMcp, [server(art)])
-  let path = ""
-  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
-    path = String(url)
-    return Response.json({ id: "art-2", ...(JSON.parse(init?.body as string) as object) })
-  }) as typeof fetch
-  assert.equal(await addExternalMcp({ name: "Art", url: "http://127.0.0.1:9001/mcp" }), "art-2")
-  assert.match(path, /\/external-mcp\/art-2$/)
+test("on-demand loading retries after failure, coalesces concurrent opens, caches, and refreshes on demand", async () => {
+  let hits = 0
+  const gate = Promise.withResolvers<Response>()
+  globalThis.fetch = (async () => {
+    hits++
+    if (hits === 1) return Response.json({ message: "down" }, { status: 503 })
+    if (hits === 2) return gate.promise
+    return Response.json([server(art), server(voice, { name: "语音" })])
+  }) as unknown as typeof fetch
+
+  await ensureExternalMcp()
+  assert.equal(hits, 1)
+  assert.deepEqual(registry.get(externalMcp), [])
+
+  const a = ensureExternalMcp()
+  const b = ensureExternalMcp()
+  assert.equal(hits, 2)
+  gate.resolve(Response.json([server(art)]))
+  await Promise.all([a, b])
   assert.deepEqual(
     registry.get(externalMcp).map((s) => s.id),
-    ["art", "art-2"],
+    ["art"],
+  )
+
+  await ensureExternalMcp()
+  assert.equal(hits, 2)
+
+  await fetchExternalMcp()
+  assert.equal(hits, 3)
+  assert.deepEqual(
+    registry.get(externalMcp).map((s) => s.id),
+    ["art", "voice"],
   )
 })

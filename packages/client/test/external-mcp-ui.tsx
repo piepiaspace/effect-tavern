@@ -1,10 +1,8 @@
 // The external MCP servers (#371) end to end in a browser: a real library, a real MCP server on this machine
 // (test/ui.ts) and a scripted model. A server is added, trimmed and trusted in settings, mounted on a chat, called
 // there, and removed.
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
-import * as Atom from "../src/atom.ts"
 import { registry } from "../src/atom.ts"
 import { newChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
@@ -13,7 +11,6 @@ import { ChatRunSettings } from "../src/chat-run-settings.tsx"
 import { held, running } from "../src/chat-state.ts"
 import { Confirm } from "../src/controls.tsx"
 import { externalMcp } from "../src/external-mcp.ts"
-import { StoryMounts } from "../src/external-mcp-mounts.tsx"
 import { ExternalMcp } from "../src/external-mcp-settings.tsx"
 import { t } from "../src/i18n.ts"
 import { Lightbox } from "../src/lightbox.tsx"
@@ -72,16 +69,6 @@ runBrowserFixture(async ({ check, post }) => {
   check(server()?.off?.includes("mute"), "and keeps the tools that are off")
   settings()
 
-  const policy = Atom.make<PipelinePolicy | null>({ narrate: "agent", lookup: "direct" })
-  const mounts = () => registry.get(policy)?.externalMcp
-  const story = render(() => <StoryMounts policy={policy()} onPick={(next) => registry.set(policy, next)} />, root)
-  await quiet()
-  await press(t("externalMcp.mount", { name: "Studio" }))
-  check(mounts()?.length === 1 && !mounts()?.[0].stages, "a new mount is for every stage")
-  await press(`Studio · ${t("policy.narrate")}`)
-  check(!mounts(), "the last agent stage unticked takes the mount off")
-  story()
-
   await newChat()
   await quiet()
   const tab = activeOf(registry.get(tabs)).id
@@ -116,8 +103,9 @@ runBrowserFixture(async ({ check, post }) => {
   check(await until(picture), "the picture shows in the turn")
   check(await until(() => (document.querySelector("audio")?.duration ?? 0) > 0), "the sound loads in the turn")
   check(named(`${t("externalMcp.play")} · Studio · Paint a scene · 2`), "the sound has a named play key")
+  check(named(`${t("externalMcp.seek")} · Studio · Paint a scene · 2`), "the sound has a named seek slider")
   document.querySelector<HTMLElement>(".media-frame .media-hit")!.click()
-  check(await until(() => document.querySelector(".lightbox, dialog[open]")), "the picture opens in the lightbox")
+  check(await until(() => document.querySelector(".lightbox[data-open]")), "the picture opens in the lightbox")
   chat()
 
   render(panel, root)

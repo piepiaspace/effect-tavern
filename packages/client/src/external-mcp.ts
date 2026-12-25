@@ -11,7 +11,22 @@ import { pendingTable } from "./pending.ts"
 import { req } from "./route.ts"
 
 export const externalMcp = Atom.make<readonly ExternalMcpServer[]>([]).pipe(Atom.keepAlive)
-export const fetchExternalMcp = async (): Promise<void> => registry.set(externalMcp, await req("GET /external-mcp"))
+let loaded = false
+let loading: Promise<void> | null = null
+export const fetchExternalMcp = async (): Promise<void> => {
+  const run = (loading = req("GET /external-mcp").then((rows) => {
+    loaded = true
+    registry.set(externalMcp, rows)
+  }))
+  try {
+    await run
+  } finally {
+    if (loading === run) loading = null
+  }
+}
+/** Fetch once on demand when a surface that lists or names external tools opens; settings refreshes via `fetchExternalMcp`. */
+export const ensureExternalMcp = (): Promise<void> =>
+  loaded ? Promise.resolve() : (loading ?? fetchExternalMcp()).catch(() => {})
 
 // ───────── Writes ─────────
 

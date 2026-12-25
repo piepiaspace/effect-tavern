@@ -187,6 +187,10 @@ test("a file the page made: saved, cancelled in the picker, or failed", async ()
   assert.equal(isHome(activeOf(registry.get(tabs))), true, "a fresh start: home")
   assert.equal(asked.filter((a) => a === "GET /api/locals").length, 1, "the cold start asks for the local rows once")
   assert.ok(!asked.some((a) => /\/cards\/[^/]+\/local$/.test(a)), `and for no card's alone: ${asked.join(", ")}`)
+  assert.ok(
+    !asked.includes("GET /api/external-mcp"),
+    `and does not fetch external MCP on cold start: ${asked.join(", ")}`,
+  )
   kept.set("tabs", remembered)
   app.recovered = true
   await boot()

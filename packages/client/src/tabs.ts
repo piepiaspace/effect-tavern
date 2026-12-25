@@ -21,6 +21,7 @@ import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import { activeOf, homeDrafts, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
 import { dropDraft, dropLine, setLine } from "./chat-lines.ts"
 import { activate as activateChat, chatRows, held } from "./chat-state.ts"
+import { ensureExternalMcp } from "./external-mcp.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -71,6 +72,7 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
   if (!current()) return
   if (dest.page === "settings") await wire.fetchSettings()
+  else if (dest.page === "writing" || kindOf(dest.page) === "inspect") void ensureExternalMcp()
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }

@@ -184,7 +184,7 @@ const ProxyField = (props: {
   </div>
 )
 
-export const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
+const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
   const rest = omit(props, "class")
   return (
     <input
@@ -198,7 +198,7 @@ export const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
   )
 }
 const ERR_CLS = "pl-0.5 font-mono text-caption text-danger wrap-anywhere overflow-hidden"
-export const ErrLine = (p: { text?: string }) => (
+const ErrLine = (p: { text?: string }) => (
   <Show when={p.text}>
     {(m) => (
       <div class={ERR_CLS} role="alert">
@@ -209,9 +209,7 @@ export const ErrLine = (p: { text?: string }) => (
 )
 const resolvedCls = (ok: boolean) =>
   ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
-export const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => (
-  <CodeInput type="url" inputmode="url" {...p} />
-)
+const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => <CodeInput type="url" inputmode="url" {...p} />
 const ProbeButton = (props: { slot: Slot<Probe>; label: string; disabled?: boolean; onClick: () => void }) => {
   const res = () => result(props.slot)
   return (

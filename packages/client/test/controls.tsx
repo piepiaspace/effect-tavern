@@ -1,4 +1,16 @@
-import { CardId, HatId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  CardId,
+  ExternalMcpId,
+  HatId,
+  ModelId,
+  PackId,
+  ProductId,
+  ProviderId,
+  SecretId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
+import type { ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
 // Dedicated suites own full flows for Swipe (swipe.tsx), system back (back.tsx), CheckpointControl & PromptsTab
@@ -31,13 +43,17 @@ import { Sidebar } from "../src/side.tsx"
 import { InstallKeys } from "../src/install-keys.tsx"
 import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
 import { LoopbackPrefs } from "../src/loopback.tsx"
+import { externalMcp } from "../src/external-mcp.ts"
+import { ChatMounts, StoryMounts } from "../src/external-mcp-mounts.tsx"
+import { ExternalMcp } from "../src/external-mcp-settings.tsx"
+import { ExternalMedia } from "../src/external-media.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts, notify } from "../src/toast.tsx"
 import { KeepTail } from "../src/keep-tail.tsx"
 import { AppTooltip, Tip } from "../src/tooltip.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
-import { cards, locals, personas, providers, stories } from "../src/library.ts"
+import { cards, locals, personas, providers, secrets, stories } from "../src/library.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { tabs, page } from "../src/tab-state.ts"
 import { log, stage } from "../src/turn-state.ts"
@@ -151,6 +167,20 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     } as Provider
     savedModels = next.models
     return Response.json([next])
+  }
+  if (url.includes("/external-mcp/")) {
+    const seg = url.split("/external-mcp/")[1] ?? ""
+    const id = ExternalMcpId.make(decodeURIComponent(seg.split("/")[0] ?? ""))
+    const cur = registry.get(externalMcp).find((s) => s.id === id)
+    if (init?.method === "PUT") {
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Omit<
+        ExternalMcpServer,
+        "id" | "listing" | "problem"
+      >
+      return Response.json({ ...(cur?.listing ? { listing: cur.listing } : {}), ...body, id })
+    }
+    if (init?.method === "POST" && url.endsWith("/refresh")) return Response.json(cur ?? { id })
+    if (init?.method === "DELETE") return Response.json(registry.get(externalMcp).filter((s) => s.id !== id))
   }
   if (init?.method === "PUT" && url.endsWith("/cards/fixture/local")) {
     return Response.json({
@@ -2135,5 +2165,143 @@ const run = async () => {
   check(!copyAllowed.defaultPrevented, "SecretInput allows copy when unmasked")
   closeTip()
   tipHost.remove()
+
+  // External MCP settings, chat/story mount switches, and generated media controls: unique accessible names and @ui-sdk agent actions.
+  const prevSecrets = registry.get(secrets)
+  const prevExternalMcp = registry.get(externalMcp)
+  const mcpId = ExternalMcpId.make("studio")
+  const mcpServer: ExternalMcpServer = {
+    id: mcpId,
+    name: "Studio",
+    url: "https://studio.example/mcp",
+    listing: {
+      at: 1,
+      protocol: "2025-06-18",
+      tools: [
+        { name: "paint", title: "Paint scene", inputSchema: {} },
+        { name: "mute", inputSchema: {} },
+      ],
+    },
+  }
+  registry.set(secrets, [{ id: SecretId.make("sec-mcp"), name: "Studio Token", type: "auth_token", hint: "••••1234" }])
+  registry.set(externalMcp, [mcpServer])
+  const mcpHost = document.body.appendChild(document.createElement("div"))
+  mcpHost.className = "settings"
+  const [mcpPicked, setMcpPicked] = createSignal<string | undefined>(mcpId)
+  const closeMcp = render(() => <ExternalMcp picked={mcpPicked()} onPick={setMcpPicked} onBack={() => {}} />, mcpHost)
+  await quiet()
+  checkAllNamed()
+  const mcpTrust = await agent.act({
+    steps: [
+      { ref: t("externalMcp.trusted"), action: "setChecked", args: [true] },
+      { ref: "mute", action: "setChecked", args: [false] },
+      { ref: t("externalMcp.key"), action: "setValue", args: ["Studio Token · ••••1234"] },
+    ],
+  })
+  await quiet()
+  checkAllNamed()
+  const mcpUpdated = registry.get(externalMcp)[0]
+  check(
+    mcpTrust.ok &&
+      mcpUpdated?.trusted === true &&
+      mcpUpdated.off?.includes("mute") &&
+      mcpUpdated.secret === "sec-mcp" &&
+      Boolean(mcpHost.querySelector('input[placeholder="Authorization"]')),
+    `ExternalMcp controls update server declaration via @ui-sdk: ${mcpTrust.error?.message}`,
+  )
+  const foldTools = await agent.act({ steps: [{ ref: t("externalMcp.toolList"), action: "setOpen", args: [false] }] })
+  await quiet()
+  check(
+    foldTools.ok && !mcpHost.querySelector('[data-slot="collapsible-panel"]'),
+    `ExternalMcp tools collapsible folds via trigger: ${foldTools.error?.message}`,
+  )
+  const addMcpBtn = [...mcpHost.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === t("externalMcp.add"),
+  )
+  addMcpBtn?.click()
+  await quiet()
+  checkAllNamed()
+  check(Boolean(document.querySelector(".modal[data-open]")), "ExternalMcp AddServer modal opens")
+  escape()
+  await quiet()
+  closeMcp()
+  mcpHost.remove()
+
+  const mountHost = document.body.appendChild(document.createElement("div"))
+  let pickedChatMounts: readonly ExternalMcpId[] | undefined
+  const [chatMounts, setChatMounts] = createSignal<readonly ExternalMcpId[] | undefined>(undefined)
+  const closeChatMounts = render(
+    () => (
+      <ChatMounts
+        mounts={chatMounts()}
+        onPick={(next) => {
+          pickedChatMounts = next ?? undefined
+          setChatMounts(pickedChatMounts)
+        }}
+      />
+    ),
+    mountHost,
+  )
+  await quiet()
+  checkAllNamed()
+  const chatMountAct = await agent.act({
+    steps: [{ ref: t("externalMcp.mount", { name: "Studio" }), action: "setChecked", args: [true] }],
+  })
+  await quiet()
+  check(chatMountAct.ok && pickedChatMounts?.[0] === mcpId, `ChatMounts toggles mount: ${chatMountAct.error?.message}`)
+  closeChatMounts()
+
+  let pickedStoryPolicy: PipelinePolicy | null = { narrate: "agent", lookup: "direct" }
+  const [storyPolicy, setStoryPolicy] = createSignal<PipelinePolicy | null>(pickedStoryPolicy)
+  const closeStoryMounts = render(
+    () => (
+      <StoryMounts
+        policy={storyPolicy()}
+        onPick={(next) => {
+          pickedStoryPolicy = next
+          setStoryPolicy(next)
+        }}
+      />
+    ),
+    mountHost,
+  )
+  await quiet()
+  checkAllNamed()
+  const storyMountOn = await agent.act({
+    steps: [{ ref: t("externalMcp.mount", { name: "Studio" }), action: "setChecked", args: [true] }],
+  })
+  await quiet()
+  checkAllNamed()
+  check(
+    storyMountOn.ok &&
+      pickedStoryPolicy?.externalMcp?.length === 1 &&
+      pickedStoryPolicy.externalMcp[0]?.stages === undefined,
+    `StoryMounts mounts on all stages: ${storyMountOn.error?.message}`,
+  )
+  const storyStageOff = await agent.act({
+    steps: [{ ref: `Studio · ${t("policy.narrate")}`, action: "setChecked", args: [false] }],
+  })
+  await quiet()
+  check(
+    storyStageOff.ok && !pickedStoryPolicy?.externalMcp,
+    `StoryMounts unmounts when last agent stage is unticked: ${storyStageOff.error?.message}`,
+  )
+  closeStoryMounts()
+
+  const closeMedia = render(
+    () => <ExternalMedia tool="mcp__studio__paint" output={[`/__media/${HASH_A}.png`, `/__media/${HASH_B}.mp3`]} />,
+    mountHost,
+  )
+  await until(() => mountHost.textContent?.includes(t("externalMcp.unplayable")))
+  await quiet()
+  checkAllNamed()
+  check(
+    agent.snapshot().some((e) => e.label === `${t("externalMcp.play")} · Studio · Paint scene · 2`),
+    "ExternalMedia exposes uniquely named audio play button",
+  )
+  closeMedia()
+  mountHost.remove()
+  registry.set(externalMcp, prevExternalMcp)
+  registry.set(secrets, prevSecrets)
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })
