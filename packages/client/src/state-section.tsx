@@ -46,9 +46,6 @@ const marksOf = ({ logic, hidden }: StateField) => [
 
 /** A state that is one value has no key to go by. */
 const nameOf = ({ name }: StateField) => name || t("workshop.stateSection")
-/** Its name with its key after it, as the row shows them: two fields may share a name, never a key. */
-const spokenName = (field: StateField) =>
-  field.path && field.name !== field.path ? `${field.name} ${field.path}` : nameOf(field)
 
 interface Draft {
   field: StateField
@@ -62,6 +59,9 @@ export const StateSection = (props: {
   onState: (edit: (state: StateSpec) => StateSpec) => void
 }) => {
   const { editing, setEditing, open, onClose, dlg } = usePackEditor<Draft>(() => props.record)
+  const sharedName = (field: StateField) =>
+    Boolean(field.path) && props.fields.some((other) => other.id !== field.id && nameOf(other) === nameOf(field))
+  const titleOf = (field: StateField) => (sharedName(field) ? `${nameOf(field)} ${field.path}` : nameOf(field))
   const write = ({ field, label, prompt }: Draft) => {
     props.onState((state) => wordedState(state, field, { label, prompt }))
     dlg.close()
@@ -74,13 +74,15 @@ export const StateSection = (props: {
           {(field) => (
             <Button
               class="polish-row"
-              aria-label={t("workshop.editState", { name: spokenName(field()) })}
+              aria-label={t("workshop.editState", { name: titleOf(field()) })}
               data-pack-item={`state:${field().id}`}
-              onClick={() => open({ field: field(), label: field().label ?? "", prompt: field().prompt ?? "" })}
+              onClick={() =>
+                open({ field: field(), label: field().label ?? field().name, prompt: field().prompt ?? "" })
+              }
             >
               <span class={ROW_CLS.primary}>
                 {nameOf(field())}
-                <Show when={field().path && field().name !== field().path}>
+                <Show when={sharedName(field())}>
                   <span class="ms-2 text-caption font-normal text-ink-3">{field().path}</span>
                 </Show>
               </span>
@@ -94,7 +96,7 @@ export const StateSection = (props: {
       </PackSection>
 
       <Modal
-        title={editing() ? t("packs.editTheater", { name: spokenName(editing()!.field) }) : t("workshop.stateSection")}
+        title={editing() ? t("packs.editTheater", { name: titleOf(editing()!.field) }) : t("workshop.stateSection")}
         controller={dlg}
         onClose={onClose}
       >
@@ -115,7 +117,7 @@ export const StateSection = (props: {
                   </div>
                 </Show>
                 <div class="mfield">
-                  <label for="state-label">{t("workshop.stateLabel")}</label>
+                  <label for="state-label">{t("writing.name")}</label>
                   <Input
                     id="state-label"
                     class="field"

@@ -1241,7 +1241,6 @@ const en: Dict = {
     noProducts: "No state or outputs yet",
     stateSection: "State",
     editState: "Edit state “{name}”",
-    stateLabel: "Display name",
     statePrompt: "Recording guidance",
     stateSource: "Structure & initial value",
     stateInitial: "Starts at {value}",

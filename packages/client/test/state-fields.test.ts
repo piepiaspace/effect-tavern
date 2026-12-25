@@ -87,8 +87,8 @@ const field = (id: string, state = spec): StateField => {
   return found
 }
 /** An entry's source as the slice of the card it is. */
-const slice = (f: StateField) => JSON.parse(f.source) as { schema: Json; initial?: unknown; $defs?: Json }
-const asRead = (f: StateField) => ({ label: f.label ?? "", prompt: f.prompt ?? "" })
+const slice = (f: StateField) => JSON.parse(f.source) as { key?: string; schema: Json; initial?: unknown; $defs?: Json }
+const asRead = (f: StateField) => ({ label: f.label ?? f.name, prompt: f.prompt ?? "" })
 
 test("a card's state is its top entries, in the schema's order, and nothing under them", async () => {
   for (const [name, card] of await cards())
@@ -169,9 +169,10 @@ test("a state behind a reference is its definition's entries, and one with no pr
   assert.equal(wordedState(trust, whole, { label: "", prompt: "Deeds." }).schema["x-prompt"], "Deeds.")
 })
 
-test("an entry's source is the rest of it: its schema without its own two texts, its start, what it refers to", async () => {
+test("an entry's source is the rest of it: its key, its schema without its own two texts, its start, what it refers to", async () => {
   const { state } = await loadCard("ri")
   assert.deepEqual(slice(field("/church", state)), {
+    key: "church",
     schema: {
       type: "object",
       properties: {
@@ -187,11 +188,13 @@ test("an entry's source is the rest of it: its schema without its own two texts,
   const defs = spec.schema.$defs as Record<string, Json>
   // a reference's own texts are its definition's, and go from there
   assert.deepEqual(slice(field("/mood")), {
+    key: "mood",
     schema: { $ref: "#/$defs/mood" },
     $defs: { mood: { enum: ["calm", "wary"] } },
   })
   // a definition that holds itself is drawn once
   assert.deepEqual(slice(field("/boss")), {
+    key: "boss",
     schema: { anyOf: [{ $ref: "#/$defs/foe" }, { type: "null" }] },
     $defs: { foe: defs.foe },
   })
@@ -352,6 +355,11 @@ const mute = (v: unknown): unknown =>
           Object.entries(v).flatMap(([k, x]) => (k === "x-label" || k === "x-prompt" ? [] : [[k, mute(x)]])),
         )
       : v
+const keptLabel = (now: string, f: StateField) => {
+  if (now === (f.label ?? f.name)) return f.label
+  const trimmed = now.trim()
+  return !trimmed || trimmed === f.path ? undefined : trimmed
+}
 const kept = (now: string, was: string | undefined) => (now === (was ?? "") ? was : now.trim() || undefined)
 
 it.prop("any state read and left alone is the card's own, key for key", { card: cardWith }, ({ card }) => {
@@ -372,7 +380,7 @@ it.prop(
       const after = new Map(stateFields(next).map((g) => [g.id, g]))
       const now = after.get(f.id)
       assert.ok(now && after.size === before.length, f.path)
-      assert.deepEqual([now.label, now.prompt], [kept(label, f.label), kept(prompt, f.prompt)], f.path)
+      assert.deepEqual([now.label, now.prompt], [keptLabel(label, f), kept(prompt, f.prompt)], f.path)
       assert.equal(next.initial, state.initial)
       assert.deepEqual(mute(next.schema), mute(state.schema))
       for (const g of before) {
@@ -400,7 +408,8 @@ it.prop(
   ({ card }) => {
     const { schema, initial } = card.state
     for (const f of stateFields(card.state)) {
-      const { schema: shown, initial: start, ...defs } = slice(f)
+      const { key, schema: shown, initial: start, ...defs } = slice(f)
+      assert.equal(key, f.path)
       const node = (schema.properties as Record<string, Json>)[f.path]
       assert.deepEqual(mute(shown), mute(node), f.path)
       assert.deepEqual(start, (initial as Json)[f.path], f.path)
@@ -439,7 +448,7 @@ it.prop(
     })
     const m = manuscriptOf(card)
     for (const f of stateFields(card.state)) {
-      const state = wordedState(card.state, f, { label: f.label ?? "", prompt })
+      const state = wordedState(card.state, f, { label: f.label ?? f.name, prompt })
       const authored = cardOf(card, { ...m, state })
       const merged = threeWayMerge(
         ...([card, authored, structured(card)] as unknown as [Schema.Json, Schema.Json, Schema.Json]),

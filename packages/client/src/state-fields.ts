@@ -147,7 +147,7 @@ export const stateFields = (state: StateSpec | undefined): StateField[] => {
         logic: sealed || !Object.hasOwn(recorded, key),
         hidden: spots.some(({ node }) => node["x-hidden"] === true),
         source: JSON.stringify(
-          { schema, ...(initial !== MISSING && { initial }), ...definitionsOf(bare, schema) },
+          { ...(key && { key }), schema, ...(initial !== MISSING && { initial }), ...definitionsOf(bare, schema) },
           null,
           2,
         ),
@@ -178,7 +178,11 @@ export const wordedState = (
   field: StateField,
   now: { readonly label: string; readonly prompt: string },
 ): StateSpec => {
-  const labelled = written(state.schema, field.labelAt, "x-label", word(now.label, field.label))
+  const defaultName = field.label ?? field.name
+  const trimmedLabel = now.label.trim()
+  const nextLabel =
+    now.label === defaultName ? field.label : !trimmedLabel || trimmedLabel === field.path ? undefined : trimmedLabel
+  const labelled = written(state.schema, field.labelAt, "x-label", nextLabel)
   const schema = written(labelled, field.promptAt, "x-prompt", word(now.prompt, field.prompt))
   return schema === state.schema ? state : { ...state, schema }
 }

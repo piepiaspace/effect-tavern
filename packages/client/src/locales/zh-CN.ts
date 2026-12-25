@@ -1237,7 +1237,6 @@ const zh = {
     noProducts: "还没有状态和衍生产物",
     stateSection: "状态",
     editState: "编辑状态「{name}」",
-    stateLabel: "显示名称",
     statePrompt: "记录指导",
     stateSource: "结构与初值",
     stateInitial: "初始 {value}",

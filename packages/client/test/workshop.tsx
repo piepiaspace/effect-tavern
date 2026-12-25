@@ -1039,11 +1039,11 @@ const run = async () => {
   )
   check(pills() === "全部6/状态5/每轮1/按需0/手动0", `each filter counts what it shows: ${pills()}`)
   check(
-    outputRow("state:/tide") === "潮位tide晚潮漫上石阶加1数值0–3初始1" &&
+    outputRow("state:/tide") === "潮位晚潮漫上石阶加1数值0–3初始1" &&
       outputRow("state:/boat") === "boat渡船停在哪里对象" &&
-      outputRow("state:/purse") === "钱袋purse数值初始12逻辑托管" &&
+      outputRow("state:/purse") === "钱袋数值初始12逻辑托管" &&
       outputRow("state:/stream") === "stream雾气怎样压着人文本初始浓",
-    `a row says the name, the path, the guidance, the shape and the start: ${FIELDS.map(outputRow).join(" / ")}`,
+    `a row says the name, the guidance, the shape and the start: ${FIELDS.map(outputRow).join(" / ")}`,
   )
   await filter("状态")
   check(listed().join() === FIELDS.join(), `状态 lists the state alone: ${listed().join()}`)
@@ -1056,21 +1056,23 @@ const run = async () => {
 
   const openField = (name: string) => act({ ref: t("workshop.editState", { name }), action: "press" })
   const beforeState = saves.length
-  await openField("潮位 tide")
+  await openField("潮位")
   check(
-    dialog().querySelectorAll("input, textarea").length === 2 && !dialog().querySelector('[role="radio"]'),
+    dialog().querySelectorAll("input, textarea").length === 2 &&
+      !dialog().querySelector('[role="radio"]') &&
+      dialog().querySelector<HTMLInputElement>("input")?.value === "潮位",
     "a field opens on its name and its guidance, and edits nothing of its structure",
   )
   check(
-    showsOnly({ schema: { type: "integer", minimum: 0, maximum: 3 }, initial: 1 }),
-    `under them stands the rest of it, the two texts not said twice: ${sources().join()}`,
+    showsOnly({ key: "tide", schema: { type: "integer", minimum: 0, maximum: 3 }, initial: 1 }),
+    `under them stands the rest of it, the key included and the two texts not said twice: ${sources().join()}`,
   )
   await act({ ref: t("common.save"), action: "press" })
   await settled()
   check(saves.length === beforeState, "saving a field as it was read writes nothing")
-  await openField("潮位 tide")
+  await openField("潮位")
   await act(
-    { ref: t("workshop.stateLabel"), action: "setValue", args: ["晚潮"] },
+    { ref: t("writing.name"), action: "setValue", args: ["晚潮"] },
     { ref: t("workshop.statePrompt"), action: "setValue", args: ["江水漫过石阶加 1，退落减 1"] },
     { ref: t("common.save"), action: "press" },
   )
@@ -1080,12 +1082,17 @@ const run = async () => {
       JSON.stringify(tidal).replace("晚潮漫上石阶加 1", "江水漫过石阶加 1，退落减 1").replace("潮位", "晚潮"),
     `an edit moves the field's two texts and nothing else: ${JSON.stringify(last().state)}`,
   )
-  check(outputRow("state:/tide").startsWith("晚潮tide江水漫过石阶"), `the row follows: ${outputRow("state:/tide")}`)
+  check(outputRow("state:/tide").startsWith("晚潮江水漫过石阶"), `the row follows: ${outputRow("state:/tide")}`)
 
   // an object is named and guided whole; what it holds is read below, its options and its start as the card has them
   await openField("boat")
   check(
+    dialog().querySelector<HTMLInputElement>("input")?.value === "boat",
+    "a field without x-label opens with its key as its name",
+  )
+  check(
     showsOnly({
+      key: "boat",
       schema: {
         type: "object",
         properties: { moor: { enum: ["岸边", "江心"], "x-label": "泊处" }, aboard: { type: "boolean" } },
@@ -1096,20 +1103,21 @@ const run = async () => {
     `an object's fields are read in its source: ${sources().join()}`,
   )
   await act(
-    { ref: t("workshop.stateLabel"), action: "setValue", args: ["渡船"] },
+    { ref: t("writing.name"), action: "setValue", args: ["渡船"] },
     { ref: t("workshop.statePrompt"), action: "setValue", args: ["渡船停在哪里，你在不在船上"] },
     { ref: t("common.save"), action: "press" },
   )
   await settled()
   check(
-    outputRow("state:/boat") === "渡船boat渡船停在哪里，你在不在船上对象",
-    `its row says both: ${outputRow("state:/boat")}`,
+    outputRow("state:/boat") === "渡船渡船停在哪里，你在不在船上对象",
+    `its row says its name: ${outputRow("state:/boat")}`,
   )
 
   // a `$ref` field's words are its definition's: written there, read by every field that names it
   await openField("stream")
   check(
     showsOnly({
+      key: "stream",
       schema: { $ref: "#/$defs/air" },
       initial: "浓",
       $defs: { air: { type: "string", maxLength: 12 } },
@@ -1137,19 +1145,16 @@ const run = async () => {
   )
 
   // a field card.logic owns takes a name, never guidance no one would read
-  await openField("钱袋 purse")
+  await openField("钱袋")
   check(
     dialog().querySelectorAll("input, textarea").length === 1 &&
       flat(dialog().innerText).includes(t("workshop.stateLogic")) &&
       flat(dialog().innerText).includes(t("workshop.stateHidden")),
     `a field of the logic's says so and asks for no guidance: ${flat(dialog().innerText)}`,
   )
-  await act(
-    { ref: t("workshop.stateLabel"), action: "setValue", args: ["盘缠"] },
-    { ref: t("common.save"), action: "press" },
-  )
+  await act({ ref: t("writing.name"), action: "setValue", args: ["盘缠"] }, { ref: t("common.save"), action: "press" })
   await settled()
-  check(outputRow("state:/purse").startsWith("盘缠purse"), `its name is saved: ${outputRow("state:/purse")}`)
+  check(outputRow("state:/purse").startsWith("盘缠"), `its name is saved: ${outputRow("state:/purse")}`)
 
   await editCard(still.id, "products")
   await quiet()
