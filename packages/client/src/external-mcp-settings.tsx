@@ -295,7 +295,7 @@ const Tools = (props: {
   const isOn = (name: string) => !props.server.off?.includes(name)
   const allOn = () => tools().every((x) => isOn(x.name))
   return (
-    <Collapsible class="flex flex-col gap-2" defaultOpen aria-busy={asking() ? "true" : undefined}>
+    <Collapsible class="flex flex-col" defaultOpen aria-busy={asking() ? "true" : undefined}>
       <div class="block-title">
         <h3>{t("externalMcp.tools")}</h3>
         <Show when={countText(props.server)}>{(n) => <span class="tag tabular-nums">{n()}</span>}</Show>
@@ -320,7 +320,7 @@ const Tools = (props: {
           </Show>
           <Show when={tools().length}>
             <CollapsibleTrigger
-              class="icon sm [&_svg]:transition-transform [&[data-open]_svg]:rotate-180"
+              class="icon sm [&_svg]:transition-[rotate] [&_svg]:duration-2 [&[data-open]_svg]:rotate-180"
               aria-label={t("externalMcp.toolList")}
             >
               <Caret trigger="none" aria-hidden="true" />
@@ -330,13 +330,13 @@ const Tools = (props: {
       </div>
       <Show when={!asking() && props.server.problem}>
         {(p) => (
-          <p class="warn" role="status">
+          <p class="warn mt-2" role="status">
             {t(`externalMcp.problem.${p().code}`)}
           </p>
         )}
       </Show>
-      <CollapsiblePanel>
-        <ul class="flex flex-col gap-2 m-0 p-0">
+      <CollapsiblePanel class="mcp-tools-panel">
+        <ul class="flex flex-col gap-2 m-0 pt-2 px-4 pb-5">
           <For each={tools()} keyed={(x) => x.name}>
             {(tool) => {
               const title = () => tool().title?.trim() || tool().name

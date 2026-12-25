@@ -23,6 +23,7 @@ const runtime = new Set([
   "--segmented-control-indicator-left",
   "--segmented-control-indicator-width",
   "--segmented-control-indicator-height",
+  "--collapsible-panel-height",
   "--toast-swipe-x",
   "--toast-swipe-y",
   // a side dock's column, set on the panel from the docks' resolved frames (frontend shell-surfaces.tsx)
