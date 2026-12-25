@@ -159,7 +159,6 @@ export const InputsTab = (props: {
         counts={counts()}
         query={query()}
         onQuery={setQuery}
-        addLabel={t("polish.add")}
         onAdd={openNew}
         transfer={
           <TabTransferMenu

@@ -414,7 +414,7 @@ const run = async () => {
 
   // An untitled standing prompt stays unnamed after saving its body.
   await press("提示词")
-  await press("新建提示词")
+  await press("添加")
   await type("提示词正文", "盐帮是城里最大的帮会。")
   await press("关闭")
   await settled()
@@ -541,7 +541,7 @@ const run = async () => {
     await quiet()
   }
   const filter = async (name: string) => {
-    const b = [...document.querySelectorAll<HTMLElement>(".prompt-filter-btn")].find((f) =>
+    const b = [...document.querySelectorAll<HTMLElement>(".workbench-filter-btn")].find((f) =>
       flat(f.innerText).startsWith(name),
     )
     check(b, `no filter "${name}"`)
@@ -571,7 +571,7 @@ const run = async () => {
   // a new entry under 条件 waits behind a closed gate; its words outlast a change of mind while the editor is open
   await filter("条件")
   check(rows("镇子").length === 0 && rows("渐渐熟稔时").length === 1, "条件 lists the conditional entries alone")
-  await press("新建提示词")
+  await press("添加")
   await type("提示词标题", "微醺")
   await type(t("prompts.condition"), "喝了酒的时候")
   await type("提示词正文", "她的脸有些红。")
@@ -641,7 +641,7 @@ const run = async () => {
   check(tipsy() && !("group" in tipsy()!) && !groupHead("心情"), "a cleared group leaves its entries on their own")
 
   await filter("条件")
-  await press("新建提示词")
+  await press("添加")
   await type("提示词标题", "霜降")
   await type("提示词正文", "窗棂结霜。")
   await pickMode("手动")

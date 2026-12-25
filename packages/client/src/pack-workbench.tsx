@@ -139,27 +139,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
   }
 }
 
-const TOOLBAR_CLASSES = {
-  polish: {
-    toolbar: "polish-toolbar flex-none bg-surface-1",
-    toolbarIn: "polish-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
-    filterBtn: "polish-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
-    filterCount: "polish-filter-count text-caption text-ink-3 tabular-nums",
-    search: "polish-search",
-    addBtn: "flex-none",
-  },
-  prompt: {
-    toolbar: "prompt-toolbar flex-none bg-surface-1",
-    toolbarIn: "prompt-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
-    filterBtn: "prompt-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
-    filterCount: "prompt-filter-count text-caption text-ink-3 tabular-nums",
-    search: "prompt-search",
-    addBtn: "flex-none rounded-pill max-[44rem]:ml-auto",
-  },
-} as const
-
 export const PackToolbar = <F extends string>(props: {
-  variant?: "polish" | "prompt"
   filters: readonly F[]
   filter: F
   onFilter: (f: F) => void
@@ -170,32 +150,30 @@ export const PackToolbar = <F extends string>(props: {
   onQuery: (q: string) => void
   searchPlaceholder: string
   searchLabel: string
-  addLabel: string
+  addLabel?: string
   addDisabled?: boolean
   onAdd: () => void
   transfer?: JSX.Element
 }) => {
-  const cls = () => TOOLBAR_CLASSES[props.variant ?? "polish"]
   return (
-    <search class={cls().toolbar}>
-      <div class={cls().toolbarIn}>
+    <search class="workbench-toolbar flex-none bg-surface-1">
+      <div class="workbench-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto">
         <div class="workbench-filters" role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
               <Button
-                class={cls().filterBtn}
-                aria-label={props.variant === "prompt" ? undefined : props.filterLabel(f)}
+                class="workbench-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap"
                 aria-pressed={props.filter === f ? "true" : "false"}
                 onClick={() => (blurField(), props.onFilter(f))}
               >
                 <span>{props.filterLabel(f)}</span>
-                <span class={[cls().filterCount, "tabular-nums"]}>{props.counts[f]}</span>
+                <span class="workbench-filter-count text-caption text-ink-3 tabular-nums">{props.counts[f]}</span>
               </Button>
             )}
           </For>
         </div>
 
-        <label class={cls().search}>
+        <label class="workbench-search">
           <Clue aria-hidden="true" />
           <Input
             type="search"
@@ -226,10 +204,10 @@ export const PackToolbar = <F extends string>(props: {
           </Show>
         </label>
 
-        <div class="inline-flex items-center flex-none gap-2">
-          <Button class={["btn", cls().addBtn]} disabled={props.addDisabled} onClick={props.onAdd}>
+        <div class="inline-flex items-center flex-none gap-2 max-[44rem]:ml-auto">
+          <Button class="btn flex-none rounded-pill" disabled={props.addDisabled} onClick={props.onAdd}>
             <Plus aria-hidden="true" />
-            <span>{props.addLabel}</span>
+            <span>{props.addLabel ?? t("common.add")}</span>
           </Button>
           {props.transfer}
         </div>
@@ -249,7 +227,7 @@ export const PackDirectory = <F extends string>(props: {
   onQuery: (q: string) => void
   searchPlaceholder?: string
   searchLabel?: string
-  addLabel: string
+  addLabel?: string
   onAdd: () => void
   transfer?: JSX.Element
   notice: PackNotice | null
@@ -276,8 +254,8 @@ export const PackDirectory = <F extends string>(props: {
       transfer={props.transfer}
     />
 
-    <div class="scroller flex-1 min-h-0">
-      <div class="flex flex-col max-w-measure-max mx-auto pt-3 px-4 pb-8 max-[42rem]:px-3 max-[42rem]:pb-6 gap-6">
+    <div class="pack-directory-list scroller flex-1 min-h-0">
+      <div class="flex flex-col max-w-measure-max mx-auto gap-6">
         <Show when={props.notice}>
           {(n) => (
             <p

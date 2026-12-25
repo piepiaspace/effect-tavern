@@ -570,7 +570,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
   return (
     <section class="wpanel gap-0 p-0" ref={panelEl} aria-label={t("prompts.tab")}>
       <PackToolbar
-        variant="prompt"
         filters={["all", ...SHELVES[source()]]}
         filter={filter()}
         onFilter={setFilter}
@@ -581,7 +580,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
         onQuery={setQuery}
         searchPlaceholder={t("prompts.searchPlaceholder")}
         searchLabel={t("prompts.searchLabel")}
-        addLabel={t("prompts.add")}
         addDisabled={!ready()}
         onAdd={createPrompt}
         transfer={

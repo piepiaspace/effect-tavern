@@ -450,7 +450,6 @@ export const PolishTab = (props: {
         query={query()}
         onQuery={setQuery}
         searchLabel={t("writing.searchLexicon")}
-        addLabel={t("polish.add")}
         onAdd={openNew}
         transfer={
           <TabTransferMenu

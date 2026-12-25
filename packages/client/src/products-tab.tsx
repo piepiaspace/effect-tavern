@@ -171,7 +171,6 @@ export const ProductsTab = (props: {
         counts={counts()}
         query={query()}
         onQuery={setQuery}
-        addLabel={t("packs.addTheater")}
         onAdd={openNew}
         transfer={
           <TabTransferMenu

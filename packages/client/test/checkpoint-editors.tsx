@@ -116,7 +116,7 @@ async function editPrompts() {
     return rows.find((p) => p.id === pack.id)!
   }
   await click(t("prompts.tab"))
-  await click(t("prompts.add"))
+  await click(t("common.add"))
   const title = el<HTMLInputElement>(".prompt-title-input")
   const body = el<HTMLTextAreaElement>(".prompt-editor-textarea")
   change(title, "雨夜")
@@ -192,7 +192,7 @@ async function editPrompts() {
   )
   await click(t("common.close"))
 
-  await click(t("prompts.add"))
+  await click(t("common.add"))
   change(el<HTMLInputElement>(".prompt-title-input"), "收束")
   change(el<HTMLTextAreaElement>(".prompt-editor-textarea"), "留一个线索。")
   await choosePalette(paletteLabel("agency"))
@@ -498,7 +498,7 @@ const run = async () => {
   check(title().value === "Editor B", "reread shows the other editor's saved text")
 
   await click(t("prompts.tab"))
-  await click(t("prompts.add"))
+  await click(t("common.add"))
   change(el<HTMLTextAreaElement>(".prompt-editor-textarea"), "{{setvar::x::1}}")
   await click("关闭")
   await click(t("workshop.tabCard"))
