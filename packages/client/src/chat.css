@@ -654,15 +654,11 @@ main.chat-flow {
     flex: 1 1 12rem;
   }
 }
-/* A turn's summary, lifted over the page beside the model's name. Always opaque so prose never bleeds through
-   on WebViews where backdrop-filter does not blur behind top-layer popovers. */
+/* A turn's summary, lifted over the page beside the model's name. */
 .chat-snapshot {
   width: max-content;
   max-width: min(28rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-3) var(--space-4);
-  background: var(--surface-3);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   .snap {
     gap: var(--space-1) var(--space-4);
     font-size: var(--text-footnote);

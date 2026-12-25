@@ -64,6 +64,12 @@
     -webkit-backdrop-filter: none;
   }
 }
+/* prose over prose: opaque, for a WebView that does not blur behind a top-layer popover */
+:where(.chat-snapshot, .text-preview, .attach-pop) {
+  background: var(--surface-3);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .icon.sm {
   flex: none;
   width: var(--control-sm);

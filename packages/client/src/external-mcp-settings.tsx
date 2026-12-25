@@ -235,13 +235,17 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
             </Tip>
           </div>
         </div>
-        <div class="flex items-center justify-between gap-3 min-h-control">
-          <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
-          <Switch
-            label={t("externalMcp.trusted")}
-            on={!!props.server.trusted}
-            onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
-          />
+        <div class="general-group">
+          <div class="general-pref-row">
+            <div class="general-pref-line">
+              <span class="text-body font-medium text-ink">{t("externalMcp.trusted")}</span>
+              <Switch
+                label={t("externalMcp.trusted")}
+                on={!!props.server.trusted}
+                onFlip={() => pick((p) => (p.trusted ? without(p, "trusted") : { ...p, trusted: true }))}
+              />
+            </div>
+          </div>
         </div>
         <Tools server={props.server} onPick={pick} />
       </div>
@@ -332,13 +336,13 @@ const Tools = (props: {
         )}
       </Show>
       <CollapsiblePanel>
-        <ul class="flex flex-col gap-1 m-0 p-0">
+        <ul class="flex flex-col gap-2 m-0 p-0">
           <For each={tools()} keyed={(x) => x.name}>
             {(tool) => {
               const title = () => tool().title?.trim() || tool().name
               const on = () => isOn(tool().name)
               return (
-                <li class="flex items-center gap-3 min-h-control py-1">
+                <li class="general-group general-pref-row flex items-center gap-3">
                   <div class="flex flex-col flex-1 min-w-0 gap-0.5">
                     <div class="flex items-baseline gap-2 min-w-0">
                       <span class={{ "text-body truncate": true, "text-ink-3": !on() }}>{title()}</span>
