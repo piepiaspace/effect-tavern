@@ -1,7 +1,7 @@
 // The free chats' JSON routes in the shared HTTP contract (api.ts `TavernApi`, #352): the list and its search, one
 // conversation read whole, its own metadata and Run settings patched, its title asked of a model, removed one or many,
 // a question of its run answered, its run stopped, a node's model requests for the Inspector, and a chat opened on a
-// failed story call. What streams (opening a chat by its first line, a command, attaching to the run) and what is a
+// failed call, a story's or another chat's. What streams (opening a chat by its first line, a command, attaching to the run) and what is a
 // file (a kept blob, an export) sits beside the contract on native routes (server serve-chats.ts).
 import { Schema } from "effect"
 import { HttpApiGroup } from "effect/http-api"
@@ -64,4 +64,5 @@ export const ChatsGroup = HttpApiGroup.make("chats")
   .add(post("answer", "/chats/:id/answers", ok<{ answered: boolean }>(), { payload: ChatWireAnswer }))
   .add(get("calls", "/chats/:id/nodes/:node/calls", ok<readonly ChatCall[]>()))
   .add(post("incident", "/stories/:id/nodes/:node/incident", ok<{ chat: ChatRow }>()))
+  .add(post("chatIncident", "/chats/:id/nodes/:node/incident", ok<{ chat: ChatRow }>()))
   .add(del("removeAttachment", "/chats/:id/nodes/:node/attachments/:hash", ok<ChatAttachmentRemovedResult>()))

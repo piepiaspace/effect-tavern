@@ -2,7 +2,8 @@
 // (companion-host.ts): a story's failed turn becomes a conversation in one step, which starts its own analysis only on
 // a connection that can answer; the way back finds the story's tab, or opens one; the assistant's questions are
 // answered from the keyboard; a page laid over the conversation gives its place back; and beside the workshop the
-// conversation is a column on a wide screen, a drawer on a narrow one, and reads the card as it stands on the desk.
+// conversation is a column on a wide screen, a drawer on a narrow one, and reads the card as it stands on the desk. A
+// conversation's own failed turn is looked into the same way as a story's.
 import { render } from "@solidjs/web"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -10,6 +11,7 @@ import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
 import { openImportCard } from "../src/cards.tsx"
 import { box as chatBox, editBox } from "../src/chat-box.ts"
+import { newChat } from "../src/chat-pages.ts"
 import { held, running } from "../src/chat-state.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
@@ -499,4 +501,40 @@ runBrowserFixture(async ({ check, post }) => {
   check(document.activeElement === key(), "and the focus is back on its key")
   await select(chatTab)
   check(await until(() => tab().chat === incident && place().dataset.place === "stage"), "its own tab is as it was")
+
+  // ── a conversation's own failed turn goes the same way: its evidence bound, no word put in anyone's composer
+  await input({ kind: "size", width: 1280, height: 800 })
+  await quiet()
+  const lineBox = () => one<HTMLTextAreaElement>(".chat-composer textarea")!
+  const failure = () => keyed(t("chat.incident"), ".chat-turn .chat-failure")
+  await script({ refuse: 400 })
+  await newChat()
+  await quiet()
+  await say("今晚有雾吗？")
+  check(await until(failure), "a refused turn of a conversation can be looked into")
+  await quiet()
+  const { id: asking, log: spoken } = registry.get(held)!
+  const askingTab = tab().id
+  await script({ replies: [tool("diagnostics_incident", {}), { text: "请求太长了。" }] })
+  failure()!.click()
+  check(
+    await until(() => registry.get(held)?.grant?.conversationId === asking && one(".chat-incident")),
+    "it opens as a conversation bound to that turn",
+  )
+  check(lineBox().value === "" && tab().id !== askingTab, `in a tab of its own, its composer empty: ${lineBox().value}`)
+  check(await rested(), "and the analysis starts itself, as a story's does")
+  await quiet()
+  const { id: bound, grant } = registry.get(held)!
+  check(grant?.source === "chat" && grant.nodeId === spoken.head, `it is about the turn that failed: ${grant?.nodeId}`)
+  const title = one(".chat-incident .head")!.innerText
+  check(
+    title.includes("今晚有雾吗？") && !keyed(t("chat.backStory")),
+    `by the conversation's name, no story's: ${title}`,
+  )
+  keyed(t("common.backToChat"), ".chat-incident")!.click()
+  check(await until(() => tab().id === askingTab && registry.get(held)?.id === asking), "back finds its own tab")
+  await quiet()
+  check(lineBox().value === "" && !one(".chat-incident"), "as it was left")
+  failure()!.click()
+  check(await until(() => registry.get(held)?.id === bound), "asked again, the analysis already open is shown")
 })

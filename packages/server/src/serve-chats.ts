@@ -117,6 +117,9 @@ export const chatDoors = (
         .handle("incident", ({ params }) =>
           onChat(params.id, (id) => reply(() => chats.incident(id, nodeOf(params.node)))),
         )
+        .handle("chatIncident", ({ params }) =>
+          onChat(params.id, (id) => reply(() => chats.chatIncident(id, nodeOf(params.node)))),
+        )
         .handle("removeAttachment", ({ params }) =>
           onChat(params.id, (id) => reply(() => chats.removeAttachment(id, nodeOf(params.node), params.hash))),
         ),

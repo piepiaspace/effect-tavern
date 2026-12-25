@@ -13,6 +13,7 @@ import { childrenByParent } from "./reading-line.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
 import { isSettlingNode, stageNames, working } from "./turn-state.ts"
+import { AnalyzeKey } from "./chat-fault.tsx"
 import { analyze } from "./chat-pages.ts"
 import { stories } from "./library.ts"
 import { notify } from "./toast.ts"
@@ -26,18 +27,14 @@ const Go = (props: { to: Section }) => (
     {t(props.to === "routing" ? "app.goDefaultModel" : "app.goProviders")}
   </button>
 )
-/** "Analyze in free chat" (#352): the failed node's evidence frozen into a conversation bound to it, opened beside. */
+/** The way to have a story's failed node looked into. */
 export const Analyze = (props: { node: NodeId }) => (
-  <button
-    type="button"
-    class="btn sm ghost"
+  <AnalyzeKey
     onClick={() => {
       const story = registry.get(stories)?.current
       if (story != null) void analyze(story, props.node).catch(() => notify.error(t("chat.incidentFailed")))
     }}
-  >
-    {t("chat.incident")}
-  </button>
+  />
 )
 export const Failed = (props: { error: Failure }) => (
   <Switch

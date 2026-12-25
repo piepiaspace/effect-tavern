@@ -3,18 +3,18 @@
 // before the first line), a conversation picked from the list, and the first line itself, from the draft or from Home:
 // the conversation opened in one step and the tab on its reader at once, named the moment the server has (nothing is
 // written before the line, so no empty conversation exists). Conversations deleted leave their tabs on a draft; a
-// story's failed node opens as a conversation bound to it, in a tab of its own so the story stays where it was.
-import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
+// failed turn, a story's or a conversation's own, opens as a conversation bound to it, in a tab of its own so what it
+// is about stays where it was.
+import type { ChatIncidentGrant, ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { registry } from "./atom.ts"
 import { chatRows, fetchChats, remove } from "./chat-rows.ts"
 import * as chat from "./chat-state.ts"
-import { draftSettings, setDraftSettings } from "./chat-lines.ts"
-import { incident } from "./chat-wire.ts"
+import { draftSettings } from "./chat-lines.ts"
+import { chatIncident, incident } from "./chat-wire.ts"
 import { open, reached } from "./pages.ts"
-import { lineOf } from "./prompt-draft.ts"
 import { reading } from "./reading.ts"
-import { activeOf, conversationOf, draftKeyOf, homeDrafts, setHomeDraft, tabs, type Tab } from "./tab-state.ts"
+import { activeOf, conversationOf, draftKeyOf, homeDrafts, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened, openChatTab, openStoryTab } from "./tabs.ts"
 import { log } from "./turn-state.ts"
 
@@ -87,15 +87,6 @@ export const agentHere = (): boolean => {
   return (open?.id === on ? open : chatRows().find((r) => r.id === on))?.settings.mode === "agent"
 }
 
-/** A line for the assistant, waiting in the composer of a draft in a tab of its own: only the player sends it. */
-export const askAssistant = (line: string): Promise<void> => {
-  const shown = add("chat")
-  const { id } = tab()
-  setHomeDraft(id, lineOf(line))
-  setDraftSettings(id, { mode: "agent" })
-  return shown
-}
-
 /** One of the open conversation's turns, its model requests as sent (chat-inspect.tsx). */
 export const openCalls = (node: NodeId): void => open({ calls: node })
 
@@ -107,21 +98,28 @@ export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
     await navigate((valid) => chat.activate(conversationOf(tab()), valid))
 }
 
-/** "Analyze in free chat" on a story's failed node: its evidence frozen into a conversation bound to it (the same
- *  conversation for the same call), in the tab already on it or one of its own, so the story stays where it was. */
-export const analyze = async (story: StoryId, node: NodeId): Promise<void> => {
-  const id = await incident(story, node)
+const openBound = async (id: StoryId): Promise<void> => {
   await fetchChats().catch(() => {})
   await openChatTab(id)
 }
+/** "Analyze in free chat" on a story's failed node: its evidence frozen into a conversation bound to it (the same
+ *  conversation for the same call), in the tab already on it or one of its own, so the story stays where it was. */
+export const analyze = async (story: StoryId, node: NodeId): Promise<void> => openBound(await incident(story, node))
+/** The same on a conversation's own failed turn. */
+export const analyzeChat = async (id: StoryId, node: NodeId): Promise<void> => openBound(await chatIncident(id, node))
 
-/** Back from an incident to the turn it is about, in the story's own tab: the conversation keeps its own. A turn off the
- *  line the story reads now is read on its Inspect page. */
-export const toIncident = async (story: StoryId, node: NodeId): Promise<void> => {
-  if (!(await reached(() => openStoryTab(story)))) return
+/** Back from an incident to the turn it is about, in the tab of the story or the conversation it failed in: the
+ *  incident keeps its own. A turn off the line read there now is read on its Inspect page, a conversation's on its
+ *  requests. */
+export const toIncident = async ({ source, conversationId: id, nodeId: node }: ChatIncidentGrant): Promise<void> => {
+  const ofChat = source === "chat"
+  if (!(await reached(() => (ofChat ? openChatTab(id) : openStoryTab(id))))) return
   // the reader puts its own scroll back, or lands on its live edge, on the first frame (reader-follow.tsx)
   await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
-  const at = document.getElementById(`node-${node}`)
+  const at = document.getElementById(ofChat ? `chat-node-${node}` : `node-${node}`)
   if (at) at.scrollIntoView({ block: "start", behavior: "instant" })
-  else if (registry.get(log).nodes.has(node)) open({ inspect: node })
+  else if (ofChat) {
+    const on = registry.get(chat.held)
+    if (on?.id === id && on.log.nodes.has(node)) openCalls(node)
+  } else if (registry.get(log).nodes.has(node)) open({ inspect: node })
 }

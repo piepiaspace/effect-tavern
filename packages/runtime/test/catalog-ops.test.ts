@@ -8,7 +8,7 @@ import type { OpPorts } from "../src/catalog/op.ts"
 import { previewNarrate } from "../src/preview.ts"
 import { CardId, HatId } from "../src/ids.ts"
 import type { ChatIncidentGrant } from "../src/chat.ts"
-import type { Call } from "../src/session.ts"
+import type { Call, ChatCall } from "../src/session.ts"
 import { execute } from "../src/catalog/execute.ts"
 import type { CallContext } from "../src/catalog/authorize.ts"
 import { freezeIncident, projectRequestShape } from "../src/catalog/incident.ts"
@@ -211,6 +211,53 @@ describe("an incident", () => {
     expect(Schema.is(IncidentEvidence)(evidence)).toBe(true)
     expect(evidence.hat).toMatchObject({ name: "Prefill hat", slots: ["narrate.head"] })
     expect(JSON.stringify(evidence)).not.toContain("my own words")
+  })
+
+  it("projects a free chat's failed step under the same bounds, naming none of a stage's switches", () => {
+    const step: ChatCall = {
+      kind: "call",
+      phase: "chat",
+      step: 1,
+      msgs: failed.msgs,
+      out: undefined,
+      usage: failed.usage,
+      ms: 90,
+      at: 7,
+      model: "m-1",
+      finishReason: "error",
+      fault: {
+        ...failed.fault!,
+        requestId: "sk-ant-api03-yyyyyyyyyy",
+        body: `${failed.fault!.body}${"x".repeat(9000)}`,
+      },
+    }
+    const evidence = freezeIncident({ call: step, route: { provider: "relay", model: "m-1", host: "relay.example" } })
+    expect(Schema.is(IncidentEvidence)(evidence)).toBe(true)
+    const { request } = evidence
+    expect(Object.keys(request).sort()).toEqual([
+      "at",
+      "messageCount",
+      "messages",
+      "model",
+      "ms",
+      "phase",
+      "roleCounts",
+      "toolNames",
+      "totalChars",
+      "upstream",
+      "usage",
+      "wrap",
+    ])
+    expect(request).toMatchObject({ phase: "chat", wrap: false, messageCount: 3, toolNames: ["narrative"] })
+    const text = JSON.stringify(evidence)
+    for (const kept of ["STORY", "more story", "thinking", "zzzz", "yyyy", "<system>"]) expect(text).not.toContain(kept)
+    // the same upstream answer reads the same whichever kind of call it refused
+    const { requestId: _id, ...upstream } = request.upstream!
+    expect(upstream).toEqual({
+      ...projectRequestShape({ ...failed, fault: step.fault! }).upstream,
+      requestId: undefined,
+    })
+    expect(upstream.body!.length).toBeLessThan(5000)
   })
 
   it.effect("is read by the diagnostics operations only through a bound grant", () =>

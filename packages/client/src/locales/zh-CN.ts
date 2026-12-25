@@ -235,6 +235,8 @@ const zh = {
     dropAsk: "删除这一轮及其所有后续分支？",
     incidentSource: "故事 #{story}，节点 #{node}",
     incidentNamed: "「{story}」· 节点 #{node}",
+    chatIncidentSource: "对话 #{chat}，节点 #{node}",
+    chatIncidentNamed: "「{chat}」· 节点 #{node}",
     backStory: "返回原故事",
     analyzeNow: "开始分析",
     analyzeLine: "请查一下这次请求为什么失败，给出修复建议。",
@@ -369,8 +371,6 @@ const zh = {
       "temperature-with-top-p": "这个模型不能同时设置温度和 Top P。",
     },
     incident: "在自由对话中分析",
-    analyzeKey: "交给酒馆助手分析",
-    analyzeFault: "请查一下这次请求为什么失败，给出修复建议。\n\n模型：{model}\n{fault}",
     evidence: {
       host: "服务地址",
       request: "请求",
