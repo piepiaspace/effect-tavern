@@ -43,7 +43,6 @@ import { ChatHistory } from "./chat-trace.tsx"
 import { ensureExternalMcp } from "./external-mcp.ts"
 import { chatIndex } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
-import { routing } from "./library.ts"
 import { ChatTitle } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { Close, Down, Sliders, Bot, Warning, Write } from "./icons.tsx"
@@ -60,7 +59,7 @@ const Composer = (props: { under: (box: HTMLElement) => () => void }) => {
 }
 
 /** What went wrong with the run as this reader followed it: its failure (dismissed), or its stream lost (picked up). */
-const Trouble = (props: { analyze?: string }) => {
+const Trouble = () => {
   const fl = read(failure)
   const gone = read(lost)
   return (
@@ -70,7 +69,7 @@ const Trouble = (props: { analyze?: string }) => {
           <div class="error" role="alert">
             <Warning aria-hidden="true" />
             <div class="body">
-              <ChatFault fault={f()} analyze={props.analyze} />
+              <ChatFault fault={f()} />
             </div>
             <button
               type="button"
@@ -172,15 +171,8 @@ export const ChatPage = () => {
     const liveSnap = indexedLive()
     return chatIndex(turns().map((n) => (liveSnap && liveSnap.id === n.id ? liveSnap : n)))
   })
-  // the conversation's bond to a story's turn, one Incident for as long as it is the one open
+  // the conversation's bond to a failed turn, one Incident for as long as it is the one open
   const incident = createMemo(() => (ready() && h()?.grant ? h()!.id : undefined))
-  const route = read(routing)
-  /** What a failure in the playground can be handed to the assistant with. */
-  const asking = () => {
-    if (mode() !== "playground") return undefined
-    const pair = h()?.settings.model ?? route().default
-    return pair ? `${pair.provider} / ${pair.model}` : ""
-  }
   const asks = createMemo(() => lv()?.asks ?? emptyAsks, { equals: (a, b) => a === b || (!a.length && !b.length) })
   const approving = () => asks().some(isApproval)
   createEffect(
@@ -322,7 +314,7 @@ export const ChatPage = () => {
                     </section>
                   )}
                 </Show>
-                <Trouble analyze={asking()} />
+                <Trouble />
               </Show>
             </main>
           </div>

@@ -311,7 +311,22 @@ runBrowserFixture(async ({ check }) => {
       },
     },
   }
-  registry.set(held, { ...registry.get(held)!, settings: { mode: "agent" }, log: L.of<ChatTurn>(), grant })
+  const lookInto = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(history + " .chat-failure button")].find(
+      (b) => b.textContent === t("chat.incident"),
+    )
+  lookInto()!.click()
+  check(
+    await until(() => document.body.innerText.includes(t("chat.incidentFailed"))),
+    "an analysis the server cannot open says so",
+  )
+  registry.set(held, { ...registry.get(held)!, settings: { mode: "agent" }, grant })
+  await frame()
+  check(
+    !!element(history + " .chat-failure") && !lookInto(),
+    "a failed turn of an analysis is not analyzed in its turn",
+  )
+  registry.set(held, { ...registry.get(held)!, log: L.of<ChatTurn>() })
   await frame()
   check(
     element(".chat-incident").innerText.includes(t("settings.stageNarrate")) && !!element(".chat-evidence"),

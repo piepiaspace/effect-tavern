@@ -31,6 +31,7 @@ import type { ChatCatalog } from "@effect-tavern/runtime/src/chat-tools.ts"
 import type { ChatPatchPayload, ChatPatched, ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import { AuditRef } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import type { ChangeSink } from "@effect-tavern/runtime/src/catalog/execute.ts"
+import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { freezeIncident } from "@effect-tavern/runtime/src/catalog/incident.ts"
 import type { AnyOp, OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
@@ -42,7 +43,7 @@ import type { Log } from "@effect-tavern/runtime/src/log.ts"
 import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
-import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
+import type { ChatCall, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
@@ -65,6 +66,7 @@ type Created = Extract<ChatFrame, { kind: "created" }>
 type HostEvent = ChatEvent | Created
 
 const notFound = (id: StoryId) => new NoChat({ message: `no chat ${id}` })
+const untraced = (node: NodeId) => new NoChat({ message: `node ${node}: no failed call is traced` })
 
 export const chatLibrary = ({
   data,
@@ -311,6 +313,20 @@ export const chatLibrary = ({
     ).pipe(Stream.ensuring(Effect.sync(detach)))
   }
   const row = (r: StoredChat): ChatRow => ({ ...r, busy: held.peek(r.id)?.gate.current !== undefined })
+  /** A node's last failed call frozen (its request's shape, the upstream's error masked, the route and hat it ran under;
+   *  no prose, no key) into a grant only the host writes, and a chat opened on it with the diagnostics and the manual
+   *  enabled; the chat already bound to that call when one is. */
+  const bound = (
+    about: Pick<ChatIncidentGrant, "source" | "conversationId" | "nodeId">,
+    { seq, call }: { readonly seq: number; readonly call: FiledCall },
+    route: RouteFacts | undefined,
+    hatId: string | undefined,
+  ): { chat: ChatRow } => {
+    const hat = hatId === undefined ? undefined : conn.hat(hatId)
+    const frozenEvidence = freezeIncident({ call, ...(route && { route }), ...(hat && { hat }) })
+    const grant = { ...about, callSeq: seq, phase: call.phase, boundAt: Date.now(), frozenEvidence }
+    return { chat: row(data.chats.bound(INCIDENT_SETTINGS, grant)) }
+  }
   const forget = () => {
     const now = Date.now()
     for (const [key, o] of opening) {
@@ -448,28 +464,26 @@ export const chatLibrary = ({
         ...(grant && { grant }),
       }
     },
-    /** `POST /stories/:id/nodes/:node/incident`: the node's last failed call frozen (its request's shape, the
-     *  upstream's error masked, the route and hat it ran under; no prose, no key) into a grant only the host writes, and
-     *  a chat opened on it with the diagnostics and the manual enabled; the chat already bound to that call when one is. */
+    /** `POST /stories/:id/nodes/:node/incident`: a story's failed node, on the route and hat its stage goes out with. */
     incident: (story: StoryId, node: NodeId): { chat: ChatRow } => {
       if (!data.stories.get(story)) throw new NoStory({ id: story })
       const failed = data.calls(story).failed(node)
-      if (!failed) throw new NoChat({ message: `node ${node}: no failed call is traced` })
-      const { call, seq } = failed
-      const route = conn.routeFacts(call.phase)
+      if (!failed) throw untraced(node)
+      const { phase, execution, via } = failed.call
       // a hat goes out on a direct call alone: an agent's loop and a decision pass wear none
-      const bare = call.execution === "agent" || call.via === "decision"
-      const hatId = bare ? undefined : stageHat(conn.activeRouting(), call.phase)
-      const hat = hatId === undefined ? undefined : conn.hat(hatId)
-      const grant: ChatIncidentGrant = {
-        conversationId: story,
-        nodeId: node,
-        callSeq: seq,
-        phase: call.phase,
-        boundAt: Date.now(),
-        frozenEvidence: freezeIncident({ call, ...(route && { route }), ...(hat && { hat }) }),
-      }
-      return { chat: row(data.chats.bound(INCIDENT_SETTINGS, grant)) }
+      const hat = execution === "agent" || via === "decision" ? undefined : stageHat(conn.activeRouting(), phase)
+      return bound({ source: "story", conversationId: story, nodeId: node }, failed, conn.routeFacts(phase), hat)
+    },
+    /** `POST /chats/:id/nodes/:node/incident`: a chat's own failed turn, on what its run recorded whatever the settings
+     *  say since; a turn with no run on it goes by the settings, else the main model. */
+    chatIncident: (id: StoryId, node: NodeId): { chat: ChatRow } => {
+      const { session } = open(id)
+      const failed = data.chatCalls(id).failed(node)
+      if (!failed) throw untraced(node)
+      const run = session.log.nodes.get(node)?.run
+      const pair = run ?? session.settings.model ?? conn.activeRouting().default
+      const route = conn.pairFacts(pair, run?.effort)
+      return bound({ source: "chat", conversationId: id, nodeId: node }, failed, route, run?.hat)
     },
     markdown: chatMarkdown,
     backup: chatBackup,

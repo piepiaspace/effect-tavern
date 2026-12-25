@@ -6,7 +6,7 @@ import { closable } from "./back.ts"
 import { SourceEditor } from "./prose-editor.tsx"
 import { Said } from "./said.tsx"
 import { page } from "./tab-state.ts"
-import { focusComposer, openCalls } from "./chat-pages.ts"
+import { analyzeChat, focusComposer, openCalls } from "./chat-pages.ts"
 import { registry } from "./atom.ts"
 import { reviseLine } from "./chat-lines.ts"
 import { held, isRevisingLine, running, run, type Ask } from "./chat-state.ts"
@@ -25,6 +25,7 @@ import { useNames } from "./chat-trace.tsx"
 import { copyText } from "./host.ts"
 import { Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Trash } from "./icons.tsx"
 
+import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
@@ -77,6 +78,7 @@ export const TurnView = (props: {
 }) => {
   const [supplying, setSupplying] = createSignal(false)
   const names = read(nameTable)
+  const open = read(held)
   const comparing = () => props.comparing && props.versions.length > 1
   const id = () => props.turn.id
   const index = () => props.versions.findIndex((v) => v.id === id())
@@ -84,6 +86,7 @@ export const TurnView = (props: {
     const to = props.versions[i]
     if (to) void run({ kind: "checkout", node: to.id })
   }
+  const analyze = () => void analyzeChat(props.conv, id()).catch(() => notify.error(t("chat.incidentFailed")))
   return (
     <section class="chat-turn" id={`chat-node-${id()}`} data-node-id={id()} data-status={props.turn.status}>
       <Said
@@ -122,12 +125,8 @@ export const TurnView = (props: {
         <div class="chat-fault" data-selectable role={props.turn.status === "failed" ? "alert" : undefined}>
           <Show when={props.turn.status === "failed" && props.turn.fault} fallback={statusText(props.turn)}>
             {(fault) => (
-              <ChatFault
-                fault={fault()}
-                analyze={
-                  props.agent ? undefined : props.turn.run && `${props.turn.run.provider} / ${props.turn.run.model}`
-                }
-              />
+              // an analysis that fails itself is not analyzed in its turn
+              <ChatFault fault={fault()} onAnalyze={open() && !open()!.grant ? analyze : undefined} />
             )}
           </Show>
         </div>

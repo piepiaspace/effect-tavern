@@ -179,12 +179,12 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     const id = typeof model.model === "string" ? model.model : model.model.modelId
     return { pair: { provider: ProviderId.make("env"), model: ModelId.make(id || "env") }, model }
   }
-  /** The route a stage ran on, as an incident freezes it (runtime catalog/evidence.ts `RouteFacts`): the provider and
-   *  model, the protocol, the endpoint's host, the connection's switches; never a key or a header. What the routing
-   *  says now, so read the moment the incident is opened. */
-  const routeFacts = (phase: Phase): RouteFacts | undefined => {
-    const pair = stagePair(activeRouting(), phase)
+  /** A pair as an incident freezes it (runtime catalog/evidence.ts `RouteFacts`): the provider and model, the protocol,
+   *  the endpoint's host, the connection's switches; never a key or a header. `effort`: what the call itself ran at,
+   *  over the connection's own. The settings as they stand now, so read the moment the incident is opened. */
+  const pairFacts = (pair: Pair | undefined, effort?: string): RouteFacts | undefined => {
     if (!pair) return undefined
+    const ran = effort === undefined ? {} : { effort }
     try {
       const { p, m } = routedEntry(pair)
       const c = connection(p, m, secretOf(p.secret))
@@ -201,11 +201,14 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
         ...(c.capabilities?.tools !== undefined && { tools: c.capabilities.tools }),
         ...(c.capabilities?.reasoningBack !== undefined && { reasoningBack: c.capabilities.reasoningBack }),
         ...(c.effort !== undefined && { effort: c.effort }),
+        ...ran,
       }
     } catch {
-      return { provider: pair.provider, model: pair.model } // the connection is broken: what the routing names
+      return { provider: pair.provider, model: pair.model, ...ran } // the connection is broken: what the pair names
     }
   }
+  /** The route a stage runs on, as the routing has it now. */
+  const routeFacts = (phase: Phase): RouteFacts | undefined => pairFacts(stagePair(activeRouting(), phase))
   const model = (phase: RouteStage, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
     const r = activeRouting()
     const pair = stagePair(r, phase)
@@ -326,6 +329,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     checkedHat,
     model,
     chatModel,
+    pairFacts,
     routeFacts,
     boundDecision,
     capabilityModels,

@@ -25,6 +25,8 @@ export const calls = (id: StoryId, node: NodeId, signal?: AbortSignal) =>
   req("GET /chats/:id/nodes/:node/calls", { params: { id, node }, ...(signal && { signal }) })
 export const incident = async (id: StoryId, node: NodeId): Promise<StoryId> =>
   (await req("POST /stories/:id/nodes/:node/incident", { params: { id, node } })).chat.id
+export const chatIncident = async (id: StoryId, node: NodeId): Promise<StoryId> =>
+  (await req("POST /chats/:id/nodes/:node/incident", { params: { id, node } })).chat.id
 
 type Emit = (frame: ChatFrame) => void
 

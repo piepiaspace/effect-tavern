@@ -236,6 +236,8 @@ const en: Dict = {
     dropAsk: "Delete this turn and every branch that follows it?",
     incidentSource: "Story #{story}, node #{node}",
     incidentNamed: "“{story}” · node #{node}",
+    chatIncidentSource: "Chat #{chat}, node #{node}",
+    chatIncidentNamed: "“{chat}” · node #{node}",
     backStory: "Back to story",
     analyzeNow: "Start analysis",
     analyzeLine: "Find out why this request failed and suggest a fix.",
@@ -370,8 +372,6 @@ const en: Dict = {
       "temperature-with-top-p": "This model cannot take temperature and Top P together.",
     },
     incident: "Analyze in free chat",
-    analyzeKey: "Ask Tavern assistant",
-    analyzeFault: "Find out why this request failed and suggest a fix.\n\nModel: {model}\n{fault}",
     evidence: {
       host: "Host",
       request: "Request",

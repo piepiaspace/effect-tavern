@@ -32,6 +32,8 @@ export type ChatSampling = typeof ChatSampling.Type
 /** 宿主持有的排障事件单授权与冻结现场（M2）：绝不放入用户/Agent 可 PATCH 的 ChatSettings（防伪造 conversationId 越权读其他故事），
  *  且在点击「在自由对话中分析」建局瞬间即固化失败调用 seq 与脱敏 requestShape 快照，不受后续重试或 sqlite-calls 200 节点淘汰影响。 */
 export const ChatIncidentGrant = Schema.Struct({
+  /** 失败调用所在的会话种类；缺省即 `"story"`（早于自由对话排障的存量授权均无此键，故无需迁移）。 */
+  source: Schema.optionalKey(Schema.Literals(["story", "chat"])),
   conversationId: StoryId,
   nodeId: NodeId,
   callSeq: Schema.optionalKey(Schema.Int),

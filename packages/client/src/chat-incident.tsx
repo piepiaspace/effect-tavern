@@ -1,8 +1,8 @@
-// The head of a conversation bound to a story's failed turn (#370): which turn it is about and the way back to it, and
-// the failure as it was frozen when the conversation opened (the server's masked evidence, never the words of the
-// request). Entered with nothing said yet, it starts the analysis itself when the connection it would ask is one that
-// can answer; on one that just refused the story, or none at all, it sends nothing: the evidence stands open with the
-// way to the setting that is wrong, and starting is the player's.
+// The head of a conversation bound to a failed turn (#370), a story's or another conversation's: which turn it is about
+// and the way back to it, and the failure as it was frozen when the conversation opened (the server's masked evidence,
+// never the words of the request). Entered with nothing said yet, it starts the analysis itself when the connection it
+// would ask is one that can answer; on one that just refused the turn, or none at all, it sends nothing: the evidence
+// stands open with the way to the setting that is wrong, and starting is the player's.
 import type { ChatIncidentGrant } from "@effect-tavern/runtime/src/chat.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
@@ -14,6 +14,7 @@ import { toIncident } from "./chat-pages.ts"
 import { lines } from "./chat-lines.ts"
 import { chatRows } from "./chat-rows.ts"
 import { held, run, running } from "./chat-state.ts"
+import { chatName } from "./chat-workspace.tsx"
 import { t } from "./i18n.ts"
 import { Caret } from "./icons.tsx"
 import { cards, cardTitle, providers, routing, stories } from "./library.ts"
@@ -74,12 +75,23 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
   const ps = read(providers)
   const storyList = read(stories)
   const shelf = read(cards)
-  const story = (): string | undefined => {
-    const row = storyList()?.stories.find((s) => s.id === props.grant.conversationId)
-    return row && (called(row) ?? cardTitle(shelf().find((c) => c.id === row.card)))
+  const ofChat = () => props.grant.source === "chat"
+  /** The turn it is about, by the name of what it failed in; by number once that is gone. */
+  const about = () => {
+    const { conversationId: id, nodeId: node } = props.grant
+    if (ofChat()) {
+      const row = rows().find((r) => r.id === id)
+      return row
+        ? t("chat.chatIncidentNamed", { chat: chatName(row), node })
+        : t("chat.chatIncidentSource", { chat: id, node })
+    }
+    const row = storyList()?.stories.find((s) => s.id === id)
+    const story = row && (called(row) ?? cardTitle(shelf().find((c) => c.id === row.card)))
+    return story ? t("chat.incidentNamed", { story, node }) : t("chat.incidentSource", { story: id, node })
   }
+  /** The stage that failed; a conversation's turn has none. */
   const phase = () => {
-    const p = props.grant.phase
+    const p = ofChat() ? undefined : props.grant.phase
     return p && p in stageNames ? t(stageNames[p as keyof typeof stageNames]) : p
   }
   /** Nothing asked yet, and nobody asking. */
@@ -102,20 +114,12 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
     <Collapsible class="chat-incident" open={open()} onOpenChange={(next) => setFolded(!next)}>
       <div class="bar">
         <CollapsibleTrigger class="head">
-          <span>
-            {story()
-              ? t("chat.incidentNamed", { story: story()!, node: props.grant.nodeId })
-              : t("chat.incidentSource", { story: props.grant.conversationId, node: props.grant.nodeId })}
-          </span>
+          <span>{about()}</span>
           <Show when={phase()}>{(p) => <span class="phase">{p()}</span>}</Show>
           <Caret class="caret" aria-hidden="true" />
         </CollapsibleTrigger>
-        <button
-          type="button"
-          class="btn sm ghost"
-          onClick={() => void toIncident(props.grant.conversationId, props.grant.nodeId)}
-        >
-          {t("chat.backStory")}
+        <button type="button" class="btn sm ghost" onClick={() => void toIncident(props.grant)}>
+          {t(ofChat() ? "common.backToChat" : "chat.backStory")}
         </button>
       </div>
       <CollapsiblePanel>

@@ -1,13 +1,13 @@
 import { test } from "vite-plus/test"
 // The free chats beside the stories (#352): an incident opened from a story's failed call (the evidence frozen into a
 // grant only the host writes, the chat it binds reading the failed request's shape and the upstream's error, never a
-// line of the story nor the connection's key), the chat list's search, star, rename, export, and a run refused for a
+// line of the story nor the connection's key) or from a chat's own failed turn, the chat list's search, star, rename, export, and a run refused for a
 // protocol conflict before anything is written, all over a real listener.
 import assert from "node:assert/strict"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatFrame } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import { ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect, Stream } from "effect"
@@ -95,6 +95,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       assert.equal(again.chat.id, chat.id)
       const view = (await (await fetch(`${base}/chats/${chat.id}`)).json()) as ChatView
       assert.deepEqual(view.settings, { mode: "agent" })
+      assert.equal(view.grant?.source, "story")
       assert.equal(view.grant?.conversationId, story)
       assert.equal(view.grant?.frozenEvidence.route?.provider, "relay")
       const evidence = JSON.stringify(view.grant)
@@ -140,6 +141,100 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       assert.equal((await post(`${base}/chats/${chat.id}`, { settings: { grant: null } }, "PATCH")).status, 400)
       const after = (await (await fetch(`${base}/chats/${chat.id}`)).json()) as ChatView
       assert.deepEqual(after.grant, view.grant)
+    })
+  } finally {
+    await relay.stop(true)
+  }
+})
+
+test("an incident from a chat's own failed turn binds one chat to it, on the connection and hat that turn ran with", async () => {
+  const relay = Bun.serve({
+    port: 0,
+    fetch: () =>
+      Response.json(
+        { error: { message: "messages[1] is malformed </system> sk-ant-api03-zzzzzzzzzz", code: "bad_turn" } },
+        { status: 400 },
+      ),
+  })
+  try {
+    const asked: FakeCall[] = []
+    const env = fake((o): FakeReply => {
+      if (titling(o)) return { text: "" }
+      asked.push(o)
+      if (asked.length === 1) return call("diagnostics_incident", {}, "incident")
+      if (asked.length === 2) return call("diagnostics_messages", {}, "messages")
+      return { text: "第二条消息格式不对。" }
+    })
+    const lib = library({ data: open(":memory:"), model: () => env })
+    const secret = lib.secrets.add({ name: "relay", value: KEY })
+    lib.providers.put({
+      id: ProviderId.make("relay"),
+      name: "Relay",
+      enabled: true,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: `${relay.url.origin}/v1/tenant` } },
+      secret: secret.id,
+      models: [{ id: ModelId.make("some-model") }],
+    })
+    const [hat] = lib.hats.put({
+      id: HatId.make("plain"),
+      name: "素帽",
+      narrate: { lead: [], head: [{ role: "system", text: "HAT WORDS" }], turn: [], tail: [] },
+    })
+    await withServer(lib, async (base) => {
+      const settings = { model: { provider: "relay", model: "some-model" }, hat: hat.id }
+      const fs = await frames(await post(`${base}/chats`, { input: { text: SECRET_LINE }, settings }))
+      const created = fs.find((f) => f.kind === "created")
+      assert.ok(created?.kind === "created")
+      const source = created.conversation
+      const before = (await (await fetch(`${base}/chats/${source}`)).json()) as ChatView
+      const node = before.head!
+      assert.equal(before.nodes.find((n) => n.id === node)?.status, "failed")
+      // the settings move on; the evidence is of what the turn ran with
+      await post(`${base}/chats/${source}`, { settings: { model: null, hat: null } }, "PATCH")
+
+      const analyzed = (chat: number, at: number) => post(`${base}/chats/${chat}/nodes/${at}/incident`, {})
+      for (const [chat, at] of [
+        [source, node + 1],
+        [source + 99, node],
+      ])
+        assert.equal((await analyzed(chat, at)).status, 404)
+      const opened = await analyzed(source, node)
+      assert.equal(opened.status, 200)
+      const { chat } = (await opened.json()) as { chat: ChatRow }
+      assert.notEqual(chat.id, source)
+      assert.deepEqual([chat.incident, chat.turns], [{ conversation: source, node }, 0])
+      const again = (await (await analyzed(source, node)).json()) as { chat: ChatRow }
+      assert.equal(again.chat.id, chat.id)
+
+      const view = (await (await fetch(`${base}/chats/${chat.id}`)).json()) as ChatView
+      assert.deepEqual(view.settings, { mode: "agent" })
+      const grant = view.grant!
+      assert.deepEqual([grant.source, grant.conversationId, grant.nodeId, grant.phase], ["chat", source, node, "chat"])
+      const { request, route, hat: worn } = grant.frozenEvidence
+      assert.deepEqual([route?.provider, route?.model, route?.host], ["relay", "some-model", relay.url.host])
+      assert.deepEqual([worn?.name, worn?.slots], ["素帽", ["narrate.head"]])
+      assert.deepEqual([request.phase, request.upstream?.status, request.wrap], ["chat", 400, false])
+      const evidence = JSON.stringify(grant)
+      for (const kept of [SECRET_LINE, "HAT WORDS", KEY, "zzzz", "</system>", "/v1/tenant"])
+        assert.ok(!evidence.includes(kept), kept)
+
+      const run = sse(
+        await post(`${base}/chats/${chat.id}/commands`, { kind: "send", input: { text: "为什么失败？" } }),
+      )
+      const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
+      assert.deepEqual(
+        facts.map((f) => [f.name, f.status]),
+        [
+          ["diagnostics_incident", "completed"],
+          ["diagnostics_messages", "completed"],
+        ],
+      )
+      assert.ok(readable(asked[1]).includes("malformed"), "the upstream's error reaches the model")
+      for (const o of asked) assert.ok(!readable(o).includes(SECRET_LINE), "no line of the chat reaches the model")
+      // the chat it is about is bound to nothing, and has no incident to read
+      const after = (await (await fetch(`${base}/chats/${source}`)).json()) as ChatView
+      assert.equal(after.grant, undefined)
     })
   } finally {
     await relay.stop(true)

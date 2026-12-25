@@ -4,7 +4,7 @@
 // outside, the upstream's message and body, passes untrustedForModel on the way in.
 import { Effect, Schema } from "effect"
 import type { Hat } from "../fragment.ts"
-import type { Call } from "../session.ts"
+import type { FiledCall } from "../session.ts"
 import { CapabilityError } from "../capabilities/env.ts"
 import {
   HatFacts,
@@ -23,7 +23,7 @@ type Part = { readonly type?: unknown; readonly text?: unknown; readonly toolNam
 const sizeOf = (v: unknown): number =>
   typeof v === "string" ? v.length : v === undefined ? 0 : JSON.stringify(v).length
 
-const shapeOf = (message: Call["msgs"][number]): { shape: MessageShape; tools: string[] } => {
+const shapeOf = (message: FiledCall["msgs"][number]): { shape: MessageShape; tools: string[] } => {
   const content = (message as { readonly content: unknown }).content
   if (typeof content === "string") return { shape: { role: message.role, chars: content.length }, tools: [] }
   const parts = Array.isArray(content) ? (content as Part[]) : []
@@ -53,12 +53,14 @@ const numbers = (v: object | undefined): Record<string, number> | undefined => {
 }
 
 /** A call as its request's shape: who spoke how much, which tools, the switches it ran under, what refused it. No word of
- *  any message, and the upstream's answer masked, defanged and cut (untrusted.ts). */
-export const projectRequestShape = (call: Call): RequestShape => {
+ *  any message, and the upstream's answer masked, defanged and cut (untrusted.ts). A free chat's call has none of a
+ *  stage's switches, so its shape names none. */
+export const projectRequestShape = (call: FiledCall): RequestShape => {
+  const stage = call.phase === "chat" ? undefined : call
   const shapes = call.msgs.map(shapeOf)
   const roleCounts: Record<string, number> = {}
   for (const { shape } of shapes) roleCounts[shape.role] = (roleCounts[shape.role] ?? 0) + 1
-  const toolNames = [...new Set([...shapes.flatMap((s) => s.tools), ...(call.tool ? [call.tool.name] : [])])]
+  const toolNames = [...new Set([...shapes.flatMap((s) => s.tools), ...(stage?.tool ? [stage.tool.name] : [])])]
   const fault = call.fault
   const upstream: UpstreamError | undefined = fault && {
     code: fault.code,
@@ -70,21 +72,21 @@ export const projectRequestShape = (call: Call): RequestShape => {
   }
   const window = numbers(call.window)
   const usage = numbers(call.usage)
-  const wireError: typeof LocalWireError.Type | undefined = call.wireError && {
-    code: call.wireError.code,
-    message: call.wireError.message,
-    messageIndex: call.wireError.messageIndex,
-    ...(call.wireError.format && { format: call.wireError.format }),
+  const wireError: typeof LocalWireError.Type | undefined = stage?.wireError && {
+    code: stage.wireError.code,
+    message: stage.wireError.message,
+    messageIndex: stage.wireError.messageIndex,
+    ...(stage.wireError.format && { format: stage.wireError.format }),
   }
   return {
     phase: call.phase,
     ...(call.model !== undefined && { model: call.model }),
-    ...(call.via && { via: call.via }),
-    ...(call.task !== undefined && { task: call.task }),
-    ...(call.product !== undefined && { product: call.product }),
-    ...(call.deliver && { deliver: call.deliver }),
-    wrap: Boolean(call.wrap),
-    ...(call.cache && { cache: call.cache }),
+    ...(stage?.via && { via: stage.via }),
+    ...(stage?.task !== undefined && { task: stage.task }),
+    ...(stage?.product !== undefined && { product: stage.product }),
+    ...(stage?.deliver && { deliver: stage.deliver }),
+    wrap: Boolean(stage?.wrap),
+    ...(stage?.cache && { cache: stage.cache }),
     messageCount: shapes.length,
     roleCounts,
     totalChars: shapes.reduce((n, s) => n + s.shape.chars, 0),
@@ -118,7 +120,7 @@ const hatFacts = (hat: Hat): HatFacts => ({
 /** What a grant freezes: the call's shape, and the route and hat it ran under (the host reads those off the call's
  *  connection; a host name masked like any other text). */
 export const freezeIncident = (input: {
-  readonly call: Call
+  readonly call: FiledCall
   readonly route?: RouteFacts
   readonly hat?: Hat
 }): IncidentEvidence => ({
