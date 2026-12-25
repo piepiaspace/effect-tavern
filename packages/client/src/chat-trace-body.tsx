@@ -5,7 +5,7 @@ import type { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { WireErrorInfo } from "@effect-tavern/runtime/src/trace.ts"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, For, lazy, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
 import { Changes, changesOf } from "./chat-diff.tsx"
 import { opVerb } from "./chat-activity.ts"
@@ -20,10 +20,9 @@ import { cards } from "./library.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { outline } from "./outline.ts"
 import { Prose } from "./prose.tsx"
+import { RequestView } from "./request-view.tsx"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
-
-const RequestView = lazy(() => import("./request-view.tsx"), { export: "RequestView" })
 
 type Rec = Readonly<Record<string, unknown>>
 const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
@@ -210,13 +209,11 @@ const Preview = (props: { out: Rec; card: unknown }) => {
         </Show>
       </div>
       <Findings items={rows(props.out["diagnostics"])} />
-      <AsyncView>
-        <RequestView
-          messages={props.out["messages"] as readonly Message[]}
-          wireError={props.out["wireError"] as WireErrorInfo | undefined}
-          compact
-        />
-      </AsyncView>
+      <RequestView
+        messages={props.out["messages"] as readonly Message[]}
+        wireError={props.out["wireError"] as WireErrorInfo | undefined}
+        compact
+      />
     </>
   )
 }
