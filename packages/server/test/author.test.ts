@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { ModelId, ProductId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, ModelId, ProductId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
@@ -97,6 +97,32 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       "private question",
     ])
       assert.ok(!sent.includes(text))
+    // the author stage's hat opens each operation after its instruction, filled from the card's names; none, bare
+    const rolesSent = () =>
+      (mock.getRequests().at(-1)!.body as { messages: { role: string }[] }).messages.map((m) => m.role)
+    const bareRoles = rolesSent()
+    data.hats.put({
+      id: HatId.make("h"),
+      name: "H",
+      review: { head: [{ role: "assistant", text: "Ready for {{char}}." }] },
+    })
+    const wearing = (hats: object) =>
+      data.routing.write(
+        Schema.decodeUnknownSync(Routing)({ stages: { author: { provider: "p", model: "author-model" } }, ...hats }),
+      )
+    const named = { ...card, names: { char: "Lin" } }
+    for (const hats of [{ hat: "h" }, { stageHats: { author: "h" } }]) {
+      wearing(hats)
+      fixture(good)
+      await lib.author.compile({ ...input, card: named })
+      assert.deepEqual(rolesSent(), ["system", "assistant", "user"])
+      assert.ok(JSON.stringify(mock.getRequests()).includes("Ready for Lin."))
+    }
+    wearing({ hat: "h", stageHats: { author: null } })
+    fixture(good)
+    await lib.author.compile({ ...input, card: named })
+    assert.deepEqual(rolesSent(), bareRoles)
+    configure(data)
     // the model never writes a theater's text
     fixture({ ...good, theaters: [{ id: "close", text: "model prose" }] })
     assert.equal(blank((await lib.author.compile(input)).candidate), "")

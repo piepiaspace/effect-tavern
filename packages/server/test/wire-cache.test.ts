@@ -200,14 +200,7 @@ const scenario = async (
     ...(cache && { cache }),
   }
   const model = (phase: string, onExchange?: any): Model => {
-    const hat =
-      variant === "hats"
-        ? phase === "narrate"
-          ? WRAP
-          : phase === "polish" || phase === "record"
-            ? REVIEW
-            : undefined
-        : undefined
+    const hat = phase !== "narrate" ? REVIEW : variant === "hats" ? WRAP : undefined
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
       const headers = new Headers(init?.headers)
@@ -230,7 +223,7 @@ const scenario = async (
   }
   const data = open(":memory:")
   shelf(data).install(
-    variant === "sandbox" ? { ...full, pipeline: { ...full.pipeline, dream: "agent" } } : full,
+    { ...full, pipeline: { ...full.pipeline, ...(variant === "sandbox" ? { dream: "agent" } : { lookup: "direct" }) } },
     { via: "file" },
     { replace: true },
   )
@@ -285,7 +278,7 @@ const expected = (
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
   const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
-  if (c.body.includes("code_run") || kind === "lookup") return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
+  if (c.body.includes("code_run")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 
@@ -316,6 +309,16 @@ test(
           assert.ok(!captured.some((c) => c.body.includes("invalid_commit")), `${label}: a commit refused`)
           for (const c of captured)
             assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
+          // every stage beside narrate opens with its hat's review head on a direct call, and never on an agent's
+          const ran = calls.filter((x) => x.phase !== "narrate")
+          const agents = new Set(ran.filter((x) => x.execution === "agent").map((x) => x.task ?? x.phase))
+          assert.deepEqual([...agents].toSorted(), variant === "sandbox" ? ["dream", "lookup"] : [], label)
+          for (const c of ran)
+            assert.equal(
+              JSON.stringify(c.msgs).includes("Review head."),
+              c.execution !== "agent",
+              `${label} ${c.phase} ${c.task ?? ""} ${c.execution ?? "direct"}`,
+            )
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none
           const sent = captured.filter((c) => c.phase === "narrate").map((c) => cacheIn(c.body))
           const filed = calls.filter((c) => c.phase === "narrate")

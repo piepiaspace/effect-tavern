@@ -42,9 +42,9 @@ Some models need a particular message format to continue a story well. A `Hat` h
 | `narrate.head` | After the setting and before the history |
 | `narrate.turn` | After the history and before the player's input |
 | `narrate.tail` | At the very end of the narration request |
-| `review.head` | After the shared setting in `polish` and `record` |
+| `review.head` | After the shared setting in every other stage, card authoring included |
 
-`lookup` and `direct` never use a hat. A slot can hold role messages or a tool handshake. If the connection does not support prefill, the narration request cannot end with an `assistant` message.
+A stage wears its hat in `direct` mode; in `agent` mode it uses none. A slot can hold role messages or a tool handshake. If the connection does not support prefill, the narration request cannot end with an `assistant` message.
 
 ## Deliver prose through a tool
 

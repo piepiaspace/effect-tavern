@@ -17,8 +17,6 @@ import {
   type HatConflict,
   type HatMenuValue,
   type HatNote,
-  type HatStage,
-  isHatStage,
   mainConflicts,
   mainNotes,
   modelOptions,
@@ -83,7 +81,7 @@ const RoutingCard = (props: {
   modelStale: MenuProps["stale"]
   modelHome: MenuProps["home"]
   onPickModel: (k: string) => void
-  hat?: {
+  hat: {
     active: boolean
     label: string
     value: HatMenuValue
@@ -110,14 +108,17 @@ const RoutingCard = (props: {
       />
     </div>
     {props.extra}
-    <Show when={props.hat}>
-      {(h) => (
-        <div class="stage-hat" data-active={h().active ? "" : undefined}>
-          <Template class="hat-icon" aria-hidden="true" />
-          <Menu small label={h().label} value={h().value} options={h().options} stale={h().stale} onPick={h().onPick} />
-        </div>
-      )}
-    </Show>
+    <div class="stage-hat" data-active={props.hat.active ? "" : undefined}>
+      <Template class="hat-icon" aria-hidden="true" />
+      <Menu
+        small
+        label={props.hat.label}
+        value={props.hat.value}
+        options={props.hat.options}
+        stale={props.hat.stale}
+        onPick={props.hat.onPick}
+      />
+    </div>
     <For each={props.conflicts}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
   </div>
 )
@@ -238,18 +239,14 @@ export const Routing = (props: { onDecision: () => void; onProviders: () => void
                             modelStale={stale(route().stages?.[stage()])}
                             modelHome={stagePair(route(), stage())?.provider}
                             onPickModel={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
-                            hat={
-                              isHatStage(stage())
-                                ? {
-                                    active: route().stageHats?.[stage() as HatStage] !== undefined,
-                                    label: t("settings.stageHat", { stage: label() }),
-                                    value: stageHatValue(route(), stage() as HatStage),
-                                    options: following(followHat()),
-                                    stale: staleHat(route().stageHats?.[stage() as HatStage]),
-                                    onPick: (v) => applyRoute(withStageHat(stage() as HatStage, v), stage()),
-                                  }
-                                : undefined
-                            }
+                            hat={{
+                              active: route().stageHats?.[stage()] !== undefined,
+                              label: t("settings.stageHat", { stage: label() }),
+                              value: stageHatValue(route(), stage()),
+                              options: following(followHat()),
+                              stale: staleHat(route().stageHats?.[stage()]),
+                              onPick: (v) => applyRoute(withStageHat(stage(), v), stage()),
+                            }}
                             conflicts={stageConflicts(list(), hatList(), route(), stage())}
                           />
                         )

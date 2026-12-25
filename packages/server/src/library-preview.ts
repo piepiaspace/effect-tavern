@@ -18,6 +18,7 @@ import {
 import { PreviewAssumed, PreviewRequest } from "@effect-tavern/runtime/src/preview-request.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import type { Session } from "@effect-tavern/runtime/src/session.ts"
+import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Schema } from "effect"
 import { InvalidRequest, PreviewError, Refused } from "./errors.ts"
 import { decodeHat, type connections, type EnvModel } from "./library-connections.ts"
@@ -54,7 +55,7 @@ export const previewer =
     bodies: (id: StoryId) => ReadBodies
   }) =>
   (raw: unknown): PreviewNarrateResult => {
-    const { routedEntry, capabilitiesOf, secretOf, hat, hatFor, budgetIn, pinned } = conn
+    const { routedEntry, capabilitiesOf, secretOf, hat, budgetIn, pinned } = conn
     const req = readInput(decodePreviewRequest, raw)
 
     const readCard = (id: CardId): PreparedCard => {
@@ -170,7 +171,7 @@ export const previewer =
       wornHat = hat(req.hatId)
       if (!wornHat) throw new PreviewError({ status: 404, message: `no hat ${req.hatId}` })
     } else {
-      const routedHatId = pair ? hatFor(r, "narrate") : envModel?.hat
+      const routedHatId = pair ? stageHat(r, "narrate") : envModel?.hat
       wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
     }
 

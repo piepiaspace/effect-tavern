@@ -79,8 +79,8 @@ export const Format = Schema.Struct({
 export type Format = typeof Format.Type
 // A hat: the protocol shell a connection wears so its model opens in continuation mode, a library row of the player's
 // (`/hats`) that the routing puts on a stage (session.ts `Routing.hat`, `stageHats`). Every message is player data; the
-// harness has none of its own. Narrate wears narrate.{lead,head,turn,tail}. Polish and record wear review.head.
-// Lookup and direct run without a hat.
+// harness has none of its own. Narrate wears narrate.{lead,head,turn,tail}; every other stage, and card
+// authoring, review.head. An agent's calls wear none (pipeline/calls.ts `native`).
 export const HatRoleMessage = Schema.Struct({
   role: Schema.Literals(["system", "user", "assistant"]),
   text: Schema.String,

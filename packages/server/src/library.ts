@@ -300,7 +300,7 @@ export const library = ({
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,
-    author: author(() => conn.model("author"), pureOpt),
+    author: author(() => conn.model("author"), conn.hat, pureOpt),
     checkpoints: checkpointsWire({ data, cards, checkedHat: conn.checkedHat }),
     session,
     abort: () => {

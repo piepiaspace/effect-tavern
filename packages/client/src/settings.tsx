@@ -1,4 +1,5 @@
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
+import type { RouteStage } from "@effect-tavern/runtime/src/session.ts"
 // Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
@@ -24,18 +25,17 @@ import {
 import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Trash } from "./icons.tsx"
 import {
   conflictText,
-  HAT_STAGES,
   hatMounts,
   hatTemplateConflicts,
   hatTemplateNotes,
   STAGE_KEYS,
+  STAGES,
   toggleMainHat,
   toggleSecondaryHat,
   toggleStageHat,
   uniqueAssetName,
   validToolInput,
   withDeliver,
-  type HatStage,
 } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
 import { Appearance } from "./appearance.tsx"
@@ -333,7 +333,7 @@ const Templates = (props: Pane) => {
     setDraft(next)
     return save(next)
   }
-  const toggleMount = (id: HatId, at?: HatStage | "secondary") => {
+  const toggleMount = (id: HatId, at?: RouteStage | "secondary") => {
     const cur = route(),
       h = hat(),
       edit = (r: ReturnType<typeof route>) =>
@@ -585,8 +585,8 @@ const Templates = (props: Pane) => {
                         <span>{t("settings.secondaryHat")}</span>
                       </Tick>
                       <div class="h-px m-1 bg-line" role="separator" />
-                      <div class="grid grid-cols-2 gap-0.5">
-                        <For each={HAT_STAGES} keyed={(s) => s}>
+                      <div class="grid grid-flow-col grid-rows-3 gap-0.5">
+                        <For each={STAGES} keyed={(s) => s}>
                           {(s) => (
                             <Tick
                               class="item hat-mount-item"

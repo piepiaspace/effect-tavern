@@ -43,8 +43,9 @@ import { storyLog } from "./pipeline/story.ts"
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
 export type Phase = (typeof phases)[number]
-export const hatPhases = ["narrate", "polish", "record"] as const
-export type HatPhase = (typeof hatPhases)[number]
+/** What the routing gives a model and a hat of its own: every stage of a turn, and card authoring. */
+const routeStages = [...phases, "author"] as const
+export type RouteStage = (typeof routeStages)[number]
 export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
@@ -55,12 +56,10 @@ export const Routing = Schema.Struct({
   secondaryHat: Schema.optionalKey(Schema.NullOr(StoredHatId)),
   /** The player's ceiling on the recent transcript, for every story (budget.ts `windowBudget`); none: the app's default. */
   budget: Schema.optionalKey(WindowSetting),
-  stages: Schema.optionalKey(
-    Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),
-  ),
+  stages: Schema.optionalKey(Schema.Struct(Object.fromEntries(routeStages.map((p) => [p, Schema.optionalKey(Pair)])))),
   stageHats: Schema.optionalKey(
     Schema.Struct(
-      Object.fromEntries(hatPhases.map((p) => [p, Schema.optionalKey(Schema.Union([StoredHatId, Schema.Null]))])),
+      Object.fromEntries(routeStages.map((p) => [p, Schema.optionalKey(Schema.Union([StoredHatId, Schema.Null]))])),
     ),
   ),
 })
@@ -70,8 +69,8 @@ export type Routing = {
   hat?: HatId
   secondaryHat?: HatId | null
   budget?: WindowSetting
-  stages?: Partial<Record<Phase | "author", typeof Pair.Type>>
-  stageHats?: Partial<Record<HatPhase, HatId | null>>
+  stages?: Partial<Record<RouteStage, typeof Pair.Type>>
+  stageHats?: Partial<Record<RouteStage, HatId | null>>
 }
 export type Pair = typeof Pair.Type
 

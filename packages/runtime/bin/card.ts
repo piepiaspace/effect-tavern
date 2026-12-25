@@ -268,7 +268,7 @@ const show = Command.make(
     ),
     hat: Flag.String("hat").pipe(
       Flag.withDescription(
-        "a .hat.json file to wear (never on lookup): its messages, and on narrate its delivery tool and wrap",
+        "a .hat.json file to wear (an agent stage wears none): its messages, and on narrate its delivery tool and wrap",
       ),
       Flag.optional,
     ),

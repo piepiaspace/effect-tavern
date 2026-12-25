@@ -11,7 +11,7 @@
 //   tail     player's `<writing_tail>`, then hat.tail.
 // Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
 // Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description (no cache is written).
-// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>` (the static zone every stage of a turn shares), one
+// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>`, then hat.review (the static zone), one
 // system reference message, and one user task message. Zones are marks only: the provider compiles them per call (cache.ts).
 // Spans: each slot, entry and line of wording is pushed where it lands; tags and comments are raw.
 import type { CardId } from "./ids.ts"
@@ -36,7 +36,7 @@ import { attribute, filled, formatAttachments } from "./prompt-input.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
-import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
+import { DELIVER, hatEntryMessages, hatSlotMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
 import {
   lookupTask,
@@ -395,7 +395,6 @@ const compileHatSlot = (
   ms: readonly HatEntry[] = [],
   sources: readonly (HatSource | undefined)[] | undefined,
   w: Wire,
-  stage: "narrate" | "review",
   slot: HatNarrateSlot,
   omitted: OmittedItem[],
 ): CompiledHatItem[] => {
@@ -405,21 +404,20 @@ const compileHatSlot = (
     const { rawReasoning, ...baseSource }: HatSource = sources?.[i] ?? {
       kind: "hat",
       ...(w.hat && { hatId: w.hat.id, hatName: w.hat.name }),
-      hatStage: stage,
+      hatStage: "narrate",
       hatSlot: slot,
       hatIndex: origIndex,
       rawText: hatRawText(m),
     }
     const messages = hatEntryMessages(m, slot, origIndex)
     if (!messages.length) {
-      if (stage === "narrate")
-        omitted.push({
-          category: "hat",
-          id: `${stage}.${slot}[${origIndex}]`,
-          ...(w.hat?.name && { label: w.hat.name }),
-          reason: "empty_text",
-          source: baseSource,
-        })
+      omitted.push({
+        category: "hat",
+        id: `narrate.${slot}[${origIndex}]`,
+        ...(w.hat?.name && { label: w.hat.name }),
+        reason: "empty_text",
+        source: baseSource,
+      })
       return
     }
     // a tool handshake is its call (its source the call's reasoning) and its result (the entry's text)
@@ -639,13 +637,13 @@ const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
-  const offstage = (review: boolean): Message[] => {
-    const messages: Message[] = [sys(STAGE_ROLE)]
-    if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
-    if (review) {
-      const hat = compileHatSlot(w.hat?.review?.head, undefined, w, "review", "head", omitted)
-      messages.push(...hat.flatMap((item) => item.messages.map((x) => x.msg)))
-    }
+  /** What every off-stage pass opens with, on the standing context it reads: the hat's `review.head` closes it. */
+  const offstage = (frame = standing): Message[] => {
+    const messages: Message[] = [
+      sys(STAGE_ROLE),
+      ...(frame.length ? [sys(standingBlock(frame, c, NOTE.reference).text())] : []),
+      ...hatSlotMessages(w.hat?.review?.head, "head"),
+    ]
     const last = messages.length - 1
     messages[last] = zoned(messages[last], "static")
     return messages
@@ -654,7 +652,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
     case "lookup":
       return {
         messages: [
-          ...offstage(false),
+          ...offstage(),
           ...reference(
             ...lines(
               "recent_scenes",
@@ -682,7 +680,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       if (a.sleep === "motifs")
         return {
           messages: [
-            sys(STAGE_ROLE),
+            ...offstage([]),
             usr(
               [tag("recent_scenes", a.history.map((s) => tag("scene", s.prose)).join("\n\n")), REVIEW_MOTIFS].join(
                 "\n\n",
@@ -692,7 +690,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           traces: [],
           omitted,
         }
-      return { messages: [...offstage(false), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
+      return { messages: [...offstage(), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
     case "narrate": {
       const messages: Message[] = []
       const traces: MessageTrace[] = []
@@ -769,7 +767,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         })
       }
 
-      const hatLead = compileHatSlot(w.hat?.narrate?.lead, w.hatSources?.lead, w, "narrate", "lead", omitted)
+      const hatLead = compileHatSlot(w.hat?.narrate?.lead, w.hatSources?.lead, w, "lead", omitted)
       for (const item of hatLead) {
         for (const hm of item.messages) pushHeadHat("hat-lead", hm)
       }
@@ -808,7 +806,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         }
       }
       flushFiction()
-      const hatHead = compileHatSlot(w.hat?.narrate?.head, w.hatSources?.head, w, "narrate", "head", omitted)
+      const hatHead = compileHatSlot(w.hat?.narrate?.head, w.hatSources?.head, w, "head", omitted)
       for (const item of hatHead) {
         for (const hm of item.messages) pushHeadHat("hat-head", hm)
       }
@@ -831,7 +829,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       })
 
       // 3. Hat turn + Input
-      for (const item of compileHatSlot(w.hat?.narrate?.turn, w.hatSources?.turn, w, "narrate", "turn", omitted)) {
+      for (const item of compileHatSlot(w.hat?.narrate?.turn, w.hatSources?.turn, w, "turn", omitted)) {
         for (const hm of item.messages) pushHatMsg("input", "hat-turn", hm)
       }
       const line = c.input.text.trim() ? tag("input", c.input.text) : filled(c.input) ? "Continue." : ""
@@ -923,7 +921,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
 
       // 5. Tail: the player's tail fragments as one `<writing_tail>`, then the hat's tail
       if (writing.tail) pushMsg("tail", "tail", sys(writing.tail.text()), writing.tail.spans)
-      for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
+      for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
       if (!tool) return { messages, traces, omitted }
@@ -935,7 +933,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const tailBlock = c.tail?.length ? [writingTail(c.tail).text()] : []
       return {
         messages: [
-          ...offstage(true),
+          ...offstage(),
           ...reference(...tailBlock, ...lines("guide", a.guide), ...lines("recent_motifs", a.motifs ?? [])),
           tagged(
             tag("draft", a.prose),
@@ -952,7 +950,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
     case "record":
       return {
         messages: [
-          ...offstage(true),
+          ...offstage(),
           ...reference(
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),

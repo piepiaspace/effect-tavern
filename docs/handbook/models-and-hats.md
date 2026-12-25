@@ -33,7 +33,7 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 - Writing (`narrate`, `polish`, `author`) follows `routing.default`.
 - Background (`lookup`, `record`, `direct`) follows `routing.secondary`, or `routing.default` while no secondary is set. Free chats run on `routing.default` and are titled by `routing.secondary`, with the same fallback.
-- Hats follow the same tiers: `narrate` and `polish` wear `routing.hat`; `record` wears `routing.secondaryHat` (absent: `routing.hat`; `null`: bare). `routing.stageHats[phase]` stands over either while `routing.stages` is present.
+- Hats follow the same tiers: writing stages wear `routing.hat`; background stages wear `routing.secondaryHat` (absent: `routing.hat`; `null`: bare). `routing.stageHats[phase]` stands over either while `routing.stages` is present.
 - Shared routes: `theater` uses `record`; background `dream` and motifs use `direct`.
 - Connections resolve live at each request; `FrozenPlan` stays fixed on the turn node.
 
@@ -41,13 +41,13 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 `Hat` isolates wire-level continuation framing from card prose and writing packs. Bound on `Routing.hat` (with `Routing.secondaryHat` for the secondary model and `Routing.stageHats[phase]` per phase, either `null` for bare), it belongs strictly to the player's connection setup.
 
-- **`Hat` and `Agent` never mix:** Only `direct` stages wear a `Hat` (`narrate`, plus `review.head` on `polish` and `record`/`theater`; `lookup` and `direct` run bare). `agent` stages skip `Hat` and finish through native `deliver({ text })` or `commit`.
+- **`Hat` and `Agent` never mix:** Any stage in `direct` mode wears its `Hat`: the `narrate.*` slots on `narrate`, `review.head` on every other stage and on card authoring. `agent` stages skip `Hat` and finish through native `deliver({ text })` or `commit`.
 - **Five slots:**
   - `narrate.lead` — First in the request, before harness framing.
   - `narrate.head` — After `<standing_context>` and card `fiction`, before the head cache breakpoint and `transcript`.
   - `narrate.turn` — Immediately before this turn's player input.
   - `narrate.tail` — Last in the request, after `<writing_tail>` (an `assistant` entry here creates a prefill).
-  - `review.head` — After `<standing_context>` on `direct` `polish`, `record`, and `theater`.
+  - `review.head` — After the harness framing and `<standing_context>` on every stage but `narrate` (`lookup`, `polish`, `record`, `theater`, `dream`, motifs), and after the instruction of a card-authoring call.
     Each entry is a role message (`system | user | assistant`, optional `reasoning`) or a `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) sent as paired `tool-call` and `tool-result` parts.
 - **Tool delivery and `wrap: true` (`normalizeHatDelivery`):**
   - `deliver: "text"` (default) streams assistant text directly.

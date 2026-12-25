@@ -1,4 +1,5 @@
 // The menu every pick in the settings and the play sheet is made with, and the marks its rows carry.
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import type { JSX } from "@solidjs/web"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
@@ -70,12 +71,16 @@ export const Menu = <T extends string>(props: {
   /** The provider the rail opens on while the pick is no row of its own: followed (the main model's), or gone. */
   home?: string
 }) => {
-  const live = () => props.options.find((o) => o.value === props.value)
-  const current = () => live() ?? props.stale
-  const reason = () => (live() ? undefined : props.stale?.reason)
+  // a caller writes these inline over the locale and the row it edits: read once here, not by every part of the menu
+  const options = createMemo(() => props.options, { equals: sameValue })
+  const value = createMemo(() => props.value)
+  const stale = createMemo(() => props.stale, { equals: sameValue })
+  const live = createMemo(() => options().find((o) => o.value === value()))
+  const current = () => live() ?? stale()
+  const reason = () => (live() ? undefined : stale()?.reason)
   const rail = createMemo(
     () => {
-      const by = new Map(props.options.flatMap((o) => (o.provider ? [[o.provider.id, o.provider] as const] : [])))
+      const by = new Map(options().flatMap((o) => (o.provider ? [[o.provider.id, o.provider] as const] : [])))
       return by.size > 1 ? [...by.values()] : []
     },
     { equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.name === b[i].name) },
@@ -83,10 +88,10 @@ export const Menu = <T extends string>(props: {
   const [looked, setLooked] = createSignal<string>()
   const at = () =>
     [looked(), live()?.provider?.id, props.home].find((id) => id && rail().some((p) => p.id === id)) ?? rail()[0]?.id
-  const under = (id: string | undefined) => props.options.filter((o) => !o.provider || o.provider.id === id)
+  const under = (id: string | undefined) => options().filter((o) => !o.provider || o.provider.id === id)
   const rows = () =>
     rail().length === 0
-      ? props.options
+      ? options()
       : under(at()).map((o) => (o.detail === o.provider?.name ? { ...o, detail: undefined } : o))
   // as tall as its longest provider, so the list keeps its size from one to the next
   const tallest = () => Math.max(rail().length, ...rail().map((p) => under(p.id).length))
@@ -117,7 +122,7 @@ export const Menu = <T extends string>(props: {
   return (
     <Select
       controller={props.controller}
-      value={props.value ?? null}
+      value={value() ?? null}
       items={[...rows()]}
       onValueChange={(v) => v !== null && props.onPick(v)}
       onOpenChange={(open) => {
@@ -125,7 +130,7 @@ export const Menu = <T extends string>(props: {
         props.onOpenChange?.(open)
       }}
       onOpenChangeComplete={(open) => props.onOpenChangeComplete?.(open)}
-      disabled={!!props.disabled || props.options.length === 0}
+      disabled={!!props.disabled || options().length === 0}
       presentation="auto"
     >
       <Show

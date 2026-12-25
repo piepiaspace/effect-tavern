@@ -42,9 +42,9 @@ sidebar:
 | `narrate.head` | 设定之后、历史之前 |
 | `narrate.turn` | 历史之后、玩家输入之前 |
 | `narrate.tail` | 叙事请求最后面 |
-| `review.head` | `polish` 和 `record` 的共享设定之后 |
+| `review.head` | 其他所有阶段（包括制卡）的共享设定之后 |
 
-`lookup` 和 `direct` 不使用帽子。槽位里可以放角色消息或一次工具握手。如果连接不支持预填，叙事请求就不能以 `assistant` 消息结尾。
+阶段以 `direct` 模式运行时戴帽子，以 `agent` 模式运行时不戴。槽位里可以放角色消息或一次工具握手。如果连接不支持预填，叙事请求就不能以 `assistant` 消息结尾。
 
 ## 用工具交付正文
 

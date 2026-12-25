@@ -21,12 +21,13 @@ import {
   HAT_NONE,
   hatLabel,
   hatOptions,
-  isHatStage,
   pairLabel,
   mainConflicts,
   modelOptions,
   secondaryConflicts,
+  STAGE_KEYS,
   stageConflicts,
+  STAGES,
   stageHatValue,
   staleHatOption,
   staleModelOption,
@@ -429,7 +430,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   }
   const noTools = { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }
   const withTools = { provider: ProviderId.make("p"), model: ModelId.make("ok") }
-  for (const stage of ["polish", "record"] as const) {
+  for (const stage of STAGES.filter((s) => s !== "narrate")) {
     const route = { default: withTools, hat: reviewHat.id, stages: { [stage]: noTools } }
     assert.deepEqual(hatTemplateConflicts([conflictProv], route, reviewHat), ["handshake_tools"])
     assert.deepEqual(hatTemplateConflicts([conflictProv], { ...route, stageHats: { [stage]: null } }, reviewHat), [])
@@ -672,7 +673,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.equal(staleHatOption([], undefined), undefined)
   assert.equal(staleHatOption([], null), undefined)
   assert.deepEqual(staleHatOption([], HatId.make("gone")), { value: "gone", label: "gone", reason: "removed" })
-  assert.ok(isHatStage("record") && !isHatStage("direct") && !isHatStage("author"))
+  assert.deepEqual(new Set(STAGES), new Set(Object.keys(STAGE_KEYS))) // the two groups hold every routed stage
   // what a "follow main" row names: the menu's own words for the pair or template, stale ones too
   assert.equal(pairLabel([p], pair), "a")
   assert.equal(pairLabel([p, off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), "z")
@@ -738,27 +739,29 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   }
   assert.deepEqual(stagePair({ ...tiered, stages: { record: pair } }, "record"), pair) // its own model first
   assert.deepEqual(stagePair(base, "lookup"), pair) // no secondary: the main one
-  // Its template: record alone wears one there; following the main one, none, or its own, each under a stage's own
-  assert.equal(stageHat(base, "record"), "h1")
+  // Its template goes the same way: following the main one, none, or its own, each under a stage's own
   const hatted = withSecondaryHat(HatId.make("h2"))(base)
   assert.deepEqual(hatted, { ...base, secondaryHat: "h2" })
-  assert.equal(stageHat(hatted, "record"), "h2")
-  assert.equal(stageHat(hatted, "narrate"), "h1")
-  assert.equal(stageHat(hatted, "polish"), "h1")
   const bare2 = withSecondaryHat(HAT_NONE)(base)
   assert.deepEqual(bare2, { ...base, secondaryHat: null })
-  assert.equal(stageHat(bare2, "record"), undefined)
   assert.deepEqual(withSecondaryHat("")(hatted), base)
-  assert.equal(stageHat({ ...hatted, stages: {}, stageHats: { record: HatId.make("h3") } }, "record"), "h3")
-  assert.equal(stageHat({ ...hatted, stages: {}, stageHats: { record: null } }, "record"), undefined)
-  assert.equal(stageHat({ ...bare2, stages: {}, stageHats: { record: HatId.make("h3") } }, "record"), "h3")
+  for (const stage of STAGES) {
+    const writes = ["narrate", "polish", "author"].includes(stage)
+    assert.equal(stageHat(base, stage), "h1", stage)
+    assert.equal(stageHat(hatted, stage), writes ? "h1" : "h2", stage)
+    assert.equal(stageHat(bare2, stage), writes ? "h1" : undefined, stage)
+    for (const r of [base, hatted, bare2]) {
+      assert.equal(stageHat({ ...r, stages: {}, stageHats: { [stage]: HatId.make("h3") } }, stage), "h3", stage)
+      assert.equal(stageHat({ ...r, stages: {}, stageHats: { [stage]: null } }, stage), undefined, stage)
+    }
+  }
   // The two conflict lists: by stage off, the main template's review slots conflict on a model without tools while its
   // narrate slots do not; the main card says so, the narrate stage's card does not
   const offRoute: Routing = { default: noTools, hat: reviewHat.id }
   assert.deepEqual(mainConflicts([conflictProv], [reviewHat], offRoute), ["handshake_tools"])
   assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "narrate"), [])
-  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "polish"), ["handshake_tools"])
-  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "direct"), []) // not a template stage
+  for (const stage of STAGES.filter((s) => s !== "narrate"))
+    assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, stage), ["handshake_tools"], stage)
   assert.deepEqual(mainConflicts([conflictProv], [reviewHat], { ...offRoute, stages: {} }), []) // by stage: per card
   assert.deepEqual(mainConflicts([conflictProv], [], offRoute), []) // the template gone
   assert.deepEqual(

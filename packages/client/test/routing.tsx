@@ -310,10 +310,23 @@ const run = async () => {
   for (const s of ["叙事", "润色", "制卡"]) check(labelOf(s) === "跟随主模型", `${s} follows main: ${labelOf(s)}`)
   for (const s of ["检索", "结算", "导演"]) check(labelOf(s) === "跟随副模型", `${s} follows secondary: ${labelOf(s)}`)
 
-  // Only the 4 hat-bearing stages have a template selector
-  for (const s of ["叙事", "结算", "润色", "润色"]) check(triggerOf(`${s}提示词模板`), `expected template menu on ${s}`)
-  for (const s of ["判定", "导演", "检索", "制卡"])
-    check(!triggerOf(`${s}提示词模板`), `did not expect template menu on ${s}`)
+  // Every stage has a template of its own, following its group's until picked
+  for (const [names, follows] of [
+    [["叙事", "润色", "制卡"], "跟随主模板"],
+    [["检索", "结算", "导演"], "跟随副模板"],
+  ] as const)
+    for (const s of names)
+      check(labelOf(`${s}提示词模板`) === follows, `${s}'s template follows: ${labelOf(`${s}提示词模板`)}`)
+  for (const [s, stage] of [
+    ["制卡", "author"],
+    ["检索", "lookup"],
+    ["导演", "direct"],
+  ] as const) {
+    await pick(`${s}提示词模板`, "Gemini 引导")
+    check(writes.at(-1)?.stageHats?.[stage] === "hat-gemini", `${s}'s own: ${JSON.stringify(writes.at(-1))}`)
+    await pick(`${s}提示词模板`, stage === "author" ? "跟随主模板" : "跟随副模板")
+    check(writes.at(-1)?.stageHats?.[stage] === undefined, `${s} follows again: ${JSON.stringify(writes.at(-1))}`)
+  }
 
   // Per-stage hat override, explicit opt-out (null), and return to follow-main
   await pick("叙事提示词模板", "Gemini 引导")
@@ -573,16 +586,21 @@ const run = async () => {
     )
   }
 
-  // Lightweight mount popover in template header: left-aligned snug checkboxes + 2x2 stage grid, mounts onto main model
+  // Lightweight mount popover in template header: left-aligned snug checkboxes + a column of stages per group, mounts onto main model
   document.querySelector<HTMLButtonElement>(".hat-mount-btn")?.click()
   await quiet()
   const mountItems = [...document.querySelectorAll<HTMLElement>(".hat-mount-pop .hat-mount-item")]
   const mountMainTick = mountItems.find((el) => el.textContent?.includes("默认提示词模板"))
-  check(mountMainTick && mountItems.length === 5, `mount popover lists 5 targets, got ${mountItems.length}`)
-  if (mountItems.length === 5) {
+  check(mountMainTick && mountItems.length === 8, `mount popover lists 8 targets, got ${mountItems.length}`)
+  if (mountItems.length === 8) {
     const popBox = document.querySelector<HTMLElement>(".hat-mount-pop")!.getBoundingClientRect()
-    // main, secondary, then the stages' left column
-    const leftBoxes = [0, 1, 2, 4].map((i) => ({
+    // main, secondary, then the stages in two columns: writing on the left, the background beside it
+    const tops = mountItems.map((el) => Math.round(el.getBoundingClientRect().top))
+    check(
+      [2, 3, 4].every((i) => tops[i] === tops[i + 3]) && tops[2] < tops[3] && tops[3] < tops[4],
+      `the stages stand in two columns of three, got ${tops.join()}`,
+    )
+    const leftBoxes = [0, 1, 2, 3, 4].map((i) => ({
       cb: mountItems[i].querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
       txt: mountItems[i].querySelector<HTMLElement>("span")!.getBoundingClientRect(),
     }))

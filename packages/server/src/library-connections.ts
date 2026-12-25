@@ -43,7 +43,7 @@ import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtim
 import { HatId, ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
-import type { Pair, Phase, Routing } from "@effect-tavern/runtime/src/session.ts"
+import type { Pair, Phase, RouteStage, Routing } from "@effect-tavern/runtime/src/session.ts"
 import { stageHat, stagePair } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Effect, Schema } from "effect"
 import { decodeStoredHat } from "./checkpoint.ts"
@@ -91,9 +91,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   const secretOf = (id?: SecretId) => (id === undefined ? undefined : data.secrets.get(id))
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
-  /** The hat id a routed phase wears (runtime stage-route.ts): narrate and the review stages (polish, record) only. */
-  const hatFor = (r: Routing, phase: Phase | "author"): string | undefined =>
-    phase === "narrate" || phase === "polish" || phase === "record" ? stageHat(r, phase) : undefined
   const routedEntry = (pair: Pair) => {
     const p = providerOf(pair.provider)
     return { p, m: modelEntry(p, pair.model) }
@@ -160,7 +157,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
-      model: (phase) => (pair ? resolve(pair, hatFor(activeRouting(), route ?? phase)) : model(route ?? phase)),
+      model: (phase) => (pair ? resolve(pair, stageHat(activeRouting(), route ?? phase)) : model(route ?? phase)),
       ...(decided && { decision: decided }),
       hat,
     }
@@ -209,10 +206,10 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       return { provider: pair.provider, model: pair.model } // the connection is broken: what the routing names
     }
   }
-  const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"], session?: string): Model => {
+  const model = (phase: RouteStage, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
     const r = activeRouting()
     const pair = stagePair(r, phase)
-    if (pair) return resolve(pair, hatFor(r, phase), onExchange, session)
+    if (pair) return resolve(pair, stageHat(r, phase), onExchange, session)
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }
@@ -325,7 +322,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     activeRouting,
     routedEntry,
     secretOf,
-    hatFor,
     hat,
     checkedHat,
     model,

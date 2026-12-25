@@ -611,7 +611,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   assert.deepEqual(lib.routing.read(), {})
   assert.equal(on(lib.model("narrate")), "env") // the stage follows the environment's model again
 
-  // Routing hats: default hat applies to narrate + review stages only; stageHats overrides or opts out with null;
+  // Routing hats: the default hat applies to every stage; stageHats overrides or opts out with null;
   // deleting a hat prunes routing; deleting a provider preserves routing hats; a stored model entry's stray `hat` is ignored.
   const legacy = { id: ModelId.make("m"), hat: "legacy" } // a stored entry from before the routing wore hats
   lib.providers.put({ ...relay, enabled: true, models: [legacy, { id: ModelId.make("n") }] })
@@ -625,7 +625,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   })
   assert.deepEqual(
     (["narrate", "polish", "record", "lookup", "direct", "author"] as const).map((p) => lib.model(p).hat),
-    ["h-narrate", "h-main", undefined, undefined, undefined, undefined],
+    ["h-narrate", "h-main", undefined, "h-main", "h-main", "h-main"],
   )
   lib.hats.del("h-narrate")
   assert.deepEqual(lib.routing.read(), {
@@ -639,7 +639,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
 })
 
 // Two tiers: retrieval and background run on the secondary pair, writing on the main one, by stage on or off; a stage's
-// own pair stands over either. Its template is record's alone. What is gone takes its pair and its template with it.
+// own pair stands over either, and the templates go the same way. What is gone takes its pair and its template with it.
 test("Routing: lookup, record and direct follow the secondary model and its template, else the main ones", () => {
   const lib = library({ data: stocked(open(":memory:"), chat), model })
   const relay = {
@@ -654,25 +654,26 @@ test("Routing: lookup, record and direct follow the secondary model and its temp
   const pair = (id: string) => ({ provider: "relay", model: id })
   const stages = ["narrate", "polish", "author", "lookup", "record", "direct"] as const
   const runs = () => stages.map((p) => (lib.model(p).model as { modelId: string }).modelId)
-  const wears = () => (["narrate", "polish", "record", "lookup", "direct"] as const).map((p) => lib.model(p).hat)
+  const wears = () => stages.map((p) => lib.model(p).hat)
+  const [M, S] = ["h-main", "h-second"]
   lib.providers.put(relay)
   for (const id of ["h-main", "h-second"]) lib.hats.put({ id: HatId.make(id), name: id })
   const main = { default: pair("m"), hat: "h-main" }
   lib.routing.write(main)
   assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
-  assert.deepEqual(wears(), ["h-main", "h-main", "h-main", undefined, undefined])
+  assert.deepEqual(wears(), [M, M, M, M, M, M])
   const tiered = { ...main, secondary: pair("s"), secondaryHat: "h-second" }
   for (const r of [tiered, { ...tiered, stages: {} }]) {
     lib.routing.write(r)
     assert.deepEqual(runs(), ["m", "m", "m", "s", "s", "s"])
-    assert.deepEqual(wears(), ["h-main", "h-main", "h-second", undefined, undefined])
+    assert.deepEqual(wears(), [M, M, M, S, S, S])
   }
-  lib.routing.write({ ...tiered, stages: { record: pair("own") }, stageHats: { record: "h-main" } })
+  lib.routing.write({ ...tiered, stages: { record: pair("own") }, stageHats: { record: M, author: S, direct: null } })
   assert.deepEqual(runs(), ["m", "m", "m", "s", "own", "s"])
-  assert.equal(lib.model("record").hat, "h-main")
+  assert.deepEqual(wears(), [M, M, S, S, M, undefined])
   lib.routing.write({ ...main, secondaryHat: null })
   assert.deepEqual(lib.routing.read(), { ...main, secondaryHat: null })
-  assert.deepEqual(wears(), ["h-main", "h-main", undefined, undefined, undefined])
+  assert.deepEqual(wears(), [M, M, M, undefined, undefined, undefined])
 
   lib.routing.write(tiered)
   lib.hats.del("h-second")

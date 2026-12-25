@@ -39,7 +39,7 @@ export interface Connection {
   /** Unset inherits the install default, "system" follows the host, false connects directly, a URL selects a proxy. */
   proxy?: string | false
   /** The hat this connection wears (a library id, `/hats`): the routing's for the stage, put on by the library per
-   *  request (server library.ts `hatFor`); a model entry names none. */
+   *  request (runtime stage-route.ts `stageHat`); a model entry names none. */
   hat?: string
   /** The model entry's call settings (providers.ts `ModelEntry`), carried through to `bind`. */
   effort?: Effort

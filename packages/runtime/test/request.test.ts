@@ -336,7 +336,6 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
     review: { head: [{ role: "system", text: "REVIEW" }] },
   }
   const worn = (s: Stage) => request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s], { hat })
-  const line = allStages(drawn)
 
   // narrate places hat.head after fiction (its last head message closes the static zone) and player tail + hat.tail at the end.
   const n = worn("narrate")
@@ -348,13 +347,19 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   ])
   assert.deepEqual(marks(n), [4, 6])
 
-  // review.head applies only to polish and record (closing the static zone); lookup ignores hat & tail.
-  for (const s of ["polish", "record"] as const) {
+  // review.head stands after the standing context of every other stage, closing the static zone, and changes nothing else.
+  for (const s of offStages) {
+    const unworn = request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s])
     assert.equal(text(worn(s)[2]), "REVIEW", s)
     assert.deepEqual(marks(worn(s)), [2], s)
+    assert.deepEqual(worn(s).toSpliced(2, 1).map(text), unworn.map(text), s)
   }
   for (const s of stages) assert.equal(/HAT-SYS|HS-|TAIL-/.test(doc(worn(s))), s === "narrate", s)
-  assert.deepEqual(worn("lookup"), line.lookup)
+  // the two direct-stage asks too, the motifs one over no standing context
+  const motifs: Ask = { stage: "direct", sleep: "motifs", history: [{ prose: "PROSE" }] }
+  const dream: Ask = { stage: "direct", sleep: "dream", reference: ["REF"], task: "TASK" }
+  assert.equal(text(request(c(drawn), motifs, { hat })[1]), "REVIEW")
+  assert.equal(text(request(c(drawn), dream, { hat })[2]), "REVIEW")
   assert.ok(!doc(worn("record")).includes("PLAYER-TAIL"))
   assert.ok(doc(worn("polish")).includes("<writing_tail>") && doc(worn("polish")).includes("PLAYER-TAIL"))
 

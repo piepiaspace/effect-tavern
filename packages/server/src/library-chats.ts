@@ -41,6 +41,7 @@ import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
+import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
 import { NoChat, NoStory } from "./errors.ts"
@@ -453,7 +454,9 @@ export const chatLibrary = ({
       if (!failed) throw new NoChat({ message: `node ${node}: no failed call is traced` })
       const { call, seq } = failed
       const route = conn.routeFacts(call.phase)
-      const hatId = conn.hatFor(conn.activeRouting(), call.phase)
+      // a hat goes out on a direct call alone: an agent's loop and a decision pass wear none
+      const bare = call.execution === "agent" || call.via === "decision"
+      const hatId = bare ? undefined : stageHat(conn.activeRouting(), call.phase)
       const hat = hatId === undefined ? undefined : conn.hat(hatId)
       const grant: ChatIncidentGrant = {
         conversationId: story,
