@@ -115,11 +115,12 @@ export const ProductsTab = (props: ProductsTabProps) => {
     const d = editing()
     if (!d || !canSaveProduct(d)) return false
     const { source } = props
-    await write((list) =>
-      d.isNew
-        ? [...list, editedProduct(undefined, source === "card" ? { ...d, id: productSlot(d, list) } : d)]
-        : list.map((p) => (p.id === d.id ? editedProduct(p, d) : p)),
-    )
+    await write((list) => {
+      const was = list.find((p) => p.id === d.id)
+      const takesKind = !was || productKind(was) !== d.kind
+      const next = editedProduct(was, source === "card" && takesKind ? { ...d, id: productSlot(d, list) } : d)
+      return d.isNew ? [...list, next] : list.map((p) => (p === was ? next : p))
+    })
     return true
   }
 

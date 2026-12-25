@@ -9,7 +9,8 @@ import { CardId, ProductId, type StoryId } from "@effect-tavern/runtime/src/ids.
 import { App } from "../src/App.tsx"
 import { updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
-import { boot, close, editCard, open, openStory } from "../src/pages.ts"
+import { boot, close, editCard, open, openPreviewEditor, openStory } from "../src/pages.ts"
+import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { log } from "../src/turn-state.ts"
 import { page } from "../src/tab-state.ts"
@@ -216,6 +217,33 @@ const run = async () => {
     await until(() => registry.get(page) === "writing" && output()?.textContent.includes("写一段退潮。")),
     "Back returns to the Writing page, which reads the edit",
   )
+
+  // The same card's manuscript already under the page left, its outputs filtered to none: the way back still lands.
+  const id = CardId.make("stage_sync")
+  const landed = () =>
+    registry.get(page) === "manuscript" &&
+    document.activeElement?.matches('.workshop-page [data-pack-item="tide"]') === true
+  const hideOutput = async () => {
+    const filter = [...document.querySelectorAll<HTMLElement>(".workshop-page .workbench-filter-btn")].at(-1)!
+    filter.click()
+    await quiet()
+    check(!document.querySelector('.workshop-page [data-pack-item="tide"]'), "the filter hides the output")
+  }
+  await editCard(id, "products", { itemId: "tide" })
+  check(await until(landed), "the manuscript opens on the output")
+  await hideOutput()
+  openPromptTree({ owner: "card", cardId: id })
+  check(await until(() => registry.get(page) === "prompt-tree"), "the preview covers the manuscript")
+  await quiet()
+  await openPreviewEditor(id, "manuscript", "products", "tide")
+  check(await until(landed), "the preview's link lands on the output of the card it covers")
+  await hideOutput()
+  open("writing")
+  check(await until(() => registry.get(page) === "writing" && output()), "the Writing page covers the manuscript")
+  output()!.click()
+  await quiet()
+  document.querySelector<HTMLElement>('[role="dialog"] .modal-foot button')!.click()
+  check(await until(landed), "the Writing page's link lands on it too")
 }
 
 void run()

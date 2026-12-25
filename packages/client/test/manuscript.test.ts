@@ -698,6 +698,7 @@ test("A card's first new action options take the starter pack's slot, later ones
   assert.equal(first, pack.id)
   assert.equal(productSlot({ id: ProductId.make("th-2"), kind: "composer" }, [{ id: first }]), "th-2")
   assert.equal(productSlot({ id: ProductId.make("th-3"), kind: "theater" }, []), "th-3")
+  assert.match(productSlot({ id: first, kind: "theater" }, [{ id: first }]), /^th/)
 })
 
 test("A draft opens on the tab that holds what it changed", () => {

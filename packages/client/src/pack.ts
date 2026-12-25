@@ -8,6 +8,7 @@ import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { type Key, t } from "./i18n.ts"
+import { newId } from "./id.ts"
 
 const PALETTE_LABEL: Record<PaletteTag, () => string> = {
   perspective: () => t("prompts.perspective"),
@@ -162,11 +163,15 @@ export const isWiredProduct = (p: Theater, card: ProductBindings): boolean =>
 
 // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name (starter-pack.ts) is a nonempty trimmed literal.
 const OPTIONS_SLOT = "options" as ProductId
-/** A card's first action options take the starter pack's slot, so they stand in for the pack's own in play. */
+/** The id a card's output is filed under as it takes its kind. The first action options take the starter pack's slot,
+ *  so they stand in for the pack's own in play; a theater gives the slot back, or it would hide the pack's. */
 export const productSlot = (
   draft: Pick<ProductEditDraft, "id" | "kind">,
   taken: readonly Pick<Theater, "id">[],
-): ProductId => (draft.kind === "composer" && !taken.some((p) => p.id === OPTIONS_SLOT) ? OPTIONS_SLOT : draft.id)
+): ProductId => {
+  if (draft.kind === "composer") return taken.some((p) => p.id === OPTIONS_SLOT) ? draft.id : OPTIONS_SLOT
+  return draft.id === OPTIONS_SLOT ? newId("th") : draft.id
+}
 
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
 export const packHoles = (p: Partial<Layer>): string[] => {
@@ -217,6 +222,7 @@ export interface ProductEditDraft {
 export function editedProduct(original: Theater | undefined, draft: ProductEditDraft): Theater {
   const demand = draft.mode === "manual"
   return over<Theater>(original ?? { id: draft.id, label: "", text: "" }, {
+    id: draft.id,
     label: original && draft.label === (original.label ?? original.id) ? original.label : draft.label.trim(),
     text: draft.text === original?.text ? original.text : draft.text.trim(),
     ...((!original || draft.on !== (original.on !== false)) && { on: draft.on }),

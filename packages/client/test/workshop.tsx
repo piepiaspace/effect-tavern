@@ -993,6 +993,22 @@ const run = async () => {
     last().theaters?.[2]?.id === "options" && last().theaters?.[2]?.surface === "composer",
     `a card's own action options take the pack's slot: ${JSON.stringify(last().theaters?.[2])}`,
   )
+  const rekind = async (kind: "writing.kindTheater" | "writing.kindComposer") => {
+    await openOutput("接下来")
+    await act({ ref: t("packs.kind"), action: "setValue", args: [t(kind)] }, { ref: t("common.save"), action: "press" })
+    await settled()
+    return last().theaters?.[2]
+  }
+  const asTheater = await rekind("writing.kindTheater")
+  check(
+    asTheater?.id.startsWith("th") && !asTheater.surface && last().theaters?.length === 3,
+    `action options made a theater give the pack's slot back: ${JSON.stringify(asTheater)}`,
+  )
+  const asOptions = await rekind("writing.kindComposer")
+  check(
+    asOptions?.id === "options" && asOptions.surface === "composer",
+    `a theater made action options takes the slot: ${JSON.stringify(asOptions)}`,
+  )
   await openOutput("接下来")
   await press(t("common.delete"), dialog())
   await press(t("common.delete"), document.querySelector(".confirm")!)
