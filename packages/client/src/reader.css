@@ -915,15 +915,15 @@ a.btn {
   }
   /* A row of the tray opens from nothing, its own height unknown to anyone: the track goes 0fr to 1fr. The row's one
      child is the clip (composer-box.tsx `TrayItem`), so what it holds, its step to the next row included, is laid out
-     whole from the first frame and only uncovered. It shows once most of its room is there, and goes before the room
-     does: seen earlier or later, it is a row cut in half. */
+     whole from the first frame and only uncovered. The room and what is in it move as one, both ways: with a delay
+     between them the box rises empty, and stands waiting before it falls. */
   .tray-item {
     flex: none;
     display: grid;
     grid-template-rows: 1fr;
     transition:
       grid-template-rows var(--dur-3) var(--ease),
-      opacity var(--dur-2) ease-out var(--dur-1),
+      opacity var(--dur-2) var(--ease),
       visibility var(--dur-3);
     @starting-style {
       grid-template-rows: 0fr;
@@ -933,10 +933,6 @@ a.btn {
       grid-template-rows: 0fr;
       opacity: 0;
       visibility: hidden;
-      transition:
-        grid-template-rows var(--dur-3) var(--ease) var(--dur-1),
-        opacity var(--dur-1) ease-out,
-        visibility 0s calc(var(--dur-1) + var(--dur-3));
     }
     > .tray-clip {
       min-width: 0;
@@ -1041,19 +1037,17 @@ a.btn {
   }
   .format-bar {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
     gap: var(--space-1);
-    overflow: auto hidden;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    > * {
-      flex: none;
-    }
   }
-  /* The story's (composer.tsx): `+`, the line and Send in one row, the tray's rows each a step above it. */
+  /* The story's (composer.tsx): `+`, the line and Send in one row, the tray's rows each a step above it, chips clear of
+     the box's corners. */
   &.compact {
     .tray-clip > * {
-      margin-bottom: var(--space-1);
+      margin-bottom: var(--space-half);
+    }
+    .tray-clip > :is(.format-bar, .tray-chips) {
+      margin: var(--space-1);
     }
     .line-row {
       display: flex;

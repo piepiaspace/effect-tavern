@@ -90,8 +90,6 @@ export const ComposerBox = (props: {
   /** The whole of a text a line sent before brought back into the box. */
   load: LoadText
   boxRef?: (el: HTMLTextAreaElement) => void
-  /** The hand is in the line, or has left it. A finger is in it from its press: the browser would give the focus only
-   *  once the tap is over, and what opens by it would start that much late. */
   onFocus?: (on: boolean) => void
   /** A key the surface takes for itself: true when it did. */
   onKey?: (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }, composing: boolean) => boolean
@@ -135,15 +133,6 @@ export const ComposerBox = (props: {
       }}
       onFocus={() => props.onFocus?.(true)}
       onBlur={() => props.onFocus?.(false)}
-      onPointerDown={(e) => {
-        if (e.pointerType === "touch") props.onFocus?.(true)
-      }}
-      onPointerUp={(e) => {
-        if (e.pointerType === "touch") e.currentTarget.focus()
-      }}
-      onPointerCancel={(e) => {
-        if (document.activeElement !== e.currentTarget) props.onFocus?.(false) // it was a scroll
-      }}
       onCompositionStart={ime.compositionStart}
       onCompositionEnd={ime.compositionEnd}
       onKeyDown={(e) => {

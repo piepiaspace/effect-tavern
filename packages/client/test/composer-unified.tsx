@@ -313,21 +313,12 @@ runBrowserFixture(async ({ check, post }) => {
     format().length === 2 && formatTray().classList.contains("closed") && document.activeElement !== line(),
     "the format bar stays collapsed at rest before focus",
   )
-  const finger = (type: string) =>
-    line().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch", pointerId: 7 }))
-  finger("pointerdown")
-  check(await until(() => !formatTray().classList.contains("closed")), "a finger opens the format bar as it presses")
-  finger("pointercancel")
-  check(
-    (await until(() => formatTray().classList.contains("closed"))) && document.activeElement !== line(),
-    "and a press that was a scroll gives it back",
-  )
   await type("她说")
   check(
     await until(() => !formatTray().classList.contains("closed") && format().every((k) => k.checkVisibility())),
     "focusing and typing opens the format bar above the input",
   )
-  await until(() => Math.abs(format()[0].getBoundingClientRect().top - boxed().top - 4) < 1)
+  await until(() => Math.abs(format()[0].getBoundingClientRect().top - boxed().top - 8) < 1)
   check(boxed().bottom === rest.bottom && boxed().height > rest.height, "the box grows upward, the line stays put")
   format()[0].click()
   await quiet()
