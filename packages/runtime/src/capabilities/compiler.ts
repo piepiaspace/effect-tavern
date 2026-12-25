@@ -1,7 +1,18 @@
 import { Schema } from "effect"
 import { defineOp } from "../catalog/op.ts"
 import { narrateCompiler, offstageCompiler } from "./compile-prompt.ts"
-import { CompiledPromptJson } from "./prompt.ts"
+
+/** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
+const CompiledPromptJson = Schema.Struct({
+  messages: Schema.Array(Schema.Json),
+  wiredMessages: Schema.Array(Schema.Json),
+  traces: Schema.Array(Schema.Json),
+  omitted: Schema.Array(Schema.Json),
+  wireError: Schema.optionalKey(Schema.Json),
+  tool: Schema.optionalKey(Schema.Json),
+  wrap: Schema.optionalKey(Schema.Json),
+  cache: Schema.optionalKey(Schema.Literal("off")),
+})
 
 export const promptNarrateOp = /* @__PURE__ */ defineOp({
   ...narrateCompiler,

@@ -20,6 +20,7 @@ export interface RunSignal<Q = never, A = never> extends StopSignal {
   readonly listen: (address: string) => Effect.Effect<void>
   /** The answer to `question`, or none when nobody answers it: the run is stopped or over, or no one who answers was
    *  there to hear it when it was asked. The asker turns none into its own refusal (a tool call denied). */
+  readonly waitMs?: () => number
   readonly ask: (question: Q) => Effect.Effect<Option.Option<A>>
 }
 

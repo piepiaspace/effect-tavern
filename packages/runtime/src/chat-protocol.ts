@@ -7,7 +7,7 @@
 // `run`/`attach`/`error` frames; `expectedRevision`), and they already carry what later milestones stand on: tool
 // calls live and settled, approvals awaiting the player, the incident grant the host holds (read here, never written
 // through any of these), so tools and approvals need no second protocol. Browser-safe.
-import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { ModelError, readFault, Usage } from "@effect-tavern/provider/src/fault.ts"
 import { LibraryChanged } from "./outside.ts"
 import { Cause, Schema } from "effect"
 import {
@@ -23,7 +23,6 @@ import {
   ProviderOptionsRecord,
 } from "./chat.ts"
 import { ProtocolConflict, ProtocolConflictItem } from "@effect-tavern/provider/src/protocol.ts"
-import { Risk } from "./catalog/authorize.ts"
 import { NodeId, RunId, StoryId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { Revision } from "./revision.ts"
@@ -115,23 +114,63 @@ export type ChatOpen = typeof ChatOpen.Type
 
 // ───────── The run, live ─────────
 
-/** What a run asks the player, through its run signal's `ask`: a tool call the conversation's scope asks about
- *  (catalog/authorize.ts), by the operation, what it is called, the side effect the scope asks about and the input it
- *  would run on. The gate (run-gate.ts) keeps it open under an id of its own, carries it on every attach, and closes it
- *  with the answer, or with none (denied) once the run stops or ends; asked with nobody who answers subscribed, it is
- *  answered none at once. Its call, by `toolCallId`, is the one running in the turn. */
-export const ChatQuestion = Schema.Struct({
+export const ChoiceOption = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  recommended: Schema.optionalKey(Schema.Boolean),
+})
+export type ChoiceOption = typeof ChoiceOption.Type
+export const ChoiceItem = Schema.Struct({
+  id: Schema.String,
+  question: Schema.String,
+  options: Schema.Array(ChoiceOption),
+  multiSelect: Schema.optionalKey(Schema.Boolean),
+  placeholder: Schema.optionalKey(Schema.String),
+})
+export type ChoiceItem = typeof ChoiceItem.Type
+export const ApprovalQuestion = Schema.Struct({
+  kind: Schema.Literal("approval"),
   toolCallId: Schema.String,
   op: Schema.String,
   title: Schema.String,
-  because: Risk,
+  because: Schema.Literals(["spendsModel", "mutatesAsset", "reachesOutside"]),
   input: Schema.Json,
 })
+export type ApprovalQuestion = typeof ApprovalQuestion.Type
+export const ChoiceQuestion = Schema.Struct({
+  kind: Schema.Literal("choice"),
+  toolCallId: Schema.String,
+  items: Schema.Array(ChoiceItem).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+})
+export type ChoiceQuestion = typeof ChoiceQuestion.Type
+export const ChatQuestion = Schema.Union([ApprovalQuestion, ChoiceQuestion])
 export type ChatQuestion = typeof ChatQuestion.Type
-/** The player's answer to a question open on a run (`POST /chats/:id/answer`): naming the run and the question, it
- *  reaches that question or nothing. */
-export const ChatAnswer = Schema.Struct({ runId: RunId, ask: Schema.String, approve: Schema.Boolean })
+export const ApprovalAnswer = Schema.Struct({
+  kind: Schema.Literal("approval"),
+  approve: Schema.Boolean,
+  enableAutoApply: Schema.optionalKey(Schema.Boolean),
+})
+export type ApprovalAnswer = typeof ApprovalAnswer.Type
+export const ChoiceAnswer = Schema.Struct({
+  kind: Schema.Literal("choice"),
+  dismissed: Schema.optionalKey(Schema.Boolean),
+  answers: Schema.Record(
+    Schema.String,
+    Schema.Struct({ selected: Schema.Array(Schema.String), freeText: Schema.optionalKey(Schema.String) }),
+  ),
+})
+export type ChoiceAnswer = typeof ChoiceAnswer.Type
+export const ChatAnswer = Schema.Union([ApprovalAnswer, ChoiceAnswer])
 export type ChatAnswer = typeof ChatAnswer.Type
+
+/** Only the HTTP envelope names the open question. Its address never reaches the model. */
+const address = { runId: RunId, ask: Schema.String }
+export const ChatWireAnswer = Schema.Union([
+  Schema.Struct({ ...address, ...ApprovalAnswer.fields }),
+  Schema.Struct({ ...address, ...ChoiceAnswer.fields }),
+])
+export type ChatWireAnswer = typeof ChatWireAnswer.Type
 
 /** A tool call as a live reader sees it: its arguments still streaming (`input`, the input null), whole and waiting its
  *  turn (`called`), `running` (awaiting an answer while a question names it), or settled (then a `ChatToolCallFact`). */
@@ -178,12 +217,20 @@ export const ChatStreamEvent = Schema.Union([
     revision: Revision,
   }),
   Schema.Struct({ kind: Schema.Literal("step"), ...at }),
+  Schema.Struct({
+    kind: Schema.Literal("step-end"),
+    ...at,
+    ms: Schema.Finite,
+    finishReason: Schema.String,
+    usage: Usage,
+  }),
   Schema.Struct({ kind: Schema.Literal("text"), ...part, text: Schema.String }),
   /** `providerOptions`: the part's whole metadata so far, whenever it changes. */
   Schema.Struct({
     kind: Schema.Literal("reasoning"),
     ...part,
     text: Schema.String,
+    ms: Schema.optionalKey(Schema.Finite),
     providerOptions: Schema.optionalKey(ProviderOptionsRecord),
   }),
   Schema.Struct({ kind: Schema.Literal("tool-input"), ...part, toolCallId: Schema.String, name: Schema.String }),

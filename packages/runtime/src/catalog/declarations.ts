@@ -4,6 +4,7 @@
 // as a noun is written as that noun, so naming never changes what a type admits. Browser-safe.
 import { Schema, SchemaAST, type SchemaIssue, SchemaRepresentation } from "effect"
 import { Card, LoreEntry } from "../card.ts"
+import { OffstageWire } from "../capabilities/compile-prompt.ts"
 import { EstablishedScene } from "../capabilities/record.ts"
 import { OffstageContext, StoryRows, TurnInput } from "../capabilities/prompt.ts"
 import { NoteJson, TranscriptTurn } from "../capabilities/transcript.ts"
@@ -11,6 +12,7 @@ import { Cond } from "../cond.ts"
 import { Fragment, Hat, HatEntry } from "../fragment.ts"
 import { ViewSpec } from "../frontend/schema.ts"
 import { Layer } from "../layer.ts"
+import { PromptRef, TextAttachment } from "../prompt-input.ts"
 import { PipelinePolicy } from "../plan.ts"
 import { Entry as LexiconEntry } from "../polish.ts"
 import { JsonPatchOp, StateSpec } from "../state.ts"
@@ -38,10 +40,13 @@ const NOUNS: readonly (readonly [string, Schema.Top, "document" | "term"])[] = [
   ["Rows", StoryRows, "document"],
   ["Hat", Hat, "document"],
   ["HatEntry", HatEntry, "document"],
+  ["TextAttachment", TextAttachment, "term"],
+  ["PromptRef", PromptRef, "term"],
   ["TurnInput", TurnInput, "term"],
   ["Turn", TranscriptTurn, "term"],
   ["Note", NoteJson, "term"],
   ["Scene", EstablishedScene, "term"],
+  ["OffstageWire", OffstageWire, "term"],
   ["OffstageContext", OffstageContext, "term"],
 ]
 

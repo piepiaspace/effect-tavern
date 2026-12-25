@@ -2,6 +2,7 @@
 // reader attaches to (`ChatRunView`), what a live client draws from the same frames, and, settled, the steps the node
 // keeps; and a tool's output in the one bounded form it is kept in and sent back to the model in, by the steps after it
 // in the run and by every later turn (switching branches never runs a tool again: its fact is on the node). Browser-safe.
+import { traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import type { Schema } from "effect"
@@ -61,12 +62,24 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
   switch (e.kind) {
     case "step":
       return steps((s) => s)
+    case "step-end": {
+      const prev = turn.stats
+      const stats = {
+        steps: e.step + 1,
+        ms: (prev?.ms ?? 0) + e.ms,
+        usage: traceUsage([prev ?? {}, e]),
+        lastStepInputTokens: e.usage.input,
+        waitMs: prev?.waitMs ?? 0,
+      }
+      return { turn: { ...turn, stats } }
+    }
     case "text":
       return steps((s) => atPart(s, e.part, (was) => grown(was, "text", e.text)))
     case "reasoning":
       return steps((s) =>
         atPart(s, e.part, (was) => ({
           ...grown(was, "reasoning", e.text),
+          ...(e.ms !== undefined && { ms: e.ms }),
           ...(e.providerOptions && { providerOptions: e.providerOptions }),
         })),
       )
@@ -86,8 +99,11 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
       )
     case "tool-start":
       return steps((s) => atCall(s, e.toolCallId, (c) => ({ ...c, status: "running" })))
-    case "tool-end":
-      return steps((s) => atCall(s, e.call.toolCallId, () => e.call))
+    case "tool-end": {
+      const next = steps((s) => atCall(s, e.call.toolCallId, () => e.call))
+      if (!turn.stats || !e.call.waitMs) return next
+      return { turn: { ...next.turn!, stats: { ...turn.stats, waitMs: (turn.stats.waitMs ?? 0) + e.call.waitMs } } }
+    }
   }
 }
 

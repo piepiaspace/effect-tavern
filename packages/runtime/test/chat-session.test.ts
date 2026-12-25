@@ -10,7 +10,13 @@ import { Cause, Effect, Exit, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { ChatModelPair, ChatSettings, ChatTurn } from "../src/chat.ts"
 import { chatRunStart, foldChatRun } from "../src/chat-fold.ts"
-import { ChatFrame, type ChatCommand, type ChatQuestion, type ChatStreamEvent } from "../src/chat-protocol.ts"
+import {
+  ChatFrame,
+  type ChatCommand,
+  type ChatAnswer,
+  type ChatQuestion,
+  type ChatStreamEvent,
+} from "../src/chat-protocol.ts"
 import { makeChatSession, type ChatEvent, type ChatSession } from "../src/chat-session.ts"
 import { createChatStore } from "../src/chat-store.ts"
 import { catalog } from "../src/catalog/registry.ts"
@@ -40,7 +46,7 @@ const recording = (reply: (o: FakeCall) => FakeReply = () => ({ text: "Hello." }
   const model: Model = { ...fake((o) => (asked.push(o), reply(o))), ...over }
   return { asked, model }
 }
-const signalled = () => makeRunSignal<ChatQuestion, boolean>()
+const signalled = () => makeRunSignal<ChatQuestion, ChatAnswer>()
 /** A store holding `settings`, as a conversation opened on them. */
 const seeded = (settings: ChatSettings) => {
   const store = createChatStore()
@@ -187,10 +193,12 @@ it.live("text and reasoning stream as they are written, and the reasoning's prov
     assert.ok(parts.filter((p) => p === "text").length > 1, "text streams in pieces")
     assert.ok(parts.indexOf("reasoning") < parts.indexOf("text"))
     const t = node(S, 0)
+    const thought = t.steps[0].parts[0]
+    assert.ok(thought.type === "reasoning" && thought.ms !== undefined && thought.ms >= 0)
     assert.deepEqual(t.steps, [
       {
         parts: [
-          { type: "reasoning", text: "Let me think it through.", providerOptions: signature },
+          { type: "reasoning", ms: thought.ms, text: "Let me think it through.", providerOptions: signature },
           { type: "text", text: "The answer is forty-two." },
         ],
       },

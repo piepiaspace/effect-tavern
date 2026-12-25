@@ -103,7 +103,7 @@ it.effect("a multi-step run streams reasoning with its metadata, text, the calls
     const reasoning = events.filter((e) => e.kind === "reasoning")
     assert.equal(reasoning.map((e) => (e.kind === "reasoning" ? e.text : "")).join(""), "need the lamp")
     const last = reasoning.at(-1)
-    assert.ok(last?.kind === "reasoning")
+    assert.ok(last?.kind === "reasoning" && last.ms !== undefined && last.ms >= 0)
     assert.deepEqual(last.providerOptions, { anthropic: { signature: "sig-1" } })
     // parts are numbered in the order they open: reasoning, text, then the two calls
     const parts = (kind: string) => [
@@ -740,3 +740,28 @@ it("interruption retains open tool calls and completion replaces them exactly on
   traceEvent(trace, { kind: "tool-end", step: 0, trace: done })
   assert.deepEqual(trace[0].calls, [done])
 })
+
+it.effect("each serial call subtracts only the gate waits that took place within it", () =>
+  Effect.gen(function* () {
+    const { model } = scripted([
+      { text: "", toolCalls: [call("ask", {}, "a"), call("ask", {}, "b"), call("read", {}, "r")] },
+      { text: "ok" },
+    ])
+    let waited = 50
+    const ask = loopTool(empty, "ask", (_, ctx) =>
+      Effect.sync(() => {
+        waited += ctx.toolCallId === "a" ? 2000 : 3000
+        return { ok: true as const, value: true }
+      }),
+    )
+    const read = loopTool(empty, "read", () => Effect.succeed({ ok: true as const, value: 1 }))
+    const { outcome } = yield* run(model, {
+      tools: { ask, read },
+      budget: {},
+      stop: { ...stopper().signal, waitMs: () => waited },
+    })
+    const [a, b, r] = outcome.trace[0].calls
+    assert.deepEqual([a.waitMs, b.waitMs, r.waitMs], [2000, 3000, undefined])
+    assert.deepEqual([a.ms, b.ms], [0, 0])
+  }),
+)

@@ -28,6 +28,7 @@ import { Catalog } from "../theater.ts"
 import { historyOf, type History } from "./engine.ts"
 import { CapabilityError, CodeSandbox, ModelRouter, sandboxedLogic, type ModelFailure } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
+import { PromptInputFields } from "../prompt-input.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { NoteJson, TranscriptTurn } from "./transcript.ts"
 
@@ -37,11 +38,12 @@ export const EstablishedScene = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("prose"),
     prose: Schema.String,
+    attachments: PromptInputFields.attachments,
     playerLine: Schema.optionalKey(Schema.String),
     playerNote: Schema.optionalKey(Schema.String),
   }),
   /** No prose: what happened, as the caller sets it down. */
-  Schema.Struct({ kind: Schema.Literal("facts"), facts: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("facts"), facts: Schema.String, attachments: PromptInputFields.attachments }),
 ])
 export type EstablishedScene = typeof EstablishedScene.Type
 
@@ -51,11 +53,12 @@ export const sceneOf = (scene: EstablishedScene) =>
     ? {
         prose: scene.prose,
         input: {
+          ...(scene.attachments && { attachments: scene.attachments }),
           text: scene.playerLine ?? "",
           ...(scene.playerNote !== undefined && { note: scene.playerNote }),
         },
       }
-    : { prose: scene.facts, input: { text: "" } }
+    : { prose: scene.facts, input: { text: "", ...(scene.attachments && { attachments: scene.attachments }) } }
 
 export const RecordInput = Schema.Struct({
   execution: Schema.optionalKey(ExecutionMode),
@@ -79,10 +82,11 @@ export const RecordInput = Schema.Struct({
   notes: Schema.optionalKey(Schema.Array(NoteJson)),
 })
 
-export const RecordOutput = Schema.Struct({
-  patches: Schema.Array(JsonPatchOp),
-  events: Schema.Array(Schema.String),
-})
+export const RecordOutput = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    patches: Schema.Array(JsonPatchOp),
+    events: Schema.Array(Schema.String),
+  }))()
 export type RecordOutput = typeof RecordOutput.Type
 
 type Json = typeof RecordInput.Type

@@ -2,12 +2,13 @@
 // through their own gates (a candidate that fails is `invalid-candidate`), so the schema keeps them unknown while the
 // client's view of the same body, `PreviewPayload`, names them as what it sends.
 import { Schema } from "effect"
+import { TurnInput } from "./prompt-input.ts"
 import { TranscriptTurn } from "./capabilities/transcript.ts"
 import { StateValue } from "./state.ts"
 import { KnotId } from "./storybook.ts"
 import type { Card } from "./card.ts"
 import type { Hat } from "./fragment.ts"
-import { CardId, HatId, NodeId, ResourceId, StoryId } from "./ids.ts"
+import { CardId, HatId, NodeId, StoryId } from "./ids.ts"
 
 /** A snapshot for one hypothetical narrate request. Only the transcript comes from history. */
 export const PreviewScene = Schema.Struct({
@@ -18,15 +19,10 @@ export const PreviewScene = Schema.Struct({
 })
 export type PreviewScene = typeof PreviewScene.Type
 
-const PreviewInput = Schema.Struct({
-  text: Schema.String,
-  note: Schema.optional(Schema.String),
-  invoke: Schema.optional(Schema.Array(ResourceId)),
-})
 const PreviewHead = {
   hatId: Schema.optional(Schema.NullOr(HatId)),
   candidateHat: Schema.optional(Schema.Unknown),
-  input: Schema.optional(PreviewInput),
+  input: Schema.optional(TurnInput),
 }
 export const PreviewAssumed = {
   assumedReads: Schema.optional(Schema.Array(Schema.String)),

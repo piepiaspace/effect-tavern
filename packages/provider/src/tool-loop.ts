@@ -33,7 +33,7 @@ import {
 import { deliveredStep, streamingDelivery } from "./tool-deliver.ts"
 import { streamStep, type StepEvent, type StepToolCall, type Streamed } from "./tool-step.ts"
 import { toolCallStatus, toolResultOutput, type ToolResult } from "./tool-result.ts"
-import { runTool } from "./tools.ts"
+import { runTool, startToolTimer } from "./tools.ts"
 
 const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 const error = (code: string, message: string): ToolResult => ({ ok: false, code, message })
@@ -122,7 +122,10 @@ const loop = (
     const stopped = (): ToolLoopOutcome => ({ status: "stopped", trace, usage: total })
     // Calls the model opened that no tool-end closed yet: whatever ends the run closes them, unrun.
     const open = new Map<string, { step: LoopStep; name: string; input?: unknown }>()
-    const close = (step: LoopStep, t: ToolTrace) => {
+    let running: ReturnType<typeof startToolTimer> | undefined
+    const close = (step: LoopStep, trace: ToolTrace) => {
+      const t = running?.id === trace.toolCallId ? { ...trace, ...running.elapsed() } : trace
+      if (t !== trace) running = undefined
       open.delete(t.toolCallId)
       step.calls.push(t)
       emit({ kind: "tool-end", step: step.index, trace: t })
@@ -268,7 +271,7 @@ const loop = (
             if (stop?.stopped()) return stopped()
             if (call.providerExecuted)
               return yield* fail(new Error("provider-executed tools are not supported in a tool loop"))
-            const t0 = Date.now()
+            running = startToolTimer(call.toolCallId, stop?.waitMs)
             const signature = signatures[position]
             const previous = cache.get(call.toolCallId)
             const finish =
@@ -338,7 +341,7 @@ const loop = (
               result,
               status: answered.status,
               replayed: answered.replayed ?? false,
-              ms: Date.now() - t0,
+              ms: 0,
             })
             history.push({
               role: "tool",

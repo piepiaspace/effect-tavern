@@ -275,7 +275,13 @@ export const ThoughtChain = (props: {
           now={asks().length ? { at: "gated", line: { orb: "listening", verb: "trace.tool" } } : { at: "asking" }}
         />
       </Show>
-      <For each={asks()} keyed={(a) => a.ask}>
+      <For
+        each={asks().filter(
+          (a): a is Ask & { question: Extract<Ask["question"], { kind: "approval" }> } =>
+            a.question.kind === "approval",
+        )}
+        keyed={(a) => a.ask}
+      >
         {(a) => <ApprovalCard ask={a()} call={calls().find((c) => c.toolCallId === a().question.toolCallId)} />}
       </For>
     </>

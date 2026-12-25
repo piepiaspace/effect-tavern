@@ -106,3 +106,16 @@ export const runTool = (tool: LoopTool, input: unknown, context: ToolContext): E
       )
     : ran
 }
+
+/** Sample the run's cumulative wait around a single serial call, including one cut short by Stop. */
+export const startToolTimer = (id: string, waited: () => number = () => 0) => {
+  const start = performance.now()
+  const before = waited()
+  return {
+    id,
+    elapsed: () => {
+      const waitMs = waited() - before
+      return { ms: Math.max(0, performance.now() - start - waitMs), ...(waitMs > 0 && { waitMs }) }
+    },
+  }
+}

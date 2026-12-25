@@ -396,7 +396,7 @@ test("a turn's own verdict reaches its own narrator before the prose, and stands
   await go(S.perform({ kind: "advance", input: { text: "I strike." }, action: { type: "strike" } }))
   const told = "<world_interlude>\nThe blade finds its heart: the dragon is dead.\n</world_interlude>"
   const first = prompts.at(-1)!
-  assert.equal(first[first.indexOf("I strike.") + 1], told)
+  assert.equal(first[first.indexOf("<input>\nI strike.\n</input>") + 1], told)
   await go(S.perform({ kind: "advance", input: { text: "I look around." } }))
   const next = prompts.at(-1)!
   const at = next.indexOf("I strike.")

@@ -85,7 +85,7 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
   const bare = request({ frame: [], input: { text: "Read this." } }, bareNarrate)
   assert.deepEqual(
     bare.map((m) => [m.role, text(m)]),
-    [["user", "Read this."]],
+    [["user", "<input>\nRead this.\n</input>"]],
   )
 
   const line = allStages(drawn)
@@ -169,14 +169,14 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
 test("narrate turn message ordering, recalled entry privacy, and omissions", () => {
   const narrate = request(c(drawn), asks.narrate)
   assert.equal(roles(narrate), "system system user assistant user system")
-  assert.equal(text(narrate[4]), "我拔剑。")
+  assert.equal(text(narrate[4]), "<input>\n我拔剑。\n</input>")
 
   // Turn message sits directly after player input with sections in fixed order.
   const turn = text(narrate[5])
   assert.match(turn, /^<!--[^\n]+-->\n\n<recalled_context>/)
   const iRecalled = turn.indexOf("<recalled_context>")
   const iState = turn.indexOf("<turn_state>")
-  const iDir = turn.indexOf("<stage_directions>")
+  const iDir = turn.indexOf("<player_note>")
   assert.ok(iRecalled < iState && iState < iDir)
   assert.ok(turn.includes('<entry title="Li">\nA\'s lost friend.\n</entry>'))
   assert.ok(turn.includes('{"scene":{"place":"P"}}'))
@@ -202,7 +202,7 @@ test("narrate turn message ordering, recalled entry privacy, and omissions", () 
   const onlyTold = request(c({ text: "x" }), { ...bareNarrate, told: [{ title: "Li", text: "A's lost friend." }] })
   assert.ok(text(onlyTold.at(-1)!).includes("<recalled_context>"))
   assert.ok(!text(onlyTold.at(-1)!).includes("<turn_state>"))
-  assert.ok(!text(onlyTold.at(-1)!).includes("<stage_directions>"))
+  assert.ok(!text(onlyTold.at(-1)!).includes("<player_note>"))
 
   assert.equal(roles(request(c({ text: "x" }), { ...bareNarrate, fiction })), "system system user")
 })
@@ -231,7 +231,9 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   )
   const recordUser = text(line.record[3])
   assert.ok(
-    recordUser.startsWith("<scene>\nPROSE#2\n</scene>\n\n<input>\n我拔剑。\nPlayer note: 虚晃一招\n</input>\n\n"),
+    recordUser.startsWith(
+      "<scene>\nPROSE#2\n</scene>\n\n<input>\n我拔剑。\n</input>\n\n<player_note>\nPlayer note: 虚晃一招\n</player_note>\n\n",
+    ),
   )
   assert.ok(recordUser.includes("notes: Notes are the record\noptions: Four things"))
   assert.ok(!doc(line.record).includes("<invoked_context>"))
@@ -254,7 +256,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(read("lookup").phase, "lookup")
   assert.equal(read("lookup").subject, "我拔剑。")
   assert.equal(read("record").subject, "PROSE#2")
-  assert.equal(read("record").input, "我拔剑。\nPlayer note: 虚晃一招")
+  assert.equal(read("record").input, "我拔剑。")
   assert.deepEqual(read("record").asked, ["notes", "options"])
   assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
 })
@@ -271,7 +273,7 @@ test("player note routing and note-only input across stages", () => {
   assert.equal(doc(noteOnly.narrate).split("继续。").length, 2)
   assert.match(
     text(noteOnly.record.at(-1)!),
-    /^<scene>\nPROSE#2\n<\/scene>\n\n<input>\nPlayer note: 继续。\n<\/input>\n\n/,
+    /^<scene>\nPROSE#2\n<\/scene>\n\n<player_note>\nPlayer note: 继续。\n<\/player_note>\n\n/,
   )
 })
 
@@ -483,7 +485,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
       { type: "text", text: "TURN-ACK" },
     ],
   })
-  assert.equal(detailed.messages[turnIdx + 2]?.content, "我拔剑。")
+  assert.equal(detailed.messages[turnIdx + 2]?.content, "<input>\n我拔剑。\n</input>")
 
   // Reasoning-only tail message is preserved; blank lead/tail entries are recorded in omitted.
   assert.deepEqual(detailed.messages.at(-1), {
@@ -621,7 +623,7 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
   })
   assert.equal(textOnly.tool, undefined)
   assert.equal(textOnly.wrap, undefined)
-  assert.equal(text(textOnly.messages[0]), "hi")
+  assert.equal(text(textOnly.messages[0]), "<input>\nhi\n</input>")
 
   const baseHat = toolHat({ narrate: { head: [{ role: "system", text: "H" }] } })
   for (const s of offStages) {

@@ -237,6 +237,7 @@ test("the wire's doors: an opening, a stop, a question and its answer, a failure
   const failure = Schema.decodeUnknownSync(ChatFailure)({ code: "upstream", message: "overloaded" })
   assert.deepEqual(decodeChatFrame({ kind: "error", ...failure }), { kind: "error", ...failure })
   const question = {
+    kind: "approval",
     toolCallId: "c1",
     op: "cards.save",
     title: "Save a card",
@@ -245,9 +246,25 @@ test("the wire's doors: an opening, a stop, a question and its answer, a failure
   }
   const attach = { kind: "attach", runId: "r1", turn: null, asks: [{ ask: "1", question }] }
   assert.deepEqual(decodeChatFrame(attach), attach)
-  assert.deepEqual(Schema.decodeUnknownSync(ChatAnswer)({ runId: "r1", ask: "1", approve: false }), {
-    runId: "r1",
-    ask: "1",
+  assert.deepEqual(Schema.decodeUnknownSync(ChatAnswer)({ kind: "approval", approve: false }), {
+    kind: "approval",
     approve: false,
   })
+})
+
+test("choice frames require one to four questions and decode a free-text answer", () => {
+  const frame = (length: number) => ({
+    kind: "ask",
+    ask: "q",
+    runId: "r",
+    question: {
+      kind: "choice",
+      toolCallId: "call",
+      items: Array.from({ length }, (_, i) => ({ id: String(i), question: "Why?", options: [] })),
+    },
+  })
+  for (const n of [0, 5]) assert.throws(() => decodeChatFrame(frame(n)))
+  for (const n of [1, 4]) assert.deepEqual(decodeChatFrame(frame(n)), frame(n))
+  const answer = { kind: "choice", answers: { 0: { selected: [], freeText: "Your idea" } } }
+  assert.deepEqual(Schema.decodeUnknownSync(ChatAnswer)(answer), answer)
 })

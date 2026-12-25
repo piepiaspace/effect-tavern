@@ -14,6 +14,7 @@ import type {
   ChatFrame,
   ChatLiveTurn,
   ChatQuestion,
+  ChatAnswer,
   ChatRunView,
   ChatWireCommand,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
@@ -458,10 +459,14 @@ export const stop = async (): Promise<void> => {
 }
 
 /** The player's answer to a question the run has open; the question leaves once the run says it was answered. */
-export const answer = async (a: Ask, approve: boolean): Promise<void> => {
+export const answer = async (a: Ask, reply: ChatAnswer | boolean): Promise<void> => {
   const h = registry.get(held)
   if (!h) return
-  await wire.answer(h.id, { runId: a.runId, ask: a.ask, approve })
+  await wire.answer(h.id, {
+    runId: a.runId,
+    ask: a.ask,
+    ...(typeof reply === "boolean" ? { kind: "approval", approve: reply } : reply),
+  })
 }
 
 /** A change of the open conversation's own (a name, a star, its settings), decided on the revision last read; its row

@@ -65,6 +65,8 @@ export interface RunAdapter<Cmd, Ev, Snap, Fault, S, Q = never, A = never> {
   readonly written: (command: Cmd) => () => boolean
   /** The event a failure is read as, under the snapshot it failed in. */
   readonly fault: (snapshot: Snap, at: number, cause: Cause.Cause<unknown>) => Fault
+  /** Refuse an answer that does not fit this question without consuming the ask. */
+  readonly accepts?: (question: Q, answer: A) => boolean
   /** The run is over and no longer the conversation's, its subscribers' streams ended: what came of it. */
   readonly ended?: (command: Cmd, end: RunEnd, snapshot: Snap) => void
 }
@@ -93,11 +95,15 @@ interface Run<Cmd, Snap, Out, Q, A> {
   readonly stop: () => boolean
   readonly send: (address: string) => boolean
   readonly subs: Map<Queue.Queue<Out, Cause.Done>, boolean>
+  waitMs: number
   answerers: number
   /** Set by the holder as it ends the run itself (a stop before any write, an abort), before the stop reaches the run:
    *  a run may hear its stop and end in the same step. */
   ending?: "withdrawn" | "aborted"
-  readonly asks: Map<string, { readonly question: Q; readonly answer: Deferred.Deferred<Option.Option<A>> }>
+  readonly asks: Map<
+    string,
+    { readonly started: number; readonly question: Q; readonly answer: Deferred.Deferred<Option.Option<A>> }
+  >
   over: boolean
 }
 
@@ -129,6 +135,8 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
   const settle = (r: R, ask: string, answer: Option.Option<A>) => {
     const open = r.asks.get(ask)
     if (!open) return false
+    if (Option.isSome(answer) && adapter.accepts && !adapter.accepts(open.question, answer.value)) return false
+    r.waitMs += performance.now() - open.started
     r.asks.delete(ask)
     Deferred.doneUnsafe(open.answer, Exit.succeed(answer))
     broadcast(r, { kind: "answered", runId: r.id, ask, answered: Option.isSome(answer) } as AskEvent<Q>)
@@ -164,7 +172,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
       if (r.over || r.answerers === 0) return Effect.succeedNone
       const id = String(++asked)
       const answer = Deferred.makeUnsafe<Option.Option<A>>()
-      r.asks.set(id, { question, answer })
+      r.asks.set(id, { question, answer, started: performance.now() })
       const event = { kind: "ask", runId: r.id, ask: id, question } as AskEvent<Q>
       let deliveredToAnswerer = 0
       for (const [q, answers] of r.subs) {
@@ -238,6 +246,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
         stop: control.stop,
         send: control.send,
         subs: new Map(),
+        waitMs: 0,
         answerers: 0,
         asks: new Map(),
         over: false,
@@ -250,7 +259,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
           Stream.runForEach(
             adapter.run(
               command,
-              adapter.signal(control.signal, () => r.ending === "aborted"),
+              adapter.signal({ ...control.signal, waitMs: () => r.waitMs }, () => r.ending === "aborted"),
             ),
             (e) =>
               Effect.sync(() => {

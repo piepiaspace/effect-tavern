@@ -181,9 +181,10 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const q = seen.find((e) => e.kind === "ask")!
         assert.ok(q.kind === "ask")
         // the approval card reads the write off the question alone: which setting, what it holds, what goes, why
+        assert.equal(q.question.kind, "approval")
         assert.deepEqual(q.question.op, "config.apply")
         assert.deepEqual((q.question.input as { changes: unknown }).changes, [{ path: "/hat", from: "relay-hat" }])
-        gate.answer(q.ask, true, q.runId)
+        gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
         yield* Fiber.join(fiber)
         yield* gate.close
 

@@ -23,6 +23,7 @@ import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
 import { writingBlocks } from "./request.ts"
 import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
+import { filled, formatAttachments, formatReferences } from "./prompt-input.ts"
 import { tokens } from "./tokens.ts"
 
 /** What a chat request is assembled from. */
@@ -47,9 +48,11 @@ export interface ChatRequest {
   readonly window: WindowView
 }
 
-/** The player's line as it goes: its text, and a note a migrated conversation kept beside it. */
+/** Keep migrated notes beside the text, then all reference material in the user message. */
 export const userText = (input: ChatInput): string =>
-  [input.text, input.note].filter((s): s is string => !!s?.trim()).join("\n\n")
+  [input.text, input.note, formatAttachments(input.attachments), formatReferences(input.refs)]
+    .filter((s): s is string => !!s?.trim())
+    .join("\n\n")
 
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
  *  the order written) followed by a tool message per result, as the tool loop sent them (provider tool-loop.ts): the
@@ -123,7 +126,8 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
   const entries: TranscriptEntry[] = path.map((t) => ({
     kind: "exchange",
     nodeId: t.id,
-    ...(userText(t.input) && { user: userText(t.input) }),
+    // The cut needs only presence. Avoid formatting every attachment again after counting tokens.
+    ...(filled(t.input) && { user: t.input.text }),
     lines: [],
     assistant: [],
     tokens: turnTokens(t),

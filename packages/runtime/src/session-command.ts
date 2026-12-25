@@ -6,18 +6,13 @@
 // is the one door: decoded once, its revision checked, its node resolved (`commandAt`), then run. A command added here
 // is on every door at once.
 import { Schema } from "effect"
-import { NodeId, ProductId, ResourceId, RunId } from "./ids.ts"
+import { TurnInput } from "./prompt-input.ts"
+import { NodeId, ProductId, RunId } from "./ids.ts"
 import { PipelinePolicy } from "./plan.ts"
 import { Rejected } from "./rejected.ts"
 import { Revision } from "./revision.ts"
 import { PatchStageId, PostStageId } from "./stage-state.ts"
 import { JsonPatchSchema } from "./state.ts"
-
-const InputSchema = Schema.Struct({
-  text: Schema.String,
-  note: Schema.optionalKey(Schema.String),
-  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
-})
 
 /** A move through the card's code (`card.logic.act`): its type and what it carries. */
 export const LogicTrigger = Schema.Struct({ type: Schema.String, payload: Schema.optionalKey(Schema.Json) })
@@ -37,7 +32,7 @@ const guard = { expectedRevision: Schema.optionalKey(Revision) }
 export const AdvanceCommand = Schema.Struct({
   kind: Schema.Literal("advance"),
   parent: Schema.optionalKey(Schema.NullOr(NodeId)),
-  input: Schema.optionalKey(InputSchema),
+  input: Schema.optionalKey(TurnInput),
   action: Schema.optionalKey(LogicTrigger),
   facts: Schema.optionalKey(Schema.String),
   prose: Schema.optionalKey(Schema.String),
@@ -97,7 +92,7 @@ const over = <N extends Schema.Top>(node: N) => {
         kind: Schema.Literal("edit"),
         node,
         text: Schema.optionalKey(Schema.String),
-        input: Schema.optionalKey(InputSchema),
+        input: Schema.optionalKey(TurnInput),
         ...guard,
       }),
       /** A move through the card's code on the head node, in place: a fact of that node from now on. */

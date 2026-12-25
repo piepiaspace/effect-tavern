@@ -240,6 +240,7 @@ const en: Dict = {
     notSent: "not sent",
     risk: {
       spendsModel: "Runs a model and may incur charges",
+      reachesOutside: "Accesses an external service",
       mutatesAsset: "Changes your current settings",
     },
     call: {

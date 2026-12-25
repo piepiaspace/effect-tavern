@@ -1295,7 +1295,7 @@ test("The delivery tool (#221) and the hat's wrap (#220) through preview: `{{too
   assert.ok(d.startsWith('For Lin: <message role="system">\n'))
   assert.ok(d.includes('<message role="system">\nHEAD actual_content\n</message>'))
   assert.ok(d.includes('<message role="assistant">\nEvening.\n</message>'))
-  assert.ok(d.endsWith('<message role="user">\nLook.\n</message>'))
+  assert.ok(d.endsWith('<message role="user">\n<input>\nLook.\n</input>\n</message>'))
   assert.equal(pv.connection.tool!.sources.description.path, "tool.description")
   assert.deepEqual(
     pv.wrap?.traces.map((t) => t.subzone),

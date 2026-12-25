@@ -7,7 +7,15 @@ import { Effect, Stream } from "effect"
 import type { CompiledCache } from "./cache.ts"
 import { streamed, wireForModel, type CallOptions, type Message, type Model } from "./call.ts"
 import { narrativeDecoder } from "./deliver.ts"
-import { cut, ZERO, type Live, type ProviderOptions, type StepEvent, type Streamed } from "./tool-step.ts"
+import {
+  cut,
+  trackReasoning,
+  ZERO,
+  type Live,
+  type ProviderOptions,
+  type StepEvent,
+  type Streamed,
+} from "./tool-step.ts"
 
 export const deliveredStep = (
   model: Model,
@@ -33,6 +41,7 @@ export const deliveredStep = (
       return { stopped: true, response: [], toolCalls: [], finishReason: "stopped", usage: ZERO, text: "" }
     const parts: Live[] = []
     const at = new Map<string, number>()
+    const reasoning = trackReasoning(step, parts, at, emit)
     let text = ""
     const part = (id: string, open: Live) => at.get(id) ?? (at.set(id, parts.push(open) - 1), parts.length - 1)
     const halted = Effect.callback<void>((resume) => {
@@ -49,12 +58,7 @@ export const deliveredStep = (
         } else if (p.type === "reasoning-start" || p.type === "reasoning-delta" || p.type === "reasoning-end") {
           const delta = p.type === "reasoning-delta" ? p.text : ""
           const meta = p.providerMetadata as ProviderOptions | undefined
-          if (!delta && !meta) return
-          const i = part(p.id, { type: "reasoning", text: "" })
-          const r = parts[i] as Extract<Live, { type: "reasoning" }>
-          r.text += delta
-          if (meta) r.providerOptions = { ...r.providerOptions, ...meta }
-          emit({ kind: "reasoning", step, part: i, text: delta, ...(meta && { providerOptions: r.providerOptions }) })
+          reasoning(p.id, delta, meta, p.type === "reasoning-end")
         }
       }),
     ).pipe(Effect.catchCause((cause) => (halt.aborted ? Effect.void : Effect.failCause(cause))))

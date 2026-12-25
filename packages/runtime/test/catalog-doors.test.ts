@@ -85,7 +85,9 @@ describe("catalog doors", () => {
       const narrate = all.operations.find((o) => o.name === "prompt.narrate")!
       expect(narrate.input).toMatch(/^\s*card: Card;$/m)
       expect(narrate.input).toMatch(/^\s*input: TurnInput;$/m)
-      expect(all.types).toContain("type TurnInput = { text: string;")
+      expect(all.types).toMatch(
+        /type TurnInput = \{\s+text: string;\s+note\?: string;\s+attachments\?: TextAttachment\[\];\s+refs\?: PromptRef\[\];/,
+      )
       expect(narrate.input).not.toMatch(/^\s*state\?:/m)
       expect(narrate.example).toMatchObject({ input: { text: "I knock." } })
       expect(all.$defs).toBeUndefined()

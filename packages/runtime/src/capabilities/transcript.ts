@@ -95,18 +95,19 @@ export const notesJson = (notes: Notes, bodies: { readonly get: (hash: ObjectId)
   })
 
 /** One change to the notes: a note written (its body named by hash) or a key retired. */
-export const NoteOpJson = Schema.Union([
-  Schema.Struct({
-    op: Schema.Literal("upsert"),
-    note: Schema.Struct({
-      key: Schema.String,
-      summary: Schema.String,
-      bodyHash: ObjectId,
-      turnRefs: Schema.Array(NodeId),
-      updatedAtTurn: NodeId,
-      supersedes: Schema.optionalKey(ObjectId),
+export const NoteOpJson = /* @__PURE__ */ (() =>
+  Schema.Union([
+    Schema.Struct({
+      op: Schema.Literal("upsert"),
+      note: Schema.Struct({
+        key: Schema.String,
+        summary: Schema.String,
+        bodyHash: ObjectId,
+        turnRefs: Schema.Array(NodeId),
+        updatedAtTurn: NodeId,
+        supersedes: Schema.optionalKey(ObjectId),
+      }),
     }),
-  }),
-  Schema.Struct({ op: Schema.Literal("forget"), key: Schema.String }),
-])
+    Schema.Struct({ op: Schema.Literal("forget"), key: Schema.String }),
+  ]))()
 export type NoteOpJson = typeof NoteOpJson.Type

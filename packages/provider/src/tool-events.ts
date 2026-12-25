@@ -33,6 +33,8 @@ export interface ToolLoopBudget {
  *  the request in flight is aborted and drained, a tool or an approval waiting is cut, and the run ends `stopped` with
  *  what it had. */
 export interface StopSignal {
+  /** Cumulative time suspended on the player, sampled around each serial tool call. */
+  readonly waitMs?: () => number
   readonly stopped: () => boolean
   readonly onStop: Effect.Effect<void>
 }
@@ -97,6 +99,7 @@ const ToolTrace = Schema.Struct({
   status: ToolCallStatus,
   replayed: Schema.Boolean,
   ms: Schema.Number,
+  waitMs: Schema.optionalKey(Schema.Number),
 })
 export type ToolTrace = typeof ToolTrace.Type
 const LoopStep = Schema.Struct({

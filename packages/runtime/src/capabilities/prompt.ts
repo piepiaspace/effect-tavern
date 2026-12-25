@@ -13,6 +13,7 @@ import { type State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { evaluateHead, Hat, staged, type HeadInput, type Msg, type Slotted } from "../fragment.ts"
 import { ResourceId } from "../ids.ts"
+import { PromptInput, TurnInput } from "../prompt-input.ts"
 import type { Input } from "../journal.ts"
 import { Layer, Local, type ResolvedTrace } from "../layer.ts"
 import { expand, fill, Names } from "../names.ts"
@@ -297,7 +298,7 @@ export const StandingMessage = Schema.Struct({
 })
 
 /** The player's line a stage reads beside the scene, and its note (the player's direction). */
-export const PlayerLine = Schema.Struct({ text: Schema.String, note: Schema.optionalKey(Schema.String) })
+export const PlayerLine = PromptInput
 
 /** What an off-stage document stands on: the frame and tail at the scene's state (a story's, fragment.ts `staged`),
  *  the player's line, and the names a worn hat's texts are filled from. Every part may be absent. */
@@ -385,11 +386,7 @@ export const Delivery = Schema.Struct({
   superseded: Schema.optionalKey(Schema.String),
 })
 
-export const TurnInput = Schema.Struct({
-  text: Schema.String,
-  note: Schema.optionalKey(Schema.String),
-  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
-})
+export { TurnInput }
 
 /** The narrate document's materials: a card under the player's rows, the scene's condition scope and state text, the
  *  history the narrator reads, what was delivered and recalled for this turn, and the player's line. The model's hat
@@ -471,18 +468,6 @@ export const compilePrompt = (r: NarratePromptRequest, cadence: CallCadence = "o
     ...(r.hat && { hat: r.hat }),
     wire: { ...r.wire, cadence: r.wire?.cadence ?? cadence },
   })
-
-/** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
-export const CompiledPromptJson = Schema.Struct({
-  messages: Schema.Array(Schema.Json),
-  wiredMessages: Schema.Array(Schema.Json),
-  traces: Schema.Array(Schema.Json),
-  omitted: Schema.Array(Schema.Json),
-  wireError: Schema.optionalKey(Schema.Json),
-  tool: Schema.optionalKey(Schema.Json),
-  wrap: Schema.optionalKey(Schema.Json),
-  cache: Schema.optionalKey(Schema.Literal("off")),
-})
 
 /** The narrate document for a request (compiler.ts `prompt/narrate`), at the cadence the call runs at when its wire
  *  names none (a lone call's, `oneshot`, unless the caller says). No model is asked. */

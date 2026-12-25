@@ -608,7 +608,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     assert.ok(turnTool?.type === "function")
     assert.equal(turnTool.name, "actual_content")
     assert.ok(turnTool.description?.startsWith('Context:\n<message role="system">'))
-    assert.ok(turnTool.description?.includes('<message role="user">\nLook up.\n</message>'))
+    assert.ok(turnTool.description?.includes('<message role="user">\n<input>\nLook up.\n</input>\n</message>'))
     assert.ok(turnTool.description?.includes("by calling the actual_content tool"))
     assert.ok(!JSON.stringify(turnReq.prompt).includes("cacheControl"))
     const turnCall = calls(wrapTurn.events).find((c) => c.phase === "narrate")!

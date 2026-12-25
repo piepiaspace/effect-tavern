@@ -16,7 +16,13 @@ import {
   type ChatInput,
   type ChatSettings,
 } from "@effect-tavern/runtime/src/chat.ts"
-import { ChatOpen, runs, type ChatFrame, type ChatStopped } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import {
+  ChatOpen,
+  runs,
+  type ChatAnswer,
+  type ChatFrame,
+  type ChatStopped,
+} from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { makeChatSession, type ChatEvent, type ChatSession } from "@effect-tavern/runtime/src/chat-session.ts"
 import type { ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
 import type { ChatCatalog } from "@effect-tavern/runtime/src/chat-tools.ts"
@@ -343,9 +349,9 @@ export const chatLibrary = ({
     /** The run named (unnamed: whatever runs now) stopped; its first node is written in the step that began it, so a
      *  stop finds it written and halts it ("halted"), or finds the run over (null). */
     stop: (id: StoryId, runId?: RunId): ChatStopped => ({ stopped: open(id).gate.stop(runId) }),
-    answer: (id: StoryId, runId: RunId, ask: string, approve: boolean): { answered: boolean } => {
+    answer: (id: StoryId, runId: RunId, ask: string, answer: ChatAnswer): { answered: boolean } => {
       try {
-        return { answered: open(id).gate.answer(ask, approve, runId) }
+        return { answered: open(id).gate.answer(ask, answer, runId) }
       } catch (e) {
         if (e instanceof RunOver) return { answered: false }
         throw e

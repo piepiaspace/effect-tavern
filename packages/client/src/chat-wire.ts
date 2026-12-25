@@ -1,6 +1,6 @@
 // JSON calls use TavernApi. Only the three event streams and the raw tool output live outside that contract.
 import type { ChatPatchPayload } from "@effect-tavern/runtime/src/api-chats.ts"
-import type { ChatAnswer, ChatFrame, ChatOpen, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatWireAnswer, ChatFrame, ChatOpen, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { NodeId, ObjectId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { responseError, streamLost } from "./response.ts"
@@ -17,7 +17,8 @@ export const patchChat = (id: StoryId, payload: ChatChange) => req("PATCH /chats
 export const deleteChats = (ids: readonly StoryId[]) => req("DELETE /chats", { payload: { ids } })
 export const stop = (id: StoryId, runId?: RunId) =>
   req("POST /chats/:id/stop", { params: { id }, payload: runId === undefined ? {} : { runId } })
-export const answer = (id: StoryId, payload: ChatAnswer) => req("POST /chats/:id/answers", { params: { id }, payload })
+export const answer = (id: StoryId, payload: ChatWireAnswer) =>
+  req("POST /chats/:id/answers", { params: { id }, payload })
 export const calls = (id: StoryId, node: NodeId, signal?: AbortSignal) =>
   req("GET /chats/:id/nodes/:node/calls", { params: { id, node }, ...(signal && { signal }) })
 export const incident = async (id: StoryId, node: NodeId): Promise<StoryId> =>
