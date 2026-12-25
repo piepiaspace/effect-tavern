@@ -94,6 +94,19 @@ const pastAttachments = (kept: readonly ChatTurn[], read?: ReadBodies, reader?: 
   }
 }
 
+const currentAttachments = (input: ChatInput, mode: ChatRunSnapshot["mode"]) => {
+  if (mode !== "agent") return undefined
+  let left = 16 * 1024
+  return (a: TextAttachment) => {
+    const bytes = attachmentBytes(a)
+    if (bytes <= left) {
+      left -= bytes
+      return attachmentTag(a, a.text ?? "")
+    }
+    return omittedTag(a, READ_OUTPUT)
+  }
+}
+
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
  *  the order written) followed by a tool message per result, as the tool loop sent them (provider tool-loop.ts): the
  *  same bytes, so the turn's cached prefix holds. A call whose arguments never closed was never sent and goes back as
@@ -238,7 +251,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const boundary = thinkingBoundary(kept, thinkingPrefix)
   const tag = pastAttachments(kept, spec.readBodies, spec.run.mode === "agent" ? READ_OUTPUT : undefined)
   const past = kept.flatMap((t, i) => turnMessages(t, i >= boundary, tag))
-  const line = userText(spec.input)
+  const line = userText(spec.input, currentAttachments(spec.input, spec.run.mode))
   const mark = (ms: Message[], zone: "static" | "prefix") =>
     ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
   return {

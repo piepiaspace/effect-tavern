@@ -11,7 +11,7 @@ import { polishOp } from "../capabilities/polish.ts"
 import { recordOp } from "../capabilities/record.ts"
 import { theaterGenerateOp, theaterJudgeOp } from "../capabilities/theater.ts"
 import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world-ops.ts"
-import { cardsValidateOp, promptPreviewOp } from "./cards.ts"
+import { cardsUnrollOp, cardsValidateOp, promptPreviewOp } from "./cards.ts"
 import { configApplyOp, configProposeOp, configReadOp, receiptsListOp, receiptsUndoOp } from "./config.ts"
 import { cardsDiscardOp, cardsDraftOp, cardsListOp, cardsReadOp } from "./drafts.ts"
 import { docsListOp, docsReadOp, docsSearchOp } from "./docs.ts"
@@ -28,6 +28,7 @@ export const ops = byName(
   docsReadOp,
   docsListOp,
   cardsValidateOp,
+  cardsUnrollOp,
   cardsListOp,
   cardsReadOp,
   cardsDraftOp,

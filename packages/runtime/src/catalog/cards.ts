@@ -11,6 +11,10 @@ import { defineOp, shelfPort, type OpContext } from "./op.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
 import { PreviewScene } from "../preview-request.ts"
 import { PackUnder, PersonaUnder, RequestSize, requestSize } from "../preview-under.ts"
+import { policy } from "../lore.ts"
+import { compileState } from "../state.ts"
+import { unroll } from "../unroll.ts"
+import { ObjectId } from "../ids.ts"
 
 /** A diagnostic of the card gate as the catalog answers it; `info` says what the gate did not look at. */
 export const Diagnostic = Schema.Struct({
@@ -42,7 +46,10 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
       message:
         "the views were read as declared and their scripts parsed, never run: no page drew and no type was checked, so ok says nothing of how they draw; they draw only in a story",
     })
-  const onDemand = card.lore.filter((entry) => entry.enabled !== false && entry.offer !== undefined)
+  const onDemand = card.lore.filter((entry) => {
+    const p = policy("card", entry)
+    return entry.enabled !== false && p.activation === "on_demand" && p.access.model
+  })
   if (onDemand.length)
     diagnostics.push({
       rule: "lookup-not-run",
@@ -51,7 +58,11 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
       message:
         "static validation checked on-demand lore structure, but did not run the model-driven lookup that selects entries on a live turn",
     })
-  const writableState = card.state?.schema && JSON.stringify(card.state.schema).includes('"x-prompt"')
+  const writableState =
+    card.state &&
+    compileState(card.state, false)
+      .listFields()
+      .some((field) => !!field.annotations.prompt)
   if (writableState)
     diagnostics.push({
       rule: "record-not-run",
@@ -64,6 +75,40 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
 }
 
 export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
+
+export const cardsUnrollOp = /* @__PURE__ */ defineOp({
+  name: "cards.unroll",
+  title: "Unroll a SillyTavern card",
+  description:
+    "Inspect a SillyTavern V2/V3 card's assembled blocks. Omit includeText for a compact outline, or select source paths.",
+  input: Schema.Struct({
+    card: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    hash: Schema.optionalKey(ObjectId),
+    includeText: Schema.optionalKey(Schema.Boolean),
+    paths: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  output: Schema.Json,
+  effects: {},
+  tier: "direct",
+  run: ({ card, includeText, paths }) =>
+    Effect.try({
+      try: () => {
+        if (!card) throw new Error("cards.unroll currently requires card JSON")
+        const result = unroll(card)
+        const selected = paths?.length ? new Set(paths) : undefined
+        return {
+          ...result,
+          blocks: result.blocks
+            .filter((b) => !selected || selected.has(b.sourcePath))
+            .map((b) => (includeText ? b : { ...b, text: undefined })),
+          disabled: result.disabled
+            .filter((b) => !selected || selected.has(b.sourcePath))
+            .map((b) => (includeText ? b : { ...b, text: undefined })),
+        } as Schema.Json
+      },
+      catch: (cause) => new CapabilityError({ capability: "cards", code: "rejected", message: String(cause) }),
+    }),
+})
 
 export const cardsValidateOp = /* @__PURE__ */ defineOp({
   name: "cards.validate",
