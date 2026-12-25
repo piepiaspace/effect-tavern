@@ -1,4 +1,4 @@
-// A card's state on the workshop's outputs tab: every field listed, its two texts edited, its structure handed over.
+// A card's state on the workshop's outputs tab: each entry listed, its two texts edited over the source of the rest.
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
@@ -7,7 +7,7 @@ import { For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { Modal } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
-import { PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
+import { PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
 import { type StateField, type StateKind, takesPrompt, wordedState } from "./state-fields.ts"
 
 const KIND_LABEL: Record<StateKind, Key> = {
@@ -38,14 +38,17 @@ const initialOf = ({ initial }: StateField) => {
 }
 const factsOf = (field: StateField) =>
   [shapeOf(field), initialOf(field), field.logic ? t("workshop.stateLogic") : ""].filter(Boolean)
+/** Who writes it and who sees it, said where its source is read: an entry anyone may has neither. */
+const marksOf = ({ logic, hidden }: StateField) => [
+  ...(logic ? [t("workshop.stateLogic")] : []),
+  ...(hidden ? [t("workshop.stateHidden")] : []),
+]
 
-/** Its name with its path after it, as the row shows them: two fields may share a name, never a path. */
-const spokenName = ({ name, path }: StateField) => (name === path ? path : `${name} ${path}`)
-
-export const stateHandOverLine = (card: string, id: string, field?: StateField) =>
-  field
-    ? t("workshop.stateHandOverField", { card, id, field: spokenName(field) })
-    : t("workshop.stateHandOverLine", { card, id })
+/** A state that is one value has no key to go by. */
+const nameOf = ({ name }: StateField) => name || t("workshop.stateSection")
+/** Its name with its key after it, as the row shows them: two fields may share a name, never a key. */
+const spokenName = (field: StateField) =>
+  field.path && field.name !== field.path ? `${field.name} ${field.path}` : nameOf(field)
 
 interface Draft {
   field: StateField
@@ -57,7 +60,6 @@ export const StateSection = (props: {
   fields: readonly StateField[]
   record: string
   onState: (edit: (state: StateSpec) => StateSpec) => void
-  onHandOver: (field?: StateField) => void
 }) => {
   const { editing, setEditing, open, onClose, dlg } = usePackEditor<Draft>(() => props.record)
   const write = ({ field, label, prompt }: Draft) => {
@@ -67,15 +69,7 @@ export const StateSection = (props: {
 
   return (
     <>
-      <PackSection
-        count={props.fields.length}
-        head={t("workshop.stateSection")}
-        action={
-          <Button class="btn sm ghost ml-auto" onClick={() => props.onHandOver()}>
-            {t("workshop.stateHandOver")}
-          </Button>
-        }
-      >
+      <PackSection count={props.fields.length} head={t("workshop.stateSection")}>
         <For each={props.fields} keyed={(field) => field.id}>
           {(field) => (
             <Button
@@ -85,8 +79,8 @@ export const StateSection = (props: {
               onClick={() => open({ field: field(), label: field().label ?? "", prompt: field().prompt ?? "" })}
             >
               <span class={ROW_CLS.primary}>
-                {field().name}
-                <Show when={field().name !== field().path}>
+                {nameOf(field())}
+                <Show when={field().path && field().name !== field().path}>
                   <span class="ms-2 text-caption font-normal text-ink-3">{field().path}</span>
                 </Show>
               </span>
@@ -100,7 +94,7 @@ export const StateSection = (props: {
       </PackSection>
 
       <Modal
-        title={editing() ? t("packs.editTheater", { name: editing()!.field.name }) : t("workshop.stateSection")}
+        title={editing() ? t("packs.editTheater", { name: spokenName(editing()!.field) }) : t("workshop.stateSection")}
         controller={dlg}
         onClose={onClose}
       >
@@ -115,23 +109,11 @@ export const StateSection = (props: {
               }}
             >
               <div class="modal-body">
-                <div class="mfield">
-                  <span>{t("workshop.stateField")}</span>
+                <Show when={marksOf(d().field).length}>
                   <div class="flex min-w-0 flex-wrap gap-1">
-                    <For
-                      each={[
-                        d().field.path,
-                        ...factsOf(d().field),
-                        ...(d().field.hidden ? [t("workshop.stateHidden")] : []),
-                      ]}
-                    >
-                      {(fact) => <span class="tag">{fact}</span>}
-                    </For>
+                    <For each={marksOf(d().field)}>{(mark) => <span class="tag">{mark}</span>}</For>
                   </div>
-                  <Show when={d().field.options?.length}>
-                    <p class="m-0 text-footnote text-ink-3">{d().field.options!.join(" / ")}</p>
-                  </Show>
-                </div>
+                </Show>
                 <div class="mfield">
                   <label for="state-label">{t("workshop.stateLabel")}</label>
                   <Input
@@ -157,18 +139,9 @@ export const StateSection = (props: {
                     </div>
                   </div>
                 </Show>
+                <SourceField label={t("workshop.stateSource")} text={d().field.source} />
               </div>
               <div class="modal-foot">
-                <Button
-                  class="btn sm ghost"
-                  onClick={() => {
-                    const draft = d()
-                    write(draft)
-                    props.onHandOver(draft.field)
-                  }}
-                >
-                  {t("workshop.stateHandOver")}
-                </Button>
                 <span class="spacer" />
                 <Button class="btn sm ghost" onClick={() => dlg.close()}>
                   {t("common.cancel")}

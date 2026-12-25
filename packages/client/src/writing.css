@@ -130,6 +130,9 @@
     font-size: var(--text-footnote);
     color: var(--ink-3);
   }
+  .code {
+    font-size: var(--text-footnote);
+  }
 }
 .mpair {
   display: grid;

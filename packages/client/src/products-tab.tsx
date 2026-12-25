@@ -20,14 +20,15 @@ import {
   productModeLabel,
   productRole,
   productSlot,
+  productWiring,
   type ProductBindings,
   type ProductEditDraft,
   type ProductKind,
   type ProductMode,
 } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
-import { type StateField, stateFields } from "./state-fields.ts"
+import { PackDirectory, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
+import { stateFields } from "./state-fields.ts"
 import { StateSection } from "./state-section.tsx"
 
 type ProductFilter = "all" | "state" | ProductMode
@@ -39,6 +40,8 @@ const FILTERS: Record<ProductsTabProps["source"], readonly ProductFilter[]> = {
 interface EditingProduct extends ProductEditDraft {
   /** A card's product its code or state relies on: what it is shows as a fact, and a bound one stays on the card. */
   wired?: { role: Key; conditional: boolean; bound: boolean }
+  /** Its condition and its own shape as JSON, held by the kind it was read as: another kind takes another shape. */
+  source?: { kind: ProductKind; text: string }
 }
 
 export type ProductsTabProps =
@@ -57,8 +60,6 @@ export type ProductsTabProps =
       reload: number
       onChange: (edit: (theaters: readonly Theater[]) => readonly Theater[]) => void
       onState: (edit: (state: StateSpec) => StateSpec) => void
-      /** The state's structure, a field's when one is named, handed to someone who can write it. */
-      onHandOver: (field?: StateField) => void
     }
 
 const canSaveProduct = (d: ProductEditDraft) =>
@@ -106,6 +107,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
   const openEdit = (p: Theater) => {
     editName = p.label ?? p.id
     const card = bindings()
+    const wiring = productWiring(p)
     ed.open({
       id: p.id,
       isNew: false,
@@ -115,6 +117,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
       on: p.on !== false,
+      ...(wiring && { source: { kind: productKind(p), text: JSON.stringify(wiring, null, 2) } }),
       ...(card &&
         isWiredProduct(p, card) && {
           wired: { role: productRole(p, card), conditional: p.when !== undefined, bound: isBoundProduct(p.id, card) },
@@ -238,14 +241,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
         emptyText={t(props.source === "card" ? "workshop.noProducts" : "packs.noProducts")}
       >
         <Show when={props.source === "card" ? props : undefined}>
-          {(card) => (
-            <StateSection
-              fields={shownFields()}
-              record={record()}
-              onState={(edit) => card().onState(edit)}
-              onHandOver={(field) => card().onHandOver(field)}
-            />
-          )}
+          {(card) => <StateSection fields={shownFields()} record={record()} onState={(edit) => card().onState(edit)} />}
         </Show>
         <PackSection count={shownTheaters().length} head={props.source === "card" ? t("packs.tabProducts") : undefined}>
           <For each={shownTheaters()} keyed={(p) => p.id}>
@@ -395,6 +391,9 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     />
                   </div>
                 </div>
+                <Show when={d().source?.kind === d().kind && d().source}>
+                  {(source) => <SourceField label={t("packs.wiring")} text={source().text} />}
+                </Show>
                 <Show when={formError()}>
                   {(msg) => (
                     <p class="tag warn self-start" role="alert">

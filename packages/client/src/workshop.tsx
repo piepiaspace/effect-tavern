@@ -6,7 +6,6 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
-import { talkBeside } from "./chat-box.ts"
 import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
 import { workshopDesk } from "./workshop-desk.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -29,9 +28,8 @@ import {
   workshopVisits,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
-import { handOverLine } from "./prompt-parts.tsx"
+import { awaitsGate } from "./pack.ts"
 import { ProductsTab } from "./products-tab.tsx"
-import { stateHandOverLine } from "./state-section.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { registry } from "./atom.ts"
@@ -39,10 +37,9 @@ import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
-import { CompanionKey, openCompanion } from "./workshop-companion.tsx"
+import { CompanionKey } from "./workshop-companion.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
-import { WorkshopSource } from "./workshop-source.tsx"
 
 const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 
@@ -50,7 +47,6 @@ const TAB_LABEL: Record<WorkshopTab, Key> = {
   card: "workshop.tabCard",
   prompts: "prompts.tab",
   products: "workshop.tabProducts",
-  source: "workshop.tabSource",
 }
 
 const leaveSingleLine = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
@@ -246,14 +242,8 @@ export const ManuscriptPage = () => {
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
   }
   const cardName = () => manuscript().title.trim() || t("workshop.untitled")
-  /** What only the assistant can write, put in its box beside the page with the card named. */
-  const handOver = (lineOf: (card: string, id: CardId) => string) => {
-    const id = here()?.id
-    if (id === undefined) return
-    const card = cardName()
-    talkBeside({ card: { kind: "card", id, label: card }, line: lineOf(card, id) })
-    openCompanion()
-  }
+  /** Conditions said in words that no gate carries out yet: what the assistant is there to write. */
+  const waiting = createMemo(() => manuscript().prompts.filter(awaitsGate).length)
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
   const flushOpen = () => active?.desk?.flush() ?? Promise.resolve(true)
   const lockOpen = async <T,>(run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
@@ -344,7 +334,7 @@ export const ManuscriptPage = () => {
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
-                <CompanionKey card={{ kind: "card", id: id(), label: cardName() }} />
+                <CompanionKey card={{ kind: "card", id: id(), label: cardName() }} waiting={waiting()} />
                 <CheckpointControl
                   kind="card"
                   id={id()}
@@ -488,10 +478,6 @@ export const ManuscriptPage = () => {
               prompts={manuscript().prompts}
               reload={installs()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
-              onHandOver={() => {
-                const { prompts } = manuscript()
-                handOver((card, id) => handOverLine(prompts, card, id))
-              }}
             />
           </Show>
         </TabsPanel>
@@ -505,13 +491,7 @@ export const ManuscriptPage = () => {
               reload={installs()}
               onChange={(edit) => write((m) => ({ ...m, theaters: edit(m.theaters ?? []) }))}
               onState={(edit) => write((m) => (m.state ? { ...m, state: edit(m.state) } : m))}
-              onHandOver={(field) => handOver((card, id) => stateHandOverLine(card, id, field))}
             />
-          </Show>
-        </TabsPanel>
-        <TabsPanel value="source" class="workshop-source">
-          <Show when={tab() === "source"}>
-            <WorkshopSource id={here()!.id} installs={installs()} desk={here()!.desk} notice={notice()} />
           </Show>
         </TabsPanel>
       </Show>

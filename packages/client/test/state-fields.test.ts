@@ -16,6 +16,7 @@ import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import { cardOf, manuscriptOf, same } from "../src/manuscript.ts"
 import { stateFields, takesPrompt, wordedState, type StateField } from "../src/state-fields.ts"
 
+type Json = Record<string, unknown>
 const root = resolve(import.meta.dirname, "../../..")
 const shipped = [
   "samples/ferry/ferry.yaml",
@@ -85,57 +86,131 @@ const field = (id: string, state = spec): StateField => {
   assert.ok(found, `${id} is a field`)
   return found
 }
+/** An entry's source as the slice of the card it is. */
+const slice = (f: StateField) => JSON.parse(f.source) as { schema: Json; initial?: unknown; $defs?: Json }
 const asRead = (f: StateField) => ({ label: f.label ?? "", prompt: f.prompt ?? "" })
 
-test("every field the runtime reads of a shipped card's state is one of the workshop's", async () => {
-  for (const [name, card] of await cards()) {
-    const ids = new Set(stateFields(card.state).map((f) => f.id))
-    for (const { pointer } of card.state ? compileState(card.state).listFields() : [])
-      // a plain item of a list or a map is told by the list
-      assert.ok(ids.has(pointer) || ids.has(pointer.replace(/\/\*$/, "")), `${name}: ${pointer}`)
-  }
+test("a card's state is its top entries, in the schema's order, and nothing under them", async () => {
+  for (const [name, card] of await cards())
+    assert.deepEqual(
+      stateFields(card.state).map((f) => f.path),
+      Object.keys(card.state?.schema.properties ?? {}),
+      name,
+    )
+  const byName = new Map(await cards())
+  const names = (name: string) => stateFields(byName.get(name)!.state).map((f) => f.name)
+  assert.deepEqual(names("ri"), ["好感度", "恋人", "哥哥", "教堂景况"])
+  assert.deepEqual(names("samples/ferry/ferry.yaml"), ["潮位", "天气", "渡船状态"])
 })
 
-test("a field says its name, its shape, its start and who writes it", () => {
+test("an entry says its name, its shape, its start and who writes it", () => {
   assert.deepEqual(
     stateFields(spec).map((f) => [f.path, f.name, f.kind, f.initial, f.logic]),
     [
       ["tide", "tide", "number", 1, false],
       ["boat", "The boat", "object", undefined, false],
-      ["boat.moor", "Mooring", "enum", "bank", false],
-      ["boat.aboard", "boat.aboard", "boolean", false, false],
-      ["scene.place", "scene.place", "string", undefined, false],
+      ["scene", "scene", "object", undefined, false],
       ["mood", "mood", "enum", undefined, false],
       ["purse", "Purse", "number", undefined, true],
-      ["vault.gold", "vault.gold", "number", undefined, true],
+      ["vault", "vault", "object", undefined, true],
       ["dice", "dice", "array", undefined, true],
       ["dead", "dead", "string", undefined, true],
       ["party", "party", "array", undefined, false],
-      ["party.*.name", "party.*.name", "string", undefined, false],
       ["trust", "trust", "map", undefined, false],
-      ["trust.*", "trust.*", "number", undefined, false],
-      ["boss.hp", "boss.hp", "number", undefined, true],
+      ["boss", "boss", "object", undefined, false],
       ["either", "either", "mixed", undefined, false],
       ["note", "note", "string", undefined, false],
     ],
   )
   assert.deepEqual([field("/tide").min, field("/tide").max], [0, 3])
-  assert.deepEqual(field("/boat/moor").options, ["bank", "stream"])
   assert.equal(field("/mood").prompt, "How the last line left her.")
-  assert.ok(field("/vault/gold").hidden)
   assert.deepEqual(stateFields(undefined), [])
 })
 
-test("a field card.logic alone writes takes no new guidance, for record is never offered it", () => {
+test("a state behind a reference is its definition's entries, and one with no properties a single entry", () => {
+  const behind: StateSpec = {
+    schema: {
+      $ref: "#/$defs/world",
+      $defs: { world: { type: "object", properties: { tide: { type: "integer", "x-prompt": "The water." } } } },
+    },
+    initial: { tide: 1 },
+  }
+  assert.deepEqual(
+    stateFields(behind).map((f) => [f.id, f.prompt, f.initial]),
+    [["/tide", "The water.", 1]],
+  )
+  const reworded = wordedState(behind, field("/tide", behind), { label: "Tide", prompt: "The water." })
+  assert.deepEqual(reworded.schema, {
+    $ref: "#/$defs/world",
+    $defs: {
+      world: {
+        type: "object",
+        properties: { tide: { type: "integer", "x-prompt": "The water.", "x-label": "Tide" } },
+      },
+    },
+  })
+  const trust: StateSpec = {
+    schema: {
+      type: "object",
+      "x-prompt": "Who trusts you.",
+      additionalProperties: { $ref: "#/$defs/score" },
+      $defs: { score: { type: "integer" }, unused: { type: "string" } },
+    },
+    initial: { keeper: 2 },
+  }
+  const [whole, ...rest] = stateFields(trust)
+  assert.ok(!rest.length)
+  assert.deepEqual([whole.id, whole.path, whole.kind, whole.prompt], ["", "", "map", "Who trusts you."])
+  assert.deepEqual(slice(whole), {
+    schema: { type: "object", additionalProperties: { $ref: "#/$defs/score" } },
+    initial: { keeper: 2 },
+    $defs: { score: { type: "integer" } },
+  })
+  assert.equal(wordedState(trust, whole, { label: "", prompt: "Deeds." }).schema["x-prompt"], "Deeds.")
+})
+
+test("an entry's source is the rest of it: its schema without its own two texts, its start, what it refers to", async () => {
+  const { state } = await loadCard("ri")
+  assert.deepEqual(slice(field("/church", state)), {
+    schema: {
+      type: "object",
+      properties: {
+        place: { enum: ["教堂", "小镇街道", "面包房", "市场", "诊所", "池边"], "x-label": "地点" },
+        time: { enum: ["清晨", "午后", "黄昏", "夜晚"], "x-label": "时段" },
+        attire: { enum: ["圣女礼装", "米色针织私服", "淡粉约会连衣裙"], "x-label": "着装" },
+        note: { type: "string", "x-label": "氛围摘记" },
+      },
+      required: ["place", "time", "attire", "note"],
+    },
+    initial: (state!.initial as Json).church,
+  })
+  const defs = spec.schema.$defs as Record<string, Json>
+  // a reference's own texts are its definition's, and go from there
+  assert.deepEqual(slice(field("/mood")), {
+    schema: { $ref: "#/$defs/mood" },
+    $defs: { mood: { enum: ["calm", "wary"] } },
+  })
+  // a definition that holds itself is drawn once
+  assert.deepEqual(slice(field("/boss")), {
+    schema: { anyOf: [{ $ref: "#/$defs/foe" }, { type: "null" }] },
+    $defs: { foe: defs.foe },
+  })
+  assert.deepEqual(slice(field("/trust")).schema, (spec.schema.properties as Json).trust)
+  assert.ok("initial" in slice(field("/note")) && slice(field("/note")).initial === null)
+})
+
+test("an entry card.logic alone writes takes no new guidance, for record is never offered it", () => {
   assert.deepEqual(
     stateFields(spec)
       .filter((f) => !takesPrompt(f))
       .map((f) => f.path),
-    ["purse", "vault.gold", "dice", "boss.hp"],
+    ["purse", "vault", "dice"],
   )
+  const sealed: StateSpec = { ...spec, schema: { ...spec.schema, "x-authority": "logic" } }
+  assert.ok(stateFields(sealed).every((f) => f.logic))
 })
 
-test("a state left as it was read is the same state, field by field and card by card", async () => {
+test("a state left as it was read is the same state, entry by entry and card by card", async () => {
   for (const f of stateFields(spec)) assert.equal(wordedState(spec, f, asRead(f)), spec)
   for (const [name, card] of await cards()) {
     const m = manuscriptOf(card)
@@ -177,7 +252,7 @@ test("a new word joins its field, a blank one leaves it, and neither touches ano
   assert.ok(!("x-prompt" in (silent.schema.properties as Record<string, object>).boat))
 })
 
-test("words are written where the runtime reads them: a reference's in its definition, an item's in its list", () => {
+test("words are written where the runtime reads them: a reference's in its definition, a union's in its branch", () => {
   const written = (id: string) => wordedState(spec, field(id), { label: "Named", prompt: "Judge it so." })
   const read = (state: StateSpec, id: string) => {
     const { label, prompt } = compileState(state, false)
@@ -185,32 +260,17 @@ test("words are written where the runtime reads them: a reference's in its defin
       .find((f) => f.pointer === id)!.annotations
     return { label, prompt }
   }
-  for (const id of ["/mood", "/trust/*", "/party/*/name", "/scene/place"])
+  for (const id of ["/mood", "/tide", "/either"])
     assert.deepEqual(read(written(id), id), { label: "Named", prompt: "Judge it so." }, id)
   assert.deepEqual(written("/mood").schema.properties, spec.schema.properties)
-  const boss = wordedState(spec, field("/boss/hp"), { label: "Its strength", prompt: "" })
-  assert.equal(read(boss, "/boss/hp").label, "Its strength")
-  const { anyOf } = (boss.schema.properties as Record<string, { anyOf: unknown }>).boss
-  assert.ok(Array.isArray(anyOf))
-})
-
-test("a union's branch keeps its place when a word inside it is edited", () => {
+  const foe = { type: "object", "x-label": "The foe", properties: { hp: { type: "integer" } } }
   const state: StateSpec = {
-    schema: {
-      type: "object",
-      properties: { foe: { anyOf: [{ type: "null" }, { type: "object", properties: { hp: { type: "integer" } } }] } },
-    },
-    initial: { foe: null },
+    schema: { type: "object", $defs: { foe }, properties: { foe: { allOf: [{ $ref: "#/$defs/foe" }] } } },
+    initial: { foe: { hp: 1 } },
   }
-  const next = wordedState(state, field("/foe/hp", state), { label: "", prompt: "Blows landed." })
-  assert.deepEqual(next.schema.properties, {
-    foe: {
-      anyOf: [
-        { type: "null" },
-        { type: "object", properties: { hp: { type: "integer", "x-prompt": "Blows landed." } } },
-      ],
-    },
-  })
+  const next = wordedState(state, field("/foe", state), { label: "Its shadow", prompt: "" })
+  assert.deepEqual(next.schema.$defs, { foe: { ...foe, "x-label": "Its shadow" } })
+  assert.deepEqual(next.schema.properties, state.schema.properties)
 })
 
 test("the manuscript carries the state into the card, and none to a card without one", () => {
@@ -226,7 +286,6 @@ const of = <const A extends readonly (string | number | boolean)[]>(...values: A
 /** An author's word as a card may hold it: none, blank, padded or plain. */
 const said = of("none", "", "  ", " 潮位 ", "Tide", "How far?\nKeep it otherwise.")
 const typed = of("", "   ", "潮位", " 晚潮 ", "Judge it by the last line.\n\nKeep it otherwise.")
-type Json = Record<string, unknown>
 const node = (depth: number): Arbitrary.Arbitrary<Json> =>
   Arbitrary.all({
     shape: of("enum", "boolean", "integer", "string", "nullable", "ref", ...(depth ? DEEP : [])),
@@ -312,9 +371,8 @@ it.prop(
       const next = wordedState(state, f, { label, prompt })
       const after = new Map(stateFields(next).map((g) => [g.id, g]))
       const now = after.get(f.id)
-      // a list's item or an object is a field of its own by its words alone, and goes with the last of them
-      if (now || kept(label, f.label) || kept(prompt, f.prompt))
-        assert.deepEqual([now?.label, now?.prompt], [kept(label, f.label), kept(prompt, f.prompt)], f.path)
+      assert.ok(now && after.size === before.length, f.path)
+      assert.deepEqual([now.label, now.prompt], [kept(label, f.label), kept(prompt, f.prompt)], f.path)
       assert.equal(next.initial, state.initial)
       assert.deepEqual(mute(next.schema), mute(state.schema))
       for (const g of before) {
@@ -327,12 +385,35 @@ it.prop(
           label: f.label === undefined ? "" : words.label,
           prompt: f.prompt === undefined ? "" : words.prompt,
         })
-      if (now)
-        assert.equal(
-          canonicalJson(without(next, now, asRead(now)).schema),
-          canonicalJson(without(state, f, { label, prompt }).schema),
-          f.path,
-        )
+      assert.equal(
+        canonicalJson(without(next, now, asRead(now)).schema),
+        canonicalJson(without(state, f, { label, prompt }).schema),
+        f.path,
+      )
+    }
+  },
+)
+
+it.prop(
+  "the source of any entry stands on its own and keeps all its words do not say",
+  { card: cardWith },
+  ({ card }) => {
+    const { schema, initial } = card.state
+    for (const f of stateFields(card.state)) {
+      const { schema: shown, initial: start, ...defs } = slice(f)
+      const node = (schema.properties as Record<string, Json>)[f.path]
+      assert.deepEqual(mute(shown), mute(node), f.path)
+      assert.deepEqual(start, (initial as Json)[f.path], f.path)
+      const refs = (v: unknown): string[] =>
+        typeof v !== "object" || v === null
+          ? []
+          : Object.entries(v).flatMap(([k, x]) => (k === "$ref" ? [x as string] : refs(x)))
+      const named = new Set(refs(slice(f)).map((ref) => ref.slice("#/$defs/".length)))
+      assert.deepEqual(new Set(Object.keys(defs.$defs ?? {})), named, f.path)
+      for (const [key, def] of Object.entries(defs.$defs ?? {}))
+        assert.deepEqual(mute(def), mute((schema.$defs as Json)[key]))
+      const holder = f.labelAt[0] === "$defs" ? (defs.$defs![f.labelAt[1]] as Json) : shown
+      if (f.labelAt.length === 2) assert.ok(!("x-label" in holder) && !("x-prompt" in holder), f.path)
     }
   },
 )

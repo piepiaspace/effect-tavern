@@ -1,9 +1,10 @@
-// The workshop's reading of a card's state: every field `state.schema` declares, with the two things an author says of
-// one in words (`x-label`, `x-prompt`), and those words written back where the schema holds them. The schema is read as
-// it is written, not compiled, so each word keeps its place in it. Pure data: test/state-fields.test.ts.
-import { resolveJsonRef } from "@effect-tavern/runtime/src/partial-json-schema.ts"
+// The workshop's reading of a card's state: one entry for each property `state.schema` declares at its top, with the two
+// things an author says of it in words (`x-label`, `x-prompt`), those words written back where the schema holds them,
+// and all else about it as the source it is. The schema is read as it is written, not compiled, so each word keeps its
+// place in it. Pure data: test/state-fields.test.ts.
+import { resolveJsonRef, withoutLogicOwned } from "@effect-tavern/runtime/src/partial-json-schema.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import { getAtPointer, tokensToPointer } from "@effect-tavern/runtime/src/state-meta.ts"
+import { MISSING, resolvePointer, tokensToPointer } from "@effect-tavern/runtime/src/state-meta.ts"
 import { word } from "./manuscript.ts"
 import { put } from "./pack.ts"
 
@@ -17,16 +18,15 @@ interface Spot {
 export type StateKind = "enum" | "boolean" | "number" | "string" | "array" | "map" | "object" | "mixed"
 
 export interface StateField {
-  /** Its JSON Pointer in the state, `*` standing for any item of a list or value of a map. */
+  /** Its JSON Pointer in the state; the whole state's is empty. */
   id: string
-  /** The same place as an author and the assistant write it: `scene.place`. */
+  /** Its key in the state; none for a state that is one value, a list or a map. */
   path: string
-  /** What the player sees it called: its label, else its path. */
+  /** What the player sees it called: its label, else its key. */
   name: string
   label?: string
   prompt?: string
   kind?: StateKind
-  options?: readonly string[]
   min?: number
   max?: number
   /** Where the story starts it, when that is one plain value. */
@@ -34,6 +34,9 @@ export interface StateField {
   /** card.logic alone writes it: `record` is never offered the field, so guidance for it would reach no one. */
   logic: boolean
   hidden: boolean
+  /** The rest of it as JSON: its schema without the two texts, where the story starts it, and every definition its
+   *  schema refers to. */
+  source: string
   labelAt: Path
   promptAt: Path
 }
@@ -41,7 +44,6 @@ export interface StateField {
 const isNode = (v: unknown): v is Node => typeof v === "object" && v !== null && !Array.isArray(v)
 const listed = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : [])
 const textIn = (node: Node, key: string) => (typeof node[key] === "string" ? node[key] : undefined)
-const marked = ({ node }: Spot) => node["x-authority"] === "logic"
 
 /** The nodes that together declare one place, the one whose words hold first. A `$ref` stands for its definition alone:
  *  the runtime reads no word written beside it. */
@@ -58,27 +60,6 @@ const spotsOf = (root: StateSpec["schema"], { node, at }: Spot, seen: readonly s
   return [...members("allOf"), { node, at }, ...members("anyOf"), ...members("oneOf")]
 }
 
-/** The places right under one, first declared first: its properties, then what any item or any key holds. */
-const childrenOf = (spots: readonly Spot[]): [token: string, spot: Spot][] =>
-  spots.flatMap(({ node, at }) => {
-    const under = (key: string, token?: string): [string, Spot][] =>
-      Object.entries(isNode(node[key]) ? node[key] : {}).flatMap(([k, sub]): [string, Spot][] =>
-        isNode(sub) ? [[token ?? k, { node: sub, at: [...at, key, k] }]] : [],
-      )
-    const any = (key: string): [string, Spot][] =>
-      isNode(node[key]) ? [["*", { node: node[key], at: [...at, key] }]] : []
-    const elements = listed(node["prefixItems"]).flatMap((sub, i): [string, Spot][] =>
-      isNode(sub) ? [[String(i), { node: sub, at: [...at, "prefixItems", String(i)] }]] : [],
-    )
-    return [
-      ...under("properties"),
-      ...under("patternProperties", "*"),
-      ...any("additionalProperties"),
-      ...elements,
-      ...any("items"),
-    ]
-  })
-
 const KINDS: Readonly<Record<string, StateKind>> = {
   boolean: "boolean",
   integer: "number",
@@ -93,65 +74,88 @@ const kindOf = ({ node }: Spot): StateKind[] => {
   return types.map((type) => KINDS[type as string] ?? (node["properties"] ? "object" : "map"))
 }
 
-const shapeOf = (spots: readonly Spot[]): Pick<StateField, "kind" | "options" | "min" | "max"> => {
+const shapeOf = (spots: readonly Spot[]): Pick<StateField, "kind" | "min" | "max"> => {
   const kinds = new Set(spots.flatMap(kindOf))
   const kind = kinds.size > 1 ? "mixed" : [...kinds][0]
-  if (kind === "enum") {
-    const values = spots.flatMap(({ node }) => ("const" in node ? [node["const"]] : listed(node["enum"])))
-    return { kind, options: values.filter((v) => v !== null).map(String) }
-  }
   const bound = (key: string) => spots.map(({ node }) => node[key]).find((v) => typeof v === "number")
   const [min, max] = kind === "number" ? [bound("minimum"), bound("maximum")] : []
   return { ...(kind && { kind }), ...(min !== undefined && { min }), ...(max !== undefined && { max }) }
 }
 
-/** Every field of the state, a container before what it holds. An object is its fields, and an item its list: either
- *  is one of its own only where the author gave it words. */
+const DEFS = ["$defs", "definitions"] as const
+
+/** Every definition `value` refers to, and those they refer to in turn, under the keys their references name. */
+const definitionsOf = (root: StateSpec["schema"], value: unknown): Record<string, Record<string, unknown>> => {
+  const out: Record<string, Record<string, unknown>> = {}
+  const walk = (v: unknown): void => {
+    if (typeof v !== "object" || v === null) return
+    const ref = isNode(v) ? v["$ref"] : undefined
+    const [group, name] = (typeof ref === "string" && resolveJsonRef(root, ref)?.tokens) || []
+    if (group !== undefined && name !== undefined && DEFS.some((key) => key === group) && !out[group]?.[name]) {
+      const found = (root[group] as Record<string, unknown>)[name]
+      out[group] = { ...out[group], [name]: found }
+      walk(found)
+    }
+    Object.values(v).forEach(walk)
+  }
+  walk(value)
+  return out
+}
+
+/** The state's entries, in the schema's order: its top properties, else the state whole. What an entry holds, however
+ *  deep, is its source. */
 export const stateFields = (state: StateSpec | undefined): StateField[] => {
   if (!state) return []
   const root = state.schema
-  const out = new Map<string, StateField>()
-  const walk = (from: Spot, tokens: Path, over: { logic: boolean; hidden: boolean }, trail: readonly Node[]): void => {
+  const declaring = spotsOf(root, { node: root, at: [] }).filter(({ node }) => isNode(node["properties"]))
+  const entries = new Map<string, Spot>()
+  for (const { node, at } of declaring)
+    for (const [key, sub] of Object.entries(node["properties"] as Node))
+      if (isNode(sub) && !entries.has(key)) entries.set(key, { node: sub, at: [...at, "properties", key] })
+  if (!declaring.length) entries.set("", { node: root, at: [] })
+  const recorded = withoutLogicOwned({
+    ...root,
+    properties: Object.fromEntries([...entries].map(([key, { node }]) => [key, node])),
+  })["properties"] as Node
+  const sealed = declaring.some(({ node }) => node["x-authority"] === "logic") // the state whole is card.logic's
+
+  return [...entries].flatMap(([key, from]): StateField[] => {
     const spots = spotsOf(root, from)
-    if (!spots.length) return
-    const again = spots.some(({ node }) => trail.includes(node))
-    const below = again ? [] : childrenOf(spots)
-    const shape = shapeOf(spots)
-    const itemsOwned =
-      shape.kind === "array" && below.some(([token, spot]) => token === "*" && spotsOf(root, spot).some(marked))
-    const logic = over.logic || itemsOwned || spots.some(marked)
-    const hidden = over.hidden || spots.some(({ node }) => node["x-hidden"] === true)
-    const said = (key: string) => {
-      const spot = spots.find(({ node }) => textIn(node, key) !== undefined)
-      return { text: spot && textIn(spot.node, key), at: (spot ?? spots[0]).at }
+    if (!spots.length) return []
+    const said = (word: string) => {
+      const spot = spots.find(({ node }) => textIn(node, word) !== undefined)
+      return { text: spot && textIn(spot.node, word), at: (spot ?? spots[0]).at }
     }
     const [label, prompt] = [said("x-label"), said("x-prompt")]
-    const id = tokensToPointer(tokens)
-    const whole = shape.kind !== "object" && tokens.at(-1) !== "*"
-    if (tokens.length && !out.has(id) && (whole || label.text !== undefined || prompt.text !== undefined)) {
-      const path = tokens.join(".")
-      const initial = tokens.includes("*") ? undefined : getAtPointer(state.initial, id)
-      out.set(id, {
-        id,
-        path,
-        name: label.text?.trim() || said("title").text?.trim() || path,
+    const tokens = declaring.length ? [key] : []
+    const initial = resolvePointer(state.initial, tokens)
+    const bare = written(written(root, label.at, "x-label", undefined), prompt.at, "x-prompt", undefined)
+    const own = Object.entries(resolvePointer(bare, from.at) as Node)
+    // a whole state's schema holds the definitions too: only those it refers to are drawn, as for any other entry
+    const schema = Object.fromEntries(from.at.length ? own : own.filter(([k]) => !DEFS.some((defs) => defs === k)))
+    return [
+      {
+        id: tokensToPointer(tokens),
+        path: key,
+        name: label.text?.trim() || said("title").text?.trim() || key,
         ...(label.text !== undefined && { label: label.text }),
         ...(prompt.text !== undefined && { prompt: prompt.text }),
-        ...shape,
+        ...shapeOf(spots),
         ...((typeof initial === "string" || typeof initial === "number" || typeof initial === "boolean") && {
           initial,
         }),
-        logic,
-        hidden,
+        logic: sealed || !Object.hasOwn(recorded, key),
+        hidden: spots.some(({ node }) => node["x-hidden"] === true),
+        source: JSON.stringify(
+          { schema, ...(initial !== MISSING && { initial }), ...definitionsOf(bare, schema) },
+          null,
+          2,
+        ),
         labelAt: label.at,
         promptAt: prompt.at,
-      })
-    }
-    const nodes = [...trail, ...spots.map(({ node }) => node)]
-    for (const [token, spot] of below) walk(spot, [...tokens, token], { logic, hidden }, nodes)
-  }
-  walk({ node: root, at: [] }, [], { logic: false, hidden: false }, [])
-  return [...out.values()]
+      },
+    ]
+  })
 }
 
 /** Whether guidance written for the field reaches `record`, or is there already to be read. */

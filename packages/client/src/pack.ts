@@ -157,9 +157,15 @@ const hostShaped = ({ schema, surface }: Pick<Theater, "schema" | "surface">): b
     only(items, ["type"])
   )
 }
+/** What of a product no field edits: the condition it waits for, and a shape of its own. None for a plain one. */
+export const productWiring = (p: Theater): Pick<Theater, "when" | "schema"> | undefined => {
+  const shaped = !hostShaped(p)
+  if (p.when === undefined && !shaped) return undefined
+  return { ...(p.when !== undefined && { when: p.when }), ...(shaped && { schema: p.schema }) }
+}
 /** A card's code or state relies on this product's structure: its words and trigger are the author's, its kind is not. */
 export const isWiredProduct = (p: Theater, card: ProductBindings): boolean =>
-  isBoundProduct(p.id, card) || p.when !== undefined || !hostShaped(p)
+  isBoundProduct(p.id, card) || productWiring(p) !== undefined
 
 // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name (starter-pack.ts) is a nonempty trimmed literal.
 const OPTIONS_SLOT = "options" as ProductId
@@ -310,6 +316,15 @@ export const shelfOf = (item: PromptItem): PromptShelf => (item.gate ? "conditio
 
 /** Whether the author may still take the condition off: a wired gate and layers are more than their words. */
 export const canDropCondition = (item: PromptItem) => item.gate !== "wired" && !isMultiLayer(item)
+
+/** The gate that carries a wired entry's condition out, as the card holds it; none for one its layers alone wire. */
+export const promptWiring = ({ gate, from }: PromptItem) => {
+  if (gate !== "wired" || !from || from.kind === "entry") return undefined
+  if (from.kind === "fiction") return { when: from.raw.when }
+  const { unlock, offer } = from.raw
+  if (unlock === undefined && offer === undefined) return undefined
+  return { ...(unlock !== undefined && { unlock }), ...(offer !== undefined && { offer }) }
+}
 
 export const groupOf = (item: PromptItem): string => item.group?.trim() ?? ""
 

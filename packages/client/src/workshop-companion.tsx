@@ -29,7 +29,7 @@ export const companionOpen = (): boolean => {
   return own?.wide === wide() ? own.open : wide()
 }
 const closeCompanion = () => setAsked({ open: false, wide: wide() })
-export const openCompanion = (): void => {
+const openCompanion = (): void => {
   setAsked({ open: true, wide: wide() })
   // under 72rem the drawer takes the focus itself, so no keyboard rises over what just opened
   if (wide()) requestAnimationFrame(focusComposer)
@@ -173,8 +173,12 @@ export const companionLayer = (panel: () => HTMLElement | undefined): void => {
   )
 }
 
-/** The workshop's key for it. Opened, the talk has the card named in its box; another card on the stage takes its place. */
-export const CompanionKey = (props: { card: PromptRef }) => {
+/** The workshop's one key for it. Opened, the talk has the card named in its box and no words of ours; another card on
+ *  the stage takes its place. Closed, it says how many conditions wait to be wired. */
+export const CompanionKey = (props: { card: PromptRef; waiting?: number }) => {
+  const waiting = () => (companionOpen() ? 0 : (props.waiting ?? 0))
+  const name = () =>
+    [t("chat.mode.agent"), ...(waiting() ? [t("prompts.waitingCount", { n: waiting() })] : [])].join(" · ")
   // the same card under another title is no other card
   const about = createMemo(() => (companionOpen() ? props.card : null), { equals: (a, b) => a?.id === b?.id })
   createEffect(about, (card) => {
@@ -183,8 +187,9 @@ export const CompanionKey = (props: { card: PromptRef }) => {
   return (
     <Button
       class="icon sm companion-key"
-      aria-label={t("chat.mode.agent")}
-      data-tip={t("chat.mode.agent")}
+      aria-label={name()}
+      data-tip={name()}
+      data-waiting={waiting() ? "true" : undefined}
       aria-controls="chat-page"
       aria-expanded={companionOpen() ? "true" : "false"}
       onClick={() => {

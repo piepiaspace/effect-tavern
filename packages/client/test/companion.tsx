@@ -413,6 +413,8 @@ runBrowserFixture(async ({ check, post }) => {
     one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" && about().endsWith("渡口"),
     `opened, the talk has the card in its box and no words: ${about()}`,
   )
+  const doors = [...all(".workshop-page button")].filter((b) => (b.ariaLabel ?? b.textContent).includes("助手"))
+  check(doors.length === 1 && doors[0] === key(), `one key in the workshop leads to it: ${doors.length}`)
   const seam = () => one(".companion-resizer")!
   seam().focus()
   press("ArrowLeft")

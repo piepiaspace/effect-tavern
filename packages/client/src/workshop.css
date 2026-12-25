@@ -18,66 +18,22 @@
   display: flex;
   flex-direction: column;
 }
-/* The source fills the panel, its head and copy key staying put while the text scrolls; a line of prose wraps, since
-   reading it sideways is no reading at all. */
-.workshop-source:not([hidden]) {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: var(--space-3) max(var(--space-5), var(--safe-right)) calc(var(--space-4) + var(--safe-bottom))
-    max(var(--space-5), var(--safe-left));
-  .code {
-    flex: 1;
-    min-height: 0;
-    border-radius: var(--smooth-card);
-    corner-shape: var(--corner);
-    font-size: var(--text-footnote);
-    line-height: 1.65;
-  }
-  .code-head .icon {
-    border-radius: var(--radius);
-  }
-  @media (pointer: coarse) {
-    .code-head .icon {
-      width: var(--control-lg);
-      height: var(--control-lg);
-    }
-  }
-  .code pre {
-    flex: 1;
-    min-height: 0;
-    padding-bottom: var(--space-5);
-    overscroll-behavior: contain;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .code pre > code {
-    width: auto;
-  }
-}
-.workshop-source-notice {
-  flex: none;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--smooth-card);
-  corner-shape: var(--corner);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--text-footnote);
-  line-height: 1.55;
-  span {
-    display: block;
-    color: var(--ink-2);
-  }
-}
 .workshop-end .icon.sm {
   flex: none;
   color: var(--ink-2);
+}
+.companion-key[data-waiting] {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block-start: var(--space-half);
+    inset-inline-end: var(--space-half);
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--warn);
+  }
 }
 .workshop-body {
   scrollbar-gutter: stable;
@@ -477,7 +433,6 @@
 }
 @media (width <= 40rem) {
   .workshop-body,
-  .workshop-source:not([hidden]),
   .workshop-desk:not([hidden]) {
     padding-inline: max(var(--space-4), var(--safe-left)) max(var(--space-4), var(--safe-right));
   }

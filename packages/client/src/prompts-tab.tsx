@@ -20,6 +20,7 @@ import {
 } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { Code } from "./code.tsx"
 import { t, type Words, words } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
@@ -31,7 +32,6 @@ import {
   PickField,
   PromptFields,
   TextField,
-  HandOver,
   modeLabel,
   PromptGroup,
   PromptRow,
@@ -42,7 +42,6 @@ import {
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackToolbar, PROMPT_CLS as C, PromptScrolledBar } from "./pack-workbench.tsx"
 import {
-  awaitsGate,
   canDropCondition,
   groupedRows,
   groupOf,
@@ -52,6 +51,7 @@ import {
   MAX_ENTRY_SECTIONS,
   paletteLabel,
   promptsOf,
+  promptWiring,
   shelfOf,
   setConditional,
   setPromptMode,
@@ -84,8 +84,6 @@ export type PromptsTabProps =
       prompts: readonly PromptItem[]
       reload: number
       onChange: (items: PromptItem[]) => void
-      /** The entries waiting for a gate, handed to someone who can write one. */
-      onHandOver: () => void
     }
 
 const SAVE_DELAY = 350
@@ -345,8 +343,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
     flushSave()
   }
 
-  const waiting = createMemo(() => items.filter(awaitsGate).length)
-
   const activePalette = createMemo(() =>
     paletteGroups()
       .map((g) => g.items.find((item) => item.enabled))
@@ -604,9 +600,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
       <Show when={!editingId()}>{saveNotice()}</Show>
       <div class="prompt-list scroller flex-1 min-h-0">
         <div class="flex flex-col gap-2 w-full max-w-measure-max mx-auto">
-          <Show when={waiting() > 0 && props.source === "card" && props}>
-            {(card) => <HandOver count={waiting()} onPress={() => card().onHandOver()} />}
-          </Show>
           <Show when={items.length > 0} fallback={<p class={C.empty}>{t("prompts.empty")}</p>}>
             <Show when={filtered().length > 0} fallback={<p class={C.empty}>{t("prompts.noMatch")}</p>}>
               <Show when={paletteGroups().length > 0}>
@@ -949,6 +942,14 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               }
                               onLeave={flushSave}
                             />
+                          </Show>
+                          <Show when={promptWiring(item())}>
+                            {(wiring) => (
+                              <div class="prompt-field">
+                                <span class="prompt-field-label">{t("prompts.wired")}</span>
+                                <Code lang="json" text={JSON.stringify(wiring(), null, 2)} />
+                              </div>
+                            )}
                           </Show>
                           <Show when={item().mode !== "always"}>
                             <TextField

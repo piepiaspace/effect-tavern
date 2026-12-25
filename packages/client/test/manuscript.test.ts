@@ -24,6 +24,8 @@ import {
 } from "../src/manuscript.ts"
 import {
   awaitsGate,
+  productWiring,
+  promptWiring,
   editedProduct,
   groupedRows,
   isBoundProduct,
@@ -429,6 +431,29 @@ test("Editing an entry's text or its condition in words keeps its gate, group an
   const words = editing(gated, "暖", (p) => (p.condition = "把你当朋友时"))
   assert.deepEqual(words.fiction[1], { ...gated.fiction[1], condition: "把你当朋友时" })
   assert.deepEqual(editing(gated, "暖", (p) => (p.group = undefined)).fiction[1].when, gated.fiction[1].when)
+})
+
+test("A wired entry shows the gate the card holds, and one waiting for a gate shows none", () => {
+  const { prompts } = manuscriptOf(gated)
+  const [, warm, , diary] = prompts
+  assert.deepEqual(promptWiring(warm), { when: gated.fiction[1].when })
+  assert.deepEqual(promptWiring(diary), { unlock: gated.lore[0].unlock, offer: gated.lore[0].offer })
+  assert.deepEqual(prompts.filter(promptWiring), [warm, diary])
+  const layered = { ...blank, lore: [{ id: "letter", layers: ["旧信", "新信"] }] }
+  assert.equal(promptWiring(manuscriptOf(layered).prompts[0]), undefined)
+})
+
+test("A product shows its condition and a shape of its own, and a plain one nothing", () => {
+  const plain = { id: ProductId.make("aside"), text: "写一段雨声。" }
+  const when = { path: "/warmth", op: "gte" as const, value: 5 }
+  const schema = { type: "object", properties: { mood: { type: "string" } } }
+  assert.equal(productWiring(plain), undefined)
+  assert.equal(
+    productWiring({ ...plain, surface: "composer", schema: { type: "array", items: { type: "string" } } }),
+    undefined,
+  )
+  assert.deepEqual(productWiring({ ...plain, when }), { when })
+  assert.deepEqual(productWiring({ ...plain, when, schema }), { when, schema })
 })
 
 test("A condition put on in the GUI closes the entry's gate; taken off, gate and words go", () => {

@@ -2,6 +2,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, For, Show } from "solid-js"
+import { Code } from "./code.tsx"
 import { blurField, dialogHandle } from "./controls.tsx"
 import { type Key, t, type Words } from "./i18n.ts"
 import { notify } from "./toast.ts"
@@ -289,25 +290,26 @@ export const PackDirectory = <F extends string>(props: {
   </section>
 )
 
-export const PackSection = (props: {
-  count: number
-  head?: string
-  action?: JSX.Element
-  listClass?: string
-  children: JSX.Element
-}) => (
+export const PackSection = (props: { count: number; head?: string; listClass?: string; children: JSX.Element }) => (
   <Show when={props.count > 0}>
     <div class="flex flex-col">
       <Show when={props.head}>
         <div class="flex items-baseline gap-2 pt-1 pb-2 text-caption font-[550] text-ink-3">
           <span>{props.head}</span>
           <span class="tabular-nums">{props.count}</span>
-          {props.action}
         </div>
       </Show>
       <div class={props.listClass ?? ["flex", "flex-col", "gap-2"]}>{props.children}</div>
     </div>
   </Show>
+)
+
+/** The part of an item no field edits, read as the JSON it is under the words an author gives it. */
+export const SourceField = (props: { label: string; text: string }) => (
+  <div class="mfield">
+    <span>{props.label}</span>
+    <Code lang="json" text={props.text} />
+  </div>
 )
 
 export const PromptScrolledBar = (props: {

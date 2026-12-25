@@ -7,7 +7,7 @@ import { createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { Menu, type Option, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Bot, Caret, Edit } from "./icons.tsx"
+import { Caret, Edit } from "./icons.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { PROMPT_CLS as C } from "./pack-workbench.tsx"
 import { awaitsGate, isMultiLayer, shelfOf, type PromptItem, type PromptShelf } from "./pack.ts"
@@ -46,22 +46,6 @@ const firstLineOf = (text: string) =>
     ?.trim() ?? ""
 
 export const displayTitleOf = (item: PromptItem) => item.title.trim() || t("prompts.untitled")
-
-/** The entries of a card waiting for a gate, named in the author's words to the assistant that can write one. */
-export const handOverLine = (items: readonly PromptItem[], card: string, id: string): string =>
-  t("prompts.handOverLine", {
-    card,
-    id,
-    entries: items
-      .filter(awaitsGate)
-      .map((item) =>
-        t("prompts.handOverEntry", {
-          name: displayTitleOf(item),
-          condition: item.condition?.trim() || t("prompts.unwritten"),
-        }),
-      )
-      .join("\n"),
-  })
 
 /** What stands in for the mode switch once only an agent can redo the wiring. */
 export const wiringOf = (item: PromptItem) =>
@@ -321,11 +305,3 @@ export const GroupField = (props: {
     </Show>
   )
 }
-
-export const HandOver = (props: { count: number; onPress: () => void }) => (
-  <button type="button" class="prompt-hand-over" onClick={() => props.onPress()}>
-    <Bot aria-hidden="true" />
-    <span class="min-w-0 truncate">{t("prompts.handOver")}</span>
-    <span class="prompt-hand-over-count">{t("prompts.waitingCount", { n: props.count })}</span>
-  </button>
-)

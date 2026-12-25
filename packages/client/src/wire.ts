@@ -408,12 +408,6 @@ export const removeCard = async (id: string): Promise<void> => {
  *  the card carries files of its own, else its YAML, and names the file either way. */
 export const cardFile = (id: string): string => `${base}/cards/${encodeURIComponent(id)}/export`
 
-export const cardSource = async (id: CardId, signal: AbortSignal): Promise<string> => {
-  const r = await fetch(`${cardFile(id)}.yaml`, { signal })
-  if (!r.ok) throw await responseError(r)
-  return r.text()
-}
-
 export { saveFile }
 const download = async (href: string, save: typeof saveFile): Promise<boolean> => {
   const r = await fetch(href)

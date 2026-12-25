@@ -225,7 +225,7 @@ export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => 
 export const editCard = (id: CardId, tab: WorkshopTab = "card", at: WorkshopFocus = {}): Promise<void> =>
   onCard(id, "manuscript", () => false, { ...at, tab })
 
-export const WORKSHOP_TABS = ["card", "prompts", "products", "source"] as const
+export const WORKSHOP_TABS = ["card", "prompts", "products"] as const
 export type WorkshopTab = (typeof WORKSHOP_TABS)[number]
 type DraftUndo = { id: string; summary: string }
 /** What the tab opens on: one of its items, focused, or a draft just applied, which can be undone. */
