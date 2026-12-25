@@ -54,6 +54,7 @@ import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
+import { externalMcpCommand } from "../src/cli/external-mcp.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
 import { draftsCommand, receiptsCommand } from "../src/cli/receipts.ts"
 import { openHost } from "../src/host.ts"
@@ -874,6 +875,7 @@ const tree = (world: World) => {
       budgeting,
       playing,
       capabilityCommand(world, hosted, at),
+      externalMcpCommand(world, hosted),
       receiptsCommand(world, hosted),
       draftsCommand(world, hosted),
     ]),

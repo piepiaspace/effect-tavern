@@ -7,7 +7,7 @@
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
 import { PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
-import { HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
+import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
 import { Fault, Usage, traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import { IncidentEvidence } from "./catalog/evidence.ts"
@@ -55,6 +55,7 @@ export const ChatSettings = Schema.Struct({
   pack: Schema.optionalKey(PackId),
   /** Instructions appended to Agent's built-in prompt. Writes normally ask the player first. */
   agentPrompt: Schema.optionalKey(Schema.String),
+  externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpId)),
   autoApply: Schema.optionalKey(Schema.Boolean),
   effort: Schema.optionalKey(EffortLevel),
   sampling: Schema.optionalKey(ChatSampling),
@@ -72,7 +73,7 @@ export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
     const { stopSequences: _stop, ...shared } = sampling ?? {}
     return Object.keys(shared).length ? { ...active, sampling: shared } : active
   }
-  const { agentPrompt: _prompt, autoApply: _apply, ...active } = s
+  const { agentPrompt: _prompt, autoApply: _apply, externalMcp: _external, ...active } = s
   return active
 }
 
@@ -90,6 +91,7 @@ export const ChatSettingsPatch = Schema.Struct({
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
   pack: Schema.optionalKey(Schema.NullOr(PackId)),
   agentPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  externalMcp: Schema.optionalKey(Schema.NullOr(Schema.Array(ExternalMcpId))),
   autoApply: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
@@ -104,6 +106,7 @@ export const CHAT_SETTING_KEYS = [
   "pack",
   "agentPrompt",
   "autoApply",
+  "externalMcp",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -125,6 +128,7 @@ export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.mode === "agent") out.mode = s.mode
   if (s.pack) out.pack = s.pack
   if (s.agentPrompt?.trim()) out.agentPrompt = s.agentPrompt
+  if (s.externalMcp?.length) out.externalMcp = [...new Set(s.externalMcp)]
   if (s.autoApply) out.autoApply = true
   return out
 }
@@ -152,7 +156,7 @@ export const filterChatSettingsPatch = (mode: ChatMode | undefined, patch: ChatS
     const { stopSequences: _stop, ...shared } = sampling
     return { ...rest, sampling: Object.keys(shared).length ? shared : null }
   }
-  const { agentPrompt: _prompt, autoApply: _apply, ...rest } = patch
+  const { agentPrompt: _prompt, autoApply: _apply, externalMcp: _external, ...rest } = patch
   return rest
 }
 
@@ -168,6 +172,7 @@ export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
 export const ChatRunSnapshot = Schema.Struct({
+  externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpId)),
   autoApply: Schema.optionalKey(Schema.Boolean),
   mode: Schema.optionalKey(ChatMode),
   pack: Schema.optionalKey(PackId),

@@ -207,7 +207,8 @@ test("groupTraceParts folds consecutive batchable calls without touching single 
 })
 
 test("a run's work is said once a kind, in its order, three at most, and only what went through", () => {
-  const said = (...calls: unknown[]) => digest(calls as never)
+  const said = (...calls: unknown[]) =>
+    digest(calls as never, (kind, id) => (kind === "external" && id === "mcp__s__paint" ? "Studio · Paint" : undefined))
   const apply = (kind: string) => call("config_apply", { target: { kind, id: "x" } })
   assert.deepEqual(
     said(
@@ -225,6 +226,7 @@ test("a run's work is said once a kind, in its order, three at most, and only wh
   const long = said(call("docs_list", {}), call("config_read", {}), call("world_act", {}), call("code_run", {}))
   assert.deepEqual([long.done.length, long.more], [3, 1])
   assert.deepEqual(said(call("someone_elses", {})).done, [{ key: "digest.tool", params: { name: "someone_elses" } }])
+  assert.deepEqual(said(call("mcp__s__paint", {})).done, [{ key: "digest.tool", params: { name: "Studio · Paint" } }])
   assert.deepEqual(said(), { done: [], more: 0 })
 })
 

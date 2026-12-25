@@ -9,6 +9,7 @@ import type { TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
+import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { releasedHashes } from "./sqlite-notes.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
@@ -99,6 +100,7 @@ export const logStore = <T extends Noded, M extends Filing>(
   story: StoryId,
   {
     kind,
+    released: releaseMedia,
     closed,
     decode,
     edges,
@@ -106,6 +108,7 @@ export const logStore = <T extends Noded, M extends Filing>(
     lost,
     onCommitted,
   }: {
+    released: (result: unknown) => void
     kind: "story" | "chat"
     closed: () => boolean
     decode: (json: string) => T
@@ -117,8 +120,8 @@ export const logStore = <T extends Noded, M extends Filing>(
     onCommitted?: (summary: CommittedSummary) => void
   },
 ): Store<T, M> => {
-  // Track existing node IDs in SQLite for this story so brand-new appends can skip releasedHashes().
-  let existingIds: Set<NodeId> | undefined
+  // Existing IDs and whether their JSON can name media. Skip both GC scans on ordinary appends.
+  let existing: Map<NodeId, boolean> | undefined
   let last: { id: NodeId; text: NodeText; refs?: Set<ObjectId> } | undefined
   return {
     read: (): Snapshot<T> => {
@@ -127,8 +130,13 @@ export const logStore = <T extends Noded, M extends Filing>(
         rows("select json from node where story = ? order by id", story),
       ])
       const [[head, next]] = (storyRes as { rows: [number | null, number][] }).rows
-      const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => decode(json))
-      existingIds = new Set(nodes.map((n) => n.id))
+      const prior = new Map<NodeId, boolean>()
+      const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => {
+        const node = decode(json)
+        prior.set(node.id, json.includes("/__media/"))
+        return node
+      })
+      existing = prior
       last = undefined
       return {
         nodes,
@@ -143,9 +151,12 @@ export const logStore = <T extends Noded, M extends Filing>(
       const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
       const single = !dropped.length && landed.length === 1 ? landed[0] : undefined
       const sameNode = single !== undefined && last?.id === single.id
-      const allNew = existingIds !== undefined && dropped.length === 0 && landed.every((n) => !existingIds!.has(n.id))
+      const allNew = existing !== undefined && dropped.length === 0 && landed.every((n) => !existing!.has(n.id))
+      let collectMedia = dropped.length > 0
+      const withMedia = new Set<NodeId>()
       let nextText: NodeText | undefined
       for (const node of landed) {
+        const json = JSON.stringify(node)
         // REPLACE deletes the row and cascades to the trace that an amendment must keep.
         steps.push(
           run(
@@ -154,9 +165,13 @@ export const logStore = <T extends Noded, M extends Filing>(
             story,
             node.id,
             node.parent,
-            JSON.stringify(node),
+            json,
           ),
         )
+        const hadMedia = !existing || existing.get(node.id) === true
+        collectMedia ||= hadMedia
+        if (json.includes("/__media/")) withMedia.add(node.id)
+        steps.push(...nodeMediaSteps(story, node.id, json, hadMedia, filed?.mediaLease))
         const extracted = extractNodeText(node)
         if (single === node) nextText = extracted
         if (!(sameNode && single === node && sameNodeText(last!.text, extracted)))
@@ -235,11 +250,12 @@ export const logStore = <T extends Noded, M extends Filing>(
             ? last
             : undefined
       const commit = (batchSteps: Step[]) => {
-        const results = batch(db, batchSteps)
+        const results = batch(db, collectMedia ? [...batchSteps, mediaGcStep()] : batchSteps)
+        if (collectMedia) releaseMedia(results.at(-1))
         last = nextLast
-        if (existingIds !== undefined) {
-          for (const id of dropped) existingIds.delete(id)
-          for (const n of landed) existingIds.add(n.id)
+        if (existing !== undefined) {
+          for (const id of dropped) existing.delete(id)
+          for (const n of landed) existing.set(n.id, withMedia.has(n.id))
         }
         if (onCommitted && kind === "chat") {
           const updatedRow = (results[updateIdx] as { rows?: [number][] } | undefined)?.rows?.[0]

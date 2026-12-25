@@ -143,6 +143,8 @@ export type FiledCall = Call | ChatCall
 export type Filed<C extends FiledCall = Call> = {
   readonly node: NodeId
   readonly calls: readonly C[]
+  /** Only the committing run can transfer its staged media. Never part of a node or a serialized call. */
+  readonly mediaLease?: string
   /** The bodies the change's nodes name (a story's notes, a chat's blobs) and the store may not hold yet, by hash. */
   readonly bodies?: ReadonlyMap<ObjectId, string>
 }
@@ -182,6 +184,7 @@ export const makeSession = ({
   preparePure,
   runCodeModeEffect,
   evidence,
+  external,
   storyPolicy,
   lookupTools = () => lookupToolsOf(modelFor),
   revision,
@@ -207,6 +210,7 @@ export const makeSession = ({
   runCodeModeEffect?: RunCodeModeEffect
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
+  external?: import("./external-mcp.ts").ExternalTools
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
@@ -231,7 +235,14 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card, lookupTools },
+      {
+        external,
+        evidence: contextPort,
+        runCodeModeEffect,
+        story: storyPolicy,
+        card: () => getPrepared().card,
+        lookupTools,
+      },
     )
     const { change } = pipeline.scene
     const views = A.prepared.views

@@ -11,9 +11,11 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
+import { Effect } from "effect"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
@@ -497,6 +499,43 @@ const fixtures: FixtureEntry[] = [
           },
         },
         close: () => data.close(),
+      }
+    },
+  ],
+  [
+    "test/external-mcp-ui.tsx",
+    () => "an external MCP server is added, trimmed, mounted and called, and its picture and sound show in the chat",
+    [FINE],
+    async () => {
+      const data = openData(":memory:")
+      const media = memoryMediaCas()
+      const sound = Buffer.from(await Bun.file(join(ferryDir, "audio/clear-water.mp3")).arrayBuffer())
+      const picture = Buffer.from(png([0x3a, 0x5a, 0x6a]))
+      const painted = {
+        content: [
+          { type: "image", data: picture.toString("base64"), mimeType: "image/png" },
+          { type: "audio", data: sound.toString("base64"), mimeType: "audio/mpeg" },
+        ],
+      }
+      const mcp = mcpDouble({
+        tools: [{ name: "paint", title: "Paint a scene", call: () => painted }, { name: "mute" }],
+      })
+      let step = 0
+      const model = fake(() =>
+        step++ === 0
+          ? { text: "", toolCalls: [{ name: "mcp__studio__paint", input: {}, id: "paint" }] }
+          : { text: "Painted" },
+      )
+      const { lib, handler } = tavern({ data, media, model: () => model })
+      return {
+        api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        media,
+        routes: { "/__fixture/mcp-url": mcp.url },
+        close: async () => {
+          await Effect.runPromise(lib.close)
+          mcp[Symbol.dispose]()
+          data.close()
+        },
       }
     },
   ],

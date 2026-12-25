@@ -155,7 +155,7 @@ export default {
   extract: {
     keygen: "empty",
     // not words of the chrome: selectors, icon paths, HTTP verbs, storage keys; glyph marks (HEAD, →leaf, a count's
-    // unit letter), the automation banner, the vault's two protocol names, and ago()'s "刚刚" (locale-driven already)
+    // unit letter), the automation banner, the vault's two protocol names, the header a key goes in, and ago()'s "刚刚" (locale-driven already)
     ignore: [
       "/^[.#\\[]/",
       "/^~icons\\//",
@@ -169,6 +169,7 @@ export default {
       "automation",
       "Bearer Token",
       "API Key Header",
+      "Authorization",
       "刚刚",
     ],
     ignoreByFile: {

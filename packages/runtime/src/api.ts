@@ -32,6 +32,7 @@ import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { OutsideSettings } from "./outside.ts"
+import { ExternalMcpPayload, type ExternalMcpServer } from "./external-mcp.ts"
 import { PipelinePolicy } from "./plan.ts"
 import type { PreviewActResult } from "./frontend/protocol.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
@@ -280,6 +281,12 @@ const SecretsGroup = HttpApiGroup.make("secrets")
   .add(put("set", "/secrets/:id", ok<readonly SecretView[]>(), { payload: SecretUpdatePayload }))
   .add(del("remove", "/secrets/:id", ok<readonly SecretView[]>()))
 
+const ExternalMcpGroup = HttpApiGroup.make("externalMcp")
+  .add(get("list", "/external-mcp", ok<readonly ExternalMcpServer[]>()))
+  .add(put("put", "/external-mcp/:id", ok<ExternalMcpServer>(), { payload: strictStruct(ExternalMcpPayload.fields) }))
+  .add(del("remove", "/external-mcp/:id", ok<readonly ExternalMcpServer[]>()))
+  .add(post("refresh", "/external-mcp/:id/refresh", ok<ExternalMcpServer>()))
+
 const ProvidersGroup = HttpApiGroup.make("providers")
   .add(get("list", "/providers", ok<readonly ProviderType[]>()))
   .add(put("put", "/providers/:id", ok<readonly ProviderType[]>(), { payload: ProviderPayload }))
@@ -398,6 +405,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(PacksGroup)
   .add(SecretsGroup)
   .add(ProvidersGroup)
+  .add(ExternalMcpGroup)
   .add(SettingsGroup)
   .add(CardsGroup)
   .add(DepotsGroup)

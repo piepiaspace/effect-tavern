@@ -87,6 +87,7 @@ export type MessageSubzone =
   | "wrap" // under a hat's wrap: the `narrate.wrap` user message, last, when the hat's lead and tail hold no user message
 
 export interface MessageTrace {
+  external?: { readonly serverId: string; readonly tool: string; readonly mediaHashes: readonly string[] }
   index: number
   zone: MessageZone
   subzone: MessageSubzone

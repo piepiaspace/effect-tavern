@@ -77,7 +77,9 @@ export function patchStory(
   if (change.starred !== undefined)
     steps.push(run("update story set starred=? where id=? and kind='story'", change.starred ? 1 : 0, id))
   if (change.policy !== undefined) {
-    const declared = change.policy && PIPELINE_STAGES.some((stage) => change.policy![stage] !== undefined)
+    const declared =
+      change.policy &&
+      (change.policy.externalMcp?.length || PIPELINE_STAGES.some((stage) => change.policy![stage] !== undefined))
     steps.push(
       run("update story set policy=? where id=? and kind='story'", declared ? JSON.stringify(change.policy) : null, id),
     )

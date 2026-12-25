@@ -1,3 +1,4 @@
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 // Playground can wear a hat and the standing entries of a writing pack. Agent instead carries the host's
 // instructions, built-in tools and the player's Agent prompt. Both apply the same optional window as a story,
 // and signed reasoning travels with an unchanged prefix.
@@ -258,6 +259,7 @@ export const runSnapshot = (
     model: pair.model,
     mode: s.mode ?? "playground",
     ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
+    ...(s.externalMcp && { externalMcp: s.externalMcp }),
     ...(s.pack && { pack: s.pack }),
     ...(hat && { hat: hat.id }),
     hasSystemPrompt: prompt !== undefined,
@@ -292,4 +294,13 @@ export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOpti
 export const inheritedOf = (model: Pick<Model, "effort" | "maxOutputTokens">) => {
   const cap = capOf(model.maxOutputTokens)
   return { ...(model.effort && { effort: model.effort }), ...(cap !== undefined && { maxOutputTokens: cap }) }
+}
+
+/** The models a chat runs on: the conversation's pair, or the main model when it names none (with the pair that is,
+ *  for the snapshot). Throws `NoModel` or `ConnectionError`. A connection's routing hat is never the chat's. */
+export interface ChatModels {
+  readonly resolve: (
+    pair: ChatModelPair | undefined,
+    onExchange?: OnExchange,
+  ) => { readonly pair: ChatModelPair; readonly model: Model }
 }

@@ -1,7 +1,19 @@
 import { Dynamic, type JSX } from "@solidjs/web"
 import { For } from "solid-js"
 import { BrandMark, BrandWordmark } from "./brand-lockup.tsx"
-import { Back, Card as CardIcon, Model, Next, Package, Palette, Plugs, Sliders, Template, User } from "./icons.tsx"
+import {
+  Back,
+  Card as CardIcon,
+  Model,
+  Next,
+  Package,
+  Palette,
+  Plugs,
+  Sliders,
+  Template,
+  Tool,
+  User,
+} from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { SECTION_GROUPS, type Section } from "./settings-navigation.ts"
 import { hasAvailableUpdate } from "./updater.ts"
@@ -10,6 +22,7 @@ const SECTION_META: Record<Section, [Key, (p: JSX.SvgSVGAttributes<SVGSVGElement
   providers: ["settings.providers", Plugs],
   routing: ["settings.routing", Model],
   templates: ["settings.templates", Template],
+  mcp: ["settings.mcp", Tool],
   personas: ["settings.personas", User],
   packs: ["settings.packs", Package],
   cards: ["settings.cards", CardIcon],

@@ -16,7 +16,7 @@ export type Verdict = typeof Verdict.Type
 
 /** The side effects a scope weighs (`idempotent` describes a write, it adds no risk): what a person asked is told the
  *  call would do, by its code (a client words it). */
-export const Risk = Schema.Literals(["spendsModel", "mutatesAsset"])
+export const Risk = Schema.Literals(["spendsModel", "mutatesAsset", "reachesOutside"])
 export type Risk = typeof Risk.Type
 const RISKS: readonly Exclude<keyof SideEffectProfile, "idempotent">[] = Risk.literals
 const RANK: Readonly<Record<Verdict, number>> = { allow: 0, ask: 1, deny: 2 }
@@ -27,15 +27,18 @@ export const SCOPES: { readonly [P in ScopePreset]: { readonly [K in Risk]: Verd
   readonly: {
     spendsModel: "ask",
     mutatesAsset: "deny",
+    reachesOutside: "deny",
   },
   workspace: {
     spendsModel: "allow",
     mutatesAsset: "ask",
+    reachesOutside: "ask",
   },
   admin: {
     spendsModel: "allow",
     // every write leaves a receipt that undoes it
     mutatesAsset: "allow",
+    reachesOutside: "ask",
   },
 }
 
@@ -56,6 +59,7 @@ export const verdictFor = (
 export const SAYS: Readonly<Record<Risk, string>> = {
   spendsModel: "asks a model",
   mutatesAsset: "changes settings",
+  reachesOutside: "sends a request to an external server",
 }
 
 /** Who is calling, with what right. `owner`: the player's own hands (the host's doors behind its request gate, the
@@ -132,13 +136,13 @@ const denied = (op: Guarded, message: string) =>
  *  person asked when it says ask (and the scope read again after the wait, so one lowered meanwhile still binds), then
  *  the call, audited however it ends. Code Mode never waits on a person: an ask there is a deny, and the model may make
  *  the call as a direct tool instead. */
-export const authorizeAndAudit = <A, R>(
+export const authorizeAndAudit = <A, R, E extends { readonly code: string } = CapabilityError>(
   op: Guarded,
   call: CallContext,
   input: unknown,
-  work: Effect.Effect<A, CapabilityError, R>,
+  work: Effect.Effect<A, E, R>,
   receiptOf?: (a: A) => string | undefined,
-): Effect.Effect<A, CapabilityError, R> =>
+): Effect.Effect<A, CapabilityError | E, R> =>
   Effect.gen(function* () {
     const audit = yield* AuditRef
     const at = yield* Clock.currentTimeMillis

@@ -19,8 +19,9 @@ export {
 } from "./chat-index.ts"
 
 export type TargetKind = "routing" | "provider" | "persona" | "hat" | "pack" | "card"
-export type NameKind = TargetKind | "setting" | "draft" | "receipt"
-/** A row's name by its kind and id (library assets, settings without a known kind, or conversation drafts/receipts). */
+export type NameKind = TargetKind | "setting" | "draft" | "receipt" | "external"
+/** A row's name by its kind and id (library assets, settings without a known kind, conversation drafts/receipts, or an
+ *  external MCP server by its id or tool by its wire name). */
 export type Names = (kind: NameKind, id: string) => string | undefined
 
 export interface Phrase {
@@ -357,7 +358,9 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
     case "diagnostics_messages":
       return { orb: "searching", verb: "trace.diagnostics" }
     default:
-      return { orb: "working", verb: "trace.tool", object: call.name }
+      return call.name.startsWith("mcp__")
+        ? { orb: "working", verb: "trace.external", object: names("external", call.name) ?? call.name }
+        : { orb: "working", verb: "trace.tool", object: call.name }
   }
 }
 
@@ -399,13 +402,14 @@ const CHANGED: Record<TargetKind, Key> = {
 const DIGEST = 3
 export const digest = (
   calls: readonly Pick<ChatLiveToolCall, "name" | "input" | "status">[],
+  names: Names,
 ): { readonly done: readonly Phrase[]; readonly more: number } => {
   const said = new Map<string, Phrase>()
   for (const { name, input, status } of calls) {
     if (status !== "completed" || name === "read_output") continue
     const kind = name === "config_apply" ? rec(rec(input)["target"])["kind"] : undefined
     const key = name === "config_apply" ? (isKind(kind) ? CHANGED[kind] : "digest.changed") : DONE[name]
-    const phrase: Phrase = key ? { key } : { key: "digest.tool", params: { name } }
+    const phrase: Phrase = key ? { key } : { key: "digest.tool", params: { name: names("external", name) ?? name } }
     said.set(key ?? name, phrase)
   }
   const { head, more } = cap([...said.values()], DIGEST)

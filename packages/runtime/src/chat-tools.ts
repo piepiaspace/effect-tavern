@@ -3,6 +3,8 @@
 // (catalog/authorize.ts) with the scope read at that moment and a person asked through the run's gate; the
 // conversation's own paging tool, which reads a kept-apart output back by its hash; and the trimmer every result passes
 // before anything keeps it, so the trace, the events, the node and the model's next request all hold one form.
+import type { ExternalTools, ForeignTool } from "./external-mcp.ts"
+import { foreignLoopTool } from "./external-tools.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ToolCallRequest, ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
@@ -31,6 +33,7 @@ export type ChatSignal = Pick<RunSignal<ChatQuestion, ChatAnswer>, "waitMs" | "s
 /** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
  *  stores, and the services the operations run against (the models, the sandbox, the audit). */
 export interface ChatCatalog {
+  readonly external?: ExternalTools
   readonly ops: readonly AnyOp[]
   readonly ports: OpPorts
   readonly services?: Context.Context<unknown>
@@ -50,9 +53,11 @@ export const chatOps = (
 }
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
- *  the paging tool and the player question tool. */
-export const chatToolNames = (ops: readonly GuardedOp<unknown>[]): string[] =>
-  ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT, ASK_USER] : []
+ *  the external tools mounted beside them, the paging tool and the player question tool. */
+export const chatToolNames = (ops: readonly GuardedOp<unknown>[], foreign: readonly ForeignTool[] = []): string[] =>
+  ops.length || foreign.length
+    ? [...ops.map((op) => wireToolName(op.name)), ...foreign.map((f) => f.wire), READ_OUTPUT, ASK_USER]
+    : []
 
 /** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
  *  where the next page starts, absent on the last. */
@@ -161,9 +166,12 @@ const approvalsOf = (ask: ChatSignal["ask"], enableAutoApply: () => void): Appro
 })
 
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
- *  through `signal`; the paging tool over `read`; and the player question tool. */
+ *  through `signal`; the external tools under the same guard, what they make held by `lease`; the paging tool over
+ *  `read`; and the player question tool. */
 export const chatTools = (spec: {
   readonly enableAutoApply: () => void
+  readonly foreign: readonly ForeignTool[]
+  readonly lease: string
   readonly format: Format
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
@@ -172,25 +180,25 @@ export const chatTools = (spec: {
   readonly grant: ChatIncidentGrant | undefined
   readonly signal: ChatSignal
   readonly read: (hash: ObjectId) => string | undefined
-}): Effect.Effect<Readonly<Record<string, LoopTool>>> =>
-  !spec.catalog || !spec.ops.length
-    ? Effect.succeed({})
-    : loopTools<unknown>(
-        spec.ops,
-        {
-          authority: { kind: "scope", scope: Effect.sync(spec.scope) },
-          approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
-          ports: spec.catalog.ports,
-          ...(spec.grant && { incident: spec.grant }),
-          ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
-        },
-        spec.format,
-      ).pipe(
-        Effect.map((tools) => ({
-          ...tools,
-          [READ_OUTPUT]: readOutputTool(spec.read),
-          [ASK_USER]: askUser(spec.signal.ask),
-        })),
-        Effect.provideService(ChangesRef, spec.changes),
-        Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
-      )
+}): Effect.Effect<Readonly<Record<string, LoopTool>>> => {
+  const { catalog, foreign } = spec
+  if (!catalog || (!spec.ops.length && !foreign.length)) return Effect.succeed({})
+  const call = {
+    authority: { kind: "scope" as const, scope: Effect.sync(spec.scope) },
+    approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
+    ports: catalog.ports,
+    ...(spec.grant && { incident: spec.grant }),
+    ...(catalog.conversation !== undefined && { conversation: catalog.conversation }),
+  }
+  const services = catalog.services ?? (Context.empty() as Context.Context<unknown>)
+  return loopTools<unknown>(spec.ops, call, spec.format).pipe(
+    Effect.map((tools) => ({
+      ...tools,
+      ...Object.fromEntries(foreign.map((f) => [f.wire, foreignLoopTool(f, spec.lease, call, services)])),
+      [READ_OUTPUT]: readOutputTool(spec.read),
+      [ASK_USER]: askUser(spec.signal.ask),
+    })),
+    Effect.provideService(ChangesRef, spec.changes),
+    Effect.provideContext(services),
+  )
+}

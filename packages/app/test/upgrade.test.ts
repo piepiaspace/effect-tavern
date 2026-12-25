@@ -51,7 +51,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         throughV40 = 0,
         throughV41 = 0,
         throughV42 = 0,
-        throughV43 = 0
+        throughV43 = 0,
+        throughV44 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -69,6 +70,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
           if (c.sql === "pragma user_version = 40; commit") throughV40 = modes.length
           if (c.sql === "pragma user_version = 41; commit") throughV41 = modes.length
           if (c.sql === "pragma user_version = 43; commit") throughV43 = modes.length
+          if (c.sql === "pragma user_version = 44; commit") throughV44 = modes.length
           if (c.sql === "pragma user_version = 42; commit") throughV42 = modes.length
           if (c.sql === "pragma user_version = 36; commit") throughV36 = modes.length
           try {
@@ -104,7 +106,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ])
       db.close()
       assert.ok(!modes.includes("batch") && !modes.includes("read-batch"), modes.join(","))
-      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3; v41 and v42 need 3 each; v43 reads the cards once + 3; v44 reads the stored values once + 6.
+      // Restoring foreign keys ends the v35 rebuild. The v36..v39 steps need 3 calls each; v40 checks columns once + 3; v41 and v42 need 3 each; v43 reads the cards once + 3; v44 reads the stored values once + 6; v45 needs 3.
       assert.ok(throughV35 > 0)
       assert.equal(throughV36 - throughV35, 3)
       assert.equal(throughV37 - throughV36, 3)
@@ -114,7 +116,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV41 - throughV40, 3)
       assert.equal(throughV42 - throughV41, 3)
       assert.equal(throughV43 - throughV42, 4)
-      assert.equal(modes.length - throughV43, 7)
+      assert.equal(throughV44 - throughV43, 7)
+      assert.equal(modes.length - throughV44, 3)
       return throughV35
     })
     assert.equal(counts[0], counts[1])

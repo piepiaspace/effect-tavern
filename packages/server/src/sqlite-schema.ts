@@ -9,7 +9,7 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
-import { MEDIA_TABLES_SQL } from "./sqlite-media.ts"
+import { EXTERNAL_MCP_SQL, MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
 import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
 import { NOTE_REF_SQL } from "./sqlite-notes.ts"
@@ -51,6 +51,7 @@ ${VERSION_SQL}
 ${SEARCH_TABLES_SQL}
 ${THEME_TABLES_SQL};
 ${MEDIA_TABLES_SQL}
+${EXTERNAL_MCP_SQL}
 ${NAMES_TABLE_SQL};
 `
 
@@ -179,6 +180,8 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateCardPreferences },
   // v43 -> v44 (#368): one revision hash, named anchors, drafts pinned to their base with private steps
   { run: migrateVersions },
+  // v44 -> v45 (#371): external MCP servers, and the media that nodes and runs in flight hold
+  { run: (db) => db.exec(EXTERNAL_MCP_SQL) },
 ]
 
 export const latest = baseline + steps.length

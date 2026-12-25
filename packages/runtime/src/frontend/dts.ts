@@ -221,7 +221,10 @@ type PlanStage = "lookup" | "narrate" | "polish" | "record" | "theater" | "offst
  *  the turn. */
 type StandingPlan =
   | {
-      readonly stages: { readonly [S in PlanStage]: S extends "offstage" ? boolean : "off" | "direct" | "agent" };
+      readonly stages: { readonly [S in PlanStage]: S extends "offstage" ? boolean : "off" | "direct" | "agent" } & {
+        readonly externalMcp?: readonly { readonly serverId: string; readonly configRevision: string;
+          readonly stages: readonly Exclude<PlanStage,"offstage">[]; readonly tools: readonly string[] }[];
+      };
       readonly from: {
         readonly [S in PlanStage]: "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked";
       };

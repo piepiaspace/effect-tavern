@@ -1,6 +1,7 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
+import type { ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { type ApiPayload, type StopResult, TavernApi, type TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
@@ -34,6 +35,12 @@ export { Answered } from "./errors.ts"
 export type CliEvent = PublicEvent | Attach
 type Emit = (event: CliEvent) => void
 export interface CliHost {
+  externalMcp: {
+    list(): Promise<readonly ExternalMcpServer[]>
+    put(id: string, payload: ExternalMcpPayload): Promise<ExternalMcpServer>
+    refresh(id: string): Promise<ExternalMcpServer>
+    remove(id: string): Promise<readonly ExternalMcpServer[]>
+  }
   author: Library["author"]
   /** A card file's text, or a card .zip's bytes, onto the shelf over the card of that id when there is one: the
    *  author's own loop. The bytes are the bundle itself: the host never reads a path of this machine. */
@@ -223,6 +230,12 @@ export const host = (wire: Wire): CliHost => {
       return /^application\/zip\b/i.test(response.headers.get("content-type") ?? "")
         ? { zip: new Uint8Array(await response.arrayBuffer()) }
         : { text: await response.text() }
+    },
+    externalMcp: {
+      list: () => runApi(api.externalMcp.list()),
+      put: (id, payload) => runApi(api.externalMcp.put({ params: { id }, payload })),
+      remove: (id) => runApi(api.externalMcp.remove({ params: { id } })),
+      refresh: (id) => runApi(api.externalMcp.refresh({ params: { id } })),
     },
     packs: {
       list: () => runApi(api.packs.list()) as Promise<readonly (Layer & { default?: true })[]>,

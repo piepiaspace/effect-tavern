@@ -14,7 +14,7 @@ import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { AsyncView } from "./async-view.tsx"
 import { WindowTag } from "./budget-fields.tsx"
 import { ChatFault } from "./chat-fault.tsx"
-import { Digest } from "./chat-trace.tsx"
+import { Digest, useNames } from "./chat-trace.tsx"
 import { elapsed, shown } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { Tip } from "./tooltip.tsx"
@@ -128,6 +128,7 @@ const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolea
   const h = read(held)
   const c = () => props.call
   const tools = createMemo(() => callsIn(c().out, props.turn))
+  const names = useNames()
   /** The place on the line of the last turn the window left out. */
   const cut = () => {
     const nodes = h()?.log.nodes
@@ -142,7 +143,7 @@ const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolea
       <CollapsibleTrigger class="head">
         <span class="name">{t("chat.step", { n: c().step + 1 })}</span>
         <Show when={tools().length}>
-          <Digest calls={tools()} />
+          <Digest calls={tools()} names={names} />
         </Show>
         <span class="sums">
           <span>{elapsed(c().ms)}</span>

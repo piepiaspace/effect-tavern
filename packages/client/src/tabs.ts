@@ -38,6 +38,7 @@ import { type ChatSettings, normalizeChatSettings } from "@effect-tavern/runtime
 import { draftSettings, dropDraft, dropLine, setLine } from "./chat-lines.ts"
 import { chatRows } from "./chat-rows.ts"
 import { activate as activateChat, held } from "./chat-state.ts"
+import { ensureExternalMcp } from "./external-mcp.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -97,6 +98,7 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
   if (!current()) return
   if (dest.page === "settings") await wire.fetchSettings()
+  else if (dest.page === "writing" || kindOf(dest.page) === "inspect") void ensureExternalMcp()
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }

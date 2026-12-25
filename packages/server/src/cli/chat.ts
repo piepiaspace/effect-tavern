@@ -23,7 +23,7 @@ const words = (name: string, what: string) =>
   Argument.String(name).pipe(Argument.withDescription(what), Argument.variadic({ min: 1 }))
 
 const settingKeys =
-  "model, system, effort, hat, pack, agent-prompt, auto-apply, temperature, top-p, max-output-tokens, window"
+  "model, system, effort, hat, pack, agent-prompt, auto-apply, external-mcp, temperature, top-p, max-output-tokens, window"
 
 /** A `key=value` of `settings` as the patch it is; `default` (or an empty value) takes the setting off. */
 const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSettingsPatch => {
@@ -40,6 +40,9 @@ const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSetting
   const value = off ? null : v
   let raw: unknown
   switch (key) {
+    case "external-mcp":
+      raw = { externalMcp: off ? null : v.split(",") }
+      break
     case "model":
       raw = { model: off ? null : pair(v) }
       break
@@ -102,6 +105,7 @@ const settingLines = (s: ChatSettings) => [
   `hat\t${s.hat ?? "none"}`,
   `pack\t${s.pack ?? "none"}`,
   `agent-prompt\t${s.agentPrompt ? JSON.stringify(s.agentPrompt) : "none"}`,
+  "external-mcp\t" + (s.externalMcp ?? []).join(","),
   `auto-apply\t${s.autoApply ?? false}`,
 ]
 const prose = (t: ChatTurn) =>
@@ -197,6 +201,10 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
     effort: Flag.String("effort").pipe(Flag.withDescription("reasoning effort"), Flag.optional),
     hat: Flag.String("hat").pipe(Flag.withDescription("playground hat id"), Flag.optional),
     pack: Flag.String("pack").pipe(Flag.withDescription("playground pack id"), Flag.optional),
+    externalMcp: Flag.String("external-mcp").pipe(
+      Flag.withDescription("Comma-separated server IDs for Agent"),
+      Flag.optional,
+    ),
     agentPrompt: Flag.String("agent-prompt").pipe(Flag.withDescription("agent instructions"), Flag.optional),
     autoApply: Flag.Boolean("auto-apply").pipe(
       Flag.withDescription("allow agent settings changes without confirmation"),
@@ -212,9 +220,15 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Command.make(
         "new",
         { text: words("text", "the first line"), ...settingsFlags },
-        ({ text, mode, autoApply, agentPrompt, topP, maxOutputTokens, ...flags }) =>
+        ({ text, mode, autoApply, externalMcp, agentPrompt, topP, maxOutputTokens, ...flags }) =>
           hosted(async (host, c) => {
-            const args = { ...flags, "agent-prompt": agentPrompt, "top-p": topP, "max-output-tokens": maxOutputTokens }
+            const args = {
+              ...flags,
+              "external-mcp": externalMcp,
+              "agent-prompt": agentPrompt,
+              "top-p": topP,
+              "max-output-tokens": maxOutputTokens,
+            }
             const patch = {
               ...patchOf(
                 {},

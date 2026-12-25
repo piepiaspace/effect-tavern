@@ -49,6 +49,11 @@ const snapshotRows = (run: ChatRunSnapshot | undefined, names: Names): readonly 
         { key: "hat", label: "chat.set.hat", value: run.hat ? (names("hat", run.hat) ?? run.hat) : "" },
         { key: "pack", label: "chat.set.pack", value: run.pack ? (names("pack", run.pack) ?? run.pack) : "" },
         { key: "window", label: "chat.set.window", value: n(run.windowCeiling ?? undefined) },
+        {
+          key: "externalMcp",
+          label: "settings.mcp",
+          value: run.externalMcp?.map((id) => names("external", id) ?? id).join(", ") ?? "",
+        },
         { key: "tools", label: "chat.set.tools", value: run.activeTools?.join(", ") ?? "" },
       ]
     : []

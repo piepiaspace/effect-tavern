@@ -1,3 +1,4 @@
+import { ExternalStageToolsRef } from "./env.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -113,6 +114,7 @@ export const executeNarrate = (
     // the output cap and the effort are the model entry's own (provider call.ts `effectiveOptions`)
     const M = yield* router.modelFor("narrate")
     if (input.execution === "agent") {
+      const external = (yield* ExternalStageToolsRef).narrate
       const history = "resolvedTrace" in input ? undefined : input
       const view =
         input.view ??
@@ -152,7 +154,7 @@ export const executeNarrate = (
             "narrate",
             () => document.messages,
             {
-              tools: { ...stageTools("narrate", view), deliver },
+              tools: { ...stageTools("narrate", view), ...external, deliver },
               completion: { tool: "deliver", streamTextField: "text" },
               budget: { maxSteps: 8, maxStepInputTokens: 131072, maxTotalInputTokens: 524288, timeoutMs: 300000 },
               call: { name: "narrate" },

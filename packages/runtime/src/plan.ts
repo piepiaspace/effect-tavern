@@ -1,6 +1,7 @@
 // The turn's plan (#348 FR-4 / DP-4): which stages one turn runs, resolved once and frozen before any model is called.
 // Pure: it reads declared intents and what the turn itself establishes, never a model, a store or the clock.
 import { Result, Schema, SchemaGetter } from "effect"
+import { ExternalMcpId } from "./external-mcp-id.ts"
 import { Rejected } from "./rejected.ts"
 import type { KnotId } from "./storybook.ts"
 
@@ -20,31 +21,46 @@ export const StageSwitch = Schema.Union([Schema.Boolean, ExecutionMode]).pipe(
 export const EXECUTABLE_STAGES = ["lookup", "narrate", "polish", "record", "theater", "dream"] as const
 export type ExecutableStage = (typeof EXECUTABLE_STAGES)[number]
 
+export const ExternalMcpMount = Schema.Struct({
+  serverId: ExternalMcpId,
+  stages: Schema.optionalKey(Schema.Array(Schema.Literals(EXECUTABLE_STAGES))),
+})
+export const FrozenExternalMcpMount = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    serverId: ExternalMcpId,
+    stages: Schema.Array(Schema.Literals(EXECUTABLE_STAGES)),
+    tools: Schema.Array(Schema.String),
+    configRevision: Schema.String,
+  }))()
+const optionalStage = Schema.optionalKey(StageSwitch)
 export const PipelinePolicy = Schema.Struct({
-  lookup: Schema.optionalKey(StageSwitch),
-  narrate: Schema.optionalKey(StageSwitch),
-  polish: Schema.optionalKey(StageSwitch),
-  record: Schema.optionalKey(StageSwitch),
-  theater: Schema.optionalKey(StageSwitch),
+  externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpMount)),
+  lookup: optionalStage,
+  narrate: optionalStage,
+  polish: optionalStage,
+  record: optionalStage,
+  theater: optionalStage,
   /** The boolean gate for background calls, including dream. */
   offstage: Schema.optionalKey(Schema.Boolean),
-  dream: Schema.optionalKey(StageSwitch),
+  dream: optionalStage,
 })
 export type PipelinePolicy = typeof PipelinePolicy.Type
-export type PipelineStage = keyof PipelinePolicy
+export type PipelineStage = Exclude<keyof PipelinePolicy, "externalMcp">
 
-export const FrozenStageState = Schema.Literals(["off", "direct", "agent"])
+export const FrozenStageState = /* @__PURE__ */ Schema.Literals(["off", "direct", "agent"])
 export type FrozenStageState = typeof FrozenStageState.Type
 
-export const FrozenPlan = Schema.Struct({
-  lookup: FrozenStageState,
-  narrate: FrozenStageState,
-  polish: FrozenStageState,
-  record: FrozenStageState,
-  theater: FrozenStageState,
-  offstage: Schema.Boolean,
-  dream: FrozenStageState,
-})
+export const FrozenPlan = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    externalMcp: Schema.optionalKey(Schema.Array(FrozenExternalMcpMount)),
+    lookup: FrozenStageState,
+    narrate: FrozenStageState,
+    polish: FrozenStageState,
+    record: FrozenStageState,
+    theater: FrozenStageState,
+    offstage: Schema.Boolean,
+    dream: FrozenStageState,
+  }))()
 export type FrozenPlan = typeof FrozenPlan.Type
 
 /** Lookup is an agent by default: what a turn needs is often named only in another entry's body, which a direct lookup
@@ -66,7 +82,7 @@ export interface ExecutionPlan {
   readonly from: Readonly<Record<PipelineStage, PlanSource>>
 }
 
-export const PIPELINE_STAGES = Object.keys(PipelinePolicy.fields) as readonly PipelineStage[]
+export const PIPELINE_STAGES = /* @__PURE__ */ Object.keys(DEFAULT_FROZEN_PLAN) as readonly PipelineStage[]
 /** An active knot as the plan reads it (a `StorybookKnot` fits). */
 export interface KnotPolicy {
   readonly id: KnotId

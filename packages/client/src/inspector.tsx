@@ -1,4 +1,6 @@
-import { DirectResult, From, FROM, Icon, Part, PTEXT, type Glyph } from "./inspect-part.tsx"
+import { DirectResult, From, FROM, Icon, Part, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
+import { requestTraces } from "./external-mcp.ts"
+import { StepDetail } from "./inspect-step.tsx"
 import { NoteActions, NoteList, RecalledNoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
@@ -68,14 +70,10 @@ import {
   incompleteTrace,
   polishPairs,
   precheck,
-  reasoning,
   recorded,
   recordedDeltas,
   recovered,
   rows,
-  runCodeDetail,
-  said,
-  shownResult,
   shownValue,
   stepOps,
   totals,
@@ -262,7 +260,9 @@ const Ops = (props: { ops: readonly Op[] }) => (
               )}
             </Match>
             <Match when={is(op(), "op")}>
-              {(o) => <span class={TRUNC}>{o().verb === "commit" ? t("inspector.codeCommit") : o().verb}</span>}
+              {(o) => (
+                <span class={TRUNC}>{o().verb === "commit" ? t("inspector.codeCommit") : toolName(o().verb)}</span>
+              )}
             </Match>
           </Switch>
           <Show when={op().error}>{(e) => <span class="font-mono text-caption">{e()}</span>}</Show>
@@ -570,129 +570,6 @@ const Answer = (props: { row: Row; facts: Facts; q: string; node: Id }) => {
   )
 }
 
-/** One step of a tool stage: only what it added, the thinking, the text and each call with its answer. */
-const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]; facts: Facts; q: string }) => (
-  <>
-    <Show when={reasoning(props.step)}>
-      {(text) => (
-        <Part icon={Model} title={t("inspector.reasoning")}>
-          <p class={[PTEXT, "text-ink-2"]}>
-            <Marked text={text()} q={props.q} />
-          </p>
-        </Part>
-      )}
-    </Show>
-    <Show when={said(props.step)}>
-      {(text) => (
-        <p class={PTEXT}>
-          <Marked text={text()} q={props.q} />
-        </p>
-      )}
-    </Show>
-    <For each={props.step.calls} keyed={(c) => c.toolCallId}>
-      {(c) => {
-        const rc = () => runCodeDetail(c())
-        return (
-          <Show
-            when={rc()}
-            fallback={
-              <Part
-                icon={c().result.ok ? Change : Warning}
-                title={c().name === "commit" ? `${c().name} · ${t("inspector.codeCommit")}` : c().name}
-              >
-                <pre>
-                  <Marked text={shownValue(c().input)} q={props.q} />
-                </pre>
-                <Show when={shownResult(c())}>
-                  {(text) => (
-                    <pre class={{ back: true, "text-danger": !c().result.ok }}>
-                      <Marked text={text()} q={props.q} />
-                    </pre>
-                  )}
-                </Show>
-              </Part>
-            }
-          >
-            {(detail) => (
-              <Part
-                icon={c().result.ok ? Change : Warning}
-                title={
-                  detail().kind === "commit"
-                    ? `${c().name} · ${t("inspector.codeCommit")}`
-                    : detail().kind === "inspect"
-                      ? `${c().name} · ${t("inspector.codeInspect")}`
-                      : c().name
-                }
-              >
-                <Show when={detail().code}>
-                  {(code) => (
-                    <pre>
-                      <Marked text={code()} q={props.q} />
-                    </pre>
-                  )}
-                </Show>
-                <Show when={detail().calls.length > 0}>
-                  <div class="flex flex-col gap-1 py-1 text-caption font-mono text-ink-2">
-                    <span class="text-ink-3">{t("inspector.hostCalls")}</span>
-                    <For each={detail().calls} keyed={false}>
-                      {(hc) => (
-                        <div class="flex items-center justify-between gap-2">
-                          <span class={{ truncate: true, "text-danger": hc().status !== "ok" }}>
-                            {`host.${hc().name}`}
-                          </span>
-                          <span class="shrink-0 text-ink-3">
-                            {`${
-                              hc().status === "error"
-                                ? `${t("inspector.failed")} · `
-                                : hc().status === "cancelled"
-                                  ? `${t("common.stopped")} · `
-                                  : ""
-                            }${Math.round(hc().ms)}ms`}
-                          </span>
-                        </div>
-                      )}
-                    </For>
-                    <Show when={detail().decideUsage}>
-                      {(du) => (
-                        <div class="flex items-center justify-between gap-2 text-ink-3">
-                          <span>{t("inspector.decideUsage")}</span>
-                          <span>
-                            ↑{du().input} ↓{du().output}
-                          </span>
-                        </div>
-                      )}
-                    </Show>
-                  </div>
-                </Show>
-                <Show when={detail().console.length > 0}>
-                  <div class="flex flex-col gap-0.5 py-1">
-                    <span class="text-caption text-ink-3">{t("inspector.console")}</span>
-                    <pre class="text-caption text-ink-2">
-                      <Marked text={detail().console.join("\n")} q={props.q} />
-                    </pre>
-                  </div>
-                </Show>
-                <Show when={detail().error}>
-                  {(err) => (
-                    <pre class="back text-danger">
-                      <Marked text={err()} q={props.q} />
-                    </pre>
-                  )}
-                </Show>
-                <Show when={detail().error === undefined && detail().value !== undefined}>
-                  <pre class="back">
-                    <Marked text={shownValue(detail().value)} q={props.q} />
-                  </pre>
-                </Show>
-              </Part>
-            )}
-          </Show>
-        )
-      }}
-    </For>
-  </>
-)
-
 const whereOf = (source: SourceRef) => {
   const id = registry.get(card)?.id ?? activeOf(registry.get(tabs)).card
   return sourceDestination(source, {
@@ -959,7 +836,7 @@ const Detail = (props: {
             <Match when={is(of(), "call")}>
               {(x) => <Answer row={x().row} facts={facts()} q={props.q} node={props.node.id} />}
             </Match>
-            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} facts={facts()} q={props.q} />}</Match>
+            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
         <Show when={call()?.msgs.length ? call() : undefined}>
@@ -976,7 +853,7 @@ const Detail = (props: {
                 <RequestView
                   compact
                   messages={c().msgs}
-                  traces={c().trace}
+                  traces={requestTraces(c().trace)}
                   tool={c().tool}
                   wrap={c().wrap}
                   cache={c().cache ?? (c().wrap ? "off" : undefined)}

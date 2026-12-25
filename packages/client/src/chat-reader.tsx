@@ -39,6 +39,7 @@ import { isApproval } from "./chat-surfaces.tsx"
 import { chatFollow } from "./chat-follow.ts"
 import { ChatWaiting } from "./chat-thought-chain.tsx"
 import { ChatHistory } from "./chat-trace.tsx"
+import { ensureExternalMcp } from "./external-mcp.ts"
 import { chatIndex } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
 import { routing } from "./library.ts"
@@ -96,6 +97,7 @@ const Trouble = (props: { analyze?: string }) => {
 }
 
 export const ChatPage = () => {
+  onSettled(() => void ensureExternalMcp()) // Run settings mounts them, the trace names their tools
   const strip = read(tabs)
   const target = () => conversationOf(activeOf(strip()))
   const failed = read(failure)

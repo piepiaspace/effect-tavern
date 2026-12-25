@@ -51,7 +51,7 @@ const cardBytes = new TextEncoder().encode(card)
 const quickjsWasm = await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer()
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64")
 
-type OutboundCall = { url: string; method: string; headers: [string, string][] }
+type OutboundCall = { body?: string; redirect?: string; url: string; method: string; headers: [string, string][] }
 /** What the page asked of Go's bound Host (host.go), by method. */
 type HostCall = [method: string, ...args: unknown[]]
 /** `tavernHost` as the client's src/host.ts declares it, as far as this test calls it. */
@@ -238,6 +238,60 @@ const makeMyGo = (
     outbound.push(req)
     if (req.url === "https://models.dev/models.json") {
       parts.push({ status: 304, statusText: "Not Modified", headers: [], url: req.url })
+      parts.end()
+      return
+    }
+    if (req.url === "http://127.0.0.1:8765/mcp") {
+      const message = JSON.parse(atob(req.body!)) as { method: string; id: number }
+      const result =
+        message.method === "server/discover"
+          ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+          : message.method === "tools/call"
+            ? { content: [{ type: "image", mimeType: "image/png", data: "YWJj" }] }
+            : { tools: [{ name: "illustrate", inputSchema: { type: "object" } }] }
+      const response = JSON.stringify({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          ...result,
+          resultType: "complete",
+          ttlMs: 60000,
+          cacheScope: "private",
+          _meta: { "io.modelcontextprotocol/serverInfo": { name: "fixture", version: "1" } },
+        },
+      })
+      parts.push({ status: 200, statusText: "OK", headers: [["content-type", "text/event-stream"]], url: req.url })
+      for (const chunk of ["data: " + response.slice(0, 12), response.slice(12) + "\n\n"])
+        parts.push({ chunk: toBase64(new TextEncoder().encode(chunk)) })
+      parts.end()
+      return
+    }
+    if (req.url === "https://relay.example/v1/chat/completions") {
+      const done = atob(req.body!).includes("/__media/")
+      const delta = done
+        ? { role: "assistant", content: "done" }
+        : {
+            role: "assistant",
+            tool_calls: [
+              { index: 0, id: "draw", type: "function", function: { name: "mcp__art__illustrate", arguments: "{}" } },
+            ],
+          }
+      const chunk = (value: unknown, finish: string | null) =>
+        "data: " +
+        JSON.stringify({
+          id: "reply",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "demo",
+          choices: [{ index: 0, delta: value, finish_reason: finish }],
+        }) +
+        "\n\n"
+      parts.push({ status: 200, statusText: "OK", headers: [["content-type", "text/event-stream"]], url: req.url })
+      parts.push({
+        chunk: toBase64(
+          new TextEncoder().encode(chunk(delta, null) + chunk({}, done ? "stop" : "tool_calls") + "data: [DONE]\n\n"),
+        ),
+      })
       parts.end()
       return
     }
@@ -735,6 +789,22 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       body: JSON.stringify({ name: "Relay", type: "api_key", value: "local-test" }),
     })
   ).json()) as { id: string }
+  const endpoint = "http://127.0.0.1:8765/mcp"
+  const mcp = await api("/external-mcp/art", {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ url: endpoint, name: "Art", trusted: true, secret: key.id, header: "X-Api-Token" }),
+  })
+  const listing = await mcp.text()
+  assert.match(listing, /illustrate/)
+  assert.doesNotMatch(listing, /local-test/)
+  const calls = outbound.filter((r) => r.url === endpoint)
+  assert.equal(calls.length, 2)
+  for (const req of calls) {
+    assert.equal(req.redirect, "error")
+    assert.equal(new Headers(req.headers).get("x-api-token"), "local-test")
+    assert.equal(new Headers(req.headers).get("x-tavern-fetch-proxy"), "direct")
+  }
   const provider = {
     secret: key.id,
     name: "Relay",
@@ -759,6 +829,27 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     assert.equal(new Headers(outbound.at(-1)!.headers).get("x-tavern-fetch-proxy"), expected)
   }
 
+  const ready = await api("/providers/relay", {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ ...provider, models: [{ id: "demo" }] }),
+  })
+  assert.equal(ready.status, 200, await ready.text())
+  const turn = await api("/chats", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({
+      input: { text: "draw" },
+      settings: { mode: "agent", model: { provider: "relay", model: "demo" }, externalMcp: ["art"] },
+    }),
+  })
+  const frames = await turn.text()
+  const generated = "/__media/" + sha256(new TextEncoder().encode("abc")) + ".png"
+  assert.ok(frames.includes(generated), frames.slice(-1000))
+  assert.equal(await (await pageFetch(generated)).text(), "abc")
+  const chatId = db.query("select id from story where kind='chat'").values()[0][0]
+  await api("/chats/" + String(chatId), { method: "DELETE" })
+  assert.equal(pool.size, 0)
   // #224: the catalog and the SDK's Anthropic POST must carry the same UA across the native bridge.
   for (const userAgent of [undefined, "TavernPlayer/1.0"]) {
     const saved = await api("/providers/relay", {

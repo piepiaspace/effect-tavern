@@ -18,6 +18,7 @@ import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
 import { fetchChats } from "./chat-rows.ts"
 import { restoreDrafts } from "./draft-store.ts"
+import { ensureExternalMcp } from "./external-mcp.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
@@ -27,7 +28,8 @@ import type { Listing } from "./wire.ts"
 /** What each page reads when it opens. */
 const loads: Partial<Record<Kind, () => unknown>> = {
   settings: () => Promise.all([wire.fetchSettings(), fetchThemes()]),
-  writing: wire.fetchPacks,
+  writing: () => Promise.all([wire.fetchPacks(), ensureExternalMcp()]),
+  inspect: ensureExternalMcp,
   workshop: wire.fetchCards,
 }
 const tab = () => activeOf(registry.get(tabs))
@@ -361,13 +363,15 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
     if (!valid()) return
     const dest = current()
     if (tab() !== origin || dest?.id !== id) return restoreReading(valid)
+    const nextPage = typeof page === "object" && !registry.get(log).nodes.has(page.inspect) ? "timeline" : page
     edit({
       story: id,
       card: dest.card,
       chat: null,
-      page: typeof page === "object" && !registry.get(log).nodes.has(page.inspect) ? "timeline" : page,
+      page: nextPage,
       under: [...origin.under, { page: "prompt-tree", story: origin.story, card: origin.card }],
     })
+    void loads[kindOf(nextPage)]?.()
   })
 }
 /** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when

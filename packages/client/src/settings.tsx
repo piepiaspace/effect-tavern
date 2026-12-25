@@ -66,6 +66,7 @@ import {
 import { Appearance } from "./appearance.tsx"
 import { InstallBudget } from "./budget-fields.tsx"
 import { Cards } from "./cards.tsx"
+import { ExternalMcp } from "./external-mcp-settings.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
@@ -130,6 +131,7 @@ export const Settings = () => {
           />
         </Show>
         {at() === "templates" && <Templates {...paneOf("templates")} />}
+        {at() === "mcp" && <ExternalMcp {...paneOf("mcp")} />}
         {at() === "personas" && <Personas {...paneOf("personas")} />}
         {at() === "packs" && <Packs {...paneOf("packs")} />}
         {at() === "cards" && <Cards {...paneOf("cards")} />}

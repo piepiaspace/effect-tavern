@@ -48,6 +48,7 @@ import { projectStoryEvents, type PublicError, type PublicEvent } from "./librar
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
+import { externalMcpRegistry } from "./external-mcp.ts"
 import { chatLibrary } from "./library-chats.ts"
 import { outsideOf } from "./outside-live.ts"
 
@@ -88,6 +89,8 @@ export const library = ({
   // bytes go after the pointers: a write's GC hands what it released to the leased pool once committed
   data.media.onRelease((hashes) => void pool.deleteMany(hashes.map((h) => ObjectId.make(h))).catch(() => {}))
   const conn = connections({ data, env, pinned })
+  data.media.sweep()
+  const externalMcp = externalMcpRegistry(data, pool, conn.network)
   const fetch = cardFetch ?? conn.network({})
   const liveCards = new Map<CardId, number>()
   const sessions = sessionCache<
@@ -232,6 +235,7 @@ export const library = ({
       hat: conn.hat,
       budget: conn.budget,
       evidence: data.evidence(id),
+      external: externalMcp.forStory(() => id),
       storyPolicy: () => readStory().policy,
       lookupTools: conn.lookupTools,
       revision: clocks.of(id),
@@ -277,12 +281,13 @@ export const library = ({
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
   const shared = { data, conn, ports, sandbox, logbook }
-  const chats = chatLibrary({ ...shared, changes: outside.live, ops: chatOps, capacity: sessionCap })
+  const chats = chatLibrary({ externalMcp, ...shared, changes: outside.live, ops: chatOps, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
     )
   return {
+    externalMcp,
     configVersion: data.configVersion,
     reportDefect: logbook.defect,
     capabilityModels: conn.capabilityModels,
@@ -301,7 +306,7 @@ export const library = ({
       for (const { turn } of sessions.values()) turn.abort()
       chats.abort()
     },
-    close: eachTurn((t) => t.close).pipe(Effect.andThen(chats.close)),
+    close: eachTurn((t) => t.close).pipe(Effect.andThen(chats.close), Effect.ensuring(externalMcp.close)),
     drain: eachTurn((t) => t.drain),
     /** A story's turn in flight (runtime story-turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,

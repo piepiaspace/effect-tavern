@@ -51,10 +51,10 @@ export const mapSchemaChildren = (
 /** Gemini and some Chat Completions gateways reject recursive tool parameters. Describe the first
  * occurrence in full and leave recursive children to the operation's original decoder. */
 export const inlineToolRefs = (schema: Record<string, unknown>): Record<string, unknown> => {
-  if (!schema.$defs) return schema
+  if (!schema.$defs && !schema.definitions) return schema
   const visit = (node: unknown, path: Set<string>): unknown => {
     if (!isRecord(node)) return node
-    const { $ref, $defs: _defs, ...rest } = node
+    const { $ref, $defs: _defs, definitions: _definitions, ...rest } = node
     const siblings = mapSchemaChildren(rest, (child) => visit(child, path))
     if (typeof $ref !== "string") return siblings
     const target = resolveJsonRef(schema, $ref)?.target

@@ -11,6 +11,7 @@ import {
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { makeExternalMcpLive } from "./serve-external-mcp.ts"
 import { makeThemesLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
 import { chatDoors } from "./serve-chats.ts"
@@ -541,6 +542,7 @@ export const handle = (
         CheckpointsLive,
         PersonasLive,
         ThemesLive,
+        makeExternalMcpLive(lib, reply),
         HatsLive,
         PacksLive,
         SecretsLive,

@@ -3,10 +3,10 @@
 // flight on it as this reader follows it (the turn folded from its frames by the runtime's own fold, chat-fold.ts, and
 // the questions it has open), a failure it ended in, and a stream lost on the way. Every stream of the conversation
 // (an open by its first line, a command, an attach) is read here through one sink, so a reload, a late attach and a
-// live run draw the same turn. The listing (chat-rows.ts) shows a run on the open one as busy at once. A draft (a tab in the chat space with nothing sent) keeps its line and its Run settings per tab until
-// the first line opens the conversation; nothing is written before then.
-import type { ChatInput, ChatSettings, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { storedChatSettings } from "@effect-tavern/runtime/src/chat.ts"
+// live run draw the same turn. The listing (chat-rows.ts) shows a run on the open one as busy at once. A draft keeps
+// its line and Run settings per tab until the first line opens the conversation; nothing is written before then.
+import { type ChatInput, type ChatSettings, storedChatSettings } from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
 import type {
   ChatFailure,
@@ -43,7 +43,6 @@ import { newId } from "./id.ts"
 import { activeOf, clearHomeDraft, draftKeyOf, returnDraft, tabs } from "./tab-state.ts"
 import { flushDesk } from "./workshop-desk.ts"
 
-export type { Held }
 export interface Ask {
   readonly ask: string
   readonly runId: RunId

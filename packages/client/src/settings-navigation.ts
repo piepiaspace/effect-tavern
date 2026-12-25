@@ -6,9 +6,18 @@ import { page } from "./tab-state.ts"
 import { registry } from "./atom.ts"
 import { wide } from "./viewport.ts"
 
-export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards" | "appearance" | "general"
+export type Section =
+  | "providers"
+  | "routing"
+  | "templates"
+  | "mcp"
+  | "personas"
+  | "packs"
+  | "cards"
+  | "appearance"
+  | "general"
 export const SECTION_GROUPS: readonly (readonly Section[])[] = [
-  ["providers", "routing", "templates"],
+  ["providers", "routing", "templates", "mcp"],
   ["personas", "packs", "cards"],
   ["appearance", "general"],
 ]

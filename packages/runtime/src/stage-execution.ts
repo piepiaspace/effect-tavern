@@ -5,7 +5,13 @@ import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import type { ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import { Effect, type Schema } from "effect"
-import { ModelRouter, type ModelFailure, type ModelRouteSlot, type CallAbout } from "./capabilities/env.ts"
+import {
+  ExternalStageToolsRef,
+  ModelRouter,
+  type ModelFailure,
+  type ModelRouteSlot,
+  type CallAbout,
+} from "./capabilities/env.ts"
 
 export type CommitCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
@@ -25,6 +31,7 @@ export const agentCadence = (slot: ModelRouteSlot, around: CallCadence): CallCad
 
 export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
   readonly slot: ModelRouteSlot
+  readonly stage?: "theater"
   readonly messages: (model: Model) => Message[]
   readonly tools: Readonly<Record<string, LoopTool>>
   readonly commitSchema: S
@@ -50,13 +57,15 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
       },
       { parseOptions: { onExcessProperty: "error" } },
     )
+    const stage = spec.stage ?? (spec.slot === "direct" ? "dream" : spec.slot)
+    const external = (yield* ExternalStageToolsRef)[stage]
     const around = yield* CallCadenceRef
     const outcome = yield* router
       .native(
         spec.slot,
         spec.messages,
         {
-          tools: { ...spec.tools, commit },
+          tools: { ...spec.tools, ...external, commit },
           completion: { tool: "commit", ...(spec.also && { also: spec.also }) },
           budget: { ...stageBudget(spec.slot), ...spec.budget },
           call: { name: spec.slot },
