@@ -1,11 +1,19 @@
 import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import type { ApprovalQuestion, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type {
+  ApprovalQuestion,
+  ChatLiveToolCall,
+  ChoiceAnswer,
+  ChoiceQuestion,
+} from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { useContext, createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { manuscriptTab } from "./manuscript.ts"
+import { flushDesk } from "./chat-pages.ts"
 import { editCard } from "./pages.ts"
+import { openSettings } from "./settings-navigation.ts"
+import { edit } from "./tabs.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
@@ -30,9 +38,52 @@ export const Write = (props: { plan: PlannedWrite }) => (
   </div>
 )
 
+type ApprovalAsk = Ask & { readonly question: ApprovalQuestion }
+export const isApproval = (a: Ask): a is ApprovalAsk => a.question.kind === "approval"
+
+/** What the player answered to a call that waited on them, one quiet line where it was asked, for as long as the turn
+ *  is there: the call's own record says it (its wait, what came of it), so it is the same after a reload. */
+const verdict = (call: ChatLiveToolCall): string | undefined => {
+  if (call.name === "ask_user") {
+    const reply = call.output?.storage === "inline" ? (call.output.value as ChoiceAnswer | null) : undefined
+    if (!reply) return undefined
+    if (reply.dismissed) return t("chat.choice.dismissed")
+    const { items } = call.input as Pick<ChoiceQuestion, "items">
+    return items
+      .flatMap(({ id, options }) => {
+        if (!Object.hasOwn(reply.answers, id)) return []
+        const { selected, freeText } = reply.answers[id]
+        const labels = selected.map((s) => options.find((o) => o.id === s)?.label ?? s)
+        const said = [...labels, ...(freeText ? [freeText] : [])].join(t("trace.sep"))
+        return said ? [said] : []
+      })
+      .join(t("chat.sum.sep"))
+  }
+  return call.waitMs === undefined ? undefined : t(call.status === "denied" ? "chat.denied" : "chat.approved")
+}
+export const Decided = (props: { calls: readonly ChatLiveToolCall[]; alone: boolean }) => {
+  const names = useNames()
+  // a refused call that is a row of its own has said so already
+  const calls = () => props.calls.filter((c) => verdict(c) && !(props.alone && c.status === "denied"))
+  return (
+    <For each={calls()} keyed={(c) => c.toolCallId}>
+      {(call) => (
+        <p class="chat-decided" data-selectable>
+          <ToolIcon name={call().name} />
+          <span>
+            {[call().name !== "ask_user" && t(describe(call(), names).verb), verdict(call())]
+              .filter(Boolean)
+              .join(t("chat.sum.sep"))}
+          </span>
+        </p>
+      )}
+    </For>
+  )
+}
+
 /** A call held for the player's word. It says the call as its row in the trace does, why the conversation asks, and
  *  what would change; set aside, it is one key that brings it back. Escape on the card declines. */
-export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion }; call?: ChatLiveToolCall }) => {
+export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall }) => {
   const [sent, setSent] = createSignal(false)
   const [folded, setFolded] = createSignal(false)
   const names = useNames()
@@ -66,10 +117,10 @@ export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion };
       changes: changesOf(view.changes.map((c) => ({ path: c.path, before: c.after, after: c.before }))),
     }
   })
-  const reply = (approve: boolean) => {
+  const reply = (approve: boolean, enableAutoApply?: true) => {
     if (sent()) return
     setSent(true)
-    void answer(props.ask, approve).catch(() => {
+    void answer(props.ask, { kind: "approval", approve, ...(enableAutoApply && { enableAutoApply }) }).catch(() => {
       setSent(false)
       notify.error(t("chat.answerFailed"))
     })
@@ -130,6 +181,11 @@ export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion };
           <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
             {t("chat.deny")}
           </Button>
+          <Show when={question().op === "config.apply"}>
+            <Button class="btn sm ghost" disabled={sent()} onClick={() => reply(true, true)}>
+              {t("chat.approveAll")}
+            </Button>
+          </Show>
           <Button class="btn sm primary" disabled={sent()} onClick={() => reply(true)}>
             {t("chat.approve")}
           </Button>
@@ -141,6 +197,18 @@ export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion };
 
 type Artifact = { id: string; call: ChatLiveToolCall }
 const targets = { routing, provider: providers, persona: personas, hat: hats, pack: packs, card: cards }
+const sections = { provider: "providers", persona: "personas", hat: "templates", pack: "packs" } as const
+/** The way to what a receipt changed: its settings, or the card in the workshop. None once it is gone. */
+const wayTo = (at: { kind: keyof typeof targets; id: string } | undefined): (() => void) | undefined => {
+  if (!at) return undefined
+  const { kind, id } = at
+  if (kind === "routing") return () => openSettings("routing")
+  if (kind === "card") {
+    const card = cards().find((c) => c.id === id)
+    return card && (() => void editCard(card.id))
+  }
+  return targets[kind]().some((x) => x.id === id) ? () => openSettings(sections[kind], id) : undefined
+}
 
 export const ReceiptCard = (props: Artifact) => {
   const history = useContext(ChatHistory)
@@ -197,14 +265,21 @@ export const ReceiptCard = (props: Artifact) => {
     const t = target()
     return describe({ name: "config_apply", input: t ? { target: { kind: t.kind, id: t.id } } : {} }, names)
   })
-  const changes = createMemo(() => changesOf(plan().changes ?? loaded()?.changes))
+  const written = createMemo(() => plan().changes ?? loaded()?.changes)
+  const changes = createMemo(() => changesOf(written()))
   return (
     <div class="chat-receipt" data-standing={state()}>
       <div class="row title">
         <span class="glyph">
           <ToolIcon name="config_apply" />
         </span>
-        <strong data-selectable>{named(line()) ?? t(line().verb)}</strong>
+        <Show when={wayTo(target())} fallback={<strong data-selectable>{named(line()) ?? t(line().verb)}</strong>}>
+          {(go) => (
+            <button type="button" class="target" onClick={() => go()()}>
+              {named(line()) ?? t(line().verb)}
+            </button>
+          )}
+        </Show>
         <span class="spacer" />
         <Switch>
           <Match when={state() === "undoable"}>
@@ -314,18 +389,21 @@ const report = (error: unknown) =>
 const openDraft = async (id: string, failed: (error: unknown) => void) => {
   const tab = activeOf(registry.get(tabs))
   const current = () => tab.id === registry.get(tabs).active
+  // the card on the desk may be the one the draft goes into: its unsaved words are on the shelf first, or nothing opens
+  if ((await flushDesk()) === false) return
   const { draft, stale, changes } = await readDraft(id)
   if (!current()) return
   const show = async (card: string, receiptId?: string) => {
     await fetchCards()
     const row = registry.get(cards).find((c) => c.id === card)
     if (!row) return notify.error(t("common.loadFailed"))
-    if (current())
-      await editCard(
-        row.id,
-        manuscriptTab(changesOf(changes).map((change) => change.path)),
-        receiptId ? { summary: draft.summary, id: receiptId } : undefined,
-      )
+    if (!current()) return
+    if (tab.page === "chat" && tab.beside !== undefined) edit({ beside: undefined }) // this conversation goes along
+    await editCard(
+      row.id,
+      manuscriptTab(changesOf(changes).map((change) => change.path)),
+      receiptId ? { summary: draft.summary, id: receiptId } : undefined,
+    )
   }
   if (draft.openedCard) return show(draft.openedCard)
   if (stale) return notify.error(t("chat.conflictWrite"))

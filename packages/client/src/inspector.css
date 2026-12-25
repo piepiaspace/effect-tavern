@@ -494,3 +494,26 @@
     }
   }
 }
+/* A failed call where it is read, with the way to have it looked into (stage-failures.tsx). */
+.call-fault {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-3);
+  color: var(--warn);
+  p {
+    flex: 1 1 16rem;
+    min-width: 0;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+/* What an upstream said, held to a few lines where a stage's row says it. */
+.failure-brief {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
-import { askAssistant } from "./chat-pages.ts"
+import { talkBeside, workshopDesk } from "./chat-pages.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
@@ -36,6 +36,7 @@ import {
   toReader,
   WORKSHOP_TABS,
   type WorkshopTab,
+  workshopVisits,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { handOverLine } from "./prompt-parts.tsx"
@@ -48,6 +49,7 @@ import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
+import { CompanionKey, openCompanion } from "./workshop-companion.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
@@ -301,7 +303,7 @@ export const ManuscriptPage = () => {
   }
   // the page is on a card (the tab's): read it whole; leaving it, for another card or another page, saves what is left
   createEffect(
-    () => [at(), activeId()] as const,
+    () => [at(), activeId(), workshopVisits()] as const,
     ([id]) => {
       if (id === null) return
       const owner: PageDesk = { id }
@@ -394,14 +396,21 @@ export const ManuscriptPage = () => {
     const origin = activeOf(registry.get(tabs))
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
   }
+  const cardName = () => manuscript().title.trim() || t("workshop.untitled")
   const handOver = () => {
-    const d = here()?.desk
-    if (!d) return
-    void leave((id) => {
-      const m = d.manuscript()
-      void askAssistant(handOverLine(m.prompts, m.title.trim() || t("workshop.untitled"), id))
-    })
+    const id = here()?.id
+    if (id === undefined) return
+    talkBeside(handOverLine(manuscript().prompts, cardName(), id))
+    openCompanion()
   }
+  // what a line to the assistant waits for (chat-pages.ts `flushDesk`)
+  const flushOpen = () => here()?.desk?.flush() ?? Promise.resolve(true)
+  onSettled(() => {
+    workshopDesk.flush = flushOpen
+    return () => {
+      delete workshopDesk.flush
+    }
+  })
   /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
   const reread = () => {
     const owner = active
@@ -470,6 +479,7 @@ export const ManuscriptPage = () => {
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
+                <CompanionKey line={() => t("workshop.companionLine", { card: cardName(), id: id() })} />
                 <CheckpointControl
                   kind="card"
                   id={id()}

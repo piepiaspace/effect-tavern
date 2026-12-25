@@ -18,7 +18,18 @@ import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
-import { activeOf, homeDrafts, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
+import {
+  activeOf,
+  besideDraft,
+  draftOf,
+  conversationOf,
+  homeDrafts,
+  isHome,
+  type Page,
+  type Tab,
+  tabs,
+  type Tabs,
+} from "./tab-state.ts"
 import { dropDraft, dropLine, setLine } from "./chat-lines.ts"
 import { activate as activateChat, chatRows, held } from "./chat-state.ts"
 import { card } from "./card-view.ts"
@@ -37,8 +48,13 @@ export const scroll = { get: (): number | undefined => undefined, set: (_top: nu
 /** The active tab, changed in place: its page stack, its story and card (pages.ts). */
 export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
   const s = now()
-  if (patch.chat === null && activeOf(s).chat !== null) void activateChat(null)
-  registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === s.active ? { ...t, ...patch } : t)) })
+  const was = activeOf(s)
+  const next = { ...was, ...patch }
+  const talk = conversationOf(next)
+  // into the chat space the way in reads the conversation itself (chat-pages.ts); in and out of the workshop it is here
+  const moved = talk !== conversationOf(was) || (talk === "draft" && draftOf(next) !== draftOf(was))
+  if (moved && (talk === null || patch.chat === undefined)) void activateChat(talk)
+  registry.set(tabs, { ...s, list: s.list.map((t) => (t === was ? next : t)) })
   if (patch.story !== undefined) seen(patch.story)
   if (typeof patch.chat === "number") seen(patch.chat)
 }
@@ -53,7 +69,7 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (typeof t.chat === "number") seen(t.chat)
   await reading.activate(t.story) // none: the slots empty, no story named
   if (!current()) return
-  await activateChat(activeOf(now()).chat, current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
+  await activateChat(conversationOf(activeOf(now())), current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
   if (!current()) return
   if (
     t.story !== null &&
@@ -66,7 +82,11 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   else if (typeof t.page === "object" && "inspect" in t.page && !registry.get(log).nodes.has(t.page.inspect))
     edit({ page: "reader", under: [] })
   else if (typeof t.page === "object" && "calls" in t.page && !registry.get(held)?.log.nodes.has(t.page.calls))
-    edit({ page: "chat", under: [] })
+    edit(
+      t.chat === null
+        ? { page: "manuscript", under: t.under.filter((p) => p !== "manuscript") }
+        : { page: "chat", under: [] },
+    )
   const dest = activeOf(now())
   if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
   if (!current()) return
@@ -105,9 +125,8 @@ export const select = (id: number): Promise<void> => {
   return id === s.active || !s.list.some((t) => t.id === id) ? last : go(s.list, id)
 }
 const homeTab = (): Tab => ({ id: next++, story: null, card: null, chat: null, page: "home", under: [] })
-/** A fresh Home or chat draft tab at the end, made active; on a full strip the oldest tab but the active one goes. Never a copy of
- *  the one before it. */
-export const add = (page: "home" | "chat" = "home"): Promise<void> => {
+/** `fresh` at the end, made active; on a full strip the oldest tab but the active one goes. */
+const append = (fresh: Tab): Promise<void> => {
   const s = now()
   let list = s.list
   if (list.length >= CAP) {
@@ -115,16 +134,40 @@ export const add = (page: "home" | "chat" = "home"): Promise<void> => {
     list = list.filter((t) => t !== old)
     discard(old, list)
   }
-  const fresh: Tab = page === "chat" ? { ...homeTab(), page, chat: "draft" } : homeTab()
   return go([...list, fresh], fresh.id)
 }
+/** A fresh Home or chat draft tab. Never a copy of the one before it. */
+export const add = (page: "home" | "chat" = "home"): Promise<void> =>
+  append(page === "chat" ? { ...homeTab(), page, chat: "draft" } : homeTab())
+/** A tab of its own for an address, in one step: the first tab already there, at the bottom of its stack, else a new
+ *  one that was never anywhere else. The tab the player is on stays as it is. */
+const openTab = (there: (t: Tab) => boolean, address: Pick<Tab, "story" | "card" | "chat" | "page">): Promise<void> => {
+  const { list } = now()
+  const at = list.find(there)
+  if (!at) return append({ ...homeTab(), ...address })
+  return go(
+    list.map((t) => (t === at ? { ...t, ...address, under: [] } : t)),
+    at.id,
+  )
+}
+export const openChatTab = (chat: StoryId): Promise<void> =>
+  openTab((t) => t.chat === chat, { story: null, card: null, chat, page: "chat" })
+export const openStoryTab = (story: StoryId): Promise<void> =>
+  openTab((t) => t.story === story, {
+    story,
+    card: registry.get(stories)?.stories.find((s) => s.id === story)?.card ?? null,
+    chat: null,
+    page: "reader",
+  })
 /** Drafts belong to a tab, unsent replies to the conversation shared by its open tabs. */
 const discard = (tab: Tab, kept: readonly Tab[]) => {
   dropDraft(tab.id)
-  if (typeof tab.chat === "number" && !kept.some((t) => t.chat === tab.chat)) {
-    dropLine(tab.chat)
-    seen(tab.chat)
-  }
+  dropDraft(besideDraft(tab.id))
+  for (const chat of [tab.chat, tab.beside])
+    if (typeof chat === "number" && !kept.some((t) => t.chat === chat || t.beside === chat)) {
+      dropLine(chat)
+      seen(chat)
+    }
 }
 /** ×: the tab gone; the active one hands over to its neighbour, the right one first. The last tab gives way to a home
  *  tab (nothing, when it is one on its home). */
@@ -162,18 +205,22 @@ export const forget = (ids: readonly StoryId[]): void => {
     ),
   })
 }
-/** A draft's first line opened its conversation (#352): the tab that sent it is on it now, wherever the strip stands,
- *  unless it left the draft meanwhile. */
-export const opened = (tabId: number, chat: StoryId): boolean => {
+/** A draft's first line opened its conversation (#352): the tab that sent it (`from`, tab-state.ts `draftOf`) is on it
+ *  now, wherever the strip stands, unless it left the draft meanwhile. True when it is what the stage shows. */
+export const opened = (from: number, chat: StoryId): boolean => {
   const s = now()
-  if (!s.list.some((t) => t.id === tabId && t.chat === "draft")) return false
-  const draft = registry.get(homeDrafts)[tabId]
+  const at = s.list.find((t) =>
+    from < 0 ? besideDraft(t.id) === from && t.beside === "draft" : t.id === from && t.chat === "draft",
+  )
+  if (!at) return false
+  const draft = registry.get(homeDrafts)[from]
   if (draft) setLine(chat, draft)
-  dropDraft(tabId)
-  registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === tabId ? { ...t, chat } : t)) })
-  return s.active === tabId
+  dropDraft(from)
+  const next: Tab = { ...at, ...(from < 0 ? { beside: chat } : { chat }) }
+  registry.set(tabs, { ...s, list: s.list.map((t) => (t === at ? next : t)) })
+  return s.active === at.id && conversationOf(next) === chat
 }
-/** Deleted conversations: a tab on one stays in the chat space, on a fresh draft. */
+/** Deleted conversations: a tab on one stays in the chat space, on a fresh draft; one beside the workshop is let go. */
 export const forgetChats = (ids: readonly StoryId[]): void => {
   if (!ids.length) return
   const s = now()
@@ -187,7 +234,9 @@ export const forgetChats = (ids: readonly StoryId[]): void => {
     list: s.list.map((t): Tab =>
       typeof t.chat === "number" && ids.includes(t.chat)
         ? { id: t.id, story: null, card: null, chat: "draft", page: "chat", under: [] }
-        : t,
+        : typeof t.beside === "number" && ids.includes(t.beside)
+          ? { ...t, beside: undefined }
+          : t,
     ),
   })
 }
@@ -263,51 +312,61 @@ export const restore = (
   if (!v || !Array.isArray(v.tabs)) return null
   const list: Tab[] = []
   let active: number | undefined
-  v.tabs
-    .slice(0, CAP)
-    .forEach(
-      (x: { story?: unknown; card?: unknown; chat?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
-        const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
-        const id = next++
-        const savedCard = shelf.find((c) => c.id === x?.card)
-        const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
-        if (conversation || x?.chat === "draft") {
-          const overlay = (p: unknown): p is Page =>
-            isPage(p) &&
-            (p === "settings" ||
-              p === "workshop" ||
-              (typeof p === "object" && "calls" in p && !!conversation) ||
-              (!!savedCard && (p === "card" || p === "manuscript" || p === "writing" || p === "prompt-tree")))
-          const under = stackOf(x?.under, false).filter(overlay)
-          const page = overlay(x?.page) ? x.page : (under.pop() ?? "chat")
-          const card = page === "chat" ? null : (savedCard?.id ?? null)
-          list.push({ id, story: null, card, chat: conversation?.id ?? "draft", page, under })
-        } else if (x?.chat != null) return
-        else if (row) {
-          const cardId = savedCard?.id ?? row.card
-          const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
-          const under = stackOf(x?.under, false)
-          list.push({ id, story: row.id, card: cardId, chat: null, page, under })
-        } else if (x?.story === null && x.card === null) {
-          // the two pages that need no card: the settings and the workshop's list
-          const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
-          list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
-        } else if (x?.story === null && savedCard) {
-          const page: Page =
-            x.page === "workshop" ||
-            x.page === "manuscript" ||
-            x.page === "writing" ||
-            x.page === "settings" ||
-            x.page === "prompt-tree"
-              ? x.page
-              : "card"
-          const rawUnder = stackOf(x.under, true)
-          const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-          list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
-        } else return
-        if (i === v.active) active = id
-      },
-    )
+  v.tabs.slice(0, CAP).forEach(
+    (
+      x: {
+        story?: unknown
+        card?: unknown
+        chat?: unknown
+        beside?: unknown
+        page?: unknown
+        under?: unknown
+      } | null,
+      i: number,
+    ) => {
+      const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
+      const id = next++
+      const savedCard = shelf.find((c) => c.id === x?.card)
+      const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
+      if (conversation || x?.chat === "draft") {
+        const overlay = (p: unknown): p is Page =>
+          isPage(p) &&
+          (p === "settings" ||
+            p === "workshop" ||
+            (typeof p === "object" && "calls" in p && !!conversation) ||
+            (!!savedCard && (p === "card" || p === "manuscript" || p === "writing" || p === "prompt-tree")))
+        const under = stackOf(x?.under, false).filter(overlay)
+        const page = overlay(x?.page) ? x.page : (under.pop() ?? "chat")
+        const card = page === "chat" ? null : (savedCard?.id ?? null)
+        list.push({ id, story: null, card, chat: conversation?.id ?? "draft", page, under })
+      } else if (x?.chat != null) return
+      else if (row) {
+        const cardId = savedCard?.id ?? row.card
+        const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
+        const under = stackOf(x?.under, false)
+        list.push({ id, story: row.id, card: cardId, chat: null, page, under })
+      } else if (x?.story === null && x.card === null) {
+        // the two pages that need no card: the settings and the workshop's list
+        const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
+        list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
+      } else if (x?.story === null && savedCard) {
+        const page: Page =
+          x.page === "workshop" ||
+          x.page === "manuscript" ||
+          x.page === "writing" ||
+          x.page === "settings" ||
+          x.page === "prompt-tree"
+            ? x.page
+            : "card"
+        const rawUnder = stackOf(x.under, true)
+        const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
+        list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
+      } else return
+      const beside = typeof x?.beside === "number" ? chats.find((c) => c.id === x.beside) : undefined
+      if (beside) list.push({ ...list.pop()!, beside: beside.id })
+      if (i === v.active) active = id
+    },
+  )
   return list.length ? { list, active: active ?? list[0].id } : null
 }
 /** The remembered list, when there is one the device still holds and the library still names. */
@@ -343,6 +402,7 @@ registry.subscribe(tabs, (s) => {
       story: t.story,
       card: t.card,
       ...(t.chat !== null && { chat: t.chat }),
+      ...(typeof t.beside === "number" && { beside: t.beside }),
       page: t.page,
       ...(t.under.length ? { under: t.under } : {}),
     }))
@@ -386,7 +446,7 @@ registry.subscribe(stories, (lib) => {
 let chatting = new Set<StoryId>()
 registry.subscribe(chatRows, (rows) => {
   const now = new Set(rows.flatMap((r) => (r.busy ? [r.id] : [])))
-  const on = activeOf(untrack(tabs)).chat
+  const on = conversationOf(activeOf(untrack(tabs)))
   const done = rows.filter((r) => chatting.has(r.id) && !r.busy && r.id !== on).map((r) => r.id)
   chatting = now
   if (done.length) registry.set(unread, new Set([...untrack(unread), ...done]))

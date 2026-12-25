@@ -5,7 +5,7 @@ import { createMemo, lazy } from "solid-js"
 import { registry } from "./atom.ts"
 import { pageCode } from "./pages.ts"
 import { kindOf } from "./stage-sync.ts"
-import { activeOf, tabs, type Page } from "./tab-state.ts"
+import { activeOf, conversationOf, tabs, type Page } from "./tab-state.ts"
 
 export const CardPage = lazy(() => import("./card.tsx"), { export: "CardPage" })
 export const Inspect = lazy(() => import("./inspector.tsx"), { export: "Inspect" })
@@ -43,9 +43,10 @@ const loading = (p: Page): Promise<void> | undefined => {
   )
 }
 pageCode.ready = async () => {
-  const { page, chat } = activeOf(registry.get(tabs))
+  const tab = activeOf(registry.get(tabs))
+  const page = tab.page
   // App keeps the chat reader under its overlays in the same loading boundary.
-  await Promise.all([loading(page), chat !== null && page !== "chat" && loading("chat")])
+  await Promise.all([loading(page), conversationOf(tab) !== null && page !== "chat" && loading("chat")])
 }
 export const preloadPages = () =>
   Promise.all(Object.keys(chunks).map((k) => Promise.resolve(loading(k as Page)))).then(() => {})

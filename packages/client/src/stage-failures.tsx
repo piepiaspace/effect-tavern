@@ -2,9 +2,11 @@
 // each with its retry and its skip; a turn whose prose failed or stopped before any came narrates again in place.
 import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Failure, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { For, Match, Show, Switch } from "solid-js"
+import type { Phase } from "@effect-tavern/runtime/src/session.ts"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { read } from "./bridge.ts"
-import { failureText } from "./failure.ts"
+import { failureBrief, failureText } from "./failure.ts"
+import type { Call } from "./inspect.ts"
 import { t } from "./i18n.ts"
 import { Warning } from "./icons.tsx"
 import { childrenByParent } from "./reading-line.ts"
@@ -15,6 +17,7 @@ import { analyze } from "./chat-pages.ts"
 import { stories } from "./library.ts"
 import { notify } from "./toast.ts"
 import { registry } from "./atom.ts"
+import { req } from "./route.ts"
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 
 /** The button into the Settings section a failure's next step is in. */
@@ -53,12 +56,62 @@ export const Failed = (props: { error: Failure }) => (
   </Switch>
 )
 
-export const StageFailure = (props: { code: string | undefined }) => (
+type Stage = Phase | "theater" | "passage"
+/** Whether `call` is the stage's: a theater's calls run in record's phase and name their product, a passage narrates. */
+const callOf = (stage: Stage, c: Call): boolean => {
+  if (stage === "theater") return c.phase === "record" && c.product !== undefined
+  if (stage === "record") return c.phase === "record" && c.product === undefined
+  return c.phase === (stage === "passage" ? "narrate" : stage)
+}
+/** What the upstream said to the stage, off the failed call the node still traces; none once the trace is gone. */
+const Upstream = (props: { node: NodeId; stage: Stage }) => {
+  const [fault, setFault] = createSignal<Call["fault"]>()
+  // an effect, not an async memo: a turn's own writes never wait on this read
+  const node = createMemo(() => props.node)
+  const stage = createMemo(() => props.stage)
+  createEffect(
+    () => ({ node: node(), stage: stage() }),
+    (at) => {
+      const ctl = new AbortController()
+      void req("GET /nodes/:id/trace", { params: { id: at.node }, signal: ctl.signal }).then(
+        (calls) => {
+          const said = calls.findLast((c) => callOf(at.stage, c) && c.fault && c.via !== "decision")?.fault
+          if (!ctl.signal.aborted) setFault(said)
+        },
+        () => {},
+      )
+      return () => ctl.abort()
+    },
+  )
+  return (
+    <Show when={fault()} fallback={t("app.stageUpstreamFailure")}>
+      {(f) => (
+        <span class="failure-brief" data-selectable>
+          {failureBrief(f())}
+        </span>
+      )}
+    </Show>
+  )
+}
+
+export const StageFailure = (props: { code: string | undefined; node: NodeId; stage: Stage }) => (
   <Show
     when={props.code === "upstream"}
     fallback={<Failed error={{ code: props.code ?? "internal", message: t("app.stageInternalFailure") }} />}
   >
-    {t("app.stageUpstreamFailure")}
+    <Upstream node={props.node} stage={props.stage} />
+  </Show>
+)
+
+/** A failed call where it is read: what refused it, and the way to have it looked into. */
+export const CallFault = (props: { call: Call; node: NodeId }) => (
+  <Show when={props.call.fault}>
+    {(f) => (
+      <div class="call-fault">
+        <p data-selectable>{failureText(f())}</p>
+        <Analyze node={props.node} />
+      </div>
+    )}
   </Show>
 )
 
@@ -81,7 +134,7 @@ export const Settlement = (props: { node: Node }) => {
             <p>{t(stageNames.narrate)}</p>
             <p class="detail">
               <Show when={props.node.proseStatus === "failed"} fallback={t("app.stopped")}>
-                <StageFailure code={props.node.stages?.narrate?.code} />
+                <StageFailure code={props.node.stages?.narrate?.code} node={props.node.id} stage="narrate" />
               </Show>
             </p>
           </div>
@@ -116,7 +169,7 @@ export const Settlement = (props: { node: Node }) => {
               <div class="body">
                 <p>{stageLabel(stage)}</p>
                 <p class="detail">
-                  <StageFailure code={props.node.stages?.[stage]?.code} />
+                  <StageFailure code={props.node.stages?.[stage]?.code} node={props.node.id} stage={stage} />
                 </p>
               </div>
               <div class="btns">

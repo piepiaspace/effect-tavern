@@ -226,6 +226,7 @@
   --gap-item: calc(var(--line-prose) * 0.5);
   --measure: 42rem; /* the prose column at its narrowest; on the canvas it widens with the stage card (shell.css) */
   --measure-max: 54rem; /* and no wider than this */
+  --companion: clamp(22rem, 34%, 30rem); /* Agent beside the workshop's card (chat.css) */
   --measure-agent: 62rem; /* wide column cap for Agent mode (Markdown, code blocks, diffs) */
   --chat-measure: var(--measure); /* active free-chat column width (chat.css overrides per mode & viewport) */
   --topbar: 48px; /* a page's own head on a phone (inspector.css), under the safe area */

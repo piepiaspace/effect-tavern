@@ -313,7 +313,14 @@ runBrowserFixture(async ({ check }) => {
   }
   registry.set(held, { ...registry.get(held)!, settings: { mode: "agent" }, log: L.of<ChatTurn>(), grant })
   await frame()
-  check(element(".chat-incident").innerText.includes("narrate"), "the story failure stays in view before analysis")
+  check(
+    element(".chat-incident").innerText.includes(t("settings.stageNarrate")) && !!element(".chat-evidence"),
+    "the story failure stays in view before analysis",
+  )
+  check(
+    firstLine === undefined && element(".chat-incident .primary").textContent === t("app.goDefaultModel"),
+    "without a model nothing is sent, and the evidence offers the setting",
+  )
   check(
     !document.querySelector(".chat-draft-mode") &&
       element(".chat-head .chat-mode-badge").getAttribute("data-mode") === "agent",
@@ -328,7 +335,7 @@ runBrowserFixture(async ({ check }) => {
   )
   element(`.side-drawer [aria-label="${t("common.close")}"]`).click()
   await until(() => !document.querySelector(".side-drawer"))
-  element(".chat-incident .primary").click()
+  element(".chat-incident .analyze").click()
   check(
     await until(() => element(".chat-failure button")?.textContent === t("app.goDefaultModel")),
     "a refused incident offers model settings",

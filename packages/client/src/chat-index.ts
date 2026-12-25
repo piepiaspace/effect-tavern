@@ -51,7 +51,7 @@ const BATCHABLE = new Set([
 ])
 
 export type TraceEntry =
-  | { readonly type: "reasoning"; readonly text: string }
+  | { readonly type: "reasoning"; readonly text: string; readonly ms?: number }
   | { readonly type: "tool-call"; readonly call: ChatLiveToolCall }
   | { readonly type: "batch"; readonly name: string; readonly calls: readonly ChatLiveToolCall[] }
 

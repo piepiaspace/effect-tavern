@@ -26,6 +26,7 @@ import { serveMedia } from "../../server/src/serve-media.ts"
 import { app } from "../../server/src/listener.ts"
 import { tavern } from "../../server/src/tavern.ts"
 import { BUILT, buildBrowserFixtures } from "./build-browser.ts"
+import { companionHost } from "./companion-host.ts"
 import type {
   FixtureResultPayload,
   MediaControlCommand,
@@ -333,6 +334,13 @@ const fixtures: FixtureEntry[] = [
     [FINE],
   ],
   ["test/outside.tsx", () => "MCP permissions, approvals, focus, live changes and chat actions"],
+  [
+    "test/companion.tsx",
+    () =>
+      "a failed turn is analyzed in one step or held at its evidence, a question is answered from the keyboard, a page over the conversation gives its place back, and Agent stands beside the workshop",
+    ["--window-size=1280,800", FINE],
+    companionHost,
+  ],
   ["test/controls.tsx", (s) => `the controls and dialogs answer the agent bridge, ${s.length} still on the page`],
   [
     "test/code.tsx",

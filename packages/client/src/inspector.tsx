@@ -90,7 +90,7 @@ import {
 } from "./inspect.ts"
 import { compiledOf } from "./card-state.ts"
 import { KeyValues, Reading, Value } from "./readings.tsx"
-import { StageFailure } from "./stage-failures.tsx"
+import { Analyze, CallFault, StageFailure } from "./stage-failures.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { WindowTag } from "./budget-fields.tsx"
@@ -106,7 +106,6 @@ import { registry } from "./atom.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
-import { failureText } from "./failure.ts"
 
 // the input's channel in the harness's own words (the inspector speaks English like its stage names)
 const CHANNEL = { act: "act", note: "note", both: "act + note", invoke: "invoke", greeting: "greeting" } as const
@@ -449,12 +448,9 @@ const Theaters = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }
     )}
   </For>
 )
-const Fault = (props: { call: Call }) => (
-  <Show when={props.call.fault}>{(f) => <p class="m-0 text-danger wrap-anywhere">{failureText(f())}</p>}</Show>
-)
 
 /** What one call answered. */
-const Answer = (props: { row: Row; facts: Facts; q: string }) => {
+const Answer = (props: { row: Row; facts: Facts; q: string; node: Id }) => {
   const c = () => props.row.call
   const output = createMemo(() => committedValue(c().out))
   const decision = createMemo(() => precheck(c().out, props.row.phase))
@@ -462,7 +458,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   return (
     <>
       <Show when={c().via !== "decision"}>
-        <Fault call={c()} />
+        <CallFault call={c()} node={props.node} />
       </Show>
       <Switch>
         <Match when={recorded(props.row)}>{(r) => <Draft of={r()} facts={props.facts} />}</Match>
@@ -915,7 +911,7 @@ const Detail = (props: {
             </Match>
             <Match when={is(of(), "record")?.landed}>
               <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>
-                {(r) => <Fault call={r().call} />}
+                {(r) => <CallFault call={r().call} node={props.node.id} />}
               </For>
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
@@ -956,11 +952,13 @@ const Detail = (props: {
             <Match when={is(of(), "record")}>
               {(x) => (
                 <For each={x().rows} keyed={false}>
-                  {(r) => <Answer row={r()} facts={facts()} q={props.q} />}
+                  {(r) => <Answer row={r()} facts={facts()} q={props.q} node={props.node.id} />}
                 </For>
               )}
             </Match>
-            <Match when={is(of(), "call")}>{(x) => <Answer row={x().row} facts={facts()} q={props.q} />}</Match>
+            <Match when={is(of(), "call")}>
+              {(x) => <Answer row={x().row} facts={facts()} q={props.q} node={props.node.id} />}
+            </Match>
             <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} facts={facts()} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
@@ -1082,7 +1080,8 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
               <Show when={n().stages?.lookup?.status === "failed"}>
                 <p class="dim m-0 px-2">
                   {t("readings.degraded", { stage: t("settings.stageLookup") })} ·{" "}
-                  <StageFailure code={n().stages?.lookup?.code} />
+                  <StageFailure code={n().stages?.lookup?.code} node={props.id} stage="lookup" />{" "}
+                  <Analyze node={props.id} />
                 </p>
               </Show>
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}

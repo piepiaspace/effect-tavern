@@ -40,7 +40,16 @@ import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
 import type { ChatRow } from "./chat-wire.ts"
 import { newId } from "./id.ts"
-import { clearHomeDraft, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import {
+  activeOf,
+  besideDraft,
+  clearHomeDraft,
+  conversationOf,
+  draftOf,
+  homeDrafts,
+  setHomeDraft,
+  tabs,
+} from "./tab-state.ts"
 
 export type { Held }
 export interface Ask {
@@ -168,9 +177,9 @@ const busy = (id: StoryId, on: boolean): void => rowWith(id, (r) => (r.busy === 
 
 let reading: AbortController | null = null
 let generation = 0
-/** Before creation the request belongs to its draft tab. Switching readers must not cancel it. */
+/** Before creation the request belongs to its draft (tab-state.ts `draftOf`). Switching readers must not cancel it. */
 type Opening = {
-  tab: number
+  from: number
   text: string
   settings: ChatSettings
   opened: (id: StoryId) => boolean
@@ -290,8 +299,8 @@ const follow = async (
     if (first) {
       if (frame.kind === "error") refusedOpening = frame
       if (frame.kind === "created") {
-        const { tab, settings, opened } = first
-        opening.delete(tab)
+        const { from, settings, opened } = first
+        opening.delete(from)
         first = undefined
         const active = opened(frame.conversation)
         if (!active || !mine(gen)) {
@@ -321,12 +330,13 @@ const follow = async (
   }
   if (first) {
     deltas.cancel()
-    const { tab, text } = first
-    opening.delete(tab)
+    const { from, text } = first
+    opening.delete(from)
     const strip = registry.get(tabs)
-    const origin = strip.list.find((t) => t.id === tab)
-    if (origin && !registry.get(homeDrafts)[tab]) setHomeDraft(tab, text)
-    if (strip.active === tab && origin?.chat === "draft") {
+    if (strip.list.some((t) => t.id === from || besideDraft(t.id) === from) && !registry.get(homeDrafts)[from])
+      setHomeDraft(from, text)
+    const at = activeOf(strip)
+    if (draftOf(at) === from && conversationOf(at) === "draft") {
       registry.set(failure, refusedOpening ?? { code: "connectionLost", message: "" })
       setLiveStructural(null)
       registry.set(outgoing, null)
@@ -389,7 +399,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   landed() // a line sent and left behind is the server's to settle
   registry.set(held, null)
   if (to === "draft") {
-    const pending = opening.get(registry.get(tabs).active)
+    const pending = opening.get(draftOf(activeOf(registry.get(tabs))))
     if (pending) registry.set(outgoing, { line: pending.text, revising: null })
     return
   }
@@ -424,9 +434,9 @@ export const reattach = (): Promise<void> => {
 /** The first line: the conversation opened in one step on the draft's settings; `opened` names it the moment the
  *  server has (the tab moves onto it then), before its turn has answered. */
 export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => boolean): Promise<void> => {
-  const tab = registry.get(tabs).active
-  if (opening.has(tab)) return Promise.resolve()
-  clearHomeDraft(tab)
+  const from = draftOf(activeOf(registry.get(tabs)))
+  if (opening.has(from)) return Promise.resolve()
+  clearHomeDraft(from)
   generation++
   activeDeltas?.cancel()
   activeDeltas = null
@@ -434,8 +444,8 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   setLiveStructural(null)
   registry.set(held, null)
   const s = storedChatSettings(settings)
-  const first = { tab, text: input.text, settings: s, opened }
-  opening.set(tab, first)
+  const first = { from, text: input.text, settings: s, opened }
+  opening.set(from, first)
   registry.set(outgoing, { line: input.text, revising: null })
   const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
   return follow((emit, signal) => wire.openChat(body, emit, signal), first)
@@ -459,14 +469,10 @@ export const stop = async (): Promise<void> => {
 }
 
 /** The player's answer to a question the run has open; the question leaves once the run says it was answered. */
-export const answer = async (a: Ask, reply: ChatAnswer | boolean): Promise<void> => {
+export const answer = async (a: Ask, reply: ChatAnswer): Promise<void> => {
   const h = registry.get(held)
   if (!h) return
-  await wire.answer(h.id, {
-    runId: a.runId,
-    ask: a.ask,
-    ...(typeof reply === "boolean" ? { kind: "approval", approve: reply } : reply),
-  })
+  await wire.answer(h.id, { runId: a.runId, ask: a.ask, ...reply })
 }
 
 /** A change of the open conversation's own (a name, a star, its settings), decided on the revision last read; its row

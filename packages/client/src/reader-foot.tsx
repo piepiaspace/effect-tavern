@@ -42,9 +42,13 @@ export const StageFailures = () => {
 }
 
 /** A run that failed (its stage and why, dismissed by the player) or whose stream was lost (read again on retry). */
-export const RunFailure = (props: { readonly error: Failure | null; readonly lost?: boolean }) => {
-  // the turn the run failed on, when it wrote one: what "analyze in free chat" binds the conversation to
+export const RunFailure = (props: {
+  readonly error: (Failure & { readonly node?: Node["id"] }) | null
+  readonly lost?: boolean
+}) => {
+  // the turn the run failed on: what "analyze in free chat" binds the conversation to
   const failedHead = useFailedHead()
+  const node = () => props.error?.node ?? failedHead()?.id
   return (
     <>
       <Show when={props.error}>
@@ -57,7 +61,10 @@ export const RunFailure = (props: { readonly error: Failure | null; readonly los
                 <Failed error={e()} />
               </span>
             </div>
-            <Show when={failedHead()}>{(n) => <Analyze node={n().id} />}</Show>
+            {/* a story's first turn is node 0 */}
+            <Show when={node() !== undefined}>
+              <Analyze node={node()!} />
+            </Show>
             <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
               <Close />
             </button>

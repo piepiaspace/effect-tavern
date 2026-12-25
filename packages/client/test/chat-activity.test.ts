@@ -1,7 +1,17 @@
 import assert from "node:assert/strict"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { test } from "vite-plus/test"
-import { chatIndex, describe, errorKey, groupTraceParts, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
+import { settledMs } from "../src/run-clock.ts"
+import {
+  chatIndex,
+  describe,
+  digest,
+  errorKey,
+  groupTraceParts,
+  now,
+  retiredDrafts,
+  type Names,
+} from "../src/chat-activity.ts"
 
 const table: Record<string, string> = {
   "card:ferry": "渡口",
@@ -194,6 +204,42 @@ test("groupTraceParts folds consecutive batchable calls without touching single 
   if (grouped[2].type === "batch") assert.equal(grouped[2].calls.length, 2)
   assert.equal(grouped[3].type, "tool-call")
   assert.equal(grouped[4].type, "tool-call")
+})
+
+test("a run's work is said once a kind, in its order, three at most, and only what went through", () => {
+  const said = (...calls: unknown[]) => digest(calls as never)
+  const apply = (kind: string) => call("config_apply", { target: { kind, id: "x" } })
+  assert.deepEqual(
+    said(
+      call("docs_search", {}),
+      call("docs_read", {}),
+      call("read_output", {}),
+      call("cards_draft", {}, {}, "failed"),
+    ),
+    { done: [{ key: "digest.docs" }], more: 0 },
+  )
+  assert.deepEqual(said(apply("persona"), apply("persona"), apply("pack")).done, [
+    { key: "digest.changedPersona" },
+    { key: "digest.changedPack" },
+  ])
+  const long = said(call("docs_list", {}), call("config_read", {}), call("world_act", {}), call("code_run", {}))
+  assert.deepEqual([long.done.length, long.more], [3, 1])
+  assert.deepEqual(said(call("someone_elses", {})).done, [{ key: "digest.tool", params: { name: "someone_elses" } }])
+  assert.deepEqual(said(), { done: [], more: 0 })
+})
+
+test("a run's clock starts from the work already on record, never the wait for the player", () => {
+  const ran = (ms?: number, waitMs?: number) => ({
+    type: "tool-call",
+    call: { ...(ms && { ms }), ...(waitMs && { waitMs }) },
+  })
+  const thought = (ms: number) => ({ type: "reasoning", text: "", ms })
+  const turn = (stats: object | undefined, ...steps: unknown[][]) =>
+    settledMs({ ...(stats && { stats }), steps: steps.map((parts) => ({ parts })) } as never)
+  assert.equal(turn(undefined), 0)
+  assert.equal(turn(undefined, [thought(300), ran(50, 9000)]), 350)
+  // a request that has ended carries its own thinking; the one under way does not yet
+  assert.equal(turn({ steps: 1, ms: 1000 }, [thought(300), ran(50)], [thought(200)]), 1250)
 })
 
 test("structured tool error codes map to short localized phrases", () => {

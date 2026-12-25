@@ -2,6 +2,7 @@ import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.t
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Show } from "solid-js"
+import { askAssistant } from "./chat-pages.ts"
 import { chatFailure } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -31,7 +32,17 @@ export const statusText = (turn: Pick<ChatTurn, "status" | "truncation">) => {
   }
 }
 
-export const ChatFault = (props: { fault: Fault | ChatFailure }) => {
+/** The codes that say all there is to say: the line is the player's to change, or to send again. */
+const PLAIN: ReadonlySet<string | undefined> = new Set(["rejected", "stale-revision", "connectionLost"])
+
+/** `analyze`: what the failure can be handed to Agent with (the playground's model), as a draft in a tab of its own that
+ *  carries the facts; sending it is the player's. */
+export const ChatFault = (props: { fault: Fault | ChatFailure; analyze?: string }) => {
+  const handOver = () => {
+    const { code, status, requestId, message, body } = props.fault
+    const said = [code, status && `HTTP ${status}`, requestId, message, body !== message && body].filter(Boolean)
+    void askAssistant(t("chat.analyzeFault", { model: props.analyze || t("settings.unset"), fault: said.join("\n") }))
+  }
   const target = (): "routing" | "providers" | undefined => {
     const code = props.fault.code
     if (code === "no-model") return "routing"
@@ -47,6 +58,11 @@ export const ChatFault = (props: { fault: Fault | ChatFailure }) => {
             {t(to() === "routing" ? "app.goDefaultModel" : "app.goProviders")}
           </button>
         )}
+      </Show>
+      <Show when={props.analyze !== undefined && !target() && !PLAIN.has(props.fault.code)}>
+        <button class="btn sm ghost" type="button" onClick={handOver}>
+          {t("chat.analyzeKey")}
+        </button>
       </Show>
       <Show when={props.fault.code === "upstream"}>
         <Tip class="icon sm" label={t("common.copy")} onClick={() => void copyText(message())}>

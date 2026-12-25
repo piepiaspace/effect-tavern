@@ -16,11 +16,13 @@ import {
   type SegmentMemo,
 } from "./chat-segments.ts"
 import type { Ask } from "./chat-state.ts"
-import { ApprovalCard, DraftCard, ReceiptCard } from "./chat-surfaces.tsx"
+import { useRunClock } from "./run-clock.ts"
+import { ApprovalCard, Decided, DraftCard, isApproval, ReceiptCard } from "./chat-surfaces.tsx"
 import {
   amiss,
   BatchRow,
   Body,
+  Digest,
   NowLine,
   RowFace,
   ThinkRow,
@@ -89,6 +91,8 @@ const Group = (props: {
   /** The run stands here: the label is what it is doing. */
   live: boolean
   held: ReadonlySet<string>
+  /** How long the run has worked, while it stands here. */
+  ms?: number
   onExpand?: () => void
 }) => {
   const names = useNames()
@@ -106,6 +110,8 @@ const Group = (props: {
       .map((p) => (p.type === "reasoning" ? p.text.trim() : ""))
       .filter(Boolean)
       .join("\n\n")
+  const thinking = () =>
+    took(props.chain.parts.reduce((ms, p) => ms + (p.type === "reasoning" ? (p.ms ?? 0) : 0), 0) || undefined)
   const failed = () => props.chain.calls.filter((c) => c.status === "failed").length
   const spent = () => took(props.chain.calls.reduce((ms, c) => ms + (c.ms ?? 0), 0) || undefined)
   // One fold whatever the passage grows into (a thought, then a call, then several): what the reader opened stays open.
@@ -131,20 +137,22 @@ const Group = (props: {
               </Match>
               <Match when={shape() === "thought"}>
                 <Model class="lead" aria-hidden="true" />
-                <span class="summary">{t("chain.thought")}</span>
+                <span class="summary">
+                  {thinking() ? t("chain.thoughtFor", { time: thinking()! }) : t("chain.thought")}
+                </span>
               </Match>
               <Match when={shape() === "many"}>
                 <span class="lead">
                   <ToolIcon name={props.chain.calls[0].name} />
                 </span>
-                <span class="summary">{t("chain.doneSteps", { n: props.chain.calls.length })}</span>
+                <Digest calls={props.chain.calls} />
                 <Show when={failed()}>{(n) => <span class="state">{t("trace.failed", { n: n() })}</span>}</Show>
                 <Show when={spent()}>{(time) => <span class="took">{time()}</span>}</Show>
               </Match>
             </Switch>
           }
         >
-          {(s) => <NowLine now={s()} />}
+          {(s) => <NowLine now={s()} ms={props.ms} />}
         </Show>
         <Caret class="caret" aria-hidden="true" />
       </CollapsibleTrigger>
@@ -200,8 +208,8 @@ const Group = (props: {
                         />
                       )}
                     </Match>
-                    <Match when={entry().type === "reasoning" && (entry() as { text: string }).text}>
-                      {(text) => <ThinkRow text={text()} onExpand={props.onExpand} />}
+                    <Match when={entry().type === "reasoning" && (entry() as { text: string; ms?: number })}>
+                      {(p) => <ThinkRow text={p().text} ms={p().ms} onExpand={props.onExpand} />}
                     </Match>
                   </Switch>
                 )}
@@ -238,6 +246,10 @@ export const ThoughtChain = (props: {
   const held = createMemo(() => new Set(asks().map((a) => a.question.toolCallId)), {
     equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
   })
+  const clock = useRunClock(
+    () => props.turn,
+    () => live() && !asks().length,
+  )
   return (
     <>
       <For each={segments()} keyed={false}>
@@ -260,8 +272,10 @@ export const ThoughtChain = (props: {
                       conv={props.conv}
                       live={live() && last()}
                       held={held()}
+                      ms={live() && last() ? clock() : undefined}
                       onExpand={props.onExpand}
                     />
+                    <Decided calls={chain().calls} alone={chain().parts.length === 1} />
                     <Artifacts calls={chain().calls.filter((c) => left().has(c.toolCallId))} />
                   </>
                 )}
@@ -273,15 +287,10 @@ export const ThoughtChain = (props: {
       <Show when={live() && !segments().length}>
         <NowLine
           now={asks().length ? { at: "gated", line: { orb: "listening", verb: "trace.tool" } } : { at: "asking" }}
+          ms={clock()}
         />
       </Show>
-      <For
-        each={asks().filter(
-          (a): a is Ask & { question: Extract<Ask["question"], { kind: "approval" }> } =>
-            a.question.kind === "approval",
-        )}
-        keyed={(a) => a.ask}
-      >
+      <For each={asks().filter(isApproval)} keyed={(a) => a.ask}>
         {(a) => <ApprovalCard ask={a()} call={calls().find((c) => c.toolCallId === a().question.toolCallId)} />}
       </For>
     </>

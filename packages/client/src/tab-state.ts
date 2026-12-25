@@ -35,16 +35,27 @@ export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: C
  *  reader's scroll as it was left. Every tab reads the one Reading in the slots (reading.ts); tabs.ts is the one
  *  writer of the list. A tab with neither a story, a card nor a chat is a home tab (home at the bottom of its stack).
  *  `chat` is the free chat the tab is on (#352): its id, "draft" for one whose first line is not sent yet (nothing is
- *  written until it is), none on a tab in no chat; a chat tab has no story (the reading slots stay empty under it). */
+ *  written until it is), none on a tab in no chat; a chat tab has no story (the reading slots stay empty under it).
+ *  `beside` is the conversation the workshop keeps next to the card (#370, workshop-companion.tsx): no part of the
+ *  address, so the story or the chat the workshop was opened from is where its Back still goes. */
 export interface Tab {
   id: number
   story: StoryId | null
   card: CardId | null
   chat: StoryId | "draft" | null
+  beside?: StoryId | "draft"
   page: Page
   under: (Page | PromptReturn)[]
   scroll?: number
 }
+const inWorkshop = (t: Pick<Tab, "page" | "under">) => t.page === "manuscript" || t.under.includes("manuscript")
+/** The conversation a tab has on the stage: beside the workshop while the tab is in it, else the chat it is on. */
+export const conversationOf = (t: Pick<Tab, "chat" | "beside" | "page" | "under">): Tab["chat"] =>
+  (inWorkshop(t) ? t.beside : undefined) ?? t.chat
+/** What a draft's unsent line and Run settings are kept under: the tab, and beside the workshop a place of its own, so
+ *  a line for the assistant never turns up in the tab's own composer. */
+export const besideDraft = (tab: number): number => -1 - tab
+export const draftOf = (t: Tab): number => (t.beside === "draft" && inWorkshop(t) ? besideDraft(t.id) : t.id)
 export type Tabs = { list: readonly Tab[]; active: number }
 /** A home tab: no story, no card; a card entered from it is pushed over its home (Back returns there), a story opened
  *  from it makes it that story's tab. */
