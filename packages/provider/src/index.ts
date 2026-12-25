@@ -1,4 +1,5 @@
 export * from "./call.ts"
+export * from "./utility.ts"
 export {
   CallCadenceRef,
   compileCache,

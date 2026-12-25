@@ -16,6 +16,7 @@ import {
   type ChatIncidentGrant,
   type ChatInput,
   type ChatSettings,
+  type ChatTurn,
 } from "@effect-tavern/runtime/src/chat.ts"
 import {
   ChatOpen,
@@ -37,6 +38,7 @@ import { CodeSandbox, ModelRouter } from "@effect-tavern/runtime/src/capabilitie
 import { routeModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { NodeId, type ObjectId, type RunId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ChatRow, Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
+import type { Log } from "@effect-tavern/runtime/src/log.ts"
 import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
@@ -46,7 +48,7 @@ import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
 import { NoChat, NoStory } from "./errors.ts"
 import { chatBackup, chatMarkdown, type ExportedChat } from "./export-chat.ts"
-import { chatTitles } from "./library-chat-titles.ts"
+import { chatTitles, type Titling } from "./library-chat-titles.ts"
 import type { connections } from "./library-connections.ts"
 import type { Logbook } from "./logbook.ts"
 import { readInput } from "./request-input.ts"
@@ -101,8 +103,8 @@ export const chatLibrary = ({
     id: StoryId | undefined
     /** Last known stored row metadata, updated on create/open/patch/sync so stream completion avoids extra DB reads. */
     meta: StoredChat | undefined
-    /** The turn it stood at when a title was last asked for by itself. */
-    titledAt?: NodeId | null
+    /** The turn and phase when a title was last asked for by itself. */
+    titledAt?: Titling["titledAt"]
     readonly session: ChatSession
     readonly gate: ReturnType<typeof gateOf>
   }
@@ -156,7 +158,7 @@ export const chatLibrary = ({
   const unwritten = (
     h: { meta: StoredChat | undefined },
     settings: ChatSettings,
-    created: (chat: StoredChat) => void,
+    created: (chat: StoredChat, log: Log<ChatTurn>) => void,
   ): ChatStore => {
     let real: ChatStore | undefined
     let own = storedChatSettings(settings)
@@ -169,7 +171,7 @@ export const chatLibrary = ({
         const { id: _id, parent: _parent, ...first } = node
         const { chat } = data.chats.create(own, first, filed?.bodies)
         real = data.chatStore(chat.id, logbook.traceLost, (summary) => applyCommitted(h, summary))
-        created(chat)
+        created(chat, log)
         if (filed?.calls.length) real.write(change, log, filed)
       },
       readBlobs: (hashes) => real?.readBlobs(hashes) ?? new Map(),
@@ -211,17 +213,18 @@ export const chatLibrary = ({
   const holder = (
     id: StoryId | undefined,
     meta: StoredChat | undefined,
-    store: (h: Holder, announce: (chat: StoredChat) => void) => ChatStore,
+    store: (h: Holder, announce: (chat: StoredChat, log: Log<ChatTurn>) => void) => ChatStore,
   ): Holder => {
     let fresh: StoryId | undefined
     const h = { id, meta } as { -readonly [K in keyof Holder]: Holder[K] }
     const clock = id === undefined ? revisionClock(tick) : clockOf(id)
     h.session = makeChatSession({
-      store: store(h, (chat) => {
+      store: store(h, (chat, log) => {
         h.id = fresh = chat.id
         h.meta = chat
         clocks.set(chat.id, clock)
         held.set(chat.id, h)
+        titles.auto(h, log)
       }),
       models: { resolve: (pair, onExchange) => conn.chatModel(pair, onExchange, `${epoch}-${h.id ?? "new"}`) },
       hat: conn.hat,

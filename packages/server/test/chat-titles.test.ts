@@ -3,7 +3,7 @@ import { test } from "vite-plus/test"
 // turn that lands, off the trace and without moving the conversation in its list; one request whoever asks; a name the
 // player gives while it runs stands; made again on asking; none is a silent null.
 import assert from "node:assert/strict"
-import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { fake, minEffort, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatTitled } from "@effect-tavern/runtime/src/api-chats.ts"
 import { cleanTitle, TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
 import { ModelId, ProviderId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -82,12 +82,11 @@ test("the secondary model titles a conversation after its first turn, untraced, 
       const row = await rowOf(base, id)
       assert.equal(row.title, "灯塔的写法")
       assert.equal(row.updated, synced?.chat.updated)
-      assert.deepEqual(
-        bodies.map((b) => b.model),
-        ["big", "small"],
-      )
-      assert.ok(JSON.stringify(bodies[1]).includes(JSON.stringify(TITLE_TASK).slice(1, -1)))
-      assert.equal(bodies[1].tools, undefined)
+      assert.deepEqual(new Set(bodies.map((b) => b.model)), new Set(["big", "small"]))
+      const titleBody = bodies.find((b) => b.model === "small")!
+      assert.ok(JSON.stringify(titleBody).includes(JSON.stringify(TITLE_TASK).slice(1, -1)))
+      assert.equal(titleBody.tools, undefined)
+      assert.equal(titleBody.reasoning_effort, undefined)
       assert.equal(data.chatCalls(id).get(run.seen.find((f) => f.kind === "change")!.node!.id).length, 1)
       // it has one now: asking again asks no model
       assert.equal(await ask(base, id, { auto: true }), "灯塔的写法")
@@ -146,48 +145,81 @@ test("asked by hand a title is made again over the one it has, the conversation'
   })
 })
 
-test("a model that gives no title is asked twice, then the conversation stays untitled until its next turn", async () => {
-  const { lib, asked } = chats((n) => ({ text: n <= 2 ? "“ ”" : "灯塔" }))
+test("the first title runs concurrently with the main model without waiting for its reply", async () => {
+  const holdMain = Promise.withResolvers<void>()
+  const asked: FakeCall[] = []
+  const model = fake(async (o) => {
+    if (titling(o)) {
+      asked.push(o)
+      return { text: "灯塔构思" }
+    }
+    await holdMain.promise
+    return { text: "好的，慢慢写。" }
+  })
+  const lib = library({ data: open(":memory:"), model: () => model })
+  await withServer(lib, async (base) => {
+    const run = sse(await post(`${base}/chats`, { input: { text: "帮我构思一座灯塔" } }))
+    const { conversation: id } = await run.until("created")
+    // Main model is still blocked; the title lands from the first user prompt alone.
+    assert.equal(await ask(base, id, { auto: true }), "灯塔构思")
+    assert.equal((await rowOf(base, id)).title, "灯塔构思")
+    assert.equal(asked.length, 1)
+    const prompt = JSON.stringify(asked[0].prompt.at(-1))
+    assert.match(prompt, /帮我构思一座灯塔/)
+    assert.doesNotMatch(prompt, /<assistant>/)
+    holdMain.resolve()
+    await run.rest()
+    // Settling the turn does not ask again once the concurrent title landed.
+    assert.equal(asked.length, 1)
+  })
+})
+
+test("minEffort disables thinking on native protocols and steps down only explicit effort on openai-compatible", () => {
+  assert.equal(minEffort({ format: "anthropic" }), "off")
+  assert.equal(minEffort({ format: "anthropic", effort: "high" }), "off")
+  assert.equal(minEffort({ format: "gemini" }), "off")
+  assert.equal(minEffort({ format: "gemini", effort: "high" }), "off")
+  assert.equal(minEffort({ format: "openai-compatible" }), undefined)
+  assert.equal(minEffort({ format: "openai-compatible", effort: "off" }), undefined)
+  assert.equal(minEffort({ format: "openai-compatible", effort: "high" }), "low")
+})
+
+test("a model that gives no title retries once after the turn settles, then waits until the next turn", async () => {
+  const { lib, asked } = chats((n) => ({ text: n <= 4 ? "“ ”" : "灯塔" }))
   await withServer(lib, async (base) => {
     const id = await begun(base)
     assert.equal(await ask(base, id, { auto: true }), null)
-    assert.equal(await ask(base, id, { auto: true }), null) // the same turn is not asked about again
-    assert.equal(asked.length, 2)
+    assert.equal(await ask(base, id, { auto: true }), null) // the settled turn is not asked about again
+    assert.equal(asked.length, 4) // 2 attempts on pending open + 2 attempts on settled fallback
     await sse(await post(`${base}/chats/${id}/commands`, { kind: "send", input: { text: "继续" } })).rest()
     assert.equal(await ask(base, id, { auto: true }), "灯塔")
   })
 })
 
-test("a run that wrote nothing is given no title, and a conversation deleted takes its request with it", async () => {
+test("a conversation deleted takes its in-flight title request with it", async () => {
   const held = Promise.withResolvers<void>()
-  const titles: FakeCall[] = []
   const model = fake(async (o) => {
     if (titling(o)) {
-      titles.push(o)
       await held.promise
       return { text: "晚到的名字" }
     }
-    if (JSON.stringify(o.prompt).includes("失败")) throw new Error("upstream refused")
     return { text: "好的" }
   })
   const lib = library({ data: open(":memory:"), model: () => model })
   await withServer(lib, async (base) => {
-    const failed = await begun(base, "失败")
-    assert.equal(await ask(base, failed, { auto: true }), null)
-    assert.equal(await ask(base, failed, {}), null)
-    assert.equal(titles.length, 0)
     const gone = await begun(base)
     const late = ask(base, gone, { auto: true })
     await rowOf(base, gone)
     assert.equal((await fetch(`${base}/chats/${gone}`, { method: "DELETE" })).status, 200)
     assert.equal(await late, null)
-    const next = await begun(base, "失败") // may take the deleted one's id
-    held.resolve()
+    const next = await begun(base, "新问题")
     assert.equal((await rowOf(base, next)).title, null)
+    held.resolve()
+    assert.equal(await ask(base, next, { auto: true }), "晚到的名字")
   })
 })
 
-test("a title reads what was said and the tools used, and an answer becomes a title or nothing", async () => {
+test("a manual retitle reads what was said and the tools used, and an answer becomes a title or nothing", async () => {
   const asked: FakeCall[] = []
   let step = 0
   const model = fake((o) => {
@@ -197,7 +229,8 @@ test("a title reads what was said and the tools used, and an answer becomes a ti
   await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
     const id = await begun(base, "看看配置")
     await ask(base, id, { auto: true })
-    const said = JSON.stringify(asked[0].prompt.at(-1))
+    await ask(base, id, {})
+    const said = JSON.stringify(asked.at(-1)!.prompt.at(-1))
     assert.match(said, /看看配置/)
     assert.match(said, /\[tools: config_read\]/)
     assert.ok(!said.includes("长".repeat(501)), "each side is cut short")

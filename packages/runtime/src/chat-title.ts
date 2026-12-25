@@ -2,7 +2,8 @@
 // told, and its answer made a title or refused. No hat, no tools, and no cache written: the call runs outside a
 // session's cadence, so it is a `oneshot` (provider cache.ts). When it is asked and where the title goes is the host's
 // (server library-chats.ts).
-import { text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import { utilityText } from "@effect-tavern/provider/src/utility.ts"
 import { Effect } from "effect"
 import { chatTurnProse, chatTurnWrote, type ChatTurn } from "./chat.ts"
 import { attachmentExcerpt, type PromptInput } from "./prompt-input.ts"
@@ -12,6 +13,7 @@ const TITLE_CHARS = 60
 /** The latest turns read beside the first, when a long conversation is titled again. */
 const LATEST = 2
 const ATTEMPTS = 2
+const TIMEOUT = "15 seconds"
 
 export const TITLE_TASK = `Name the conversation below for a list of conversations.
 
@@ -39,9 +41,12 @@ const answered = (turn: ChatTurn) => {
   return cut([...(tools.length ? [`[tools: ${[...new Set(tools)].join(", ")}]`] : []), chatTurnProse(turn)].join("\n"))
 }
 
-/** The turns a title can be made from: over, with something written. */
+const hasAnswer = (turn: ChatTurn): boolean =>
+  turn.status !== "pending" && turn.status !== "failed" && chatTurnWrote(turn)
+
+/** The turns a title can be made from: completed turns with a reply, or an in-flight turn that already has user input. */
 export const titledTurns = (path: readonly ChatTurn[]): ChatTurn[] =>
-  path.filter((t) => t.status !== "pending" && t.status !== "failed" && chatTurnWrote(t))
+  path.filter((t) => hasAnswer(t) || (t.status === "pending" && asked(t.input) !== ""))
 
 export const titleMessages = (turns: readonly ChatTurn[]): Message[] => [
   { role: "system", content: TITLE_TASK },
@@ -49,8 +54,10 @@ export const titleMessages = (turns: readonly ChatTurn[]): Message[] => [
     role: "user",
     content: [
       "<conversation>",
-      ...[...turns.slice(0, 1), ...turns.slice(1).slice(-LATEST)].map(
-        (t) => `<user>\n${asked(t.input)}\n</user>\n<assistant>\n${answered(t)}\n</assistant>`,
+      ...[...turns.slice(0, 1), ...turns.slice(1).slice(-LATEST)].map((t) =>
+        hasAnswer(t)
+          ? `<user>\n${asked(t.input)}\n</user>\n<assistant>\n${answered(t)}\n</assistant>`
+          : `<user>\n${asked(t.input)}\n</user>`,
       ),
       "</conversation>",
     ].join("\n"),
@@ -94,17 +101,12 @@ export const cleanTitle = (raw: string): string | null => {
   return /[\p{L}\p{N}]/u.test(title) && !VAGUE.has(title.toLowerCase()) ? title : null
 }
 
-/** A title for the conversation `turns` are of, or null when no attempt gave one. A connection that names an effort is
- *  asked for less of it; one that names none is sent none, since not every model takes one. */
+/** A title for the conversation `turns` are of, or null when no attempt gave one. */
 export const askTitle = (model: Model, turns: readonly ChatTurn[]): Effect.Effect<string | null> =>
-  text(model, titleMessages(turns), {
-    name: "title",
-    maxRetries: 0,
-    ...(model.effort && { effort: model.effort === "off" ? "off" : "low" }),
-  }).pipe(
+  utilityText(model, titleMessages(turns), { name: "title" }).pipe(
     Effect.map((reply) => cleanTitle(reply.text)),
     Effect.filterOrFail((title) => title !== null),
-    Effect.timeout("20 seconds"),
+    Effect.timeout(TIMEOUT),
     Effect.retry({ times: ATTEMPTS - 1 }),
     Effect.orElseSucceed(() => null),
   )

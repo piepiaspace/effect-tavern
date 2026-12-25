@@ -3,12 +3,13 @@
 // line never waits for a title, and off the trace, so the turn's requests stay the turn's. One request at a time for a
 // chat, whoever asks: the rest join it. A title lands only over the one it was asked over, so a name the player gives
 // meanwhile stands.
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatTitled } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatSession } from "@effect-tavern/runtime/src/chat-session.ts"
 import { askTitle, titledTurns } from "@effect-tavern/runtime/src/chat-title.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { StoredChat } from "@effect-tavern/runtime/src/library.ts"
-import { path } from "@effect-tavern/runtime/src/log.ts"
+import { path, type Log } from "@effect-tavern/runtime/src/log.ts"
 import { Cause, Effect, Exit, Fiber } from "effect"
 import type { Data } from "./data.ts"
 import type { connections } from "./library-connections.ts"
@@ -18,8 +19,8 @@ export interface Titling {
   readonly id: StoryId | undefined
   meta: StoredChat | undefined
   readonly session: ChatSession
-  /** The turn it stood at when a title was last asked for by itself. */
-  titledAt?: NodeId | null
+  /** The turn and phase (`pending` on send vs `settled` after completion) when a title was last asked for by itself. */
+  titledAt?: { readonly at: NodeId | null; readonly phase: "pending" | "settled" }
 }
 interface Asking {
   /** The title it may replace; null: none. */
@@ -40,9 +41,9 @@ export const chatTitles = ({
   opened: (id: StoryId) => Titling | undefined
 }) => {
   const asking = new Map<StoryId, Asking>()
-  /** Asks for a title; undefined when no turn of the conversation has landed. */
-  const ask = (id: StoryId, session: ChatSession, over: string | null): Asking | undefined => {
-    const turns = titledTurns(path(session.log))
+  /** Asks for a title; undefined when the conversation has no titleable turns yet. */
+  const ask = (id: StoryId, log: Log<ChatTurn>, over: string | null): Asking | undefined => {
+    const turns = titledTurns(path(log))
     if (!turns.length) return undefined
     const task: Asking = { over }
     asking.set(id, task)
@@ -67,13 +68,17 @@ export const chatTitles = ({
     )
     return task
   }
-  /** A title for a chat with none, asked once for each turn it stands at: a model that gave none is asked again after
-   *  the next. */
-  const auto = (h: Titling): Asking | undefined => {
-    const at = h.session.log.head
-    if (h.id === undefined || !h.meta || h.meta.title !== null || h.titledAt === at) return undefined
-    const task = asking.get(h.id) ?? ask(h.id, h.session, null)
-    if (task) h.titledAt = at
+  /** A title for a chat with none: started concurrently on the first pending user turn, and retried once with the
+   *  settled turn if that attempt yielded nothing (and again after later turns). */
+  const auto = (h: Titling, log: Log<ChatTurn> = h.session.log): Asking | undefined => {
+    const at = log.head
+    const phase = at !== null && log.nodes.get(at)?.status === "pending" ? "pending" : "settled"
+    if (h.id === undefined || !h.meta || h.meta.title !== null) return undefined
+    const running = asking.get(h.id)
+    if (running) return running
+    if (h.titledAt?.at === at && h.titledAt.phase === phase) return undefined
+    const task = ask(h.id, log, null)
+    if (task) h.titledAt = { at, phase }
     return task
   }
   return {
@@ -85,7 +90,7 @@ export const chatTitles = ({
       if (byItself && standing !== null) return { title: standing }
       const running = asking.get(id)
       if (running && !byItself) running.over = standing
-      const task = running ?? (byItself ? auto(h) : ask(id, h.session, standing))
+      const task = running ?? (byItself ? auto(h) : ask(id, h.session.log, standing))
       if (!task?.fiber) return { title: null }
       const exit = await Effect.runPromise(Fiber.await(task.fiber))
       return { title: Exit.isSuccess(exit) ? exit.value : null }

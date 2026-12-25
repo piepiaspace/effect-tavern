@@ -19,7 +19,7 @@ import {
   type BoundDecision,
   listModels,
   plan,
-  text,
+  utilityText,
   secretType,
   secretView,
   type Connection,
@@ -430,9 +430,10 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
         })
       },
       /** Minimal requests, each a Probe (a completed probe is one whatever it found; what throws here is the provider's
-       *  configuration: no key, no endpoint, a bad URL). With a model, one request for a short answer using the model's
-       *  own format and settings (no effort override, no ceiling but the entry's own). Without, the listing from every endpoint the provider has: one request per distinct listing
-       *  URL (two formats on one address share a probe, sent under the default format's auth), the default's first. */
+       *  configuration: no key, no endpoint, a bad URL). With a model, one single-shot `utilityText` request for a
+       *  short answer using the model's format and lowest safe reasoning effort (no ceiling beyond the entry's own).
+       *  Without, the listing from every endpoint the provider has: one request per distinct listing URL (two formats
+       *  on one address share a probe, sent under the default format's auth), the default's first. */
       test: async (id: string, model?: string): Promise<Probe[]> => {
         const p = providerOf(id)
         if (model !== undefined) {
@@ -440,9 +441,9 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
           return [
             await probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
               const failed = await Effect.runPromise(
-                text(bind(c, { onTrace, fetch: network(c) }), [{ role: "user", content: "Hi" }]).pipe(
-                  Effect.match({ onFailure: (e) => e, onSuccess: () => undefined }),
-                ),
+                utilityText(bind(c, { onTrace, fetch: network(c) }), [{ role: "user", content: "Hi" }], {
+                  name: "probe",
+                }).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
               )
               if (failed) throw failed
             }),

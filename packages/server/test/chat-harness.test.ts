@@ -6,7 +6,7 @@ import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
-import { call, post, sse, turns } from "./chat-driver.ts"
+import { call, post, sse, titling, turns } from "./chat-driver.ts"
 import { withServer } from "./helpers.ts"
 
 const card = {
@@ -238,7 +238,8 @@ test("mode is locked after creation, and Playground and Agent isolate their prom
 
 test("first-turn upstream failure keeps mode locked and retries node 0 in place", async () => {
   let calls = 0
-  const model = fake(() => {
+  const model = fake((o) => {
+    if (titling(o)) return { text: "First line" }
     if (++calls === 1) throw Object.assign(new Error("upstream 500"), { name: "AI_APICallError", statusCode: 500 })
     return { text: "recovered" }
   })

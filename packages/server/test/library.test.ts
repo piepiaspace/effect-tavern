@@ -749,8 +749,8 @@ test("Listings and probes against a stub upstream that speaks openai-compatible:
     const thinking = { id: ModelId.make("m"), effort: "high" as const }
     put({ models: [thinking] })
     const asked = await lib.providers.test("relay", "m")
-    // the probe respects the entry's own effort and names no ceiling of its own
-    assert.deepEqual([bodies.at(-1)!.max_tokens, bodies.at(-1)!.reasoning_effort], [undefined, "high"])
+    // the probe steps explicit effort down via `utilityText` (`minEffort`) and names no ceiling of its own
+    assert.deepEqual([bodies.at(-1)!.max_tokens, bodies.at(-1)!.reasoning_effort], [undefined, "low"])
     assert.deepEqual(
       [asked.length, asked[0].formats, asked[0].url, asked[0].method, asked[0].status, asked[0].ok],
       [1, ["openai-compatible"], `${up}/v1/chat/completions`, "POST", 200, true],

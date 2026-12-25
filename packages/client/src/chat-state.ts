@@ -282,6 +282,7 @@ const follow = async (
         const { from, settings, opened } = first
         opening.delete(from)
         first = undefined
+        void firstTitle(frame.conversation)
         const active = opened(frame.conversation)
         if (!active || !mine(gen)) {
           ctl.abort()
