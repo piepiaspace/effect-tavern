@@ -19,7 +19,7 @@ import {
   mediaFocusError,
 } from "./media.ts"
 import { lintNames } from "./lint-names.ts"
-import { warnsShortStatePrompt } from "./lint-semantic.ts"
+import { semanticLint } from "./semantic-lint.ts"
 import { HOLE } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
@@ -354,49 +354,6 @@ const bgmShapeOk = (t: Theater) => {
 
 const rules: Rule[] = [
   lintNames,
-  (card, compiled) => {
-    const out: Diagnostic[] = []
-    for (const e of card.lore) {
-      if (e.enabled === false || e.activation === "always" || e.access?.model === false) continue
-      if (
-        e.judge &&
-        !/[?？]|^(whether|is|are|does|do|can|could|would|should|has|have)\b/i.test(e.judge.trim()) &&
-        !/[是否能会有？?]/u.test(e.judge)
-      )
-        out.push({
-          rule: "lore-judge-not-question",
-          level: "warn",
-          path: `lore.${e.id}.judge`,
-          message: "on-demand judge may not be phrased as a yes/no relevance question",
-        })
-      if (e.summary) {
-        const trigger = /(?:当.{0,30}(?:提到|说|出现|触发)|trigger\s+when|when\s+the\s+user\s+mentions)/iu.test(
-          e.summary,
-        )
-        if (trigger || (e.title?.trim() && e.summary.trim() === e.title.trim()))
-          out.push({
-            rule: "lore-summary-risk",
-            level: "warn",
-            path: `lore.${e.id}.summary`,
-            message: trigger
-              ? "summary describes trigger mechanics; describe the knowledge this entry contains"
-              : "summary repeats its title; describe the entry's content or scope",
-          })
-      }
-    }
-    for (const f of compiled.listFields()) {
-      const prompt = f.annotations.prompt?.trim()
-      if (prompt && warnsShortStatePrompt(prompt))
-        out.push({
-          rule: "state-prompt-baseline",
-          level: "warn",
-          path: `${fieldPath(compiled, f.pointer)}.x-prompt`,
-          message:
-            "short state prompt may omit the instruction to keep the current value when the turn does not mention a change",
-        })
-    }
-    return out
-  },
   // `state`, `lore`, `derived` and `meta` are the namespaces a Cond reads (cond.ts): a field so named is never reached.
   (card) =>
     Object.keys(obj(card.state?.schema.properties) ?? {})
@@ -757,6 +714,7 @@ const rules: Rule[] = [
       return out
     }),
   conditionLint,
+  (card, compiled) => semanticLint(card, compiled, (pointer) => fieldPath(compiled, pointer)),
   viewLint,
   // The narrator never sees a number: a field next to a digit or a comparison in the text is a band written as prose.
   (card, compiled) =>

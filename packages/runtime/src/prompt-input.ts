@@ -5,6 +5,7 @@ import { ObjectId, ResourceId } from "./ids.ts"
 export const MAX_TURN_ATTACHMENT_BYTES = 8 * 1024 * 1024 // 8 MiB UTF-8 total per turn
 export const MAX_ATTACHMENTS_PER_TURN = 8
 export const MAX_HISTORY_ATTACHMENT_BYTES = 65_536 // 64 KiB UTF-8 inline budget for past turns
+export const MAX_AGENT_LINE_ATTACHMENT_BYTES = 16 * 1024 // 16 KiB UTF-8 inline budget of one Agent line
 export const LONG_PASTE_CHAR_THRESHOLD = 1_000
 export const LONG_PASTE_LINE_THRESHOLD = 20
 

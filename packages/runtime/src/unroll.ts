@@ -1,3 +1,6 @@
+// Reading a SillyTavern card (#31, #375): the card a file holds, and a V2/V3 card unrolled into the document ST's own
+// assembly would produce, each block with the place in the card it was read from. `tavern card unroll`, the catalog's
+// `cards.unroll` and the composer's dropped pictures all read cards here. It writes none, and it runs in a browser.
 type Raw = Record<string, unknown>
 type Entry = Raw & {
   name?: string
@@ -26,37 +29,67 @@ export type Unrolled = {
   disabled: Block[]
   macros: string[]
   extensions: string[]
-  creatorNotes?: string
   creator?: string
   characterVersion?: string
   tags: string[]
 }
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10]
+const isPng = (bytes: Uint8Array) => PNG.every((b, i) => bytes[i] === b)
+const latin1 = (bytes: Uint8Array): string => new TextDecoder("latin1").decode(bytes)
 
-/** A card file's bytes → the card JSON. PNG: the `ccv3` tEXt chunk if present, else `chara`; CRCs are not checked. */
-export const parseCard = (bytes: Uint8Array): CardFile => {
-  if (!PNG.every((b, i) => bytes[i] === b)) return JSON.parse(new TextDecoder().decode(bytes))
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const texts = new Map<string, string>()
-  for (let at = 8; at + 8 <= bytes.length;) {
-    const length = view.getUint32(at)
-    if (length > bytes.length - at - 12) throw new Error("malformed PNG chunk length")
-    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8))
-    const data = bytes.subarray(at + 8, at + 8 + length)
-    if (type === "tEXt") {
-      const nul = data.indexOf(0)
-      texts.set(
-        new TextDecoder("latin1").decode(data.subarray(0, nul)),
-        new TextDecoder("latin1").decode(data.subarray(nul + 1)),
-      )
-    }
-    if (type === "IEND") break
-    at += 12 + length
+/** A text chunk's keyword and its text, still bytes; none for a chunk that is compressed or cut short. */
+const textOf = (type: string, data: Uint8Array): { keyword: string; text: Uint8Array } | undefined => {
+  const end = data.indexOf(0)
+  if (end < 0) return undefined
+  const keyword = latin1(data.subarray(0, end)).toLowerCase()
+  if (type === "tEXt") return { keyword, text: data.subarray(end + 1) }
+  // iTXt: a compression flag and method, then a language tag and a translated keyword, each closed by a NUL
+  const language = data.indexOf(0, end + 3)
+  const translated = language < 0 ? -1 : data.indexOf(0, language + 1)
+  return data[end + 1] !== 0 || translated < 0 ? undefined : { keyword, text: data.subarray(translated + 1) }
+}
+
+const jsonOf = (base64: Uint8Array): string | undefined => {
+  try {
+    const bytes = Uint8Array.from(atob(latin1(base64)), (c) => c.charCodeAt(0))
+    const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    const card: unknown = JSON.parse(json)
+    return typeof card === "object" && card !== null && !Array.isArray(card) ? json : undefined
+  } catch {
+    return undefined
   }
-  const text = texts.get("ccv3") ?? texts.get("chara")
-  if (text === undefined) throw new Error("no ccv3 or chara tEXt chunk in the PNG")
-  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0))))
+}
+
+/** The JSON of the card a picture carries, exactly as the picture holds it: a PNG text chunk named `ccv3` (or `chara`,
+ *  the older spec) in base64. None in a plain picture, or in bytes that are no PNG. Only the chunks are walked, as far
+ *  as they go; the picture is never decoded and no checksum is read. */
+export const pngCard = (bytes: Uint8Array): string | undefined => {
+  if (!isPng(bytes)) return undefined
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const found = new Map<string, string>()
+  // a chunk: its length, its type, its data, its checksum
+  let at = PNG.length
+  while (at + 12 <= bytes.length) {
+    const start = at + 8
+    const end = start + view.getUint32(at)
+    if (end + 4 > bytes.length) break
+    const type = latin1(bytes.subarray(at + 4, start))
+    const chunk = type === "tEXt" || type === "iTXt" ? textOf(type, bytes.subarray(start, end)) : undefined
+    if (chunk && (chunk.keyword === "ccv3" || chunk.keyword === "chara") && !found.has(chunk.keyword)) {
+      const json = jsonOf(chunk.text)
+      if (json !== undefined) found.set(chunk.keyword, json)
+    }
+    at = end + 4
+  }
+  return found.get("ccv3") ?? found.get("chara")
+}
+
+/** A card file's bytes, a picture or JSON, as the card. */
+export const parseCard = (bytes: Uint8Array): CardFile => {
+  const json = isPng(bytes) ? pngCard(bytes) : new TextDecoder().decode(bytes)
+  if (json === undefined) throw new Error("no readable ccv3 or chara card in the PNG")
+  return JSON.parse(json)
 }
 
 // ST's extension numbers (world-info.js): position, role, selectiveLogic.
@@ -112,6 +145,15 @@ export const examples = (raw: string, user: string, char: string) => {
     })
 }
 
+const block = (kind: string, heading: string, text: string, sourcePath: string): Block => ({
+  kind,
+  heading,
+  text,
+  sourcePath,
+  chars: text.length,
+  bytes: new TextEncoder().encode(text).length,
+})
+
 export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?: string } = {}): Unrolled => {
   if (card.spec !== "chara_card_v2" && card.spec !== "chara_card_v3")
     throw new Error(`not a V2/V3 card (spec: ${card.spec ?? "none"}); V1 cards are not handled`)
@@ -125,7 +167,6 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
   const macros = new Set<string>()
   const expand = (s: unknown) => {
     const raw = typeof s === "string" ? s : ""
-    for (const m of raw.matchAll(/\{\{[^{}]*\}\}/g)) macros.add(m[0])
     const out = options.expandMacros
       ? raw.replace(/\{\{char\}\}/gi, char).replace(/\{\{user\}\}/gi, options.user ?? "User")
       : raw
@@ -164,23 +205,13 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
   const entryBlock = (e: (typeof entries)[number]): Block => {
     const m = e.meta
     const where = m.position === "at_depth" ? `at_depth ${m.depth} ${m.role}` : m.position
-    return {
-      kind: "entry",
-      heading: `${where} · ${m.name} (${m.constant ? "constant" : "selective"}, order ${m.order})`,
-      text: expand(e.content),
-      sourcePath: `/data/character_book/entries/${e.sourceIndex}`,
-      chars: expand(e.content).length,
-      bytes: new TextEncoder().encode(expand(e.content)).length,
-      entry: m,
-    }
+    const heading = `${where} · ${m.name} (${m.constant ? "constant" : "selective"}, order ${m.order})`
+    return { ...block("entry", heading, expand(e.content), `/data/character_book/entries/${e.sourceIndex}`), entry: m }
   }
   const live = entries.filter((e) => e.enabled)
   const at = (...ps: string[]) => live.filter((e) => ps.includes(e.meta.position)).map(entryBlock)
-  const field = (kind: string, value: unknown, sourcePath = `/data/${kind}`): Block[] => {
-    if (typeof value !== "string" || !value.trim()) return []
-    const text = expand(value)
-    return [{ kind, heading: kind, text, sourcePath, chars: text.length, bytes: new TextEncoder().encode(text).length }]
-  }
+  const field = (kind: string, value: unknown, sourcePath = `/data/${kind}`): Block[] =>
+    typeof value === "string" && value.trim() ? [block(kind, kind, expand(value), sourcePath)] : []
   // The Author's Note sits at ST's default depth 4, its top before its bottom; other positions without a depth sort last.
   const an = ["an_top", "an_bottom"]
   const deep = (m: (typeof entries)[number]["meta"]) => m.depth ?? (an.includes(m.position) ? 4 : -1)
@@ -199,14 +230,10 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
     ...at("em_top"),
     ...examples(expand(data.mes_example), options.user ?? "User", char)
       .filter((ms) => ms.length)
-      .map((ms, i) => ({
-        kind: "mes_example",
-        heading: `mes_example ${i + 1}`,
-        text: ms.map((m) => `${m.role}: ${m.text}`).join("\n"),
-        sourcePath: "/data/mes_example",
-        chars: ms.map((m) => `${m.role}: ${m.text}`).join("\n").length,
-        bytes: new TextEncoder().encode(ms.map((m) => `${m.role}: ${m.text}`).join("\n")).length,
-      })),
+      .map((ms, i) => {
+        const text = ms.map((m) => `${m.role}: ${m.text}`).join("\n")
+        return block("mes_example", `mes_example ${i + 1}`, text, "/data/mes_example")
+      }),
     ...at("em_bottom"),
     ...field("first_mes", data.first_mes),
     ...((data.alternate_greetings ?? []) as unknown[]).flatMap((g, i) =>

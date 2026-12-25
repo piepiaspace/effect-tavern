@@ -218,6 +218,23 @@ runBrowserFixture(async ({ check, post }) => {
   view.remove()
   await emptyTray()
 
+  // A menu, a popover or a toast may stand over the middle of a tall box; the page is still in use, and the file the box's.
+  await type(scroll(12))
+  const over = Object.assign(document.createElement("div"), { popover: "manual", textContent: "a menu" })
+  const { left, top, width, height } = frame.getBoundingClientRect()
+  over.style.cssText = `inset:auto;margin:0;left:${left}px;top:${top}px;width:${width}px;height:${height}px`
+  document.body.append(over)
+  over.showPopover()
+  const middle = middleOf(frame)
+  check(document.elementFromPoint(middle.x, middle.y) === over, "a popover covers the middle of the box")
+  await carry.over(page0, FIVE)
+  check(lit() === "dragging", `the box still answers the drag: ${lit()}`)
+  await carry.drop(page0, FIVE)
+  check(await until(() => heldCount() === 5), `and takes the files: ${titles()}`)
+  over.remove()
+  await emptyTray()
+  await type("")
+
   // A picture from SillyTavern goes with the line as the card inside it; one with no card in it is only a picture.
   const V3 = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "雨夜渡口", first_mes: "「上船吧。」" } }
   await carry.over(page0, { "渡口.png": pngOf() })

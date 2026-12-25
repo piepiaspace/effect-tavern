@@ -4,8 +4,8 @@
 // Prompt Tree previews it (its routing's model, hat and wire), for a model drafting or debugging a card in a conversation.
 import { Effect, Option, Schema } from "effect"
 import { validateCard } from "../author.ts"
-import type { Card } from "../card.ts"
-import { CardId } from "../ids.ts"
+import { fictionGate, loreGate, type Card } from "../card.ts"
+import { CardId, ObjectId } from "../ids.ts"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { defineOp, shelfPort, type OpContext } from "./op.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
@@ -13,8 +13,7 @@ import { PreviewScene } from "../preview-request.ts"
 import { PackUnder, PersonaUnder, RequestSize, requestSize } from "../preview-under.ts"
 import { policy } from "../lore.ts"
 import { compileState } from "../state.ts"
-import { unroll } from "../unroll.ts"
-import { ObjectId } from "../ids.ts"
+import { type Block, unroll } from "../unroll.ts"
 
 /** A diagnostic of the card gate as the catalog answers it; `info` says what the gate did not look at. */
 export const Diagnostic = Schema.Struct({
@@ -33,73 +32,70 @@ export const verdict = (diagnostics: readonly Diagnostic[]) => {
   return { ok: errors === 0, errors, warnings, diagnostics: [...diagnostics] }
 }
 
-/** What the gate reads of a card's views is their declaration and their scripts' syntax: a page never draws here and
- *  no type is checked, which `ok` alone does not say. */
+/** Lore a turn's lookup model may bring in, and state its record model writes: what no static check has seen at work. */
+const looksUp = (card: Card) =>
+  card.lore.some((entry) => {
+    const { activation, access } = policy("card", entry)
+    return entry.enabled !== false && activation === "on_demand" && access.model
+  })
+const records = (card: Card) =>
+  !!card.state &&
+  compileState(card.state, false)
+    .listFields()
+    .some((field) => !!field.annotations.prompt)
+
+/** What the gate did not run of a card, which `ok` alone does not say: a page never draws here and no model is asked. */
 export const unchecked = (card: Card | undefined): Diagnostic[] => {
   if (!card) return []
-  const diagnostics: Diagnostic[] = []
-  if (card.views?.length)
-    diagnostics.push({
-      rule: "views-not-run",
-      level: "info",
-      path: "views",
-      message:
-        "the views were read as declared and their scripts parsed, never run: no page drew and no type was checked, so ok says nothing of how they draw; they draw only in a story",
-    })
-  const onDemand = card.lore.filter((entry) => {
-    const p = policy("card", entry)
-    return entry.enabled !== false && p.activation === "on_demand" && p.access.model
-  })
-  if (onDemand.length)
-    diagnostics.push({
-      rule: "lookup-not-run",
-      level: "info",
-      path: "lore",
-      message:
-        "static validation checked on-demand lore structure, but did not run the model-driven lookup that selects entries on a live turn",
-    })
-  const writableState =
-    card.state &&
-    compileState(card.state, false)
-      .listFields()
-      .some((field) => !!field.annotations.prompt)
-  if (writableState)
-    diagnostics.push({
-      rule: "record-not-run",
-      level: "info",
-      path: "state",
-      message:
-        "static validation checked state schema and initial values, but did not run model-driven record extraction against prose",
-    })
-  return diagnostics
+  const unrun = (rule: string, path: string, message: string): Diagnostic => ({ rule, level: "info", path, message })
+  return [
+    ...(card.views?.length
+      ? [
+          unrun(
+            "views-not-run",
+            "views",
+            "the views were read as declared and their scripts parsed, never run: no page drew and no type was checked, so ok says nothing of how they draw; they draw only in a story",
+          ),
+        ]
+      : []),
+    ...(looksUp(card)
+      ? [
+          unrun(
+            "lookup-not-run",
+            "lore",
+            "the on-demand lore was checked as declared, never looked up: ok says nothing of whether a turn's lookup model finds the right entries",
+          ),
+        ]
+      : []),
+    ...(records(card)
+      ? [
+          unrun(
+            "record-not-run",
+            "state",
+            "the state's schema and initial values were checked, its x-prompt never read by a model: ok says nothing of what record writes from the prose",
+          ),
+        ]
+      : []),
+  ]
 }
 
+/** The one thing each module a card uses is most often got wrong by, said when the card uses it. */
 export const moduleContracts = (card: Card | undefined): string[] => {
   if (!card) return []
-  const out: string[] = []
-  if (
-    card.lore.some((e) => {
-      const p = policy("card", e)
-      return e.enabled !== false && p.activation === "on_demand" && p.access.model
-    })
-  )
-    out.push(
-      "on-demand lore: summary describes retrievable knowledge; judge is a yes/no relevance question, and the DecisionModel sees title plus summary.",
-    )
-  if (
-    card.state &&
-    compileState(card.state, false)
-      .listFields()
-      .some((f) => !!f.annotations.prompt)
-  )
-    out.push("state x-prompt: explicitly preserve the current value when the turn does not mention a change.")
-  if (card.greetings.some((g) => "patches" in g && !!g.patches?.length))
-    out.push("greetings.patches: patches apply to the initial state before the opening turn.")
-  if (card.theaters?.length)
-    out.push(
-      'theaters: produce post-turn side outputs and never mutate world state; use surface "composer" for action suggestions, while the default surface is side prose.',
-    )
-  return out
+  const gated =
+    card.fiction.some((f) => f.enabled !== false && fictionGate(f) === "wired") ||
+    card.lore.some((e) => e.enabled !== false && loreGate(e) === "wired")
+  return [
+    looksUp(card) &&
+      "on-demand lore: summary describes what the entry knows; judge is a yes/no question of relevance, and the lookup model already sees title and summary beside it.",
+    records(card) && "state x-prompt: say what keeps the current value when the turn does not mention a change.",
+    gated &&
+      "when, unlock and offer: the gate decides alone; condition says the same in one plain sentence for the author, and entries that split one state dimension share a group.",
+    card.greetings.some((g) => !!g.patches?.length) &&
+      "greetings.patches: applied to the initial state before the opening turn.",
+    !!card.theaters?.length &&
+      'theaters: written after the turn and never change the state; surface "composer" offers the player lines, the default is prose beside the story.',
+  ].filter((contract) => contract !== false)
 }
 
 export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
@@ -111,7 +107,16 @@ const UnrolledBlock = Schema.Struct({
   sourcePath: Schema.String,
   chars: Schema.Int,
   bytes: Schema.Int,
-  entry: Schema.optionalKey(Schema.Json),
+  entry: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.String,
+      constant: Schema.Boolean,
+      position: Schema.String,
+      order: Schema.Number,
+      depth: Schema.optionalKey(Schema.Number),
+      role: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 const UnrolledTrigger = Schema.Struct({
   name: Schema.String,
@@ -129,18 +134,34 @@ const UnrolledCard = Schema.Struct({
   macros: Schema.Array(Schema.String),
   extensions: Schema.Array(Schema.String),
   tags: Schema.Array(Schema.String),
-  creatorNotes: Schema.optionalKey(Schema.String),
   creator: Schema.optionalKey(Schema.String),
   characterVersion: Schema.optionalKey(Schema.String),
 })
+
+const CardObject = Schema.Record(Schema.String, Schema.Json)
+const decodeCardText = Schema.decodeUnknownEffect(Schema.fromJsonString(CardObject))
+const unrollFailed = (code: "rejected" | "unavailable", message: string) =>
+  new CapabilityError({ capability: "cards", code, message: `cards.unroll: ${message}` })
+
+/** The card an attachment on this conversation branch holds as JSON. */
+const attachedCard = (ctx: OpContext, hash: ObjectId) =>
+  Effect.gen(function* () {
+    if (!ctx.ports.attachments) return yield* unrollFailed("unavailable", "no conversation attachment scope")
+    const body = yield* ctx.ports.attachments.read(hash)
+    if (body === undefined)
+      return yield* unrollFailed("rejected", `attachment ${hash} is not on this conversation branch`)
+    return yield* decodeCardText(body).pipe(
+      Effect.mapError(() => unrollFailed("rejected", `attachment ${hash} holds no card: its text is no JSON object`)),
+    )
+  })
 
 export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   name: "cards.unroll",
   title: "Unroll a SillyTavern card",
   description:
-    "Inspect a SillyTavern V2/V3 card's assembled blocks. Omit includeText for a compact outline, or select source paths.",
+    "Unroll a SillyTavern V2/V3 card into its blocks in assembly order, macros as written. Pass the card, or the hash of an attached card JSON. Without paths it answers an outline: each block's sourcePath (a JSON Pointer into the card) and size. With paths it answers those blocks with their text. includeText overrides either.",
   input: Schema.Struct({
-    card: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    card: Schema.optionalKey(CardObject),
     hash: Schema.optionalKey(ObjectId),
     includeText: Schema.optionalKey(Schema.Boolean),
     paths: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -148,50 +169,20 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   output: UnrolledCard,
   effects: {},
   tier: "direct",
-  run: ({ card, hash, includeText, paths }, ctx) =>
+  run: ({ card, hash, paths = [], includeText = paths.length > 0 }, ctx) =>
     Effect.gen(function* () {
       if ((card === undefined) === (hash === undefined))
-        return yield* new CapabilityError({
-          capability: "cards",
-          code: "rejected",
-          message: "cards.unroll: pass exactly one of card or hash",
-        })
-      let inputCard = card
-      if (hash) {
-        const body = yield* ctx.ports.attachments
-          ? ctx.ports.attachments.read(hash)
-          : Effect.fail(
-              new CapabilityError({
-                capability: "cards",
-                code: "unavailable",
-                message: "cards.unroll: no conversation attachment scope",
-              }),
-            )
-        if (body === undefined)
-          return yield* new CapabilityError({
-            capability: "cards",
-            code: "rejected",
-            message: `cards.unroll: attachment ${hash} is not on this conversation branch`,
-          })
-        inputCard = JSON.parse(body) as Record<string, Schema.Json>
-      }
-      return yield* Effect.try({
-        try: () => {
-          const result = unroll(inputCard!)
-          const selected = paths?.length ? new Set(paths) : undefined
-          const showText = includeText ?? Boolean(paths?.length)
-          const outlineBlock = (b: (typeof result.blocks)[number]) => {
-            const { text: _text, ...outline } = b
-            return showText ? b : outline
-          }
-          return {
-            ...result,
-            blocks: result.blocks.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
-            disabled: result.disabled.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
-          }
-        },
-        catch: (cause) => new CapabilityError({ capability: "cards", code: "rejected", message: String(cause) }),
+        return yield* unrollFailed("rejected", "pass exactly one of card or hash")
+      const source = card ?? (yield* attachedCard(ctx, hash!))
+      const unrolled = yield* Effect.try({
+        try: () => unroll(source),
+        catch: (e) => unrollFailed("rejected", e instanceof Error ? e.message : String(e)),
       })
+      const shown = (blocks: readonly Block[]) =>
+        blocks
+          .filter((b) => !paths.length || paths.includes(b.sourcePath))
+          .map(({ text, ...outline }) => (includeText ? { ...outline, text } : outline))
+      return { ...unrolled, blocks: shown(unrolled.blocks), disabled: shown(unrolled.disabled) }
     }),
 })
 

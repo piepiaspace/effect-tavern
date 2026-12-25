@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import { fake, fakeText } from "@effect-tavern/provider"
-import { scopedAttachments, storedInput } from "../src/attachment-cas.ts"
+import { chatBodies, storedInput } from "../src/attachment-cas.ts"
 import { ChatInput, type ChatTurn } from "../src/chat.ts"
 import { chatRequest } from "../src/chat-request.ts"
 import { ModelId, NodeId, type ObjectId, ProviderId } from "../src/ids.ts"
@@ -133,23 +133,27 @@ test("Agent folds an oversized current attachment with its readable content hash
   assert.ok(playgroundText.includes(text))
 })
 
-test("scoped attachment reads cannot see a blob absent from the supplied branch", () => {
-  const bodies = new Map<ObjectId, string>()
-  const stored = storedInput(
-    { text: "", attachments: [{ name: "held.json", mediaType: "application/json", text: '{"ok":true}' }] },
-    bodies,
-  )
-  const unrelated = hashUtf8("other conversation")
-  bodies.set(unrelated, "other conversation")
-  const turn = { id: NodeId.make(0), parent: null, input: stored }
-  const held = scopedAttachments([turn], (hash) => bodies.get(hash))
-  const hash = (stored.attachments[0] as TextAttachment).hash!
-  assert.equal(held.read(hash), '{"ok":true}')
-  assert.equal(held.read(unrelated), undefined)
+test("a run reads what its own branch names and what its tools put away, never a body only another branch names", () => {
+  const stored = new Map<ObjectId, string>()
+  const input = storedInput({ text: "", attachments: [{ ...attachment, name: "held.yaml" }] }, stored)
+  const [hash] = [...stored.keys()]
+  const other = hashUtf8("another branch's")
+  stored.set(other, "another branch's")
+  const pending = new Map<ObjectId, string>()
+  const bodies = chatBodies([{ id: NodeId.make(0), input, steps: [] }], pending, () => stored)
+  assert.deepEqual([bodies.read(hash), bodies.attachment(hash)], [attachment.text, attachment.text])
+  assert.deepEqual([bodies.read(other), bodies.attachment(other)], [undefined, undefined])
   assert.deepEqual(
-    held.list().map((item) => item.name),
-    ["held.json"],
+    bodies.attachments().map(({ name, node, turn }) => [name, node, turn]),
+    [["held.yaml", 0, 0]],
   )
+  // an output is the tools' to page back before its write and after it, and no attachment
+  const output = hashUtf8("a long answer")
+  bodies.keepOutput(output, "a long answer")
+  assert.equal(bodies.read(output), "a long answer")
+  pending.clear()
+  stored.set(output, "a long answer")
+  assert.deepEqual([bodies.read(output), bodies.attachment(output)], ["a long answer", undefined])
 })
 
 test("a story's attachment reaches narration, record and theater whole, again on a swipe, and stays out of spoken history", async () => {

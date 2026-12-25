@@ -52,11 +52,17 @@ export const TrayItem = (props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "inert"
   )
 }
 
-/** Nothing covers the box. Several are mounted at once (the story's under a page, a drawer's while it is closed), and a
- *  dialog may stand over whichever is in front. */
+/** A layer that leaves the page under it in use: a menu, a popover or a toast, never a dialog or its backdrop. */
+const PASSING = '[popover]:not([aria-modal="true"], [data-slot$="backdrop"])'
+/** Nothing that takes the page over covers the box. Several are mounted at once (the story's under a page, a drawer's
+ *  while it is closed), and a dialog may stand over whichever is in front. */
 const inFront = (el: Element): boolean => {
   const { left, top, width, height } = el.getBoundingClientRect()
-  return el.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+  const first = document.elementsFromPoint(left + width / 2, top + height / 2).find((at) => {
+    const layer = at.closest("[popover]")
+    return !layer?.matches(PASSING) || layer.contains(el)
+  })
+  return !!first && el.contains(first)
 }
 
 export const ComposerBox = (props: {

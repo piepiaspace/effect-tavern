@@ -1,56 +1,59 @@
 // A text that goes with a line, kept apart from its node: the body in the store by its hash (filed as a story's notes and
 // a chat's outputs are), its opening and size on the node. A node, a frame and a listing stay light, and a request reads
 // the bodies it needs.
+import { chatTurnBlobHashes, type ChatTurn } from "./chat.ts"
 import type { NodeId, ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
 import { attachmentBytes, attachmentExcerpt, utf8Bytes, type PromptInput, type TextAttachment } from "./prompt-input.ts"
 import { Rejected } from "./rejected.ts"
 import { hashUtf8 } from "./storage.ts"
-import { chatTurnBlobHashes } from "./chat.ts"
-import type { ChatTurn } from "./chat.ts"
 
 /** Bodies by hash, all in one read; one that is not there is left out. */
 export type ReadBodies = (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 
-export const scopedAttachments = <T extends Log.Noded & { readonly input: PromptInput }>(
-  turns: readonly T[],
-  readBody: (hash: ObjectId) => string | undefined,
-) => {
-  const held = new Map<ObjectId, TextAttachment & { readonly node: NodeId; readonly turn: number }>()
-  for (const [index, turn] of turns.entries())
-    for (const a of turn.input.attachments ?? []) if (a.hash) held.set(a.hash, { ...a, node: turn.id, turn: index })
-  return {
-    list: () =>
-      [...held].map(([hash, a]) => ({
-        hash,
-        name: a.name,
-        mediaType: a.mediaType,
-        bytes: a.byteLen ?? attachmentBytes(a),
-        preview: a.preview ?? attachmentExcerpt(a),
-        node: a.node,
-        turn: a.turn,
-      })),
-    read: (hash: ObjectId) => (held.has(hash) ? readBody(hash) : undefined),
-  }
-}
-
-export const scopedChatBodies = <T extends Log.Noded & Pick<ChatTurn, "input" | "steps" | "run">>(
-  turns: readonly T[],
+/** What a run's tools may read by hash: the attachments and the kept outputs of `turns`, its line's own turn last, and
+ *  what its tools put away as it goes. A body still waiting for its write is in `pending`, any other in the store; one
+ *  that only another branch names is in neither's reach, whatever the store still holds. */
+export const chatBodies = (
+  turns: readonly Pick<ChatTurn, "id" | "input" | "steps" | "run">[],
   pending: Map<ObjectId, string>,
-  read: ReadBodies,
+  stored: ReadBodies,
 ) => {
-  const attachments = scopedAttachments(turns, (hash) => pending.get(hash) ?? read([hash]).get(hash))
+  const held = new Map(
+    turns.flatMap(({ id, input }, turn) =>
+      (input.attachments ?? []).flatMap((a) =>
+        a.hash === undefined
+          ? []
+          : [
+              [
+                a.hash,
+                {
+                  hash: a.hash,
+                  name: a.name,
+                  mediaType: a.mediaType,
+                  bytes: attachmentBytes(a),
+                  preview: attachmentExcerpt(a),
+                  node: id,
+                  turn,
+                },
+              ] as const,
+            ],
+      ),
+    ),
+  )
   const outputs = new Set(turns.flatMap(chatTurnBlobHashes))
+  const body = (hash: ObjectId) => pending.get(hash) ?? stored([hash]).get(hash)
   return {
-    attachments,
-    read: (hash: ObjectId) =>
-      pending.get(hash) ?? attachments.read(hash) ?? (outputs.has(hash) ? read([hash]).get(hash) : undefined),
-    keepOutput: (hash: ObjectId, body: string) => {
+    attachments: () => [...held.values()],
+    attachment: (hash: ObjectId) => (held.has(hash) ? body(hash) : undefined),
+    read: (hash: ObjectId) => (held.has(hash) || outputs.has(hash) ? body(hash) : undefined),
+    keepOutput: (hash: ObjectId, text: string) => {
       outputs.add(hash)
-      pending.set(hash, body)
+      pending.set(hash, text)
     },
   }
 }
+export type ChatBodies = ReturnType<typeof chatBodies>
 
 const mapped = <T extends PromptInput>(input: T, f: (a: TextAttachment) => TextAttachment): T =>
   input.attachments?.length ? { ...input, attachments: input.attachments.map(f) } : input

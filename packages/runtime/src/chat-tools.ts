@@ -10,6 +10,7 @@ import type { ToolCallRequest, ToolTrace } from "@effect-tavern/provider/src/too
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Context, Effect, Option, Schema } from "effect"
+import type { ChatBodies } from "./attachment-cas.ts"
 import type { ScopePreset } from "./catalog/authorize.ts"
 import type { ChatIncidentGrant, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
 import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
@@ -170,8 +171,8 @@ const approvalsOf = (ask: ChatSignal["ask"], enableAutoApply: () => void): Appro
 })
 
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
- *  through `signal`; the external tools under the same guard, what they make held by `lease`; the paging tool over
- *  `read`; and the player question tool. */
+ *  through `signal`; the external tools under the same guard, what they make held by `lease`; the paging tool and the
+ *  attachments port over `bodies`; and the player question tool. */
 export const chatTools = (spec: {
   readonly enableAutoApply: () => void
   readonly foreign: readonly ForeignTool[]
@@ -183,15 +184,20 @@ export const chatTools = (spec: {
   readonly scope: () => ScopePreset
   readonly grant: ChatIncidentGrant | undefined
   readonly signal: ChatSignal
-  readonly read: (hash: ObjectId) => string | undefined
-  readonly attachments: NonNullable<OpPorts["attachments"]>
+  readonly bodies: ChatBodies
 }): Effect.Effect<Readonly<Record<string, LoopTool>>> => {
   const { catalog, foreign } = spec
   if (!catalog || (!spec.ops.length && !foreign.length)) return Effect.succeed({})
   const call = {
     authority: { kind: "scope" as const, scope: Effect.sync(spec.scope) },
     approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
-    ports: { ...catalog.ports, attachments: spec.attachments },
+    ports: {
+      ...catalog.ports,
+      attachments: {
+        list: () => Effect.sync(spec.bodies.attachments),
+        read: (hash: ObjectId) => Effect.sync(() => spec.bodies.attachment(hash)),
+      },
+    },
     ...(spec.grant && { incident: spec.grant }),
     ...(catalog.conversation !== undefined && { conversation: catalog.conversation }),
   }
@@ -200,7 +206,7 @@ export const chatTools = (spec: {
     Effect.map((tools) => ({
       ...tools,
       ...Object.fromEntries(foreign.map((f) => [f.wire, foreignLoopTool(f, spec.lease, call, services)])),
-      [READ_OUTPUT]: readOutputTool(spec.read),
+      [READ_OUTPUT]: readOutputTool(spec.bodies.read),
       [ASK_USER]: askUser(spec.signal.ask),
     })),
     Effect.provideService(ChangesRef, spec.changes),

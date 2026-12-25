@@ -1,7 +1,7 @@
 // The texts that ride with a line (#369): a long paste, a passage quoted from a reply, a file of plain text. One contract
 // carries all three (runtime prompt-input.ts `TextAttachment`), so what is sent comes back whole when its turn is
 // revised; where a text came from is told by the neutral name it was given here, and only a file keeps its own. A
-// picture is read for the character card inside it (png-card.ts) and goes with the line as that card's JSON.
+// picture is read for the character card inside it (runtime unroll.ts) and goes with the line as that card's JSON.
 import {
   attachmentBytes,
   attachmentExcerpt,
@@ -13,8 +13,8 @@ import {
   type TextAttachmentMediaType,
   totalBytes,
 } from "@effect-tavern/runtime/src/prompt-input.ts"
+import { pngCard } from "@effect-tavern/runtime/src/unroll.ts"
 import type { Key } from "./i18n.ts"
-import { pngCard } from "./png-card.ts"
 
 const MEDIA: Readonly<Record<string, TextAttachmentMediaType>> = {
   txt: "text/plain",
@@ -24,6 +24,8 @@ const MEDIA: Readonly<Record<string, TextAttachmentMediaType>> = {
   json: "application/json",
 }
 const PNG = /\.png$/i
+/** The largest picture read for its card. The art is a few MiB, and all of it is in memory while it is read. */
+export const MAX_PICTURE_BYTES = 64 * 1024 * 1024
 /** The files a line takes. */
 export const TEXT_FILES = [...Object.keys(MEDIA).map((ext) => `.${ext}`), ".png"]
 /** A dragged file whose type alone says it is none of them; the name is not known until it is dropped. */
@@ -72,7 +74,8 @@ export const refusalOf = (
   file: File,
   held: readonly TextAttachment[],
 ): "composer.fileKind" | "composer.fileTooLarge" | null => {
-  if (PNG.test(file.name)) return null // the card in it is what goes with the line, and only that is weighed
+  // the card in a picture is what goes with the line, and is weighed against the turn once it is read
+  if (PNG.test(file.name)) return file.size > MAX_PICTURE_BYTES ? "composer.fileTooLarge" : null
   return !mediaOf(file.name) ? "composer.fileKind" : fits(held, file.size) ? null : "composer.fileTooLarge"
 }
 /** The file's text under the name it goes by, or why there is none: bytes that are not UTF-8, or a NUL among them, are

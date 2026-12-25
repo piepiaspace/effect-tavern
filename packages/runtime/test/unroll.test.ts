@@ -1,4 +1,4 @@
-// Tests for bin/unroll.ts: a tiny ST card as PNG and as JSON, unrolled in ST's assembly order.
+// Tests for src/unroll.ts: a tiny ST card as PNG and as JSON, unrolled in ST's assembly order.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { examples, markdown, parseCard, unroll } from "../src/unroll.ts"
@@ -106,7 +106,7 @@ test("Assembly order: before_char by insertion_order, card fields, after_char, e
     u.disabled.map((b) => b.heading),
     ["before_char · old (selective, order 1)"],
   )
-  assert.deepEqual(u.macros, ["{{char}}", "{{user}}", "{{random::short::long}}"])
+  assert.deepEqual(u.macros, ["{{random::short::long}}"])
   assert.deepEqual(u.extensions, ["depth_prompt", "talkativeness"])
   // Markdown: headings are their own paragraphs and a field keeps its paragraphs (sort places whole paragraphs).
   const md = markdown(u)
@@ -122,7 +122,7 @@ test("Assembly order: before_char by insertion_order, card fields, after_char, e
   // An example block with no speaker yields no messages and no Block.
   const silent = unroll({ ...card, data: { ...card.data, mes_example: "no speakers here" } })
   assert.ok(!silent.blocks.some((b) => b.kind === "mes_example"))
-  assert.equal(paragraphs.at(-1), "not expanded: {{char}} {{user}} {{random::short::long}}")
+  assert.equal(paragraphs.at(-1), "not expanded: {{random::short::long}}")
   assert.throws(() => unroll({ name: "v1" }), /V1/)
   const noted = unroll({
     ...card,

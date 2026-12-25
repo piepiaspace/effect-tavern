@@ -33,6 +33,7 @@ import {
   filled,
   formatAttachments,
   formatReferences,
+  MAX_AGENT_LINE_ATTACHMENT_BYTES,
   MAX_HISTORY_ATTACHMENT_BYTES,
   utf8Bytes,
   type TextAttachment,
@@ -69,43 +70,45 @@ const userText = (input: ChatInput, tag?: (a: TextAttachment) => string): string
     .filter((s): s is string => !!s?.trim())
     .join("\n\n")
 
-/** A past attachment that does not go back whole: its opening and, for an Agent, the tool that reads the rest. */
+const readerOf = (mode: ChatRunSnapshot["mode"]) => (mode === "agent" ? READ_OUTPUT : undefined)
+/** An attachment that does not go whole: its opening, the hash its body is kept under (a text's own, never the one it
+ *  came with: `storedInput`) and, for an Agent, the tool that reads the rest. */
 const omittedTag = (a: TextAttachment, reader?: string): string => {
   const [opening, bytes] = [attachmentExcerpt(a), attachmentBytes(a)]
-  const hash = a.hash ?? (a.text === undefined ? undefined : hashUtf8(a.text))
+  const hash = a.text === undefined ? a.hash : hashUtf8(a.text)
   const by = hash ? ` hash="${hash}" omitted="true"${reader ? ` read_with="${reader}"` : ""}` : ` omitted="true"`
   return attachmentTag(a, bytes > utf8Bytes(opening) ? `${opening}…` : opening, ` bytes="${bytes}"${by}`)
 }
 
-/** How the past's attachments go back: whole while `MAX_HISTORY_ATTACHMENT_BYTES` lasts, the newest first. Only the bodies
- *  that go back are read. */
-const pastAttachments = (kept: readonly ChatTurn[], read?: ReadBodies, reader?: string) => {
-  let left = MAX_HISTORY_ATTACHMENT_BYTES
-  const whole = new Set<TextAttachment>()
-  for (const a of kept.flatMap((t) => t.input.attachments ?? []).reverse()) {
-    if (attachmentBytes(a) > left) continue
-    left -= attachmentBytes(a)
-    whole.add(a)
-  }
+/** `list` in order, each while it fits in what the ones before it left of `budget`. */
+const within = (list: readonly TextAttachment[], budget: number): TextAttachment[] => {
+  let left = budget
+  return list.filter((a) => {
+    const fits = attachmentBytes(a) <= left
+    if (fits) left -= attachmentBytes(a)
+    return fits
+  })
+}
+/** The attachments a line sends whole: all of them, or an Agent's while `MAX_AGENT_LINE_ATTACHMENT_BYTES` lasts, the rest
+ *  being its own to read by hash. A past line is cut as it was when it was sent, so its bytes go back the same. */
+const wholeOf = ({ attachments = [] }: ChatInput, mode: ChatRunSnapshot["mode"]) =>
+  mode === "agent" ? within(attachments, MAX_AGENT_LINE_ATTACHMENT_BYTES) : attachments
+
+/** How the past's attachments go back: those its lines sent whole while `MAX_HISTORY_ATTACHMENT_BYTES` lasts, the newest
+ *  first. Only the bodies that go back are read. */
+const pastAttachments = (kept: readonly ChatTurn[], mode: ChatRunSnapshot["mode"], read?: ReadBodies) => {
+  const sent = kept.flatMap((t) => wholeOf(t.input, mode)).reverse()
+  const whole = new Set(within(sent, MAX_HISTORY_ATTACHMENT_BYTES))
   const wanted = attachmentHashes({ attachments: [...whole].filter((a) => a.text === undefined) })
   const bodies = wanted.length ? read?.(wanted) : undefined
   return (a: TextAttachment): string => {
     const text = whole.has(a) ? (a.text ?? (a.hash && bodies?.get(a.hash))) : undefined
-    return text === undefined ? omittedTag(a, reader) : attachmentTag(a, text)
+    return text === undefined ? omittedTag(a, readerOf(mode)) : attachmentTag(a, text)
   }
 }
-
-const currentAttachments = (input: ChatInput, mode: ChatRunSnapshot["mode"]) => {
-  if (mode !== "agent") return undefined
-  let left = 16 * 1024
-  return (a: TextAttachment) => {
-    const bytes = attachmentBytes(a)
-    if (bytes <= left) {
-      left -= bytes
-      return attachmentTag(a, a.text ?? "")
-    }
-    return omittedTag(a, READ_OUTPUT)
-  }
+const lineAttachments = (input: ChatInput, mode: ChatRunSnapshot["mode"]) => {
+  const whole = new Set(wholeOf(input, mode))
+  return (a: TextAttachment): string => (whole.has(a) ? attachmentTag(a) : omittedTag(a, readerOf(mode)))
 }
 
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
@@ -163,9 +166,10 @@ export const turnTokens = (t: ChatTurn): number => {
   let hit = turnTokensCache.get(t)
   if (hit !== undefined) return hit
   // an attachment that may go back whole weighs by its size (no body is read to count), a larger one by its opening
+  const whole = new Set(wholeOf(t.input, t.run?.mode))
   const weigh = (a: TextAttachment) => {
     const bytes = attachmentBytes(a)
-    return bytes <= MAX_HISTORY_ATTACHMENT_BYTES ? Math.ceil(bytes / 4) : tokens(omittedTag(a))
+    return whole.has(a) && bytes <= MAX_HISTORY_ATTACHMENT_BYTES ? Math.ceil(bytes / 4) : tokens(omittedTag(a))
   }
   hit =
     tokens(userText({ ...t.input, attachments: [] })) +
@@ -250,9 +254,9 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       )
     : undefined
   const boundary = thinkingBoundary(kept, thinkingPrefix)
-  const tag = pastAttachments(kept, spec.readBodies, spec.run.mode === "agent" ? READ_OUTPUT : undefined)
+  const tag = pastAttachments(kept, spec.run.mode, spec.readBodies)
   const past = kept.flatMap((t, i) => turnMessages(t, i >= boundary, tag))
-  const line = userText(spec.input, currentAttachments(spec.input, spec.run.mode))
+  const line = userText(spec.input, lineAttachments(spec.input, spec.run.mode))
   const mark = (ms: Message[], zone: "static" | "prefix") =>
     ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
   return {
