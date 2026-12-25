@@ -1,6 +1,7 @@
 // What a write changes, drawn (#352): each changed path with the value it had and the value it gets. Two short values
 // sit on one line, the old struck through; anything longer is a line diff with the unchanged runs left out. An approval
 // shows the changes it asks for, a receipt the ones it made, a draft the ones it would make: one drawing for the three.
+import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { createMemo, For, Show } from "solid-js"
 import { hunks, lineDiff, tally } from "./diff.ts"
 import { outline } from "./outline.ts"
@@ -81,3 +82,11 @@ export const changesOf = (v: unknown): readonly Change[] =>
         return [{ path: r["path"] as string, ...(from !== undefined && { from }), ...(to !== undefined && { to }) }]
       })
     : []
+
+/** A planned write: what it is for, and each value it changes. */
+export const Write = (props: { plan: PlannedWrite }) => (
+  <div class="plan">
+    <p data-selectable>{props.plan.summary}</p>
+    <Changes changes={changesOf(props.plan.changes)} />
+  </div>
+)

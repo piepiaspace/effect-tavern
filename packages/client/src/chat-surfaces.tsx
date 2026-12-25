@@ -19,7 +19,7 @@ import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
 import { describe } from "./chat-activity.ts"
-import { Changes, changesOf, type Change } from "./chat-diff.tsx"
+import { Changes, changesOf, Write, type Change } from "./chat-diff.tsx"
 import { ChatHistory, named, ToolIcon, useNames } from "./chat-trace.tsx"
 import { Code } from "./code.tsx"
 import { outline } from "./outline.ts"
@@ -29,14 +29,6 @@ import { Caret, Close } from "./icons.tsx"
 import { cards, cardTitle, hats, packs, personas, providers, routing } from "./library.ts"
 
 import { notify } from "./toast.ts"
-
-/** A planned write: what it is for, and each value it changes. */
-export const Write = (props: { plan: PlannedWrite }) => (
-  <div class="plan">
-    <p data-selectable>{props.plan.summary}</p>
-    <Changes changes={changesOf(props.plan.changes)} />
-  </div>
-)
 
 type ApprovalAsk = Ask & { readonly question: ApprovalQuestion }
 export const isApproval = (a: Ask): a is ApprovalAsk => a.question.kind === "approval"

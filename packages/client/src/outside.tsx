@@ -1,5 +1,5 @@
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import { Write } from "./chat-surfaces.tsx"
+import { Write } from "./chat-diff.tsx"
 import type {
   LiveFrame,
   OutsideAnswer,
