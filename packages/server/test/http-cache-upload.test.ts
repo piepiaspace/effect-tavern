@@ -21,7 +21,7 @@ import { open } from "../src/data.ts"
 import { ifNoneMatchMatches } from "../src/http-etag.ts"
 import { library } from "../src/library.ts"
 import { handle, SLACK } from "../src/serve.ts"
-import { call, post, sse } from "./chat-driver.ts"
+import { call, post, sse, turns } from "./chat-driver.ts"
 import { withServer } from "./helpers.ts"
 
 const BIG = Array.from({ length: 2500 }, (_, i) => `line ${i}: ${"x".repeat(32)}`).join("\n")
@@ -40,7 +40,7 @@ const dump = defineOp({
 test("GET /chats/:id/blobs/:hash emits immutable ETag, answers 304 without reading blob body, and keeps chat isolation", async () => {
   const data = open(":memory:")
   let n = 0
-  const m = fake(() => (n++ === 0 ? call("docs_dumpCache", {}, "c1") : { text: "done" }))
+  const m = fake(turns(() => (n++ === 0 ? call("docs_dumpCache", {}, "c1") : { text: "done" })))
   const lib = library({ data, chatOps: [...catalog, dump as AnyOp], model: () => m })
   let blobReads = 0
   const origBlob = lib.chats.blob
