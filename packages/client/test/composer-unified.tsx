@@ -313,6 +313,19 @@ runBrowserFixture(async ({ check, post }) => {
     format().length === 2 && formatTray().classList.contains("closed") && document.activeElement !== line(),
     "the format bar stays collapsed at rest before focus",
   )
+  const noteEntry = () => $$("#snippets .item").find((i) => i.textContent.includes(t("composer.note")))
+  const noteClosed = () => $("textarea.note")!.closest(".tray-item")!.classList.contains("closed")
+  line().focus()
+  named(t("composer.snippets"))!.click()
+  await until(() => !formatTray().classList.contains("closed") && noteEntry())
+  noteEntry()?.click()
+  check(
+    !noteClosed() && formatTray().classList.contains("closed"),
+    "the format keys go in the update the note comes in",
+  )
+  await until(() => document.activeElement?.matches("textarea.note"))
+  named(t("composer.closeNote"))!.click()
+  await quiet()
   await type("她说")
   check(
     await until(() => !formatTray().classList.contains("closed") && format().every((k) => k.checkVisibility())),
@@ -323,15 +336,10 @@ runBrowserFixture(async ({ check, post }) => {
   format()[0].click()
   await quiet()
   check(line().value === "她说「」" && line().selectionStart === 3, `a format key writes at the caret: ${line().value}`)
-  check($(".composer .tray-item.closed textarea.note"), "the note stands closed until it is asked for")
+  check(noteClosed(), "the note stands closed until it is asked for")
   named(t("composer.snippets"))!.click()
-  check(
-    await until(() => $$("#snippets .item").some((i) => i.textContent.includes(t("composer.note")))),
-    "the + menu lists the out-of-character note entry",
-  )
-  $$("#snippets .item")
-    .find((i) => i.textContent.includes(t("composer.note")))!
-    .click()
+  check(await until(() => !!noteEntry()), "the + menu lists the out-of-character note entry")
+  noteEntry()!.click()
   check(await until(() => document.activeElement?.matches("textarea.note")), "picking note opens it, the hand in it")
   await quiet()
   await paste(scroll(30))

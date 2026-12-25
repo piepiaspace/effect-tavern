@@ -126,13 +126,14 @@ export const Composer = () => {
   // opens it.
   const insert = (s: { text: string; after?: string; note?: boolean }) => {
     const note = !!s.note
+    picked = true
+    menu.close()
     if (note) {
       updateComposition({ noteOpen: true })
+      setFocused(false) // the hand leaves the line only once it lands: the keys go as the strip comes, not a frame later
       flush() // the note's strip is inert until it opens: the hand can only land in it once it has
     }
     const el = note ? noteBox : box
-    picked = true
-    menu.close()
     const v = note ? noteText() : text()
     const a = el?.selectionStart ?? v.length // the box keeps its caret while the hand is in the menu
     const b = el?.selectionEnd ?? a
