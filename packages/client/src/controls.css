@@ -11,6 +11,8 @@
   .manifest .spec-pop,
   .checkpoint-pop,
   .snippets,
+  .text-preview,
+  .quote-pop,
   .popup-list:not([data-presentation="sheet"])
 ) {
   border: 0;

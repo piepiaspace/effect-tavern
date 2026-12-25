@@ -121,15 +121,12 @@ fixture.run(
       await quiet()
     }
     check(document.querySelector(".home-first") !== null, "empty-shelf onboarding should render when shelf is empty")
-    const box = () => document.querySelector<HTMLTextAreaElement>(".home-composer textarea")!
+    const box = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
     check(document.activeElement === box(), "home composer should auto-focus on desktop entry")
 
-    // 2. Decoupled home input & mobile home actions: home input does not reuse Reader's .composer/.attach classes,
-    // and in the headless 800px (mobile) viewport the drawer omits Workshop & Manage cards while Home surfaces them
+    // 2. Home writes in the free chat's own composer; its actions on a phone: in the headless 800px (mobile) viewport the drawer omits Workshop & Manage cards while Home surfaces them
     // once a card exists.
-    const homeForm = document.querySelector<HTMLElement>(".home-composer")!
-    check(!homeForm.classList.contains("composer"), "home input should not share Reader's .composer class")
-    check(document.querySelector(".home-attach") === null, "composer attach strip should be removed from home")
+    check(document.querySelectorAll(".home-page .composer.chat-composer").length === 1, "Home has the one composer")
     document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
     check(
       await until(() => document.querySelector(".drawer .sidebar") !== null),
@@ -212,7 +209,7 @@ fixture.run(
     box().value = ""
     box().dispatchEvent(new Event("input", { bubbles: true }))
     await quiet()
-    const send = document.querySelector<HTMLButtonElement>(".home-row .send")
+    const send = document.querySelector<HTMLButtonElement>(".chat-composer .send")
     check(send?.disabled === true, "home's Send waits for a line")
     const asked = requests.length
     for (const mod of [{ metaKey: true }, { ctrlKey: true }])

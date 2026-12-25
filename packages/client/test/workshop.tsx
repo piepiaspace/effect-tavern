@@ -664,7 +664,7 @@ const run = async () => {
   check(await until(() => pg() === "chat"), "handing over opens a free chat")
   await quiet()
   const chatTab = activeOf(registry.get(tabs))
-  const line = registry.get(homeDrafts)[chatTab.id] ?? ""
+  const line = registry.get(homeDrafts)[chatTab.id]?.text ?? ""
   check(tipsy()?.condition === "喝了两杯以后", "the desk is saved before the card is handed over")
   check(
     line.includes("盐道") &&

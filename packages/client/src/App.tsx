@@ -48,7 +48,7 @@ import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
 import { activeOf, page, tabs } from "./tab-state.ts"
-import { chatRows, fetchChats } from "./chat-state.ts"
+import { chatRows, fetchChats } from "./chat-rows.ts"
 import {
   CardPage,
   ChatCalls,

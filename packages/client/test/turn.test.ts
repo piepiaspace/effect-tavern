@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
-import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
+import { composition, emptyDraft, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
 import { apply, dismiss, updateTimeline } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import { draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
@@ -105,7 +105,7 @@ test("(b) the server withdraws the stop (before the first character): the line a
   await turn.stop()
   assert.ok(last().aborted)
   assert.equal(registry.get(stories)?.stories[0]?.busy, null) // withdrawn: no node comes to end it, the row is told
-  assert.deepEqual(registry.get(composition), { text: "line", note: "note", noteOpen: true, invocations: [] })
+  assert.deepEqual(registry.get(composition), { ...emptyDraft(), text: "line", note: "note", noteOpen: true })
   assert.deepEqual([registry.get(draft), registry.get(stage)], [null, null])
 })
 

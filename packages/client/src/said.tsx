@@ -1,15 +1,18 @@
-// The player's block at the head of a turn, in a story and in a free chat alike: the line, the note under it, and their
-// row (revise puts it back in the composer; copy).
+// The player's block at the head of a turn, in a story and in a free chat alike: the texts that went with the line, the
+// line and what it names, the note under it, and their row (revise puts it all back in the composer; copy).
 import type { InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
+import { filled, type TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, For, onSettled, Show } from "solid-js"
 import { copyText } from "./host.ts"
 import { Check, Copy, Edit } from "./icons.tsx"
 import { shrinkwrap } from "./shrinkwrap.ts"
+import { KIND_NAMES, refKey } from "./prompt-refs.ts"
+import { TextCards } from "./text-cards.tsx"
 import { t } from "./i18n.ts"
 
 /** The player's line, and the word to the narrator when one rides with it (a note-only turn is that word alone). */
 export const Said = (props: {
-  input: { readonly text: string; readonly note?: string; readonly invoke?: readonly unknown[] }
+  input: TurnInput
   invocations?: readonly InvocationToken[]
   /** The turn's input puts it in the composer; none while it cannot be revised (in flight, or not landed). */
   onRevise?: (field: "text" | "note") => void
@@ -23,6 +26,14 @@ export const Said = (props: {
       <Show when={p.field === field()}>
         <For each={props.invocations ?? []}>
           {(item) => <span class="chip invocation">{item.title || t("prompts.untitled")}</span>}
+        </For>
+        <For each={props.input.refs ?? []} keyed={refKey}>
+          {(ref) => (
+            <span class="chip invocation">
+              <span class="kind">{t(KIND_NAMES[ref().kind])}</span>
+              {ref().label}
+            </span>
+          )}
         </For>
       </Show>
       {p.text}
@@ -41,9 +52,14 @@ export const Said = (props: {
   let block: HTMLDivElement | undefined
   onSettled(() => (block ? shrinkwrap(block, props.eager) : undefined))
   return (
-    <Show when={props.input.text || props.input.note || props.input.invoke?.length}>
+    <Show when={filled(props.input)}>
       <div class="spoke" ref={(el) => (block = el)}>
-        <Show when={props.input.text || (!props.input.note && props.input.invoke?.length)}>
+        <Show when={props.input.attachments?.length}>
+          <TextCards of={props.input.attachments!} />
+        </Show>
+        <Show
+          when={props.input.text || (!props.input.note && (props.input.invoke?.length || props.input.refs?.length))}
+        >
           <Bubble field="text" text={props.input.text} />
         </Show>
         <Show when={props.input.note}>

@@ -6,21 +6,13 @@ import {
   type ProtocolConflictItem,
 } from "@effect-tavern/provider/src/protocol.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import {
-  effectiveChatSettings,
-  type ChatModelPair,
-  type ChatSettings,
-  type ChatSettingsPatch,
-  type ChatMode as Mode,
-} from "@effect-tavern/runtime/src/chat.ts"
+import { effectiveChatSettings, type ChatSettings, type ChatMode as Mode } from "@effect-tavern/runtime/src/chat.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
-import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { change, held, running } from "./chat-state.ts"
-import { draftSettings, setDraftSettings } from "./chat-lines.ts"
+import { chatSettings, entryOf } from "./chat-settings.ts"
 import {
   modelOptions,
   pairKey,
@@ -33,32 +25,9 @@ import {
 import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
-import { hats, nameTable, packs, providers, routing } from "./library.ts"
-import { activeOf, tabs } from "./tab-state.ts"
+import { hats, nameTable, packs, providers } from "./library.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
-
-const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | undefined) => {
-  if (!pair) return undefined
-  const provider = ps.find((p) => p.id === pair.provider)
-  const model = provider?.models.find((m) => m.id === pair.model)
-  return provider && model ? { provider, model } : undefined
-}
-
-/** The main model and its connection's own effort and output cap: what `{}` runs on (the server's ChatInherited). */
-const inheritedHere = (route: Routing, ps: readonly Provider[]): ChatInherited => {
-  const pair = route.default ?? null
-  const m = entryOf(ps, pair)?.model
-  return {
-    model: pair,
-    ...(m?.effort && { effort: m.effort }),
-    ...(m?.maxOutputTokens !== undefined &&
-      Number.isInteger(m.maxOutputTokens) &&
-      m.maxOutputTokens > 0 && {
-        maxOutputTokens: m.maxOutputTokens,
-      }),
-  }
-}
 
 const chatConflicts = (
   settings: ChatSettings,
@@ -193,45 +162,12 @@ const TextSetting = (props: {
   )
 }
 
-const conversationSettings = () => {
-  const [saving, setSaving] = createSignal(false)
-  const strip = read(tabs)
-  const h = read(held)
-  const going = read(running)
-  const drafts = read(draftSettings)
-  const tab = () => activeOf(strip())
-  const settings = (): ChatSettings => (tab().chat === "draft" ? (drafts()[tab().id] ?? {}) : (h()?.settings ?? {}))
-  const save = async (p: ChatSettingsPatch) => {
-    const on = h()
-    if (tab().chat === "draft") {
-      if (!going()) setDraftSettings(tab().id, p)
-    } else if (on && tab().chat === on.id) {
-      setSaving(true)
-      try {
-        await change(on.id, { settings: p })
-      } finally {
-        setSaving(false)
-      }
-    }
-  }
-  const patch = (p: ChatSettingsPatch) => void save(p).catch(() => notify.error(t("chat.changeFailed")))
-  const draftBusy = () => tab().chat === "draft" && going()
-  const locked = () => tab().chat !== "draft" || going()
-  const pickMode = (mode: Mode) => {
-    if (!locked()) setDraftSettings(tab().id, { mode })
-  }
-  return { settings, save, patch, saving, draftBusy, locked, pickMode }
-}
-
 const Body = (props: { retry: (() => void) | undefined }) => {
-  const { settings, save, patch, saving, draftBusy, locked, pickMode } = conversationSettings()
-  const h = read(held)
+  const { settings, inherited, save, patch, saving, draftBusy, locked, pickMode } = chatSettings()
   const packList = read(packs)
   const ps = read(providers)
-  const route = read(routing)
   const names = read(nameTable)
   const hatList = read(hats)
-  const inherited = createMemo((): ChatInherited => h()?.inherited ?? inheritedHere(route(), ps()))
   const followLabel = () =>
     t("chat.set.follow", {
       model: pairLabel(ps(), inherited().model ?? undefined, names().names) ?? t("settings.unset"),

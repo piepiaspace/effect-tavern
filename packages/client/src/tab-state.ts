@@ -5,6 +5,7 @@
 import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { type ChatDraft, emptyChatDraft, isEmptyDraft } from "./prompt-draft.ts"
 
 /** The page over the reader: none, the card page, the Timeline, the settings, the Writing page (writing.tsx) or the
  *  Inspect page on one node. The reader stays mounted under it, so a turn in flight keeps streaming. "home" is no page
@@ -79,15 +80,15 @@ export const focusCard = Atom.make((get) => {
   const f = get(focus)
   return f.kind === "card" ? f.id : null
 }).pipe(Atom.keepAlive)
-/** Per-home-tab draft text, keyed by tab id (cleared when the tab closes). */
-export const homeDrafts = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.keepAlive)
-export const setHomeDraft = (tabId: number, text: string): void =>
+/** What a home tab's or a chat draft's box holds, keyed by tab id (cleared when the tab closes). */
+export const homeDrafts = Atom.make<Readonly<Record<number, ChatDraft>>>({}).pipe(Atom.keepAlive)
+export const setHomeDraft = (tabId: number, draft: ChatDraft): void =>
   registry.update(homeDrafts, (m) => {
-    if (!text) {
+    if (isEmptyDraft(draft)) {
       if (!(tabId in m)) return m
       const { [tabId]: _, ...rest } = m
       return rest
     }
-    return m[tabId] === text ? m : { ...m, [tabId]: text }
+    return m[tabId] === draft ? m : { ...m, [tabId]: draft }
   })
-export const clearHomeDraft = (tabId: number): void => setHomeDraft(tabId, "")
+export const clearHomeDraft = (tabId: number): void => setHomeDraft(tabId, emptyChatDraft)

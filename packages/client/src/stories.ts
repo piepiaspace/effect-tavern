@@ -4,6 +4,7 @@
 import type { CardView, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import { t } from "./i18n.ts"
+import { titleOf } from "./text-attachments.ts"
 
 /** A search hit as the server answers it (server data.ts `Hit`): the earliest turn on the head's line whose player
  *  line, note or prose holds the query (turn 0 is the greeting), a snippet of that field, and how many nodes hit. */
@@ -74,7 +75,9 @@ export const preview = (row: Pick<StoryRow, "last">): string | null => {
     ? t("stories.notePreview", { note })
     : row.last.invoke?.length
       ? t("stories.invocationPreview", { n: row.last.invoke.length })
-      : null
+      : row.last.attachments?.length
+        ? titleOf(row.last.attachments[0])
+        : (row.last.refs?.[0]?.label ?? null)
 }
 /** What a row is called before any wording for "it has no name": the player's title, else, for a conversation, the
  *  first line of what opened it (the same name however long it grows). */

@@ -16,7 +16,8 @@ import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
-import { fetchChats } from "./chat-state.ts"
+import { fetchChats } from "./chat-rows.ts"
+import { restoreDrafts } from "./draft-store.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
@@ -311,6 +312,7 @@ export const boot = async (): Promise<void> => {
     wire.fetchNames(),
     fetchChats().catch(() => {}), // the chat space lists none until a read succeeds
   ])
+  restoreDrafts()
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
   await reached(() => (resumed ? load(resumed) : home(kept)))

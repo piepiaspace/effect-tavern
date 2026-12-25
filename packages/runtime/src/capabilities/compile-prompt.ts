@@ -19,18 +19,14 @@ import { theaterCall, TheaterInput } from "./theater.ts"
 
 /** The model the document is for: its hat, and what of its connection shapes the document (its format and
  *  prefill support). */
-const ForModel = {
-  hat: Schema.optionalKey(Hat),
-  wire: Schema.optionalKey(
-    Schema.Struct({
-      format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
-      model: Schema.optionalKey(Schema.String),
-      tools: Schema.optionalKey(Schema.Boolean),
-      prefill: Schema.optionalKey(Schema.Boolean),
-      reasoningBack: Schema.optionalKey(Schema.Boolean),
-    }),
-  ),
-}
+export const OffstageWire = Schema.Struct({
+  format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
+  model: Schema.optionalKey(Schema.String),
+  tools: Schema.optionalKey(Schema.Boolean),
+  prefill: Schema.optionalKey(Schema.Boolean),
+  reasoningBack: Schema.optionalKey(Schema.Boolean),
+})
+const ForModel = { hat: Schema.optionalKey(Hat), wire: Schema.optionalKey(OffstageWire) }
 
 export const OffstageCompileInput = Schema.Union([
   Schema.Struct({ stage: Schema.Literal("lookup"), input: LookupInput, ...ForModel }),

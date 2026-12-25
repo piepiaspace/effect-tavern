@@ -67,7 +67,7 @@ body {
     background: linear-gradient(to bottom, var(--surface-1) max(0px, var(--head) - var(--gap-turn)), transparent 100%);
   }
   &::after {
-    bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+    bottom: calc(var(--composer-box) + var(--composer-foot));
     height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
     background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
   }
@@ -266,7 +266,7 @@ section {
   /* WebKit 17.5 / macOS 14.5 fallback without CSS Anchor Positioning */
   @supports not (position-area: top) {
     position: absolute;
-    inset: auto 0 calc(var(--control) + 2 * var(--space-1) + var(--composer-foot) + var(--lift) + var(--space-3));
+    inset: auto 0 calc(var(--composer-box) + var(--composer-foot) + var(--lift) + var(--space-3));
     margin: 0 auto;
     z-index: 2;
   }
@@ -843,10 +843,11 @@ a.btn {
   }
 }
 
-/* Composer (#117): fixed one-line slot, growing upward over the column */
-:is(.composer, .home-composer) textarea {
+/* Composer (#117, #369): a slot as tall as the box at rest, the box growing upward over the column. The tray, the line at
+   full width, the foot. */
+.composer textarea {
   display: block;
-  flex: 1;
+  width: 100%;
   min-width: 0;
   min-height: var(--control);
   max-height: 35dvh;
@@ -873,7 +874,8 @@ a.btn {
 .composer {
   position: relative;
   z-index: 2;
-  height: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+  flex: none;
+  height: calc(var(--composer-box) + var(--composer-foot));
   .box {
     position: absolute;
     inset: auto var(--composer-side) var(--composer-foot);
@@ -891,50 +893,57 @@ a.btn {
     &:focus-within {
       box-shadow: var(--shadow-composer-focus);
     }
+    &[data-dragging] {
+      background: color-mix(in oklab, var(--primary) 8%, var(--surface-3));
+      box-shadow: var(--shadow-composer-focus);
+    }
+    &[data-drag-reject] {
+      background: var(--surface-3);
+    }
   }
-  :is(.attach, .format) {
-    margin-bottom: var(--space-half);
-    height: auto;
-    overflow: hidden;
+  /* A row of the tray opens from nothing, its own height unknown to anyone: the track goes 0fr to 1fr. */
+  .tray-item {
+    flex: none;
+    display: grid;
+    grid-template-rows: 1fr;
     transition:
-      height var(--dur-3) var(--ease),
-      margin var(--dur-3) var(--ease),
-      padding var(--dur-3) var(--ease),
+      grid-template-rows var(--dur-3) var(--ease),
       opacity var(--dur-2) var(--ease),
       visibility var(--dur-3);
     @starting-style {
-      height: 0;
+      grid-template-rows: 0fr;
       opacity: 0;
-      margin-bottom: 0;
     }
-  }
-  .attach {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-1);
-    padding: 0 0 0 var(--space-2);
-    border-radius: var(--radius);
-    background: color-mix(in oklab, var(--alpha-1) 65%, transparent);
-    font-size: var(--text-footnote);
-    color: var(--ink-2);
     &.closed {
-      height: 0;
+      grid-template-rows: 0fr;
       opacity: 0;
-      margin-bottom: 0;
       visibility: hidden;
     }
-    .tag {
+    > * {
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+  .strip-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-half) 0 var(--space-2);
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--alpha-1) 65%, transparent);
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+    > svg {
       flex: none;
-      margin-top: calc((var(--control) - var(--tag)) / 2);
-      height: var(--tag);
-      padding: 0 var(--space-1);
-      font-size: var(--text-caption);
-      font-weight: 600;
+      width: var(--icon-sm);
+      height: var(--icon-sm);
+      color: var(--ink-3);
     }
     .bare {
       display: inline-flex;
       align-items: center;
       gap: var(--space-1);
+      min-width: 0;
       min-height: var(--control);
       padding: 0;
       border: 0;
@@ -959,23 +968,204 @@ a.btn {
         height: var(--icon-sm);
       }
     }
+    .setup {
+      height: var(--control-sm);
+      padding: 0 var(--space-2);
+      border-radius: var(--radius-sm);
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    &:has(> .setup) {
+      padding-inline-start: 0;
+      background: none;
+    }
+    &.note {
+      align-items: flex-start;
+      .tag {
+        flex: none;
+        margin-top: calc((var(--control) - var(--tag)) / 2);
+        height: var(--tag);
+        padding: 0 var(--space-1);
+        font-size: var(--text-caption);
+        font-weight: 600;
+      }
+      .icon {
+        margin-top: calc((var(--control) - var(--control-sm)) / 2);
+      }
+    }
   }
-  .row {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-1);
-    .icon {
+  .next {
+    .strip-line {
+      min-height: var(--control);
+    }
+    .state {
       flex: none;
+      font-weight: 600;
+    }
+    .words {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink-3);
+    }
+    &[data-parked] .state {
+      color: var(--warn);
+    }
+  }
+  .tray-item + .tray-item:not(.closed) > * {
+    margin-top: var(--space-1);
+  }
+  .tray-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    max-height: calc(3 * var(--control-sm) + 2 * var(--space-1));
+    overflow-y: auto;
+    .chip {
+      max-width: 100%;
     }
   }
   textarea.note {
+    flex: 1;
     padding: calc((var(--control) - 1lh) / 2) var(--space-1);
     color: var(--ink-2);
   }
-  .compose-input textarea {
-    flex: 1 1 10ch;
-    width: 10ch;
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--control);
+    > :not(.tools) {
+      flex: none;
+    }
   }
+  /* The foot keeps one row whatever a card or a run setting puts in it: what does not fit is scrolled to. */
+  .tools {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    > * {
+      flex: none;
+    }
+    .icon[aria-pressed="true"] {
+      color: var(--ink);
+      background: var(--ghost-hover);
+    }
+  }
+  .tool-face {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--control-sm);
+    max-width: 14rem;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+    white-space: nowrap;
+    &.set {
+      background: var(--alpha-1);
+    }
+    &[data-open] {
+      background: var(--ghost-hover);
+      color: var(--ink);
+    }
+    .words {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    svg {
+      flex: none;
+      width: 14px;
+      height: 14px;
+      color: var(--ink-3);
+    }
+  }
+}
+
+/* A text that goes with a line: in the tray and on the bubble it was sent with */
+.text-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.text-card {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control);
+  border-radius: var(--radius);
+  background: var(--alpha-1);
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  .face {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    height: 100%;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius);
+    color: inherit;
+    font: inherit;
+    &[data-open] {
+      background: var(--ghost-hover);
+    }
+  }
+  .title {
+    min-width: 0;
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  .count {
+    flex: none;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  svg {
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    color: var(--ink-3);
+  }
+  .icon {
+    flex: none;
+  }
+}
+.text-preview {
+  width: min(34rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-1);
+  .scroller {
+    max-height: min(24rem, calc(var(--available-height, 60dvh) - 2 * var(--space-1)));
+    padding: var(--space-3) var(--space-4);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    font-size: var(--text-body);
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+.model-pop {
+  width: min(22rem, calc(100vw - 2 * var(--space-4)));
+}
+.quote-pop {
+  padding: var(--space-half);
 }
 
 .chip {
@@ -997,30 +1187,16 @@ button.chip:active:not(:disabled) {
   background: var(--alpha-2);
   scale: 0.97;
 }
-.format {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-1) var(--space-half);
-  .chip {
-    min-width: 3.5em;
-    padding: 0 var(--space-1);
-    justify-content: center;
-    font-size: var(--text-body);
-    letter-spacing: 0.2em;
-    text-indent: 0.2em;
-  }
-  .invocation {
-    letter-spacing: normal;
-    text-indent: 0;
-  }
+.chip .kind {
+  color: var(--ink-3);
 }
-.box:has(textarea:not(.note):placeholder-shown):not(:has(textarea:not(.note):focus, .snippets :focus)) .format {
-  height: 0;
-  opacity: 0;
-  margin-bottom: 0;
-  padding-block: 0;
-  visibility: hidden;
+.format-key {
+  min-width: 3.5em;
+  padding: 0 var(--space-1);
+  justify-content: center;
+  font-size: var(--text-body);
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
 }
 .send {
   flex: none;
@@ -1031,6 +1207,11 @@ button.chip:active:not(:disabled) {
   color: var(--primary-ink);
   display: grid;
   place-items: center;
+  /* Stop beside a line that may wait: sending it is the first of the two */
+  &.quiet {
+    background: var(--fill);
+    color: var(--ink-2);
+  }
   &:active:not(:disabled, [data-springing]) {
     scale: 0.94;
   }
@@ -1045,20 +1226,6 @@ button.chip:active:not(:disabled) {
   }
 }
 
-.compose-input {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  min-width: 0;
-  .invocation {
-    max-width: 100%;
-    height: auto;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 :is(#snippets, .pt-invoke-menu) {
   width: min(25rem, calc(100vw - 24px));
   .asset {

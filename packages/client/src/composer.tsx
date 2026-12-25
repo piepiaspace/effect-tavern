@@ -1,29 +1,39 @@
-import { InvocationMenu } from "./invocation-menu.tsx"
-import {
-  addInvocation,
-  backspaceInvocation,
-  removeInvocation,
-  composition,
-  updateComposition,
-  cancelRevise,
-  revising,
-} from "./composition.ts"
-// The story's composer, in the box it shares with the free chat (composer-box.tsx): the one raised object under the
-// column, one line at rest (#117): `+` (the snippets menu, or / on an empty box), the box, Send / Stop. What serves the
-// typing hangs on the box's top edge only while it is in use: the format keys, a row of glyph chips over the text while
-// the hand is in the box or words are; the note to the narrator a note snippet opens (a word that goes with the line, or
-// alone), its own box in a thin strip; the line being revised, a strip naming its turn; entry chips carry this turn's
-// invocations.
+// The story's composer, in the box it shares with the free chat (composer-box.tsx). The tray holds the note to the
+// narrator (a word that goes with the line, or alone) and the entries invoked for this turn; the foot, `+` (the snippets,
+// the entries and a text file, or / on an empty box), the card's format keys and the note's own key.
 import type { Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { CommandItem, CommandSeparator } from "@ui-sdk/solid/command"
+import { createFileInputController } from "@ui-sdk/solid/file-input"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { ToolbarButton } from "@ui-sdk/solid/toolbar"
+import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { ComposerBox, keepFocus } from "./composer-box.tsx"
-import { Check, Close, Insert, Plus, Stop } from "./icons.tsx"
-import { imeController } from "./ime.ts"
+import { ComposerBox } from "./composer-box.tsx"
+import {
+  addInvocation,
+  backspaceInvocation,
+  boxOf,
+  cancelRevise,
+  composition,
+  emptyDraft,
+  hasDraft,
+  inputOf,
+  joinDrafts,
+  queued,
+  removeInvocation,
+  revising,
+  updateComposition,
+} from "./composition.ts"
+import { Check, Close, Insert, Plus, Record, Stop } from "./icons.tsx"
+import { imeController, keepFocus } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
+import { InvocationMenu } from "./invocation-menu.tsx"
+import { QuoteKey } from "./quote-key.tsx"
+import { sendNext } from "./story-next.ts"
+import { full, quoted, titleOf } from "./text-attachments.ts"
+import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
@@ -47,7 +57,7 @@ export const Composer = () => {
   const inStory = () => quick().filter((s) => !s.note)
   const toNarrator = () => quick().filter((s) => s.note)
   const keys = () => view()?.layer?.format ?? []
-  // The note box is open (participant mode only). It is one state, not a tag per snippet: any number of note snippets
+  // The note box is open. It is one state, not a tag per snippet: any number of note snippets
   // may go into that box; it clears after the send.
   const toNarratorOn = () => model().noteOpen
   // Revising a landed line: the chip names the turn (a tap scrolls to it) and cancels; Keep sits beside Send.
@@ -85,8 +95,12 @@ export const Composer = () => {
     if (open) picked = false
     if (!open && !picked && document.activeElement?.closest("#snippets")) box?.focus()
   }
-  /** What a send carries: the main box, the note box, or any selected manual invocation. */
-  const filled = () => !!(text().trim() || noteText().trim() || selected().length)
+  const files = createFileInputController()
+  const next = read(queued)
+  /** What a send carries: the line, the note, a text or any entry invoked. */
+  const hasLine = () => filled(inputOf(model()))
+  /** A line written while the turn is in flight waits for it, one at a time. */
+  const room = () => !next() && !revise()
   // The caret lands after what went in, and the hand with it: a note snippet puts the hand in the note's box, where
   // its words are (sent as they stand, or finished there), and the line's box, with the keys that serve it, waits for
   // a tap of its own.
@@ -144,198 +158,261 @@ export const Composer = () => {
     </For>
   )
   const submit = (keep = false) => {
-    if (!filled() || busy() || waiting()) return false
+    if (!hasLine() || waiting()) return false
+    if (busy()) {
+      if (!room()) return false
+      registry.set(queued, { line: registry.get(composition), parked: false })
+      registry.set(composition, emptyDraft())
+      return true
+    }
     if (keep) turn.keep()
     else turn.act()
     return true
   }
   const noteIme = imeController(submit)
   onSettled(() => noteIme.dispose)
+  const closeNote = () => {
+    updateComposition({ noteOpen: false, note: "" })
+    if (text()) box?.focus()
+  }
+  const recall = () => {
+    const last = line().at(-1)
+    if (!last || busy() || hasDraft(model()) || !filled(last.input)) return false
+    registry.set(composition, boxOf(last))
+    return true
+  }
   return (
-    <ComposerBox
-      text={text()}
-      onText={(v) => updateComposition({ text: v })}
-      label={prompt()}
-      placeholder={selected().length ? "" : prompt()}
-      ready={filled() && !busy() && !waiting()}
-      busy={busy()}
-      submit={submit}
-      stop={() => void turn.stop()}
-      boxRef={(el) => (box = el)}
-      revising={revised()}
-      onKey={(e, composing) => {
-        if (e.key === "Backspace") {
-          const before = registry.get(composition)
-          const after = backspaceInvocation(
-            before,
-            e.currentTarget.selectionStart,
-            e.currentTarget.selectionEnd,
-            composing || e.keyCode === 229,
-          )
-          if (before === after) return false
+    <>
+      <ComposerBox
+        text={text()}
+        onText={(v) => updateComposition({ text: v })}
+        texts={model().attachments}
+        onTexts={(attachments) => updateComposition({ attachments })}
+        label={prompt()}
+        placeholder={prompt()}
+        ready={hasLine() && !waiting() && (!busy() || room())}
+        busy={busy()}
+        waits={hasLine() && room()}
+        submit={() => submit()}
+        stop={() => void turn.stop()}
+        recall={recall}
+        files={files}
+        boxRef={(el) => (box = el)}
+        revising={revised()}
+        next={(() => {
+          const n = next()
+          if (!n) return undefined
+          const { line, parked } = n
+          return {
+            words:
+              line.text.trim() ||
+              line.note.trim() ||
+              (line.attachments[0] ? titleOf(line.attachments[0]) : line.invocations.map((i) => i.title).join(" ")),
+            parked,
+            send: () => (busy() ? registry.set(queued, { line, parked: false }) : sendNext()),
+            takeBack: () => {
+              registry.set(queued, null)
+              registry.update(composition, (now) => joinDrafts(line, now))
+              box?.focus()
+            },
+            drop: () => registry.set(queued, null),
+          }
+        })()}
+        onKey={(e, composing) => {
+          if (e.key === "Backspace") {
+            const { selectionStart, selectionEnd } = e.currentTarget
+            const before = registry.get(composition)
+            const after = backspaceInvocation(before, selectionStart, selectionEnd, composing || e.keyCode === 229)
+            if (before === after) return false
+            e.preventDefault()
+            registry.set(composition, after)
+            return true
+          }
+          // "/" on an empty box opens the snippets menu: the keyboard's way to the same menu, no command grammar.
+          if (e.key !== "/" || composing || text() !== "") return false
           e.preventDefault()
-          registry.set(composition, after)
+          openMenu(true)
           return true
-        }
-        // "/" on an empty box opens the snippets menu: the keyboard's way to the same menu, no command grammar.
-        if (e.key !== "/" || composing || text() !== "") return false
-        e.preventDefault()
-        openMenu(true)
-        return true
-      }}
-      above={
-        <>
-          {/* the note to the narrator: its own box in a thin strip, on the line's text axis, there only while it is in
-              use (#117); × closes it, Escape on an empty one too */}
-          <div class={{ attach: true, note: true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
-            <span class="tag">{t("composer.noteTag")}</span>
-            <textarea
-              ref={[(el) => (noteBox = el), autosize(noteText)]}
-              class="note"
-              value={noteText()}
-              enterkeyhint="enter"
-              aria-label={t("composer.noteTag")}
-              onInput={(e) => updateComposition({ note: e.currentTarget.value })}
-              onCompositionStart={noteIme.compositionStart}
-              onCompositionEnd={noteIme.compositionEnd}
-              onKeyDown={(e) => {
-                if (e.isComposing || noteIme.compositionActive()) return
-                if (e.key === "Escape" && revise()) cancelRevise()
-                else if (e.key === "Escape" && !noteText()) {
-                  updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)
-                  if (text()) box?.focus()
-                } else noteIme.keyDown(e)
-              }}
-            />
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("composer.closeNote")}
-              onPointerDown={keepFocus}
-              onClick={() => (
-                updateComposition({ noteOpen: false }),
-                updateComposition({ note: "" }),
-                text() && box?.focus()
-              )}
-            >
-              <Close />
-            </button>
+        }}
+        tray={
+          // the note to the narrator: its own box in a strip, there only while it is in use (#117); × closes it, Escape
+          // on an empty one too
+          <div class={{ "tray-item": true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
+            <div class="strip-line note">
+              <span class="tag">{t("composer.noteTag")}</span>
+              <textarea
+                ref={[(el) => (noteBox = el), autosize(noteText)]}
+                class="note"
+                value={noteText()}
+                enterkeyhint="enter"
+                aria-label={t("composer.noteTag")}
+                onInput={(e) => updateComposition({ note: e.currentTarget.value })}
+                onCompositionStart={noteIme.compositionStart}
+                onCompositionEnd={noteIme.compositionEnd}
+                onKeyDown={(e) => {
+                  if (e.isComposing || noteIme.compositionActive()) return
+                  if (e.key === "Escape" && revise()) cancelRevise()
+                  else if (e.key === "Escape" && !noteText()) closeNote()
+                  else noteIme.keyDown(e)
+                }}
+              />
+              <button
+                type="button"
+                class="icon sm"
+                aria-label={t("composer.closeNote")}
+                onPointerDown={keepFocus}
+                onClick={closeNote}
+              >
+                <Close />
+              </button>
+            </div>
           </div>
-          {/* the format keys: a row of glyph chips right over the text, there while the hand is in the box or words are
-            (reader.css); at rest the box is one line */}
-          <Show when={keys().length > 0}>
-            <div class="format" aria-label={t("composer.formatKeys")}>
-              <For each={keys()} keyed={(k) => k.id}>
-                {(k) => (
-                  <button type="button" class="chip" onPointerDown={keepFocus} onClick={() => insert(k())}>
-                    {k().label}
-                  </button>
-                )}
-              </For>
+        }
+        chips={
+          <Show when={selected().length > 0}>
+            <div class="tray-item">
+              <div class="tray-chips">
+                <For each={selected()} keyed={(i) => i.resourceId}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      class="chip invocation"
+                      aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
+                      onPointerDown={keepFocus}
+                      onClick={() => {
+                        const id = item().resourceId
+                        registry.update(composition, (d) => removeInvocation(d, id))
+                      }}
+                    >
+                      {item().title || t("prompts.untitled")}
+                      <Close />
+                    </button>
+                  )}
+                </For>
+              </div>
             </div>
           </Show>
-        </>
-      }
-      lead={
-        <Popover controller={menu} onOpenChange={menuChanged}>
-          {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
+        }
+        tools={
+          <>
+            <Popover controller={menu} onOpenChange={menuChanged}>
+              {/* the popover's own trigger: a press on it while the menu is open closes it, where a plain button's
                 press would count as one outside the menu and its click would open it again */}
-          <PopoverTrigger
-            class="icon"
-            aria-label={t("composer.snippets")}
-            data-tip={t("composer.snippets")}
-            data-tip-key="/"
-            onPointerDown={(e) => {
-              setMenuKeyboard(false)
-              keepFocus(e)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") setMenuKeyboard(true)
-            }}
-          >
-            <Plus />
-          </PopoverTrigger>
-          <PopoverContent
-            id="snippets"
-            class="snippets"
-            aria-label={t("composer.snippets")}
-            anchor=".composer .box"
-            side="top"
-            align="start"
-            sideOffset={8}
-            initialFocus="none"
-            finalFocus="none"
-          >
-            <InvocationMenu
-              keyboard={menuKeyboard()}
-              quick={
-                <>
-                  <Items of={inStory()} />
-                  <Show when={inStory().length > 0 && toNarrator().length > 0}>
-                    <CommandSeparator class="rule" />
-                  </Show>
-                  <Items of={toNarrator()} />
-                </>
-              }
-              insert={(id) => {
-                const s = quick().find((x) => x.id === id)
-                if (s) insert(s)
-              }}
-              choose={(item) => {
-                registry.update(composition, (d) => addInvocation(d, item))
-                picked = true
-                menu.close()
-                requestAnimationFrame(() => box?.focus())
-              }}
-            />
-          </PopoverContent>
-        </Popover>
-      }
-      tokens={
-        <For each={selected()} keyed={(i) => i.resourceId}>
-          {(item) => (
-            <button
-              type="button"
-              class="chip invocation"
-              aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
+              <ToolbarButton
+                class="icon"
+                aria-label={t("composer.snippets")}
+                data-tip={t("composer.snippets")}
+                data-tip-key="/"
+                onPointerDown={(e: PointerEvent) => {
+                  setMenuKeyboard(false)
+                  keepFocus(e)
+                }}
+                onKeyDown={(e: KeyboardEvent) => {
+                  if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") setMenuKeyboard(true)
+                }}
+                render={(part) => <PopoverTrigger {...part} />}
+              >
+                <Plus />
+              </ToolbarButton>
+              <PopoverContent
+                id="snippets"
+                class="snippets"
+                aria-label={t("composer.snippets")}
+                anchor=".composer .box"
+                side="top"
+                align="start"
+                sideOffset={8}
+                initialFocus="none"
+                finalFocus="none"
+              >
+                <InvocationMenu
+                  keyboard={menuKeyboard()}
+                  quick={
+                    <>
+                      <Items of={inStory()} />
+                      <Show when={inStory().length > 0 && toNarrator().length > 0}>
+                        <CommandSeparator class="rule" />
+                      </Show>
+                      <Items of={toNarrator()} />
+                    </>
+                  }
+                  insert={(id) => {
+                    const s = quick().find((x) => x.id === id)
+                    if (s) insert(s)
+                  }}
+                  upload={() => {
+                    picked = true
+                    menu.close()
+                    files.open()
+                  }}
+                  choose={(item) => {
+                    registry.update(composition, (d) => addInvocation(d, item))
+                    picked = true
+                    menu.close()
+                    requestAnimationFrame(() => box?.focus())
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            <ToolbarButton
+              class="icon"
+              aria-label={t("composer.note")}
+              aria-pressed={toNarratorOn() ? "true" : "false"}
+              data-tip=""
               onPointerDown={keepFocus}
               onClick={() => {
-                const id = item().resourceId
-                registry.update(composition, (d) => removeInvocation(d, id))
+                // open with words in it, the key leads to them; only × gives them up
+                if (toNarratorOn() && !noteText()) closeNote()
+                else insert({ text: "", note: true })
               }}
             >
-              {item().title || t("prompts.untitled")}
-              <Close />
-            </button>
-          )}
-        </For>
-      }
-      keys={
-        <>
-          <Show when={revise()}>
-            <Tip
-              label={t("composer.keepProse")}
-              class="icon"
-              disabled={!filled() || busy()}
-              onPointerDown={keepFocus}
-              onClick={() => submit(true)}
-            >
-              <Check />
-            </Tip>
-          </Show>
-          <Show when={!busy() && preheating() !== undefined}>
-            <Tip
-              label={t("composer.stopPreparation")}
-              class="icon"
-              disabled={turn.stoppingPreparation() !== null}
-              onPointerDown={keepFocus}
-              onClick={() => void turn.stop()}
-            >
-              <Stop />
-            </Tip>
-          </Show>
-        </>
-      }
-    />
+              <Record />
+            </ToolbarButton>
+            <For each={keys()} keyed={(k) => k.id}>
+              {(k) => (
+                <ToolbarButton class="chip format-key" onPointerDown={keepFocus} onClick={() => insert(k())}>
+                  {k().label}
+                </ToolbarButton>
+              )}
+            </For>
+          </>
+        }
+        keys={
+          <>
+            <Show when={revise()}>
+              <Tip
+                label={t("composer.keepProse")}
+                class="icon"
+                disabled={!hasLine() || busy()}
+                onPointerDown={keepFocus}
+                onClick={() => submit(true)}
+              >
+                <Check />
+              </Tip>
+            </Show>
+            <Show when={!busy() && preheating() !== undefined}>
+              <Tip
+                label={t("composer.stopPreparation")}
+                class="icon"
+                disabled={turn.stoppingPreparation() !== null}
+                onPointerDown={keepFocus}
+                onClick={() => void turn.stop()}
+              >
+                <Stop />
+              </Tip>
+            </Show>
+          </>
+        }
+      />
+      <QuoteKey
+        within=".scroll > main"
+        onQuote={(passage) => {
+          const { attachments } = registry.get(composition)
+          if (full(attachments)) return notify.error(t("composer.fileTooMany"))
+          updateComposition({ attachments: [...attachments, quoted(attachments, passage)] })
+          box?.focus()
+        }}
+      />
+    </>
   )
 }

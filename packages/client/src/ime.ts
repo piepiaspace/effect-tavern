@@ -35,3 +35,5 @@ export const imeController = (submit: () => boolean) => {
     dispose: clear,
   }
 }
+/** A tap on a control beside the box must not take the focus (and the phone's keyboard) from it. */
+export const keepFocus = (e: Event): void => e.preventDefault()

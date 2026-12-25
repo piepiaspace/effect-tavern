@@ -456,6 +456,42 @@ const fixtures: FixtureEntry[] = [
       }
     },
   ],
+  [
+    "test/composer-unified.tsx",
+    () => "one box serves Home, the free chat and the story: tray, line and foot, with zero diagnostics",
+    ["--window-size=1280,800", FINE],
+    () => {
+      const data = openData(":memory:")
+      // an answer let go before its request has come waits for it; a request stopped meanwhile takes none
+      let ready = 0
+      const asked = new Set<() => void>()
+      const model = fake(async ({ abortSignal }) => {
+        if (ready > 0) ready--
+        else {
+          const { promise, resolve } = Promise.withResolvers<void>()
+          asked.add(resolve)
+          abortSignal?.addEventListener("abort", () => asked.delete(resolve) && resolve())
+          await promise
+        }
+        return { text: "灯塔在雨里亮了一夜，守夜人把潮水的刻度写进航海日志。" }
+      })
+      const { handler } = tavern({ data, model: () => model })
+      return {
+        api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        routes: {
+          "/__fixture/answer": () => {
+            const [next] = asked
+            if (next) {
+              asked.delete(next)
+              next()
+            } else ready++
+            return new Response()
+          },
+        },
+        close: () => data.close(),
+      }
+    },
+  ],
   // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],

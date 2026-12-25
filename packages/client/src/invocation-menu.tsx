@@ -19,16 +19,17 @@ import {
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { path } from "./reading-line.ts"
 import { registry } from "./atom.ts"
+import { keepFocus } from "./ime.ts"
 import { fetchContext } from "./wire.ts"
 import { t } from "./i18n.ts"
-
-const keep = (e: Event) => e.preventDefault() // a press on a row must not take the focus from the box
 
 /** The only source is the authorized player catalog. Model lore and memory indexes never reach this menu. */
 export const InvocationMenu = (props: {
   /** The card's snippets as rows, each valued `snippet/<id>`; `insert` gets the ID of the one that ran. */
   quick: JSX.Element
   insert: (id: string) => void
+  /** A text file to go with the line. */
+  upload: () => void
   /** Opened from the keyboard: the field takes the focus, so the arrows and typing work at once. */
   keyboard?: boolean
   choose: (item: InvocationToken) => void
@@ -62,7 +63,7 @@ export const InvocationMenu = (props: {
         value={p.item.resourceId}
         label={p.item.title || t("prompts.untitled")}
         keywords={p.item.summary ? [p.item.summary] : []}
-        onPointerDown={keep}
+        onPointerDown={keepFocus}
       >
         <span class="name">{p.item.title || t("prompts.untitled")}</span>
         <Show when={p.item.summary && p.item.summary !== p.item.title}>
@@ -85,13 +86,14 @@ export const InvocationMenu = (props: {
       // a row that opens a page runs nothing: its value names no snippet and no entry
       onAction={(value) => {
         if (value.startsWith("snippet/")) return props.insert(value.slice(8))
+        if (value === "upload") return props.upload()
         const item = available().find((i) => i.resourceId === value)
         if (item) props.choose(item)
       }}
     >
       <Show when={page()}>
         <div class="menu-heading">
-          <button type="button" aria-label={t("common.back")} onPointerDown={keep} onClick={() => command.pop()}>
+          <button type="button" aria-label={t("common.back")} onPointerDown={keepFocus} onClick={() => command.pop()}>
             ‹
           </button>
           <strong>{title()}</strong>
@@ -111,7 +113,7 @@ export const InvocationMenu = (props: {
         {(why) => (
           <div role="alert" class="error">
             <p>{why()}</p>
-            <button type="button" onPointerDown={keep} onClick={load}>
+            <button type="button" onPointerDown={keepFocus} onClick={load}>
               {t("common.retry")}
             </button>
           </div>
@@ -123,7 +125,7 @@ export const InvocationMenu = (props: {
           <For each={["pack", "card"] as const}>
             {(s) => (
               <Show when={from(s).length}>
-                <CommandItem class="item" value={s} page={s} onPointerDown={keep}>
+                <CommandItem class="item" value={s} page={s} onPointerDown={keepFocus}>
                   <span class="name">{s === "pack" ? t("settings.packs") : t("card.card")}</span>
                   <span class="hint tabular-nums">{from(s).length}</span>
                   <span aria-hidden="true">›</span>
@@ -131,6 +133,9 @@ export const InvocationMenu = (props: {
               </Show>
             )}
           </For>
+          <CommandItem class="item" value="upload" onPointerDown={keepFocus}>
+            <span class="name">{t("composer.upload")}</span>
+          </CommandItem>
           {/* a search from the first page reaches every entry, wherever it is filed */}
           <Show when={query()}>
             <For each={available()} keyed={(i) => i.resourceId}>

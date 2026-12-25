@@ -5,6 +5,7 @@
 // one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
 // Browser-safe: the client reads these schemas without the AI SDK.
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
+import { PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
@@ -259,11 +260,7 @@ export type ChatStepFact = typeof ChatStepFact.Type
 export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
 export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
-export const ChatInput = Schema.Struct({
-  text: Schema.String,
-  /** 兼容迁移历史自由对话中曾填写过的当轮附言（`Input.note`），避免与 `text` 同时存在或 `text === ""` 时丢失。 */
-  note: Schema.optionalKey(Schema.String),
-})
+export const ChatInput = PromptInput
 export type ChatInput = typeof ChatInput.Type
 
 /** 自由对话日志树节点（满足 log.ts 的 `Noded` 约束：`{ id: NodeId; parent: NodeId | null }`）。 */

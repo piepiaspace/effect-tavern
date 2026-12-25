@@ -24,6 +24,7 @@ import chevronRight from "kubai-icons/line/icons/chevron-right"
 import chevronUp from "kubai-icons/line/icons/chevron-up"
 import chevronsUpDown from "kubai-icons/line/icons/chevrons-up-down"
 import columns2 from "kubai-icons/line/icons/columns-2"
+import clock from "kubai-icons/line/icons/clock"
 import cloudDownload from "kubai-icons/line/icons/cloud-download"
 import copy from "kubai-icons/line/icons/copy"
 import cornerDownLeft from "kubai-icons/line/icons/corner-down-left"
@@ -34,6 +35,7 @@ import download from "kubai-icons/line/icons/download"
 import eye from "kubai-icons/line/icons/eye"
 import eyeOff from "kubai-icons/line/icons/eye-off"
 import feather from "kubai-icons/line/icons/feather"
+import fileText from "kubai-icons/line/icons/file-text"
 import gitCommit from "kubai-icons/line/icons/git-commit"
 import history from "kubai-icons/line/icons/history"
 import key from "kubai-icons/line/icons/key"
@@ -50,6 +52,7 @@ import notebook from "kubai-icons/line/icons/notebook"
 import pkg from "kubai-icons/line/icons/package"
 import palette from "kubai-icons/line/icons/palette"
 import panelRight from "kubai-icons/line/icons/panel-right"
+import paperclip from "kubai-icons/line/icons/paperclip"
 import pause from "kubai-icons/line/icons/pause"
 import pencilRuler from "kubai-icons/line/icons/pencil-ruler"
 import pin from "kubai-icons/line/icons/pin"
@@ -57,6 +60,7 @@ import play from "kubai-icons/line/icons/play"
 import presentation from "kubai-icons/line/icons/presentation"
 import plug from "kubai-icons/line/icons/plug"
 import plus from "kubai-icons/line/icons/plus"
+import quote from "kubai-icons/line/icons/quote"
 import rotateCcw from "kubai-icons/line/icons/rotate-ccw"
 import scale from "kubai-icons/line/icons/scale"
 import search from "kubai-icons/line/icons/search"
@@ -247,6 +251,10 @@ export const More = /* @__PURE__ */ make(moreHorizontal)
 export const Cube = /* @__PURE__ */ make(cube) // fallback model glyph (family.tsx)
 export const Scales = /* @__PURE__ */ make(scale) // unconfigured decision driver glyph (family.tsx)
 export const Issue = /* @__PURE__ */ make(bug) // feedback & issues link (general.tsx)
+export const Attach = /* @__PURE__ */ make(paperclip) // a text file onto the line (composer)
+export const TextFile = /* @__PURE__ */ make(fileText) // a text that rides with a line (text-cards.tsx)
+export const QuoteMark = /* @__PURE__ */ make(quote) // a passage of a reply, taken along
+export const Waiting = /* @__PURE__ */ make(clock) // the next line, waiting for the turn in flight
 export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx)
 export const GitHub = /* @__PURE__ */ make(githubMark) // GitHub Octocat outline with tail-wag motion (general.tsx)
 export const Palette = /* @__PURE__ */ make(palette) // 外观 / color theme (settings.tsx)

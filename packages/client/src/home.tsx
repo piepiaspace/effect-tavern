@@ -1,27 +1,23 @@
 // Home (#209): where a fresh start and "+" land — an editorial, spacious stage with the interactive Projector Rosette
-// mechanism, direct Workshop and Card management hairline cards, and a self-contained bottom input whose words the
-// mechanism answers as they are typed. Empty-shelf onboarding ("Add cards · Card workshop") stays visible until the
-// player has a card. Drafts are stored per home tab so opening "+" starts blank and switching back preserves unfinished
-// words. A line sent from here (Send, ⌘↵) opens a free chat in one step (#352, chat-pages.ts `sendFirst`): the tab
-// lands on the chat's reader with the line drawn as sent, and the conversation exists once the server names it.
+// mechanism, direct Workshop and Card management cards, and at its foot the free chat's own composer
+// (chat-composer.tsx), whose words the mechanism answers as they are typed. Empty-shelf onboarding ("Add cards · Card
+// workshop") stays visible until the player has a card. Drafts are stored per home tab so opening "+" starts blank and
+// switching back preserves unfinished words. A line sent from here (Send, ⌘↵) opens a free chat in one step (#352,
+// chat-pages.ts `sendFirst`): the tab lands on the chat's reader with the line drawn as sent, and the conversation
+// exists once the server names it.
 import { createEffect, createSignal, onSettled, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
 import { openImportCard } from "./cards.tsx"
+import { ChatComposer } from "./chat-composer.tsx"
 import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, saveFigureId } from "./figures/index.ts"
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Send, Bot, Workshop, Write } from "./icons.tsx"
-import { draftSettings, setDraftSettings } from "./chat-lines.ts"
-import { sendFirst } from "./chat-pages.ts"
-import { imeController } from "./ime.ts"
-import { Tip } from "./tooltip.tsx"
+import { Change, Import, Next, Prev, Workshop } from "./icons.tsx"
 import { open, showCard } from "./pages.ts"
-import { openSettings } from "./settings-navigation.ts"
-import { cards, providers, routing } from "./library.ts"
-import { homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import { cards } from "./library.ts"
+import { tabs } from "./tab-state.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
 import { hovers } from "./viewport.ts"
@@ -39,15 +35,7 @@ export const BrandGlyph = () => (
 export const Home = () => {
   const shelf = read(cards)
   const strip = read(tabs)
-  const drafts = read(homeDrafts)
-  const settings = read(draftSettings)
-  const providerList = read(providers)
-  const route = read(routing)
   const tabId = () => strip().active
-  const assistant = () => settings()[tabId()]?.mode === "agent"
-  const text = () => drafts()[tabId()] ?? ""
-  const setupNeeded = (): "providers" | "routing" | null =>
-    providerList().length === 0 ? "providers" : !route().default ? "routing" : null
   const [pulse, setPulse] = createSignal(0)
   const [focused, setFocused] = createSignal(false)
   const initialIndex = loadFigureIndex()
@@ -55,13 +43,6 @@ export const Home = () => {
   const [figDir, setFigDir] = createSignal<"next" | "prev" | "none">("none")
   const [figure, setFigure] = createSignal<HomeFigure | null>(peekFigure(initialIndex) ?? null)
   const sound = createMechanicalSound()
-  const submit = (): boolean => {
-    const v = text()
-    if (!v.trim()) return false
-    void sendFirst({ text: v })
-    return true
-  }
-  const ime = imeController(submit)
   let box: HTMLTextAreaElement | undefined
   let loadSeq = 0
 
@@ -224,69 +205,13 @@ export const Home = () => {
           </div>
         </div>
       </div>
-      <div class="home-composer home-reveal home-reveal-4">
-        <div
-          class="home-box"
-          onPointerDown={(e) => {
-            const target = e.target as HTMLElement
-            if (target.closest("button, textarea")) return
-            e.preventDefault()
-            box?.focus()
-          }}
-        >
-          <Show when={setupNeeded()}>
-            {(dest) => (
-              <div class="flex items-center justify-between gap-2 px-2 pb-1.5">
-                <button
-                  type="button"
-                  class="py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
-                  onClick={() => openSettings(dest())}
-                >
-                  {t(dest() === "providers" ? "app.goProviders" : "app.goDefaultModel")}
-                </button>
-              </div>
-            )}
-          </Show>
-          <div class="home-row">
-            <Tip
-              class="icon home-mode"
-              label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
-              aria-label={t("chat.mode.agent")}
-              aria-pressed={assistant() ? "true" : "false"}
-              onClick={() => setDraftSettings(tabId(), { mode: assistant() ? "playground" : "agent" })}
-            >
-              <Show when={assistant()} fallback={<Write />}>
-                <Bot />
-              </Show>
-            </Tip>
-            <textarea
-              ref={[(el) => (box = el), autosize(text)]}
-              value={text()}
-              placeholder={t("home.placeholder")}
-              aria-label={t("home.placeholder")}
-              enterkeyhint="enter"
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              onInput={(e) => {
-                setHomeDraft(tabId(), e.currentTarget.value)
-                setPulse((n) => n + 1)
-              }}
-              onCompositionStart={ime.compositionStart}
-              onCompositionEnd={ime.compositionEnd}
-              onKeyDown={(e) => ime.keyDown(e)}
-            />
-            <Tip
-              label={t("composer.send")}
-              shortcut="mod+enter"
-              class="send"
-              disabled={!text().trim()}
-              onClick={submit}
-            >
-              <Send />
-            </Tip>
-          </div>
-        </div>
-      </div>
+      <ChatComposer
+        class="home-reveal home-reveal-4"
+        placeholder={t("home.placeholder")}
+        boxRef={(el) => (box = el)}
+        onFocus={setFocused}
+        onTyped={() => setPulse((n) => n + 1)}
+      />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { beforeAll, test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/composition.ts"
+import { lineOf } from "../src/prompt-draft.ts"
 import { activeOf, focus, homeDrafts, isHome, page, setHomeDraft, tabs, focusCard } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
 import { sendFirst } from "../src/chat-pages.ts"
@@ -379,8 +380,8 @@ test("a story-less tab restores on its card's page, whatever the card's id, and 
 test("closing a home tab drops its per-tab draft", async () => {
   await add()
   const draftedTab = tab().id
-  setHomeDraft(draftedTab, "未发完的草稿")
-  assert.equal(registry.get(homeDrafts)[draftedTab], "未发完的草稿")
+  setHomeDraft(draftedTab, lineOf("未发完的草稿"))
+  assert.equal(registry.get(homeDrafts)[draftedTab]?.text, "未发完的草稿")
   await remove(draftedTab)
   assert.equal(registry.get(homeDrafts)[draftedTab], undefined)
 })
@@ -465,11 +466,11 @@ test("first send survives a tab switch and never takes over the new tab", async 
     assert.equal(tab(), current)
     assert.equal(registry.get(tabs).list.find((t) => t.id === a)?.chat, created)
     assert.equal(registry.get(draftSettings)[a], undefined)
-    assert.equal(registry.get(homeDrafts)[b], "second")
+    assert.equal(registry.get(homeDrafts)[b]?.text, "second")
     assert.equal(registry.get(draftSettings)[b]?.mode, "agent")
     assert.equal(registry.get(held), null)
     assert.equal(registry.get(failure), null)
-    setLine(created, "unsent")
+    setLine(created, lineOf("unsent"))
     registry.set(unread, new Set([created]))
     await remove(a)
     assert.equal(registry.get(lines)[created], undefined)

@@ -1491,8 +1491,7 @@
     max-width: clamp(var(--measure), 65%, var(--measure-max));
     padding-inline: var(--space-6);
   }
-  .composer,
-  .home-composer {
+  .composer {
     --composer-side: var(--space-6);
     --composer-foot: var(--space-5);
   }
