@@ -26,10 +26,12 @@ import {
   revising,
   updateComposition,
 } from "./composition.ts"
+import { shownServers, storyMountedIds, toggleStoryMount } from "./external-mcp.ts"
 import { Check, Close, Insert, Plus, Stop } from "./icons.tsx"
 import { imeController, keepFocus } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { InvocationMenu } from "./invocation-menu.tsx"
+import { saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
 import { QuoteKey } from "./quote-key.tsx"
 import { sendNext } from "./story-next.ts"
 import { full, quoted, titleOf } from "./text-attachments.ts"
@@ -37,9 +39,10 @@ import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
-import { preparing } from "./library.ts"
+import { preparing, stories as storyList } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
+import { activeOf, tabs } from "./tab-state.ts"
 import { log, working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
@@ -52,6 +55,29 @@ export const Composer = () => {
   const text = () => model().text
   const noteText = () => model().note
   const view = () => storyCard.current
+  const currentTab = read(tabs)
+  const stories = read(storyList)
+  const currentStoryRow = () => {
+    const t = activeOf(currentTab())
+    return t.story !== null ? stories()?.stories.find((row) => row.id === t.story) : undefined
+  }
+  const currentPolicy = () => {
+    const row = currentStoryRow()
+    return row ? storyPolicy(row.id, row.policy) : undefined
+  }
+  const mcpControl = () => {
+    const row = currentStoryRow()
+    if (!row) return undefined
+    return {
+      mounted: storyMountedIds(currentPolicy()),
+      toggle: (id: Parameters<typeof toggleStoryMount>[1]) => {
+        const next = toggleStoryMount(currentPolicy(), id, registry.get(shownServers))
+        void saveStoryPolicy(row.id, next).then((ok) => {
+          if (!ok) notify.error(t("common.saveFailed"))
+        })
+      },
+    }
+  }
   const quick = () => view()?.layer?.snippets ?? []
   // The snippets menu groups by meaning: a note snippet is a word to the narrator, the rest stay in the story.
   const inStory = () => quick().filter((s) => !s.note)
@@ -379,6 +405,7 @@ export const Composer = () => {
                   const s = quick().find((x) => x.id === id)
                   if (s) insert(s)
                 }}
+                mcp={mcpControl()}
                 note={openNote}
                 upload={() => {
                   picked = true

@@ -532,11 +532,12 @@ const fixtures: FixtureEntry[] = [
         tools: [{ name: "paint", title: "Paint a scene", call: () => painted }, { name: "mute" }],
       })
       let step = 0
-      const model = fake(() =>
-        step++ === 0
+      const model = fake((o) => {
+        if (o.prompt[0]?.content === TITLE_TASK) return { text: "" }
+        return step++ === 0
           ? { text: "", toolCalls: [{ name: "mcp__studio__paint", input: {}, id: "paint" }] }
-          : { text: "Painted" },
-      )
+          : { text: "Painted" }
+      })
       const { lib, handler } = tavern({ data, media, model: () => model })
       return {
         api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),

@@ -14,7 +14,6 @@ import {
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
 // Dedicated suites own full flows for Swipe (swipe.tsx), system back (back.tsx), CheckpointControl & PromptsTab
@@ -52,7 +51,7 @@ import type { Ask } from "../src/chat-state.ts"
 import { ApprovalCard } from "../src/chat-surfaces.tsx"
 import { CompanionKey } from "../src/workshop-companion.tsx"
 import { externalMcp } from "../src/external-mcp.ts"
-import { ChatMounts, StoryMounts } from "../src/external-mcp-mounts.tsx"
+import { ChatMounts } from "../src/external-mcp-mounts.tsx"
 import { ExternalMcp } from "../src/external-mcp-settings.tsx"
 import { ExternalMedia } from "../src/external-media.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
@@ -2404,43 +2403,6 @@ const run = async () => {
   await quiet()
   check(chatMountAct.ok && pickedChatMounts?.[0] === mcpId, `ChatMounts toggles mount: ${chatMountAct.error?.message}`)
   closeChatMounts()
-
-  let pickedStoryPolicy: PipelinePolicy | null = { narrate: "agent", lookup: "direct" }
-  const [storyPolicy, setStoryPolicy] = createSignal<PipelinePolicy | null>(pickedStoryPolicy)
-  const closeStoryMounts = render(
-    () => (
-      <StoryMounts
-        policy={storyPolicy()}
-        onPick={(next) => {
-          pickedStoryPolicy = next
-          setStoryPolicy(next)
-        }}
-      />
-    ),
-    mountHost,
-  )
-  await quiet()
-  checkAllNamed()
-  const storyMountOn = await agent.act({
-    steps: [{ ref: t("externalMcp.mount", { name: "Studio" }), action: "setChecked", args: [true] }],
-  })
-  await quiet()
-  checkAllNamed()
-  check(
-    storyMountOn.ok &&
-      pickedStoryPolicy?.externalMcp?.length === 1 &&
-      pickedStoryPolicy.externalMcp[0]?.stages === undefined,
-    `StoryMounts mounts on all stages: ${storyMountOn.error?.message}`,
-  )
-  const storyStageOff = await agent.act({
-    steps: [{ ref: `Studio · ${t("policy.narrate")}`, action: "setChecked", args: [false] }],
-  })
-  await quiet()
-  check(
-    storyStageOff.ok && !pickedStoryPolicy?.externalMcp,
-    `StoryMounts unmounts when last agent stage is unticked: ${storyStageOff.error?.message}`,
-  )
-  closeStoryMounts()
 
   const closeMedia = render(
     () => <ExternalMedia tool="mcp__studio__paint" output={[`/__media/${HASH_A}.png`, `/__media/${HASH_B}.mp3`]} />,

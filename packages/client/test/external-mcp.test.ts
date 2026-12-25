@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { ExternalMcpId, type ExternalMcpServer, foreignToolName } from "@effect-tavern/runtime/src/external-mcp.ts"
-import { EXECUTABLE_STAGES } from "@effect-tavern/runtime/src/plan.ts"
 import { flush } from "solid-js"
 import { afterEach, test } from "vite-plus/test"
 import { registry } from "../src/atom.ts"
@@ -16,13 +15,13 @@ import {
   fetchExternalMcp,
   isHeaderName,
   isServerUrl,
-  mountedStages,
   removeExternalMcp,
   requestTraces,
   shownServers,
+  storyMountedIds,
+  toggleStoryMount,
   withChatMount,
   without,
-  withStoryMount,
   withTools,
 } from "../src/external-mcp.ts"
 
@@ -125,13 +124,13 @@ test("mounts keep the other servers, drop removed ones, and empty out to nothing
   assert.deepEqual(withChatMount([ExternalMcpId.make("gone"), voice], art, servers), [art, voice])
   assert.equal(withChatMount([art], art, servers), null)
 
-  const all = withStoryMount({ narrate: "agent" }, art, "all", servers)
-  assert.deepEqual(all, { narrate: "agent", externalMcp: [{ serverId: art }] })
-  assert.deepEqual(mountedStages(all, art), EXECUTABLE_STAGES)
-  const two = withStoryMount(all, voice, ["narrate"], servers)
-  assert.deepEqual(two?.externalMcp, [{ serverId: art }, { serverId: voice, stages: ["narrate"] }])
-  assert.deepEqual(withStoryMount(two, art, [], servers)?.externalMcp, [{ serverId: voice, stages: ["narrate"] }])
-  assert.equal(withStoryMount({ externalMcp: [{ serverId: art }] }, art, [], servers), null)
+  const one = toggleStoryMount({ narrate: "agent" }, art, servers)
+  assert.deepEqual(one, { narrate: "agent", externalMcp: [{ serverId: art }] })
+  assert.deepEqual(storyMountedIds(one), [art])
+  const two = toggleStoryMount(one, voice, servers)
+  assert.deepEqual(storyMountedIds(two), [art, voice])
+  assert.deepEqual(toggleStoryMount(two, art, servers)?.externalMcp, [{ serverId: voice }])
+  assert.equal(toggleStoryMount({ externalMcp: [{ serverId: art }] }, art, servers), null)
 })
 
 test("an external call's record is not taken for a message of the request", () => {

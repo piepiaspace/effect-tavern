@@ -3,7 +3,7 @@
 // (external-mcp-settings.tsx), the mounts (external-mcp-mounts.tsx) and the trace draw from here.
 import type { ExternalMcpId, ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { isMediaExt, MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
-import { EXECUTABLE_STAGES, type ExecutableStage, type PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
@@ -216,26 +216,22 @@ export const withChatMount = (
   return next.length ? next : null
 }
 
-/** The stages a story's mount reaches: every one when it names none; undefined when the server is not mounted. */
-export const mountedStages = (
+/** The server ids currently mounted on a story policy. */
+export const storyMountedIds = (policy: PipelinePolicy | null | undefined): readonly ExternalMcpId[] =>
+  policy?.externalMcp?.map((m) => m.serverId) ?? []
+
+/** Toggles one server on or off for a story (mounted across all agent stages when on), dropping removed servers. */
+export const toggleStoryMount = (
   policy: PipelinePolicy | null | undefined,
   id: ExternalMcpId,
-): readonly ExecutableStage[] | undefined => {
-  const mount = policy?.externalMcp?.find((m) => m.serverId === id)
-  return mount && (mount.stages ?? EXECUTABLE_STAGES)
-}
-/** The policy with a server mounted on `stages` (on every stage for "all"), or taken off when none are left. */
-export const withStoryMount = (
-  policy: PipelinePolicy | null | undefined,
-  id: ExternalMcpId,
-  stages: readonly ExecutableStage[] | "all",
   servers: readonly { readonly id: ExternalMcpId }[],
 ): PipelinePolicy | null => {
   const { externalMcp: mounts = [], ...rest } = policy ?? {}
-  const mount = stages === "all" ? { serverId: id } : stages.length ? { serverId: id, stages: [...stages] } : undefined
+  const has = mounts.some((m) => m.serverId === id)
   const next = servers.flatMap((s) => {
-    const row = s.id === id ? mount : mounts.find((m) => m.serverId === s.id)
-    return row ? [row] : []
+    if (s.id === id) return has ? [] : [{ serverId: id }]
+    const kept = mounts.find((m) => m.serverId === s.id)
+    return kept ? [kept] : []
   })
   const out: PipelinePolicy = next.length ? { ...rest, externalMcp: next } : rest
   return Object.keys(out).length ? out : null

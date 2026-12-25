@@ -5,6 +5,7 @@
 // under it, so nothing has to be drilled to be found. @ui-sdk's Command keeps the focus in the field while the
 // arrows move the highlight; Enter runs or opens, Backspace on an empty field and Escape go back.
 import { availableInvocations, composition } from "./composition.ts"
+import type { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { InvocationToken, PlayerCatalogItem } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
 import {
@@ -17,9 +18,11 @@ import {
   createCommandController,
 } from "@ui-sdk/solid/command"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { read } from "./bridge.ts"
+import { countText, fetchExternalMcp, shownServers } from "./external-mcp.ts"
 import { path } from "./reading-line.ts"
 import { registry } from "./atom.ts"
-import { Attach, Record } from "./icons.tsx"
+import { Attach, Check, Plugs, Record, Warning } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
 import { fetchContext } from "./wire.ts"
 import { t } from "./i18n.ts"
@@ -33,10 +36,16 @@ export const InvocationMenu = (props: {
   note: () => void
   /** A text file to go with the line. */
   upload: () => void
+  /** Story-level external MCP server toggles (shown only when servers are configured). */
+  mcp?: {
+    readonly mounted: readonly ExternalMcpId[]
+    readonly toggle: (id: ExternalMcpId) => void
+  }
   /** Opened from the keyboard: the field takes the focus, so the arrows and typing work at once. */
   keyboard?: boolean
   choose: (item: InvocationToken) => void
 }) => {
+  const servers = read(shownServers)
   const [catalog, setCatalog] = createSignal<readonly PlayerCatalogItem[]>([])
   const [failed, setFailed] = createSignal<string | null>(null)
   /** The catalog at the line's last turn, as the menu opens (wire.ts caches the read per turn). */
@@ -46,19 +55,25 @@ export const InvocationMenu = (props: {
       (c) => setCatalog(c.playerCatalog),
       (e) => setFailed(e instanceof Error ? e.message : String(e)),
     )
+    if (props.mcp) void fetchExternalMcp().catch(() => {})
   }
   const command = createCommandController()
   const [pages, setPages] = createSignal<string[]>([])
   const [query, setQuery] = createSignal("")
   const available = createMemo(() => availableInvocations(catalog(), composition().invocations))
   const from = (source: "pack" | "card") => available().filter((i) => i.source === source)
+  const mountedCount = () => {
+    const mounted = props.mcp?.mounted
+    if (!mounted?.length) return 0
+    return servers().filter((s) => mounted.includes(s.id)).length
+  }
   const page = () => pages().at(-1)
   let field: HTMLInputElement | undefined
   onSettled(() => {
     load()
     if (props.keyboard) field?.focus()
   })
-  const title = () => (page() === "pack" ? t("settings.packs") : t("card.card"))
+  const title = () => (page() === "pack" ? t("settings.packs") : page() === "mcp" ? t("settings.mcp") : t("card.card"))
   const Entry = (p: { item: PlayerCatalogItem }) => {
     return (
       <CommandItem
@@ -89,6 +104,11 @@ export const InvocationMenu = (props: {
       // a row that opens a page runs nothing: its value names no snippet and no entry
       onAction={(value) => {
         if (value.startsWith("snippet/")) return props.insert(value.slice(8))
+        if (value.startsWith("mcp/")) {
+          const hit = servers().find((s) => s.id === value.slice(4))
+          if (hit) props.mcp?.toggle(hit.id)
+          return
+        }
         if (value === "note") return props.note()
         if (value === "upload") return props.upload()
         const item = available().find((i) => i.resourceId === value)
@@ -137,6 +157,18 @@ export const InvocationMenu = (props: {
               </Show>
             )}
           </For>
+          <Show when={props.mcp && servers().length}>
+            <CommandItem class="item" value="mcp" page="mcp" onPointerDown={keepFocus}>
+              <span class="name">
+                <Plugs aria-hidden="true" />
+                {t("settings.mcp")}
+              </span>
+              <span class="hint tabular-nums">
+                {mountedCount() > 0 ? `${mountedCount()} / ${servers().length}` : servers().length}
+              </span>
+              <span aria-hidden="true">›</span>
+            </CommandItem>
+          </Show>
           <CommandItem class="item" value="note" onPointerDown={keepFocus}>
             <span class="name">
               <Record aria-hidden="true" />
@@ -166,6 +198,36 @@ export const InvocationMenu = (props: {
             {(item) => <Entry item={item()} />}
           </For>
         </CommandPage>
+        <Show when={props.mcp}>
+          {(mcp) => (
+            <CommandPage value="mcp">
+              <For each={servers()} keyed={(s) => s.id}>
+                {(s) => {
+                  const on = () => mcp().mounted.includes(s().id)
+                  return (
+                    <CommandItem class="item" value={`mcp/${s().id}`} label={s().name} onPointerDown={keepFocus}>
+                      <span class="name">
+                        {s().name}
+                        <Show when={s().problem}>
+                          {(p) => (
+                            <Warning
+                              class="size-[14px] shrink-0 text-warn"
+                              aria-label={t(`externalMcp.problem.${p().code}`)}
+                            />
+                          )}
+                        </Show>
+                      </span>
+                      <Show when={countText(s())}>{(n) => <span class="hint tabular-nums">{n()}</span>}</Show>
+                      <Show when={on()}>
+                        <Check aria-hidden="true" />
+                      </Show>
+                    </CommandItem>
+                  )
+                }}
+              </For>
+            </CommandPage>
+          )}
+        </Show>
       </CommandList>
     </Command>
   )
