@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { chatOps, chatToolNames } from "@effect-tavern/runtime/src/chat-tools.ts"
 import { test } from "vite-plus/test"
 import { settledMs } from "../src/run-clock.ts"
 import {
@@ -9,6 +11,7 @@ import {
   errorKey,
   groupTraceParts,
   now,
+  opVerb,
   retiredDrafts,
   type Names,
 } from "../src/chat-activity.ts"
@@ -151,6 +154,16 @@ test("a finding against the model is amiss, a clean one is not", () => {
   assert.deepEqual([bad.object, bad.result, bad.amiss], ["简版门", { key: "trace.errors", params: { n: 1 } }, true])
   const good = describe(call("cards_validate", { card }, { ok: true, errors: 0, warnings: 0 }), names)
   assert.deepEqual([good.result, good.amiss], [{ key: "trace.passed" }, undefined])
+})
+
+test("every tool the assistant is given is said in words, never by its wire name", () => {
+  const ops = chatOps({ ops: catalog, ports: {} }, { mode: "agent" }, { frozenEvidence: {} } as never)
+  for (const name of chatToolNames(ops)) {
+    assert.notEqual(describe(call(name, {}), names).verb, "trace.tool", name)
+    if (name !== "read_output") assert.notEqual(digest([call(name, {})], names).done[0].key, "digest.tool", name)
+  }
+  // a script reaches what the assistant does and the compilers beside it
+  for (const { name, effects } of catalog) if (!effects.spendsModel) assert.ok(opVerb(name), name)
 })
 
 test("a script and catalog_inspect summarize ops as localized verb keys, capped at one", () => {

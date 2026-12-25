@@ -29,8 +29,11 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `receipts.list`, `receipts.undo` | The writes left with a receipt, each with what it changed; one put back | None |
 | `cards.list`, `cards.read` | List the shelf and recent drafts (in chat, this conversation's drafts). Shelf entries list logic functions in `exports`. Older entries may omit it. Check the full card with `cards.validate` to find out. Read a shelved card with its revision by `card` ID or a draft as written by `draft` ID | None |
 | `cards.draft`, `cards.discard` | Check and save a new card or an edit as a draft for the workshop. Its author can revise or withdraw an unopened draft in the same conversation | None |
+| `cards.unroll` | Take a SillyTavern V2 or V3 card apart in the order SillyTavern assembles it, listing each block's size and its path in the card. Pass `paths` to get the text of those blocks. Macros stay as written | None |
 
 `tavern capability --list` prints the same list from the program you run.
+
+In Agent chat, `attachments.list` and `attachments.read` list and read the text files attached along the current line of the conversation, and `cards.unroll` can take a card from them by `hash`. A `code_run` script can call them too, which suits a long JSON file or document.
 
 In Agent chat, `catalog_inspect` gives a call's signature, declares its argument types under `types` and lists larger documents under `documents`. To see their fields, ask by name with `catalog_inspect({ names: ["Card", "Storybook"] })`.
 

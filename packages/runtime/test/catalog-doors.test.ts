@@ -14,7 +14,9 @@ import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 
 const owner: CallContext = { surface: "chat", authority: { kind: "owner" }, ports: {} }
 /** The chat's operations as chat-tools.ts lends them: what Code Mode may reach, nothing that spends a model. */
-const chatOps = opsFor(catalog, { surface: "codemode" }).filter((op) => !op.effects.spendsModel)
+const chatOps = opsFor(catalog, { surface: "codemode", within: ["conversation"] }).filter(
+  (op) => !op.effects.spendsModel,
+)
 const door = (surface: "chat" | "mcp", name: string) =>
   catalogDoors(surface === "chat" ? chatOps : opsFor(catalog, { surface: "mcp" }), surface).find(
     (d) => d.name === name,

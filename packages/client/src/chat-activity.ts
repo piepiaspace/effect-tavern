@@ -98,6 +98,9 @@ const VERB_OF_OP: Readonly<Record<string, Key>> = {
   "cards.validate": "trace.cardsValidate",
   "cards.draft": "trace.cardsDraft",
   "cards.discard": "trace.cardsDiscard",
+  "cards.unroll": "trace.cardsUnroll",
+  "attachments.list": "trace.attachmentsList",
+  "attachments.read": "trace.attachmentsRead",
   "prompt.preview": "trace.promptPreview",
   "prompt.narrate": "trace.promptPreview",
   "prompt.offstage": "trace.promptPreview",
@@ -279,6 +282,21 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
       return { orb: "solving", verb: "trace.cardsValidate", object: card(i["card"], names), ...validated(o) }
     case "cards_discard":
       return { orb: "shaping", verb: "trace.cardsDiscard", object: draftName(i["draft"], names) }
+    case "cards_unroll":
+      return {
+        orb: "searching",
+        verb: "trace.cardsUnroll",
+        object: str(o["name"]),
+        ...(Array.isArray(o["blocks"]) && { result: count("trace.blocks", o["blocks"].length) }),
+      }
+    case "attachments_list":
+      return {
+        orb: "searching",
+        verb: "trace.attachmentsList",
+        ...(Array.isArray(o["attachments"]) && { result: count("trace.records", o["attachments"].length) }),
+      }
+    case "attachments_read":
+      return { orb: "searching", verb: "trace.attachmentsRead" }
     case "cards_draft": {
       const d = rec(o["draft"])
       const edit = rec(i["edit"])
@@ -381,6 +399,9 @@ const DONE: Readonly<Record<string, Key>> = {
   cards_validate: "digest.cardsValidate",
   cards_draft: "digest.cardsDraft",
   cards_discard: "digest.cardsDiscard",
+  cards_unroll: "digest.cardsUnroll",
+  attachments_list: "digest.attachments",
+  attachments_read: "digest.attachments",
   prompt_preview: "digest.promptPreview",
   world_act: "digest.world",
   world_holds: "digest.world",

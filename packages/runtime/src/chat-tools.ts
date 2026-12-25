@@ -19,7 +19,7 @@ import type { ChatQuestion, ChatAnswer } from "./chat-protocol.ts"
 import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
 import { catalogDoors } from "./catalog/codemode.ts"
 import type { Approvals } from "./catalog/authorize.ts"
-import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
+import { wireToolName, type AnyOp, type Binding, type OpPorts } from "./catalog/op.ts"
 import { loopTools, opsFor } from "./catalog/surfaces.ts"
 import { utf8End } from "./context-engine/evidence.ts"
 import { ObjectId, type StoryId } from "./ids.ts"
@@ -49,8 +49,9 @@ export const chatOps = (
   grant: ChatIncidentGrant | undefined,
 ): GuardedOp<unknown>[] => {
   if (!catalog || settings.mode !== "agent") return []
-  const ops = opsFor(catalog.ops, { surface: "codemode", incident: !!grant }).filter((op) => !op.effects.spendsModel)
-  return [...opsFor(ops, { surface: "chat", incident: !!grant }), ...catalogDoors(ops, "chat")]
+  const within: Binding[] = ["conversation", ...(grant ? ["incident" as const] : [])]
+  const ops = opsFor(catalog.ops, { surface: "codemode", within }).filter((op) => !op.effects.spendsModel)
+  return [...opsFor(ops, { surface: "chat", within }), ...catalogDoors(ops, "chat")]
 }
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,

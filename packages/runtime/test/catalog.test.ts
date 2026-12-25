@@ -88,14 +88,17 @@ describe("the registry", () => {
 })
 
 describe("the surfaces", () => {
-  it("offers a conversation the direct operations, MCP all but Code Mode's own, incidents only bound", () => {
-    const chat = opsFor(catalog, { surface: "chat" }).map((op) => op.name)
+  it("offers a conversation the direct operations, MCP all but Code Mode's own, a bound one only within its binding", () => {
+    const chat = opsFor(catalog, { surface: "chat", within: ["conversation"] }).map((op) => op.name)
     expect(chat).toEqual(expect.arrayContaining(["docs.search", "docs.read", "docs.list"]))
     expect(chat).not.toContain("diagnostics.incident")
-    const bound = opsFor(catalog, { surface: "chat", incident: true }).map((op) => op.name)
+    expect(chat).toEqual(expect.arrayContaining(["attachments.list", "attachments.read"]))
+    const bound = opsFor(catalog, { surface: "chat", within: ["conversation", "incident"] }).map((op) => op.name)
     expect(bound.filter((name) => !chat.includes(name))).toEqual(["diagnostics.incident", "diagnostics.messages"])
     expect(opsFor(catalog, { surface: "mcp" }).map((op) => op.name)).toContain("narrate")
-    expect(opsFor(catalog, { surface: "http" }).some((op) => op.binding === "incident")).toBe(false)
+    // no conversation there, so nothing of one is offered: an attachment read could only answer that it is unavailable
+    for (const surface of ["mcp", "http"] as const)
+      expect(opsFor(catalog, { surface }).filter((op) => op.binding)).toEqual([])
   })
 
   it("annotates an MCP tool from its profile, every hint stated", () => {

@@ -12,7 +12,7 @@ import { inlineToolRefs } from "../partial-json-schema.ts"
 import type { CallContext } from "./authorize.ts"
 import { wireInput } from "./declarations.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
-import { wireToolName, type AnyOp, type Surface } from "./op.ts"
+import { wireToolName, type AnyOp, type Binding, type Surface } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
 
 /** A JSON Schema (2020-12) object. */
@@ -50,15 +50,13 @@ export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objec
 
 const objectRooted = (s: JsonSchema): JsonSchema => (s["type"] === "object" ? s : { type: "object", ...s })
 
-/** Chat exposes direct tools. Other surfaces also see deferred operations. All require a grant for incidents. */
+/** Chat exposes direct tools. Other surfaces also see deferred operations. An operation bound to a conversation or an
+ *  incident is offered only `within` it. */
 export const opsFor = <O extends Pick<AnyOp, "tier" | "binding">>(
   ops: readonly O[],
-  where: { readonly surface: Surface; readonly incident?: boolean },
+  { surface, within = [] }: { readonly surface: Surface; readonly within?: readonly Binding[] },
 ): O[] =>
-  ops.filter((op) => {
-    if (op.binding === "incident" && !where.incident) return false
-    return where.surface !== "chat" || op.tier === "direct"
-  })
+  ops.filter((op) => (!op.binding || within.includes(op.binding)) && (surface !== "chat" || op.tier === "direct"))
 
 // ── MCP (2026-07-28) ────────────────────────────────────────────────────────────────────────────────────────────────
 

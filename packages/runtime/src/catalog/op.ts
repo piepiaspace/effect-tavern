@@ -70,6 +70,7 @@ export interface ShelfEntry {
 /** The host's stores, lent as narrow ports: each reads one thing, and none reads a secret. A port the host does not lend
  *  leaves the operation that needs it unavailable there. */
 export interface OpPorts {
+  /** The text attachments on the active line of the conversation the call is made in (attachment-cas.ts `chatBodies`). */
   readonly attachments?: {
     readonly list: () => Effect.Effect<
       readonly {
@@ -128,6 +129,10 @@ export interface OpContext {
   readonly ports: OpPorts
 }
 
+/** What a call may be made within: a conversation, whose line has attachments, and the incident a conversation is bound
+ *  to, which froze its evidence. */
+export type Binding = "conversation" | "incident"
+
 type Codec = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 type Encodable = Schema.Top & Schema.Constraint & Schema.ConstraintEncoder<unknown>
 
@@ -154,8 +159,8 @@ export interface CatalogOp<
   /** An input that runs, shown beside the operation's declaration where its type alone leaves the shape unclear
    *  (catalog.inspect). Each decodes with `input` (registry test). */
   readonly example?: In["Encoded"]
-  /** Exists only where the context holds that binding: `incident` operations read what the bound incident froze. */
-  readonly binding?: "incident"
+  /** Exists only for a call made within it. */
+  readonly binding?: Binding
   /** Streams its prose as it is written (a `delta` frame on the HTTP door before its output). */
   readonly streams?: true
   readonly draft?: (output: O) => string | undefined

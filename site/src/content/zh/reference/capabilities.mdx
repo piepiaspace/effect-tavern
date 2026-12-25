@@ -29,8 +29,11 @@ sidebar:
 | `receipts.list`、`receipts.undo` | 留下回执的修改，各带改了什么；把其中一次撤回 | 不用 |
 | `cards.list`、`cards.read` | 列出书架上的卡和最近的草稿（聊天时只列本次对话的草稿）。书架索引中的 `exports` 列出逻辑函数。旧索引可能缺少此项，可用 `cards.validate` 检查卡片原文。传 `card` 读取书架上的卡和修订号，传 `draft` 读取草稿原文 | 不用 |
 | `cards.draft`、`cards.discard` | 检查新卡或修改后的整张卡，存为草稿，供你在工作台打开。作者可以在原对话里修订或撤回尚未打开的草稿 | 不用 |
+| `cards.unroll` | 按 SillyTavern 的装配顺序拆开 V2 或 V3 角色卡，列出每一段的大小和它在卡里的路径。传 `paths` 取这些段的原文，宏保持原样 | 不用 |
 
 `tavern capability --list` 会从你运行的程序里列出同样的清单。
+
+在 Agent 对话里，`attachments.list` 和 `attachments.read` 可以列出并读取当前对话线上的文本附件，`cards.unroll` 也能用 `hash` 直接拆解附件里的角色卡。`code_run` 的脚本同样可以调用它们，适合处理很长的 JSON 或文档。
 
 在 Agent 对话里，`catalog_inspect` 会给出调用签名，在 `types` 里声明参数类型，在 `documents` 里列出大文档的名称。要查这些文档的字段，可以直接按名称调用 `catalog_inspect({ names: ["Card", "Storybook"] })`。
 

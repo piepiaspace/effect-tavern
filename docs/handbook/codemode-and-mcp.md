@@ -31,6 +31,8 @@ Keep the two QuickJS sandboxes distinct:
 | `config.apply` / `receipts.undo`                     | `config.apply` / `receipts.undo` | `config_apply` / `receipts_undo` | **Absent**                                     | `mutatesAsset: true`; direct call + scope check |
 | `narrate` / `lookup` / `polish` / `record` / `dream` | `narrate` / ...                  | **Absent**                       | MCP `host.*` (non-streaming ops)               | `spendsModel: true`; outside scope              |
 | `diagnostics.incident` / `diagnostics.messages`      | Absent                           | `diagnostics_*` (incident chat)  | `host.diagnostics.*` (incident chat)           | `binding: "incident"`                           |
+| `attachments.list` / `attachments.read`              | Absent                           | `attachments_*`                  | `host.attachments.*` (Chat only)               | `binding: "conversation"`; the active branch    |
+| `cards.unroll`                                       | `cards.unroll`                   | `cards_unroll`                   | `host.cards.unroll`                            | Read-only; `hash` needs a conversation          |
 
 ## QuickJS `code.run` contract
 

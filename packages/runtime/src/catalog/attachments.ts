@@ -1,5 +1,5 @@
 // The conversation's text attachments as an Agent reads them, from a tool or from code_run: what the active branch holds,
-// and one of them whole or by slices. The host lends the scope (chat-session.ts, attachment-cas.ts `scopedChatBodies`),
+// and one of them whole or by slices. The host lends the scope (chat-session.ts, attachment-cas.ts `chatBodies`),
 // so a text only another branch holds is not there to read.
 import { Effect, Schema } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
@@ -34,6 +34,7 @@ export const attachmentsListOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
+  binding: "conversation",
   run: (_, ctx) =>
     Effect.gen(function* () {
       const port = yield* portOf("attachments.list", ctx)
@@ -84,6 +85,7 @@ export const attachmentsReadOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
+  binding: "conversation",
   run: ({ hash, offset = 0, maxBytes = MAX_TURN_ATTACHMENT_BYTES }, ctx) =>
     Effect.gen(function* () {
       const port = yield* portOf("attachments.read", ctx)

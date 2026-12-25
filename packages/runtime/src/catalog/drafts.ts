@@ -308,12 +308,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
             }),
         ),
       )
-      return {
-        ...answer(),
-        draft,
-        ...(changes && { changes }),
-        ...(prior && { replaced: prior.id }),
-      }
+      return { ...answer(), draft, ...(changes && { changes }), ...(prior && { replaced: prior.id }) }
     }),
 })
 
