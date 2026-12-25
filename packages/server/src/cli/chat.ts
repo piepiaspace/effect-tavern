@@ -12,6 +12,7 @@ import { Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import type { CliHost } from "../cli-host.ts"
 import { Answered, InvalidRequest } from "../errors.ts"
+import { parseChatAnswer, terminalAnswer } from "./chat-answer.ts"
 import type { Config, World } from "./config.ts"
 
 type Hosted<R> = (f: (host: CliHost, c: Config) => Promise<void>) => Effect.Effect<void, unknown, R>
@@ -153,13 +154,10 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       else if (f.kind === "ask" && ask) {
         const { runId, ask: question, question: q } = f
         asking = asking.then(async () => {
-          world.err.write(
-            `${wrote ? "\n" : ""}${q.title} (${q.op}, ${q.because}) ${JSON.stringify(q.input)} — allow? [y/N] `,
-          )
-          const typed = ((await ask()) ?? "").trim().toLowerCase()
+          if (wrote) say("")
+          const reply = await terminalAnswer(q, ask, (s) => world.err.write(s))
           const chat = id()
-          if (chat !== undefined)
-            await host.chats.answer(chat, { runId, ask: question, approve: ["y", "yes", "是"].includes(typed) })
+          if (chat !== undefined) await host.chats.answer(chat, { runId, ask: question, ...reply })
         })
       }
     })
@@ -379,21 +377,16 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
           id: chatId,
           run: Argument.String("run").pipe(Argument.withDescription("the run, as its ask frame names it")),
           ask: Argument.String("ask").pipe(Argument.withDescription("the question, as its ask frame names it")),
-          approve: Argument.String("answer").pipe(
-            Argument.filterMap(
-              (s) => (s === "yes" || s === "no" ? Option.some(s) : Option.none()),
-              () => "expected yes or no",
+          answer: Argument.String("answer").pipe(
+            Argument.filterMap(parseChatAnswer, () => "expected yes, no, dismiss or a ChatAnswer JSON object"),
+            Argument.withDescription(
+              'yes, no, dismiss or JSON e.g. {"kind":"choice","answers":{"q":{"selected":["a"]}}}',
             ),
-            Argument.withDescription("yes or no"),
           ),
         },
-        ({ id, run, ask, approve }) =>
+        ({ id, run, ask, answer }) =>
           hosted(async (host, c) => {
-            const r = await host.chats.answer(StoryId.make(id), {
-              runId: RunId.make(run),
-              ask,
-              approve: approve === "yes",
-            })
+            const r = await host.chats.answer(StoryId.make(id), { runId: RunId.make(run), ask, ...answer })
             out(c.json ? `${JSON.stringify(r)}\n` : `${r.answered ? "answered" : "no such question open"}\n`)
           }),
       ).pipe(Command.withDescription("Answer a question a run of the chat asks")),

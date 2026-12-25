@@ -177,14 +177,14 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
     const text = "帮我看这段代码"
     await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "advance", parent: null, input: { text } })))
-    assert.deepEqual(messages, [[{ role: "user", text }]])
+    assert.deepEqual(messages, [[{ role: "user", text: `<input>\n${text}\n</input>` }]])
     const id = lib.cards.create().id
     lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
     const opening = lib.stories.create(id)
     lib.stories.patch(opening, { pack: PackId.make("other") })
     await Effect.runPromise(Stream.runDrain(lib.turn(opening).start({ kind: "greet" })))
     assert.ok(messages.at(-1)?.some((m) => m.text.includes("包乙开场")))
-    assert.ok(messages.at(-1)?.some((m) => m.text.includes("<stage_directions>") && m.text.includes("从城门说起。")))
+    assert.ok(messages.at(-1)?.some((m) => m.text.includes("<player_note>") && m.text.includes("从城门说起。")))
     // a story's own pick is its alone: a new one takes the default
     const sibling = lib.stories.create(id)
     assert.equal(data.stories.get(sibling)?.pack, lib.view(id).pack)

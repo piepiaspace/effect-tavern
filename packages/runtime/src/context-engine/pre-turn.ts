@@ -1,6 +1,7 @@
 // One pre-turn lookup. Skip empty scopes, try decision triage where applicable, then allow read-only probes.
 // Only a validated selection can deliver resources and note bodies.
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
+import { filled } from "../prompt-input.ts"
 import { Effect, Option, Schema } from "effect"
 import {
   catalogBlock,
@@ -138,7 +139,7 @@ export const recallable = (
   held: readonly DeliverySnapshot[],
 ) => {
   const { path, boundary, input, notes, activeWindowIds, resources } = args
-  const hasInput = Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length)
+  const hasInput = filled(input)
   const told = args.turnNarrative?.some((s) => s.trim()) || Boolean(args.turnProse?.trim())
   if (!args.recall || !(hasInput || told))
     return {
@@ -370,7 +371,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           invoked: latest([...resident, ...initialDeliveries])
             .filter((item) => invokedIds.has(item.resourceId))
             .map(({ resourceId, title, text }) => ({ resourceId, title, text })),
-          hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
+          hasInput: filled(input),
           units: lookup.retrievalUnits(),
           evidence: reading.leads?.evidence,
           notes: noteList,

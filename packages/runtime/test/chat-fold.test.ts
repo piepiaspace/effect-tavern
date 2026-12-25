@@ -18,7 +18,6 @@ import {
 import { chatRunStart, foldChatRun, resultOfFact, settleSteps, trimToolOutput } from "../src/chat-fold.ts"
 import { pageOf } from "../src/chat-tools.ts"
 import {
-  ChatAnswer,
   ChatFailure,
   ChatOpen,
   chatCommandAt,
@@ -224,7 +223,7 @@ test("a caller's command names the head when it leaves the node out, and nothing
   assert.deepEqual(decodeChatFrame({ kind: "run", runId: "r1" }), { kind: "run", runId: "r1" })
 })
 
-test("the wire's doors: an opening, a stop, a question and its answer, a failure", () => {
+test("the wire's doors: an opening, a stop, a question, a failure", () => {
   const open = Schema.decodeUnknownSync(ChatOpen)({ input: { text: "Hi." }, settings: {}, requestId: "r-1" })
   assert.deepEqual(open, { input: { text: "Hi." }, settings: {}, requestId: "r-1" })
   assert.throws(() => Schema.decodeUnknownSync(ChatOpen)({ input: { text: "Hi." }, requestId: "" }))
@@ -237,6 +236,7 @@ test("the wire's doors: an opening, a stop, a question and its answer, a failure
   const failure = Schema.decodeUnknownSync(ChatFailure)({ code: "upstream", message: "overloaded" })
   assert.deepEqual(decodeChatFrame({ kind: "error", ...failure }), { kind: "error", ...failure })
   const question = {
+    kind: "approval",
     toolCallId: "c1",
     op: "cards.save",
     title: "Save a card",
@@ -245,9 +245,19 @@ test("the wire's doors: an opening, a stop, a question and its answer, a failure
   }
   const attach = { kind: "attach", runId: "r1", turn: null, asks: [{ ask: "1", question }] }
   assert.deepEqual(decodeChatFrame(attach), attach)
-  assert.deepEqual(Schema.decodeUnknownSync(ChatAnswer)({ runId: "r1", ask: "1", approve: false }), {
-    runId: "r1",
-    ask: "1",
-    approve: false,
+})
+
+test("a choice asks one to four questions", () => {
+  const frame = (length: number) => ({
+    kind: "ask",
+    ask: "q",
+    runId: "r",
+    question: {
+      kind: "choice",
+      toolCallId: "call",
+      items: Array.from({ length }, (_, i) => ({ id: String(i), question: "Why?", options: [] })),
+    },
   })
+  for (const n of [0, 5]) assert.throws(() => decodeChatFrame(frame(n)))
+  for (const n of [1, 4]) assert.deepEqual(decodeChatFrame(frame(n)), frame(n))
 })

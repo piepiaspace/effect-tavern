@@ -65,7 +65,14 @@ const pending: ChatTurn = { id: node, parent: old.id, input: { text: "Try it" },
 const ask: Ask = {
   ask: "review",
   runId,
-  question: { toolCallId: "tool", op: "cards.draft", title: "Save draft", because: "mutatesAsset", input: {} },
+  question: {
+    kind: "approval",
+    toolCallId: "tool",
+    op: "cards.draft",
+    title: "Save draft",
+    because: "mutatesAsset",
+    input: {},
+  },
 }
 const at = { node, step: 0 }
 const tool = { ...at, part: 1, toolCallId: "tool", name: "cards_draft" }

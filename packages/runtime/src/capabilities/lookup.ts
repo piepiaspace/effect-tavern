@@ -25,7 +25,8 @@ import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
 import { CodeSandbox, ModelRouter, tryCapability } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
-import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
+import { TurnInput } from "../prompt-input.ts"
+import { Delivery, offstageOver, StoryRows } from "./prompt.ts"
 import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
@@ -60,16 +61,17 @@ export const LookupInput = Schema.Struct({
 })
 export type LookupInput = typeof LookupInput.Type
 
-export const LookupOutput = Schema.Struct({
-  /** What the turn reads, frozen at its revision. */
-  deliveries: Schema.Array(Delivery),
-  /** The lore layers disclosed by the reading. */
-  disclosures: Disclosures,
-  /** The notes recalled for the turn, with their bodies. */
-  recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
-  /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it): recorded, never thrown. */
-  stages: Schema.Struct({ lookup: Schema.optionalKey(StageRecord) }),
-})
+export const LookupOutput = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    /** What the turn reads, frozen at its revision. */
+    deliveries: Schema.Array(Delivery),
+    /** The lore layers disclosed by the reading. */
+    disclosures: Disclosures,
+    /** The notes recalled for the turn, with their bodies. */
+    recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
+    /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it): recorded, never thrown. */
+    stages: Schema.Struct({ lookup: Schema.optionalKey(StageRecord) }),
+  }))()
 export type LookupOutput = typeof LookupOutput.Type
 
 /** A lookup over compiled handles: the engine it runs in, the card's derived view at the branch and its lore, the

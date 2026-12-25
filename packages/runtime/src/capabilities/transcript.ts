@@ -94,19 +94,21 @@ export const notesJson = (notes: Notes, bodies: { readonly get: (hash: ObjectId)
       : [{ key: n.key, summary: n.summary, text, turnRefs: [...n.turnRefs], updatedAtTurn: n.updatedAtTurn }]
   })
 
-/** One change to the notes: a note written (its body named by hash) or a key retired. */
-export const NoteOpJson = Schema.Union([
-  Schema.Struct({
-    op: Schema.Literal("upsert"),
-    note: Schema.Struct({
-      key: Schema.String,
-      summary: Schema.String,
-      bodyHash: ObjectId,
-      turnRefs: Schema.Array(NodeId),
-      updatedAtTurn: NodeId,
-      supersedes: Schema.optionalKey(ObjectId),
+/** One change to the notes: a note written (its body named by hash) or a key retired. Built in a pure call, as every
+ *  stage's output schema is, so the SDK's prompt compiler, which reads none of them, ships without them. */
+export const NoteOpJson = /* @__PURE__ */ (() =>
+  Schema.Union([
+    Schema.Struct({
+      op: Schema.Literal("upsert"),
+      note: Schema.Struct({
+        key: Schema.String,
+        summary: Schema.String,
+        bodyHash: ObjectId,
+        turnRefs: Schema.Array(NodeId),
+        updatedAtTurn: NodeId,
+        supersedes: Schema.optionalKey(ObjectId),
+      }),
     }),
-  }),
-  Schema.Struct({ op: Schema.Literal("forget"), key: Schema.String }),
-])
+    Schema.Struct({ op: Schema.Literal("forget"), key: Schema.String }),
+  ]))()
 export type NoteOpJson = typeof NoteOpJson.Type

@@ -11,7 +11,8 @@ import { Context, Effect, Option, Schema } from "effect"
 import type { ScopePreset } from "./catalog/authorize.ts"
 import type { ChatIncidentGrant, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
 import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
-import type { ChatQuestion } from "./chat-protocol.ts"
+import { ASK_USER, askUser } from "./chat-ask.ts"
+import type { ChatQuestion, ChatAnswer } from "./chat-protocol.ts"
 import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
 import { catalogDoors } from "./catalog/codemode.ts"
 import type { Approvals } from "./catalog/authorize.ts"
@@ -24,9 +25,8 @@ import type { RunSignal } from "./run-signal.ts"
 /** A page of a kept-apart output, at most this many UTF-8 bytes: small enough to stay inline itself. */
 const PAGE_BYTES = 8 * 1024
 
-/** A chat run's way to hear the player: the Stop, and a question put to whoever answers (a tool call's approval: yes,
- *  no, or none when nobody answered, which the guard takes as no). The gate's run signal is one. */
-export type ChatSignal = Pick<RunSignal<ChatQuestion, boolean>, "stopped" | "onStop" | "ask">
+/** A run can ask for approval or choices. An unattended run gets no answer to either. */
+export type ChatSignal = Pick<RunSignal<ChatQuestion, ChatAnswer>, "waitMs" | "stopped" | "onStop" | "ask">
 
 /** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
  *  stores, and the services the operations run against (the models, the sandbox, the audit). */
@@ -50,9 +50,9 @@ export const chatOps = (
 }
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
- *  and the paging tool beside any of them. */
+ *  the paging tool and the player question tool. */
 export const chatToolNames = (ops: readonly GuardedOp<unknown>[]): string[] =>
-  ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT] : []
+  ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT, ASK_USER] : []
 
 /** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
  *  where the next page starts, absent on the last. */
@@ -130,14 +130,16 @@ export const toolFact = (t: ToolTrace): ChatToolCallFact => {
     ...(kept?.receiptId !== undefined && { receiptId: kept.receiptId }),
     ...(kept?.draftId !== undefined && { draftId: kept.draftId }),
     ms: t.ms,
+    ...(t.waitMs !== undefined && { waitMs: t.waitMs }),
   }
 }
 
 /** The guard's approval seam on a run's signal: the question put on the gate, its answer the decision; none (nobody to
  *  ask, the run stopped or over) is a refusal. */
-const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
+const approvalsOf = (ask: ChatSignal["ask"], enableAutoApply: () => void): Approvals => ({
   request: (r) =>
     ask({
+      kind: "approval",
       toolCallId: r.callId ?? "",
       op: r.op,
       title: r.title,
@@ -147,16 +149,21 @@ const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
       Effect.map(
         Option.match({
           onNone: () => ({ approved: false as const, reason: "nobody answered" }),
-          onSome: (yes) =>
-            yes ? { approved: true as const } : { approved: false as const, reason: "the player said no" },
+          onSome: (answer) => {
+            if (answer.kind !== "approval" || !answer.approve)
+              return { approved: false as const, reason: "the player said no" }
+            if (answer.enableAutoApply) enableAutoApply()
+            return { approved: true as const }
+          },
         }),
       ),
     ),
 })
 
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
- *  through `signal`; and the paging tool over `read`. */
+ *  through `signal`; the paging tool over `read`; and the player question tool. */
 export const chatTools = (spec: {
+  readonly enableAutoApply: () => void
   readonly format: Format
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
@@ -172,14 +179,18 @@ export const chatTools = (spec: {
         spec.ops,
         {
           authority: { kind: "scope", scope: Effect.sync(spec.scope) },
-          approvals: approvalsOf(spec.signal.ask),
+          approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
           ports: spec.catalog.ports,
           ...(spec.grant && { incident: spec.grant }),
           ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
         },
         spec.format,
       ).pipe(
-        Effect.map((tools) => ({ ...tools, [READ_OUTPUT]: readOutputTool(spec.read) })),
+        Effect.map((tools) => ({
+          ...tools,
+          [READ_OUTPUT]: readOutputTool(spec.read),
+          [ASK_USER]: askUser(spec.signal.ask),
+        })),
         Effect.provideService(ChangesRef, spec.changes),
         Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
       )

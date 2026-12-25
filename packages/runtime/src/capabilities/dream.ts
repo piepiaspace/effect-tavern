@@ -39,15 +39,16 @@ export const DreamInput = Schema.Struct({
 })
 export type DreamInput = typeof DreamInput.Type
 
-export const DreamResult = Schema.Struct({
-  /** The turn the delta stands on: the last one read. */
-  anchor: NodeId,
-  ops: Schema.Array(NoteOpJson),
-  /** The bodies the upserts name, by hash. */
-  bodies: Schema.Record(Schema.String, Schema.String),
-  /** The changes left out, and why. */
-  refused: Schema.Array(Schema.String),
-})
+export const DreamResult = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    /** The turn the delta stands on: the last one read. */
+    anchor: NodeId,
+    ops: Schema.Array(NoteOpJson),
+    /** The bodies the upserts name, by hash. */
+    bodies: Schema.Record(Schema.String, Schema.String),
+    /** The changes left out, and why. */
+    refused: Schema.Array(Schema.String),
+  }))()
 export type DreamResult = typeof DreamResult.Type
 
 /** What a dream reads of a branch: its oldest fresh turns (after the last one `kept` says the notes cover, within the

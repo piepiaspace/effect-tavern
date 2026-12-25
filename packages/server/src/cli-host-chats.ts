@@ -4,7 +4,7 @@
 // run's questions (a person at a terminal), else none is ever asked of it.
 import type { ChatPatched, ChatPatchPayload, ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type {
-  ChatAnswer,
+  ChatWireAnswer,
   ChatFrame,
   ChatOpen,
   ChatStopped,
@@ -29,7 +29,7 @@ export interface ChatsHost {
   /** The run in flight, from its snapshot on; nothing when idle. */
   attach(id: StoryId, answers: boolean, emit: (frame: ChatFrame) => void): Promise<void>
   stop(id: StoryId, runId?: RunId): Promise<ChatStopped>
-  answer(id: StoryId, answer: ChatAnswer): Promise<{ readonly answered: boolean }>
+  answer(id: StoryId, answer: ChatWireAnswer): Promise<{ readonly answered: boolean }>
   patch(id: StoryId, patch: ChatPatchPayload): Promise<ChatPatched>
   /** The idle ones among `ids` gone; the list as it stands after. */
   remove(ids: readonly StoryId[]): Promise<readonly ChatRow[]>

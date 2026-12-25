@@ -2,26 +2,23 @@ import type { JsonPatch, Schema } from "effect"
 import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
-import type { NodeId, ResourceId } from "./ids.ts"
+import type { TurnInput } from "./prompt-input.ts"
+import type { NodeId } from "./ids.ts"
 import type { Disclosure } from "./lore.ts"
 import type { FrozenPlan, PipelinePolicy } from "./plan.ts"
 import type { ProseStatus, SiblingKind, StageMap } from "./stage-state.ts"
 import type { KnotId } from "./storybook.ts"
 
-export interface Input {
-  text: string
-  note?: string // this-turn-only instruction, never rendered for past turns
-  invoke?: readonly ResourceId[] // entries requested by the player this turn
-}
+export type Input = TurnInput
 
 /** The same turn boundary for persisted story summaries and in-memory evidence. */
 export const isTurnInput = (input: unknown): boolean => {
   if (!input || typeof input !== "object") return false
-  const value = input as { text?: unknown; note?: unknown; invoke?: unknown }
+  const value = input as { text?: unknown; note?: unknown; invoke?: unknown; attachments?: unknown; refs?: unknown }
   return (
     (typeof value.text === "string" && value.text !== "") ||
     (value.note !== undefined && value.note !== null) ||
-    (Array.isArray(value.invoke) && value.invoke.length > 0)
+    [value.invoke, value.attachments, value.refs].some((a) => Array.isArray(a) && a.length > 0)
   )
 }
 

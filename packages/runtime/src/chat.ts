@@ -5,6 +5,7 @@
 // one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
 // Browser-safe: the client reads these schemas without the AI SDK.
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
+import { PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
@@ -201,6 +202,7 @@ export const ChatTextPart = Schema.Union([
     text: Schema.String,
     /** 与 fragment.ts `Part` 100% 同构，完整保留 Anthropic signature / Gemini thoughtSignature / OpenAI 加密推理元数据。 */
     providerOptions: Schema.optionalKey(ProviderOptionsRecord),
+    ms: Schema.optionalKey(Schema.Finite),
   }),
 ])
 export type ChatTextPart = typeof ChatTextPart.Type
@@ -237,6 +239,7 @@ export const ChatToolCallFact = Schema.Struct({
   receiptId: Schema.optionalKey(Schema.String),
   draftId: Schema.optionalKey(Schema.String),
   ms: Schema.optionalKey(Schema.Finite),
+  waitMs: Schema.optionalKey(Schema.Finite),
 })
 export type ChatToolCallFact = typeof ChatToolCallFact.Type
 
@@ -259,11 +262,7 @@ export type ChatStepFact = typeof ChatStepFact.Type
 export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
 export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
-export const ChatInput = Schema.Struct({
-  text: Schema.String,
-  /** 兼容迁移历史自由对话中曾填写过的当轮附言（`Input.note`），避免与 `text` 同时存在或 `text === ""` 时丢失。 */
-  note: Schema.optionalKey(Schema.String),
-})
+export const ChatInput = PromptInput
 export type ChatInput = typeof ChatInput.Type
 
 /** 自由对话日志树节点（满足 log.ts 的 `Noded` 约束：`{ id: NodeId; parent: NodeId | null }`）。 */
@@ -283,7 +282,15 @@ export const ChatTurn = Schema.Struct({
     Schema.Literals(["output_tokens", "step_input_tokens", "total_input_tokens", "steps", "content-filter", "timeout"]),
   ),
   /** Time and usage of all model requests, retained even after their call records expire. */
-  stats: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, ms: Schema.Finite, usage: Usage })),
+  stats: Schema.optionalKey(
+    Schema.Struct({
+      steps: Schema.Int,
+      ms: Schema.Finite,
+      usage: Usage,
+      lastStepInputTokens: Schema.optionalKey(Schema.Number),
+      waitMs: Schema.optionalKey(Schema.Finite),
+    }),
+  ),
   /** The upstream failure (masked, no stack). */
   fault: Schema.optionalKey(Fault),
 })
@@ -294,6 +301,7 @@ export const chatStats = (calls: readonly { readonly ms: number; readonly usage:
   steps: calls.length,
   ms: calls.reduce((sum, c) => sum + c.ms, 0),
   usage: traceUsage(calls),
+  ...(calls.length && { lastStepInputTokens: calls.at(-1)!.usage.input }),
 })
 
 /** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 One text part is one passage

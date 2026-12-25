@@ -7,7 +7,7 @@
 //            the prefix zone (provider cache.ts marks).
 //   input    hat.turn, then player's line ("Continue." for note-only), then what this turn's own action told as a
 //            `<world_interlude>`.
-//   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
+//   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<player_note>`, `<avoid_motifs>`.
 //   tail     player's `<writing_tail>`, then hat.tail.
 // Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
 // Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description (no cache is written).
@@ -32,6 +32,7 @@ import {
   type Slotted,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
+import { attribute, filled, formatAttachments } from "./prompt-input.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
@@ -189,8 +190,6 @@ const block = (
   })
   w.raw(`\n</${name}>`)
 }
-const attribute = (s: string) =>
-  s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 /** Lookup addresses snapshots by ID and may continue into their unread sections. */
 const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
   [
@@ -264,12 +263,12 @@ const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? 
 const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks.join("\n\n"))] : [])
 
 // ───────── The input and scene material ─────────
-/** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
-export const inputText = (i: { text?: string; note?: string; invoke?: readonly unknown[] }) => {
+/** The note supplies this turn’s user message when no line was submitted; other nonempty inputs use "Continue.". */
+export const inputText = (i: Parameters<typeof filled>[0]) => {
   const text = i.text ?? ""
-  return text.trim() ? text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : ""
+  return text.trim() ? text : i.note?.trim() ? i.note : filled(i) ? "Continue." : ""
 }
-/** Derive `<stage_directions>` text directly from the turn's `input.note`. */
+/** Derive `<player_note>` text directly from the turn's `input.note`. */
 export const noteDirection = (note?: string): string | undefined => (note?.trim() ? `Player note: ${note}` : undefined)
 /** An off-stage pass's single user message: the material in its XML tags, then the stage's task after it. */
 const tagged = (material: string, ...tasks: readonly string[]): Message =>
@@ -277,10 +276,12 @@ const tagged = (material: string, ...tasks: readonly string[]): Message =>
 /** The note line, only beside a line; alone it is already in the input text. */
 const noteLine = (i: Input) => (i.text.trim() && i.note?.trim() ? [`Player note: ${i.note}`] : [])
 /** What has happened, then what the player asked for, never in one tag: `<scene>` ("" leaves it out) holds the
- *  established text alone, `<input>` this turn's line and note. Record, the theaters and the decision questions read it. */
+ *  established text alone, `<input>` this turn's line, `<player_note>` its note. Record, the theaters and the decision
+ *  questions read it. */
 export const sceneAndInput = (scene: string, input: { text?: string; note?: string }): string => {
-  const line = [input.text?.trim() && input.text, noteDirection(input.note)].filter(Boolean).join("\n")
-  return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
+  const line = input.text?.trim() && tag("input", input.text)
+  const direction = noteDirection(input.note)
+  return [scene && tag("scene", scene), line, direction && tag("player_note", direction)].filter(Boolean).join("\n\n")
 }
 
 export interface DetailedRequest {
@@ -833,11 +834,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of compileHatSlot(w.hat?.narrate?.turn, w.hatSources?.turn, w, "narrate", "turn", omitted)) {
         for (const hm of item.messages) pushHatMsg("input", "hat-turn", hm)
       }
-      const inText = c.input.text.trim()
-        ? c.input.text
-        : c.input.note?.trim() || c.input.invoke?.length
-          ? "Continue."
-          : ""
+      const line = c.input.text.trim() ? tag("input", c.input.text) : filled(c.input) ? "Continue." : ""
+      const inText = [line, formatAttachments(c.input.attachments)].filter(Boolean).join("\n\n")
       const inSrc: SourceRef = { kind: "runtime", label: c.input.text.trim() ? "input.text" : "input", rawText: inText }
       // Always here, between the history and this turn's directions. The session refuses an empty input before it
       // assembles, so only a design-time preview holds it empty; after it, only the hat's tail can end in an assistant.
@@ -906,7 +904,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ["recalled_context", recalled, "\n\n"],
           ["turn_state", state, "\n"],
           ["storybook", storybook, "\n\n"],
-          ["stage_directions", directions, "\n"],
+          ["player_note", directions, "\n"],
           ["avoid_motifs", avoid, "\n"],
         ] as const) {
           if (!pieces.length) continue
@@ -962,6 +960,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ),
           tagged(
             sceneAndInput(a.prose, c.input),
+            formatAttachments(c.input.attachments),
             a.asks?.length ? a.asks.join("\n") : recordTask(a),
             ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
           ),

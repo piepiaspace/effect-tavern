@@ -18,6 +18,8 @@ export type StepEvent =
       readonly step: number
       readonly part: number
       readonly text: string
+      /** How long the part has been thinking so far. */
+      readonly ms?: number
       readonly providerOptions?: ProviderOptions
     }
   /** The model opened a call; its arguments are still streaming. */
@@ -76,6 +78,34 @@ export type Live =
   | { type: "reasoning"; text: string; providerOptions?: ProviderOptions }
   | { type: "tool-call"; toolCallId: string; toolName: string; input?: unknown }
 
+/** Keep timing in live events. Only the original signed content travels back to the model. */
+export const trackReasoning = (step: number, parts: Live[], at: Map<string, number>, emit: (e: StepEvent) => void) => {
+  const thinking = new Map<string, number>()
+  return (id: string, text: string, meta: ProviderOptions | undefined, ended = false) => {
+    const now = performance.now()
+    const start = thinking.get(id) ?? now
+    if (ended) thinking.delete(id)
+    else thinking.set(id, start)
+    if (text === "" && !meta && !(ended && at.has(id))) return
+    let i = at.get(id)
+    if (i === undefined) {
+      i = parts.push({ type: "reasoning", text: "" }) - 1
+      at.set(id, i)
+    }
+    const p = parts[i] as Extract<Live, { type: "reasoning" }>
+    p.text += text
+    if (meta) p.providerOptions = { ...p.providerOptions, ...meta }
+    emit({
+      kind: "reasoning",
+      step,
+      part: i,
+      text,
+      ms: now - start,
+      ...(meta && { providerOptions: p.providerOptions }),
+    })
+  }
+}
+
 type AssistantPart = Exclude<AssistantModelMessage["content"], string>[number]
 export const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
@@ -133,14 +163,7 @@ export const streamStep = (
         at.set(id, i)
         return i
       }
-      const reasoning = (id: string, text: string, meta: ProviderOptions | undefined) => {
-        if (text === "" && !meta) return
-        const i = at.get(id) ?? open(id, { type: "reasoning", text: "" })
-        const p = parts[i] as Extract<Live, { type: "reasoning" }>
-        p.text += text
-        if (meta) p.providerOptions = { ...p.providerOptions, ...meta }
-        emit({ kind: "reasoning", step, part: i, text, ...(meta && { providerOptions: p.providerOptions }) })
-      }
+      const reasoning = trackReasoning(step, parts, at, emit)
       const r = streamText({
         model: model.model,
         abortSignal: ac.signal,
@@ -170,7 +193,7 @@ export const streamStep = (
               }
               case "reasoning-start":
               case "reasoning-end":
-                return reasoning(p.id, "", p.providerMetadata)
+                return reasoning(p.id, "", p.providerMetadata, p.type === "reasoning-end")
               case "reasoning-delta":
                 return reasoning(p.id, p.text, p.providerMetadata)
               case "tool-input-start": {

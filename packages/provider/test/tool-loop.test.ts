@@ -4,6 +4,7 @@ import { it } from "@effect/vitest"
 import assert from "node:assert/strict"
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
+import { vi } from "vite-plus/test"
 import { CallCadenceRef } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
 import { fake, type FakeCall, type FakeReply } from "../src/fake.ts"
@@ -102,9 +103,9 @@ it.effect("a multi-step run streams reasoning with its metadata, text, the calls
     assert.match(wireText(requests[1]), /lamp: lit[^]*door: lit/)
     const reasoning = events.filter((e) => e.kind === "reasoning")
     assert.equal(reasoning.map((e) => (e.kind === "reasoning" ? e.text : "")).join(""), "need the lamp")
-    const last = reasoning.at(-1)
-    assert.ok(last?.kind === "reasoning")
-    assert.deepEqual(last.providerOptions, { anthropic: { signature: "sig-1" } })
+    const signed = reasoning.findLast((e) => e.kind === "reasoning" && e.providerOptions)
+    assert.ok(signed?.kind === "reasoning")
+    assert.deepEqual(signed.providerOptions, { anthropic: { signature: "sig-1" } })
     // parts are numbered in the order they open: reasoning, text, then the two calls
     const parts = (kind: string) => [
       ...new Set(events.flatMap((e) => (e.kind === kind && "part" in e ? [e.part] : []))),
@@ -740,3 +741,37 @@ it("interruption retains open tool calls and completion replaces them exactly on
   traceEvent(trace, { kind: "tool-end", step: 0, trace: done })
   assert.deepEqual(trace[0].calls, [done])
 })
+
+it.effect("a call's ms is its own work: the wait on the player within it is told apart", () =>
+  Effect.gen(function* () {
+    const { model } = scripted([
+      { text: "", toolCalls: [call("ask", {}, "a"), call("ask", {}, "b"), call("read", {}, "r")] },
+      { text: "ok" },
+    ])
+    let now = 0
+    let waited = 50 // an earlier step's wait is no call's here
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
+    yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
+    const spends = (work: number, wait: number) =>
+      loopTool(empty, "Spend time", () =>
+        Effect.sync(() => {
+          now += work + wait
+          waited += wait
+          return { ok: true as const, value: true }
+        }),
+      )
+    const { outcome } = yield* run(model, {
+      tools: { ask: spends(30, 2000), read: spends(5, 0) },
+      budget: {},
+      stop: { ...stopper().signal, waitMs: () => waited },
+    })
+    assert.deepEqual(
+      outcome.trace[0].calls.map((c) => [c.ms, c.waitMs]),
+      [
+        [30, 2000],
+        [30, 2000],
+        [5, undefined],
+      ],
+    )
+  }),
+)

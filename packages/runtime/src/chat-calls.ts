@@ -3,6 +3,7 @@
 import { type ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolLoopEvent } from "@effect-tavern/provider/src/tool-events.ts"
 import type { WindowView } from "./budget.ts"
+import type { NodeId } from "./ids.ts"
 import { chatStats } from "./chat.ts"
 import type { ChatCall } from "./session.ts"
 
@@ -26,9 +27,10 @@ export const trackChatCalls = (model: string, window: WindowView, file: (call: C
     start: ({ step, messages }: Extract<ToolLoopEvent, { kind: "step-start" }>) => {
       open = { step, msgs: messages, at: Date.now() }
     },
-    end: ({ call }: Extract<ToolLoopEvent, { kind: "step-end" }>) => {
+    end: ({ call, step }: Extract<ToolLoopEvent, { kind: "step-end" }>, node: NodeId) => {
       const { response, usage, finishReason, ms } = call
       record({ out: response, usage, finishReason, ms })
+      return { kind: "step-end" as const, node, step, usage, finishReason, ms }
     },
     settle: (error: ModelError | undefined, partial: () => string) => {
       if (open) {

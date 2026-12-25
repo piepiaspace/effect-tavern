@@ -6,7 +6,7 @@ import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { ChatIncidentGrant } from "../src/chat.ts"
-import type { ChatQuestion } from "../src/chat-protocol.ts"
+import type { ChatAnswer, ChatQuestion } from "../src/chat-protocol.ts"
 import { makeChatSession } from "../src/chat-session.ts"
 import { createChatStore } from "../src/chat-store.ts"
 import { chatOps } from "../src/chat-tools.ts"
@@ -142,7 +142,10 @@ it.effect("the incident's operations are a bound chat's alone, and read what the
       catalog: { ops: catalog, ports: {} },
     })
     yield* Stream.runDrain(
-      S.perform({ kind: "send", input: { text: "Why did it fail?" } }, makeRunSignal<ChatQuestion, boolean>().signal),
+      S.perform(
+        { kind: "send", input: { text: "Why did it fail?" } },
+        makeRunSignal<ChatQuestion, ChatAnswer>().signal,
+      ),
     )
     const [step] = Log.get(S.log, NodeId.make(0)).steps
     const read = step.parts[0]

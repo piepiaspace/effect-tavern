@@ -7,11 +7,12 @@ import { test } from "vite-plus/test"
 // a 70k first line kept uncut; a chat's blob read only through its own nodes and collected with it.
 import assert from "node:assert/strict"
 import { join } from "node:path"
+import { run } from "../bin/tavern.ts"
 import { Database } from "bun:sqlite"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { call, post, sse } from "./chat-driver.ts"
+import { call, post, sse, withChatServer } from "./chat-driver.ts"
 import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
@@ -154,16 +155,23 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
       const { runId } = await s.until("run")
       const { conversation } = await s.until("created")
       const ask = await s.until("ask")
+      assert.equal(ask.question.kind, "approval")
       assert.equal(ask.question.op, "cards.stamp")
       assert.equal(ask.question.because, "mutatesAsset")
       // an answer naming another run reaches nothing
       const wrong = await post(`${base}/chats/${conversation}/answers`, {
         runId: crypto.randomUUID(),
         ask: ask.ask,
+        kind: "approval",
         approve: true,
       })
       assert.deepEqual(await wrong.json(), { answered: false })
-      const right = await post(`${base}/chats/${conversation}/answers`, { runId, ask: ask.ask, approve: true })
+      const right = await post(`${base}/chats/${conversation}/answers`, {
+        runId,
+        ask: ask.ask,
+        kind: "approval",
+        approve: true,
+      })
       assert.deepEqual(await right.json(), { answered: true })
       await s.rest()
       assert.ok(s.seen.some((f) => f.kind === "answered" && f.answered))
@@ -235,11 +243,11 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
       const attach = await late.until("attach")
       assert.equal(attach.runId, runId)
       assert.deepEqual(
-        attach.asks.map((a) => [a.ask, a.question.op]),
+        attach.asks.map((a) => [a.ask, a.question.kind === "approval" && a.question.op]),
         [[ask.ask, "cards.stamp"]],
       )
       assert.equal(attach.turn?.status, "pending")
-      await post(`${base}/chats/${id}/answers`, { runId, ask: ask.ask, approve: true })
+      await post(`${base}/chats/${id}/answers`, { runId, ask: ask.ask, kind: "approval", approve: true })
       await held.entered
       // a command while the run holds the chat is refused, and so is its deletion
       assert.equal(
@@ -367,5 +375,127 @@ test("a chat's blob is read only through its own nodes, and goes with it", () =>
       })
       assert.deepEqual(await none.json(), [])
       assert.equal(count(), 0)
+    })
+  }))
+
+const items = [
+  {
+    id: "tone",
+    question: "Tone?",
+    options: [
+      { id: "a", label: "Quiet", recommended: true },
+      { id: "b", label: "Loud" },
+    ],
+  },
+  {
+    id: "who",
+    question: "Who?",
+    multiSelect: true,
+    options: [
+      { id: "x", label: "X" },
+      { id: "y", label: "Y" },
+    ],
+  },
+  { id: "what", question: "What else?", options: [], placeholder: "Your idea" },
+]
+
+test("CLI answers choices and enables auto-apply before the next write, preserving step and wait facts", () =>
+  withTempDir("chat-ask-", async (dir) => {
+    stamped.length = 0
+    const { lib, asked } = opened(dir, (_, n) =>
+      n === 0
+        ? call("ask_user", { items }, "q")
+        : n < 3
+          ? call("cards_stamp", { mark: String(n) }, "stamp" + n)
+          : { text: "Done", usage: { input: 42, output: 3, cacheRead: 0, cacheWrite: 0 } },
+    )
+    await withChatServer(lib, async (base) => {
+      const input = { text: "", refs: [{ kind: "card", id: "rain", label: "Rain" }] }
+      const s = sse(await post(base + "/chats?answers=1", { input, settings: { mode: "agent" } }))
+      const { conversation: id } = await s.until("created")
+      const { ask, runId, question } = await s.until("ask")
+      assert.deepEqual(question, { kind: "choice", items, toolCallId: "q" })
+      const answer = async (questionId: string, reply: string) => {
+        let out = "",
+          err = ""
+        const code = await run(["--server", base, "--json", "chat", "answer", String(id), runId, questionId, reply], {
+          env: { DATA: dir },
+          cwd: dir,
+          home: dir,
+          out: { write: (s) => void (out += s) },
+          err: { write: (s) => void (err += s) },
+        })
+        assert.equal(code, 0, err)
+        return JSON.parse(out).answered
+      }
+      const answers = {
+        tone: { selected: ["a"] },
+        who: { selected: ["x", "y"], freeText: "and z" },
+        what: { selected: [], freeText: "星空" },
+      }
+      const choice = { kind: "choice", answers }
+      assert.equal(await answer(ask, "yes"), false)
+      assert.equal(
+        await answer(ask, JSON.stringify({ ...choice, answers: { ...answers, tone: { selected: ["a", "b"] } } })),
+        false,
+      )
+      assert.equal(await answer(ask, JSON.stringify(choice)), true)
+      const next = await s.until("ask")
+      assert.equal(next.question.kind, "approval")
+      const always = { kind: "approval", approve: true, enableAutoApply: true }
+      assert.equal(await answer(next.ask, JSON.stringify(always)), true)
+      while (await s.next())
+        if (s.seen.at(-1)?.kind === "ask") {
+          lib.chats.stop(id)
+          assert.fail("auto-apply did not take effect")
+        }
+      assert.deepEqual(stamped, ["1", "2"])
+      assert.match(JSON.stringify(asked[1].prompt), /星空/)
+      const view = (await (await fetch(base + "/chats/" + id)).json()) as ChatView
+      assert.equal(view.settings.autoApply, true)
+      const t = view.nodes[0]
+      assert.deepEqual(t.input, input)
+      const calls = t.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
+      assert.deepEqual(calls[0].output, { storage: "inline", value: choice })
+      assert.ok(calls[0].waitMs && calls[1].waitMs)
+      assert.equal(calls[2].waitMs, undefined)
+      assert.equal(t.stats?.waitMs, calls[0].waitMs + calls[1].waitMs)
+      const steps = s.seen.filter((f) => f.kind === "step-end")
+      assert.deepEqual(
+        steps.map((f) => [f.step, f.finishReason]),
+        [
+          [0, "tool-calls"],
+          [1, "tool-calls"],
+          [2, "tool-calls"],
+          [3, "stop"],
+        ],
+      )
+      assert.equal(
+        t.stats?.ms,
+        steps.reduce((sum, f) => sum + f.ms, 0),
+      )
+      assert.equal(t.stats?.lastStepInputTokens, 42)
+    })
+  }))
+
+test("ask_user returns unavailable unattended and retains the wait when stopped", () =>
+  withTempDir("chat-ask-", async (dir) => {
+    const { lib } = opened(dir, (o) =>
+      o.prompt.at(-1)?.role === "user" ? call("ask_user", { items }, "q") : { text: "ok" },
+    )
+    await withServer(lib, async (base) => {
+      const request = { input: { text: "hi" }, settings: { mode: "agent" } }
+      const quiet = await sse(await post(base + "/chats", request)).rest()
+      assert.ok(quiet.some((f) => f.kind === "tool-end" && f.call.error?.code === "unavailable"))
+      const s = sse(await post(base + "/chats?answers=1", request))
+      const { conversation: id } = await s.until("created")
+      const { runId } = await s.until("ask")
+      await post(base + "/chats/" + id + "/stop", { runId })
+      const frames = await s.rest()
+      const end = frames.find((f) => f.kind === "tool-end")
+      assert.ok(end?.call.waitMs && end.call.waitMs > 0)
+      const stopped = frames.findLast((f) => f.kind === "change")
+      assert.equal(stopped?.node?.status, "stopped")
+      assert.equal(stopped.node.stats?.waitMs, end.call.waitMs)
     })
   }))

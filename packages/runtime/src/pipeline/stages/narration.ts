@@ -1,3 +1,4 @@
+import { filled } from "../../prompt-input.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected, toRejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
@@ -124,7 +125,7 @@ export const narrationFor = (
       const input = base ? spec.input : expandInput(spec.input, layer.names)
       const facts = spec.facts?.trim() ? spec.facts : undefined
       const supplied = spec.prose?.reply.some((p) => p.type === "text" && p.text) ? spec.prose : undefined
-      const said = !!(input.text.trim() || input.note?.trim() || input.invoke?.length)
+      const said = filled(input)
       if (from !== "record" && !said && !spec.action && facts === undefined && !supplied)
         return yield* new Rejected({
           message: base ? `node ${base.id}: nothing to rerun` : "a turn needs input, an action, facts or prose",

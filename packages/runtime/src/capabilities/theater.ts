@@ -38,7 +38,7 @@ export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
 }
 
 /** The product's answer by its id; empty when it did not run. */
-export const TheaterOutput = Schema.Record(Schema.String, Schema.Json)
+export const TheaterOutput = /* @__PURE__ */ Schema.Record(Schema.String, Schema.Json)
 export type TheaterOutput = Readonly<Record<string, unknown>>
 
 const wrappedTheaterSchemas = new WeakMap<
@@ -108,14 +108,15 @@ export const executeTheater = (input: TheaterInput) =>
     return { [t.id]: out[t.id] }
   })
 
-export const TheaterJudgeInput = Schema.Struct({
-  scene: EstablishedScene,
-  products: Schema.Array(Theater),
-})
+export const TheaterJudgeInput = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    scene: EstablishedScene,
+    products: Schema.Array(Theater),
+  }))()
 export type TheaterJudgeInput = typeof TheaterJudgeInput.Type
 /** The products a decision model reads as clearly unrelated to the scene; none judged (no decision model, a failed
  *  or blocked call) skips none. */
-export const TheaterJudgeOutput = Schema.Struct({ skip: Schema.Array(Schema.String) })
+export const TheaterJudgeOutput = /* @__PURE__ */ (() => Schema.Struct({ skip: Schema.Array(Schema.String) }))()
 export type TheaterJudgeOutput = typeof TheaterJudgeOutput.Type
 
 /** The products with a `judge` asked together of the decision model. The pass sends the scene whole. */

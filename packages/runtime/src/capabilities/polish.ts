@@ -65,14 +65,15 @@ export const PolishInput = Schema.Struct({
 })
 export type PolishInput = typeof PolishInput.Type & { readonly view?: StageView }
 
-export const PolishOutput = Schema.Struct({
-  prose: Schema.String,
-  changed: Schema.Boolean,
-  /** The prose as it came in, present exactly when a rewrite was spliced into it. */
-  rawProse: Schema.optionalKey(Schema.String),
-  /** The model requests the polish sent, decision passes included; 0 when nothing hit. */
-  callsMade: Schema.Number,
-})
+export const PolishOutput = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    prose: Schema.String,
+    changed: Schema.Boolean,
+    /** The prose as it came in, present exactly when a rewrite was spliced into it. */
+    rawProse: Schema.optionalKey(Schema.String),
+    /** The model requests the polish sent, decision passes included; 0 when nothing hit. */
+    callsMade: Schema.Number,
+  }))()
 export type PolishOutput = typeof PolishOutput.Type
 
 /** What code finds before any model is asked: the lexicon's and the echo scan's hits, and the judges a decision model

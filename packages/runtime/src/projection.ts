@@ -1,3 +1,4 @@
+import { filled } from "./prompt-input.ts"
 import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
@@ -321,12 +322,7 @@ export type TranscriptUnit =
   | { readonly kind: "fragment"; readonly nodeId: NodeId; readonly lines: readonly string[]; readonly tokens: number }
 
 /** The player's line as the narrator read it: a note or an invocation alone reads "Continue."; none on a greeting. */
-const userLine = (t: Turn) =>
-  t.input.text || t.input.note || t.input.invoke?.length
-    ? t.input.text.trim()
-      ? t.input.text
-      : "Continue."
-    : undefined
+const userLine = (t: Turn) => (filled(t.input) ? (t.input.text.trim() ? t.input.text : "Continue.") : undefined)
 const fragment = (nodeId: NodeId, lines: readonly string[]): TranscriptUnit[] =>
   lines.length ? [{ kind: "fragment", nodeId, lines, tokens: tokens(lines.join("\n")) }] : []
 const unitsMemo = new WeakMap<Turn, readonly TranscriptUnit[]>()

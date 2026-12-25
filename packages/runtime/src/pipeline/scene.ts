@@ -81,16 +81,18 @@ export const sceneFor = (
    *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
    *  a scene. */
   const established = (t: Turn): EstablishedScene | undefined => {
+    const attachments = t.input.attachments && { attachments: t.input.attachments }
     const text = proseOf(t)
     if (text) {
       return {
         kind: "prose",
         prose: text,
         playerLine: t.input.text,
+        ...attachments,
         ...(t.input.note !== undefined && { playerNote: t.input.note }),
       }
     }
-    return t.facts === undefined ? undefined : { kind: "facts", facts: t.facts }
+    return t.facts === undefined ? undefined : { kind: "facts", facts: t.facts, ...attachments }
   }
 
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()

@@ -28,6 +28,7 @@ import {
   type ChatTurnStatus,
 } from "./chat.ts"
 import { chatRunStart, foldChatRun, settleSteps } from "./chat-fold.ts"
+import { acceptsAnswer } from "./chat-ask.ts"
 import { trackChatCalls } from "./chat-calls.ts"
 import { chatInstructions } from "./chat-instructions.ts"
 import {
@@ -41,7 +42,8 @@ import {
   type ChatStreamEvent,
   type ChatTimeline,
 } from "./chat-protocol.ts"
-import { chatCallOptions, chatRequest, inheritedOf, runSnapshot, userText } from "./chat-request.ts"
+import { chatCallOptions, chatRequest, inheritedOf, runSnapshot } from "./chat-request.ts"
+import { filled } from "./prompt-input.ts"
 import { hatProtocol } from "./hat-messages.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import {
@@ -166,7 +168,7 @@ export const makeChatSession = ({
         ? command.parent
         : inner.log.head
     const input: ChatInput = command.kind === "retry" ? base!.input : (command as { input: ChatInput }).input
-    if (!userText(input)) throw new Rejected({ message: "a turn needs a line" })
+    if (!filled(input)) throw new Rejected({ message: "a turn needs a line" })
     if (parent !== null && get(parent).status === "pending")
       throw new Rejected({ message: `node ${parent}: its own turn is still running` })
     const { pair, model } = models.resolve(settings.model ?? undefined, onExchange)
@@ -274,7 +276,7 @@ export const makeChatSession = ({
       })
       let finish: string | undefined
       let outcome: ToolLoopOutcome | undefined
-      const now = (): ChatTurn => ({ ...pending, steps: settleSteps(view.turn?.steps ?? []) })
+      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
       const onLoop = (e: ToolLoopEvent) => {
         if (signal.aborted?.()) return
         switch (e.kind) {
@@ -298,7 +300,7 @@ export const makeChatSession = ({
             return say({ ...e, node: id, input: e.input as Schema.Json })
           case "step-end":
             finish = e.call.finishReason
-            return tracker.end(e)
+            return say(tracker.end(e, id))
           case "tool-start":
             return say({ kind: "tool-start", node: id, step: e.step, toolCallId: e.toolCallId })
           case "tool-end":
@@ -318,7 +320,7 @@ export const makeChatSession = ({
           Log.replace(inner.log, {
             ...now(),
             status,
-            stats,
+            stats: { ...stats, waitMs: view.turn?.stats?.waitMs ?? 0 },
             ...(o.truncation && { truncation: o.truncation }),
             ...(o.fault && { fault: kept(o.fault) }),
           }),
@@ -326,6 +328,7 @@ export const makeChatSession = ({
         say(change)
       }
       const tools = yield* chatTools({
+        enableAutoApply: () => patchSettings({ autoApply: true }),
         format: p.model.format,
         catalog,
         ops: p.ops,
@@ -418,6 +421,13 @@ export const makeChatSession = ({
     }
   }
 
+  /** The Run settings edited a setting at a time, outside any run or between a run's steps: a run's frozen snapshot stays
+   *  its own, but its next tool call reads the scope as it stands now; the next run reads the rest. */
+  const patchSettings = (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
+    checkRevision(clock.now(), expectedRevision)
+    settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))
+    return { settings, revision: clock.tick() }
+  }
   return {
     get log() {
       return inner.log
@@ -431,14 +441,7 @@ export const makeChatSession = ({
     /** A write that asks no model (`checkout`, `drop`, `supply`), now, as the change a reader receives; a door
      *  holding the conversation's gate calls it only while no run holds it. Throws `Rejected` naming a missing node. */
     write,
-    /** The Run settings edited a setting at a time (chat.ts `ChatSettingsPatch`), outside any run or between a run's
-     *  steps: a run's frozen snapshot stays its own, but its next tool call reads the scope as it stands now; the next
-     *  run reads the rest. */
-    patchSettings: (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
-      checkRevision(clock.now(), expectedRevision)
-      settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))
-      return { settings, revision: clock.tick() }
-    },
+    patchSettings,
     inherited,
     /** The conversation read whole, with the incident grant the host bound it to. */
     timeline: (): ChatTimeline => {
@@ -453,10 +456,8 @@ export const makeChatSession = ({
         ...(grant && { grant }),
       }
     },
-    /** A caller's command as the door takes it, before the gate: decoded, its revision checked, the node it leaves
-     *  out named (the head), and a run refused here when it could not go (no line, no model, a broken connection, a
-     *  missing hat, a protocol conflict), so a door answers that before any stream or write. Throws what the wire
-     *  answers (a bad shape, `StaleRevision`, `Rejected`, `NoModel`, `ConnectionError`, `ProtocolConflict`). */
+    /** A caller's command, before the gate: decoded, its revision checked, its node named, and a run that could not go
+     *  refused here, so a door answers that before any stream or write. Throws what the wire answers. */
     command: (raw: unknown): ChatCommand => {
       const c = decodeChatCommand(raw)
       checkRevision(clock.now(), c.expectedRevision)
@@ -473,11 +474,9 @@ export const makeChatSession = ({
       }
       return command
     },
-    /** The conversation as the run gate holds it (run-gate.ts `RunAdapter<ChatCommand, ChatEvent, ChatRunView,
-     *  ChatFailure & { kind: "error" }, ChatSignal, ChatQuestion, boolean>`): the gate's signal as the run hears it, the
-     *  run, its first snapshot and pure fold, whether it has written yet (its node pending, read from the log itself:
-     *  a stop before that withdraws the run, after it halts it), and a failure as its readers read it. */
+    /** The conversation as the run gate holds it (run-gate.ts `RunAdapter`). */
     adapter: {
+      accepts: acceptsAnswer,
       signal: (signal: ChatSignal, aborted: () => boolean): SessionSignal => ({ ...signal, aborted }),
       run: perform,
       initial: (): ChatRunView => chatRunStart,

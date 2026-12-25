@@ -93,16 +93,20 @@ test("tavern start prints its exchanges in plain text", async () => {
         assert.equal(events.match(/^event: change$/gm)?.length, 3, events)
         assert.match(events, /"proseStatus":"generated"/)
         const body = requests[0]
-        transcript.push({ who: "user", texts: [input] })
         if (!hasLanguagePack) {
           assert.ok(!Object.hasOwn(JSON.parse(body), "system"), body)
           assert.ok(!Object.hasOwn(JSON.parse(body), "systemInstruction"), body)
         }
         assert.deepEqual(
           readRequest(body)!.said.map(({ who, texts }) => ({ who, texts })),
-          [...(hasLanguagePack ? [{ who: "system", texts: [standing("language", "请用中文。")] }] : []), ...transcript],
+          [
+            ...(hasLanguagePack ? [{ who: "system", texts: [standing("language", "请用中文。")] }] : []),
+            ...transcript,
+            { who: "user", texts: [`<input>\n${input}\n</input>`] },
+          ],
           format,
         )
+        transcript.push({ who: "user", texts: [input] })
         transcript.push({ who: format === "gemini" ? "model" : "assistant", texts: ["收到"] })
       }
     }
@@ -151,7 +155,7 @@ test("tavern start prints its exchanges in plain text", async () => {
       ],
     )
     assert.equal(opening[2].who, "system")
-    assert.match(opening[2].texts.join(""), /<stage_directions>\nPlayer note: 写开场\n<\/stage_directions>/)
+    assert.match(opening[2].texts.join(""), /<player_note>\nPlayer note: 写开场\n<\/player_note>/)
   } finally {
     host.kill()
     await host.exited

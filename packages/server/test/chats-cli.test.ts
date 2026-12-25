@@ -1,5 +1,6 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
+import { terminalAnswer } from "../src/cli/chat-answer.ts"
 import { run } from "../bin/tavern.ts"
 import { withTempDir } from "./helpers.ts"
 
@@ -75,6 +76,48 @@ test("chat CLI opens, continues and removes one conversation and validates answe
     assert.equal(rows[0].id, id)
     assert.equal(rows[0].turns, 2)
     assert.equal((await chat("answer", String(id), "run", "ask", "maybe")).code, 2)
+    assert.deepEqual(await ok("answer", String(id), "run", "ask", "dismiss"), [{ answered: false }])
+    assert.equal((await chat("answer", String(id), "run", "ask", '{"kind":"choice","answers":{"x":{}}}')).code, 2)
     await ok("remove", String(id))
     assert.deepEqual(await ok("list"), [[]])
   }))
+
+test("terminal questions retry invalid choices and support multi-select, free text and dismissal", async () => {
+  const options = [
+    { id: "a", label: "A", recommended: true },
+    { id: "b", label: "B" },
+  ]
+  const q = {
+    kind: "choice",
+    toolCallId: "q",
+    items: [
+      { id: "one", question: "One?", options },
+      { id: "many", question: "Many?", options, multiSelect: true },
+      { id: "write", question: "Anything?", options: [] },
+    ],
+  } as const
+  const lines = ["1,2", "2", "1,2", ":Keep This"]
+  let output = ""
+  const answer = await terminalAnswer(
+    q,
+    async () => lines.shift(),
+    (s) => void (output += s),
+  )
+  assert.match(output, /"A" [*]/)
+  assert.deepEqual(answer, {
+    kind: "choice",
+    answers: {
+      one: { selected: ["b"] },
+      many: { selected: ["a", "b"] },
+      write: { selected: [], freeText: "Keep This" },
+    },
+  })
+  assert.deepEqual(
+    await terminalAnswer(
+      q,
+      async () => undefined,
+      () => {},
+    ),
+    { kind: "choice", dismissed: true, answers: {} },
+  )
+})

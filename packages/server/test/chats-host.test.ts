@@ -105,11 +105,11 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       )
       const before = lib.routing.read()
       const { ask, runId, question } = await run.until("ask")
+      assert.equal(question.kind, "approval")
       assert.equal(question.op, "config.apply")
       assert.deepEqual(lib.routing.read(), before)
-      assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, { ask, runId, approve: true })).json(), {
-        answered: true,
-      })
+      const yes = { ask, runId, kind: "approval", approve: true }
+      assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, yes)).json(), { answered: true })
       const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
       assert.deepEqual(
         facts.map((f) => f.name),

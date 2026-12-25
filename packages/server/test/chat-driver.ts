@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import type { FakeReply } from "@effect-tavern/provider"
+import { app, listen } from "../src/listener.ts"
+import { handle } from "../src/serve.ts"
+import type { Library } from "../src/library.ts"
 import type { ChatFrame } from "@effect-tavern/runtime/src/chat-protocol.ts"
 
 export const call = (name: string, input: unknown, id: string): FakeReply => ({
@@ -53,3 +56,14 @@ export const sse = (res: Response) => {
 
 export const post = (url: string, body: unknown, method = "POST") =>
   fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+
+/** Expose the same /api mount as tavern start so CLI and stream readers share a listener. */
+export const withChatServer = async (lib: Library, read: (base: string) => Promise<void>) => {
+  const bind = "127.0.0.1"
+  const server = listen(app(handle(lib), { bind, hosts: [], lang: "en" }), bind, 0)
+  try {
+    await read(`http://${bind}:${server.port}/api`)
+  } finally {
+    await server.stop(true)
+  }
+}

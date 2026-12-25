@@ -9,7 +9,7 @@ import { fake, fakeText, type FakeCall, type FakeReply, type Model } from "@effe
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { ChatModelPair, ChatSettings, ChatToolCallFact, ChatTurn } from "../src/chat.ts"
-import type { ChatFrame, ChatQuestion } from "../src/chat-protocol.ts"
+import type { ChatFrame, ChatAnswer, ChatQuestion } from "../src/chat-protocol.ts"
 import { makeChatSession, type ChatSession } from "../src/chat-session.ts"
 import type { ChatStore } from "../src/chat-store.ts"
 import type { ChatCatalog } from "../src/chat-tools.ts"
@@ -129,7 +129,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     })
     return { ...opened, ...f, S }
   }
-  const send = (S: ChatSession, text: string, signal = makeRunSignal<ChatQuestion, boolean>().signal) =>
+  const send = (S: ChatSession, text: string, signal = makeRunSignal<ChatQuestion, ChatAnswer>().signal) =>
     Stream.runCollect(S.perform({ kind: "send", input: { text } }, signal))
   const node = (S: ChatSession, id: number) => Log.get(S.log, NodeId.make(id))
   /** The conversation under its run gate, as a host holds it. */
@@ -216,6 +216,8 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       )
       assert.ok(calls()[0].window)
       assert.deepEqual(t.stats, {
+        lastStepInputTokens: 15,
+        waitMs: 0,
         steps: 2,
         ms: calls()[0].ms + calls()[1].ms,
         usage: { input: 30, output: 8, reasoning: 2, cacheRead: 4, cacheWrite: 6 },
@@ -242,13 +244,14 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       const q = asked(yes.seen)!
       assert.ok(q.kind === "ask")
       assert.deepEqual(q.question, {
+        kind: "approval",
         toolCallId: "c0",
         op: "cards.stamp",
         title: "Stamp a card",
         because: "mutatesAsset",
         input: { mark: "m0" },
       })
-      assert.equal(gate.answer(q.ask, true, q.runId), true)
+      assert.equal(gate.answer(q.ask, { kind: "approval", approve: true }, q.runId), true)
       yield* yes.done
       assert.deepEqual([facts(node(S, 0))[0].status, stamped], ["completed", ["m0"]])
 
@@ -257,7 +260,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       yield* until("asked", () => !!asked(no.seen))
       const q2 = asked(no.seen)!
       assert.ok(q2.kind === "ask")
-      gate.answer(q2.ask, false, q2.runId)
+      gate.answer(q2.ask, { kind: "approval", approve: false }, q2.runId)
       yield* no.done
       const denied = facts(node(S, 1))[0]
       assert.deepEqual([denied.status, denied.error?.code, stamped], ["denied", "denied", ["m0"]])
@@ -285,7 +288,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         ["running"],
       )
       const resumed = read(back.events)
-      gate.answer(back.asks[0].ask, true, back.runId!)
+      gate.answer(back.asks[0].ask, { kind: "approval", approve: true }, back.runId!)
       yield* resumed.done
       assert.deepEqual(
         [node(S, 3).status, facts(node(S, 3))[0].status, stamped],
@@ -313,7 +316,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       yield* until("second stamp asks after autoApply is lowered", () => !!asked(run.seen))
       const q = asked(run.seen)
       assert.ok(q && q.kind === "ask")
-      gate.answer(q.ask, false, q.runId)
+      gate.answer(q.ask, { kind: "approval", approve: false }, q.runId)
       yield* run.done
       assert.deepEqual(
         facts(node(S, 0)).map((f) => [f.input, f.status]),
@@ -388,7 +391,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     Effect.gen(function* () {
       const m = scripted(() => call("docs_hold", {}, "h"))
       const { S, started } = session({ mode: "agent" }, m.model)
-      const { signal, stop } = makeRunSignal<ChatQuestion, boolean>()
+      const { signal, stop } = makeRunSignal<ChatQuestion, ChatAnswer>()
       const fiber = yield* Effect.forkChild(send(S, "Wait.", signal))
       yield* Deferred.await(started)
       stop()
@@ -406,7 +409,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       const m = scripted((o, n) => (n === 0 ? call("cards_stamp", { mark: "once" }, "s") : { text: `turn ${n}` }))
       const { S, stamped } = session({ mode: "agent", autoApply: true }, m.model)
       const perform = (command: Parameters<ChatSession["perform"]>[0]) =>
-        Stream.runDrain(S.perform(command, makeRunSignal<ChatQuestion, boolean>().signal))
+        Stream.runDrain(S.perform(command, makeRunSignal<ChatQuestion, ChatAnswer>().signal))
       yield* send(S, "Stamp.")
       yield* send(S, "Next.")
       // a second branch under the stamp's turn, then back to the first and on from it
