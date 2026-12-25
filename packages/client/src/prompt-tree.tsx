@@ -408,7 +408,7 @@ export const PromptTreePage = () => {
     const m = mem()
     switch (dest.target.kind) {
       case "workshop":
-        void openPreviewEditor(dest.target.cardId, "manuscript", dest.target.tab)
+        void openPreviewEditor(dest.target.cardId, "manuscript", dest.target.tab, dest.target.itemId)
         break
       case "pack":
         openSettings("packs", dest.target.packId, dest.target.location)

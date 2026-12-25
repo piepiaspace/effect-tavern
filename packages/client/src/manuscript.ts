@@ -2,6 +2,7 @@
 // Tab 1 (卡面与开场): title, summary, default player persona (`card.persona`), and
 // openings (`card.greetings`).
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.
+// Tab 3 (衍生产物): `card.theaters` as they are, for the shared `ProductsTab`.
 //
 // Untouched blocks carry their original `from` object back verbatim so `same(cardOf(card, manuscriptOf(card)), card)`
 // is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.test.ts.
@@ -22,21 +23,25 @@ import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   cleanReferenceEntry,
   entryModeOf,
+  over,
   promptBaseline,
+  put,
   uniqueUiId,
   type PromptItem,
   type PromptMode,
 } from "./pack.ts"
 
-/** The workshop tab an edit is read on: the prompts when that is all of the author's words it touches. */
-export const manuscriptTab = (paths: readonly string[]): "card" | "prompts" => {
+/** The workshop tab an edit is read on: the prompts or the outputs when those are all of the author's words it touches. */
+export const manuscriptTab = (paths: readonly string[]): "card" | "prompts" | "products" => {
   const parts = new Set(paths.map((path) => path.split("/")[1]))
-  const prompts = parts.has("fiction") || parts.has("lore")
-  return prompts && !CARD_TAB.some((part) => parts.has(part)) ? "prompts" : "card"
+  if (CARD_TAB.some((part) => parts.has(part))) return "card"
+  if (parts.has("fiction") || parts.has("lore")) return "prompts"
+  return parts.has("theaters") ? "products" : "card"
 }
 const CARD_TAB: readonly (keyof Card)[] = ["title", "summary", "persona", "names", "greetings", "pipeline", "storybook"]
 
@@ -58,6 +63,8 @@ export interface Manuscript {
   names: Readonly<Record<string, string>>
   openings: readonly Opening[]
   prompts: readonly PromptItem[]
+  /** Absent on a card that has none. */
+  theaters?: readonly Theater[]
 }
 
 let keys = 0
@@ -159,6 +166,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
     from: g,
   })),
   prompts: cardPromptsOf(card),
+  ...(card.theaters && { theaters: card.theaters }),
 })
 
 const BLANK_CARD: Omit<Card, "id"> = { fiction: [], greetings: [], lore: [], guard: [] }
@@ -208,21 +216,6 @@ export const added = {
  *  included), else trimmed, and nothing when it is blank. */
 const word = (now: string, was: string | undefined): string | undefined =>
   now === (was ?? "") ? was : said(now) ? now.trim() : undefined
-
-/** `key` of `o` set to `v`, or gone when there is none: where it was among the keys, or at the end. */
-const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefined): T => {
-  const out = { ...o }
-  if (v === undefined) delete out[key]
-  else out[key] = v
-  return out
-}
-
-/** `fields` written over `o`, one left undefined taken off it: what they do not name stays as it was read. */
-const over = <T extends object>(o: T, fields: { readonly [K in keyof T]?: T[K] | undefined }): T => {
-  let out: T = o
-  for (const key of Object.keys(fields) as (keyof T)[]) out = put<T, keyof T>(out, key, fields[key])
-  return out
-}
 
 /** The gate as the card has it unless the author made the entry conditional here (held closed until an agent wires it)
  *  or took its condition off. */
@@ -329,6 +322,7 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
   next = put(next, "summary", word(m.summary, card.summary))
   if (m.pipeline !== card.pipeline) next = put(next, "pipeline", m.pipeline)
   if (m.storybook !== card.storybook) next = put(next, "storybook", m.storybook)
+  if (m.theaters !== card.theaters) next = put(next, "theaters", m.theaters?.length ? m.theaters : undefined)
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)

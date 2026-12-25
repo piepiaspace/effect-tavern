@@ -15,27 +15,18 @@ import { read } from "./bridge.ts"
 import { dialogHandle, Modal, Switch, Segment } from "./controls.tsx"
 import { Next, Prev } from "./icons.tsx"
 import { t } from "./i18n.ts"
-import { KIND_LABEL, productKind, productMode, productModeLabel } from "./pack.ts"
+import { type ProductBindings, productMode, productModeLabel, productRole } from "./pack.ts"
+import { editCard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { card } from "./card-view.ts"
 import { cardTitle, packs } from "./library.ts"
 
 export type Output = CardView["layer"]["theaters"][number]
 
-export function outputLabel(
+export const outputLabel = (
   product: Pick<Output, "id" | "surface" | "trigger" | "judge">,
-  card: Pick<CardView, "media" | "views"> | null | undefined,
-) {
-  const media = card?.media
-  const surface = media?.illustrations?.some((binding) => binding.theater === product.id)
-    ? "writing.kindIllustration"
-    : media?.bgm?.theater === product.id
-      ? "writing.kindBgm"
-      : card?.views?.some((view) => view.consumes?.includes(product.id))
-        ? "writing.kindView"
-        : KIND_LABEL[productKind(product)]
-  return [t(surface), productModeLabel(productMode(product))].join(" · ")
-}
+  card: ProductBindings | null | undefined,
+) => [t(productRole(product, card)), productModeLabel(productMode(product))].join(" · ")
 
 export function OutputsSection(props: {
   pageEl: () => HTMLElement | undefined
@@ -220,19 +211,20 @@ export function OutputsSection(props: {
                 </div>
                 <p class="writing-body whitespace-pre-wrap wrap-anywhere">{p().text}</p>
               </div>
-              <Show when={p().from !== "card"}>
-                <div class="modal-foot">
-                  <Button
-                    class="btn sm"
-                    onClick={() => {
-                      details.close()
-                      openSettings("packs", p().from, { tab: "products", itemId: p().id })
-                    }}
-                  >
-                    {t("promptTree.jumpEditor")}
-                  </Button>
-                </div>
-              </Show>
+              <div class="modal-foot">
+                <Button
+                  class="btn sm"
+                  onClick={() => {
+                    details.close()
+                    const { from, id } = p()
+                    const owner = view()?.id
+                    if (from !== "card") openSettings("packs", from, { tab: "products", itemId: id })
+                    else if (owner) void editCard(owner, "products", { itemId: id })
+                  }}
+                >
+                  {t("promptTree.jumpEditor")}
+                </Button>
+              </div>
             </>
           )}
         </Show>

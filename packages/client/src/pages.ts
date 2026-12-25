@@ -222,13 +222,15 @@ const onCard = (
 export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
-export const editCard = (id: CardId, tab: WorkshopTab = "card", draft?: DraftUndo): Promise<void> =>
-  onCard(id, "manuscript", () => false, { tab, draft })
+export const editCard = (id: CardId, tab: WorkshopTab = "card", at: WorkshopFocus = {}): Promise<void> =>
+  onCard(id, "manuscript", () => false, { ...at, tab })
 
-export const WORKSHOP_TABS = ["card", "prompts", "source"] as const
+export const WORKSHOP_TABS = ["card", "prompts", "products", "source"] as const
 export type WorkshopTab = (typeof WORKSHOP_TABS)[number]
 type DraftUndo = { id: string; summary: string }
-type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
+/** What the tab opens on: one of its items, focused, or a draft just applied, which can be undone. */
+type WorkshopFocus = { itemId?: string; draft?: DraftUndo }
+type WorkshopTarget = WorkshopFocus & { id: CardId; tab: WorkshopTab }
 let workshopTarget: WorkshopTarget | undefined
 /** Counts the ways into the workshop that name a card: a draft opened onto the card already on the desk is read too. */
 export const workshopVisits = Atom.make(0).pipe(Atom.keepAlive)
@@ -247,10 +249,11 @@ export const openPreviewEditor = (
   id: CardId,
   page: "manuscript" | "writing",
   workshopTab: WorkshopTab = "card",
+  itemId?: string,
 ): Promise<void> => {
   const origin = tab()
   if (origin.card === id) {
-    if (page === "manuscript") workshopTarget = { id, tab: workshopTab }
+    if (page === "manuscript") workshopTarget = { id, tab: workshopTab, itemId }
     openSource(page)
     return Promise.resolve()
   }
@@ -258,7 +261,7 @@ export const openPreviewEditor = (
     const current = () => valid() && tab() === origin
     await wire.fetchCardOf(id, current)
     if (current()) {
-      if (page === "manuscript") workshopTarget = { id, tab: workshopTab }
+      if (page === "manuscript") workshopTarget = { id, tab: workshopTab, itemId }
       edit({
         card: id,
         page,

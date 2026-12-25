@@ -1,11 +1,13 @@
 import { test } from "vite-plus/test"
-import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
 // untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
 // over card.fiction and card.lore.
 import { resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
 import {
@@ -13,13 +15,28 @@ import {
   cardHoles,
   cardOf,
   manuscriptOf,
+  manuscriptTab,
   renameCardName,
   same,
   validNameKey,
   withCardName,
   type Manuscript,
 } from "../src/manuscript.ts"
-import { awaitsGate, groupedRows, shelfOf, setConditional, setPromptMode, type PromptItem } from "../src/pack.ts"
+import {
+  awaitsGate,
+  editedProduct,
+  groupedRows,
+  isBoundProduct,
+  isWiredProduct,
+  productKind,
+  productMode,
+  productSlot,
+  shelfOf,
+  setConditional,
+  setPromptMode,
+  type ProductEditDraft,
+  type PromptItem,
+} from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
 const blank: Card = {
@@ -590,6 +607,114 @@ test("cardHoles(m, card) also scans read-only card fields and state prompts", ()
   for (const key of ["town", "guide", "oath", "host", "item", "scribe"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
+})
+
+const mood = { type: "object", properties: { mood: { type: "string" } }, required: ["mood"] }
+const lines = { type: "array", items: { type: "string" }, maxItems: 3 }
+const track = { type: "string", "x-catalog": "hymns" }
+const staged: Card = {
+  ...blank,
+  catalogs: [{ id: "hymns", kind: "audio", items: [{ id: "dawn", variants: ["dawn.mp3"] }] }],
+  state: gated.state!,
+  theaters: [
+    {
+      id: ProductId.make("inner"),
+      surface: "theater",
+      label: "心声",
+      on: true,
+      schema: mood,
+      text: "写出{{char}}的心绪。\n",
+    },
+    { id: ProductId.make("score"), label: "乐章", schema: track, text: "选一首。" },
+    { id: ProductId.make("next"), surface: "composer", schema: lines, text: "至多三条。" },
+    { id: ProductId.make("forum"), schema: mood, text: "论坛反应。", judge: " 有人围观？ " },
+    { id: ProductId.make("rain"), text: "雨声。", when: { path: "/warmth", op: "gte", value: 5 } },
+    { id: ProductId.make("aside"), label: "旁白", text: "一段旁白。", trigger: "demand" },
+  ],
+  media: { bgm: { theater: "score" } },
+  views: [{ id: ProductId.make("hud"), html: "<p></p>", consumes: [ProductId.make("inner")] }],
+}
+/** What the outputs tab opens on a product. */
+const draftOf = (p: Theater): ProductEditDraft => ({
+  id: p.id,
+  isNew: false,
+  kind: productKind(p),
+  label: p.label ?? p.id,
+  text: p.text,
+  mode: productMode(p),
+  ...(p.judge && { judge: p.judge }),
+  on: p.on !== false,
+})
+
+test("A card's outputs come back untouched, also when one is opened and saved as it was read", () => {
+  assert.deepEqual(errors(staged), [])
+  const m = manuscriptOf(staged)
+  assert.ok(same(cardOf(staged, m), staged))
+  const resaved = { ...m, theaters: m.theaters!.map((p) => editedProduct(p, draftOf(p))) }
+  assert.ok(same(cardOf(staged, resaved), staged))
+  assert.ok(!("theaters" in cardOf(blank, { ...manuscriptOf(blank), theaters: [] })))
+  assert.ok(!("theaters" in cardOf(staged, { ...m, theaters: [] })))
+})
+
+test("Editing an output's words or trigger keeps its schema, surface and condition", () => {
+  const m = manuscriptOf(staged)
+  const triggers = {
+    turn: { mode: "turn", trigger: "turn", judge: undefined },
+    auto: { mode: "auto", trigger: "turn", judge: "她动摇了吗？" },
+    manual: { mode: "manual", trigger: "demand", judge: undefined },
+  } as const
+  for (const { mode, trigger, judge } of Object.values(triggers)) {
+    const theaters = m.theaters!.map((p) =>
+      editedProduct(p, { ...draftOf(p), text: "改过的提示词。", mode, judge: "她动摇了吗？" }),
+    )
+    const next = cardOf(staged, { ...m, theaters })
+    assert.deepEqual(errors(next), [])
+    next.theaters!.forEach((p, i) => {
+      const was = staged.theaters![i]
+      assert.deepEqual([p.id, p.schema, p.surface, p.when], [was.id, was.schema, was.surface, was.when])
+      assert.deepEqual([p.text, p.trigger ?? "turn", p.judge], ["改过的提示词。", trigger, judge])
+    })
+  }
+  const rain = staged.theaters![4]
+  const composer = editedProduct(rain, { ...draftOf(rain), kind: "composer" })
+  assert.deepEqual([composer.surface, composer.when], ["composer", rain.when])
+})
+
+test("Only an output nothing relies on may change kind, and only a bound one must stay", () => {
+  const ids = (keep: (p: Theater) => boolean) => staged.theaters!.filter(keep).map((p) => p.id)
+  assert.deepEqual(
+    ids((p) => isWiredProduct(p, staged)),
+    ["inner", "score", "forum", "rain"],
+  )
+  assert.deepEqual(
+    ids((p) => isBoundProduct(p.id, staged)),
+    ["inner", "score"],
+  )
+})
+
+test("A card's first new action options take the starter pack's slot, later ones an ID of their own", () => {
+  const pack = createStarterPack(PackId.make("starter")).theaters!.find((p) => p.surface === "composer")!
+  const first = productSlot({ id: ProductId.make("th-1"), kind: "composer" }, staged.theaters!)
+  assert.equal(first, pack.id)
+  assert.equal(productSlot({ id: ProductId.make("th-2"), kind: "composer" }, [{ id: first }]), "th-2")
+  assert.equal(productSlot({ id: ProductId.make("th-3"), kind: "theater" }, []), "th-3")
+})
+
+test("A draft opens on the tab that holds what it changed", () => {
+  assert.equal(manuscriptTab(["/theaters/0/text"]), "products")
+  assert.equal(manuscriptTab(["/theaters/0/text", "/media/bgm"]), "products")
+  assert.equal(manuscriptTab(["/theaters/0/text", "/lore/0/text"]), "prompts")
+  assert.equal(manuscriptTab(["/theaters/0/text", "/title"]), "card")
+  assert.equal(manuscriptTab(["/state/initial"]), "card")
+})
+
+test("cardHoles follows the outputs being edited, not the ones on the shelf", () => {
+  const m = manuscriptOf(staged)
+  assert.deepEqual(cardHoles(m, staged), ["char"])
+  const theaters = m.theaters!.map((p, i) =>
+    i === 0 ? { ...p, text: "{{mentor}}的心绪。", judge: "{{rival}}在场？" } : p,
+  )
+  assert.deepEqual(cardHoles({ ...m, theaters }, staged), ["mentor", "rival"])
 })
 
 test("validNameKey and renameCardName handle create, rename-in-place, and removal", () => {

@@ -12,7 +12,7 @@ export const Inspect = lazy(() => import("./inspector.tsx"), { export: "Inspect"
 export const PromptTreePage = lazy(() => import("./prompt-tree.tsx"), { export: "PromptTreePage" })
 export const Settings = lazy(() => import("./settings.tsx"), { export: "Settings" })
 export const ManuscriptPage = lazy(() => import("./workshop.tsx"), { export: "ManuscriptPage" })
-export const Workshop = lazy(() => import("./workshop.tsx"), { export: "Workshop" })
+export const Workshop = lazy(() => import("./workshop-shelf.tsx"), { export: "Workshop" })
 export const Timeline = lazy(() => import("./timeline.tsx"), { export: "Timeline" })
 export const WritingPage = lazy(() => import("./writing.tsx"), { export: "WritingPage" })
 export const ChatPage = lazy(() => import("./chat-reader.tsx"), { export: "ChatPage" })

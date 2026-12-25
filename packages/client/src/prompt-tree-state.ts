@@ -211,7 +211,7 @@ export const moveCut = (mem: PromptTreeMemory, patch: Partial<PromptTreeMemory>)
 }
 
 export type SourceTarget =
-  | { kind: "workshop"; cardId: CardId; tab: "card" | "prompts" }
+  | { kind: "workshop"; cardId: CardId; tab: "card" | "prompts" | "products"; itemId?: string }
   | { kind: "pack"; packId: string; location: PackTarget }
   | { kind: "hat"; hatId?: string }
   | { kind: "persona"; personaId?: string }
@@ -272,8 +272,10 @@ export const sourceDestination = (
       const cid = source.cardId ?? ctx.cardId ?? undefined
       const path = source.path ?? ""
       if (!cid) return { ok: false, reason: "builtIn" }
-      const tab = /^(lore|fiction)\./.test(path) ? "prompts" : "card"
-      return { ok: true, target: { kind: "workshop", cardId: cid, tab } }
+      const at = path.startsWith("theaters.")
+        ? { tab: "products" as const, itemId: path.slice("theaters.".length) }
+        : { tab: /^(lore|fiction)\./.test(path) ? ("prompts" as const) : ("card" as const) }
+      return { ok: true, target: { kind: "workshop", cardId: cid, ...at } }
     }
     case "pack": {
       const id = source.packId ?? source.from

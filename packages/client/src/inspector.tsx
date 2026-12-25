@@ -584,7 +584,7 @@ const jump = (source: SourceRef) => {
   if (!dest.ok || !dest.target) return
   switch (dest.target.kind) {
     case "workshop":
-      void editCard(dest.target.cardId, dest.target.tab)
+      void editCard(dest.target.cardId, dest.target.tab, { itemId: dest.target.itemId })
       break
     case "pack":
       openSettings("packs", dest.target.packId, dest.target.location)

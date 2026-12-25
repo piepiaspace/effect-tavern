@@ -5,11 +5,11 @@
 // reload on the Writing page, drawn as the App mounts; last, a history window the view declares under the reader is there
 // on the way back.
 import { render } from "@solidjs/web"
-import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ProductId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
-import { boot, close, editCard, openStory } from "../src/pages.ts"
+import { boot, close, editCard, open, openStory } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { log } from "../src/turn-state.ts"
 import { page } from "../src/tab-state.ts"
@@ -181,6 +181,41 @@ const run = async () => {
   close()
   check(await until(() => registry.get(page) === "reader"), "close returns to the reader once more")
   check(await until(() => hudFrame()?.srcdoc.includes('"history":[')), "the view has the history it now declares")
+
+  // From the Writing page into the manuscript on a card's own output, and back to that page with the edit on it.
+  const bare = await wholeCard("stage_sync")
+  const tide = { id: ProductId.make("tide"), label: "潮声", text: "写一段潮声。", on: false }
+  await saveCard({ ...bare.card, theaters: [tide] }, bare.rev)
+  open("writing")
+  const output = () => document.querySelector<HTMLElement>(".wprod-row .edit-product")
+  check(await until(() => output()?.textContent.includes("潮声")), "the Writing page lists the card's output")
+  output()!.click()
+  await quiet()
+  document.querySelector<HTMLElement>('[role="dialog"] .modal-foot button')!.click()
+  check(
+    await until(
+      () =>
+        registry.get(page) === "manuscript" &&
+        document.activeElement?.matches('.workshop-page [data-pack-item="tide"]') &&
+        !document.querySelector('[role="dialog"]'),
+    ),
+    `the output has the focus in its card's manuscript: ${document.activeElement?.outerHTML.slice(0, 160)}`,
+  )
+  await quiet()
+  check(document.activeElement?.getAttribute("data-pack-item") === "tide", "and keeps it once the page is at rest")
+  ;(document.activeElement as HTMLElement).click()
+  await quiet()
+  const prompt = document.querySelector<HTMLTextAreaElement>("#product-prompt")!
+  prompt.value = "写一段退潮。"
+  prompt.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  await quiet()
+  document.querySelector<HTMLElement>('[role="dialog"] button[type="submit"]')!.click()
+  await quiet()
+  document.querySelector<HTMLElement>(".workshop-page > header button")!.click()
+  check(
+    await until(() => registry.get(page) === "writing" && output()?.textContent.includes("写一段退潮。")),
+    "Back returns to the Writing page, which reads the edit",
+  )
 }
 
 void run()

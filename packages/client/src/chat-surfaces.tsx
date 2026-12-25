@@ -398,7 +398,7 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
     await editCard(
       row.id,
       manuscriptTab(changesOf(changes).map((change) => change.path)),
-      receiptId ? { summary: draft.summary, id: receiptId } : undefined,
+      receiptId ? { draft: { summary: draft.summary, id: receiptId } } : undefined,
     )
   }
   if (draft.openedCard) {

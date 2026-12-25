@@ -21,6 +21,7 @@ import { registry } from "../src/atom.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
+import { close, takeWorkshopTarget } from "../src/pages.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
@@ -520,11 +521,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       document.querySelector(".writing-body")?.textContent === "Record events.",
       "shelf-owned output reads the winning card body",
     )
-    check(
-      !document.querySelector("[role=dialog]")?.textContent.includes(t("promptTree.jumpEditor")),
-      "shelf-owned output keeps editor link hidden",
-    )
-    await act(unnamed, "setOpen", false)
+    await act(t("promptTree.jumpEditor"), "press")
+    check(activeOf(tabs()).page === "manuscript", "shelf-owned output opens its card's manuscript")
+    const target = takeWorkshopTarget(CardId.make("blank"))
+    check(target.tab === "products" && target.itemId === "notes", "the manuscript opens on that output")
+    close()
+    await quiet()
     await act(output(unnamed, "toggle"), "setChecked", true)
     check(
       last().path === "/cards/blank/toggle" && last().body.id === "notes" && asset.theaters![0].on,

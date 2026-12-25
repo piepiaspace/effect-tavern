@@ -1,6 +1,6 @@
 import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // Writing pack assets and the single-card assembly shown in Settings and Writing.
-import type { Gate, LoreEntry } from "@effect-tavern/runtime/src/card.ts"
+import type { Card, Gate, LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
@@ -118,12 +118,55 @@ const PRODUCT_MODE_LABEL: Record<ProductMode, () => string> = {
 export const productModeLabel = (mode: ProductMode) => PRODUCT_MODE_LABEL[mode]()
 export const productMode = (p: Pick<Theater, "trigger" | "judge">): ProductMode =>
   p.trigger === "demand" ? "manual" : p.judge?.trim() ? "auto" : "turn"
-/** Switching kinds replaces the structural fields of the theater (JSON drops the undefined keys). */
-const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Theater, "id" | "text"> => {
-  const none = { surface: undefined, schema: undefined, trigger: undefined }
-  if (kind === "composer") return { ...none, surface: "composer", trigger }
-  return { ...none, trigger }
+/** What on a card draws its products by id. */
+export type ProductBindings = Pick<Card, "media" | "views">
+type BoundRole = "illustration" | "bgm" | "view"
+const boundRole = (id: ProductId, card: ProductBindings | null | undefined): BoundRole | undefined =>
+  card?.media?.illustrations?.some((binding) => binding.theater === id)
+    ? "illustration"
+    : card?.media?.bgm?.theater === id
+      ? "bgm"
+      : card?.views?.some((view) => view.consumes?.includes(id))
+        ? "view"
+        : undefined
+const ROLE_LABEL: Record<BoundRole, Key> = {
+  illustration: "writing.kindIllustration",
+  bgm: "writing.kindBgm",
+  view: "writing.kindView",
 }
+/** What a product is on the page: what the card binds it to, else its own kind. */
+export const productRole = (p: Pick<Theater, "id" | "surface">, card?: ProductBindings | null): Key => {
+  const bound = boundRole(p.id, card)
+  return bound ? ROLE_LABEL[bound] : KIND_LABEL[productKind(p)]
+}
+/** A binding names the product: taking it off the card would leave the binding pointing at nothing. */
+export const isBoundProduct = (id: ProductId, card: ProductBindings): boolean => boundRole(id, card) !== undefined
+
+/** The shape the host draws by itself: a string, or a list of plain strings of any length for the composer. */
+const hostShaped = ({ schema, surface }: Pick<Theater, "schema" | "surface">): boolean => {
+  if (!schema) return true
+  const only = (node: unknown, keys: readonly string[]) =>
+    !!node && typeof node === "object" && Object.keys(node).every((key) => keys.includes(key))
+  if (surface !== "composer") return schema["type"] === "string" && only(schema, ["type"])
+  const items = schema["items"] as { type?: unknown } | undefined
+  return (
+    schema["type"] === "array" &&
+    only(schema, ["type", "items", "maxItems"]) &&
+    items?.type === "string" &&
+    only(items, ["type"])
+  )
+}
+/** A card's code or state relies on this product's structure: its words and trigger are the author's, its kind is not. */
+export const isWiredProduct = (p: Theater, card: ProductBindings): boolean =>
+  isBoundProduct(p.id, card) || p.when !== undefined || !hostShaped(p)
+
+// oxlint-disable-next-line tavern/no-id-assertion -- built-in product name (starter-pack.ts) is a nonempty trimmed literal.
+const OPTIONS_SLOT = "options" as ProductId
+/** A card's first action options take the starter pack's slot, so they stand in for the pack's own in play. */
+export const productSlot = (
+  draft: Pick<ProductEditDraft, "id" | "kind">,
+  taken: readonly Pick<Theater, "id">[],
+): ProductId => (draft.kind === "composer" && !taken.some((p) => p.id === OPTIONS_SLOT) ? OPTIONS_SLOT : draft.id)
 
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
 export const packHoles = (p: Partial<Layer>): string[] => {
@@ -166,22 +209,46 @@ export interface ProductEditDraft {
   text: string
   mode: ProductMode
   judge?: string
+  on: boolean
 }
 
+/** `draft` written over `original`: a field the author did not change stays as it was read, absent ones included.
+ *  Another kind takes another shape; nothing else about the product goes with it. */
 export function editedProduct(original: Theater | undefined, draft: ProductEditDraft): Theater {
-  const trigger = draft.mode === "manual" ? ("demand" as const) : ("turn" as const)
-  const { judge: _, ...fields } =
-    original && draft.kind === productKind(original) ? original : kindFields(draft.kind, trigger)
-  const judge = draft.mode === "auto" && draft.judge?.trim()
-  return {
-    ...fields,
-    id: draft.id,
-    label: draft.label.trim(),
-    text: draft.text.trim(),
-    on: original ? original.on : false,
-    trigger,
-    ...(judge && { judge }),
-  }
+  const demand = draft.mode === "manual"
+  return over<Theater>(original ?? { id: draft.id, label: "", text: "" }, {
+    label: original && draft.label === (original.label ?? original.id) ? original.label : draft.label.trim(),
+    text: draft.text === original?.text ? original.text : draft.text.trim(),
+    ...((!original || draft.on !== (original.on !== false)) && { on: draft.on }),
+    ...((!original || draft.kind !== productKind(original)) && {
+      surface: draft.kind === "composer" ? ("composer" as const) : undefined,
+      schema: undefined,
+    }),
+    ...((!original || demand !== (original.trigger === "demand")) && {
+      trigger: demand ? ("demand" as const) : ("turn" as const),
+    }),
+    judge:
+      draft.mode !== "auto"
+        ? undefined
+        : draft.judge === original?.judge
+          ? original?.judge
+          : draft.judge?.trim() || undefined,
+  })
+}
+
+/** `key` of `o` set to `v`, or gone when there is none: where it was among the keys, or at the end. */
+export const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefined): T => {
+  const out = { ...o }
+  if (v === undefined) delete out[key]
+  else out[key] = v
+  return out
+}
+
+/** `fields` written over `o`, one left undefined taken off it: what they do not name stays as it was read. */
+export const over = <T extends object>(o: T, fields: { readonly [K in keyof T]?: T[K] | undefined }): T => {
+  let out: T = o
+  for (const key of Object.keys(fields) as (keyof T)[]) out = put<T, keyof T>(out, key, fields[key])
+  return out
 }
 
 /** The row without its id or the install's default mark (JSON drops an undefined key): what an import sends back

@@ -7,14 +7,19 @@ import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { ask, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import {
   editedProduct,
+  isBoundProduct,
+  isWiredProduct,
   KIND_LABEL,
   productKind,
   productMode,
   productModeLabel,
+  productRole,
+  productSlot,
+  type ProductBindings,
   type ProductEditDraft,
   type ProductKind,
   type ProductMode,
@@ -26,8 +31,25 @@ type TheaterFilter = "all" | ProductMode
 const FILTERS: readonly TheaterFilter[] = ["all", "turn", "auto", "manual"]
 
 interface EditingProduct extends ProductEditDraft {
-  on: boolean
+  /** A card's product its code or state relies on: what it is shows as a fact, and a bound one stays on the card. */
+  wired?: { role: Key; conditional: boolean; bound: boolean }
 }
+
+export type ProductsTabProps =
+  | {
+      source: "pack"
+      pack: Layer
+      packs?: readonly Layer[]
+      onSave: Save
+      onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
+    }
+  | {
+      source: "card"
+      theaters: readonly Theater[]
+      card: ProductBindings
+      reload: number
+      onChange: (edit: (theaters: readonly Theater[]) => readonly Theater[]) => void
+    }
 
 const canSaveProduct = (d: ProductEditDraft) =>
   Boolean(d.label.trim() && d.text.trim() && (d.mode !== "auto" || d.judge?.trim()))
@@ -35,18 +57,23 @@ const canSaveProduct = (d: ProductEditDraft) =>
 const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
   a.length === b.length && a.every((item, i) => item === b[i])
 
-export const ProductsTab = (props: {
-  pack: Layer
-  packs?: readonly Layer[]
-  onSave: Save
-  onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
-}) => {
-  const packId = createMemo(() => props.pack.id)
-  const products = (): readonly Theater[] => props.pack.theaters ?? []
+export const ProductsTab = (props: ProductsTabProps) => {
+  const record = createMemo(() => (props.source === "pack" ? props.pack.id : String(props.reload)))
+  const products = (): readonly Theater[] => (props.source === "pack" ? props.pack.theaters : props.theaters) ?? []
+  const bindings = () => (props.source === "card" ? props.card : undefined)
+  const write = async (edit: (list: readonly Theater[]) => readonly Theater[]): Promise<void> => {
+    if (props.source === "card") return props.onChange(edit)
+    await props.onSave((pack) => {
+      const next = edit(pack.theaters ?? [])
+      if (next.length) return { ...pack, theaters: next }
+      const { theaters: _, ...rest } = pack
+      return rest
+    })
+  }
 
   const [filter, setFilter] = createSignal<TheaterFilter>("all")
   const [query, setQuery] = createSignal("")
-  const ed = usePackEditor<EditingProduct>(packId)
+  const ed = usePackEditor<EditingProduct>(record)
   const { editing, setEditing, formError, setFormError, saving, dlg } = ed
 
   let editName = ""
@@ -67,6 +94,7 @@ export const ProductsTab = (props: {
 
   const openEdit = (p: Theater) => {
     editName = p.label ?? p.id
+    const card = bindings()
     ed.open({
       id: p.id,
       isNew: false,
@@ -76,21 +104,22 @@ export const ProductsTab = (props: {
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
       on: p.on !== false,
+      ...(card &&
+        isWiredProduct(p, card) && {
+          wired: { role: productRole(p, card), conditional: p.when !== undefined, bound: isBoundProduct(p.id, card) },
+        }),
     })
   }
 
   const persistDraft = async (): Promise<boolean> => {
     const d = editing()
     if (!d || !canSaveProduct(d)) return false
-    await props.onSave((pack) => {
-      const list = pack.theaters ?? []
-      const base = editedProduct(
-        list.find((p) => p.id === d.id),
-        d,
-      )
-      const item: Theater = { ...base, on: d.on }
-      return { ...pack, theaters: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
-    })
+    const { source } = props
+    await write((list) =>
+      d.isNew
+        ? [...list, editedProduct(undefined, source === "card" ? { ...d, id: productSlot(d, list) } : d)]
+        : list.map((p) => (p.id === d.id ? editedProduct(p, d) : p)),
+    )
     return true
   }
 
@@ -109,11 +138,7 @@ export const ProductsTab = (props: {
   const removeEditing = async (d: EditingProduct) => {
     const finish = ed.beginSave("common.deleteFailed")
     if (!finish) return
-    const work = props.onSave((p) => {
-      const next = (p.theaters ?? []).filter((item) => item.id !== d.id)
-      const { theaters: _, ...rest } = p
-      return next.length ? { ...rest, theaters: next } : rest
-    })
+    const work = write((list) => list.filter((item) => item.id !== d.id))
     if (await finish(work)) dlg.close()
   }
 
@@ -177,14 +202,18 @@ export const ProductsTab = (props: {
         onQuery={setQuery}
         onAdd={openNew}
         transfer={
-          <TabTransferMenu
-            pack={props.pack}
-            sections={["theaters"]}
-            canExport={products().length > 0}
-            fileTag="theaters"
-            onImported={(id, renamed) => props.onTransferred?.(id, renamed)}
-            onNotice={ed.setNotice}
-          />
+          <Show when={props.source === "pack" ? props : undefined}>
+            {(packProps) => (
+              <TabTransferMenu
+                pack={packProps().pack}
+                sections={["theaters"]}
+                canExport={products().length > 0}
+                fileTag="theaters"
+                onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
+                onNotice={ed.setNotice}
+              />
+            )}
+          </Show>
         }
         notice={ed.notice()}
         hasAny={products().length > 0}
@@ -206,7 +235,10 @@ export const ProductsTab = (props: {
                   <span class={ROW_CLS.primary}>{p().label ?? p().id}</span>
                   <span class={ROW_CLS.note}>{p().text ?? ""}</span>
                   <span class={ROW_CLS.meta}>
-                    <span class={ROW_CLS.tag}>{t(KIND_LABEL[productKind(p())])}</span>
+                    <Show when={p().when !== undefined}>
+                      <span class={ROW_CLS.tag}>{t("prompts.modeConditional")}</span>
+                    </Show>
+                    <span class={ROW_CLS.tag}>{t(productRole(p(), bindings()))}</span>
                     <span class={ROW_CLS.tag}>{productModeLabel(productMode(p()))}</span>
                   </span>
                 </Button>
@@ -224,21 +256,23 @@ export const ProductsTab = (props: {
           <Show when={editing()}>
             {(d) => (
               <>
-                <Show when={!d().isNew}>
-                  <ItemTransferActions
-                    pack={props.pack}
-                    packs={props.packs ?? []}
-                    section="theaters"
-                    itemId={d().id}
-                    itemName={d().label}
-                    beforeTransfer={persistDraft}
-                    onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                    onMoved={(_, renamed) => {
-                      ed.onMoved()
-                      props.onTransferred?.(props.pack.id, renamed)
-                    }}
-                    onError={setFormError}
-                  />
+                <Show when={props.source === "pack" && !d().isNew ? props : undefined}>
+                  {(packProps) => (
+                    <ItemTransferActions
+                      pack={packProps().pack}
+                      packs={packProps().packs ?? []}
+                      section="theaters"
+                      itemId={d().id}
+                      itemName={d().label}
+                      beforeTransfer={persistDraft}
+                      onCopied={(_, renamed) => packProps().onTransferred?.(packProps().pack.id, renamed)}
+                      onMoved={(_, renamed) => {
+                        ed.onMoved()
+                        packProps().onTransferred?.(packProps().pack.id, renamed)
+                      }}
+                      onError={setFormError}
+                    />
+                  )}
                 </Show>
                 <Switch
                   label={t("polish.enabled")}
@@ -263,13 +297,27 @@ export const ProductsTab = (props: {
               <div class="modal-body">
                 <div class="mfield">
                   <span>{t("packs.kind")}</span>
-                  <Segment
-                    full
-                    label={t("packs.kind")}
-                    value={d().kind}
-                    options={kindOptions()}
-                    onPick={(kind) => setEditing({ ...d(), kind })}
-                  />
+                  <Show
+                    when={d().wired}
+                    fallback={
+                      <Segment
+                        full
+                        label={t("packs.kind")}
+                        value={d().kind}
+                        options={kindOptions()}
+                        onPick={(kind) => setEditing({ ...d(), kind })}
+                      />
+                    }
+                  >
+                    {(wired) => (
+                      <div class="flex min-w-0 gap-1">
+                        <span class="tag">{t(wired().role)}</span>
+                        <Show when={wired().conditional}>
+                          <span class="tag">{t("prompts.modeConditional")}</span>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
                 </div>
                 <div class="mfield">
                   <label for="product-label">{t("writing.name")}</label>
@@ -329,7 +377,7 @@ export const ProductsTab = (props: {
                 </Show>
               </div>
               <div class="modal-foot">
-                <Show when={!d().isNew}>
+                <Show when={!d().isNew && !d().wired?.bound}>
                   <Button
                     class="btn sm ghost danger"
                     disabled={saving()}

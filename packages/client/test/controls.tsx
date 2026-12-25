@@ -1604,6 +1604,7 @@ const run = async () => {
   const closeProd = render(
     () => (
       <ProductsTab
+        source="pack"
         pack={prodPack()}
         packs={[prodPack()]}
         onSave={(edit) => {

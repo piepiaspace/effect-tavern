@@ -285,7 +285,13 @@ export const Packs = (props: Pane) => {
                 </TabsPanel>
                 <TabsPanel value="products" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "products"}>
-                    <ProductsTab pack={p()} packs={list()} onSave={save} onTransferred={showRenamedSlots} />
+                    <ProductsTab
+                      source="pack"
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={showRenamedSlots}
+                    />
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="inputs" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">

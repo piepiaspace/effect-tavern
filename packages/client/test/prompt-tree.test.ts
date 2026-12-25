@@ -237,14 +237,15 @@ test("Source destination mapping & disabled reasons", () => {
     })
   }
   assert.equal(sourceDestination({ kind: "pack", packId: "gone" }, { hasPack: () => false }).ok, false)
-  for (const [path, tab] of [
-    ["persona.text", "card"],
-    ["lore.city", "prompts"],
-    ["fiction.world", "prompts"],
-  ]) {
+  for (const [path, tab, itemId] of [
+    ["persona.text", "card", undefined],
+    ["lore.city", "prompts", undefined],
+    ["fiction.world", "prompts", undefined],
+    ["theaters.inner.alt", "products", "inner.alt"],
+  ] as const) {
     assert.deepEqual(sourceDestination({ kind: "card", cardId: CardId.make("island"), path }), {
       ok: true,
-      target: { kind: "workshop", cardId: "island", tab },
+      target: { kind: "workshop", cardId: "island", tab, ...(itemId && { itemId }) },
     })
   }
   assert.equal(sourceDestination({ kind: "local", path: "names.place" }).ok, false)

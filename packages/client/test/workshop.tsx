@@ -1,9 +1,9 @@
 import { t } from "../src/i18n.ts"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the ManuscriptPage's tabs (卡面与开场, 提示词
-// reusing PromptsTab(source="card"), and the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
+// reusing PromptsTab(source="card"), 衍生产物 reusing ProductsTab(source="card"), and the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
@@ -15,14 +15,15 @@ import { OpenDraft } from "../src/chat-surfaces.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { flushDesk } from "../src/workshop-desk.ts"
-import { close, onKey, open } from "../src/pages.ts"
+import { close, editCard, onKey, open } from "../src/pages.ts"
 import { registry } from "../src/atom.ts"
 import { providers, routing } from "../src/library.ts"
 import { toolless } from "./fixtures.ts"
 import { draftSettings } from "../src/chat-lines.ts"
 import { activeOf, draftKeyOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { DELAY } from "../src/card-desk.ts"
-import { ManuscriptPage, Workshop } from "../src/workshop.tsx"
+import { ManuscriptPage } from "../src/workshop.tsx"
+import { Workshop } from "../src/workshop-shelf.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { due, quiet, tracked, until } from "./settle.ts"
@@ -312,7 +313,11 @@ const run = async () => {
   await press("新建卡片")
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
-  check(key("卡面与开场") && key("提示词") && key("源码"), "the tab bar holds 卡面与开场, 提示词 and 源码")
+  check(
+    [...document.querySelectorAll('.wtabs [role="tab"]')].map((tab) => flat(tab.textContent)).join("/") ===
+      "卡面与开场/提示词/衍生产物/源码",
+    "the tab bar holds 卡面与开场, 提示词, 衍生产物 and 源码",
+  )
   check(key("角色设定"), "the persona's row shows on Tab 1")
   // a long text is written full size, saved as it is typed, and shows with the character name on the page
   const persona = "落魄书生，寄居在城南的旧书铺里。\n".repeat(60).trim()
@@ -912,6 +917,87 @@ const run = async () => {
     await until(() => !document.querySelector(".import-card") && words().includes("导入卡")),
     `importing directly in Workshop adds the card to the list: ${words()}`,
   )
+
+  // 衍生产物: what the card's code relies on is a fact here, its words and trigger the author's; the rest is free
+  const inner = {
+    id: ProductId.make("inner"),
+    label: "理的心声",
+    schema: { type: "object", properties: { mood: { type: "string" } }, required: ["mood"] },
+    text: "写出她的心绪。",
+  }
+  const gatedAside = {
+    id: ProductId.make("aside"),
+    label: "雨夜旁白",
+    text: "写一段雨声。",
+    when: { path: "/warmth", op: "gte" as const, value: 5 },
+  }
+  const wired: Card = {
+    ...blank("wired", "圣女手记"),
+    state: made.state,
+    theaters: [inner, gatedAside],
+    views: [{ id: ProductId.make("hud"), html: "<p></p>", consumes: [inner.id] }],
+  }
+  put(wired)
+  origins.set(wired.id, { via: "file" })
+  await editCard(wired.id, "products", { itemId: "inner" })
+  await quiet()
+  check(
+    await until(() => document.activeElement?.getAttribute("data-pack-item") === "inner"),
+    "an output asked for by id has the focus in its tab",
+  )
+  const outputRow = (id: string) => flat(document.querySelector<HTMLElement>(`[data-pack-item="${id}"]`)?.innerText)
+  check(
+    outputRow("inner").endsWith(t("writing.kindView") + t("packs.everyTurn")) &&
+      outputRow("aside").endsWith(t("prompts.modeConditional") + t("writing.kindTheater") + t("packs.everyTurn")),
+    `rows say what the card makes of each output: ${outputRow("inner")} / ${outputRow("aside")}`,
+  )
+  const beforeWired = saves.length
+  const act = async (...steps: { ref: string; action: string; args?: unknown[] }[]) => {
+    const result = await agent.act({ steps })
+    check(result.ok, `${steps.map((s) => s.ref).join(", ")}: ${result.error?.message}`)
+    await quiet()
+  }
+  const openOutput = (name: string) => act({ ref: t("packs.editTheater", { name }), action: "press" })
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+  const kinds = () => dialog().querySelector(`[role="radiogroup"][aria-label="${t("packs.kind")}"]`)
+  await openOutput("理的心声")
+  check(!kinds() && !key(t("common.delete"), dialog()), "a bound output offers neither another kind nor Delete")
+  await act({ ref: t("common.save"), action: "press" })
+  await settled()
+  check(saves.length === beforeWired, "saving an output as it was read writes nothing")
+  await openOutput("理的心声")
+  await act(
+    { ref: t("packs.prompt"), action: "setValue", args: ["写出{{mentor}}的心绪。"] },
+    { ref: t("packs.trigger"), action: "setValue", args: [t("packs.manual")] },
+    { ref: t("common.save"), action: "press" },
+  )
+  await settled()
+  check(
+    JSON.stringify(last().theaters) ===
+      JSON.stringify([{ ...inner, text: "写出{{mentor}}的心绪。", trigger: "demand" }, gatedAside]),
+    `a bound output keeps its schema through an edit: ${JSON.stringify(last().theaters)}`,
+  )
+  await openOutput("雨夜旁白")
+  check(!kinds() && key(t("common.delete"), dialog()), "a conditional output keeps its kind and can be deleted")
+  await act({ ref: t("common.cancel"), action: "press" })
+  await press(t("common.add"))
+  check(kinds(), "a new output picks its kind")
+  await act(
+    { ref: t("packs.kind"), action: "setValue", args: [t("writing.kindComposer")] },
+    { ref: t("writing.name"), action: "setValue", args: ["接下来"] },
+    { ref: t("packs.prompt"), action: "setValue", args: ["给出三条行动。"] },
+    { ref: t("common.save"), action: "press" },
+  )
+  await settled()
+  check(
+    last().theaters?.[2]?.id === "options" && last().theaters?.[2]?.surface === "composer",
+    `a card's own action options take the pack's slot: ${JSON.stringify(last().theaters?.[2])}`,
+  )
+  await openOutput("接下来")
+  await press(t("common.delete"), dialog())
+  await press(t("common.delete"), document.querySelector(".confirm")!)
+  await settled()
+  check(last().theaters?.length === 2, "an unbound output is deleted")
 }
 fixture.run(
   async () => {
