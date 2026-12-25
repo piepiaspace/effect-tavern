@@ -469,7 +469,7 @@ export const pipelineFor = (
             if (!c) return yield* new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
             yield* emit({ kind: "change", ...c })
             if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId, planAt(nodeId))
-          }).pipe(inSession, (e) => withExternal(e, emit)),
+          }).pipe(inSession),
         rest(nodeId),
         signal,
       ),
