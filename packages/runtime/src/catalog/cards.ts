@@ -31,18 +31,37 @@ export const verdict = (diagnostics: readonly Diagnostic[]) => {
 
 /** What the gate reads of a card's views is their declaration and their scripts' syntax: a page never draws here and
  *  no type is checked, which `ok` alone does not say. */
-export const unchecked = (card: Card | undefined): Diagnostic[] =>
-  card?.views?.length
-    ? [
-        {
-          rule: "views-not-run",
-          level: "info",
-          path: "views",
-          message:
-            "the views were read as declared and their scripts parsed, never run: no page drew and no type was checked, so ok says nothing of how they draw; they draw only in a story",
-        },
-      ]
-    : []
+export const unchecked = (card: Card | undefined): Diagnostic[] => {
+  if (!card) return []
+  const diagnostics: Diagnostic[] = []
+  if (card.views?.length)
+    diagnostics.push({
+      rule: "views-not-run",
+      level: "info",
+      path: "views",
+      message:
+        "the views were read as declared and their scripts parsed, never run: no page drew and no type was checked, so ok says nothing of how they draw; they draw only in a story",
+    })
+  const onDemand = card.lore.filter((entry) => entry.enabled !== false && entry.offer !== undefined)
+  if (onDemand.length)
+    diagnostics.push({
+      rule: "lookup-not-run",
+      level: "info",
+      path: "lore",
+      message:
+        "static validation checked on-demand lore structure, but did not run the model-driven lookup that selects entries on a live turn",
+    })
+  const writableState = card.state?.schema && JSON.stringify(card.state.schema).includes('"x-prompt"')
+  if (writableState)
+    diagnostics.push({
+      rule: "record-not-run",
+      level: "info",
+      path: "state",
+      message:
+        "static validation checked state schema and initial values, but did not run model-driven record extraction against prose",
+    })
+  return diagnostics
+}
 
 export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
 
