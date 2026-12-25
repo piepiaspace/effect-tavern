@@ -1,9 +1,19 @@
 import assert from "node:assert/strict"
-import type { FakeReply } from "@effect-tavern/provider"
+import type { FakeCall, FakeReply } from "@effect-tavern/provider"
 import { app, listen } from "../src/listener.ts"
 import { handle } from "../src/serve.ts"
 import type { Library } from "../src/library.ts"
 import type { ChatFrame } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
+
+/** A request for a chat's title, not for a turn of it. */
+export const titling = (o: FakeCall) => o.prompt[0]?.role === "system" && o.prompt[0].content === TITLE_TASK
+type Script = (o: FakeCall) => FakeReply | Promise<FakeReply>
+/** A script read by a chat's turns alone: its title is asked for beside them and none is given. */
+export const turns =
+  (script: Script): Script =>
+  (o) =>
+    titling(o) ? { text: "" } : script(o)
 
 export const call = (name: string, input: unknown, id: string): FakeReply => ({
   text: "",

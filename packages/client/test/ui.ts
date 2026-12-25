@@ -14,6 +14,7 @@ import { deflateSync } from "node:zlib"
 import { Effect } from "effect"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
 import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -444,7 +445,14 @@ const fixtures: FixtureEntry[] = [
         summary: "A lantern keeper",
       }
       let step = 0
-      const model = fake(() => {
+      // the first conversation is named, once the page says so, and named again when asked; no other is
+      const titles = ["chatneedle by night", "chatneedle at dawn"]
+      const named = Promise.withResolvers<void>()
+      const model = fake(async (o) => {
+        if (o.prompt[0]?.content === TITLE_TASK) {
+          await named.promise
+          return { text: titles.shift() ?? "" }
+        }
         switch (step++) {
           case 0:
             return { text: "", toolCalls: [{ name: "receipts_undo", input: { id: "demo" }, id: "undo" }] }
@@ -462,6 +470,7 @@ const fixtures: FixtureEntry[] = [
       lib.personas.put(persona)
       return {
         api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        routes: { "/__fixture/title": () => (named.resolve(), new Response()) },
         close: () => data.close(),
       }
     },
@@ -475,7 +484,8 @@ const fixtures: FixtureEntry[] = [
       // an answer let go before its request has come waits for it; a request stopped meanwhile takes none
       let ready = 0
       const asked = new Set<() => void>()
-      const model = fake(async ({ abortSignal }) => {
+      const model = fake(async ({ abortSignal, prompt }) => {
+        if (prompt[0]?.content === TITLE_TASK) return { text: "" }
         if (ready > 0) ready--
         else {
           const { promise, resolve } = Promise.withResolvers<void>()

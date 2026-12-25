@@ -29,15 +29,17 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 ## Stage routing vs execution mode
 
-`Routing` selects model connections independently of `PipelinePolicy` (`direct` vs `agent` in `handbook/runtime`). `routing.stages[phase]` overrides `routing.default`:
+`Routing` selects model connections independently of `PipelinePolicy` (`direct` vs `agent` in `handbook/runtime`). A stage runs on its own `routing.stages[phase]`, else on what its tier follows:
 
-- Named phases: `narrate`, `lookup`, `polish`, `record`.
+- Writing (`narrate`, `polish`, `author`) follows `routing.default`.
+- Background (`lookup`, `record`, `direct`) follows `routing.secondary`, or `routing.default` while no secondary is set. Free chats run on `routing.default` and are titled by `routing.secondary`, with the same fallback.
+- Hats follow the same tiers: `narrate` and `polish` wear `routing.hat`; `record` wears `routing.secondaryHat` (absent: `routing.hat`; `null`: bare). `routing.stageHats[phase]` stands over either while `routing.stages` is present.
 - Shared routes: `theater` uses `record`; background `dream` and motifs use `direct`.
 - Connections resolve live at each request; `FrozenPlan` stays fixed on the turn node.
 
 ## `Hat`: continuation shell (`Direct` mode only)
 
-`Hat` isolates wire-level continuation framing from card prose and writing packs. Bound on `Routing.hat` (and overridable per phase in `Routing.stageHats[phase]`, or `null` for bare), it belongs strictly to the player's connection setup.
+`Hat` isolates wire-level continuation framing from card prose and writing packs. Bound on `Routing.hat` (with `Routing.secondaryHat` for the secondary model and `Routing.stageHats[phase]` per phase, either `null` for bare), it belongs strictly to the player's connection setup.
 
 - **`Hat` and `Agent` never mix:** Only `direct` stages wear a `Hat` (`narrate`, plus `review.head` on `polish` and `record`/`theater`; `lookup` and `direct` run bare). `agent` stages skip `Hat` and finish through native `deliver({ text })` or `commit`.
 - **Five slots:**

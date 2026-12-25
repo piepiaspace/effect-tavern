@@ -8,6 +8,7 @@
 // stopped before it leaves nothing, and a `created` frame names the conversation the moment it exists. A `requestId`
 // makes a retried open (a dropped connection) the same one: it attaches to that run, never a second conversation.
 // Every write is one batch: one crossing of the app's /__db bridge.
+// A chat with no title is given one once a run of it lands (library-chat-titles.ts).
 import {
   applyChatSettingsPatch,
   chatTurnBlobHashes,
@@ -44,6 +45,7 @@ import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
 import { NoChat, NoStory } from "./errors.ts"
 import { chatBackup, chatMarkdown, type ExportedChat } from "./export-chat.ts"
+import { chatTitles } from "./library-chat-titles.ts"
 import type { connections } from "./library-connections.ts"
 import type { Logbook } from "./logbook.ts"
 import { readInput } from "./request-input.ts"
@@ -98,6 +100,8 @@ export const chatLibrary = ({
     id: StoryId | undefined
     /** Last known stored row metadata, updated on create/open/patch/sync so stream completion avoids extra DB reads. */
     meta: StoredChat | undefined
+    /** The turn it stood at when a title was last asked for by itself. */
+    titledAt?: NodeId | null
     readonly session: ChatSession
     readonly gate: ReturnType<typeof gateOf>
   }
@@ -176,10 +180,14 @@ export const chatLibrary = ({
     }
   }
 
-  const gateOf = (h: { id: StoryId | undefined }, session: ChatSession, announced: () => StoryId | undefined) =>
+  const titles = chatTitles({ data, conn, epoch, opened: held.peek })
+  const gateOf = (h: Holder, session: ChatSession, announced: () => StoryId | undefined) =>
     makeRunGate(
       {
         ...session.adapter,
+        ended: (_command, end) => {
+          if (end !== "aborted") titles.auto(h)
+        },
         run: (command, signal) =>
           logbook
             .chat(() => h.id, session.adapter.run(command, signal))
@@ -377,17 +385,23 @@ export const chatLibrary = ({
       h.meta = r
       return { chat: row(r), revision }
     },
+    /** `POST /chats/:id/title`: `auto`, the title it has, else the one being asked for or a first one asked now; else
+     *  one made again, over the title it has as it is asked (a name given after that stands). */
+    title: async (id: StoryId, auto = false) => titles.title(id, open(id), auto),
     /** Gone with its nodes, its calls and every blob no other edge keeps; `Busy` while a run holds it. */
     del: (id: StoryId): ChatRow[] => {
       if (held.peek(id)?.gate.current) throw new Busy()
       if (!data.chats.del(id)) throw notFound(id)
+      Effect.runFork(titles.drop([id]))
       held.delete(id)
       clocks.delete(id)
       return data.chats.list().map(row)
     },
     /** The idle chats among `ids` gone in one transaction; a busy one, a story's id or a stranger's left alone. */
     delMany: (ids: readonly StoryId[]): ChatRow[] => {
-      for (const id of data.chats.delMany(ids.filter((id) => !held.peek(id)?.gate.current))) {
+      const gone = data.chats.delMany(ids.filter((id) => !held.peek(id)?.gate.current))
+      Effect.runFork(titles.drop(gone))
+      for (const id of gone) {
         held.delete(id)
         clocks.delete(id)
       }
@@ -455,10 +469,11 @@ export const chatLibrary = ({
     backup: chatBackup,
     abort: () => {
       for (const h of holders()) h.gate.abort()
+      Effect.runFork(titles.drop())
     },
     close: Effect.suspend(() =>
       Effect.forEach(holders(), (h) => h.gate.close, { concurrency: "unbounded", discard: true }),
-    ),
+    ).pipe(Effect.andThen(titles.drop())),
   }
 }
 export type ChatLibrary = ReturnType<typeof chatLibrary>

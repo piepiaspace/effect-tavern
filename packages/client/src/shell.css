@@ -169,6 +169,30 @@
     }
   }
 }
+/* A conversation's name breathes while a model names it; it rests dimmed under that, so the new name fades in. */
+.chat-name {
+  transition: opacity var(--dur-3) var(--ease);
+  &[data-naming] {
+    opacity: 0.5;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-naming] {
+      animation: chat-naming 1.8s var(--ease-pulse) infinite;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+@keyframes chat-naming {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
 /* Giving way, in order: the card's name shrinks before the story's, then leaves a narrow tab to it. */
 .shell-tab {
   container: shell-tab / inline-size;

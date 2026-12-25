@@ -48,7 +48,11 @@ export type HatPhase = (typeof hatPhases)[number]
 export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
+  /** What the lookup, record and direct stages follow (stage-route.ts), and a chat's titles; none: the default. */
+  secondary: Schema.optionalKey(Pair),
   hat: Schema.optionalKey(StoredHatId),
+  /** The secondary model's hat; null: bare, none: `hat`. */
+  secondaryHat: Schema.optionalKey(Schema.NullOr(StoredHatId)),
   /** The player's ceiling on the recent transcript, for every story (budget.ts `windowBudget`); none: the app's default. */
   budget: Schema.optionalKey(WindowSetting),
   stages: Schema.optionalKey(
@@ -62,7 +66,9 @@ export const Routing = Schema.Struct({
 })
 export type Routing = {
   default?: typeof Pair.Type
+  secondary?: typeof Pair.Type
   hat?: HatId
+  secondaryHat?: HatId | null
   budget?: WindowSetting
   stages?: Partial<Record<Phase | "author", typeof Pair.Type>>
   stageHats?: Partial<Record<HatPhase, HatId | null>>

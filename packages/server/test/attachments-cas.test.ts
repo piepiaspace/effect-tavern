@@ -15,7 +15,7 @@ import { open } from "../src/data.ts"
 import { backup } from "../src/export.ts"
 import { library, type Library } from "../src/library.ts"
 import { handle } from "../src/serve.ts"
-import { call } from "./chat-driver.ts"
+import { call, turns } from "./chat-driver.ts"
 import { collect, withTempDir } from "./helpers.ts"
 import { asV43 } from "./v34.ts"
 
@@ -52,7 +52,7 @@ const harness = (
     const db = new Database(file)
     const asked: FakeCall[] = []
     let reply: (o: FakeCall) => FakeReply | Promise<FakeReply> = () => ({ text: "Read." })
-    const lib = library({ data, model: () => fake((o) => (asked.push(o), reply(o))) })
+    const lib = library({ data, model: () => fake(turns((o) => (asked.push(o), reply(o)))) })
     try {
       await fn({ lib, data, db, file, asked, answer: (f) => (reply = f) })
       assert.deepEqual(db.query("pragma foreign_key_check").all(), [])

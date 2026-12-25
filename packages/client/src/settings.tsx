@@ -11,60 +11,34 @@ import {
   ask,
   blurField,
   dialogHandle,
-  Menu,
   Modal,
   Name,
   newId,
   Segment,
-  Switch,
   Tick,
   ToList,
   ToolMark,
   WrapMark,
   type Pane,
 } from "./controls.tsx"
-import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Template, Trash } from "./icons.tsx"
+import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Trash } from "./icons.tsx"
 import {
   conflictText,
-  flipByStage,
-  HAT_NONE,
-  HAT_STAGE_KEYS,
   HAT_STAGES,
   hatMounts,
-  hatOf,
-  type HatMenuValue,
-  hatOptions,
   hatTemplateConflicts,
   hatTemplateNotes,
-  type HatNote,
-  isHatStage,
-  mainConflicts,
-  mainNotes,
-  noteText,
-  modelOptions,
-  pairKey,
-  pairOf,
-  parseHatFile,
-  ROUTE_STAGES,
-  serializeHat,
-  stageConflicts,
-  stageHatValue,
-  stageNotes,
-  staleHatOption,
-  staleModelOption,
+  STAGE_KEYS,
   toggleMainHat,
+  toggleSecondaryHat,
   toggleStageHat,
   uniqueAssetName,
   validToolInput,
-  withDefaultPair,
   withDeliver,
-  withMainHat,
-  withStageHat,
-  withStagePair,
   type HatStage,
 } from "./connections.ts"
+import { parseHatFile, serializeHat } from "./hat-file.ts"
 import { Appearance } from "./appearance.tsx"
-import { InstallBudget } from "./budget-fields.tsx"
 import { Cards } from "./cards.tsx"
 import { ExternalMcp } from "./external-mcp-settings.tsx"
 import { General } from "./general.tsx"
@@ -73,6 +47,7 @@ import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
 import { Personas } from "./personas.tsx"
 import { DECISION, Providers } from "./providers.tsx"
+import { Routing, toastNewNotes } from "./routing-settings.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
 import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
@@ -81,17 +56,13 @@ import { notify } from "./toast.tsx"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
-const toastNewNotes = (before: readonly HatNote[], after: readonly HatNote[]) => {
-  for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
-}
 import { activeOf, tabs } from "./tab-state.ts"
-import { decision, hats, nameTable, providers, routing } from "./library.ts"
+import { hats, providers, routing } from "./library.ts"
 import { registry } from "./atom.ts"
-import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t, type Words, words } from "./i18n.ts"
 import { errorText } from "./response.ts"
-import { deleteHat, reloadAsset, putDecision, putHat, putRouting, saveFile } from "./wire.ts"
+import { deleteHat, reloadAsset, putHat, putRouting, saveFile } from "./wire.ts"
 
 export const Settings = () => {
   const at = read(section)
@@ -142,190 +113,13 @@ export const Settings = () => {
   )
 }
 
-// ───────── 默认模型 ─────────
-const DecisionSettings = (props: { onDecision: () => void }) => {
-  const dec = read(decision)
-  return (
-    <div class="row">
-      {/* the word is the way to its model: one target, not a bare arrow */}
-      <button type="button" class="btn sm" aria-label={t("settings.setUpDecision")} onClick={() => props.onDecision()}>
-        {t("decision.title")}
-        <Jump aria-hidden="true" />
-      </button>
-      <Switch
-        on={!!dec()?.enabled}
-        disabled={!dec()}
-        label={t("decision.title")}
-        onFlip={() => void putDecision((c) => c && { ...c, enabled: !c.enabled }).catch(saveFail)}
-      />
-    </div>
-  )
-}
-
-type MenuProps = Parameters<typeof Menu<string>>[0]
-type HatMenuProps = Parameters<typeof Menu<HatMenuValue>>[0]
-const RoutingCard = (props: {
-  title: string
-  modelLabel: string
-  modelValue: string | undefined
-  modelPlaceholder: string
-  modelOptions: MenuProps["options"]
-  modelStale: MenuProps["stale"]
-  modelHome: MenuProps["home"]
-  onPickModel: (k: string) => void
-  hat?: {
-    active: boolean
-    label: string
-    value: HatMenuValue
-    options: HatMenuProps["options"]
-    stale: HatMenuProps["stale"]
-    onPick: (v: HatMenuValue) => void
-  }
-  conflicts: readonly ReturnType<typeof mainConflicts>[number][]
-  extra?: JSX.Element
-}) => (
-  <div class="setting-card">
-    <div class="stage-head">
-      <span>{props.title}</span>
-    </div>
-    <div class="stage-model">
-      <Menu
-        label={props.modelLabel}
-        placeholder={props.modelPlaceholder}
-        value={props.modelValue}
-        options={props.modelOptions}
-        stale={props.modelStale}
-        home={props.modelHome}
-        onPick={props.onPickModel}
-      />
-    </div>
-    {props.extra}
-    <Show when={props.hat}>
-      {(h) => (
-        <div class="stage-hat" data-active={h().active ? "" : undefined}>
-          <Template class="hat-icon" aria-hidden="true" />
-          <Menu small label={h().label} value={h().value} options={h().options} stale={h().stale} onPick={h().onPick} />
-        </div>
-      )}
-    </Show>
-    <For each={props.conflicts}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
-  </div>
-)
-
-const Routing = (props: { onDecision: () => void; onProviders: () => void }) => {
-  const list = read(providers)
-  const route = read(routing)
-  const hatList = read(hats)
-  const pairs = createMemo(() => modelOptions(list(), read(nameTable)().names))
-  const hatChoices = createMemo(() => hatOptions(hatList()))
-  const stale = (pair: Pair | undefined) => staleModelOption(list(), pair, read(nameTable)().names)
-  const staleHat = (id: HatId | null | undefined) => staleHatOption(hatList(), id)
-  const effectiveNotes = (r: ReturnType<typeof route>, stage?: Parameters<typeof stageNotes>[3]) =>
-    stage
-      ? stageNotes(list(), hatList(), r, stage)
-      : r.stages
-        ? stageNotes(list(), hatList(), r, "narrate")
-        : mainNotes(list(), hatList(), r)
-  const applyRoute = (edit: Parameters<typeof putRouting>[0], stage?: Parameters<typeof stageNotes>[3]) => {
-    const cur = route(),
-      before = effectiveNotes(cur, stage),
-      after = effectiveNotes(edit(cur), stage)
-    void putRouting(edit).then(() => toastNewNotes(before, after), saveFail)
-  }
-  return (
-    <section class="detail-card" aria-label={t("settings.routing")}>
-      <header class="detail-header">
-        <h2>{t("settings.routing")}</h2>
-        <span class="spacer" />
-        <DecisionSettings onDecision={props.onDecision} />
-      </header>
-      <div class="detail-scroll scroller">
-        {/* the main model in the stage cards' own grid and grammar; Decision sits in the page header in both by-stage states */}
-        <div class="cards-grid routing-grid">
-          <RoutingCard
-            title={t("settings.mainModel")}
-            modelLabel={t("settings.mainModel")}
-            modelValue={route().default && pairKey(route().default!)}
-            modelPlaceholder={t("settings.unset")}
-            modelOptions={pairs()}
-            modelStale={stale(route().default)}
-            modelHome={route().default?.provider}
-            onPickModel={(k) => applyRoute(withDefaultPair(pairOf(k)))}
-            hat={{
-              active: Boolean(route().hat),
-              label: t("settings.mainHat"),
-              value: route().hat ?? "",
-              options: [{ value: "", label: t("settings.noHat") }, ...hatChoices()],
-              stale: staleHat(route().hat),
-              onPick: (v) => applyRoute(withMainHat(hatOf(v))),
-            }}
-            conflicts={mainConflicts(list(), hatList(), route())}
-            extra={
-              <Show when={pairs().length === 0}>
-                <button type="button" class="btn sm ghost self-start" onClick={() => props.onProviders()}>
-                  <span>{t("app.goProviders")}</span>
-                  <Jump aria-hidden="true" />
-                </button>
-              </Show>
-            }
-          />
-          <div class="setting-card budget-card">
-            <InstallBudget setting={route().budget} onFail={saveFail} />
-          </div>
-        </div>
-        <div class="flex flex-col gap-2">
-          <div class="block-title">
-            <h3>{t("settings.byStage")}</h3>
-            <div class="right">
-              <Switch on={!!route().stages} label={t("settings.byStage")} onFlip={() => applyRoute(flipByStage)} />
-            </div>
-          </div>
-          <Show when={!!route().stages}>
-            <div class="cards-grid routing-grid stages-grid">
-              <For each={ROUTE_STAGES} keyed={(s) => s[0]}>
-                {(s) => {
-                  const stage = () => s()[0]
-                  const label = () => t(s()[1])
-                  return (
-                    <RoutingCard
-                      title={label()}
-                      modelLabel={label()}
-                      modelValue={route().stages?.[stage()] ? pairKey(route().stages![stage()]!) : ""}
-                      modelPlaceholder={t("settings.followMain")}
-                      modelOptions={[{ value: "", label: t("settings.followMain") }, ...pairs()]}
-                      modelStale={stale(route().stages?.[stage()])}
-                      modelHome={(route().stages?.[stage()] ?? route().default)?.provider}
-                      onPickModel={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
-                      hat={
-                        isHatStage(stage())
-                          ? {
-                              active: route().stageHats?.[stage() as HatStage] !== undefined,
-                              label: t("settings.stageHat", { stage: label() }),
-                              value: stageHatValue(route(), stage() as HatStage),
-                              options: [
-                                { value: "", label: t("settings.followMainHat") },
-                                { value: HAT_NONE, label: t("settings.noHat") },
-                                ...hatChoices(),
-                              ],
-                              stale: staleHat(route().stageHats?.[stage() as HatStage]),
-                              onPick: (v) => applyRoute(withStageHat(stage() as HatStage, v), stage()),
-                            }
-                          : undefined
-                      }
-                      conflicts={stageConflicts(list(), hatList(), route(), stage())}
-                    />
-                  )
-                }}
-              </For>
-            </div>
-          </Show>
-        </div>
-      </div>
-    </section>
-  )
-}
-
 // ───────── 提示词模板 ─────────
+/** Where a template is mounted, in words. */
+const mountNames = (m: ReturnType<typeof hatMounts>): string[] => [
+  ...(m.main ? [t("settings.mainModel")] : []),
+  ...(m.secondary ? [t("settings.secondaryModel")] : []),
+  ...m.stages.map((s) => t(STAGE_KEYS[s])),
+]
 type EntryRole = "system" | "user" | "assistant" | "tool"
 type Slot = "lead" | "head" | "turn" | "tail" | "review"
 interface MsgDraft {
@@ -539,10 +333,11 @@ const Templates = (props: Pane) => {
     setDraft(next)
     return save(next)
   }
-  const toggleMount = (id: HatId, stage?: HatStage) => {
+  const toggleMount = (id: HatId, at?: HatStage | "secondary") => {
     const cur = route(),
       h = hat(),
-      edit = (r: ReturnType<typeof route>) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id))
+      edit = (r: ReturnType<typeof route>) =>
+        at === "secondary" ? toggleSecondaryHat(r, id) : at ? toggleStageHat(r, at, id) : toggleMainHat(r, id)
     const before = h?.id === id ? hatTemplateNotes(providerList(), cur, h) : []
     const after = h?.id === id ? hatTemplateNotes(providerList(), edit(cur), h) : []
     void putRouting(edit).then(() => toastNewNotes(before, after), saveFail)
@@ -664,10 +459,7 @@ const Templates = (props: Pane) => {
         <div class="master-list scroller top">
           <For each={list()} keyed={(h) => h.id}>
             {(h) => {
-              const targets = () => {
-                const m = hatMounts(route(), h().id)
-                return [...(m.main ? [t("settings.mainModel")] : []), ...m.stages.map((s) => t(HAT_STAGE_KEYS[s]))]
-              }
+              const targets = () => mountNames(hatMounts(route(), h().id))
               return (
                 <button
                   type="button"
@@ -743,13 +535,7 @@ const Templates = (props: Pane) => {
               />
             )
             const mounts = () => hatMounts(route(), h().id)
-            const mountTargets = createMemo(
-              () => [
-                ...(mounts().main ? [t("settings.mainModel")] : []),
-                ...mounts().stages.map((s) => t(HAT_STAGE_KEYS[s])),
-              ],
-              { equals: sameArray },
-            )
+            const mountTargets = createMemo(() => mountNames(mounts()), { equals: sameArray })
             const conflicts = createMemo(() => hatTemplateConflicts(providerList(), route(), h()), {
               equals: sameArray,
             })
@@ -791,6 +577,13 @@ const Templates = (props: Pane) => {
                       <Tick class="item hat-mount-item" on={mounts().main} onFlip={() => toggleMount(h().id)}>
                         <span>{t("settings.mainHat")}</span>
                       </Tick>
+                      <Tick
+                        class="item hat-mount-item"
+                        on={mounts().secondary}
+                        onFlip={() => toggleMount(h().id, "secondary")}
+                      >
+                        <span>{t("settings.secondaryHat")}</span>
+                      </Tick>
                       <div class="h-px m-1 bg-line" role="separator" />
                       <div class="grid grid-cols-2 gap-0.5">
                         <For each={HAT_STAGES} keyed={(s) => s}>
@@ -800,7 +593,7 @@ const Templates = (props: Pane) => {
                               on={mounts().stages.includes(s())}
                               onFlip={() => toggleMount(h().id, s())}
                             >
-                              <span>{t(HAT_STAGE_KEYS[s()])}</span>
+                              <span>{t(STAGE_KEYS[s()])}</span>
                             </Tick>
                           )}
                         </For>

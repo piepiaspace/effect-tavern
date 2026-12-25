@@ -5,7 +5,7 @@ import type { JSX } from "@solidjs/web"
 import { latest, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { chatRows } from "./chat-rows.ts"
-import { chatName } from "./chat-workspace.tsx"
+import { ChatTitle } from "./chat-workspace.tsx"
 import { BrandGlyph } from "./home.tsx"
 import {
   Card as CardGlyph,
@@ -82,15 +82,18 @@ export const StripTab = (props: { tab: Tab }) => {
       <button type="button" class="name" onClick={() => pick(x().id)}>
         {glyph()}
         <span class="c">
-          {isHome(x())
-            ? t("home.tab")
-            : talk() !== null
-              ? chat()
-                ? chatName(chat()!)
-                : talk() === "draft"
-                  ? t("chat.new")
-                  : t("chat.untitled")
-              : cardTitle(shelf().find((c) => c.id === x().card) ?? x().card)}
+          <Show
+            when={chat()}
+            fallback={
+              isHome(x())
+                ? t("home.tab")
+                : talk() !== null
+                  ? t("chat.new") // a draft, or one just opened and not listed yet
+                  : cardTitle(shelf().find((c) => c.id === x().card) ?? x().card)
+            }
+          >
+            {(r) => <ChatTitle row={r()} />}
+          </Show>
         </span>
         <Show when={named()}>
           {(r) => (

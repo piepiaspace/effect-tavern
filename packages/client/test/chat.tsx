@@ -105,6 +105,26 @@ runBrowserFixture(async ({ check, post }) => {
     await until(() => !registry.get(running) && document.body.innerText.includes("First answer")),
     "denial lets the run finish",
   )
+  // its title on the way, it is a new conversation everywhere it is named, breathing; then the title settles in
+  const names = () => [
+    ...document.querySelectorAll<HTMLElement>(".chat-head h1 .chat-name, .chat-space .story-row .chat-name"),
+  ]
+  check(
+    names().length === 2 &&
+      names().every((e) => e.textContent === t("chat.new") && e.matches("[data-naming]")) &&
+      getComputedStyle(names()[0]).animationName === "chat-naming",
+    `a first title on its way: ${names()
+      .map((e) => e.outerHTML)
+      .join()}`,
+  )
+  await post("/__fixture/title", { method: "POST" })
+  await until(() => names().every((e) => !e.matches("[data-naming]")))
+  check(
+    names().length === 2 && names().every((e) => e.textContent === "chatneedle by night"),
+    `the title lands in both: ${names()
+      .map((e) => e.textContent)
+      .join()}`,
+  )
   await quiet()
   await reconnect
   const head = registry.get(held)!.log.head!
@@ -153,6 +173,11 @@ runBrowserFixture(async ({ check, post }) => {
   document.querySelector<HTMLButtonElement>(".chat-head .title button")!.click()
   await quiet()
   const rename = document.querySelector<HTMLInputElement>(`input[aria-label="${t("chat.rename")}"]`)!
+  button(t("chat.retitle"))!.click()
+  check(
+    await until(() => rename.value === "chatneedle at dawn" && names()[0].textContent === "chatneedle at dawn"),
+    `named again from the dialog, in the field and the header: ${rename.value}`,
+  )
   rename.value = "Night watch"
   rename.form!.requestSubmit()
   await quiet()

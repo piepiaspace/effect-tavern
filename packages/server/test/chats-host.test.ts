@@ -13,7 +13,7 @@ import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.
 import { Effect, Stream } from "effect"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { call, post, sse } from "./chat-driver.ts"
+import { call, post, sse, titling } from "./chat-driver.ts"
 import { parseSse, withServer } from "./helpers.ts"
 
 const KEY = "mock-relay-key-7f3a"
@@ -36,6 +36,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
     let chatting = false
     const asked: FakeCall[] = []
     const env = fake((o): FakeReply => {
+      if (titling(o)) return { text: "" }
       if (!chatting) return defaultAnswer(readStage(o), { notes: "", options: [] })
       asked.push(o)
       if (asked.length === 1) return call("diagnostics_incident", {}, "incident")

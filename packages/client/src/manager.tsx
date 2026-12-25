@@ -12,7 +12,7 @@ import { stories } from "./library.ts"
 import { chatRows } from "./chat-rows.ts"
 import { change } from "./chat-state.ts"
 import { searchChats } from "./chat-wire.ts"
-import { chatName } from "./chat-workspace.tsx"
+import { chatName, ChatTitle } from "./chat-workspace.tsx"
 import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { working } from "./turn-state.ts"
 import { searchStories, starStory } from "./wire.ts"
@@ -276,7 +276,8 @@ export const Manager = (props: {
                               : "font-normal",
                         ]}
                       >
-                        <Mark text={title(s())} q={q()} />
+                        {/* a list is all conversations or all stories */}
+                        {props.chats ? <ChatTitle row={s() as ChatRow} q={q()} /> : <Mark text={title(s())} q={q()} />}
                       </span>
                       <span
                         class={[

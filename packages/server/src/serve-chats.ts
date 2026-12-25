@@ -100,6 +100,7 @@ export const chatDoors = (
         .handle("deleteMany", ({ payload }) => reply(() => chats.delMany(payload.ids)))
         .handle("get", ({ params }) => onChat(params.id, (id) => reply(() => chats.get(id), 404)))
         .handle("patch", ({ params, payload }) => onChat(params.id, (id) => reply(() => chats.patch(id, payload))))
+        .handle("title", ({ params, payload }) => onChat(params.id, (id) => reply(() => chats.title(id, payload.auto))))
         .handle("remove", ({ params }) => onChat(params.id, (id) => reply(() => chats.del(id))))
         .handle("stop", ({ params, payload }) => onChat(params.id, (id) => reply(() => chats.stop(id, payload.runId))))
         .handle("answer", ({ params, payload }) =>

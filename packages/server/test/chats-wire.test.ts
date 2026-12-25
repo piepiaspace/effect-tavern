@@ -12,7 +12,7 @@ import { Database } from "bun:sqlite"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import { call, post, sse, withChatServer } from "./chat-driver.ts"
+import { call, post, sse, turns, withChatServer } from "./chat-driver.ts"
 import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
@@ -61,7 +61,7 @@ const gate = () => {
 /** A library on a file, its model answering each request with `script`'s reply; every request kept. */
 const opened = (dir: string, script: (o: FakeCall, n: number) => FakeReply | Promise<FakeReply>, model = true) => {
   const asked: FakeCall[] = []
-  const m = fake((o) => script(o, asked.push(o) - 1))
+  const m = fake(turns((o) => script(o, asked.push(o) - 1)))
   const file = join(dir, "t.db")
   const data = open(file)
   const lib = library({ data, chatOps: ops, ...(model && { model: () => m }) })
