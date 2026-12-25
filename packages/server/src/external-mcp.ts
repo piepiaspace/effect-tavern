@@ -19,6 +19,7 @@ import type { Data } from "./data.ts"
 import { InvalidRequest } from "./errors.ts"
 import type { LeasedMediaCas } from "./media-cas.ts"
 import { mediaUrl } from "./serve-media.ts"
+import { bypass } from "./proxy-host.ts"
 
 // @effect-diagnostics-next-line experimentalApiUsage:off
 type McpClientError = Errors.McpClientError
@@ -67,9 +68,7 @@ export const externalMcpRegistry = (
   const connect = (key: string) =>
     Effect.gen(function* () {
       const endpoint = JSON.parse(key) as Endpoint
-      const host = new URL(endpoint.url).hostname
-      const local =
-        host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(\.\d+){3}$/.test(host)
+      const local = bypass(new URL(endpoint.url), "")
       const send = network(local ? { proxy: false } : endpoint)
       // The vault and install-level proxy are read again on every request, including legacy session shutdown.
       const fetch: Fetch = async (input, init) => {
@@ -231,43 +230,46 @@ export const externalMcpRegistry = (
       if (active.delete(lease)) data.media.finish(lease)
     },
     offer: (ids) =>
-      [...new Set(ids)].flatMap((id) => {
-        const s = store.get(id)
-        if (!s?.listing) return []
-        const configRevision = revision(s)
-        const taken = new Set<string>()
-        return s.listing.tools.flatMap((tool) => {
-          const wire = foreignToolName(id, tool.name, taken)
-          taken.add(wire)
-          if (s.off?.includes(tool.name)) return []
-          const descriptor = Schema.decodeUnknownSync(McpSchema.Tool)(tool)
-          return [
-            {
-              server: { id, name: s.name, ...(s.trusted && { trusted: s.trusted }) },
-              tool,
-              wire,
-              configRevision,
-              call: (input: unknown, lease: string) =>
-                Effect.suspend(() => {
-                  const owner = story()
-                  const current = store.get(id)
-                  if (!owner || !current || revision(current) !== configRevision)
-                    return Effect.fail(failure("unavailable", "External tool configuration changed"))
-                  const secret = secretOf(s)
-                  return use(s, (m) =>
-                    m.callTool(
-                      { tool: descriptor, arguments: input as Record<string, unknown> },
-                      { timeout: "120 seconds" },
-                    ),
-                  ).pipe(
-                    Effect.mapError((e) => failure(problem(e))),
-                    Effect.flatMap((r) => content(r, lease, owner, secret)),
-                  )
-                }),
-            },
-          ]
+      (() => {
+        const all = new Map(store.list().map((s) => [s.id, s]))
+        return [...new Set(ids)].flatMap((id) => {
+          const s = all.get(id)
+          if (!s?.listing) return []
+          const configRevision = revision(s)
+          const taken = new Set<string>()
+          return s.listing.tools.flatMap((tool) => {
+            const wire = foreignToolName(id, tool.name, taken)
+            taken.add(wire)
+            if (s.off?.includes(tool.name)) return []
+            const descriptor = Schema.decodeUnknownSync(McpSchema.Tool)(tool)
+            return [
+              {
+                server: { id, name: s.name, ...(s.trusted && { trusted: s.trusted }) },
+                tool,
+                wire,
+                configRevision,
+                call: (input: unknown, lease: string) =>
+                  Effect.suspend(() => {
+                    const owner = story()
+                    const current = store.get(id)
+                    if (!owner || !current || revision(current) !== configRevision)
+                      return Effect.fail(failure("unavailable", "External tool configuration changed"))
+                    const secret = secretOf(s)
+                    return use(s, (m) =>
+                      m.callTool(
+                        { tool: descriptor, arguments: input as Record<string, unknown> },
+                        { timeout: "120 seconds" },
+                      ),
+                    ).pipe(
+                      Effect.mapError((e) => failure(problem(e))),
+                      Effect.flatMap((r) => content(r, lease, owner, secret)),
+                    )
+                  }),
+              },
+            ]
+          })
         })
-      }),
+      })(),
   })
   return {
     list: store.list,
@@ -281,6 +283,14 @@ export const externalMcpRegistry = (
       const old = store.get(raw)
       const next = { ...payload, id: raw }
       if (old && keyOf(old) !== keyOf(next)) versions.delete(keyOf(old))
+      if (old && keyOf(old) === keyOf(next) && (old.listing !== undefined || old.problem !== undefined)) {
+        store.put({
+          ...next,
+          ...(old.listing && { listing: old.listing }),
+          ...(old.problem && { problem: old.problem }),
+        })
+        return store.get(raw)!
+      }
       store.put(old?.listing && keyOf(old) === keyOf(next) ? { ...next, listing: old.listing } : next)
       return refresh(raw)
     },

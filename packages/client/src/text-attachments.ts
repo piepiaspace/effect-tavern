@@ -55,7 +55,7 @@ export const isQuote = (a: TextAttachment): boolean => /^quote(-\d+)?\.txt$/.tes
 /** A text as it is called where it is shown: a file by its name, a paste or a quote by its first words. */
 export const titleOf = (a: TextAttachment): string =>
   /^(quote|pasted)(-\d+)?\.txt$/.test(a.name)
-    ? attachmentExcerpt(a).trim().split("\n", 1)[0].slice(0, 120) || a.name
+    ? `${attachmentExcerpt(a).trim().split("\n", 1)[0].slice(0, 120) || a.name}${a.name.match(/-(\d+)\.txt$/)?.[1] ? ` · ${a.name.match(/-(\d+)\.txt$/)![1]}` : ""}`
     : a.name
 
 /** Why a file is not taken, by the words that say so; none for one that may be read. */

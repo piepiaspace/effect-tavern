@@ -125,8 +125,38 @@ export const takeNextBack = (): void => {
   })
 }
 
-/** The refs the workshop put in the box, apart from the player's own `@`: only these give way to the next card's. */
-const given = new WeakSet<PromptRef>()
+/** The card reference the workshop last followed for each persisted chat/draft box. */
+const FOLLOWED = "workshop-followed-card"
+const followed = new Map<string, string>()
+const followedKey = () => {
+  const { chat, key } = place()
+  return typeof chat === "number" ? `chat:${chat}` : `draft:${key}`
+}
+const readFollowed = (): string | undefined => {
+  const key = followedKey()
+  if (followed.has(key)) return followed.get(key)
+  try {
+    const all = JSON.parse(localStorage.getItem(FOLLOWED) ?? "{}") as Record<string, string>
+    const id = all[key]
+    if (id) followed.set(key, id)
+    return id
+  } catch {
+    return undefined
+  }
+}
+const writeFollowed = (id: string | undefined): void => {
+  const key = followedKey()
+  if (id) followed.set(key, id)
+  else followed.delete(key)
+  try {
+    const all = JSON.parse(localStorage.getItem(FOLLOWED) ?? "{}") as Record<string, string>
+    if (id) all[key] = id
+    else delete all[key]
+    localStorage.setItem(FOLLOWED, JSON.stringify(all))
+  } catch {
+    // persistence is best effort
+  }
+}
 /** The cards the conversation spoke of last, the line on its way among them. */
 const spokenOf = (): readonly PromptRef[] => {
   if (registry.get(held)?.id !== place().chat) return []
@@ -135,17 +165,18 @@ const spokenOf = (): readonly PromptRef[] => {
 }
 const nameCard = (card: PromptRef): void => {
   const { refs } = registry.get(box)
-  const own = refs.filter((r) => !given.has(r))
+  const previous = readFollowed()
+  const own = refs.filter((r) => !(r.kind === "card" && r.id === previous))
   if ([...own, ...spokenOf()].some((r) => refKey(r) === refKey(card))) {
     if (own.length < refs.length) editBox({ refs: own })
     return
   }
-  given.add(card)
+  writeFollowed(card.id)
   editBox({ refs: [...own, card] })
 }
 /** Another card on the workshop's stage: a talk that has a card in it goes on about this one. */
 export const followCard = (card: PromptRef): void => {
-  if (registry.get(box).refs.some((r) => given.has(r)) || spokenOf().length) nameCard(card)
+  if (readFollowed() || spokenOf().length) nameCard(card)
 }
 /** Agent beside the workshop: the conversation already there, else a draft of its own, with the card named in its box
  *  and `line` after what is typed there. */

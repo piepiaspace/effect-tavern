@@ -3,7 +3,7 @@ import { BlockList, connect, isIP, type Socket } from "node:net"
 import { Agent, Dispatcher, fetch as routedFetch, ProxyAgent, Socks5ProxyAgent } from "undici/index.js"
 import { lookupSystemProxyAsync } from "./system-proxy.ts"
 
-function bypass(url: URL, exceptions: string) {
+export function bypass(url: URL, exceptions: string) {
   const host = url.hostname.replace(/^\[|\]$/g, "")
   if (
     host === "localhost" ||

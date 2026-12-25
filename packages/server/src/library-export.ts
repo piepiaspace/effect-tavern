@@ -24,14 +24,15 @@ export const exporter =
     if (!story) return undefined
     const found = data.cards.row(story.card)
     const snapshot = data.store<Turn>(id).read()!
-    const bodies = (hashes: (t: Turn) => ReturnType<typeof attachmentHashes>) =>
-      data.stories.blobs(id, snapshot.nodes.flatMap(hashes))
+    const noteHashes = snapshot.nodes.flatMap(turnNoteHashes)
+    const attachmentHashesAll = snapshot.nodes.flatMap((t) => attachmentHashes(t.input))
+    const blobs = data.stories.blobs(id, [...noteHashes, ...attachmentHashesAll])
     return {
       card: found ?? { id: story.card, title: story.card },
       story,
       snapshot,
-      notes: bodies(turnNoteHashes),
-      attachments: bodies((t) => attachmentHashes(t.input)),
+      notes: new Map([...blobs].filter(([hash]) => noteHashes.includes(hash))),
+      attachments: new Map([...blobs].filter(([hash]) => attachmentHashesAll.includes(hash))),
       theaters: found
         ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.theaters
         : [],

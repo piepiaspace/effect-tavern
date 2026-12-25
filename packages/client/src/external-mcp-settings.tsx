@@ -355,7 +355,7 @@ const Tools = (props: {
                     </Show>
                   </div>
                   <Switch
-                    label={title()}
+                    label={title() === tool().title?.trim() ? `${title()} · ${tool().name}` : title()}
                     on={on()}
                     onFlip={() => {
                       const { name } = tool()

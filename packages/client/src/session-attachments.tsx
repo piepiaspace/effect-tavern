@@ -21,13 +21,13 @@ import { TextBody } from "./text-cards.tsx"
 import { notify } from "./toast.ts"
 import { log, revision, working } from "./turn-state.ts"
 
-interface Sent {
+export interface Sent {
   readonly node: NodeId
   readonly turn: number
   readonly hash: ObjectId
   readonly item: TextAttachment
 }
-const keyOf = (s: Sent): string => `${s.node}/${s.hash}/${s.item.name}`
+const keyOf = (s: Sent): string => `${s.node}/${s.hash}/${s.item.name}/${s.turn}`
 const createSent = (line: () => readonly { readonly id: NodeId; readonly input: PromptInput }[]) =>
   createMemo(
     () =>
@@ -39,7 +39,7 @@ const createSent = (line: () => readonly { readonly id: NodeId; readonly input: 
     { equals: (a, b) => a.length === b.length && a.every((s, i) => s.turn === b[i].turn && keyOf(s) === keyOf(b[i])) },
   )
 
-const AttachmentsKey = (props: {
+export const AttachmentsKey = (props: {
   sent: readonly Sent[]
   /** A run may be reading them. */
   busy: boolean
@@ -91,7 +91,9 @@ const AttachmentsKey = (props: {
                       <button
                         type="button"
                         class="icon sm"
-                        aria-label={t("attachments.remove", { title: titleOf(s().item) })}
+                        aria-label={t("attachments.remove", {
+                          title: `${titleOf(s().item)} · ${t("common.turnN", { n: s().turn })}`,
+                        })}
                         disabled={props.busy || removing()}
                         onClick={() => {
                           const at = s()

@@ -3,6 +3,7 @@ import {
   ExternalMcpId,
   HatId,
   ModelId,
+  NodeId,
   PackId,
   ProductId,
   ProviderId,
@@ -10,7 +11,9 @@ import {
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
+import type { TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
@@ -98,6 +101,8 @@ import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
 import { ProductsTab } from "../src/products-tab.tsx"
+import { StoragePrefs } from "../src/storage-prefs.tsx"
+import { AttachmentsKey } from "../src/session-attachments.tsx"
 import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
@@ -2400,5 +2405,42 @@ const run = async () => {
   mountHost.remove()
   registry.set(externalMcp, prevExternalMcp)
   registry.set(secrets, prevSecrets)
+
+  const prefsHost = document.body.appendChild(document.createElement("div"))
+  prefsHost.className = "settings"
+  const closePrefs = render(() => <StoragePrefs />, prefsHost)
+  await until(() => prefsHost.textContent?.includes(t("storage.clean")))
+  await quiet()
+  checkAllNamed()
+  check(Boolean(prefsHost.querySelector("button")), "StoragePrefs shows reclaim controls")
+  closePrefs()
+  prefsHost.remove()
+
+  const attachmentsHost = document.body.appendChild(document.createElement("div"))
+  const attachment: TextAttachment = {
+    hash: ObjectId.make("a".repeat(64)),
+    name: "pasted-2.txt",
+    mediaType: "text/plain",
+  }
+  const loadAttachment = () => Promise.resolve("quoted")
+  const removeAttachment = () => Promise.resolve()
+  const closeAttachments = render(
+    () => (
+      <AttachmentsKey
+        sent={[{ node: NodeId.make(1), turn: 2, hash: attachment.hash!, item: attachment }]}
+        busy={false}
+        load={loadAttachment}
+        remove={removeAttachment}
+      />
+    ),
+    attachmentsHost,
+  )
+  await quiet()
+  attachmentsHost.querySelector<HTMLButtonElement>(".attach-key")?.click()
+  await quiet()
+  checkAllNamed()
+  check(Boolean(attachmentsHost.querySelector(".attach-pop")), "AttachmentsKey opens its attachment popover")
+  closeAttachments()
+  attachmentsHost.remove()
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })
