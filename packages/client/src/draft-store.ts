@@ -1,7 +1,7 @@
 // The device's memory of what is typed and not sent (#369): each story's box, the line it revises and the line waiting
 // for its turn (reading.ts), and each free chat's (chat-lines.ts), so a reload loses none of it. A home tab's or a chat
 // draft's words are saved with their tab (tabs.ts). Newest last; past the bounds the oldest goes.
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { registry } from "./atom.ts"
 import { lines, queued as queuedLines, revisions, setLine, setQueued } from "./chat-lines.ts"
 import { composition, emptyDraft, queued, revising } from "./composition.ts"
@@ -74,7 +74,7 @@ export const restoreDrafts = (): void => {
     const rows = JSON.parse(localStorage.getItem(KEY) ?? "[]") as [string, unknown][]
     for (const [key, value] of rows) {
       const [kind, n] = key.split("/")
-      const id = StoryId.make(Number(n))
+      const id: StoryId = JSON.parse(n)
       if (kind === "story") {
         const story = value as Unsent
         reading.recall(id, { ...story, composition: { ...emptyDraft(), ...story.composition } })

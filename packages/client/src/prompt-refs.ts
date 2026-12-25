@@ -31,7 +31,7 @@ export const inLine = (ref: PromptRef): string => `「${ref.label}」`
 
 /** The card in view: the active tab's, the one whose failed turn this conversation is about, else the one another open
  *  tab is on, the newest first. */
-export const cardInView = (): string | null => {
+const cardInView = (): string | null => {
   const strip = registry.get(tabs)
   const own = activeOf(strip).card
   if (own !== null) return own

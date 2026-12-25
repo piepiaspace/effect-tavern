@@ -128,7 +128,7 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
                 </button>
               )}
             </Show>
-            <button type="button" class={["btn sm analyze", { primary: !blocked() }]} onClick={start}>
+            <button type="button" class={["btn", "sm", "analyze", { primary: !blocked() }]} onClick={start}>
               {t("chat.analyzeNow")}
             </button>
           </div>

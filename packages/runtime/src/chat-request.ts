@@ -50,7 +50,7 @@ export interface ChatRequest {
 }
 
 /** Keep migrated notes beside the text, then all reference material in the user message. */
-export const userText = (input: ChatInput): string =>
+const userText = (input: ChatInput): string =>
   [input.text, input.note, formatAttachments(input.attachments), formatReferences(input.refs)]
     .filter((s): s is string => !!s?.trim())
     .join("\n\n")
