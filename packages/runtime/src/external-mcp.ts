@@ -77,7 +77,7 @@ const PREFIX = "mcp__"
 export const foreignToolName = (server: string, tool: string, taken: ReadonlySet<string> = new Set()): string => {
   const base = `${PREFIX}${server}__${tool.replace(/[^A-Za-z0-9_-]/g, "_")}`
   if (base.length <= WIRE_MAX && !taken.has(base)) return base
-  const key = `${server}\u0000${tool}`
+  const key = `${server}\u0000${tool}`.replace(/\p{Surrogate}/gu, "\uFFFD")
   for (let i = 0; ; i++) {
     const tag = hashUtf8(i ? `${key}\u0000${i}` : key).slice(0, 8)
     const candidate = `${base.slice(0, WIRE_MAX - tag.length - 1)}_${tag}`

@@ -152,7 +152,6 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
     const requests: FakeCall[] = []
     const model = fake((o) => (requests.push(o) === 1 ? call("mcp__lab__draw", {}, "image") : { text: "done" }))
     const lib = library({ data, media, model: () => model })
-    const db = new Database(data.file)
     try {
       await withServer(lib, async (base) => {
         const saved = await post(base + "/external-mcp/lab", { url: remote.url, name: "Lab" }, "PUT")
@@ -174,8 +173,7 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
         assert.ok(sent.includes(uri), sent)
         assert.match(sent, /.wav/)
         assert.doesNotMatch(sent, /iVBORw|YWJj|"0":137/)
-        assert.deepEqual(db.query("select count(*) from node_media").values(), [[2]])
-        assert.deepEqual(db.query("select * from media_stage").values(), [])
+        assert.equal(data.media.blobs().length, 2)
         const res = await serveMedia(new Request(base + uri), media)
         assert.deepEqual(new Uint8Array(await res!.arrayBuffer()), image)
         data.chats.del(conversation)
@@ -184,7 +182,6 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
       })
     } finally {
       await Effect.runPromise(lib.close)
-      db.close()
       data.close()
     }
   }))

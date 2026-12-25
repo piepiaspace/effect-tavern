@@ -1,0 +1,221 @@
+---- MODULE MediaLeaseGc ----
+EXTENDS Naturals, FiniteSets, TLC
+
+(*
+  Model-checks the two-phase media lease and GC lifecycle (#371: external-mcp.ts, media-cas.ts, sqlite-media.ts,
+  sqlite-log.ts, sqlite-cards.ts, sqlite-stories.ts, sqlite-chats.ts).
+
+  An external MCP tool writes image/audio bytes into content-addressed storage (`MediaCas`) while holding an in-flight
+  `LeasedMediaCas` hash lease, then atomically records `media_blob` + `media_stage(lease, story, hash)` in SQLite.
+  Concurrent card saves / pins / deletes, node amends, branch drops, run finishes, and startup sweeps run `mediaGcStep`
+  in SQLite and hand deleted hashes to `leasedMediaCas.deleteMany` after commit.
+
+  Two promises:
+  - NoLiveMediaDeleted: no hash referenced by a card, a surviving node, an active run's staged lease, or an in-flight
+    `cas.put` ever vanishes from `cas` (and every SQLite-referenced hash stays in `media_blob`).
+  - NoBlobLeakWhenIdle: once every run has finished (or had its crashed lease swept), every node dropped, and no card
+    holds any reference, `media_blob` and `media_stage` are completely empty (no orphaned DB pointers).
+
+  Run:
+    timeout 60 everystate -workers 2 packages/server/spec/MediaLeaseGc.tla
+    timeout 60 everystate -workers 2 -config packages/server/spec/MediaLeaseGcBroken.cfg packages/server/spec/MediaLeaseGc.tla
+    # or: vp run verify:spec
+
+  Code mapping:
+  - external-mcp.ts `media.acquire` + `media.put`        -> PutCas
+  - sqlite-media.ts `data.media.stage` + `media.release` -> StageMedia
+  - sqlite-log.ts `write` + sqlite-media.ts `nodeMediaSteps` (+ `mediaGcStep`) -> CommitNode
+  - external-mcp.ts `release` -> sqlite-media.ts `finish` (+ `mediaGcStep`)    -> FinishLease
+  - process crash mid-run / sqlite-media.ts `sweep` on restart                 -> CrashRun, SweepExpired
+  - sqlite-log.ts `dropped` / sqlite-stories.ts `del` / sqlite-chats.ts `del`  -> DropNode
+  - sqlite-cards.ts / shelf.ts card media add, drop, or concurrent save GC     -> CardAdd, CardDrop, CardGc
+  - media-cas.ts `leasedMediaCas.deleteMany` async inner deletion              -> CasDelete
+
+  Constants:
+  - GuardStage: TRUE includes `not exists (select 1 from media_stage ...)` in `GC_SQL` (FALSE in MediaLeaseGcBroken.cfg
+    omits it, allowing a concurrent `CardGc` + `CasDelete` to unlink a live run's staged hash -> exit 12).
+
+  Bounds: MaxRuns = 2, Hashes = {h1, h2}.
+  Confirmed against branch `feat/371-external-mcp-backend` (commit bf3020a9).
+*)
+
+CONSTANTS MaxRuns, Hashes, None, GuardStage
+
+VARIABLES
+  cas,        \* bytes currently present in MediaCas
+  blob,       \* rows currently present in SQLite media_blob
+  pendingDel, \* hashes released by SQLite GC whose async inner.deleteMany is still in flight
+  cardRef,    \* hashes referenced by card_media / checkpoint_media
+  nodeRef,    \* [Runs -> SUBSET Hashes]: hashes in node_media owned by each run's node
+  stage,      \* [Runs -> SUBSET Hashes]: hashes in media_stage held by each run's lease
+  putting,    \* [Runs -> Hashes \cup {None}]: in-flight LeasedMediaCas.acquire(h) + put(h) before stage
+  phase       \* [Runs -> {"active", "crashed", "done"}]
+
+vars == <<cas, blob, pendingDel, cardRef, nodeRef, stage, putting, phase>>
+Runs == 1..MaxRuns
+Perms == Permutations(Hashes)
+
+Init ==
+  /\ cas = {}
+  /\ blob = {}
+  /\ pendingDel = {}
+  /\ cardRef = {}
+  /\ nodeRef = [r \in Runs |-> {}]
+  /\ stage = [r \in Runs |-> {}]
+  /\ putting = [r \in Runs |-> None]
+  /\ phase = [r \in Runs |-> "active"]
+
+LiveNode(nr) == UNION { nr[r] : r \in Runs }
+LiveStage(st) == UNION { st[r] : r \in Runs }
+LivePutting == { putting[r] : r \in Runs } \ {None}
+
+Reachable(cr, nr, st) ==
+  cr \cup LiveNode(nr) \cup (IF GuardStage THEN LiveStage(st) ELSE {})
+
+\* Atomic SQLite mediaGcStep() + synchronous leasedMediaCas.deleteMany filter (skips hashes held by `putting`).
+Gc(b, cr, nr, st) ==
+  LET dead == b \ Reachable(cr, nr, st)
+  IN  /\ blob' = b \ dead
+      /\ pendingDel' = pendingDel \cup (dead \ LivePutting)
+
+\* Phase 1 of external media storage: acquire in-flight CAS lease (awaiting any pending delete of h) and put bytes.
+PutCas(r, h) ==
+  /\ phase[r] = "active"
+  /\ putting[r] = None
+  /\ h \notin pendingDel
+  /\ putting' = [putting EXCEPT ![r] = h]
+  /\ cas' = cas \cup {h}
+  /\ UNCHANGED <<blob, pendingDel, cardRef, nodeRef, stage, phase>>
+
+\* Phase 2 of external media storage: atomic SQLite media_blob + media_stage insert, then release in-flight CAS lease.
+StageMedia(r) ==
+  /\ phase[r] = "active"
+  /\ putting[r] # None
+  /\ LET h == putting[r]
+     IN  /\ blob' = blob \cup {h}
+         /\ stage' = [stage EXCEPT ![r] = @ \cup {h}]
+         /\ putting' = [putting EXCEPT ![r] = None]
+  /\ UNCHANGED <<cas, pendingDel, cardRef, nodeRef, phase>>
+
+\* Node upsert (sqlite-log.ts `write` + `nodeMediaSteps`): replaces node_media[r] with `adopt \cap blob`
+\* (`select ... from media_blob where hash in (...)`), removes adopted hashes from this run's own media_stage
+\* (`where lease=? and story=?`), and runs mediaGcStep when the node previously held media.
+CommitNode(r, adopt) ==
+  /\ phase[r] = "active"
+  /\ putting[r] = None
+  /\ LET hadMedia == nodeRef[r] # {}
+         adopted == adopt \cap blob
+         nextNode == [nodeRef EXCEPT ![r] = adopted]
+         nextStage == [stage EXCEPT ![r] = @ \ adopted]
+     IN  /\ nodeRef' = nextNode
+         /\ stage' = nextStage
+         /\ IF hadMedia
+            THEN Gc(blob, cardRef, nextNode, nextStage)
+            ELSE UNCHANGED <<blob, pendingDel>>
+  /\ UNCHANGED <<cas, cardRef, putting, phase>>
+
+\* Normal run completion / Stop / cancellation (external-mcp.ts `release` -> `data.media.finish`):
+\* drops any remaining unadopted media_stage rows for this run and runs mediaGcStep atomically.
+FinishLease(r) ==
+  /\ phase[r] = "active"
+  /\ putting[r] = None
+  /\ LET nextStage == [stage EXCEPT ![r] = {}]
+     IN  /\ phase' = [phase EXCEPT ![r] = "done"]
+         /\ stage' = nextStage
+         /\ Gc(blob, cardRef, nodeRef, nextStage)
+  /\ UNCHANGED <<cas, cardRef, nodeRef, putting>>
+
+\* Unclean crash mid-run: in-memory CAS lease disappears, SQLite media_stage rows remain until startup sweep.
+CrashRun(r) ==
+  /\ phase[r] = "active"
+  /\ phase' = [phase EXCEPT ![r] = "crashed"]
+  /\ putting' = [putting EXCEPT ![r] = None]
+  /\ UNCHANGED <<cas, blob, pendingDel, cardRef, nodeRef, stage>>
+
+\* Startup sweep of expired leases (library.ts -> `data.media.sweep`): only runs for crashed/expired leases.
+SweepExpired(r) ==
+  /\ phase[r] = "crashed"
+  /\ LET nextStage == [stage EXCEPT ![r] = {}]
+     IN  /\ phase' = [phase EXCEPT ![r] = "done"]
+         /\ stage' = nextStage
+         /\ Gc(blob, cardRef, nodeRef, nextStage)
+  /\ UNCHANGED <<cas, cardRef, nodeRef, putting>>
+
+\* Branch drop or story/chat deletion (sqlite-log.ts `dropped` / sqlite-stories.ts `del` / sqlite-chats.ts `del`).
+DropNode(r) ==
+  /\ phase[r] = "done"
+  /\ nodeRef[r] # {}
+  /\ LET nextNode == [nodeRef EXCEPT ![r] = {}]
+     IN  /\ nodeRef' = nextNode
+         /\ Gc(blob, cardRef, nextNode, stage)
+  /\ UNCHANGED <<cas, cardRef, stage, putting, phase>>
+
+\* Concurrent card install / save adding a bundle hash (with CAS lease acquire + put + bindMedia).
+CardAdd(h) ==
+  /\ h \notin cardRef
+  /\ h \notin pendingDel
+  /\ cas' = cas \cup {h}
+  /\ blob' = blob \cup {h}
+  /\ cardRef' = cardRef \cup {h}
+  /\ UNCHANGED <<pendingDel, nodeRef, stage, putting, phase>>
+
+\* Concurrent card pin / delete dropping a card hash and running mediaGcStep.
+CardDrop(h) ==
+  /\ h \in cardRef
+  /\ LET nextCard == cardRef \ {h}
+     IN  /\ cardRef' = nextCard
+         /\ Gc(blob, nextCard, nodeRef, stage)
+  /\ UNCHANGED <<cas, nodeRef, stage, putting, phase>>
+
+\* Concurrent card save / pin running mediaGcStep even when card_media keeps its current hashes.
+CardGc ==
+  /\ Gc(blob, cardRef, nodeRef, stage)
+  /\ UNCHANGED <<cas, cardRef, nodeRef, stage, putting, phase>>
+
+\* Async inner.deleteMany completing for a hash previously released by SQLite GC.
+CasDelete(h) ==
+  /\ h \in pendingDel
+  /\ cas' = cas \ {h}
+  /\ pendingDel' = pendingDel \ {h}
+  /\ UNCHANGED <<blob, cardRef, nodeRef, stage, putting, phase>>
+
+Next ==
+  \/ \E r \in Runs, h \in Hashes : PutCas(r, h)
+  \/ \E r \in Runs : StageMedia(r) \/ FinishLease(r) \/ CrashRun(r) \/ SweepExpired(r) \/ DropNode(r)
+  \/ \E r \in Runs, adopt \in SUBSET Hashes : CommitNode(r, adopt)
+  \/ \E h \in Hashes : CardAdd(h) \/ CardDrop(h) \/ CasDelete(h)
+  \/ CardGc
+
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+  /\ cas \subseteq Hashes
+  /\ blob \subseteq Hashes
+  /\ pendingDel \subseteq Hashes
+  /\ cardRef \subseteq Hashes
+  /\ nodeRef \in [Runs -> SUBSET Hashes]
+  /\ stage \in [Runs -> SUBSET Hashes]
+  /\ putting \in [Runs -> Hashes \cup {None}]
+  /\ phase \in [Runs -> {"active", "crashed", "done"}]
+
+ActiveStaged == UNION { stage[r] : r \in { x \in Runs : phase[x] = "active" } }
+
+\* Core safety promise: no hash referenced by a card, a surviving node, or an active run ever disappears from MediaCas.
+NoLiveMediaDeleted ==
+  (cardRef \cup LiveNode(nodeRef) \cup ActiveStaged \cup LivePutting) \subseteq cas
+
+\* Every SQLite-referenced hash (card, surviving node, or active run's lease) stays backed by media_blob.
+LiveRefsInBlob ==
+  (cardRef \cup LiveNode(nodeRef) \cup ActiveStaged) \subseteq blob
+
+\* An async CAS deletion never overlaps with a live media_blob row or an in-flight media.acquire lease.
+NoOverlapPendingDel ==
+  /\ (blob \cap pendingDel) = {}
+  /\ (LivePutting \cap pendingDel) = {}
+
+\* Once every run is done, every node dropped, and no card holds refs, SQLite retains zero orphaned blobs or leases.
+NoBlobLeakWhenIdle ==
+  (/\ \A r \in Runs : phase[r] = "done" /\ nodeRef[r] = {}
+   /\ cardRef = {}) => (blob = {} /\ LiveStage(stage) = {})
+
+====

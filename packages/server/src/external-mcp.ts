@@ -10,7 +10,7 @@ import {
 } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
-import { hashBytes, hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
+import { hashBytes, hashUtf8, wellFormedText } from "@effect-tavern/runtime/src/storage.ts"
 import { Context, Effect, Exit, Layer, RcMap, Schema, Scope } from "effect"
 import { McpClient, McpProtocol, McpSchema, type McpClientError as Errors } from "effect/ai"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -166,6 +166,7 @@ export const externalMcpRegistry = (
                 seen.add(tool.name)
                 return tool
               })
+              if (!wellFormedText(JSON.stringify(listing))) throw new Error("invalid tool listing")
               return { tools: listing, protocol, at: Date.now() }
             },
             catch: () => "not-mcp" as const,
