@@ -148,7 +148,7 @@ Runs one [capability](/reference/capabilities/) alone on the tavern's models, wi
 | `tavern capability <name>` | Reads the JSON input from stdin, or from `--file`, and prints the JSON output |
 | `tavern capability --list` | Lists the capabilities |
 | `tavern receipts [--chat <id>] [--target <kind/id>]` | Lists the [writes left with a receipt](/reference/capabilities/#writes-and-receipts), newest first, each with its changes |
-| `tavern receipts undo <id>` | Puts the setting back as it was before that write, unless it has changed since |
+| `tavern receipts undo <id>` | Takes that write back out, unless a later edit changed the same place |
 
 `narrate` prints its prose as it is written. Add `--jsonl` for one JSON line per event, or `--json` for the output alone. `--route <stage>` runs every call on that stage's model, and `--provider <id> --model <id>` on a model the tavern lists. A capability run alone writes no prompt cache; `--cadence burst` says its calls come back within minutes, and `--cadence session` turn after turn, as in an app's own conversation.
 

@@ -14,7 +14,7 @@ export interface MergeConflict {
   readonly theirs: Maybe
 }
 export type MergeOutcome<T = Json> =
-  | { readonly ok: true; readonly value: T; readonly touchedPaths: readonly JsonPointer[] }
+  | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly conflicts: readonly MergeConflict[] }
 
 export const pointerOf = (segments: readonly (string | number)[]): string =>
@@ -35,7 +35,8 @@ const keyed = (v: Maybe) => {
 }
 const keys = (...lists: Iterable<string>[]) => [...new Set(lists.flatMap((l) => [...l]))]
 
-/** Changes are for display, never replayed as a patch. A reorder is one change of the shared id sequence. */
+/** What changed, for a person to read: entries by their id, a reorder as one change of the shared id sequence. Content
+ *  edits and removals replay through `putAll`. An insertion or a reorder does not: its place is not in the path. */
 export function diffValues(before: Maybe, after: Maybe, at: (string | number)[] = []): Change[] {
   if (same(before, after)) return []
   if (object(before) && object(after))
@@ -126,7 +127,6 @@ export function threeWayMerge(base: Json, ours: Json, theirs: Json): MergeOutcom
     }
     if (x === undefined || y === undefined) return conflict("delete-modify")
     if (entry && b === undefined) return conflict("duplicate-add")
-    if (path.length === 1 && path[0] === "logic") return conflict("value")
     if ((b === undefined || object(b)) && object(x) && object(y)) {
       const original = b ?? {}
       const fields = new Map<string, Json>()
@@ -149,6 +149,5 @@ export function threeWayMerge(base: Json, ours: Json, theirs: Json): MergeOutcom
     return order ? order.map((id) => items.get(id)!) : conflict("order")
   }
   const value = visit(base, ours, theirs, [])
-  if (conflicts.length) return { ok: false, conflicts }
-  return { ok: true, value: value!, touchedPaths: diffValues(base, value).map((c) => c.path) }
+  return conflicts.length ? { ok: false, conflicts } : { ok: true, value: value! }
 }

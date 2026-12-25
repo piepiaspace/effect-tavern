@@ -11,6 +11,7 @@ import { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { ROUTING_ID, type MutationReceipt, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import {
   LOOSE_DRAFTS,
+  STEPS_PER_DRAFT,
   mergeProviderFace,
   providerFace,
   providerFacts,
@@ -23,7 +24,7 @@ import {
 import type { Schema } from "effect"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
-import { InvalidRequest, Refused } from "./errors.ts"
+import { Refused } from "./errors.ts"
 import { objects } from "./sqlite-view.ts"
 import { batch, rows, requireRow, run, type Step } from "./sqlite-batch.ts"
 import { gcCollectSteps, gcFinishSteps, draftHashes, type Row } from "./sqlite-queries.ts"
@@ -115,6 +116,7 @@ const draftOf = (r: Row): CardDraft => ({
 
 const NAMED = new Set<TargetRef["kind"]>(["hat", "pack", "persona", "provider"])
 
+/** Only while the draft is unopened and stands as it was read. */
 const heldDraft = (draft: CardDraft) =>
   requireRow(
     TARGET_MOVED,
@@ -124,6 +126,7 @@ const heldDraft = (draft: CardDraft) =>
   )
 const collectDraft = (id: string) =>
   gcCollectSteps([run(`insert or ignore into temp._gc_cand ${draftHashes("id=?1")}`, id)])
+/** A draft marked opened as `card`, in the batch that puts it on the shelf: its private steps go. */
 export const openSteps = (draft: CardDraft, card: string, at: number) => [
   heldDraft(draft),
   ...collectDraft(draft.id),
@@ -356,12 +359,8 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
           createdAt: r["created_at"] as number,
         })),
       put: (d: CardDraft, card: Json, base?: Json, prior?: CardDraft) => {
-        const stored = d.base ? read({ kind: "card", id: d.base.card }) : undefined
-        if (d.base && (!stored || revisionHash(stored.state.value) !== d.base.revision))
-          throw new InvalidRequest({ message: TARGET_MOVED })
         const excess = `id in (select id from card_draft where conversation is null order by created_at desc,rowid desc limit -1 offset ${LOOSE_DRAFTS})`
         batch(db, [
-          ...(stored ? [stored.held] : []),
           ...blobSteps(base === undefined ? [card] : [card, base], d.createdAt),
           run(
             `insert into card_draft(id,head_hash,card,title,base_card,base_hash,summary,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)`,
@@ -390,8 +389,9 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
                   prior.createdAt,
                 ),
                 run(
-                  "delete from card_draft_step where draft=?1 and seq<=(select max(seq)-32 from card_draft_step where draft=?1)",
+                  "delete from card_draft_step where draft=?1 and seq<=(select max(seq) from card_draft_step where draft=?1)-?2",
                   d.id,
+                  STEPS_PER_DRAFT,
                 ),
                 run("delete from card_draft where id=?", prior.id),
                 ...gcFinishSteps(0),

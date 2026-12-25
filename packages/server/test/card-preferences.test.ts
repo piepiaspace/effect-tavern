@@ -1,4 +1,3 @@
-import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Database } from "bun:sqlite"
@@ -10,6 +9,7 @@ import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { asV43 } from "./v34.ts"
 
 test("v43 takes the player-character flag and the per-card pack out of everything a library keeps", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v43-"))
@@ -43,9 +43,9 @@ test("v43 takes the player-character flag and the per-card pack out of everythin
       id,
     )
     db.query(
-      `insert into card_draft (id, hash, card, base_card, summary, surface, created_at)
-        values ('d', ?1, 'book', 'book', 's', 'chat', 1)`,
-    ).run(old.hash)
+      `insert into card_draft (id, hash, card, base_card, base_revision, summary, surface, created_at)
+        values ('d', ?1, 'book', 'book', ?2, 's', 'chat', 1)`,
+    ).run(old.hash, checkpointObject({ ...row, hasPlayerCharacter: false, id }).hash)
     db.query(
       `insert into mutation_receipt (id, op, summary, target_kind, target_id, before_hash, after_hash, surface, created_at)
         values ('r', 'cards.edit', 's', 'card', 'book', ?1, ?1, 'chat', 1)`,
@@ -69,7 +69,7 @@ test("v43 takes the player-character flag and the per-card pack out of everythin
     assert.deepEqual(
       raw
         .query(
-          "select head_hash, head_hash from card_draft union all select before_hash, after_hash from mutation_receipt",
+          "select base_hash, head_hash from card_draft union all select before_hash, after_hash from mutation_receipt",
         )
         .values(),
       [

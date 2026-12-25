@@ -1,4 +1,3 @@
-import { asV43 } from "./v34.ts"
 // Structural regression tests for incremental SQLite maintenance:
 // - GET /receipts O(1) batched blob & target reads + indexed receipt/draft queries
 // - Unchanged story amend: 0 releasedHashes, 0 node_text/FTS rewrites, 0 note_ref writes, 0 incremental_vacuum
@@ -22,6 +21,7 @@ import { batch, readBatch, rows } from "../src/sqlite-batch.ts"
 import { latest } from "../src/sqlite-schema.ts"
 import { tavern } from "../src/tavern.ts"
 import { collect, withTempDir } from "./helpers.ts"
+import { asV43 } from "./v34.ts"
 
 const captureSql = <A>(f: () => A): { result: A; queries: string[]; execs: string[] } => {
   const queries: string[] = []

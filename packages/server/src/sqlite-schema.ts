@@ -177,6 +177,7 @@ const steps: readonly UpgradeStep[] = [
   },
   // v42 -> v43: a card declares no player character, and keeps no writing pack for its new stories
   { run: migrateCardPreferences },
+  // v43 -> v44 (#368): one revision hash, named anchors, drafts pinned to their base with private steps
   { run: migrateVersions },
 ]
 

@@ -12,7 +12,10 @@ import type { Hat } from "./fragment.ts"
 export { canonicalJson }
 // The browser needs only the hex string. Host boundaries brand the digest with ObjectId.
 const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes))
+/** An asset's one revision, on every surface: the hash of its canonical JSON, normalized by `normalizedAsset`. */
 export const revisionHash = (value: unknown) => digest(utf8ToBytes(canonicalJson(value)))
+/** The one shape an asset is hashed, compared and merged in: switches explicit, nothing of the install's own (a
+ *  credential, the default mark). */
 export function normalizedAsset(kind: CheckpointKind | "provider" | "routing", value: unknown): Schema.Json {
   const asset = { ...(value as Record<string, unknown>) }
   if (kind === "hat") return normalizeHatDelivery(asset as unknown as Hat)
@@ -24,7 +27,8 @@ export function normalizedAsset(kind: CheckpointKind | "provider" | "routing", v
       : ["entries", "lexicon", "theaters"]) {
       const items = asset[key],
         flag = key === "theaters" ? "on" : "enabled"
-      if (Array.isArray(items)) asset[key] = items.map((item) => ({ [flag]: true, ...(item as object) }))
+      if (Array.isArray(items))
+        asset[key] = items.map((item) => (item && typeof item === "object" ? { [flag]: true, ...item } : item))
     }
   return asset as Schema.Json
 }

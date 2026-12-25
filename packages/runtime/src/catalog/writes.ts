@@ -6,8 +6,6 @@
 // own, a card passes the shelf's gate); then the host lands it, the receipt and both values in its blob store in one
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
 // backwards, merged over subsequent independent edits. Browser-safe.
-import { threeWayMerge } from "./merge.ts"
-import { normalizedAsset } from "../storage.ts"
 import { Clock, Effect, Option, Schema, Struct } from "effect"
 import { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { validateCard } from "../author.ts"
@@ -17,6 +15,8 @@ import { ObjectId, StoryId } from "../ids.ts"
 import { decodeStoredLayer } from "../layer.ts"
 import { Name } from "../names.ts"
 import { Routing } from "../session.ts"
+import { normalizedAsset } from "../storage.ts"
+import { threeWayMerge } from "./merge.ts"
 import type { OpContext } from "./op.ts"
 import { Surface } from "./op.ts"
 import {
@@ -107,7 +107,8 @@ export interface WritePorts {
     readonly steps: (
       id: string,
     ) => Effect.Effect<readonly { seq: number; summary: string; hash: ObjectId; createdAt: number }[]>
-    /** Kept with the card's body (stored under `draft.hash`). */
+    /** Kept with the card's body (stored under `draft.hash`) and, for an edit of a shelved card, its base's. A revision
+     *  takes the place of `prior`, which becomes a step of it: refused when `prior` was opened or revised meanwhile. */
     readonly put: (
       draft: CardDraft,
       card: Schema.Json,
@@ -126,6 +127,8 @@ export interface WritePorts {
 
 /** Per-target limit. Compact continuous edits at the tail to preserve their initial snapshot. */
 export const RECEIPTS_PER_TARGET = 32
+/** How many earlier versions a draft keeps for its writer, newest first. */
+export const STEPS_PER_DRAFT = 32
 /** How many drafts made outside any conversation (MCP, the SDK) are kept; a conversation's go with it. */
 export const LOOSE_DRAFTS = 32
 
@@ -418,7 +421,13 @@ export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect
     return { receipt, changes: diffValues(before, after), standing: undoStanding(receipt, state?.value, before, after) }
   })
 
-/** The owner may also undo the continuous conversation segment ending at this receipt. */
+/** Whether `ctx` is the writer that left `made`: the same conversation, or outside any the same surface. */
+export const sameWriter = (made: Pick<MutationReceipt, "surface" | "conversation">, ctx: OpContext): boolean =>
+  made.conversation === ctx.conversation && (ctx.conversation !== undefined || made.surface === ctx.surface)
+
+/** A receipt undone: the inverse edit merged over the target as it stands, checked as its kind. The player's own hands
+ *  (`http`) undo any receipt, any other caller only its own. `segment`: with the conversation's unbroken run of writes
+ *  that ends at this one, back to what stood before the first. */
 export const undoReceipt = (
   op: OpPath,
   ctx: OpContext,
@@ -429,8 +438,8 @@ export const undoReceipt = (
     const ports = yield* writePorts(op, ctx)
     const receipt = yield* ports.receipts.get(id)
     if (!receipt) return yield* fail(op, "rejected", `no receipt ${id}`)
-    if (ctx.conversation !== undefined && ctx.conversation !== receipt.conversation)
-      return yield* fail(op, "denied", "receipt belongs to another conversation")
+    if ((ctx.surface !== "http" || ctx.conversation !== undefined) && !sameWriter(receipt, ctx))
+      return yield* fail(op, "denied", `receipt ${id} was left by another writer: only the player undoes it`)
     if (receipt.undoneAt !== undefined) return yield* fail(op, "conflict", `receipt ${id} was undone already`)
     const target: TargetRef = { kind: receipt.targetKind, id: receipt.targetId }
     const state = yield* ports.targets.read(target)

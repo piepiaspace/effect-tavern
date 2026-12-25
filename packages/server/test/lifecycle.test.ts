@@ -1,4 +1,3 @@
-import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // The player's commands, through run(argv, world) with recording sinks and a fake Device and Release: 48-column
@@ -22,6 +21,7 @@ import { directory, https, parseRelease, releaseAt, type Release } from "../src/
 import { start } from "../src/start.ts"
 import { memoryScreen, width, type Lang } from "../src/term/index.ts"
 import { withTempDir } from "./helpers.ts"
+import { asV43 } from "./v34.ts"
 
 process.env.TZ = "UTC"
 

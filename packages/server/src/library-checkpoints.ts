@@ -40,7 +40,7 @@ export const checkpointsWire = ({
     const rev = kind === "card" ? object.hash : undefined
     const state = { working: { hash: object.hash, originEdited: !!saved.origin?.edited }, anchor: saved.anchor, rev }
     const status = { standing: deriveStanding(object.hash, saved.anchor), ...(rev !== undefined && { rev }) }
-    return { held: saved.held, object, state, status, origin: saved.origin, value: saved.value }
+    return { held: saved.held, pin: saved.pin, object, state, status, origin: saved.origin, value: saved.value }
   }
   const revert = (
     kind: CheckpointKind,
@@ -49,7 +49,7 @@ export const checkpointsWire = ({
     origin: Origin | undefined,
     edited: boolean,
     guard: Step[],
-    anchor?: string,
+    anchor: string,
   ) => {
     switch (kind) {
       case "card": {
@@ -121,7 +121,7 @@ export const checkpointsWire = ({
     },
     get: (kind: CheckpointKind, id: string) => readCheckpoint(kind, id).status,
     mutate: (kind: CheckpointKind, id: string, request: CheckpointMutation) => {
-      const { held, object, state, status, origin, value } = readCheckpoint(kind, id)
+      const { held, pin, object, state, status, origin, value } = readCheckpoint(kind, id)
       const decision = decideCheckpoint(state, request, Date.now())
       if (decision.code) throw new CheckpointRefused({ detail: decision })
       if (decision.action === "unchanged") return status
@@ -149,7 +149,7 @@ export const checkpointsWire = ({
         const anchor = { hash: object.hash, updatedAt: decision.updatedAt, originEdited: !!origin?.edited }
         return { standing: deriveStanding(object.hash, anchor), ...(state.rev !== undefined && { rev: state.rev }) }
       }
-      revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited, guard)
+      revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited, guard, pin)
       return readCheckpoint(kind, id).status
     },
   }

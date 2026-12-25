@@ -27,62 +27,46 @@ create table card_draft_step(draft text not null references card_draft(id) on de
  summary text not null,created_at integer not null, primary key(draft,seq));
 create index card_draft_step_hash on card_draft_step(hash);`
 
-/** v44. Resolve old base addresses before inserting any new objects. Never infer a lost base from the working row. */
+/** v44: a revision is the hash of the normalized asset on every surface, a checkpoint is an anchor, and a draft pins the
+ *  body it was written on. Drafts before it kept only their base's hash, so the body is looked for in the blobs and in the
+ *  card's row and taken where the hash is the one the draft names. A base found in neither stays null: never guessed. */
 export function migrateVersions(db: Database) {
   db.exec(`alter table card_draft rename to old_draft;
  drop index card_draft_base; drop index card_draft_conversation;
  ${VERSION_SQL}
  create temp table revisions(kind text,was text,hash text,primary key(kind,was));`)
   const stored = db
-    .query<{ kind: TargetKind; was: string; body: string }, []>(`
+    .query<{ kind: TargetKind; was: string | null; id: string | null; body: string }, []>(`
  with refs(kind,was) as (
  select kind,hash from checkpoint union select 'card',hash from old_draft
  union select 'card',base_revision from old_draft
  union select target_kind,before_hash from mutation_receipt
  union select target_kind,after_hash from mutation_receipt)
- select kind,was,body from refs join blob on blob.hash=refs.was`)
+ select kind,was,null as id,body from refs join blob on blob.hash=refs.was
+ union all select 'card',null,id,json from card where id in (select base_card from old_draft where opened_at is null)`)
     .all()
-  const objects = stored.map(({ kind, was, body }) => ({
-    kind,
-    was,
-    ...checkpointObject(normalizedAsset(kind, JSON.parse(body))),
-  }))
-  const working = db
-    .query<{ kind: TargetKind; id: string; name: string; json: string }, []>(`
- select 'card' kind,id,null name,json from card union all select 'hat',id,name,json from hat
- union all select 'persona',id,name,json from persona union all select 'pack',id,name,json from pack
- union all select 'provider',id,name,json from provider union all select 'routing',null,null,json from routing`)
-    .all()
-  const current = working.map(({ kind, id, name, json }) => {
-    const body = JSON.parse(json)
-    const value =
-      kind === "routing"
-        ? body
-        : kind === "card"
-          ? { ...body, id }
-          : kind === "persona"
-            ? { id, name, text: body }
-            : { ...body, id, name }
-    return checkpointObject(normalizedAsset(kind, value))
+  const objects = stored.map(({ kind, was, id, body }) => {
+    const value = id === null ? JSON.parse(body) : { ...JSON.parse(body), id }
+    return { kind, was: was ?? checkpointObject(value).hash, ...checkpointObject(normalizedAsset(kind, value)) }
   })
-  db.query(`insert into revisions select value->>'kind',value->>'was',value->>'hash' from json_each(?)`).run(
-    JSON.stringify(objects),
+  const json = JSON.stringify(objects)
+  db.query(`insert or ignore into revisions select value->>'kind',value->>'was',value->>'hash' from json_each(?)`).run(
+    json,
   )
   db.query(`insert or ignore into blob(hash,encoding,body,byte_len,created_at)
- select value->>'hash','utf8',value->>'body',value->>'size',? from json_each(?)`).run(
-    Date.now(),
-    JSON.stringify([...objects, ...current]),
-  )
+ select value->>'hash','utf8',value->>'body',value->>'size',? from json_each(?)`).run(Date.now(), json)
   db.exec(`insert into anchor(id,kind,entity_id,is_pin,hash,origin_edited,created_at)
  select lower(hex(randomblob(16))),c.kind,c.entity_id,1,r.hash,c.origin_edited,coalesce(c.updated_at,0)
  from checkpoint c join revisions r on r.kind=c.kind and r.was=c.hash;
+ insert into anchor_media(anchor,path,hash) select a.id,m.path,m.hash from checkpoint_media m
+ join anchor a on a.kind='card' and a.entity_id=m.card;
  insert into card_draft(id,card,title,base_card,base_hash,head_hash,summary,surface,conversation,call_id,created_at,opened_at,opened_card)
  select d.id,d.card,d.title,d.base_card,b.hash,h.hash,d.summary,d.surface,d.conversation,d.call_id,d.created_at,d.opened_at,d.opened_card
  from old_draft d join revisions h on h.was=d.hash and h.kind='card'
  left join revisions b on b.was=d.base_revision and b.kind='card' order by d.rowid;
  update mutation_receipt set before_hash=(select hash from revisions where kind=target_kind and was=before_hash),
  after_hash=(select hash from revisions where kind=target_kind and was=after_hash);
- drop table checkpoint; drop table old_draft;
- delete from blob where hash in (select was from revisions) and ${unreachable};
+ drop table checkpoint; drop table checkpoint_media; drop table old_draft;
+ delete from blob where hash in (select was from revisions union select hash from revisions) and ${unreachable};
  drop table revisions;`)
 }

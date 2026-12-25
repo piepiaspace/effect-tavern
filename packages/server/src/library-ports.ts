@@ -60,7 +60,6 @@ const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite" | "medi
       steps: (id) => Effect.sync(() => store.drafts.steps(id)),
       get: (id) => Effect.sync(() => store.drafts.get(id)),
       list: (query) => Effect.sync(() => store.drafts.list(query)),
-
       discard: (id) => Effect.sync(() => store.drafts.del(id)),
     },
   }

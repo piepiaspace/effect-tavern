@@ -19,7 +19,7 @@ import type { OpContext } from "../src/catalog/op.ts"
 import { ROUTING_ID, snapshotHash, type TargetRef } from "../src/catalog/receipt.ts"
 import { catalog } from "../src/catalog/registry.ts"
 import { cardsDraftOp, openDraft } from "../src/catalog/drafts.ts"
-import { applyWrite, undoReceipt, type WritePorts } from "../src/catalog/writes.ts"
+import { applyWrite, undoReceipt, type CardDraft, type WritePorts } from "../src/catalog/writes.ts"
 import type { Hat } from "../src/fragment.ts"
 import { CardId, HatId, ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
@@ -82,11 +82,7 @@ export interface OpenedWrites {
   readonly conversation: StoryId
   readonly ports: WritePorts
   readonly manual: (target: TargetRef, value: Schema.Json) => void
-  readonly install: (
-    card: Schema.Json,
-    draft: import("../src/catalog/writes.ts").CardDraft,
-    at: number,
-  ) => Effect.Effect<string>
+  readonly install: (card: Schema.Json, draft: CardDraft, at: number) => Effect.Effect<string>
 }
 
 const scripted = (script: (o: FakeCall, n: number) => FakeReply) => {

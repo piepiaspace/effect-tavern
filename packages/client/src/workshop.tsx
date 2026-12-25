@@ -1,8 +1,8 @@
-import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
-import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
-import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
@@ -61,7 +61,7 @@ const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const standingOf = (e: unknown): Standing => {
   const code = e instanceof Error && "code" in e ? e.code : undefined
   if (code === "card-invalid") return { is: "refused", diagnostics: cardDiagnostics(e) }
-  return code === "card-changed" ? { is: "changed" } : { is: "failed" }
+  return code === "card-changed" ? { is: "changed", diagnostics: cardDiagnostics(e) } : { is: "failed" }
 }
 
 /** One card on the desk. `read` is the card as this page read it, never moved: every save is that card with the
@@ -75,6 +75,7 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
   // Keep the local manuscript baseline separate from the last acknowledged server value.
   // Subsequent keystrokes must not undo changes incorporated while the previous PUT was in flight.
   let acknowledged = read
+  /** `incoming` over `current`, the shelf's; a conflict is told by its place and what the shelf holds there. */
   const reconcile = (base: Card, current: Card, incoming: Card) => {
     const merged = threeWayMerge(
       normalizedAsset("card", base),
@@ -82,7 +83,14 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
       normalizedAsset("card", incoming),
     )
     if (!merged.ok)
-      throw Object.assign(new Error("card-changed"), { code: "card-changed", conflicts: merged.conflicts })
+      throw Object.assign(new Error("card-changed"), {
+        code: "card-changed",
+        diagnostics: merged.conflicts.map(({ kind, path, ours }) => ({
+          rule: kind,
+          path,
+          message: typeof ours === "string" ? ours : (JSON.stringify(ours) ?? ""),
+        })),
+      })
     return merged.value as unknown as Card
   }
   let timer: ReturnType<typeof setTimeout> | undefined

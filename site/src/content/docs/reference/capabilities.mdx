@@ -68,7 +68,7 @@ Any program can call, as long as it is not a web page. In a browser, only the ta
 
 A write names the revision it read the setting at, and each place it changes with what it found there. A setting that has changed since is a `conflict`; nothing is overwritten. The tavern keeps the setting as it was and as it became, and leaves a receipt.
 
-`GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=routing`. `POST /api/receipts/<id>/undo` puts the setting back as it was before the write, unless it has changed since: a later edit of yours stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
+`GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=routing`. `POST /api/receipts/<id>/undo` takes the write back out and keeps what you changed elsewhere in the setting since. If a later edit changed the same place, the undo is refused and your edit stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
 
 Settings and draft edits address the same snapshot throughout a batch. Select array entries by ID or index and append in order with `/-`. The host rejects duplicate locations and overlapping parent and child paths.
 

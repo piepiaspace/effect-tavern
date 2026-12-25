@@ -8,6 +8,7 @@ import { Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, type OpPath } from "../capabilities/env.ts"
 import { ObjectId, StoryId } from "../ids.ts"
 import { revisionHash } from "../storage.ts"
+import { diffValues, pointerOf, threeWayMerge } from "./merge.ts"
 import { Surface } from "./op.ts"
 import { credentialOverlap } from "./untrusted.ts"
 
@@ -86,6 +87,7 @@ export const assertNoCredentialOverlap = (
 
 // ── Paths and the diff ──────────────────────────────────────────────────────────────────────────────────────────────
 
+export { diffValues, pointerOf }
 /** A place in a JSON value as an RFC 6901 JSON Pointer (`/stages/narrate/model`, `/models/0/effort`); `""` is the
  *  whole value. In an array, a segment of digits is an index and any other names the one entry whose `id` it is
  *  (`/lore/harbour/text`), so a change lands on the entry it means however the entries before it are counted. */
@@ -93,8 +95,6 @@ export const JsonPointer = Schema.String.check(
   Schema.makeFilter((s: string) => s === "" || s.startsWith("/") || "a JSON Pointer: empty, or starting with /"),
 )
 export type JsonPointer = typeof JsonPointer.Type
-export { diffValues, pointerOf } from "./merge.ts"
-import { pointerOf, threeWayMerge } from "./merge.ts"
 export const segmentsOf = (pointer: string): string[] =>
   pointer === ""
     ? []

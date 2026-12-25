@@ -41,19 +41,21 @@ Every `set` path resolves against the **initial snapshot**:
 
 Read `skill/card-author` before writing or editing cards, and preserve the author's prose verbatim unless asked to rewrite it. `cards.draft` runs full `validateCard` checks (`id` required; any `error` diagnostic blocks creation):
 
-| Intent                     | `cards.draft` input                          | Result                                                                                                           |
-| -------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| New card                   | `{ card, summary }`                          | Stages complete card JSON under a new `draft` ID (`LOOSE_DRAFTS = 32` outside chat; conversation-bound in chat). |
-| Edit a shelf card          | `{ edit: { card, revision, set }, summary }` | Applies `set` to `cards.read({ card })` at `revision`, recording `base: { card, revision }`.                     |
-| Revise your unopened draft | `{ edit: { draft, set }, summary }`          | Applies `set` to `cards.read({ draft })`, replacing the prior unopened draft with a new `draft` ID.              |
+| Intent                     | `cards.draft` input                          | Result                                                                                                                                         |
+| -------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| New card                   | `{ card, summary }`                          | Stages complete card JSON under a new `draft` ID (`LOOSE_DRAFTS = 32` outside chat; conversation-bound in chat).                               |
+| Edit a shelf card          | `{ edit: { card, revision, set }, summary }` | Applies `set` to `cards.read({ card })` at `revision`, recording `base: { card, revision }`; a stale `revision` merges while its body is kept. |
+| Revise your unopened draft | `{ edit: { draft, set }, summary }`          | Applies `set` to `cards.read({ draft })`, replacing the prior unopened draft with a new `draft` ID.                                            |
+| Go back to an earlier step | `{ edit: { draft, step }, summary }`         | Restores a private step listed by `cards.read({ draft })` (`STEPS_PER_DRAFT = 32`), as a new `draft` ID.                                       |
 
 - **Ownership:** Only the creating conversation (or creating surface outside chat) can revise or `cards.discard` an unopened draft. Once opened (`opened` naming the shelf `CardId`), draft a new edit against that shelf card instead.
+- **Edits meanwhile:** A draft keeps the `base` it was written on. `cards.draft`, the Workshop's preview and opening each run a three-way merge (`threeWayMerge`) over the card as shelved, matching entries by `id` with content and order apart, then validate the result. Only a real conflict is refused, naming its path and kind (`value`, `delete-modify`, `duplicate-add`, `order`).
 - **Verification:** Pass `{ draft: id }` to `cards.read`, `prompt.preview`, and `world.*` (`act`, `patch`, `holds`, `story`). Browser `views` (`ViewSpec`) never execute in catalog tools.
 
 ## Receipts and undo (`receipts.list`, `receipts.undo`)
 
 `receipts.list` returns settings writes and opened edits to existing shelf cards newest-first (scoped to the current chat in Assistant Chat, or filterable by `target` on MCP/CLI):
 
-- `undoable`: Target still matches the receipt's `after` hash; `receipts.undo({ id })` restores `before` and marks the receipt `undone`.
-- `conflict`: Target changed or was removed since; `receipts.undo` refuses rather than overwriting newer work. Reread and propose a targeted edit instead.
+- `undoable`: `receipts.undo({ id })` merges the inverse edit over the target as it stands, keeping independent later edits, and marks the receipt `undone`. A caller undoes only receipts of its own conversation (its own surface outside chat; `denied` otherwise); the player undoes any.
+- `conflict`: A later edit changed the same place, or the target is gone; `receipts.undo` refuses rather than overwriting newer work. Reread and propose a targeted edit instead.
 - `undone`: Already reversed (single-use). Installing a brand-new card from a draft creates no receipt.

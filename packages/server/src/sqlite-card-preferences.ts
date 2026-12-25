@@ -18,7 +18,8 @@ export function migrateCardPreferences(db: Database) {
       `select 'card' as kind, id as key, json as body from card where json_type(json, '${FIELD}') is not null
        union all
        select 'blob', hash, body from blob where hash in (
-         select hash from checkpoint where kind = 'card' union select hash from card_draft union select base_revision from card_draft
+         select hash from checkpoint where kind = 'card' union select hash from card_draft
+         union select base_revision from card_draft
          union select before_hash from mutation_receipt where target_kind = 'card'
          union select after_hash from mutation_receipt where target_kind = 'card'
        ) and json_type(body, '${FIELD}') is not null`,
@@ -31,9 +32,12 @@ export function migrateCardPreferences(db: Database) {
       id: key,
       json: JSON.stringify(without(value)),
     }))
-  const blobs = parsed
-    .filter((r) => r.kind === "blob")
-    .map(({ key, value }) => ({ was: key, ...checkpointObject(without(value)) }))
+  // a draft's base is the card's row as it stood, its hash kept without its body: the row's hash moves like a blob's
+  const blobs = parsed.map(({ kind, key, value }) =>
+    kind === "blob"
+      ? { was: key, ...checkpointObject(without(value)) }
+      : { was: checkpointObject({ ...value, id: key }).hash, ...checkpointObject({ ...without(value), id: key }) },
+  )
   const of = (field: string, match: string) =>
     `(select json_extract(value, '$.${field}') from json_each(?1) where json_extract(value, '$.${match}')`
   const listed = (field: string) => `(select json_extract(value, '$.${field}') from json_each(?1))`

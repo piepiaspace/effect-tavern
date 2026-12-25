@@ -1,4 +1,3 @@
-import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -44,6 +43,7 @@ import { openLogbook } from "../src/logbook.ts"
 import { memoryScreen } from "../src/term/index.ts"
 import { node } from "../src/wire.ts"
 import { parseSse, wired, withServer } from "./helpers.ts"
+import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"

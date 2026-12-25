@@ -348,10 +348,9 @@ export const shelf = (
     /** The bytes of the prepared cards no live session holds (prepared-cache.ts). */
     inactiveBytes: cache.inactiveBytes,
     revision: rev,
-
-    /** A revert: the anchor's card, and its files with it. */
-    restore: (value: unknown, origin: Origin, guard: Step[], anchor?: string) =>
-      put(checkedCard(value, preparePure), origin, false, undefined, anchor ? { anchor } : "checkpoint", guard),
+    /** An anchor's card put back, and its files with it. */
+    restore: (value: unknown, origin: Origin, guard: Step[], anchor: string) =>
+      put(checkedCard(value, preparePure), origin, false, undefined, { anchor }, guard),
     has: (id: string) => row(id) !== undefined,
     /** A card's text (YAML or JSON) or its value, onto the shelf as `origin` says it came. An id already here is
      *  `card-exists` unless `replace`: two authors may pick one id, and only the caller knows this is the same card again. */

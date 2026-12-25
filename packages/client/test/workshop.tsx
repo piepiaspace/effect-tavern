@@ -711,7 +711,10 @@ const run = async () => {
   check(pg() === "manuscript" && unsaved(), "a conflict keeps Preview on the manuscript")
   await press(t("inspector.detail"))
   const stale = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
-  check(stale.includes("在别处被改过了"), `conflict modal explains why: ${stale}`)
+  check(
+    ["在别处被改过了", "/summary", "外部摘要"].every((s) => stale.includes(s)),
+    `the conflict is named by its field and the shelf's text: ${stale}`,
+  )
   await press("重新读取")
   check(
     await until(() => !document.querySelector(".workshop-source-notice")),

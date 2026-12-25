@@ -3,17 +3,23 @@
 // v34's too, each with the searchable text v34 wrote beside it (sqlite-search.ts `extractNodeText` on an RP node).
 import type { Database } from "bun:sqlite"
 import { extractNodeText } from "../src/sqlite-search.ts"
-
-/** On a library no story has been written to yet (a fresh `open`). */
 import { WRITES_SQL } from "../src/sqlite-writes.ts"
+
+/** A library with no draft yet taken back to v43: one checkpoint an asset, its files keyed by card, drafts unpinned. */
 export function asV43(db: Database) {
-  db.exec(`drop table anchor_media;drop table card_draft_step;drop table card_draft;
+  db.exec(`drop table card_draft_step;drop table card_draft;
+ create table checkpoint_media (card text not null references card(id) on delete cascade, path text not null,
+ hash text not null references media_blob(hash) on delete restrict, primary key (card, path));
+ create index checkpoint_media_hash on checkpoint_media(hash);
+ insert into checkpoint_media select a.entity_id,m.path,m.hash from anchor_media m join anchor a on a.id=m.anchor and a.is_pin=1;
+ drop table anchor_media;
  create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
  origin_edited integer not null, updated_at integer, primary key(kind,entity_id));
  create index checkpoint_hash on checkpoint(hash);
  insert into checkpoint select kind,entity_id,hash,origin_edited,nullif(created_at,0) from anchor where is_pin=1;
  drop table anchor;${WRITES_SQL};pragma user_version=43;`)
 }
+/** On a library no story has been written to yet (a fresh `open`). */
 export const asV34 = (db: Database) => {
   asV43(db)
   db.exec(`pragma foreign_keys = off;

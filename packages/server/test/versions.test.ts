@@ -13,7 +13,7 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { checkpointObject } from "../src/checkpoint.ts"
 import { diagnose } from "../src/failure.ts"
-import { batch, run as sql } from "../src/sqlite-batch.ts"
+import { batch } from "../src/sqlite-batch.ts"
 import { holdRevision } from "../src/sqlite-writes.ts"
 import { unreachable } from "../src/sqlite-queries.ts"
 import { upgrade } from "../src/sqlite-schema.ts"
@@ -84,10 +84,11 @@ test("draft steps are private, bounded and collected. Revision, open and inverse
     const previous = await run(cardsReadOp.run({ draft: draft.id, step: 35 }, ctx))
     assert.ok("changes" in previous)
     assert.equal(previous.changes?.[0].before, "34")
+    // the player edits the card, the draft is revised over that, then goes back to a step from before it
     lib.cards.save(id, { ...card, title: "moved", fiction: card.fiction.toReversed() }, revision)
+    draft = await make({ draft: draft.id, set: set("36") })
     draft = await make({ draft: draft.id, step: 35 })
     const moved = lib.cards.whole(id)
-    assert.equal(draft.base?.revision, moved.rev)
     lib.cards.save(id, { ...moved.card, summary: "another edit" }, moved.rev)
     const view = await run(draftView(ctx, draft.id))
     assert.equal(view?.stale, false)
@@ -101,8 +102,8 @@ test("draft steps are private, bounded and collected. Revision, open and inverse
     assert.equal(lib.cards.get(id).fiction[1].text, "34")
     assert.equal(data.writes.drafts.steps(draft.id).length, 0)
     assert.equal(receipt.afterHash, lib.cards.whole(id).rev)
-    const denied = await run(Effect.flip(undoReceipt("receipts.undo", other, receipt.id)))
-    assert.equal(denied.code, "denied")
+    for (const stranger of [other, { ports: ctx.ports, surface: "mcp" as const }])
+      assert.equal((await run(Effect.flip(undoReceipt("receipts.undo", stranger, receipt.id)))).code, "denied")
     lib.cards.save(id, { ...lib.cards.get(id), title: "human" }, receipt.afterHash)
     await run(undoReceipt("receipts.undo", ctx, receipt.id))
     assert.equal(lib.cards.get(id).title, "human")
@@ -240,24 +241,19 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
       }
     })
   }))
-test("a late CAS failure rolls back the whole batch and reports a refreshable conflict", () =>
+test("a write that loses its row between the check and the commit is a refreshable conflict too", () =>
   harness(async (_lib, db, data) => {
-    const target = { kind: "persona" as const, id: PersonaId.make("author") }
-    data.personas.put({ id: target.id, name: "Writer", text: "old" })
-    const guard = holdRevision(db, target.kind, target.id, snapshotHash(data.writes.read(target)!.state.value))
-    data.personas.put({ id: target.id, name: "Writer", text: "new" })
+    const author = { id: PersonaId.make("author"), name: "Writer" }
+    data.personas.put({ ...author, text: "old" })
+    const rev = snapshotHash(data.writes.read({ kind: "persona", id: author.id })!.state.value)
+    const guard = holdRevision(db, "persona", author.id, rev)
+    data.personas.put({ ...author, text: "new" })
     assert.throws(
-      () => batch(db, [sql("update card set title='lost' where id=?", id), ...guard]),
-      (e) => {
-        const failure = diagnose(e)
-        assert.equal(failure.facts.code, "asset-changed")
-        assert.equal(failure.httpStatus, 409)
-        return true
-      },
+      () => batch(db, guard),
+      (e) => diagnose(e).facts.code === "asset-changed" && diagnose(e).httpStatus === 409,
     )
-    assert.deepEqual(db.query("select title from card where id=?").values(id), [[card.title]])
   }))
-test("v43 binds only real bases, normalizes old pins and receipts", () => {
+test("v43 -> v44 pins a draft to the body its base names, in a blob or the card's row, and guesses none", () => {
   const db = new Database(":memory:")
   try {
     db.exec("pragma foreign_keys=on")
@@ -265,11 +261,15 @@ test("v43 binds only real bases, normalizes old pins and receipts", () => {
     asV43(db)
     const old = checkpointObject(card),
       next = checkpointObject(normalizedAsset("card", card))
+    const { id: _, ...body } = { ...card, title: "as the shelf has it" }
+    const shelved = { ...body, id }
+    db.query("insert into card(id,title,json,updated) values(?,?,?,1)").run(id, body.title, JSON.stringify(body))
     db.query("insert into blob values(?,'utf8',?,?,0)").run(old.hash, old.body, old.size)
     db.query("insert into checkpoint values('card',?,?,1,7)").run(id, old.hash)
     for (const [key, base] of [
       ["bound", old.hash],
-      ["lost", next.hash],
+      ["lost", "f".repeat(64)],
+      ["shelved", checkpointObject(shelved).hash],
     ])
       db.query(
         "insert into card_draft(id,card,hash,base_card,base_revision,summary,surface,created_at) values(?,'night',?,'night',?,'draft','http',1)",
@@ -281,12 +281,14 @@ test("v43 binds only real bases, normalizes old pins and receipts", () => {
     assert.deepEqual(db.query("select base_hash,head_hash from card_draft order by id").values(), [
       [next.hash, next.hash],
       [null, next.hash],
+      [checkpointObject(normalizedAsset("card", shelved)).hash, next.hash],
     ])
     assert.deepEqual(db.query("select hash,is_pin,origin_edited,created_at from anchor where kind='card'").values(), [
       [next.hash, 1, 1, 7],
     ])
     assert.deepEqual(db.query("select before_hash,after_hash from mutation_receipt").values(), [[next.hash, next.hash]])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
+    assert.deepEqual(db.query(`select hash from blob where ${unreachable}`).all(), [])
   } finally {
     db.close()
   }

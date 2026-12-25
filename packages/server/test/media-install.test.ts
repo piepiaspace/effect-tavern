@@ -115,7 +115,7 @@ test("install, save, revert, pin and remove keep a card's files and the pool in 
 })
 
 test("a reinstall replaces the files and anchors them; a text install of the same card clears them", async () => {
-  const { media, lib, paths } = setup()
+  const { media, lib, paths, mutate } = setup()
   await lib.cards.installFrom(zipSource(v1), { via: "file" })
   const v2 = packCardZip({
     cardText: JSON.stringify(card({ calm: "calm.png" })),
@@ -125,10 +125,20 @@ test("a reinstall replaces the files and anchors them; a text install of the sam
   await settle()
   assert.deepEqual(paths(), ["faces/calm.png"])
   assert.equal(media.size(), 1)
+  const milestone = lib.checkpoints.createAnchor("card", id, "with its face", lib.cards.whole(id).rev)
   const plain = { ...card({}), catalogs: [] }
   await lib.cards.installFrom(textSource(JSON.stringify(plain)), { via: "file" }, { replace: true })
   await settle()
   assert.deepEqual(paths(), [])
+
+  // a named anchor holds its files until it is deleted, and puts them back
+  assert.equal(media.size(), 1)
+  lib.checkpoints.restoreAnchor("card", id, milestone.id, lib.cards.whole(id).rev)
+  assert.deepEqual(paths(), ["faces/calm.png"])
+  mutate("revert")
+  assert.deepEqual(paths(), [])
+  lib.checkpoints.deleteAnchor("card", id, milestone.id)
+  await settle()
   assert.equal(media.size(), 0)
 })
 

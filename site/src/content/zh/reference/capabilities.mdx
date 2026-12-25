@@ -68,7 +68,7 @@ sidebar:
 
 一次修改要写明它读到设置时的修订号，以及每处改动原本是什么。设置在那之后变过就是 `conflict`，什么都不会被覆盖。酒馆保存设置改动前后的样子，并留下回执。
 
-`GET /api/receipts` 按时间倒序列出回执，各带改动和现在能否撤回：`?conversation=<id>` 看一段对话的，`?target=hat/<id>`（或 `provider/`、`pack/`、`persona/`、`card/`）或 `?target=routing` 看一项设置的。`POST /api/receipts/<id>/undo` 把设置恢复到那次修改之前，除非它之后又变过：你后来亲手改的会保留。每项设置保留最近 32 张回执，设置删除时回执一起删除。删除对话不会删掉它的回执。
+`GET /api/receipts` 按时间倒序列出回执，各带改动和现在能否撤回：`?conversation=<id>` 看一段对话的，`?target=hat/<id>`（或 `provider/`、`pack/`、`persona/`、`card/`）或 `?target=routing` 看一项设置的。`POST /api/receipts/<id>/undo` 撤回那次修改，你后来在别处改的会保留。同一处后来又改过时不会撤回，以你改的为准。每项设置保留最近 32 张回执，设置删除时回执一起删除。删除对话不会删掉它的回执。
 
 配置和草稿的一批改动都按修改前的快照定位。数组元素可用 ID 或下标指定，用 `/-` 依次追加。重复修改同一位置或同时修改父子路径会被拒绝。
 

@@ -1,4 +1,3 @@
-import { normalizedAsset } from "../src/storage.ts"
 // A host's writable settings held in memory (runtime catalog/writes.ts `WritePorts`): the routing row, the providers as
 // stored (keys, headers and proxies included, which no port lends), the hats, packs, personas and cards, the blob store a
 // receipt keeps both values in, the receipts and the drafts. What the server's SQLite does (server sqlite-writes.ts), so
@@ -8,6 +7,7 @@ import { normalizedAsset } from "../src/storage.ts"
 import { Effect, type Schema } from "effect"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { ObjectId } from "../src/ids.ts"
+import { normalizedAsset } from "../src/storage.ts"
 import { snapshotHash, ROUTING_ID, type MutationReceipt, type TargetRef } from "../src/catalog/receipt.ts"
 import {
   LOOSE_DRAFTS,
@@ -15,6 +15,7 @@ import {
   providerFace,
   providerFacts,
   RECEIPTS_PER_TARGET,
+  STEPS_PER_DRAFT,
   TargetRefused,
   type CardDraft,
   type ListedKind,
@@ -114,7 +115,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
           if (base !== undefined) keep(base)
           if (prior) {
             const list = history.get(prior.id) ?? []
-            history.set(draft.id, [{ ...prior, seq: (list[0]?.seq ?? 0) + 1 }, ...list].slice(0, 32))
+            history.set(draft.id, [{ ...prior, seq: (list[0]?.seq ?? 0) + 1 }, ...list].slice(0, STEPS_PER_DRAFT))
             history.delete(prior.id)
             drafts = drafts.filter((d) => d.id !== prior.id)
           }

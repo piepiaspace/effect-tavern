@@ -39,7 +39,9 @@ export function anchorSteps(
       Date.now(),
     ),
     run(
-      "insert or replace into anchor(id,is_pin,kind,entity_id,hash,origin_edited,created_at) values(lower(hex(randomblob(16))),1,?,?,?,?,?)",
+      `insert into anchor(id,is_pin,kind,entity_id,hash,origin_edited,created_at) values(lower(hex(randomblob(16))),1,?,?,?,?,?)
+       on conflict(kind,entity_id) where is_pin=1 do update
+       set hash=excluded.hash, origin_edited=excluded.origin_edited, created_at=excluded.created_at`,
       kind,
       id,
       obj.hash,
@@ -148,16 +150,18 @@ export function checkpointStore(db: Database) {
         media,
       ]).at(-1)
     },
-
     read(kind: CheckpointKind, id: string) {
       const row = db
-        .query<AssetRow & { hash: ObjectId; updated_at: number | null; origin_edited: number }, [string, string]>(
-          `select w.*, a.hash,nullif(a.created_at,0) as updated_at,a.origin_edited from (${assets(kind)}) w join anchor a on a.is_pin=1 and a.entity_id=w.id and a.kind=? where w.id=?`,
+        .query<
+          AssetRow & { anchor: string; hash: ObjectId; updated_at: number | null; origin_edited: number },
+          [string, string]
+        >(
+          `select w.*, a.id as anchor,a.hash,nullif(a.created_at,0) as updated_at,a.origin_edited from (${assets(kind)}) w join anchor a on a.is_pin=1 and a.entity_id=w.id and a.kind=? where w.id=?`,
         )
         .get(kind, id)
       if (!row) return undefined
-      const raw = row.json === null ? undefined : JSON.parse(row.json)
       return {
+        pin: row.anchor,
         held:
           kind === "card"
             ? requireRow(
@@ -175,7 +179,6 @@ export function checkpointStore(db: Database) {
                 row.name,
               ),
         value: assetValue(kind, row),
-        raw,
         origin: row.origin ? (JSON.parse(row.origin) as Origin) : undefined,
         anchor: { hash: row.hash, updatedAt: row.updated_at, originEdited: !!row.origin_edited },
       }

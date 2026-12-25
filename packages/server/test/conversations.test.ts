@@ -1,4 +1,3 @@
-import { asV43 } from "./v34.ts"
 import { it } from "@effect/vitest"
 import { test } from "vite-plus/test"
 // The step to v35 (#352, sqlite-conversations.ts): the stories of the built-in free-chat card, under whatever id it
@@ -19,7 +18,7 @@ import { library } from "../src/library.ts"
 import { chatTurnOfLegacy, type LegacyNode } from "../src/sqlite-conversations.ts"
 import { latest } from "../src/sqlite-schema.ts"
 import { withTempDir } from "./helpers.ts"
-import { asV34, seedV34 } from "./v34.ts"
+import { asV43, asV34, seedV34 } from "./v34.ts"
 
 const BUILTIN = "_free-chat-1" // the id the built-in card took beside a player's `_free-chat`
 const rp = (id: number, parent: number | null, more: Record<string, unknown>) => ({
@@ -195,7 +194,7 @@ test("v34 -> v35: the built-in card's stories become free chats node for node; a
       assert.deepEqual(after.query("select id, parent, json from node where story = 1 order by id").all(), userJson)
       // the built-in card is gone with all that hung off it; the player's card stays a file card
       assert.deepEqual(after.query("select id, origin from card").values(), [["_free-chat", '{"via":"file"}']])
-      for (const table of ["local", "card_media", "checkpoint_media"])
+      for (const table of ["local", "card_media"])
         assert.deepEqual(after.query(`select * from ${table} where card = ?`).all(BUILTIN), [], table)
       assert.deepEqual(after.query("select * from anchor where kind = 'card' and entity_id = ?").all(BUILTIN), [])
       assert.deepEqual(after.query("select * from note_ref").all(), [])

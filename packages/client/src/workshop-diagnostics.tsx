@@ -9,12 +9,9 @@ export const NOTICE: Record<"refused" | "failed" | "changed", Key> = {
   changed: "workshop.changed",
 }
 
-export type UnsavedStanding =
-  | { is: "changed" }
-  | { is: "refused"; diagnostics: readonly CardDiagnostic[] }
-  | { is: "failed" }
+export type UnsavedStanding = { is: "changed" | "refused"; diagnostics: readonly CardDiagnostic[] } | { is: "failed" }
 
-const diagnosticsOf = (s: UnsavedStanding): readonly CardDiagnostic[] => (s.is === "refused" ? s.diagnostics : [])
+const diagnosticsOf = (s: UnsavedStanding): readonly CardDiagnostic[] => (s.is === "failed" ? [] : s.diagnostics)
 
 export const WorkshopDiagnosticsModal = (props: {
   controller: DialogHandle

@@ -1,14 +1,12 @@
-import { CardId, HatId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 // The catalog's writes for the player's own hands (#352 M3): the receipts a write left, listed by conversation or by
 // target and undone without a model, and the card drafts a model or an outside agent made, read whole, opened in the
 // workshop or thrown away. Every door runs the catalog's own mechanism (runtime catalog/writes.ts, drafts.ts) with the
 // owner's hands on the host's ports: "open in workshop" is this host action, never a catalog operation, so no caller
 // but the player puts a draft on the shelf. A new card opens under its own id, or a fresh one when the shelf now holds
 // a card of that id; an edit opens over the card it was drafted from under a receipt, merging independent changes.
+// The player's own versions stand here too: an asset's pin and its named anchors, which no catalog operation reaches.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
-import type { CardDraft } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
@@ -16,10 +14,12 @@ import {
   receiptView,
   undoReceipt,
   writePorts,
+  type CardDraft,
   type TargetState,
   type WritePorts,
 } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import { type ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, PackId, PersonaId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.ts"
+import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { Effect, Schema } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -183,19 +183,11 @@ export const writesDoors = (lib: Library, reply: Reply) => {
 }
 
 export const checkpointDoors = (lib: Library, reply: Reply) => {
-  const checkpointTarget = (rawKind: string, rawId: string) => {
-    if (!Schema.is(CheckpointKind)(rawKind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
-    const id = routeId(
-      { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[rawKind],
-      rawId,
-      { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[rawKind],
-    )
-    return { kind: rawKind, id }
-  }
-
-  const target = (p: { kind: string; id: string }) => {
-    const { kind, id } = checkpointTarget(p.kind, p.id)
-    return [kind, id] as const
+  const target = ({ kind, id }: { kind: string; id: string }) => {
+    if (!Schema.is(CheckpointKind)(kind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
+    const schema = { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[kind]
+    const stored = { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[kind]
+    return [kind, routeId(schema, id, stored)] as const
   }
   const cp = lib.checkpoints
   return HttpApiBuilder.group(TavernApi, "checkpoints", (h) =>
@@ -212,17 +204,7 @@ export const checkpointDoors = (lib: Library, reply: Reply) => {
       .handle("restoreAnchor", ({ params, payload }) =>
         reply(() => cp.restoreAnchor(...target(params), params.anchor, payload.rev)),
       )
-      .handle("get", ({ params }) =>
-        reply(() => {
-          const { kind, id } = checkpointTarget(params.kind, params.id)
-          return lib.checkpoints.get(kind, id)
-        }),
-      )
-      .handle("mutate", ({ params, payload }) =>
-        reply(() => {
-          const { kind, id } = checkpointTarget(params.kind, params.id)
-          return lib.checkpoints.mutate(kind, id, payload)
-        }),
-      ),
+      .handle("get", ({ params }) => reply(() => cp.get(...target(params))))
+      .handle("mutate", ({ params, payload }) => reply(() => cp.mutate(...target(params), payload))),
   )
 }

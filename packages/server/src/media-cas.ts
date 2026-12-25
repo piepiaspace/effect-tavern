@@ -1,6 +1,6 @@
 // The bytes of a card's bundle files, beside the library and never in it: a content-addressed pool keyed by the SHA-256
 // of the original bytes (storage.ts `hashBytes`). The library keeps the pointers (sqlite `media_blob`, `card_media`,
-// `checkpoint_media`); this keeps the bytes, so no media byte ever crosses the app's /__db bridge. Writes come first and
+// `anchor_media`); this keeps the bytes, so no media byte ever crosses the app's /__db bridge. Writes come first and
 // are idempotent, pointers are committed after, and what no pointer reaches is deleted last: a crash between any two
 // steps leaves an orphan file at worst, never a pointer without its bytes. Each host injects its own (`tavern({ media })`):
 // the server and CLI a directory (media-cas-fs.ts), the app its Go side, a test memory.

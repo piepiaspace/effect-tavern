@@ -1,7 +1,7 @@
 // The pointers of a card's bundle files (media-cas.ts keeps the bytes). `media_blob` is one row a stored object;
-// `card_media` maps a card's bundle paths onto them as the card stands, `checkpoint_media` as its anchor stands, so a
-// workshop save leaves both alone, a pin copies the first onto the second (dropping what the card no longer names), a
-// revert copies the second back, and an install sets both when it anchors. Every write that may leave an object
+// `card_media` maps a card's bundle paths onto them as the card stands, `anchor_media` (sqlite-versions.ts) as each of its
+// anchors does, so a workshop save leaves both alone, a pin copies the first onto the second (dropping what the card no
+// longer names), a restore copies an anchor's back, and an install sets both when it anchors. Every write that may leave an object
 // unreferenced ends on `mediaGcStep`, in the same transaction: the hashes it deletes are what the caller hands the pool
 // to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
@@ -14,10 +14,7 @@ create table if not exists media_blob (hash text primary key, ext text not null,
   created_at integer not null);
 create table if not exists card_media (card text not null references card(id) on delete cascade, path text not null,
   hash text not null references media_blob(hash) on delete restrict, primary key (card, path));
-create index if not exists card_media_hash on card_media(hash);
-create table if not exists checkpoint_media (card text not null references card(id) on delete cascade, path text not null,
-  hash text not null references media_blob(hash) on delete restrict, primary key (card, path));
-create index if not exists checkpoint_media_hash on checkpoint_media(hash);`
+create index if not exists card_media_hash on card_media(hash);`
 
 /** One bundle file of a card as an install found it: its path in the bundle, and the stored object it is. */
 export interface MediaRow {
@@ -29,16 +26,17 @@ export interface MediaRow {
 }
 
 const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
-  and not exists (select 1 from anchor_media where anchor_media.hash=media_blob.hash)
-  and not exists (select 1 from checkpoint_media where checkpoint_media.hash = media_blob.hash) returning hash`
+  and not exists (select 1 from anchor_media where anchor_media.hash = media_blob.hash) returning hash`
 /** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
 const mediaGcStep = (): Step => rows(GC_SQL)
 /** The hashes a `mediaGcStep` released, from its result in the batch. */
 const releasedOf = (result: unknown): string[] => objects(result).map((r) => r["hash"] as string)
 
-const copyMedia = (from: "card_media" | "checkpoint_media", to: "card_media" | "checkpoint_media", card: string) => [
-  run(`delete from ${to} where card=?`, card),
-  run(`insert into ${to}(card,path,hash) select card,path,hash from ${from} where card=?`, card),
+const PIN = "(select id from anchor where kind='card' and entity_id=?1 and is_pin=1)"
+/** The card's pin takes the files the card has; after the pin's own row in the batch. */
+const anchorPinMedia = (card: string): Step[] => [
+  run(`delete from anchor_media where anchor=${PIN}`, card),
+  run(`insert into anchor_media(anchor,path,hash) select ${PIN},path,hash from card_media where card=?1`, card),
 ]
 
 /** An install's files: the objects known, the card's paths replaced, and the anchor's too when the install anchors. */
@@ -59,7 +57,7 @@ const bindMediaSteps = (card: string, media: readonly MediaRow[], anchor: boolea
       card,
       json,
     ),
-    ...(anchor ? copyMedia("card_media", "checkpoint_media", card) : []),
+    ...(anchor ? anchorPinMedia(card) : []),
   ]
 }
 
@@ -70,11 +68,14 @@ const pinMediaSteps = (card: string, paths: readonly string[]): Step[] => [
     card,
     JSON.stringify(paths),
   ),
-  ...copyMedia("card_media", "checkpoint_media", card),
+  ...anchorPinMedia(card),
 ]
 
-/** A revert: the card's files are the anchor's again. */
-const revertMediaSteps = (card: string): Step[] => copyMedia("checkpoint_media", "card_media", card)
+/** A restore: the card's files are the anchor's again. */
+const restoreMediaSteps = (card: string, anchor: string): Step[] => [
+  run("delete from card_media where card=?", card),
+  run("insert into card_media(card,path,hash) select ?,path,hash from anchor_media where anchor=?", card, anchor),
+]
 
 /** A card's files as it stands: path, object and the URL extension; sorted by path. Pure read (no write batch). */
 const cardMedia = (db: Database, card: string): { path: string; hash: string; ext: string }[] =>
@@ -108,27 +109,18 @@ export const cardSnapshot = (db: Database, id: string) => {
     : null
 }
 
-/** A card write's media steps, GC last: an install's rows, a revert's `"checkpoint"`, a removal's `[]` (the cascade
+/** A card write's media steps, GC last: an install's rows, a restore's anchor, a removal's `[]` (the cascade
  *  has taken the pointers already); none, the card's files stand. */
-export type PutMedia = readonly MediaRow[] | "checkpoint" | { anchor: string }
+export type PutMedia = readonly MediaRow[] | { readonly anchor: string }
 export const putMediaSteps = (card: string, media: PutMedia | undefined, anchor: boolean): Step[] =>
   media === undefined
     ? []
     : [
-        ...(media === "checkpoint"
-          ? revertMediaSteps(card)
-          : "anchor" in media
-            ? [
-                run("delete from card_media where card=?", card),
-                run(
-                  "insert into card_media(card,path,hash) select ?,path,hash from anchor_media where anchor=?",
-                  card,
-                  media.anchor,
-                ),
-              ]
-            : media.length || anchor
-              ? bindMediaSteps(card, media, anchor)
-              : []),
+        ...("anchor" in media
+          ? restoreMediaSteps(card, media.anchor)
+          : media.length || anchor
+            ? bindMediaSteps(card, media, anchor)
+            : []),
         mediaGcStep(),
       ]
 

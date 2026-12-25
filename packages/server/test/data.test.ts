@@ -1,4 +1,3 @@
-import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/data.ts) in memory and on disk: a story's store is log.ts's Store, written change by change and read
@@ -17,7 +16,7 @@ import type { Call, Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { traced } from "../src/sqlite-calls.ts"
 import { latest, upgrade } from "../src/sqlite-schema.ts"
-import { asV34 } from "./v34.ts"
+import { asV43, asV34 } from "./v34.ts"
 
 function call(phase: Call["phase"], out: unknown = null): Call {
   return { kind: "call", phase, out, msgs: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ms: 0 }
