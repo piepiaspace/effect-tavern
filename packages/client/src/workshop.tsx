@@ -263,6 +263,9 @@ export const ManuscriptPage = () => {
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
   const [undoing, setUndoing] = createSignal(false)
+  const [locking, setLocking] = createSignal(false)
+  const [reloading, setReloading] = createSignal(false)
+  const locked = () => undoing() || locking() || reloading()
   let draftNotice: string | undefined
   const dismissDraft = () => {
     if (draftNotice) notify.dismiss(draftNotice)
@@ -311,9 +314,11 @@ export const ManuscriptPage = () => {
       const { tab, draft } = takeWorkshopTarget(id)
       setTab(tab)
       setUndoing(false)
+      setReloading(opened()?.id === id)
       void wholeCard(id).then(
         (whole) => {
           install(owner, whole)
+          if (active === owner) setReloading(false)
           const d = owner.desk
           if (!d || !draft) return
           draftNotice = draft.id
@@ -323,12 +328,16 @@ export const ManuscriptPage = () => {
           })
         },
         () => {
-          if (active === owner) setOpened({ id, desk: null, card: null })
+          if (active === owner) {
+            setReloading(false)
+            setOpened({ id, desk: null, card: null })
+          }
         },
       )
       return () => {
         active = undefined
         said = { is: "clean" }
+        setReloading(false)
         // the toaster flushes, which an effect may not do
         queueMicrotask(() => {
           dismissDraft()
@@ -357,7 +366,7 @@ export const ManuscriptPage = () => {
   /** An edit: the manuscript moved on from the desk's own (the signal's read is one flush behind its write). */
   const write = (f: (m: Manuscript, card: Card) => Manuscript) => {
     const d = here()?.desk
-    if (!d || undoing()) return
+    if (!d || d !== active?.desk || locked()) return
     dismissDraft()
     const next = f(d.manuscript(), d.read)
     d.write(next)
@@ -403,12 +412,25 @@ export const ManuscriptPage = () => {
     talkBeside(handOverLine(manuscript().prompts, cardName(), id))
     openCompanion()
   }
-  // what a line to the assistant waits for (chat-pages.ts `flushDesk`)
-  const flushOpen = () => here()?.desk?.flush() ?? Promise.resolve(true)
+  // what a line or draft apply beside the workshop waits for (chat-pages.ts `flushDesk` / `withDeskLock`)
+  const flushOpen = () => active?.desk?.flush() ?? Promise.resolve(true)
+  const lockOpen = async <T,>(run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
+    if (locking()) return { ok: false }
+    blurField()
+    setLocking(true)
+    try {
+      if (!(await flushOpen())) return { ok: false }
+      return { ok: true, value: await run() }
+    } finally {
+      setLocking(false)
+    }
+  }
   onSettled(() => {
     workshopDesk.flush = flushOpen
+    workshopDesk.lock = lockOpen
     return () => {
       delete workshopDesk.flush
+      delete workshopDesk.lock
     }
   })
   /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
@@ -454,7 +476,7 @@ export const ManuscriptPage = () => {
   return (
     <Tabs
       class="status-page workshop-page"
-      inert={undoing()}
+      inert={locked()}
       value={tab()}
       onValueChange={(next) => {
         const to = WORKSHOP_TABS.find((k) => k === next)

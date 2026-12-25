@@ -5,7 +5,7 @@ import type { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { WireErrorInfo } from "@effect-tavern/runtime/src/trace.ts"
 import type { JSX } from "@solidjs/web"
-import { createMemo, createSignal, For, lazy, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, lazy, Match, Show, Switch } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
 import { Changes, changesOf } from "./chat-diff.tsx"
 import { opVerb } from "./chat-activity.ts"
@@ -220,17 +220,57 @@ const Preview = (props: { out: Rec; card: unknown }) => {
   )
 }
 
-/** A result kept apart, read whole and as the value it was. */
-const Stored = (props: { conv: StoryId; hash: ObjectId; children: (value: unknown) => JSX.Element }) => {
-  const text = createMemo(() => blob(props.conv, props.hash))
-  const value = () => {
-    try {
-      return JSON.parse(text()) as unknown
-    } catch {
-      return text() // a script's own text
-    }
+const parseStored = (raw: string): unknown => {
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    return raw // a script's own text
   }
-  return <>{props.children(value())}</>
+}
+
+const StoredPending = (props: { error: Error | undefined }) => {
+  const message = () => {
+    if (props.error) throw props.error
+    return t("common.loading")
+  }
+  return <p class="dim">{message()}</p>
+}
+
+/** A result kept apart, read whole and as the value it was. */
+const Stored = (props: { conv: StoryId; hash: ObjectId; children: (value: () => unknown) => JSX.Element }) => {
+  const [state, setState] = createSignal<{ loaded: true; value: unknown } | { loaded: false; error?: Error }>({
+    loaded: false,
+  })
+  const conv = createMemo(() => props.conv)
+  const hash = createMemo(() => props.hash)
+  // effect + signal, not an async memo: an on-demand blob read never holds outer reactive writes and aborts on unmount
+  createEffect(
+    () => ({ conv: conv(), hash: hash() }),
+    (at) => {
+      setState({ loaded: false })
+      const ctl = new AbortController()
+      void blob(at.conv, at.hash, ctl.signal).then(
+        (raw) => {
+          if (!ctl.signal.aborted) setState({ loaded: true, value: parseStored(raw) })
+        },
+        (cause: unknown) => {
+          if (!ctl.signal.aborted)
+            setState({ loaded: false, error: cause instanceof Error ? cause : new Error(String(cause)) })
+        },
+      )
+      return () => ctl.abort()
+    },
+  )
+  return (
+    <Show
+      when={state().loaded ? (state() as { loaded: true; value: unknown }) : undefined}
+      fallback={
+        <StoredPending error={state().loaded ? undefined : (state() as { loaded: false; error?: Error }).error} />
+      }
+    >
+      {(ready) => props.children(() => ready().value)}
+    </Show>
+  )
 }
 /** The calls whose results are drawn: one kept apart is read whole as its row opens. Any other shows its two ends. */
 const DRAWN = new Set([
@@ -262,7 +302,7 @@ export const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
       {(b) => (
         <AsyncView>
           <Stored conv={props.conv} hash={b().hash}>
-            {(value) => <Drawing call={props.call} conv={props.conv} out={value} read />}
+            {(value) => <Drawing call={props.call} conv={props.conv} out={value()} read />}
           </Stored>
         </AsyncView>
       )}

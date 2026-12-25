@@ -1705,7 +1705,7 @@ const run = async () => {
     both.ok && askHost.querySelectorAll('.chat-choice [aria-checked="true"]').length === 2,
     `several options stand checked: ${JSON.stringify(both)}`,
   )
-  for (const label of ["chat.deny", "chat.approveAll", "chat.approve"] as const)
+  for (const label of ["chat.mode.agent", "chat.deny", "chat.approveAll", "chat.approve"] as const)
     check(
       agent.snapshot().some((e) => e.label === t(label) && e.actions.includes("press")),
       `${label} answers the bridge`,

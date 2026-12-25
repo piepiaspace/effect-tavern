@@ -77,9 +77,18 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
 
 /** What the workshop still holds unsaved, written before a line goes out beside it (workshop.tsx sets it while a card
  *  is on its desk): Agent reads the card off the shelf. False when the save did not go through, and says so itself. */
-export const workshopDesk: { flush?: () => Promise<boolean> } = {}
+export const workshopDesk: {
+  flush?: () => Promise<boolean>
+  lock?: <T>(run: () => Promise<T>) => Promise<{ ok: true; value: T } | { ok: false }>
+} = {}
 export const flushDesk = (): Promise<boolean> | undefined =>
   tab().page === "manuscript" ? workshopDesk.flush?.() : undefined
+/** Lock the open card desk while an external draft apply/reload runs against the shelf, flushing pending edits first. */
+export const withDeskLock = async <T>(run: () => Promise<T>): Promise<T | undefined> => {
+  if (tab().page !== "manuscript" || !workshopDesk.lock) return run()
+  const res = await workshopDesk.lock(run)
+  return res.ok ? res.value : undefined
+}
 
 /** The tab's conversation is Agent's. */
 export const agentHere = (): boolean => {

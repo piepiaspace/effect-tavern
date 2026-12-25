@@ -10,7 +10,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { useContext, createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { manuscriptTab } from "./manuscript.ts"
-import { flushDesk } from "./chat-pages.ts"
+import { flushDesk, withDeskLock } from "./chat-pages.ts"
 import { editCard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { edit } from "./tabs.ts"
@@ -405,12 +405,16 @@ const openDraft = async (id: string, failed: (error: unknown) => void) => {
       receiptId ? { summary: draft.summary, id: receiptId } : undefined,
     )
   }
-  if (draft.openedCard) return show(draft.openedCard)
-  if (stale) return notify.error(t("chat.conflictWrite"))
-  const apply = async () => {
-    const { card, receipt } = await applyDraft(id)
-    await show(card, receipt?.receipt.id)
+  if (draft.openedCard) {
+    await withDeskLock(() => show(draft.openedCard!))
+    return
   }
+  if (stale) return notify.error(t("chat.conflictWrite"))
+  const apply = () =>
+    withDeskLock(async () => {
+      const { card, receipt } = await applyDraft(id)
+      await show(card, receipt?.receipt.id)
+    })
   if (!draft.base) return apply()
   const baseCard = registry.get(cards).find((c) => c.id === draft.base!.card)
   const label = (baseCard && cardTitle(baseCard)) || draft.title || draft.base.card

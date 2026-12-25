@@ -13,8 +13,10 @@ import {
   putPack,
   putPersona,
   putRouting,
+  saveCard,
   send,
   toggleAsset,
+  wholeCard,
 } from "../src/wire.ts"
 import { clear, dismiss } from "../src/story-events.ts"
 import { error, openStreams, stage, type Wire } from "../src/turn-state.ts"
@@ -524,5 +526,27 @@ test("a preview is not sent while a story's persona pick is on its way", async (
   held.resolve(Response.json({ story: { ...storyRow, persona: "monk", updated: 0, turns: 0, last: null } }))
   await Promise.all([write, read])
   assert.deepEqual(order, ["picked", "preview"])
+  nextStream = undefined
+})
+
+test("wholeCard waits for an in-flight saveCard before reading the card back", async () => {
+  const held = Promise.withResolvers<Response>()
+  const order: string[] = []
+  nextStream = (url, init) => {
+    if (init?.method === "PUT" && url === "/api/cards/ferry/whole") return held.promise
+    if (url === "/api/cards/ferry/whole") {
+      order.push("read")
+      return Response.json({ card: { id: "ferry", title: "夜渡" }, rev: "r2" })
+    }
+    throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`)
+  }
+  const write = saveCard({ id: CardId.make("ferry"), title: "夜渡" } as never, "r1")
+  const read = wholeCard("ferry")
+  await flush()
+  assert.equal(order.length, 0)
+  order.push("saved")
+  held.resolve(Response.json({ cards: [], rev: "r2" }))
+  const [rev, whole] = await Promise.all([write, read])
+  assert.deepEqual([rev, whole.rev, order], ["r2", "r2", ["saved", "read"]])
   nextStream = undefined
 })

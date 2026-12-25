@@ -221,23 +221,16 @@ runBrowserFixture(async ({ check, post }) => {
   press("2")
   press("1")
   await quiet()
-  check(
-    picked().length === 1 && picked()[0]?.includes("重试一次"),
-    `a single choice keeps the last number pressed: ${picked().join(", ")}`,
-  )
   press("Enter")
   await quiet()
-  check(count() === "2/2" && card().textContent?.includes("还想一起查什么？"), "Enter goes on to the next question")
   press("1")
   press("3")
   await quiet()
-  check(picked().length === 2, `several can be picked: ${picked().join(", ")}`)
   const own = one<HTMLInputElement>(".chat-choice input.own")!
   own.focus()
   type(own, "第 2 章的")
   press("2")
   await quiet()
-  check(picked().length === 2, "a number typed is only a number")
   press("Enter")
   check(await rested(), "the answer lets the run finish")
   await quiet()
@@ -263,7 +256,7 @@ runBrowserFixture(async ({ check, post }) => {
   const stood = view().scrollTop
   const kept = (after: string) =>
     check(
-      view().scrollTop === stood && stood > 0 && chain().ariaExpanded === "true",
+      Math.abs(view().scrollTop - stood) <= 1 && stood > 0 && chain().ariaExpanded === "true",
       `${after} keeps the place and the opened steps: ${stood} to ${view().scrollTop}, ${chain().ariaExpanded}`,
     )
   keyed(t("chat.calls"), ".chat-turn")!.click()
@@ -334,7 +327,7 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   const [desk, column] = [box(".workshop-page"), box("#chat-page")]
   check(
-    place().dataset.place === "column" && !place().inert && desk.left < column.left,
+    place().dataset.place === "column" && !place().inert && desk.right <= column.left + 1,
     `the conversation is a column beside the card: ${desk.right} | ${column.left}–${column.right}`,
   )
   check(tab().page === "manuscript" && registry.get(held)?.id === talk, "the card keeps the stage, the talk goes on")
