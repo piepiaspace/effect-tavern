@@ -50,6 +50,7 @@ test("texts are named apart, quotes told from pastes, and each called by its fir
 
 test("a file is read as UTF-8 text by its kind, and anything else refused", async () => {
   assert.deepEqual(await readTextFile(new File(["id: 旧卡\r\n"], "Old.YML")), {
+    name: "Old.YML",
     mediaType: "text/yaml",
     text: "id: 旧卡\n",
   })

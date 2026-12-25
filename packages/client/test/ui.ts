@@ -7,7 +7,7 @@
 // console fails it (test/diagnostics.ts). CHROME names the binary when it is not the system's own. Fixtures named as arguments run alone:
 // `bun test/ui.ts test/back.tsx`.
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
@@ -30,6 +30,7 @@ import { app } from "../../server/src/listener.ts"
 import { tavern } from "../../server/src/tavern.ts"
 import { BUILT, buildBrowserFixtures } from "./build-browser.ts"
 import { companionHost } from "./companion-host.ts"
+import { joinBytes, PNG_SIGNATURE, pngChunk } from "./png.ts"
 import type {
   FixtureResultPayload,
   MediaControlCommand,
@@ -58,7 +59,6 @@ export type FixtureEntry = [
 ]
 
 const ferryDir = resolve(import.meta.dirname, "../../../samples/ferry")
-const encoder = new TextEncoder()
 
 // ── Card bundles: the pictures reach the page through the real `/__media/<sha256>.<ext>` route ──
 
@@ -87,32 +87,6 @@ const ferryZip = async (): Promise<Uint8Array> => {
 }
 let ferryZipBytes: Promise<Uint8Array> | undefined
 
-const crcTable = (() => {
-  const table = new Uint32Array(256)
-  for (let i = 0; i < 256; i++) {
-    let c = i
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[i] = c >>> 0
-  }
-  return table
-})()
-
-const crc32 = (bytes: Uint8Array): number => {
-  let c = 0xffffffff
-  for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
-
-const pngChunk = (type: string, data: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(12 + data.byteLength)
-  const view = new DataView(out.buffer)
-  view.setUint32(0, data.byteLength)
-  out.set(encoder.encode(type), 4)
-  out.set(data, 8)
-  view.setUint32(8 + data.byteLength, crc32(out.subarray(4, 8 + data.byteLength)))
-  return out
-}
-
 /** A 16x10 24-bit RGB PNG of one colour (`naturalWidth === 16, naturalHeight === 10`): a colour per file keeps each
  *  file's hash, and so its `/__media/` URL, its own. */
 const png = ([r, g, b]: readonly [number, number, number]): Uint8Array => {
@@ -131,20 +105,12 @@ const png = ([r, g, b]: readonly [number, number, number]): Uint8Array => {
     raw[base] = 0 // filter: None
     for (let x = 0; x < width; x++) raw.set([r, g, b], base + 1 + x * 3)
   }
-  const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  const chunks = [
-    sig,
+  return joinBytes([
+    PNG_SIGNATURE,
     pngChunk("IHDR", ihdr),
     pngChunk("IDAT", new Uint8Array(deflateSync(raw))),
     pngChunk("IEND", new Uint8Array(0)),
-  ]
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0))
-  let at = 0
-  for (const c of chunks) {
-    out.set(c, at)
-    at += c.byteLength
-  }
-  return out
+  ])
 }
 
 const decodePathSafe = (raw: string): string => {
@@ -838,11 +804,19 @@ type Page = {
 }
 /** What a fixture asks the browser to do as a person would (`POST /__input`): a real left click at a point of the
  *  page, which reaches whatever document is under it (a card view's sandboxed frame included), a key pressed where the
- *  focus is, or the window resized. */
+ *  focus is, the window resized, or files carried over the page from outside it as the system's file manager does: the
+ *  names are `files`' keys and their bytes base64, and the browser itself says what each one's type is. */
 export type InputCommand =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
   | { readonly kind: "key"; readonly key: keyof typeof KEYS }
   | { readonly kind: "size"; readonly width: number; readonly height: number }
+  | {
+      readonly kind: "drag"
+      readonly type: "dragEnter" | "dragOver" | "drop"
+      readonly x: number
+      readonly y: number
+      readonly files: Readonly<Record<string, string>>
+    }
 
 const KEYS = { Escape: { code: "Escape", windowsVirtualKeyCode: 27 } } as const
 
@@ -970,6 +944,18 @@ async function openPage(
           { ...cmd, deviceScaleFactor: 1, mobile: options.mobile },
           sessionId,
         )
+        return
+      }
+      if (cmd.kind === "drag") {
+        const { type, x, y } = cmd
+        const dir = mkdtempSync(join(downloads, "..", "drag-")) // of the browser's profile, and gone with it
+        const files = Object.entries(cmd.files).map(([name, bytes]) => {
+          const path = join(dir, name)
+          writeFileSync(path, Buffer.from(bytes, "base64"))
+          return path
+        })
+        const data = { items: [], files, dragOperationsMask: 1 }
+        await cdp("Input.dispatchDragEvent", { type, x, y, data }, sessionId)
         return
       }
       if (cmd.kind === "key") {
