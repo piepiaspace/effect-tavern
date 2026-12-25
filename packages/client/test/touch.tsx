@@ -158,6 +158,17 @@ const run = async () => {
   check(pre && pre.scrollWidth > pre.clientWidth, "the fence is wider than the column, so it scrolls sideways")
   check(pre && getComputedStyle(pre).overscrollBehaviorX === "contain", "the fence keeps its sideways scroll")
 
+  // the composer's rise, written at every frame its box grows, restyles what draws by it and no turn of the story
+  const column = document.querySelector<HTMLElement>(".scroll")!
+  const lift = (el: Element, part?: string) => getComputedStyle(el, part).getPropertyValue("--lift")
+  const risen = [column, column.parentElement!].map((el) => [el, el.style.getPropertyValue("--lift")] as const)
+  for (const [el] of risen) el.style.setProperty("--lift", "40px")
+  check(
+    lift(column.querySelector("section")!) === "0px" && lift(column.parentElement!, "::after") === "40px",
+    "the composer's rise reaches its fade and stays out of the story",
+  )
+  for (const [el, was] of risen) el.style.setProperty("--lift", was)
+
   // the Inspect page: its panes are read and copied from, their keys stay keys
   openPage({ inspect: NodeId.make(2) })
   check(await until(() => document.querySelector(".inspect .pane.node")), `the Inspect page opens: ${at()}`)

@@ -8,7 +8,7 @@ import type { JSX } from "@solidjs/web"
 import { type createFileInputController, FileInput, FileInputDropzone } from "@ui-sdk/solid/file-input"
 import { type TextEditorAdapter, textFieldAdapter } from "@ui-sdk/solid/trigger-menu"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
-import { type Accessor, createSignal, onSettled, Show, untrack } from "solid-js"
+import { type Accessor, createSignal, omit, onSettled, Show, untrack } from "solid-js"
 import type { LoadText } from "./attachment-wire.ts"
 import { autosize } from "./autosize.ts"
 import { composerTexts } from "./composer-texts.ts"
@@ -41,6 +41,16 @@ const StripKey = (props: { label: string; onClick: () => void; children: JSX.Ele
     {props.children}
   </Tip>
 )
+
+/** A row of the tray (reader.css): one that is always mounted opens and closes by `closed`, out of reach while it is. */
+export const TrayItem = (props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "inert"> & { closed?: boolean }) => {
+  const rest = omit(props, "class", "closed", "children")
+  return (
+    <div {...rest} class={["tray-item", { closed: !!props.closed }, props.class]} inert={!!props.closed}>
+      <div class="tray-clip">{props.children}</div>
+    </div>
+  )
+}
 
 export const ComposerBox = (props: {
   class?: JSX.ClassValue
@@ -80,6 +90,8 @@ export const ComposerBox = (props: {
   /** The whole of a text a line sent before brought back into the box. */
   load: LoadText
   boxRef?: (el: HTMLTextAreaElement) => void
+  /** The hand is in the line, or has left it. A finger is in it from its press: the browser would give the focus only
+   *  once the tap is over, and what opens by it would start that much late. */
   onFocus?: (on: boolean) => void
   /** A key the surface takes for itself: true when it did. */
   onKey?: (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }, composing: boolean) => boolean
@@ -123,6 +135,15 @@ export const ComposerBox = (props: {
       }}
       onFocus={() => props.onFocus?.(true)}
       onBlur={() => props.onFocus?.(false)}
+      onPointerDown={(e) => {
+        if (e.pointerType === "touch") props.onFocus?.(true)
+      }}
+      onPointerUp={(e) => {
+        if (e.pointerType === "touch") e.currentTarget.focus()
+      }}
+      onPointerCancel={(e) => {
+        if (document.activeElement !== e.currentTarget) props.onFocus?.(false) // it was a scroll
+      }}
       onCompositionStart={ime.compositionStart}
       onCompositionEnd={ime.compositionEnd}
       onKeyDown={(e) => {
@@ -201,7 +222,7 @@ export const ComposerBox = (props: {
           <div class="tray">
             <Show when={props.revising}>
               {(r) => (
-                <div class="tray-item revise">
+                <TrayItem class="revise">
                   <div class="strip-line">
                     <button
                       type="button"
@@ -218,12 +239,12 @@ export const ComposerBox = (props: {
                       <Close />
                     </StripKey>
                   </div>
-                </div>
+                </TrayItem>
               )}
             </Show>
             <Show when={props.next}>
               {(n) => (
-                <div class="tray-item next" data-parked={n().parked ? "" : undefined}>
+                <TrayItem class="next" data-parked={n().parked ? "" : undefined}>
                   <div class="strip-line">
                     <Waiting aria-hidden="true" />
                     <span class="state">{t(n().parked ? "composer.nextParked" : "composer.next")}</span>
@@ -240,14 +261,14 @@ export const ComposerBox = (props: {
                       <Close />
                     </StripKey>
                   </div>
-                </div>
+                </TrayItem>
               )}
             </Show>
             {props.tray}
             <Show when={props.texts.length > 0}>
-              <div class="tray-item">
+              <TrayItem>
                 <TextCards of={props.texts} load={props.load} expand={texts.expand} remove={texts.drop} />
-              </div>
+              </TrayItem>
             </Show>
             {props.chips}
           </div>

@@ -10,7 +10,7 @@ import { createSignal, flush, onSettled, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { storyText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
-import { ComposerBox } from "./composer-box.tsx"
+import { ComposerBox, TrayItem } from "./composer-box.tsx"
 import {
   addInvocation,
   backspaceInvocation,
@@ -245,7 +245,7 @@ export const Composer = () => {
         tray={
           // the note to the narrator: its own box in a strip, there only while it is in use (#117); × closes it, Escape
           // on an empty one too
-          <div class={{ "tray-item": true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
+          <TrayItem closed={!toNarratorOn()}>
             <div class="strip-line note">
               <span class="tag">{t("composer.noteTag")}</span>
               <textarea
@@ -274,12 +274,12 @@ export const Composer = () => {
                 <Close />
               </button>
             </div>
-          </div>
+          </TrayItem>
         }
         chips={
           <>
             <Show when={selected().length > 0}>
-              <div class="tray-item">
+              <TrayItem>
                 <div class="tray-chips">
                   <For each={selected()} keyed={(i) => i.resourceId}>
                     {(item) => (
@@ -299,12 +299,11 @@ export const Composer = () => {
                     )}
                   </For>
                 </div>
-              </div>
+              </TrayItem>
             </Show>
             <Show when={keys().length > 0}>
-              <div
-                class={{ "tray-item": true, closed: !formatOpen() }}
-                inert={!formatOpen()}
+              <TrayItem
+                closed={!formatOpen()}
                 onFocusIn={() => setFormatFocus(true)}
                 onFocusOut={() => setFormatFocus(false)}
               >
@@ -322,7 +321,7 @@ export const Composer = () => {
                     )}
                   </For>
                 </div>
-              </div>
+              </TrayItem>
             </Show>
           </>
         }

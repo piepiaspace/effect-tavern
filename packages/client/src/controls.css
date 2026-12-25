@@ -12,7 +12,7 @@
   .checkpoint-pop,
   .snippets,
   .text-preview,
-  .attach-pop,
+  .attach-pop:not([data-presentation="sheet"]),
   .quote-pop,
   .popup-list:not([data-presentation="sheet"])
 ) {
@@ -63,6 +63,18 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+/* The face of every bottom sheet @ui-sdk presents, a dialog, a menu or a popover: its own rule adds size and corners.
+   A pull upward lifts it off the screen's edge (24px, and a phone's own bounce past that), so its surface goes on below
+   it: a border image, which neither the sheet's own scrolling clips nor its host scrolls to. It starts a pixel inside
+   the sheet: at a fraction of a pixel, two edges that only met would show the scrim between them as a line. */
+[data-slot$="-content"][data-presentation="sheet"] {
+  border: 0;
+  border-image: conic-gradient(var(--surface-3) 0 0) 0 0 1 / 0 0 calc(6rem + 1px) / 0 0 6rem;
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: var(--shadow-sheet);
+  outline: none;
 }
 /* prose over prose: opaque, for a WebView that does not blur behind a top-layer popover */
 :where(.chat-snapshot, .text-preview, .attach-pop) {

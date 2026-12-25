@@ -298,7 +298,7 @@ runBrowserFixture(async ({ check, post }) => {
     document.getElementById("root")!,
   )
   await quiet()
-  const formatTray = () => $(".composer .format-bar")!.parentElement!
+  const formatTray = () => $(".composer .format-bar")!.closest(".tray-item")!
   const format = () => $$(".composer .format-bar .format-key")
   const boxed = () => $(".composer .box")!.getBoundingClientRect()
   const rest = boxed()
@@ -312,6 +312,15 @@ runBrowserFixture(async ({ check, post }) => {
   check(
     format().length === 2 && formatTray().classList.contains("closed") && document.activeElement !== line(),
     "the format bar stays collapsed at rest before focus",
+  )
+  const finger = (type: string) =>
+    line().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch", pointerId: 7 }))
+  finger("pointerdown")
+  check(await until(() => !formatTray().classList.contains("closed")), "a finger opens the format bar as it presses")
+  finger("pointercancel")
+  check(
+    (await until(() => formatTray().classList.contains("closed"))) && document.activeElement !== line(),
+    "and a press that was a scroll gives it back",
   )
   await type("她说")
   check(

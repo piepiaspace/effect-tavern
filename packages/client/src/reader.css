@@ -45,7 +45,8 @@ body {
 
 /* Edge fade overlays over .scroll (avoids full-container mask-image compositor pass during streaming, #313). The panel
    is a stacking context of its own, so nothing in it (a card's dock drawer and its scrim) rises above a page that covers
-   the reader (.status-page). */
+   the reader (.status-page). The bottom one is .reader-body's, which holds the column and the composer it stands over,
+   and which lift.ts tells how far the box has risen. */
 .panel {
   position: relative;
   isolation: isolate;
@@ -53,28 +54,29 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  &::before,
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    pointer-events: none;
-    z-index: 1;
-  }
   &::before {
     top: 0;
     height: var(--head);
     background: linear-gradient(to bottom, var(--surface-1) max(0px, var(--head) - var(--gap-turn)), transparent 100%);
   }
-  &::after {
-    bottom: calc(var(--composer-box) + var(--composer-foot));
-    height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
-    background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
-  }
   &[data-covered="true"] {
     visibility: hidden;
     pointer-events: none;
   }
+}
+.panel::before,
+.reader-body::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.reader-body::after {
+  --lift: inherit;
+  bottom: calc(var(--composer-box) + var(--composer-foot));
+  height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
+  background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
 }
 .scroll {
   flex: 1;
@@ -265,6 +267,7 @@ section {
   box-shadow: var(--shadow-1);
   /* WebKit 17.5 / macOS 14.5 fallback without CSS Anchor Positioning */
   @supports not (position-area: top) {
+    --lift: inherit;
     position: absolute;
     inset: auto 0 calc(var(--composer-box) + var(--composer-foot) + var(--lift) + var(--space-3));
     margin: 0 auto;
@@ -910,14 +913,17 @@ a.btn {
       background: var(--surface-3);
     }
   }
-  /* A row of the tray opens from nothing, its own height unknown to anyone: the track goes 0fr to 1fr. */
+  /* A row of the tray opens from nothing, its own height unknown to anyone: the track goes 0fr to 1fr. The row's one
+     child is the clip (composer-box.tsx `TrayItem`), so what it holds, its step to the next row included, is laid out
+     whole from the first frame and only uncovered. It shows once most of its room is there, and goes before the room
+     does: seen earlier or later, it is a row cut in half. */
   .tray-item {
     flex: none;
     display: grid;
     grid-template-rows: 1fr;
     transition:
       grid-template-rows var(--dur-3) var(--ease),
-      opacity var(--dur-2) var(--ease),
+      opacity var(--dur-2) ease-out var(--dur-1),
       visibility var(--dur-3);
     @starting-style {
       grid-template-rows: 0fr;
@@ -927,14 +933,15 @@ a.btn {
       grid-template-rows: 0fr;
       opacity: 0;
       visibility: hidden;
+      transition:
+        grid-template-rows var(--dur-3) var(--ease) var(--dur-1),
+        opacity var(--dur-1) ease-out,
+        visibility 0s calc(var(--dur-1) + var(--dur-3));
     }
-    > * {
+    > .tray-clip {
+      min-width: 0;
       min-height: 0;
       overflow: hidden;
-      transition: margin var(--dur-3) var(--ease);
-      @starting-style {
-        margin-block: 0;
-      }
     }
   }
   .strip-line {
@@ -1029,7 +1036,7 @@ a.btn {
       color: var(--warn);
     }
   }
-  &:not(.compact) .tray-item:not(.closed) ~ .tray-item:not(.closed) > * {
+  &:not(.compact) .tray-item ~ .tray-item > .tray-clip > * {
     margin-top: var(--space-1);
   }
   .format-bar {
@@ -1045,7 +1052,7 @@ a.btn {
   }
   /* The story's (composer.tsx): `+`, the line and Send in one row, the tray's rows each a step above it. */
   &.compact {
-    .tray-item:not(.closed) > * {
+    .tray-clip > * {
       margin-bottom: var(--space-1);
     }
     .line-row {
@@ -1249,6 +1256,15 @@ a.btn {
 .attach-pop {
   width: min(24rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-1);
+  &[data-presentation="sheet"] {
+    width: 100%;
+    padding: var(--space-2) var(--space-2) max(var(--safe-bottom), var(--space-4));
+    border-radius: var(--smooth-card) var(--smooth-card) 0 0;
+    corner-shape: var(--corner);
+    :is(.attach-row, .attach-open) {
+      min-height: 44px;
+    }
+  }
   .scroller {
     margin: 0;
     padding: 0;
@@ -1550,7 +1566,7 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
    docks declare (shell-surfaces.tsx), the column kept to 42% of the panel and a band to 35dvh so the reader keeps its
    column and a phone's soft keyboard leaves it room. Its docks share it by weight (`frame.weight`, each one's
    flex-grow, set on it), each frame scrolling its own document: stacked in the side column, side by side in a band. */
-/* A dock sits above the reader's edge fades (.panel::before / ::after): the host paints nothing over a card's view. */
+/* A dock sits above the reader's edge fades (.panel::before, .reader-body::after): the host paints nothing over a card's view. */
 .frontend-dock {
   position: relative;
   z-index: 2;

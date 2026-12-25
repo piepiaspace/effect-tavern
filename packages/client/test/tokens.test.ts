@@ -6,7 +6,7 @@ import { join } from "node:path"
 
 const src = new URL("../src/", import.meta.url).pathname
 const defined = new Set(
-  [...readFileSync(join(src, "tokens.css"), "utf8").matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]),
+  [...readFileSync(join(src, "tokens.css"), "utf8").matchAll(/(--[a-z0-9-]+)\s*[:{]/g)].map((m) => m[1]), // or `@property`
 )
 const used = new Map<string, string>()
 for (const f of readdirSync(src)) {

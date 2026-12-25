@@ -12,7 +12,7 @@ import { cancelReviseLine } from "./chat-lines.ts"
 import { chatSettings } from "./chat-settings.ts"
 import { held, line, revision, running, stop } from "./chat-state.ts"
 import { ChatTools } from "./chat-tools.tsx"
-import { ComposerBox } from "./composer-box.tsx"
+import { ComposerBox, TrayItem } from "./composer-box.tsx"
 import { t } from "./i18n.ts"
 import { Close } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
@@ -115,19 +115,19 @@ export const ChatComposer = (props: {
         tray={
           <Show when={setup()}>
             {(where) => (
-              <div class="tray-item">
+              <TrayItem>
                 <div class="strip-line">
                   <button type="button" class="setup" onClick={() => openSettings(where())}>
                     {t(where() === "providers" ? "app.goProviders" : "app.goDefaultModel")}
                   </button>
                 </div>
-              </div>
+              </TrayItem>
             )}
           </Show>
         }
         chips={
           <Show when={draft().refs.length > 0}>
-            <div class="tray-item">
+            <TrayItem>
               <div class="tray-chips">
                 <For each={draft().refs} keyed={refKey}>
                   {(ref) => (
@@ -145,7 +145,7 @@ export const ChatComposer = (props: {
                   )}
                 </For>
               </div>
-            </div>
+            </TrayItem>
           </Show>
         }
         menu={(editor) => (

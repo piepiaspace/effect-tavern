@@ -244,8 +244,9 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  /* Bottom fade overlay over .scroll above the composer, matching RP .panel::after (#313). */
+  /* Bottom fade overlay over .scroll above the composer, matching the story's .reader-body::after (#313). */
   &:has(> .composer)::after {
+    --lift: inherit;
     content: "";
     position: absolute;
     inset-inline: 0;
@@ -297,6 +298,7 @@
   }
 }
 main.chat-flow {
+  --lift: inherit;
   max-width: var(--chat-measure);
   width: 100%;
   margin: 0 auto;

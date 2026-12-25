@@ -43,23 +43,9 @@
   line-height: var(--leading-body);
   border-radius: var(--smooth-dialog) var(--smooth-dialog) 0 0;
   corner-shape: var(--corner);
-  box-shadow: var(--shadow-sheet);
   outline: none;
   @media (width < 72rem) {
     padding-inline: var(--safe-left) var(--safe-right);
-  }
-  &[data-presentation="sheet"] {
-    overflow: visible;
-    /* Covers the gap rubber-band overscroll opens beneath the sheet when dragging upward (mirrors drawer-content). */
-    &::after {
-      content: "";
-      position: absolute;
-      top: 100%;
-      inset-inline: 0;
-      height: 6rem;
-      background: inherit;
-      pointer-events: none;
-    }
   }
   header {
     position: relative;
@@ -722,8 +708,6 @@
     padding-bottom: max(var(--safe-bottom), var(--space-4));
     border-radius: var(--smooth-card) var(--smooth-card) 0 0;
     corner-shape: var(--corner);
-    background: var(--surface-3);
-    box-shadow: var(--shadow-sheet);
     transition: opacity var(--dur-3) ease-out;
     .item,
     .menu-rail .p-row {

@@ -442,7 +442,10 @@ const run = async () => {
     const born = (await probeDock("TIDE"))?.born
     require(born !== undefined, "the tide dock tells its number")
     require(!key(), "a wide screen has no drawer key")
-    const fades = ["::before", "::after"].map((p) => Number(getComputedStyle(side()!.parentElement!, p).zIndex))
+    const fades = [
+      getComputedStyle(side()!.parentElement!, "::before"),
+      getComputedStyle(document.querySelector(".reader-body")!, "::after"),
+    ].map((s) => Number(s.zIndex))
     require(fades.every(
       (z) => Number(getComputedStyle(side()!).zIndex) > z,
     ), `the column stacks above the reader's edge fades, which never paint over a view (${fades.join(", ")})`)
