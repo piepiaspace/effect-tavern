@@ -4,7 +4,10 @@ import { createLift, liftOf } from "./lift.ts"
 /** Watch layout, including late prose layout and composer growth, independently of token arrival. */
 export const chatFollow = () => {
   let viewport!: HTMLDivElement
-  let box: HTMLElement | null = null
+  /** What stands over the foot of the page: the composer's box, and a question over it. */
+  const raised = new Set<HTMLElement>()
+  const top = (el: HTMLElement) => el.getBoundingClientRect().top
+  const over = () => [...raised].reduce<HTMLElement | null>((a, el) => (a && top(a) <= top(el) ? a : el), null)
   const rise = createLift()
   let following = true
   let lastGesture = -Infinity
@@ -30,6 +33,7 @@ export const chatFollow = () => {
     if (!viewport) return
     const hadPendingScroll = scrollFrame !== undefined
     cancelScrollFrame()
+    const box = over()
     // Read phase: capture all geometry before any scrollTop write to avoid forced sync layout.
     // The flow's foot grows with the box over it (chat.css), so what the box is about to add counts already.
     const grown = (box ? liftOf(viewport, box) : 0) - rise.now()
@@ -82,14 +86,14 @@ export const chatFollow = () => {
       cancelScrollFrame()
     }
   })
-  /** The composer's box, for as long as it is on the page. */
+  /** Something raised over the foot, for as long as it is on the page. */
   const under = (el: HTMLElement) => {
-    box = el
+    raised.add(el)
     const observer = new ResizeObserver(layout)
     observer.observe(el)
     return () => {
       observer.disconnect()
-      box = null
+      raised.delete(el)
       if (viewport.isConnected) layout()
     }
   }
@@ -127,7 +131,7 @@ export const chatFollow = () => {
           if (delta < 0 && gap > 0) pause()
           if (delta > 0 && gap < 40) following = true
           setAway(gap > 120)
-          rise.write(viewport, rise.read(viewport, box))
+          rise.write(viewport, rise.read(viewport, over()))
         })
       },
     },

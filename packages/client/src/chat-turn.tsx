@@ -16,7 +16,7 @@ import { ask } from "./controls.tsx"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { nameTable } from "./library.ts"
 import { read } from "./bridge.ts"
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { gutter } from "./viewport.ts"
 import { Compare } from "./chat-compare.tsx"
 import { replyText, summaryRows } from "./chat-view.ts"
@@ -119,7 +119,14 @@ export const TurnView = (props: {
       <Show when={!comparing() && statusText(props.turn)}>
         <div class="chat-fault" data-selectable role={props.turn.status === "failed" ? "alert" : undefined}>
           <Show when={props.turn.status === "failed" && props.turn.fault} fallback={statusText(props.turn)}>
-            {(fault) => <ChatFault fault={fault()} />}
+            {(fault) => (
+              <ChatFault
+                fault={fault()}
+                analyze={
+                  props.agent ? undefined : props.turn.run && `${props.turn.run.provider} / ${props.turn.run.model}`
+                }
+              />
+            )}
           </Show>
         </div>
       </Show>
@@ -179,6 +186,9 @@ export const TurnView = (props: {
                 >
                   <PopoverTitle class="sr-only">{t("chat.snapshot")}</PopoverTitle>
                   <Snapshot turn={props.turn} />
+                  <PopoverClose class="btn sm ghost steps" onClick={() => openCalls(id())}>
+                    {t("chat.viewSteps")}
+                  </PopoverClose>
                 </PopoverContent>
               </Popover>
             )}
@@ -217,18 +227,18 @@ export const TurnView = (props: {
             >
               <Copy />
             </button>
-            {/* An agent turn is read through its trace, and what its calls did stands: it is retried and copied; the
-                requests as sent, a reply written by hand and a turn dropped are the playground's. */}
+            <button
+              type="button"
+              class="icon"
+              aria-label={t("chat.calls")}
+              disabled={!props.turn.run}
+              onClick={() => openCalls(id())}
+            >
+              <Probe />
+            </button>
+            {/* What an agent turn's calls did stands, so it is retried and copied: a reply written by hand and a turn
+                dropped are the playground's. */}
             <Show when={!props.agent}>
-              <button
-                type="button"
-                class="icon"
-                aria-label={t("chat.calls")}
-                disabled={!props.turn.run}
-                onClick={() => openCalls(id())}
-              >
-                <Probe />
-              </button>
               <Tip
                 label={t("chat.drop")}
                 class="icon"

@@ -115,7 +115,7 @@ const cap = <T>(items: readonly T[], max = MAX_CHIPS): { readonly head: readonly
 })
 
 /** Normalize an op name from any surface spelling (`world.act`, `world_act`, `host.world.act`). */
-const opVerb = (raw: string): Key | undefined => {
+export const opVerb = (raw: string): Key | undefined => {
   const bare = raw.trim().replace(/^host\./, "")
   return VERB_OF_OP[bare] ?? VERB_OF_OP[bare.replaceAll("_", ".")]
 }
@@ -325,7 +325,7 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         orb: "solving",
         verb: "trace.worldStory",
         object: card(i["card"], names) ?? draftName(i["draft"], names),
-        ...(Array.isArray(o["cues"]) && { result: count("trace.cues", o["cues"].length) }),
+        ...(Array.isArray(o["cues"]) && o["cues"].length > 0 && { result: count("trace.cues", o["cues"].length) }),
       }
     case "code_run": {
       // The script's own calls into the host, translated to human verbs; unknown op names are skipped.
@@ -351,12 +351,65 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
     }
     case "read_output":
       return { orb: "searching", verb: "trace.readOutput" }
+    case "ask_user":
+      return { orb: "listening", verb: "trace.askUser" }
     case "diagnostics_incident":
     case "diagnostics_messages":
       return { orb: "searching", verb: "trace.diagnostics" }
     default:
       return { orb: "working", verb: "trace.tool", object: call.name }
   }
+}
+
+/** What a finished passage of work did, said as done: one phrase a kind of work, in the order first done. Only what
+ *  went through is claimed; a page of a long result read on is part of the call that made it. */
+const DONE: Readonly<Record<string, Key>> = {
+  docs_list: "digest.docs",
+  docs_search: "digest.docs",
+  docs_read: "digest.docs",
+  catalog_search: "digest.catalog",
+  catalog_inspect: "digest.catalog",
+  config_read: "digest.configRead",
+  config_propose: "digest.configPropose",
+  receipts_list: "digest.receipts",
+  receipts_undo: "digest.undo",
+  cards_list: "digest.cardsRead",
+  cards_read: "digest.cardsRead",
+  cards_validate: "digest.cardsValidate",
+  cards_draft: "digest.cardsDraft",
+  cards_discard: "digest.cardsDiscard",
+  prompt_preview: "digest.promptPreview",
+  world_act: "digest.world",
+  world_holds: "digest.world",
+  world_patch: "digest.world",
+  world_story: "digest.world",
+  code_run: "digest.codeRun",
+  ask_user: "digest.askUser",
+  diagnostics_incident: "digest.diagnostics",
+  diagnostics_messages: "digest.diagnostics",
+}
+const CHANGED: Record<TargetKind, Key> = {
+  routing: "digest.changedRouting",
+  provider: "digest.changedProvider",
+  persona: "digest.changedPersona",
+  hat: "digest.changedHat",
+  pack: "digest.changedPack",
+  card: "digest.changedCard",
+}
+const DIGEST = 3
+export const digest = (
+  calls: readonly Pick<ChatLiveToolCall, "name" | "input" | "status">[],
+): { readonly done: readonly Phrase[]; readonly more: number } => {
+  const said = new Map<string, Phrase>()
+  for (const { name, input, status } of calls) {
+    if (status !== "completed" || name === "read_output") continue
+    const kind = name === "config_apply" ? rec(rec(input)["target"])["kind"] : undefined
+    const key = name === "config_apply" ? (isKind(kind) ? CHANGED[kind] : "digest.changed") : DONE[name]
+    const phrase: Phrase = key ? { key } : { key: "digest.tool", params: { name } }
+    said.set(key ?? name, phrase)
+  }
+  const { head, more } = cap([...said.values()], DIGEST)
+  return { done: head, more }
 }
 
 /** What the run is doing now, for the line beside the orb. */

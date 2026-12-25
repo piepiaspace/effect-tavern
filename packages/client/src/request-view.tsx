@@ -27,6 +27,7 @@ import {
   Warning,
   Write,
 } from "./icons.tsx"
+import { ConditionParts } from "./condition-parts.tsx"
 import { WrapMark } from "./controls.tsx"
 import { pattern, regions, textOf } from "./inspect.ts"
 import {
@@ -97,11 +98,6 @@ export const Marked = (props: { text: string; q: string }) => {
       )}
     </For>
   )
-}
-
-const formatActual = (v: unknown): string => {
-  if (v === undefined) return "—"
-  return JSON.stringify(v) ?? "—"
 }
 
 const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string => {
@@ -181,31 +177,7 @@ export const SourceDetailCard = (props: {
         </Show>
       </div>
       <Show when={props.source.whenDetails?.length}>
-        <div class="flex flex-col gap-1">
-          <For each={props.source.whenDetails} keyed={false}>
-            {(d) => (
-              <div
-                class={{
-                  "flex items-baseline flex-wrap gap-2 py-1 px-2 rounded-base bg-alpha-1 text-caption": true,
-                  "opacity-60": !!d().skipped,
-                }}
-              >
-                <span
-                  class={!d().skipped ? (d().passed ? "text-ok font-bold" : "text-danger font-bold") : undefined}
-                  aria-hidden="true"
-                >
-                  {d().skipped ? "–" : d().passed ? "✓" : "✗"}
-                </span>
-                <span class="font-mono">{d().expr}</span>
-                <Show when={!d().skipped}>
-                  <span class="text-ink-3 font-mono">
-                    {t("promptTree.actualValue", { v: formatActual(d().actual) })}
-                  </span>
-                </Show>
-              </div>
-            )}
-          </For>
-        </div>
+        <ConditionParts parts={props.source.whenDetails!} />
       </Show>
       <Show when={props.excerpt !== undefined}>
         <pre class="rv-excerpt scroller">{hasRawDiff() && showRaw() ? props.source.rawText : props.excerpt}</pre>

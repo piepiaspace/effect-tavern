@@ -14,14 +14,15 @@ import { ImportCardDialog } from "../src/cards.tsx"
 import { OpenDraft } from "../src/chat-surfaces.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
+import { flushDesk } from "../src/workshop-desk.ts"
 import { close, onKey, open } from "../src/pages.ts"
 import { registry } from "../src/atom.ts"
 import { providers, routing } from "../src/library.ts"
 import { toolless } from "./fixtures.ts"
 import { draftSettings } from "../src/chat-lines.ts"
-import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
-import { select } from "../src/tabs.ts"
-import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
+import { activeOf, draftKeyOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
+import { DELAY } from "../src/card-desk.ts"
+import { ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { due, quiet, tracked, until } from "./settle.ts"
@@ -654,33 +655,33 @@ const run = async () => {
     "a manual entry with a blank condition still waits",
   )
 
-  // handing over saves the desk, then leaves the line in an agent draft's composer, unsent
+  // handing over leaves the line in an agent draft's composer beside the workshop, unsent; the desk is saved as it goes
   await openRow("微醺")
   await type(t("prompts.condition"), "喝了两杯以后")
   await press("关闭")
-  const handedFrom = activeOf(registry.get(tabs)).id
   const beforeHandOver = requests.length
   document.querySelector<HTMLButtonElement>(".prompt-hand-over")?.click()
-  check(await until(() => pg() === "chat"), "handing over opens a free chat")
   await quiet()
-  const chatTab = activeOf(registry.get(tabs))
-  const line = registry.get(homeDrafts)[chatTab.id]?.text ?? ""
-  check(tipsy()?.condition === "喝了两杯以后", "the desk is saved before the card is handed over")
+  const handed = activeOf(registry.get(tabs))
+  const line = registry.get(homeDrafts)[draftKeyOf(handed)]?.text ?? ""
+  check(pg() === "manuscript" && handed.beside === "draft", "handing over keeps the workshop on the stage")
   check(
     line.includes("盐道") &&
       line.includes("made") &&
       line.includes("微醺：喝了两杯以后") &&
       line.includes(`霜降：${t("prompts.unwritten")}`) &&
       !line.includes("渐渐熟稔时") &&
-      registry.get(draftSettings)[chatTab.id]?.mode === "agent",
+      registry.get(draftSettings)[draftKeyOf(handed)]?.mode === "agent",
     `the draft names the card and its waiting entries, for an agent: ${line}`,
   )
   check(
-    chatTab.chat === "draft" && !requests.slice(beforeHandOver).some((r) => r.startsWith("POST")),
+    !requests.slice(beforeHandOver).some((r) => r.startsWith("POST")),
     `nothing is sent on its own: ${requests.slice(beforeHandOver).join(", ")}`,
   )
-  await select(handedFrom)
-  check(await until(() => pg() === "manuscript"), "the workshop stands where it was")
+  check(
+    (await flushDesk()) === true && tipsy()?.condition === "喝了两杯以后",
+    "the desk is saved before a line beside it goes out",
+  )
 
   // Switch back to Tab 1 to test conflict / reread / preview / Back / Escape / export / delete
   await press("卡面与开场")

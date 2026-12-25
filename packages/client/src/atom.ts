@@ -79,7 +79,7 @@ export const selector = <K extends number | string>(source: () => K | null | und
 }
 
 const parentKey = (parent: number | null): string => (parent === null ? "root" : String(parent))
-const sameItems = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
+export const sameItems = <T>(a: readonly T[] | undefined, b: readonly T[]): boolean =>
   !!a && a.length === b.length && a.every((x, i) => x === b[i])
 
 /** Per-parent sibling lookup backed by a keyed projection so adding a child under P wakes only readers of P. */

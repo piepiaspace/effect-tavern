@@ -2,12 +2,25 @@ import { beforeAll, test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { lineOf } from "../src/prompt-draft.ts"
-import { activeOf, focus, homeDrafts, isHome, page, setHomeDraft, tabs, focusCard } from "../src/tab-state.ts"
+import {
+  activeOf,
+  besideDraft,
+  conversationOf,
+  draftKeyOf,
+  focus,
+  homeDrafts,
+  isHome,
+  page,
+  setHomeDraft,
+  tabs,
+  focusCard,
+} from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
-import { sendFirst } from "../src/chat-pages.ts"
-import { held, failure } from "../src/chat-state.ts"
-import { draftSettings, setDraftSettings, lines, setLine } from "../src/chat-lines.ts"
+import { sendFirst, talkBeside } from "../src/chat-pages.ts"
+import { failure, held, running, sendLine } from "../src/chat-state.ts"
+import { draftSettings, dropLine, setDraftSettings, lines, setLine } from "../src/chat-lines.ts"
 import { card } from "../src/card-view.ts"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { log, working } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
@@ -25,7 +38,20 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import assert from "node:assert/strict"
 import { backOf, browse, close, editCard, onDelete, open, openStory, pick, showCard, toHome } from "../src/pages.ts"
 import { createReading, reading } from "../src/reading.ts"
-import { add, CAP, home, remove, restore, scroll, select, shed, unread } from "../src/tabs.ts"
+import {
+  add,
+  CAP,
+  home,
+  openChatTab,
+  openStoryTab,
+  remove,
+  restore,
+  scroll,
+  select,
+  shed,
+  unread,
+} from "../src/tabs.ts"
+import { workshopDesk } from "../src/workshop-desk.ts"
 import { makeStoryRow } from "./fixtures.ts"
 /** The sidebar's depth as these tests read it: the shelf, or a space past it (a card's workspace, the chat space). */
 const layerOf = () =>
@@ -423,6 +449,93 @@ test("chat stays beneath the workshop on Back, reload and removal of the edited 
     [{ id: chat }],
   )!.list[0]
   assert.deepEqual([inspected.chat, inspected.page, inspected.under], [chat, calls, []])
+})
+
+test("a conversation or a story opens in the tab already on it, else in one of its own", async () => {
+  const chat = StoryId.make(90)
+  await add()
+  const from = tab()
+  await openChatTab(chat)
+  const own = tab()
+  assert.deepEqual([own.page, own.chat, own.story, own.under], ["chat", chat, null, []])
+  assert.ok(ids().includes(from.id) && own.id !== from.id)
+  await openStoryTab(StoryId.make(2))
+  const reader = tab()
+  assert.deepEqual([reader.page, reader.story, reader.chat, reader.card], ["reader", 2, null, "b"])
+  const strip = ids()
+  await openChatTab(chat)
+  assert.equal(tab().id, own.id)
+  open("settings")
+  await openStoryTab(StoryId.make(2))
+  await openChatTab(chat)
+  assert.deepEqual([tab().id, tab().page, tab().under], [own.id, "chat", []])
+  assert.deepEqual(ids(), strip)
+})
+
+test("a talk beside the workshop is a place of its own: the tab's address, line and Back stay as they were", async () => {
+  await add("chat")
+  const { id } = tab()
+  setHomeDraft(id, lineOf("自己的话"))
+  await editCard(CardId.make("b"))
+  talkBeside("看看这张卡")
+  assert.deepEqual(
+    [tab().page, tab().chat, tab().beside, conversationOf(tab())],
+    ["manuscript", "draft", "draft", "draft"],
+  )
+  assert.equal(draftKeyOf(tab()), besideDraft(id))
+  assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡")
+  assert.equal(registry.get(draftSettings)[besideDraft(id)]?.mode, "agent")
+  talkBeside("看看这张卡")
+  assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡", "handed over twice, said once")
+  // a reload brings the talk back with what is typed in it, apart from the tab's own
+  const saved = {
+    ...tab(),
+    draft: lineOf("自己的话"),
+    aside: { draft: lineOf("看看这张卡"), settings: { mode: "agent" } },
+  }
+  const back = restore(JSON.stringify({ tabs: [saved], active: 0 }), null, [{ id: CardId.make("b") }])!.list[0]
+  assert.equal(conversationOf(back), "draft")
+  assert.deepEqual(
+    [back.id, draftKeyOf(back)].map((key) => registry.get(homeDrafts)[key]?.text),
+    ["自己的话", "看看这张卡"],
+  )
+  assert.equal(registry.get(draftSettings)[draftKeyOf(back)]?.mode, "agent")
+  close()
+  assert.deepEqual([tab().page, draftKeyOf(tab()), registry.get(homeDrafts)[id]?.text], ["chat", id, "自己的话"])
+  await remove(id)
+  assert.equal(registry.get(homeDrafts)[besideDraft(id)], undefined)
+})
+
+test("a waiting line beside the workshop goes once the card is saved, and is unsent again when it could not be", async () => {
+  const chat = StoryId.make(90)
+  const serve = globalThis.fetch
+  const sent: string[] = []
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/chats") return Response.json([])
+    if (!url.includes("/commands")) return serve(url)
+    sent.push(url)
+    return Response.json({ code: "no-model", message: "No model" }, { status: 409 })
+  }) as typeof fetch
+  try {
+    await openChatTab(chat)
+    await editCard(CardId.make("b"))
+    registry.set(held, { id: chat, log: L.of<ChatTurn>(), revision: null, settings: {}, inherited: null })
+    workshopDesk.flush = () => Promise.resolve(false)
+    await sendLine(lineOf("等着的"))
+    assert.deepEqual([sent.length, registry.get(lines)[chat]?.text], [0, "等着的"])
+    dropLine(chat)
+    const saved = Promise.withResolvers<boolean>()
+    workshopDesk.flush = () => saved.promise
+    const going = sendLine(lineOf("等着的"))
+    assert.deepEqual([sent.length, registry.get(running)], [0, true])
+    saved.resolve(true)
+    await going
+    assert.equal(sent.length, 1)
+  } finally {
+    delete workshopDesk.flush
+    dropLine(chat)
+    globalThis.fetch = serve
+  }
 })
 
 test("first send survives a tab switch and never takes over the new tab", async () => {

@@ -1,6 +1,6 @@
 /* Workshop (workshop.tsx): card list and fixed-viewport card manuscript desk. */
 .workshop-page > header {
-  @media (width < 72rem) {
+  @container stage (width < 60rem) {
     flex-wrap: wrap;
     height: auto;
     min-height: calc(var(--topbar) + var(--safe-top));

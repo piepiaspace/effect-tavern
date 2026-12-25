@@ -1,4 +1,13 @@
-import { CardId, HatId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  CardId,
+  HatId,
+  ModelId,
+  PackId,
+  ProductId,
+  ProviderId,
+  RunId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
 // Dedicated suites own full flows for Swipe (swipe.tsx), system back (back.tsx), CheckpointControl & PromptsTab
@@ -31,6 +40,10 @@ import { Sidebar } from "../src/side.tsx"
 import { InstallKeys } from "../src/install-keys.tsx"
 import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
 import { LoopbackPrefs } from "../src/loopback.tsx"
+import { ChatChoiceCard } from "../src/chat-choice-card.tsx"
+import type { Ask } from "../src/chat-state.ts"
+import { ApprovalCard } from "../src/chat-surfaces.tsx"
+import { CompanionKey } from "../src/workshop-companion.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts, notify } from "../src/toast.tsx"
@@ -1628,6 +1641,82 @@ const run = async () => {
     "InputsTab modal updates snippet channel via Segment and saves",
   )
   closeInp()
+
+  // what the assistant asks of the player, and its key in the workshop (test/companion.tsx has their flow)
+  const asking = <Q extends Ask["question"]>(question: Q) => ({
+    ask: question.kind,
+    runId: RunId.make("run"),
+    question,
+  })
+  const offered = (id: string, label: string) => ({ id, label })
+  const askHost = document.createElement("div")
+  document.body.append(askHost)
+  const closeAsks = render(
+    () => (
+      <>
+        <CompanionKey line={() => "这张卡"} />
+        <ChatChoiceCard
+          ask={asking({
+            kind: "choice",
+            toolCallId: "ask",
+            items: [
+              {
+                id: "pov",
+                question: "用第几人称？",
+                options: [offered("one", "第一人称"), offered("three", "第三人称")],
+              },
+              {
+                id: "mood",
+                question: "什么氛围？",
+                multiSelect: true,
+                options: [offered("rain", "雨夜"), offered("fog", "江雾")],
+              },
+            ],
+          })}
+        />
+        <ApprovalCard
+          ask={asking({
+            kind: "approval",
+            toolCallId: "apply",
+            op: "config.apply",
+            title: "Apply",
+            because: "mutatesAsset",
+            input: { target: { kind: "routing", id: "routing" }, revision: "r", changes: [], summary: "换回默认模型" },
+          })}
+        />
+      </>
+    ),
+    askHost,
+  )
+  await quiet()
+  checkAllNamed()
+  const asks = await agent.act({
+    steps: [
+      { ref: "用第几人称？", action: "setValue", args: ["three"] },
+      { ref: t("chat.choice.own"), action: "setValue", args: ["贴近她"] },
+      { ref: t("chat.choice.next"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    asks.ok && askHost.querySelector(".chat-choice .question")?.textContent === "什么氛围？",
+    `a question is answered through the bridge: ${JSON.stringify(asks)}`,
+  )
+  const both = await agent.act({
+    steps: ["雨夜", "江雾"].map((ref) => ({ ref, action: "setChecked", args: [true] })),
+  })
+  await quiet()
+  check(
+    both.ok && askHost.querySelectorAll('.chat-choice [aria-checked="true"]').length === 2,
+    `several options stand checked: ${JSON.stringify(both)}`,
+  )
+  for (const label of ["chat.mode.agent", "chat.deny", "chat.approveAll", "chat.approve"] as const)
+    check(
+      agent.snapshot().some((e) => e.label === t(label) && e.actions.includes("press")),
+      `${label} answers the bridge`,
+    )
+  closeAsks()
+  askHost.remove()
   inpHost.remove()
 
   // UpdateDialog: opens over a stand-in app host, keeps .modal-body padding, names every control, and tracks states.

@@ -16,3 +16,7 @@ export const failureText = (f: Failure): string => {
   }
   return f.body || f.message
 }
+
+/** An upstream's refusal on one line, for a row that only names the stage: the status and what it said. */
+export const failureBrief = (f: Pick<Failure, "status" | "message" | "body">): string =>
+  [f.status === undefined ? t("app.noResponse") : `HTTP ${f.status}`, f.message || f.body].filter(Boolean).join(" · ")

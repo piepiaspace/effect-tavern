@@ -1,6 +1,7 @@
 import { turnSearch } from "./turn-search.ts"
 // The free chat sidebar switches conversations. All management belongs to the same sheet as a card's stories.
 import { createMemo, createSignal, For, latest, Show } from "solid-js"
+import { sameItems } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
 import { chatRows } from "./chat-rows.ts"
@@ -15,8 +16,13 @@ import { t } from "./i18n.ts"
 /** What a conversation is called (stories.ts `called`), else that it has no name yet. */
 export const chatName = (r: Pick<ChatRow, "title" | "first">): string => called(r) ?? t("chat.untitled")
 
+/** An analysis never started: a conversation bound to a failed turn with nothing asked in it is not one to come back
+ *  to (its turn's own key opens it again). The one being read stays, and the manager lists them all. */
+const unvoiced = (r: ChatRow) => !!r.incident && r.turns === 0 && !r.busy
+
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
-  const rows = read(chatRows)
+  const all = read(chatRows)
+  const rows = createMemo(() => all().filter((r) => !unvoiced(r)), { equals: sameItems })
   const space = read(tabs)
   return (
     <button
@@ -46,10 +52,11 @@ export const ChatSpace = (props: {
   inert: boolean
   leaveFor: (go: () => unknown) => Promise<void>
 }) => {
-  const rows = read(chatRows)
+  const all = read(chatRows)
   const strip = read(tabs)
   const pg = read(page)
   const on = () => activeOf(strip()).chat
+  const rows = createMemo(() => all().filter((r) => !unvoiced(r) || r.id === on()), { equals: sameItems })
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())
   const turns = turnSearch()
@@ -58,7 +65,7 @@ export const ChatSpace = (props: {
     setHits(new Map())
     turns.run(text, searchChats, setHits)
   }
-  const shown = createMemo(() => arranged(rows()).filter((r) => matches(r, q(), hits())))
+  const shown = createMemo(() => arranged(rows()).filter((r) => matches(r, q(), hits())), { equals: sameItems })
   return (
     <section class="pane chat-space" aria-label={t("chat.space")} hidden={props.hidden} inert={props.inert}>
       <div class="chat-space-head">

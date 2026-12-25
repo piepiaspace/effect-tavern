@@ -207,7 +207,7 @@ const onCard = (
     if (valid() && (registry.get(card)?.id !== id || reread()))
       await wire.fetchTabCard({ ...target, page: "card" }, valid)
     if (valid() && tab() === target) {
-      if (workshop) workshopTarget = { id, ...workshop }
+      if (workshop) aimWorkshop({ id, ...workshop })
       open(page)
     }
   })
@@ -228,6 +228,12 @@ export type WorkshopTab = (typeof WORKSHOP_TABS)[number]
 type DraftUndo = { id: string; summary: string }
 type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
 let workshopTarget: WorkshopTarget | undefined
+/** Counts the ways into the workshop that name a card: a draft opened onto the card already on the desk is read too. */
+export const workshopVisits = Atom.make(0).pipe(Atom.keepAlive)
+const aimWorkshop = (target: WorkshopTarget): void => {
+  workshopTarget = target
+  registry.update(workshopVisits, (n) => n + 1)
+}
 export const takeWorkshopTarget = (id: CardId): WorkshopTarget => {
   const target = workshopTarget
   workshopTarget = undefined

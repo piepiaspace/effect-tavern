@@ -47,7 +47,7 @@ import { drawn, path, prose, siblingsOf } from "./reading-line.ts"
 import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
-import { activeOf, page, tabs } from "./tab-state.ts"
+import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
 import { chatRows, fetchChats } from "./chat-rows.ts"
 import {
   CardPage,
@@ -457,7 +457,7 @@ export const App = () => {
           <Home />
         </Show>
         <LazyPage>
-          <Show when={activeOf(strip()).chat !== null}>
+          <Show when={conversationOf(activeOf(strip())) !== null}>
             <ChatPage />
           </Show>
           <Show when={pg() === "card"}>

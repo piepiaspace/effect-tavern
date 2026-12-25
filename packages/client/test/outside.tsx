@@ -53,7 +53,10 @@ runBrowserFixture(async ({ check }) => {
         refreshes++
         return Response.json({})
       case "/receipts/r1":
-        return Response.json({ receipt: { summary: "update" }, standing: undos ? "undone" : "undoable" })
+        return Response.json({
+          receipt: { summary: "update", targetKind: "routing", targetId: "routing" },
+          standing: undos ? "undone" : "undoable",
+        })
       case "/receipts/r1/undo":
         undos++
         return Response.json({ receipt: { targetKind: "routing", targetId: "routing" } })

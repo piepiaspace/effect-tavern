@@ -54,7 +54,7 @@ const snapshotRows = (run: ChatRunSnapshot | undefined, names: Names): readonly 
     : []
 
 const count = (v: number) => v.toLocaleString("en-US")
-const span = (ms: number): string => {
+export const elapsed = (ms: number): string => {
   if (ms < 1000) return t("chat.elapsed", { ms: Math.round(ms) })
   const s = ms / 1000
   if (s < 60) return t("trace.seconds", { s: s < 10 ? s.toFixed(1) : Math.round(s) })
@@ -70,7 +70,14 @@ export const summaryRows = (
   const say = (key: string, label: Key, ...parts: (string | false | undefined)[]) =>
     rows.push({ key, label, value: parts.filter(Boolean).join(t("chat.sum.sep")) })
   const s = turn.stats
-  if (s) say("time", "chat.sum.time", span(s.ms), t("chat.sum.requests", { n: s.steps }))
+  if (s)
+    say(
+      "time",
+      "chat.sum.time",
+      elapsed(s.ms),
+      t("chat.sum.requests", { n: s.steps }),
+      (s.waitMs ?? 0) >= 1000 && t("chat.sum.waited", { time: elapsed(s.waitMs!) }),
+    )
   const calls = turn.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
   if (calls.length) {
     const failed = calls.filter((c) => c.status === "failed").length
@@ -80,7 +87,7 @@ export const summaryRows = (
       "chat.set.tools",
       t("chat.sum.calls", { n: calls.length }),
       failed > 0 && t("chat.sum.failed", { n: failed }),
-      ms >= 1000 && span(ms),
+      ms >= 1000 && elapsed(ms),
     )
   }
   if (s) {

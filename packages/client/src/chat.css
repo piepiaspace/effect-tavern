@@ -130,6 +130,42 @@
 .chat-page[inert] {
   visibility: hidden;
 }
+/* Beside the card in the workshop (workshop-companion.tsx): a column of the stage, the card laid out in what is left;
+   under 72rem a drawer over it. The page is a stage of its own width there, so what follows the stage follows it. */
+.chat-page:is([data-place="column"], [data-place="drawer"]) {
+  container: stage / inline-size;
+  inset-inline-start: auto;
+  background: var(--surface-1);
+  &:focus {
+    outline: none;
+  }
+}
+.stage-card:has(> .chat-page[data-place="column"]:not([inert])) {
+  > .workshop-page {
+    inset-inline-end: var(--companion);
+    container: stage / inline-size;
+  }
+}
+.chat-page[data-place="column"] {
+  width: var(--companion);
+  background: var(--surface-2);
+}
+.chat-page[data-place="drawer"] {
+  z-index: 4;
+  width: min(26rem, 100% - var(--space-6));
+  box-shadow: var(--shadow-2);
+  transition: translate var(--dur-4) var(--ease); /* seen at once as it opens: it takes the focus */
+  &[inert] {
+    translate: 100% 0;
+    box-shadow: none;
+    transition:
+      translate var(--dur-4) var(--ease),
+      visibility 0s var(--dur-4);
+  }
+}
+.chat-page[data-place="column"] > .chat-main::after {
+  background: linear-gradient(to top, var(--surface-2) var(--lift), transparent 100%);
+}
 .chat-main {
   position: relative;
   isolation: isolate;
@@ -287,7 +323,7 @@ main.chat-flow {
   }
 }
 /* A run as rows: what it is, what it came to. The comparison's columns and a turn's summary both read it. */
-:is(.version-col, .chat-snapshot) .snap {
+:is(.version-col, .chat-snapshot, .chat-evidence) .snap {
   margin: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -416,7 +452,13 @@ main.chat-flow {
   padding: var(--space-3) max(var(--space-5), var(--safe-right)) var(--space-6) max(var(--space-5), var(--safe-left));
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  justify-content: flex-start;
+  gap: var(--space-4);
+  > * {
+    flex: none;
+    padding-bottom: 0;
+    overflow: visible;
+  }
   > .none {
     margin: auto;
     color: var(--ink-3);
@@ -459,7 +501,6 @@ main.chat-flow {
 .chat-turn .run-line {
   text-align: start;
 }
-.chat-incident,
 .chat-calls .sums,
 .chat-failure {
   display: flex;
@@ -469,10 +510,68 @@ main.chat-flow {
   color: var(--ink-2);
   font-size: var(--text-footnote);
 }
+/* The failed turn a conversation is about: one line under the head, its evidence unfolded where nothing is asked yet. */
 .chat-incident {
-  padding: var(--space-1) var(--space-5);
-  justify-content: center;
+  flex: none;
+  width: 100%;
+  max-width: var(--chat-measure);
+  margin: 0 auto;
+  padding: 0 max(var(--space-5), var(--safe-right)) 0 max(var(--space-5), var(--safe-left));
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  .bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+  }
+  .head {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-sm);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    text-align: start;
+    > span:first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .phase {
+      flex: none;
+      color: var(--ink-3);
+    }
+    .caret {
+      flex: none;
+      width: 12px;
+      height: 12px;
+      color: var(--ink-3);
+      transition: rotate var(--dur-2) var(--ease);
+    }
+    &[aria-expanded="true"] .caret {
+      rotate: 180deg;
+    }
+  }
+}
+.chat-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 40dvh;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  margin-block: var(--space-1) var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
   background: var(--alpha-1);
+  .refused {
+    margin: 0;
+    color: var(--warn);
+    overflow-wrap: anywhere;
+  }
 }
 .chat-failure {
   color: var(--warn);
@@ -501,6 +600,10 @@ main.chat-flow {
   dd {
     overflow-wrap: anywhere;
   }
+  .steps {
+    margin-block-start: var(--space-2);
+    margin-inline-start: calc(-1 * var(--space-2));
+  }
 }
 .chat-calls {
   .sums {
@@ -514,9 +617,83 @@ main.chat-flow {
     color: var(--ink-2);
     overflow-wrap: anywhere;
   }
-  .chat-call h2 {
-    flex-wrap: wrap;
-    overflow-wrap: anywhere;
+  /* a step is a line: what it asked for, what it took */
+  .chat-call {
+    min-width: 0;
+    + .chat-call {
+      margin-block-start: calc(-1 * var(--space-3));
+    }
+    > .head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-half) var(--space-3);
+      width: 100%;
+      min-height: var(--control);
+      padding: var(--space-1) var(--space-2);
+      border-radius: var(--radius);
+      text-align: start;
+      color: var(--ink-2);
+      font-size: var(--text-footnote);
+      transition: background-color var(--dur-1) var(--ease);
+      @media (hover: hover) {
+        &:hover {
+          background: var(--ghost-hover);
+        }
+      }
+      .name {
+        flex: none;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .summary {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .count {
+        color: var(--ink-3);
+      }
+      .sums {
+        margin-inline-start: auto;
+        color: var(--ink-3);
+      }
+      .amiss {
+        color: var(--warn);
+      }
+      .caret {
+        flex: none;
+        width: 12px;
+        height: 12px;
+        color: var(--ink-3);
+        transition: rotate var(--dur-2) var(--ease);
+      }
+      &[aria-expanded="true"] .caret {
+        rotate: 180deg;
+      }
+    }
+    > .step {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      padding: var(--space-1) var(--space-2) var(--space-4);
+      .row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--ink-3);
+        font-size: var(--text-caption);
+      }
+    }
+  }
+  /* what the window left out ends here */
+  .cut-line {
+    margin: 0;
+    text-align: center;
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -1252,6 +1429,267 @@ main.chat-flow {
     background: none;
     box-shadow: none;
     padding: 0;
+  }
+}
+/* What the player answered, once a call has its word: a line where the card was. */
+.chat-decided {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+  overflow-wrap: anywhere;
+  svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-block-start: 0.2em;
+  }
+}
+/* A question to the player, standing on the composer's box and as wide: it rises with the box, and the page's foot
+   grows by both (chat-follow.ts), so the last words can always be read above it. */
+.chat-choice {
+  position: absolute;
+  z-index: 3;
+  inset: auto anchor(--composer right) calc(anchor(--composer top) + var(--space-2)) anchor(--composer left);
+  max-height: min(26rem, 46dvh);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-composer);
+  font-size: var(--text-body);
+  &:focus {
+    outline: none;
+  }
+  > .ask {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .question {
+    margin: 0;
+    padding-inline: var(--space-2);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .answers {
+    display: flex;
+    flex-direction: column;
+  }
+  .option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background-color var(--dur-1) var(--ease);
+    @media (pointer: coarse) {
+      min-height: var(--control-lg);
+      align-items: center;
+    }
+    @media (hover: hover) {
+      &:hover {
+        background: var(--ghost-hover);
+      }
+    }
+    &:has([data-checked]) {
+      background: var(--alpha-1);
+    }
+    > :is(.radio, .checkbox) {
+      flex: none;
+      margin-block-start: 0.2em;
+    }
+    kbd {
+      flex: none;
+      align-self: center;
+      color: var(--ink-3);
+      font: inherit;
+      font-size: var(--text-caption);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .radio {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    background: var(--surface-1);
+    &[data-checked] {
+      background: var(--primary);
+      box-shadow: none;
+    }
+    .mark {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--primary-ink);
+    }
+  }
+  .words {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+  .about {
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+  }
+  .own {
+    flex: none;
+    width: 100%;
+    min-height: var(--control);
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--alpha-1);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-body);
+  }
+  > .row {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    .spacer {
+      flex: 1;
+    }
+    .count {
+      color: var(--ink-3);
+      font-size: var(--text-caption);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+/* A world tried by the assistant (chat-trace-world.tsx). */
+.world,
+.world-story {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  p {
+    margin: 0;
+  }
+  .aside {
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .names,
+  .knot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+  }
+  .chip {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--alpha-1);
+    color: var(--ink-2);
+    font-size: var(--text-caption);
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+}
+.world {
+  dt {
+    margin-block-end: var(--space-half);
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+  }
+  dd {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    > .changes {
+      width: 100%;
+    }
+  }
+}
+.world-story {
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  section[data-standing="left"] .knot strong {
+    color: var(--ink-2);
+  }
+  .divert {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+    padding-inline-start: var(--space-3);
+    > p {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-2);
+    }
+  }
+}
+/* What a script ran through its host. */
+.script-calls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-height: 22px;
+  }
+  .state {
+    color: var(--warn);
+  }
+  .took {
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+}
+.chat-status .took {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.chat-receipt .target {
+  min-width: 0;
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+  @media (hover: hover) {
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
   }
 }
 .chat-receipt:is([data-standing="undone"], [data-standing="missing"]) {

@@ -11,6 +11,7 @@ import { createContext, createMemo, createSignal, For, Match, Show, Switch, useC
 import { read } from "./bridge.ts"
 import {
   describe,
+  digest,
   EMPTY_INDEX,
   errorKey,
   type ChatIndex,
@@ -24,6 +25,7 @@ import { t } from "./i18n.ts"
 import {
   Card,
   Caret,
+  Chat,
   Clue,
   Cube,
   Edit,
@@ -107,6 +109,7 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   world_holds: Cube,
   world_patch: Cube,
   world_story: Cube,
+  ask_user: Chat,
   code_run: Play,
   read_output: Read,
   diagnostics_incident: Probe,
@@ -153,7 +156,7 @@ export { took }
 // ───────── The live line ─────────
 
 /** What the run is doing now, beside the orb. Only the verb shimmers; what it acts on stays still to be read. */
-export const NowLine = (props: { now: Now }) => {
+export const NowLine = (props: { now: Now; ms?: number }) => {
   const view = createMemo(
     (): { orb: Parameters<typeof Orb>[0]["state"]; verb: string; what?: string; more?: number; still?: boolean } => {
       const n = props.now
@@ -172,7 +175,9 @@ export const NowLine = (props: { now: Now }) => {
             more: n.more || undefined,
           }
         case "gated":
-          return { orb: "listening", verb: t("chain.confirmation"), what: t(n.line.verb), still: true }
+          return n.line.verb === "trace.askUser"
+            ? { orb: "listening", verb: t("chain.choosing"), still: true }
+            : { orb: "listening", verb: t("chain.confirmation"), what: t(n.line.verb), still: true }
         case "digesting": {
           const what = firstChip(n.line)
           return {
@@ -191,6 +196,14 @@ export const NowLine = (props: { now: Now }) => {
       </Show>
       <Show when={view().what}>{(what) => <span class="chip">{what()}</span>}</Show>
       <Show when={view().more}>{(more) => <span class="more">+{more()}</span>}</Show>
+      {/* a clock is looked at, never read out: the line announces what it is doing, not each second of it */}
+      <Show when={took(props.ms)}>
+        {(time) => (
+          <span class="took" aria-hidden="true">
+            {time()}
+          </span>
+        )}
+      </Show>
     </span>
   )
 }
@@ -238,6 +251,21 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
   )
 }
 export const amiss = (call: ChatLiveToolCall, names: Names) => (describe(call, names).amiss ? "" : undefined)
+
+/** What a finished passage of work did (chat-activity.ts `digest`), in one line. */
+export const Digest = (props: { calls: readonly ChatLiveToolCall[] }) => {
+  const said = createMemo(() => digest(props.calls), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) })
+  return (
+    <>
+      <span class="summary">
+        {said().done.length
+          ? said().done.map(phrase).join(t("chat.sum.sep"))
+          : t("chain.tried", { n: props.calls.length })}
+      </span>
+      <Show when={said().more}>{(more) => <span class="count">+{more()}</span>}</Show>
+    </>
+  )
+}
 
 /** The newest of a passage of work while it runs: a few lines, the latest at the bottom, nothing to press. */
 export const Ticker = (props: {
@@ -380,7 +408,7 @@ export const BatchRow = (props: {
 }
 
 /** A passage of the model's reasoning: its first words on one line, the whole of it as rich prose when opened. */
-export const ThinkRow = (props: { text: string; onExpand?: () => void }) => (
+export const ThinkRow = (props: { text: string; ms?: number; onExpand?: () => void }) => (
   <Collapsible
     class="chat-tool chat-thought"
     onOpenChange={(open) => {
@@ -393,6 +421,7 @@ export const ThinkRow = (props: { text: string; onExpand?: () => void }) => (
         <Caret class="caret" aria-hidden="true" />
       </span>
       <span class="what">{plain(props.text.trim().split("\n", 1)[0])}</span>
+      <Show when={took(props.ms)}>{(time) => <span class="took">{time()}</span>}</Show>
     </CollapsibleTrigger>
     <CollapsiblePanel class="body">
       <div class="chat-think" data-selectable>

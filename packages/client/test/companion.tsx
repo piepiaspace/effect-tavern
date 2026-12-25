@@ -1,0 +1,406 @@
+// Agent beside what it is asked about (#370), in the whole App over a real library and a scripted model
+// (companion-host.ts): a story's failed turn becomes a conversation in one step, which starts its own analysis only on
+// a connection that can answer; the way back finds the story's tab, or opens one; the assistant's questions are
+// answered from the keyboard; a page laid over the conversation gives its place back; and beside the workshop the
+// conversation is a column on a wide screen, a drawer on a narrow one, and reads the card as it stands on the desk.
+import { render } from "@solidjs/web"
+import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { App } from "../src/App.tsx"
+import { registry } from "../src/atom.ts"
+import { held, running } from "../src/chat-state.ts"
+import { t } from "../src/i18n.ts"
+import { cards } from "../src/library.ts"
+import { preloadPages } from "../src/page-chunks.ts"
+import { boot, editCard, openStory } from "../src/pages.ts"
+import { req } from "../src/route.ts"
+import { openSettings, section } from "../src/settings-navigation.ts"
+import { activeOf, page, tabs } from "../src/tab-state.ts"
+import { remove, select } from "../src/tabs.ts"
+import { log } from "../src/turn-state.ts"
+import type { Script } from "./companion-host.ts"
+import { runBrowserFixture } from "./fixture-runner.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
+import "../src/app.css"
+
+const FERRY = CardId.make("ferry")
+const one = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)
+const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector)
+const keyed = (label: string, within = "body") =>
+  [...document.querySelectorAll<HTMLButtonElement>(`${within} button`)].find(
+    (b) => b.checkVisibility() && (b.textContent?.trim() === label || b.getAttribute("aria-label") === label),
+  )
+const box = (selector: string) => one(selector)!.getBoundingClientRect()
+const press = (key: string) =>
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  el.value = value
+  el.dispatchEvent(new InputEvent("input", { bubbles: true }))
+}
+const tool = (name: string, input: unknown) => ({ text: "", toolCalls: [{ name, input, id: name }] })
+const QUESTIONS = {
+  items: [
+    {
+      id: "next",
+      question: "接下来怎么办？",
+      options: [
+        { id: "retry", label: "重试一次", description: "上游过载，过一会儿通常就好。", recommended: true },
+        { id: "switch", label: "换一个模型" },
+      ],
+    },
+    {
+      id: "check",
+      question: "还想一起查什么？",
+      multiSelect: true,
+      options: [
+        { id: "hat", label: "模板" },
+        { id: "pack", label: "写作包" },
+        { id: "card", label: "角色卡" },
+      ],
+    },
+  ],
+}
+const LANTERN = {
+  id: "lantern",
+  title: "守灯人",
+  fiction: [{ id: "keeper", text: "她守着灯。" }],
+  greetings: [],
+  lore: [],
+  guard: [],
+}
+/** A card with a world to try: a lamp lit once, and the storyline that waits for it. */
+const LAMP = {
+  id: "lamp",
+  title: "灯铺",
+  fiction: [{ id: "keeper", text: "掌柜在擦一盏铜灯。" }],
+  greetings: [{ text: "铺子里只点着一盏灯。" }],
+  lore: [],
+  guard: [],
+  state: {
+    schema: { type: "object", properties: { n: { type: "integer", minimum: 0, maximum: 3 } }, required: ["n"] },
+    initial: { n: 0 },
+  },
+  logic: "export function act(s) { return { state: { n: Math.min(3, s.n + 1) }, events: ['lit'] } }",
+  storybook: {
+    knots: [
+      {
+        id: "dark",
+        kind: "start",
+        title: "天黑",
+        brief: "灯还没亮。",
+        diverts: [{ to: "lit", when: { path: "/n", op: "gte", value: 1 } }],
+      },
+      { id: "lit", kind: "end", title: "灯亮", brief: "灯亮了。" },
+    ],
+  },
+}
+
+runBrowserFixture(async ({ check, post }) => {
+  /** Every write the page made, in order. */
+  const writes: string[] = []
+  const answers: Record<string, unknown>[] = []
+  const script = (next: Script) => post("/__fixture/script", { method: "POST", body: JSON.stringify(next) })
+  const input = (cmd: unknown) => post("/__input", { method: "POST", body: JSON.stringify(cmd) })
+  const send = async (path: string, body: BodyInit, story?: StoryId) => {
+    const res = await post("/api" + path, {
+      method: "POST",
+      body,
+      ...(story !== undefined && { headers: { "x-tavern-story": String(story) } }),
+    })
+    const text = await res.text()
+    if (!res.ok) throw new Error(`${path}: ${text}`)
+    return text
+  }
+  /** A story whose first turn the upstream turned down with `refuse`. */
+  const begun = async (refuse: number) => {
+    const { current } = JSON.parse(await send("/stories", JSON.stringify({ card: FERRY }))) as { current: StoryId }
+    await send("/", JSON.stringify({ kind: "greet" }), current)
+    await script({ refuse })
+    await send("/", JSON.stringify({ kind: "advance", input: { text: "上船。" } }), current)
+    return current
+  }
+  await send("/cards", await (await post("/__fixture/ferry.zip")).arrayBuffer())
+  await send("/cards", JSON.stringify(LAMP))
+  const stumbled = await begun(400)
+  const story = await begun(401)
+
+  globalThis.fetch = tracked((to, init) => {
+    const path = (typeof to === "string" ? to : to instanceof URL ? to.pathname : to.url).split("?")[0]
+    if (init?.method && init.method !== "GET") writes.push(`${init.method} ${path}`)
+    if (path.endsWith("/answers") && typeof init?.body === "string") answers.push(JSON.parse(init.body))
+    return post(to, init)
+  })
+  await req("PUT /personas/:id", { params: { id: "guest" }, payload: { name: "船客", text: "渡河。" } })
+  await Promise.all([boot(), preloadPages()]) // as main.tsx does
+  render(() => <App />, document.getElementById("root")!)
+  touch()
+  await openStory(story)
+  await quiet()
+
+  const tab = () => activeOf(registry.get(tabs))
+  const strip = () => registry.get(tabs).list
+  const asked = () => writes.filter((w) => /\/chats(\/\d+\/commands)?$/.test(w)).length
+  const rested = () => until(() => registry.get(held)?.log.head != null && !registry.get(running))
+
+  // ── a story refused by its connection: the evidence, and nothing sent to the connection that just refused it
+  const failed = registry.get(log).head!
+  const storyTab = tab().id
+  const analyzeKey = () => keyed(t("chat.incident"), `#node-${registry.get(log).head!}`)
+  check(one(`#node-${failed}`)?.innerText.includes("401"), "the failed turn says what the upstream said")
+  analyzeKey()!.click()
+  check(await until(() => one(".chat-incident")), "the failed turn opens as a conversation")
+  await quiet()
+  const incident = tab().chat
+  check(strip().length === 2 && tab().id !== storyTab, "it has a tab of its own")
+  check(
+    one(".chat-evidence")?.checkVisibility() && one(".chat-evidence")!.innerText.includes("401") && asked() === 0,
+    `a 401 stands as evidence and sends nothing: ${writes.join(", ")}`,
+  )
+  check(
+    one(".chat-incident .primary")?.textContent === t("app.goProviders"),
+    "the evidence leads to the provider that refused",
+  )
+
+  // ── back to the turn it is about, in the tab still open; asked again, the same conversation in the same tab
+  keyed(t("chat.backStory"))!.click()
+  check(await until(() => tab().id === storyTab && tab().page === "reader"), "back finds the story's own tab")
+  await quiet()
+  analyzeKey()!.click()
+  check(await until(() => tab().chat === incident), "asked again, the conversation already open is shown")
+  await quiet()
+  check(strip().length === 2 && asked() === 0, "no second tab, and still nothing sent")
+  one(".chat-incident .primary")!.click()
+  check(await until(() => registry.get(section) === "providers" && tab().page === "settings"), "one key to the setting")
+  await quiet()
+  history.back()
+  check(await until(() => tab().page === "chat"), "and back")
+  const chatTab = tab().id
+  await remove(storyTab)
+  await quiet()
+  keyed(t("chat.backStory"))!.click()
+  check(
+    await until(() => tab().story === story && tab().page === "reader"),
+    `a story whose tab was closed opens in one: ${JSON.stringify(tab())}`,
+  )
+  await quiet()
+  check(
+    strip().some((x) => x.id === chatTab && x.chat === incident) && box(`#node-${failed}`).top < innerHeight,
+    "beside the conversation, on the turn it is about",
+  )
+
+  // ── a turn an upstream merely stumbled on: the analysis starts itself, once, and asks the player
+  await script({
+    replies: [
+      { ...tool("diagnostics_incident", {}), reasoning: "先看故障记录。" },
+      tool("ask_user", QUESTIONS),
+      { text: "查完了。\n\n".repeat(40) },
+    ],
+  })
+  await openStory(stumbled)
+  await quiet()
+  analyzeKey()!.click()
+  check(
+    await until(() => one(".chat-choice")),
+    `the analysis starts itself and comes to its question: ${writes.join(", ")}`,
+  )
+  await quiet()
+  check(asked() === 1, `one line sent, once: ${writes.join(", ")}`)
+  const talk = registry.get(held)!.id
+  const card = () => one(".chat-choice")!
+  const picked = () => [...all('.chat-choice [aria-checked="true"]')].map((el) => el.closest(".option")!.textContent)
+  const count = () => card().querySelector(".count")?.textContent
+  const [ask, line] = [box(".chat-choice"), box(".chat-composer .box")]
+  check(
+    ask.bottom <= line.top && card().contains(document.activeElement),
+    `the question stands over the composer, with the focus: ${ask.top}–${ask.bottom} over ${line.top}`,
+  )
+  check(!picked().length && count() === "1/2", "nothing is picked beforehand")
+  press("Enter")
+  await quiet()
+  check(count() === "1/2", "Enter goes nowhere without an answer")
+  press("2")
+  press("1")
+  await quiet()
+  press("Enter")
+  await quiet()
+  press("1")
+  press("3")
+  await quiet()
+  const own = one<HTMLInputElement>(".chat-choice input.own")!
+  own.focus()
+  type(own, "第 2 章的")
+  press("2")
+  await quiet()
+  press("Enter")
+  check(await rested(), "the answer lets the run finish")
+  await quiet()
+  check(
+    JSON.stringify(answers.at(-1)?.answers) ===
+      JSON.stringify({ next: { selected: ["retry"] }, check: { selected: ["hat", "card"], freeText: "第 2 章的" } }),
+    `every question is answered in one reply: ${JSON.stringify(answers.at(-1))}`,
+  )
+  check(
+    !one(".chat-choice") && one(".chat-decided")?.textContent?.includes("重试一次"),
+    `one quiet line says what was picked: ${one(".chat-decided")?.textContent}`,
+  )
+
+  // ── a page over the conversation gives its place back
+  const view = () => one(".chat-main .scroll")!
+  const chain = () => one(".chat-chain > .head")!
+  view().dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }))
+  if (chain().ariaExpanded !== "true") chain().click()
+  await quiet()
+  view().scrollTop = 90
+  view().dispatchEvent(new Event("scroll"))
+  await quiet()
+  const stood = view().scrollTop
+  const kept = (after: string) =>
+    check(
+      Math.abs(view().scrollTop - stood) <= 1 && stood > 0 && chain().ariaExpanded === "true",
+      `${after} keeps the place and the opened steps: ${stood} to ${view().scrollTop}, ${chain().ariaExpanded}`,
+    )
+  keyed(t("chat.calls"), ".chat-turn")!.click()
+  check(await until(() => all(".chat-calls .chat-call").length === 3), "each request is a line")
+  await quiet()
+  keyed(t("common.back"), ".chat-calls")!.click()
+  await until(() => tab().page === "chat")
+  await quiet()
+  kept("the requests page")
+  openSettings("personas", "guest")
+  await until(() => registry.get(page) === "settings")
+  await quiet()
+  history.back()
+  await until(() => tab().page === "chat")
+  await quiet()
+  kept("the settings")
+
+  // ── what it tried is drawn: a world's act and storyline, the operations of a script, a prompt as it is assembled
+  await script({
+    replies: [
+      tool("world_act", { card: "lamp", state: { n: 0 }, action: { type: "light" }, node: 0 }),
+      tool("world_story", { card: "lamp", state: { n: 1 } }),
+      tool("code_run", { script: "return (await host.cards.list({})).cards.length" }),
+      tool("prompt_preview", { card: "lamp" }),
+      { text: "试过了。" },
+    ],
+  })
+  const say = async (text: string) => {
+    type(one<HTMLTextAreaElement>(".chat-composer textarea")!, text)
+    await quiet()
+    one(".chat-composer button[type=submit]")!.click()
+  }
+  await say("试试灯铺。")
+  check(await until(() => all(".chat-turn").length === 2 && !registry.get(running)), "the tries end")
+  await quiet()
+  const tried = () => [...all(".chat-turn")].at(-1)!
+  if (tried().querySelector(".chat-chain > .head")!.ariaExpanded !== "true")
+    tried().querySelector<HTMLElement>(".chat-chain > .head")!.click()
+  await quiet()
+  for (const row of tried().querySelectorAll<HTMLElement>(".chat-tool > .head")) row.click()
+  await until(() => tried().querySelector(".preview-meta"))
+  await quiet()
+  const drawn = (selector: string) => tried().querySelector<HTMLElement>(selector)?.innerText ?? ""
+  check(
+    drawn(".world").includes("light") && drawn(".world").includes("lit"),
+    `an act reads as what was done and what came of it: ${drawn(".world")}`,
+  )
+  check(
+    drawn(".world-story").includes("天黑") &&
+      drawn(".world-story").includes("灯亮") &&
+      drawn(".world-story").includes("1"),
+    `a storyline reads by its knots, each condition beside its value: ${drawn(".world-story")}`,
+  )
+  check(drawn(".script-calls").includes(t("trace.cardsList")), `a script lists what it ran: ${drawn(".script-calls")}`)
+  keyed(t("promptTree.preview"), ".preview-meta")!.click()
+  check(await until(() => tab().page === "prompt-tree"), "a previewed prompt opens in the Prompt Tree")
+  await quiet()
+  history.back()
+  await until(() => tab().page === "chat")
+  await quiet()
+
+  // ── beside the workshop: a column of its own, the card laid out in what is left
+  await editCard(FERRY)
+  await quiet()
+  const place = () => one("#chat-page")!
+  const key = () => one<HTMLButtonElement>('[aria-controls="chat-page"]')!
+  if (key().ariaExpanded !== "true") key().click()
+  await quiet()
+  const [desk, column] = [box(".workshop-page"), box("#chat-page")]
+  check(
+    place().dataset.place === "column" && !place().inert && desk.right <= column.left + 1,
+    `the conversation is a column beside the card: ${desk.right} | ${column.left}–${column.right}`,
+  )
+  check(tab().page === "manuscript" && registry.get(held)?.id === talk, "the card keeps the stage, the talk goes on")
+
+  // ── a line sent beside the card goes after the card's own unsaved words; a draft opens on the stage
+  await script({
+    replies: [tool("cards_draft", { card: LANTERN, summary: "守灯人的新卡" }), { text: "草稿好了。" }],
+  })
+  type(one<HTMLTextAreaElement>(".workshop-title")!, "夜渡")
+  const from = writes.length
+  await say("照这张卡写一个守灯人。")
+  check(await until(() => one(".chat-draft")), "the assistant leaves a draft")
+  check(await rested(), "and ends its turn")
+  await quiet()
+  const after = writes.slice(from)
+  const [saved, sent] = ["/cards/ferry", "/commands"].map((part) => after.findIndex((w) => w.includes(part)))
+  check(saved >= 0 && saved < sent, `the card is saved before the line goes: ${after.join(", ")}`)
+  keyed(t("chat.openDraft"), ".chat-draft")!.click()
+  check(
+    await until(() => one<HTMLTextAreaElement>(".workshop-title")?.value === "守灯人"),
+    "the draft opens as a card on the stage",
+  )
+  await quiet()
+  check(
+    registry.get(cards).some((c) => c.title === "守灯人") && !place().inert && registry.get(held)?.id === talk,
+    "the conversation stays beside it",
+  )
+
+  // ── a write is asked for; allowing the rest of them says so in the settings, and its receipt leads to what changed
+  const persona = { id: "guest", name: "船客", text: "渡河。" }
+  await script({
+    replies: [
+      tool("config_apply", {
+        target: { kind: "persona", id: "guest" },
+        revision: snapshotHash(persona),
+        changes: [{ path: "/name", from: persona.name, to: "摆渡客" }],
+        summary: "改名",
+      }),
+      { text: "改好了。" },
+    ],
+  })
+  await say("把船客改名。")
+  check(await until(() => keyed(t("chat.approveAll"), ".chat-ask")), "a write waits for a word")
+  await quiet()
+  keyed(t("chat.approveAll"), ".chat-ask")!.click()
+  check(await rested(), "allowed, the turn ends")
+  await quiet()
+  check(answers.at(-1)?.enableAutoApply === true, "one key allows the rest of this conversation")
+  check(await until(() => registry.get(held)?.settings.autoApply), "and the Run settings say so")
+  one(".chat-receipt .target")!.click()
+  check(
+    await until(() => tab().page === "settings" && registry.get(section) === "personas"),
+    "a receipt's title leads to what it changed",
+  )
+  await quiet()
+  history.back()
+  await until(() => tab().page === "manuscript")
+  await quiet()
+
+  // ── narrow: a drawer over the card, closed until asked for
+  await input({ kind: "size", width: 390, height: 800 })
+  await until(() => place().dataset.place === "drawer")
+  await quiet()
+  check(place().inert, "under 72rem it waits off the card")
+  key().focus()
+  key().click()
+  await quiet()
+  check(!place().inert && place().contains(document.activeElement), "its key draws it, with the focus")
+  await input({ kind: "key", key: "Escape" })
+  await until(() => place().inert)
+  await quiet()
+  check(place().inert && tab().page === "manuscript", "Escape closes the drawer and nothing under it")
+  check(document.activeElement === key(), "and the focus is back on its key")
+  await select(chatTab)
+  check(await until(() => tab().chat === incident && place().dataset.place === "stage"), "its own tab is as it was")
+})

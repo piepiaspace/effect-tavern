@@ -40,7 +40,8 @@ import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
 import { busy, chatRows, fetchChats, rowWith } from "./chat-rows.ts"
 import { newId } from "./id.ts"
-import { clearHomeDraft, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import { activeOf, clearHomeDraft, draftKeyOf, returnDraft, tabs } from "./tab-state.ts"
+import { flushDesk } from "./workshop-desk.ts"
 
 export type { Held }
 export interface Ask {
@@ -159,9 +160,9 @@ const checkRevision = (): void => {
 
 let reading: AbortController | null = null
 let generation = 0
-/** Before creation the request belongs to its draft tab. Switching readers must not cancel it. */
+/** Before creation the request belongs to its draft (tab-state.ts `draftKeyOf`). Switching readers must not cancel it. */
 type Opening = {
-  tab: number
+  from: number
   line: ChatDraft
   settings: ChatSettings
   opened: (id: StoryId) => boolean
@@ -281,8 +282,8 @@ const follow = async (
     if (first) {
       if (frame.kind === "error") refusedOpening = frame
       if (frame.kind === "created") {
-        const { tab, settings, opened } = first
-        opening.delete(tab)
+        const { from, settings, opened } = first
+        opening.delete(from)
         first = undefined
         const active = opened(frame.conversation)
         if (!active || !mine(gen)) {
@@ -312,12 +313,8 @@ const follow = async (
   }
   if (first) {
     deltas.cancel()
-    const { tab, line: sent } = first
-    opening.delete(tab)
-    const strip = registry.get(tabs)
-    const origin = strip.list.find((t) => t.id === tab)
-    if (origin && !registry.get(homeDrafts)[tab]) setHomeDraft(tab, sent)
-    if (strip.active === tab && origin?.chat === "draft") {
+    opening.delete(first.from)
+    if (returnDraft(first.from, first.line)) {
       registry.set(failure, refusedOpening ?? { code: "connectionLost", message: "" })
       setLiveStructural(null)
       registry.set(outgoing, null)
@@ -390,7 +387,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   landed() // a line sent and left behind is the server's to settle
   registry.set(held, null)
   if (to === "draft") {
-    const pending = opening.get(registry.get(tabs).active)
+    const pending = opening.get(draftKeyOf(activeOf(registry.get(tabs))))
     if (pending) registry.set(outgoing, { line: pending.line, revising: null })
     return
   }
@@ -425,9 +422,9 @@ export const reattach = (): Promise<void> => {
 /** The first line: the conversation opened in one step on the draft's settings; `opened` names it the moment the
  *  server has (the tab moves onto it then), before its turn has answered. */
 export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => boolean): Promise<void> => {
-  const tab = registry.get(tabs).active
-  if (opening.has(tab)) return Promise.resolve()
-  clearHomeDraft(tab)
+  const from = draftKeyOf(activeOf(registry.get(tabs)))
+  if (opening.has(from)) return Promise.resolve()
+  clearHomeDraft(from)
   generation++
   activeDeltas?.cancel()
   activeDeltas = null
@@ -435,8 +432,8 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   setLiveStructural(null)
   registry.set(held, null)
   const s = storedChatSettings(settings)
-  const first = { tab, line: draftOf(input), settings: s, opened }
-  opening.set(tab, first)
+  const first = { from, line: draftOf(input), settings: s, opened }
+  opening.set(from, first)
   registry.set(outgoing, { line: first.line, revising: null })
   const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
   return follow((emit, signal) => wire.openChat(body, emit, signal), first)
@@ -457,8 +454,20 @@ export const run = (cmd: ChatWireCommand, apart = false): Promise<void> => {
   return follow((emit, signal) => wire.command(h.id, guarded, emit, signal))
 }
 
-/** The line that waited, on its way. */
-export const sendLine = (line: ChatDraft): Promise<void> => run({ kind: "send", input: inputOf(line) }, true)
+/** The line that waited, on its way. Beside the workshop the card there is saved first; when that failed, or the reader
+ *  left meanwhile, the line is the conversation's unsent one again. */
+export const sendLine = async (line: ChatDraft): Promise<void> => {
+  const [id, saved] = [registry.get(held)?.id, flushDesk()]
+  if (saved && id !== undefined) {
+    const sent = { line, revising: null }
+    registry.set(outgoing, sent)
+    if (!(await saved) || registry.get(outgoing) !== sent) {
+      registry.update(outgoing, (o) => (o === sent ? null : o))
+      return refuseLine(id, sent)
+    }
+  }
+  return run({ kind: "send", input: inputOf(line) }, true)
+}
 
 export const stop = async (): Promise<void> => {
   const h = registry.get(held)

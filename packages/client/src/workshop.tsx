@@ -1,14 +1,14 @@
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
-import { askAssistant } from "./chat-pages.ts"
+import { talkBeside } from "./chat-pages.ts"
+import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
+import { workshopDesk } from "./workshop-desk.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
@@ -17,17 +17,7 @@ import { PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
-import {
-  added,
-  cardHoles,
-  cardOf,
-  manuscriptOf,
-  renameCardName,
-  same,
-  withCardName,
-  type Manuscript,
-  type Opening,
-} from "./manuscript.ts"
+import { added, cardHoles, renameCardName, withCardName, type Manuscript, type Opening } from "./manuscript.ts"
 import {
   close,
   editCard,
@@ -38,129 +28,24 @@ import {
   toReader,
   WORKSHOP_TABS,
   type WorkshopTab,
+  workshopVisits,
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { handOverLine } from "./prompt-parts.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
-import { cardDiagnostics } from "./response.ts"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { cards } from "./library.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
-import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
+import { cardFile, reloadAsset, onDownload, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
+import { CompanionKey, openCompanion } from "./workshop-companion.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
 
-export const DELAY = 800
-/** What the page has to say of its saves: nothing, unless one did not go through. */
-type Standing = { is: "clean" } | UnsavedStanding
 const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
-const standingOf = (e: unknown): Standing => {
-  const code = e instanceof Error && "code" in e ? e.code : undefined
-  if (code === "card-invalid") return { is: "refused", diagnostics: cardDiagnostics(e) }
-  return code === "card-changed" ? { is: "changed", diagnostics: cardDiagnostics(e) } : { is: "failed" }
-}
-
-/** One card on the desk. `read` is the card as this page read it, never moved: every save is that card with the
- *  manuscript written into it, so what the page does not show cannot drift however many saves there are. `shelf` is
- *  the card as the shelf holds it by this page's last save and `rev` its revision, which the next save is written
- *  from. A write waits `DELAY` for the next one; saves go one after another, each of the manuscript as it is by then.
- *  A save that would change nothing is not sent, so a page nothing was typed on never saves. `wrote` hears each write
- *  the shelf took, the one moment its checkpoint standing can move. */
-const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => void) => {
-  let [manuscript, shelf, rev] = [manuscriptOf(read), read, at]
-  // Keep the local manuscript baseline separate from the last acknowledged server value.
-  // Subsequent keystrokes must not undo changes incorporated while the previous PUT was in flight.
-  let acknowledged = read
-  /** `incoming` over `current`, the shelf's; a conflict is told by its place and what the shelf holds there. */
-  const reconcile = (base: Card, current: Card, incoming: Card) => {
-    const merged = threeWayMerge(
-      normalizedAsset("card", base),
-      normalizedAsset("card", current),
-      normalizedAsset("card", incoming),
-    )
-    if (!merged.ok)
-      throw Object.assign(new Error("card-changed"), {
-        code: "card-changed",
-        diagnostics: merged.conflicts.map(({ kind, path, ours }) => ({
-          rule: kind,
-          path,
-          message: typeof ours === "string" ? ours : (JSON.stringify(ours) ?? ""),
-        })),
-      })
-    return merged.value as unknown as Card
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let queue: Promise<boolean> = Promise.resolve(true)
-  let [failed, letGone, running] = [false, false, 0]
-  /** Now, not after the delay; true when the shelf holds what the page shows. `last`: on the way out of the window. */
-  const save = (last = false): Promise<boolean> => {
-    clearTimeout(timer)
-    timer = undefined
-    if (letGone) return Promise.resolve(true)
-    running++
-    return (queue = queue
-      .then(async () => {
-        if (letGone) return true
-        const next = cardOf(read, manuscript)
-        if (same(next, shelf)) {
-          if (failed) say({ is: "clean" }) // text put back as the shelf holds it takes the notice with it
-          failed = false
-          return true
-        }
-        try {
-          let candidate = shelf === acknowledged ? next : reconcile(shelf, acknowledged, next)
-          try {
-            rev = await saveCard(candidate, rev, last)
-          } catch (e) {
-            if (standingOf(e).is !== "changed") throw e
-            const fresh = await wholeCard(next.id)
-            candidate = reconcile(acknowledged, fresh.card, candidate)
-            rev = await saveCard(candidate, fresh.rev, last)
-          }
-          acknowledged = candidate
-          shelf = next
-          if (failed) say({ is: "clean" })
-          failed = false
-          wrote()
-        } catch (e) {
-          failed = true
-          say(standingOf(e))
-        }
-        return !failed
-      })
-      .finally(() => running--))
-  }
-  return {
-    read,
-    manuscript: () => manuscript,
-    write: (next: Manuscript) => {
-      manuscript = next
-      clearTimeout(timer)
-      timer = setTimeout(() => void save(), DELAY)
-    },
-    save,
-    async flush() {
-      let edited: Manuscript
-      do {
-        edited = manuscript
-        if (!(await save())) return false
-      } while (edited !== manuscript)
-      return true
-    },
-    settle: async () => {
-      await queue
-    },
-    clean: () => timer === undefined && running === 0 && !failed && same(cardOf(read, manuscript), shelf),
-    pause: () => (clearTimeout(timer), (timer = undefined)),
-    /** The page's text given up: what is on the shelf stands, and a save still waiting writes nothing. */
-    letGo: () => ((letGone = true), clearTimeout(timer), (timer = undefined)),
-  }
-}
-type Desk = ReturnType<typeof desk>
 
 const TAB_LABEL: Record<WorkshopTab, Key> = {
   card: "workshop.tabCard",
@@ -293,6 +178,9 @@ export const ManuscriptPage = () => {
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
   const [undoing, setUndoing] = createSignal(false)
+  const [locking, setLocking] = createSignal(false)
+  const [reloading, setReloading] = createSignal(false)
+  const locked = () => undoing() || locking() || reloading()
   let draftNotice: string | undefined
   const dismissDraft = () => {
     if (draftNotice) notify.dismiss(draftNotice)
@@ -333,7 +221,7 @@ export const ManuscriptPage = () => {
   }
   // the page is on a card (the tab's): read it whole; leaving it, for another card or another page, saves what is left
   createEffect(
-    () => [at(), activeId()] as const,
+    () => [at(), activeId(), workshopVisits()] as const,
     ([id]) => {
       if (id === null) return
       const owner: PageDesk = { id }
@@ -341,9 +229,11 @@ export const ManuscriptPage = () => {
       const { tab, draft } = takeWorkshopTarget(id)
       setTab(tab)
       setUndoing(false)
+      setReloading(opened()?.id === id)
       void wholeCard(id).then(
         (whole) => {
           install(owner, whole)
+          if (active === owner) setReloading(false)
           const d = owner.desk
           if (!d || !draft) return
           draftNotice = draft.id
@@ -353,12 +243,16 @@ export const ManuscriptPage = () => {
           })
         },
         () => {
-          if (active === owner) setOpened({ id, desk: null, card: null })
+          if (active === owner) {
+            setReloading(false)
+            setOpened({ id, desk: null, card: null })
+          }
         },
       )
       return () => {
         active = undefined
         said = { is: "clean" }
+        setReloading(false)
         // the toaster flushes, which an effect may not do
         queueMicrotask(() => {
           dismissDraft()
@@ -387,7 +281,7 @@ export const ManuscriptPage = () => {
   /** An edit: the manuscript moved on from the desk's own (the signal's read is one flush behind its write). */
   const write = (f: (m: Manuscript, card: Card) => Manuscript) => {
     const d = here()?.desk
-    if (!d || undoing()) return
+    if (!d || d !== active?.desk || locked()) return
     dismissDraft()
     const next = f(d.manuscript(), d.read)
     d.write(next)
@@ -426,14 +320,34 @@ export const ManuscriptPage = () => {
     const origin = activeOf(registry.get(tabs))
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
   }
+  const cardName = () => manuscript().title.trim() || t("workshop.untitled")
   const handOver = () => {
-    const d = here()?.desk
-    if (!d) return
-    void leave((id) => {
-      const m = d.manuscript()
-      void askAssistant(handOverLine(m.prompts, m.title.trim() || t("workshop.untitled"), id))
-    })
+    const id = here()?.id
+    if (id === undefined) return
+    talkBeside(handOverLine(manuscript().prompts, cardName(), id))
+    openCompanion()
   }
+  // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
+  const flushOpen = () => active?.desk?.flush() ?? Promise.resolve(true)
+  const lockOpen = async <T,>(run: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
+    if (locking()) return { ok: false }
+    blurField()
+    setLocking(true)
+    try {
+      if (!(await flushOpen())) return { ok: false }
+      return { ok: true, value: await run() }
+    } finally {
+      setLocking(false)
+    }
+  }
+  onSettled(() => {
+    workshopDesk.flush = flushOpen
+    workshopDesk.lock = lockOpen
+    return () => {
+      delete workshopDesk.flush
+      delete workshopDesk.lock
+    }
+  })
   /** The notice's way out: the page's text let go, the card read again as the shelf holds it. */
   const reread = () => {
     const owner = active
@@ -477,7 +391,7 @@ export const ManuscriptPage = () => {
   return (
     <Tabs
       class="status-page workshop-page"
-      inert={undoing()}
+      inert={locked()}
       value={tab()}
       onValueChange={(next) => {
         const to = WORKSHOP_TABS.find((k) => k === next)
@@ -502,6 +416,7 @@ export const ManuscriptPage = () => {
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
+                <CompanionKey line={() => t("workshop.companionLine", { card: cardName(), id: id() })} />
                 <CheckpointControl
                   kind="card"
                   id={id()}

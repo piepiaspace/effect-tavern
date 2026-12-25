@@ -378,14 +378,16 @@ export const importLink = (url: string, replace = false): Promise<ShelfCard> =>
 // way out of the window: sent `keepalive`, so it outlives the page, where the body is small enough to be allowed to.
 export const newCard = (title: string): Promise<ShelfCard> => shelved(req("POST /cards/new", { payload: { title } }))
 export const wholeCard = (id: string): Promise<RouteSuccess<"GET /cards/:id/whole">> =>
-  req("GET /cards/:id/whole", { params: { id } })
-export const saveCard = (card: Card, rev: string, last = false): Promise<string> =>
-  stage.wrote(
-    req("PUT /cards/:id/whole", { params: { id: card.id }, payload: { card, rev }, keepalive: last }).then((answer) => {
-      registry.set(cards, answer.cards)
-      return answer.rev
-    }),
+  writes.card.settle().then(() => req("GET /cards/:id/whole", { params: { id } }))
+export const saveCard = (card: Card, rev: string, last = false): Promise<string> => {
+  let next = rev
+  const put = () => req("PUT /cards/:id/whole", { params: { id: card.id }, payload: { card, rev }, keepalive: last })
+  return stage.wrote(
+    writes.card
+      .run(card.id, () => put().then((a) => (registry.set(cards, a.cards), (next = a.rev), undefined)))
+      .then(() => next),
   )
+}
 /** Gone from the shelf, together with its stories and local row. pages.ts `removeCard` cleans up open tabs. */
 export const removeCard = async (id: string): Promise<void> => {
   registry.set(cards, await req("DELETE /cards/:id", { params: { id } }))

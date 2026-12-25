@@ -1,6 +1,6 @@
 // JSON calls use TavernApi. Only the three event streams and the raw tool output live outside that contract.
 import type { ChatPatchPayload } from "@effect-tavern/runtime/src/api-chats.ts"
-import type { ChatWireAnswer, ChatFrame, ChatOpen, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatFrame, ChatOpen, ChatWireAnswer, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { NodeId, ObjectId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { responseError, streamLost } from "./response.ts"

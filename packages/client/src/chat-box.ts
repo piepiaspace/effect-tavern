@@ -1,6 +1,6 @@
-// The free chat's box as its composer works it, wherever it stands (Home, a draft, a conversation): what the active tab
-// has typed and not sent, the way it goes, and what may wait for the turn in flight. A conversation's line is its own; a
-// draft's, and Home's, is the tab's, so a line begun on Home carries into the draft.
+// The free chat's box as its composer works it, wherever it stands (Home, a draft, a conversation, beside the workshop):
+// what is typed and not sent, the way it goes, and what may wait for the turn in flight. A conversation's line is its
+// own; a draft's, and Home's, is the tab's (tab-state.ts `draftKeyOf`), so a line begun on Home carries into the draft.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import * as Atom from "./atom.ts"
@@ -10,31 +10,36 @@ import { sendFirst } from "./chat-pages.ts"
 import { held, line, revision, run, running, sendLine } from "./chat-state.ts"
 import { type ChatDraft, draftOf, emptyChatDraft, inputOf, isEmptyDraft } from "./prompt-draft.ts"
 import { joinTexts } from "./text-attachments.ts"
-import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import { activeOf, conversationOf, draftKeyOf, homeDrafts, setHomeDraft, type Tab, tabs } from "./tab-state.ts"
+import { flushDesk } from "./workshop-desk.ts"
+
+/** The conversation on the stage, and what its line is kept under while it has none. */
+const placeOf = (t: Tab) => ({ chat: conversationOf(t), key: draftKeyOf(t) })
+const place = () => placeOf(activeOf(registry.get(tabs)))
 
 export const box = Atom.make(
   (get): ChatDraft => {
-    const { id, chat } = activeOf(get(tabs))
-    return (typeof chat === "number" ? get(lines)[chat] : get(homeDrafts)[id]) ?? emptyChatDraft
+    const { chat, key } = placeOf(activeOf(get(tabs)))
+    return (typeof chat === "number" ? get(lines)[chat] : get(homeDrafts)[key]) ?? emptyChatDraft
   },
   { equals: (a, b) => a.text === b.text && a.attachments === b.attachments && a.refs === b.refs },
 )
 export const editBox = (patch: Partial<ChatDraft>): void => {
-  const { id, chat } = activeOf(registry.get(tabs))
+  const { chat, key } = place()
   const next = { ...registry.get(box), ...patch }
   if (typeof chat === "number") setLine(chat, next)
-  else setHomeDraft(id, next)
+  else setHomeDraft(key, next)
 }
 
-/** The active conversation's waiting line. */
+/** The conversation's waiting line. */
 export const waiting = Atom.make((get) => {
-  const { chat } = activeOf(get(tabs))
+  const chat = conversationOf(activeOf(get(tabs)))
   return typeof chat === "number" ? get(queued)[chat] : undefined
 })
 /** A line may wait: the conversation has its turn in flight, no line waits yet, and the box revises nothing. A draft's
  *  first line has no conversation to wait on until the server names it. */
 export const canWait = Atom.make(
-  (get) => typeof activeOf(get(tabs)).chat === "number" && get(running) && !get(waiting) && !get(revision),
+  (get) => typeof conversationOf(activeOf(get(tabs))) === "number" && get(running) && !get(waiting) && !get(revision),
 )
 
 /** A migrated turn may carry a note, which the box does not show: revising its line keeps it. */
@@ -43,11 +48,10 @@ const inputAsRevised = (turn: ChatTurn, draft: ChatDraft) => ({
   ...inputOf(draft),
 })
 
-/** Sends the box; with a run going on, leaves it to wait. False when nothing went. */
-export const sendBox = (): boolean => {
+const go = (): boolean => {
   const draft = registry.get(box)
   if (!filled(inputOf(draft))) return false
-  const { chat } = activeOf(registry.get(tabs))
+  const { chat } = place()
   if (typeof chat !== "number") {
     if (chat === "draft" && registry.get(running)) return false
     void sendFirst(inputOf(draft))
@@ -70,9 +74,26 @@ export const sendBox = (): boolean => {
   )
   return true
 }
+let saving = false
+/** Sends the box; with a run going on, leaves it to wait. False when nothing went. Beside a card with something unsaved
+ *  it goes once the card is saved, and stays in the box when that failed. */
+export const sendBox = (): boolean => {
+  if (saving || !filled(inputOf(registry.get(box)))) return false
+  const saved = registry.get(running) ? undefined : flushDesk() // a line that waits: chat-state.ts `sendLine`
+  if (!saved) return go()
+  const from = place()
+  saving = true
+  void saved
+    .then((ok) => {
+      const at = place()
+      if (ok && at.chat === from.chat && at.key === from.key) go()
+    })
+    .finally(() => (saving = false))
+  return true
+}
 
 const slot = () => {
-  const { chat } = activeOf(registry.get(tabs))
+  const { chat } = place()
   const next = registry.get(waiting)
   return typeof chat === "number" && next ? { chat, next } : undefined
 }
@@ -105,7 +126,7 @@ export const takeNextBack = (): void => {
 /** ↑ in an empty box: the line sent last on this branch, whole. */
 export const recallLast = (): boolean => {
   const last = registry.get(line).at(-1)
-  if (!last || typeof activeOf(registry.get(tabs)).chat !== "number" || !isEmptyDraft(registry.get(box))) return false
+  if (!last || typeof place().chat !== "number" || !isEmptyDraft(registry.get(box))) return false
   editBox(draftOf(last.input))
   return true
 }

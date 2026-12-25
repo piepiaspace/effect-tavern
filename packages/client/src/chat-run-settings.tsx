@@ -12,7 +12,8 @@ import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { chatSettings, entryOf } from "./chat-settings.ts"
+import { entryOf } from "./chat-connection.ts"
+import { chatSettings } from "./chat-settings.ts"
 import {
   modelOptions,
   pairKey,

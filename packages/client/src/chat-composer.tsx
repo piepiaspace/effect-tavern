@@ -22,7 +22,7 @@ import { KIND_NAMES, refKey, withoutRef, withRef } from "./prompt-refs.ts"
 import { QuoteKey } from "./quote-key.tsx"
 import { revisedTurn } from "./revision.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { activeOf, tabs } from "./tab-state.ts"
+import { activeOf, conversationOf, tabs } from "./tab-state.ts"
 import { full, quoted, titleOf } from "./text-attachments.ts"
 import { notify } from "./toast.ts"
 
@@ -50,7 +50,7 @@ export const ChatComposer = (props: {
   const { settings, inherited, patch, locked, pickMode } = chatSettings()
   const files = createFileInputController()
   const models = createPopoverController()
-  const chat = () => activeOf(strip()).chat
+  const chat = () => conversationOf(activeOf(strip()))
   const going = () => chat() !== null && run()
   const agent = () => settings().mode === "agent"
   const hasLine = () => filled(inputOf(draft()))
