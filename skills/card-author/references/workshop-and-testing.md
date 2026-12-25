@@ -9,6 +9,8 @@ bun run tavern card unroll source-card.png --user 李 > unrolled.md
 bun run tavern card unroll source-card.json --json
 ```
 
+In the app the author attaches the card to a line (a PNG goes as the JSON inside it). `attachments.list` gives its hash; `cards.unroll({ hash })` answers an outline of the same blocks, and `cards.unroll({ hash, paths })` the ones you name by `sourcePath`, with their text. `attachments.read` gives the file itself. `{{user}}` and `{{char}}` stay as written, as they do in the CLI without `--user`.
+
 Map constructs cleanly while preserving author prose verbatim and stripping single-completion scaffolding:
 
 | SillyTavern Construct                                  | Effect Tavern Target                                                                                                                                        |

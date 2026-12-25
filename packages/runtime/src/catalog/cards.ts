@@ -159,7 +159,7 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   name: "cards.unroll",
   title: "Unroll a SillyTavern card",
   description:
-    "Unroll a SillyTavern V2/V3 card into its blocks in assembly order, macros as written. Pass the card, or the hash of an attached card JSON. Without paths it answers an outline: each block's sourcePath (a JSON Pointer into the card) and size. With paths it answers those blocks with their text. includeText overrides either.",
+    "Unroll a SillyTavern V2/V3 card into its blocks in assembly order, macros as written. Pass the card, or the hash of an attached card JSON. Without paths it answers an outline: each block's size and sourcePath, a JSON Pointer into the card (a lorebook entry's names the entry, its text under /content). With paths it answers those blocks with their text. includeText overrides either.",
   input: Schema.Struct({
     card: Schema.optionalKey(CardObject),
     hash: Schema.optionalKey(ObjectId),

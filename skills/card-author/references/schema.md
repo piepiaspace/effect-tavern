@@ -149,6 +149,12 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 Strict schema decode + `lint.ts` / `state-check.ts` / `state-authority.ts`. Unknown keys fail at their exact path (`schema`). Every JSON Pointer in `Cond`, `patches`, and `heading` is checked against `state.schema` (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`). Additional rules: `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `unsupported-macro`, `inline-theater`, `view`, `media`, `lore`, `lexicon-pattern`, `theater`, `storybook-graph`, `knot-pipeline-conflict`, `unwired-condition`, `missing-condition`, `logic-owned-unwritten`, `logic-owned-uncreatable`, `logic-owned-in-list`. Inspect machine-readable diagnostics via `card check --json`.
 
+Three more read words written for a model, and only ever warn; leave one standing when the words are right:
+
+- `lore-judge-not-question`: an on-demand entry's `judge` does not read as a yes/no question of relevance.
+- `lore-summary-risk`: its `summary` says when to trigger, or repeats the title, instead of what the entry knows.
+- `state-prompt-baseline`: a short `x-prompt` does not say what keeps the current value.
+
 ---
 
 ## Appendix: Container Rules for `x-authority: logic`
