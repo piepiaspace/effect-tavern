@@ -9,7 +9,7 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { batch, type Step } from "../src/sqlite-batch.ts"
 import { chatStore } from "../src/sqlite-chats.ts"
-import { call } from "./chat-driver.ts"
+import { call, turns } from "./chat-driver.ts"
 import { withTempDir } from "./helpers.ts"
 
 test("a run past two dozen steps ends on the model's own answer; its requests on one chat node retain one copy of long text and a bounded number of /__db crossings", () =>
@@ -42,7 +42,7 @@ test("a run past two dozen steps ends on the model's own answer; its requests on
       run: () => Effect.succeed(text),
     })
     let n = 0
-    const model = fake(() => (++n > 24 ? { text: "done" } : call("docs_page", { n }, "call" + n)))
+    const model = fake(turns(() => (++n > 24 ? { text: "done" } : call("docs_page", { n }, "call" + n))))
     const lib = library({ data: { ...data, ...chatStore(bridge, () => false) }, chatOps: [op], model: () => model })
     try {
       await Effect.runPromise(

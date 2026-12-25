@@ -5,11 +5,12 @@ import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // inline rename and a delete, each one PUT /cards/<id>/local). The sidebar's rows carry none of these (a row only switches the
 // story); the manager's cards and the workspace's persona and tag rows call them. Each opener is a module function like
 // `openSettings` over its dialog's handle; before the component mounts it does nothing.
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, flush, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { ask, dialogHandle, Prompt } from "./controls.tsx"
-import { Check, Close, Clue, Jump } from "./icons.tsx"
+import { Check, Close, Clue, Jump, Refresh } from "./icons.tsx"
+import { Tip } from "./tooltip.tsx"
 import { Manager } from "./manager.tsx"
 import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.ts"
 import { Sheet } from "./sheet.tsx"
@@ -21,6 +22,7 @@ import { card } from "./card-view.ts"
 import { locals, personas, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
 import { deleteChats, openChat } from "./chat-pages.ts"
+import { chatRows, naming, retitle } from "./chat-rows.ts"
 import { change } from "./chat-state.ts"
 import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
@@ -173,6 +175,27 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
         notify.error(t("common.saveFailed")),
       )
   }
+  const beingNamed = read(naming)
+  const chats = read(chatRows)
+  /** The conversation the dialog can have named again: one with a turn over, not being named already. */
+  const nameable = () => {
+    const s = renaming()?.kind === "chat" ? chats().find((r) => r.id === renaming()!.id) : undefined
+    return s && s.turns > 0 && !s.busy && !beingNamed().has(s.id) ? s : undefined
+  }
+  const renameAgain = async () => {
+    const s = nameable()
+    if (!s) return
+    const field = name
+    const was = field.value
+    const title = await retitle(s.id).catch(() => null)
+    if (title === null) return notify.error(t("chat.retitleFailed"))
+    if (renaming()?.id !== s.id) return
+    const typed = field.value === was ? null : field.value // what was typed meanwhile stays
+    setRenaming({ ...s, title })
+    flush()
+    field.value = typed ?? title
+    if (typed === null) field.select()
+  }
   // the export: the two formats of #75 as links the browser downloads, the server naming the file by the title
   // the manager: this card's stories; a card opens its story and closes the sheet, then the phone's drawer under it
   // once the story can be drawn (as the sidebar's own picks, side.tsx `leaveFor`)
@@ -234,6 +257,16 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
             placeholder={renaming()?.kind === "chat" ? undefined : t("stories.newStory")}
           />
           <div class="row">
+            <Show when={renaming()?.kind === "chat"}>
+              <Tip
+                label={t("chat.retitle")}
+                class="icon me-auto"
+                disabled={!nameable()}
+                onClick={() => void renameAgain()}
+              >
+                <Refresh aria-hidden="true" />
+              </Tip>
+            </Show>
             <button type="button" class="btn" onClick={() => rename.close()}>
               {t("common.cancel")}
             </button>

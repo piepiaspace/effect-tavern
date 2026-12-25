@@ -20,7 +20,7 @@ import type {
 import type { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import * as Atom from "./atom.ts"
-import { registry } from "./atom.ts"
+import { registry, sameItems } from "./atom.ts"
 import { cancelReviseLine, landLine, parkNext, refuseLine, revisions, takeNext, takeOffLine } from "./chat-lines.ts"
 import { type ChatDraft, draftOf, inputOf } from "./prompt-draft.ts"
 import type { Sent } from "./revision.ts"
@@ -38,7 +38,7 @@ import { refreshChange } from "./wire.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
-import { busy, chatRows, fetchChats, rowWith } from "./chat-rows.ts"
+import { busy, chatRows, fetchChats, firstTitle, rowWith } from "./chat-rows.ts"
 import { newId } from "./id.ts"
 import { activeOf, clearHomeDraft, draftKeyOf, returnDraft, tabs } from "./tab-state.ts"
 import { flushDesk } from "./workshop-desk.ts"
@@ -105,8 +105,6 @@ export const outgoing = Atom.make<Sent<ChatDraft> | null>(null).pipe(Atom.keepAl
 export const running = Atom.make((get) => get(live) !== null || get(outgoing) !== null)
 
 const emptyChatTurns: readonly ChatTurn[] = []
-const sameChatTurns = (a: readonly ChatTurn[] | undefined, b: readonly ChatTurn[]): boolean =>
-  !!a && a.length === b.length && a.every((n, i) => n === b[i])
 
 /** The tree as the reader draws it: root to head. */
 const activeLog = Atom.make((get) => get(held)?.log)
@@ -115,7 +113,7 @@ export const line = Atom.make(
     const log = get(activeLog)
     return log ? L.path(log) : emptyChatTurns
   },
-  { equals: sameChatTurns },
+  { equals: sameItems },
 )
 
 /** What the reader draws: the line, cut above a revised turn while its new line is on the way (reading-line.ts `drawn`). */
@@ -126,7 +124,7 @@ export const drawnLine = Atom.make(
     const at = r ? turns.findIndex((n) => n.id === r.node) : -1
     return at < 0 ? turns : turns.slice(0, at)
   },
-  { equals: sameChatTurns },
+  { equals: sameItems },
 )
 
 /** Per-parent sibling lookup backed by a keyed projection so adding a turn under parent P wakes only turns under P. */
@@ -333,6 +331,7 @@ const follow = async (
   const refused = registry.get(outgoing)
   registry.set(outgoing, null)
   if (refused && h) refuseLine(h.id, refused)
+  if (h && registry.get(liveRaw)) void firstTitle(h.id) // marked before the row says the run is over
   setLiveStructural(null)
   const synced = track.eligible(ended, h)
   if (synced) {
@@ -375,8 +374,7 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   const was = registry.get(held)
   if (to !== "draft" && to !== null && was?.id === to) return
   if (was) parkNext(was.id)
-  generation++
-  const gen = generation
+  const gen = ++generation
   activeDeltas?.cancel()
   activeDeltas = null
   reading?.abort()
@@ -449,6 +447,7 @@ export const run = (cmd: ChatWireCommand, apart = false): Promise<void> => {
     const sent = draftOf(cmd.input)
     registry.set(outgoing, apart ? { line: sent, revising: null } : takeOffLine(h.id, sent))
   }
+  if (cmd.kind === "send") rowWith(h.id, (r) => ({ ...r, turns: r.turns + 1 })) // until the row is read again
   const guarded: ChatWireCommand =
     h.revision === null || cmd.expectedRevision !== undefined ? cmd : { ...cmd, expectedRevision: h.revision }
   return follow((emit, signal) => wire.command(h.id, guarded, emit, signal))

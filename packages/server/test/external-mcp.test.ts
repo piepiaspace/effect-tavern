@@ -18,7 +18,7 @@ import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
 import { serveMedia } from "../src/serve-media.ts"
 import { withTempDir, withServer } from "./helpers.ts"
-import { call, post, sse } from "./chat-driver.ts"
+import { call, post, sse, turns } from "./chat-driver.ts"
 
 const id = ExternalMcpId.make("lab")
 const echo = { name: "echo", call: () => ({ content: [{ type: "text", text: "hello" }] }) }
@@ -150,7 +150,7 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
     const data = open(dir + "/db")
     const media = memoryMediaCas()
     const requests: FakeCall[] = []
-    const model = fake((o) => (requests.push(o) === 1 ? call("mcp__lab__draw", {}, "image") : { text: "done" }))
+    const model = fake(turns((o) => (requests.push(o) === 1 ? call("mcp__lab__draw", {}, "image") : { text: "done" })))
     const lib = library({ data, media, model: () => model })
     try {
       await withServer(lib, async (base) => {

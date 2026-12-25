@@ -44,7 +44,7 @@ import { ensureExternalMcp } from "./external-mcp.ts"
 import { chatIndex } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
 import { routing } from "./library.ts"
-import { chatName } from "./chat-workspace.tsx"
+import { ChatTitle } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { Close, Down, Sliders, Bot, Warning, Write } from "./icons.tsx"
 import { ChatAttachmentsKey } from "./session-attachments.tsx"
@@ -125,12 +125,6 @@ export const ChatPage = () => {
     return false
   })
   const row = () => rows().find((r) => r.id === target())
-  const title = () => {
-    const id = target()
-    if (id === "draft") return t("chat.new")
-    const current = row()
-    return current ? chatName(current) : t("chat.untitled")
-  }
   const scroll = chatFollow()
   const [compared, setCompared] = createSignal<{ chat: StoryId; parent: ChatTurn["parent"] }>()
   const comparing = (turn: ChatTurn) =>
@@ -223,7 +217,8 @@ export const ChatPage = () => {
               <SidebarKey />
             </Show>
             <h1 class="title">
-              <Show when={row()} fallback={title()}>
+              {/* no row: a draft, or one just opened and not listed yet */}
+              <Show when={row()} fallback={t("chat.new")}>
                 {(item) => (
                   <button
                     class="truncate max-w-full"
@@ -231,7 +226,7 @@ export const ChatPage = () => {
                     aria-label={t("chat.rename")}
                     onClick={() => openRename(item())}
                   >
-                    {title()}
+                    <ChatTitle row={item()} />
                   </button>
                 )}
               </Show>

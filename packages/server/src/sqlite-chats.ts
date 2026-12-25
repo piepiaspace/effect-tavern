@@ -170,6 +170,19 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
       const [row] = objects(batch(db, [...steps, rows(CHAT_LIST_BY_ID, id)]).at(-1))
       return row && chatRow(row)
     },
+    /** A model's title, set only while the chat still has the title it was asked over (`over`, null: none), so a name
+     *  the player gave meanwhile stands; `updated` stays, as a rename leaves it. The title the chat has now; undefined
+     *  when the id is no chat. */
+    entitle: (id: StoryId, title: string, over: string | null): string | null | undefined => {
+      if (closed()) return undefined
+      const [row] = objects(
+        batch(db, [
+          run("update story set title=? where id=? and kind='chat' and title is ?", title, id, over),
+          rows("select title from story where id=? and kind='chat'", id),
+        ]).at(-1),
+      )
+      return row && (row["title"] as string | null)
+    },
     /** The incident a chat was opened on (runtime chat.ts `ChatIncidentGrant`): null when none, undefined when the id
      *  is no chat. The host's alone to read and to write; no settings patch reaches it. */
     grant: (id: StoryId): ChatIncidentGrant | null | undefined => {

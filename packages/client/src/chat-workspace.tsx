@@ -4,7 +4,7 @@ import { createMemo, createSignal, For, latest, Show } from "solid-js"
 import { sameItems } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
-import { chatRows } from "./chat-rows.ts"
+import { chatRows, naming } from "./chat-rows.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
@@ -13,8 +13,20 @@ import { arranged, called, kindLabel, matches, turnLabel, type Hit } from "./sto
 import { activeOf, page, tabs } from "./tab-state.ts"
 import { t } from "./i18n.ts"
 
-/** What a conversation is called (stories.ts `called`), else that it has no name yet. */
-export const chatName = (r: Pick<ChatRow, "title" | "first">): string => called(r) ?? t("chat.untitled")
+/** What a conversation is called (stories.ts `called`), else that it has no name yet. Its first turn running, or its
+ *  title on the way after it, it is a new one: its first line never stands in for a name about to come. */
+export const chatName = (r: Pick<ChatRow, "id" | "title" | "first" | "turns" | "busy">): string =>
+  r.title === null && r.turns <= 1 && (r.busy || naming().has(r.id)) ? t("chat.new") : (called(r) ?? t("chat.untitled"))
+
+/** A conversation's name as it is drawn: breathing while a model names it, the new one settling in. */
+export const ChatTitle = (props: { row: ChatRow; q?: string }) => {
+  const on = read(naming)
+  return (
+    <span class="chat-name" data-naming={on().has(props.row.id) ? "" : undefined}>
+      <Mark text={chatName(props.row)} q={props.q ?? ""} />
+    </span>
+  )
+}
 
 /** An analysis never started: a conversation bound to a failed turn with nothing asked in it is not one to come back
  *  to (its turn's own key opens it again). The one being read stays, and the manager lists them all. */
@@ -112,7 +124,7 @@ export const ChatSpace = (props: {
                 >
                   <span class="line">
                     <span class={{ name: true, unnamed: r().title === null }}>
-                      <Mark text={chatName(r())} q={q()} />
+                      <ChatTitle row={r()} q={q()} />
                     </span>
                     <Show
                       when={r().busy}

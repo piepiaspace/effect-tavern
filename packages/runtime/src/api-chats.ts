@@ -1,8 +1,8 @@
 // The free chats' JSON routes in the shared HTTP contract (api.ts `TavernApi`, #352): the list and its search, one
-// conversation read whole, its own metadata and Run settings patched, removed one or many, a question of its run
-// answered, its run stopped, a node's model requests for the Inspector, and a chat opened on a failed story call. What
-// streams (opening a chat by its first line, a command, attaching to the run) and what is a file (a kept blob, an
-// export) sits beside the contract on native routes (server serve-chats.ts).
+// conversation read whole, its own metadata and Run settings patched, its title asked of a model, removed one or many,
+// a question of its run answered, its run stopped, a node's model requests for the Inspector, and a chat opened on a
+// failed story call. What streams (opening a chat by its first line, a command, attaching to the run) and what is a
+// file (a kept blob, an export) sits beside the contract on native routes (server serve-chats.ts).
 import { Schema } from "effect"
 import { HttpApiGroup } from "effect/http-api"
 import { del, get, ok, patch, post, strictStruct } from "./api-route.ts"
@@ -29,6 +29,15 @@ export const ChatPatchPayload = strictStruct({
 })
 export type ChatPatchPayload = typeof ChatPatchPayload.Type
 
+/** A title asked of the secondary model (`POST /chats/:id/title`). `auto`: only for a chat with none, joining the one
+ *  the host is already asking for; otherwise the title is made again over the one there. */
+export const ChatTitlePayload = strictStruct({ auto: Schema.optionalKey(Schema.Boolean) })
+export type ChatTitlePayload = typeof ChatTitlePayload.Type
+/** The title it left the chat with; null when none could be made, and the chat keeps what it had. */
+export interface ChatTitled {
+  readonly title: string | null
+}
+
 /** A patch's answer: the row as it stands and the revision the conversation stands at. */
 export interface ChatPatched {
   readonly chat: ChatRow
@@ -49,6 +58,7 @@ export const ChatsGroup = HttpApiGroup.make("chats")
   .add(del("deleteMany", "/chats", ok<readonly ChatRow[]>(), { payload: ChatIdsPayload }))
   .add(get("get", "/chats/:id", ok<ChatView>()))
   .add(patch("patch", "/chats/:id", ok<ChatPatched>(), { payload: ChatPatchPayload }))
+  .add(post("title", "/chats/:id/title", ok<ChatTitled>(), { payload: ChatTitlePayload }))
   .add(del("remove", "/chats/:id", ok<readonly ChatRow[]>()))
   .add(post("stop", "/chats/:id/stop", ok<ChatStopped>(), { payload: ChatStop }))
   .add(post("answer", "/chats/:id/answers", ok<{ answered: boolean }>(), { payload: ChatWireAnswer }))

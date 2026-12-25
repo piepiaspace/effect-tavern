@@ -6,7 +6,7 @@ import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
-import { call, post, sse } from "./chat-driver.ts"
+import { call, post, sse, turns } from "./chat-driver.ts"
 import { withServer } from "./helpers.ts"
 
 const card = {
@@ -39,7 +39,7 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
     call("cards_draft", { card, summary: "灯塔里住着一位守灯人。" }, "draft"),
     { text: "试过点灯了。" },
   ]
-  const model = fake((o) => replies[asked.push(o) - 1])
+  const model = fake(turns((o) => replies[asked.push(o) - 1]))
   const lib = library({
     data: open(":memory:"),
     model: () => model,
@@ -104,14 +104,16 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
 test("after a prefix change only fresh reasoning travels, while the archived turn keeps its signature", async () => {
   const asked: FakeCall[] = []
   const model = {
-    ...fake((o) => {
-      const n = asked.push(o)
-      return {
-        text: "Answer " + n,
-        reasoning: "Thinking " + n,
-        reasoningMetadata: { compat: { signature: "sig-" + n } },
-      }
-    }),
+    ...fake(
+      turns((o) => {
+        const n = asked.push(o)
+        return {
+          text: "Answer " + n,
+          reasoning: "Thinking " + n,
+          reasoningMetadata: { compat: { signature: "sig-" + n } },
+        }
+      }),
+    ),
     reasoningBack: true,
   }
   await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
@@ -133,24 +135,26 @@ test("after a prefix change only fresh reasoning travels, while the archived tur
 test("a mid-run downgrade binds the next tool without changing the prefix, length and HTTP errors survive the wire", async () => {
   const asked: FakeCall[] = []
   const paused = Promise.withResolvers<void>()
-  const model = fake(async (o) => {
-    switch (asked.push(o)) {
-      case 1:
-        return call("config_read", {}, "read")
-      case 2:
-        await paused.promise
-        return call("receipts_undo", { id: "not-applied" }, "write")
-      case 3:
-        return { text: "cut", cut: true }
-      default:
-        throw Object.assign(new Error("invalid request"), {
-          name: "AI_APICallError",
-          statusCode: 400,
-          responseHeaders: { "x-request-id": "trace-4" },
-          responseBody: "context limit reached",
-        })
-    }
-  })
+  const model = fake(
+    turns(async (o) => {
+      switch (asked.push(o)) {
+        case 1:
+          return call("config_read", {}, "read")
+        case 2:
+          await paused.promise
+          return call("receipts_undo", { id: "not-applied" }, "write")
+        case 3:
+          return { text: "cut", cut: true }
+        default:
+          throw Object.assign(new Error("invalid request"), {
+            name: "AI_APICallError",
+            statusCode: 400,
+            responseHeaders: { "x-request-id": "trace-4" },
+            responseBody: "context limit reached",
+          })
+      }
+    }),
+  )
   await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
     const input = { text: "go" }
     const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent", autoApply: true } }))
@@ -184,10 +188,12 @@ test("a mid-run downgrade binds the next tool without changing the prefix, lengt
 
 test("mode is locked after creation, and Playground and Agent isolate their prompts and packs", async () => {
   const asked: FakeCall[] = []
-  const model = fake((o) => {
-    asked.push(o)
-    return { text: "ok" }
-  })
+  const model = fake(
+    turns((o) => {
+      asked.push(o)
+      return { text: "ok" }
+    }),
+  )
   const lib = library({ data: open(":memory:"), model: () => model })
   lib.packs.put({ id: "poems", name: "诗", entries: [{ id: "light", activation: "always", text: "pack-only" }] })
   await withServer(lib, async (base) => {

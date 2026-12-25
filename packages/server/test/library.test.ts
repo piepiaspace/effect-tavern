@@ -638,6 +638,50 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   assert.deepEqual(lib.routing.read(), { hat: "h-main", stages: {}, stageHats: { record: null } })
 })
 
+// Two tiers: retrieval and background run on the secondary pair, writing on the main one, by stage on or off; a stage's
+// own pair stands over either. Its template is record's alone. What is gone takes its pair and its template with it.
+test("Routing: lookup, record and direct follow the secondary model and its template, else the main ones", () => {
+  const lib = library({ data: stocked(open(":memory:"), chat), model })
+  const relay = {
+    id: ProviderId.make("relay"),
+    name: "Relay",
+    enabled: true,
+    defaultFormat: "openai-compatible" as const,
+    endpoints: { "openai-compatible": { url: "http://localhost:1" } },
+    secret: lib.secrets.add({ name: "K", type: "api_key", value: "v" }).id,
+    models: ["m", "s", "own"].map((id) => ({ id: ModelId.make(id) })),
+  }
+  const pair = (id: string) => ({ provider: "relay", model: id })
+  const stages = ["narrate", "polish", "author", "lookup", "record", "direct"] as const
+  const runs = () => stages.map((p) => (lib.model(p).model as { modelId: string }).modelId)
+  const wears = () => (["narrate", "polish", "record", "lookup", "direct"] as const).map((p) => lib.model(p).hat)
+  lib.providers.put(relay)
+  for (const id of ["h-main", "h-second"]) lib.hats.put({ id: HatId.make(id), name: id })
+  const main = { default: pair("m"), hat: "h-main" }
+  lib.routing.write(main)
+  assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
+  assert.deepEqual(wears(), ["h-main", "h-main", "h-main", undefined, undefined])
+  const tiered = { ...main, secondary: pair("s"), secondaryHat: "h-second" }
+  for (const r of [tiered, { ...tiered, stages: {} }]) {
+    lib.routing.write(r)
+    assert.deepEqual(runs(), ["m", "m", "m", "s", "s", "s"])
+    assert.deepEqual(wears(), ["h-main", "h-main", "h-second", undefined, undefined])
+  }
+  lib.routing.write({ ...tiered, stages: { record: pair("own") }, stageHats: { record: "h-main" } })
+  assert.deepEqual(runs(), ["m", "m", "m", "s", "own", "s"])
+  assert.equal(lib.model("record").hat, "h-main")
+  lib.routing.write({ ...main, secondaryHat: null })
+  assert.deepEqual(lib.routing.read(), { ...main, secondaryHat: null })
+  assert.deepEqual(wears(), ["h-main", "h-main", undefined, undefined, undefined])
+
+  lib.routing.write(tiered)
+  lib.hats.del("h-second")
+  assert.deepEqual(lib.routing.read(), { ...main, secondary: pair("s") })
+  lib.providers.put({ ...relay, models: [{ id: ModelId.make("m") }] })
+  assert.deepEqual(lib.routing.read(), main)
+  assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
+})
+
 // Listings and probes against a stub upstream that speaks openai-compatible: the key rides to the upstream; endpoints
 // on one listing URL are one request; a listing that fails is left out while another answers, all failing is the
 // error; a model only another host lists goes under that host's format; a dead endpoint is a probe of status 0 with

@@ -4,7 +4,7 @@ import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/i
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { chooseLocale, t } from "../src/i18n.ts"
-import { parseHatFile, serializeHat } from "../src/connections.ts"
+import { parseHatFile, serializeHat } from "../src/hat-file.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
@@ -275,6 +275,27 @@ const run = async () => {
   await pick("主模型", "m-main")
   await pick("默认提示词模板", "Claude 续写")
 
+  // The secondary model beside the main one: it follows until picked, its template follows, is none, or its own
+  const labelOf = (label: string) => triggerOf(label)?.querySelector(".label")?.textContent
+  const topCards = [...document.querySelectorAll(".routing-grid:not(.stages-grid) > .setting-card")]
+  check(topCards.length === 3, `three cards on top, got ${topCards.length}`)
+  check(
+    labelOf("副模型") === "跟随主模型" && labelOf("副模型提示词模板") === "跟随主模板",
+    `the secondary card starts following, got ${labelOf("副模型")} / ${labelOf("副模型提示词模板")}`,
+  )
+  await pick("副模型", "m-author")
+  check(writes.at(-1)?.secondary?.model === "m-author", `the secondary model: ${JSON.stringify(writes.at(-1))}`)
+  await pick("副模型提示词模板", "无模板")
+  check(writes.at(-1)?.secondaryHat === null, `no template there: ${JSON.stringify(writes.at(-1))}`)
+  await pick("副模型提示词模板", "Gemini 引导")
+  check(writes.at(-1)?.secondaryHat === "hat-gemini", `its own template: ${JSON.stringify(writes.at(-1))}`)
+  await pick("副模型提示词模板", "跟随主模板")
+  await pick("副模型", "跟随主模型")
+  check(
+    !("secondary" in writes.at(-1)!) && !("secondaryHat" in writes.at(-1)!),
+    `both following again leave nothing: ${JSON.stringify(writes.at(-1))}`,
+  )
+
   const toggle = document.querySelector<HTMLButtonElement>('button.switch[aria-label="按阶段指定模型"]')
   check(toggle, "missing 按阶段指定模型 switch")
   toggle?.click()
@@ -283,7 +304,11 @@ const run = async () => {
   const heads = stageHeads()
   check(heads.length === 6, `expected 6 stages, got ${heads.length}: ${heads.join(", ")}`)
   check(heads.includes("制卡"), `expected 制卡 stage in [${heads.join(", ")}]`)
-  check(triggerOf("制卡")?.querySelector(".label")?.textContent === "跟随主模型", "author starts following main")
+  check(heads.join() === "叙事,润色,制卡,检索,结算,导演", `the stages in their two groups: ${heads.join()}`)
+  const groups = [...document.querySelectorAll(".detail-scroll h4")].map((e) => e.textContent?.trim())
+  check(groups.join() === "创作,后台与检索", `two group headings, got ${groups.join()}`)
+  for (const s of ["叙事", "润色", "制卡"]) check(labelOf(s) === "跟随主模型", `${s} follows main: ${labelOf(s)}`)
+  for (const s of ["检索", "结算", "导演"]) check(labelOf(s) === "跟随副模型", `${s} follows secondary: ${labelOf(s)}`)
 
   // Only the 4 hat-bearing stages have a template selector
   for (const s of ["叙事", "结算", "润色", "润色"]) check(triggerOf(`${s}提示词模板`), `expected template menu on ${s}`)
@@ -301,7 +326,7 @@ const run = async () => {
     writes.at(-1)?.stageHats?.record === null,
     `expected stageHats.record null, got ${JSON.stringify(writes.at(-1))}`,
   )
-  await pick("结算提示词模板", "跟随主模板")
+  await pick("结算提示词模板", "跟随副模板")
   check(
     writes.at(-1)?.stageHats?.record === undefined,
     `expected stageHats.record cleared, got ${JSON.stringify(writes.at(-1))}`,
@@ -553,18 +578,19 @@ const run = async () => {
   await quiet()
   const mountItems = [...document.querySelectorAll<HTMLElement>(".hat-mount-pop .hat-mount-item")]
   const mountMainTick = mountItems.find((el) => el.textContent?.includes("默认提示词模板"))
-  check(mountMainTick && mountItems.length === 4, `mount popover lists 4 targets, got ${mountItems.length}`)
-  if (mountItems.length === 4) {
+  check(mountMainTick && mountItems.length === 5, `mount popover lists 5 targets, got ${mountItems.length}`)
+  if (mountItems.length === 5) {
     const popBox = document.querySelector<HTMLElement>(".hat-mount-pop")!.getBoundingClientRect()
-    const leftBoxes = [mountItems[0], mountItems[1], mountItems[3]].map((el) => ({
-      cb: el.querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
-      txt: el.querySelector<HTMLElement>("span")!.getBoundingClientRect(),
+    // main, secondary, then the stages' left column
+    const leftBoxes = [0, 1, 2, 4].map((i) => ({
+      cb: mountItems[i].querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
+      txt: mountItems[i].querySelector<HTMLElement>("span")!.getBoundingClientRect(),
     }))
     check(
-      Math.abs(leftBoxes[0].cb.left - leftBoxes[1].cb.left) < 1 &&
-        Math.abs(leftBoxes[0].txt.left - leftBoxes[1].txt.left) < 1 &&
-        Math.abs(leftBoxes[1].txt.left - leftBoxes[2].txt.left) < 1,
-      "main row and left-column stages align both checkboxes and labels on the same x axis",
+      leftBoxes.every(
+        (b) => Math.abs(b.cb.left - leftBoxes[0].cb.left) < 1 && Math.abs(b.txt.left - leftBoxes[0].txt.left) < 1,
+      ),
+      "the two model rows and the left-column stages align both checkboxes and labels on the same x axis",
     )
     check(
       leftBoxes[1].txt.left - leftBoxes[1].cb.right <= 12 && popBox.width < 200,

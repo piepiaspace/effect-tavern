@@ -1,5 +1,5 @@
 // JSON calls use TavernApi. Only the three event streams and the raw tool output live outside that contract.
-import type { ChatPatchPayload } from "@effect-tavern/runtime/src/api-chats.ts"
+import type { ChatPatchPayload, ChatTitlePayload } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatFrame, ChatOpen, ChatWireAnswer, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { NodeId, ObjectId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
@@ -14,6 +14,8 @@ export const searchChats = (q: string) => req("GET /chats/search", { query: { q 
 export const readChat = (id: StoryId, signal?: AbortSignal) =>
   req("GET /chats/:id", { params: { id }, ...(signal && { signal }) })
 export const patchChat = (id: StoryId, payload: ChatChange) => req("PATCH /chats/:id", { params: { id }, payload })
+export const titleChat = (id: StoryId, payload: ChatTitlePayload) =>
+  req("POST /chats/:id/title", { params: { id }, payload })
 export const deleteChats = (ids: readonly StoryId[]) => req("DELETE /chats", { payload: { ids } })
 export const stop = (id: StoryId, runId?: RunId) =>
   req("POST /chats/:id/stop", { params: { id }, payload: runId === undefined ? {} : { runId } })

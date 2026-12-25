@@ -18,7 +18,9 @@ The adapter compiles the same request into all three wire formats and places pre
 
 ## Stage routing
 
-Pair a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record`, `direct` and `lookup`. Off-stage stages handle structured state updates, catalog lookup and sandboxed Code Mode scripts where instruction following, restraint and low latency matter more than literary flair; a fast small or mid-size model typically cuts cost and turnaround while keeping `record` and `direct` disciplined.
+**Main model** writes: `narrate`, `polish` and card authoring follow it. **Secondary model** works in the background: `lookup`, `record`, `direct` and the titles of free chats follow it, or the main model while it is unset. Turn on **Model per stage** to give one stage a model of its own.
+
+Pair a flagship prose model as the main with a fast, high-discipline secondary for off-stage `record`, `direct` and `lookup`. Off-stage stages handle structured state updates, catalog lookup and sandboxed Code Mode scripts where instruction following, restraint and low latency matter more than literary flair; a fast small or mid-size model typically cuts cost and turnaround while keeping `record` and `direct` disciplined.
 
 ## The decision model
 
@@ -32,7 +34,7 @@ Upgrading clears saved LLM decision targets. Dedicated-service settings are pres
 
 ## Hats
 
-Some models need a particular message format to continue a story well. A `Hat` handles that difference, and appears in the interface as a **prompt template**. Set one main hat, then choose another or none for individual stages. Changing models keeps your choice of hat.
+Some models need a particular message format to continue a story well. A `Hat` handles that difference, and appears in the interface as a **prompt template**. Set one main hat. The secondary model follows it unless you give it another or none, and so can any one stage. Changing models keeps your choice of hat.
 
 | Slot | Position |
 | --- | --- |

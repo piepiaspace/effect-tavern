@@ -186,11 +186,11 @@ type RoutingValue = typeof Routing.Type
 type Pair = { readonly provider: string; readonly model: string }
 const pairsOf = (r: RoutingValue): Pair[] => {
   const staged: (Pair | undefined)[] = Object.values(r.stages ?? {})
-  return [...(r.default ? [r.default] : []), ...staged.filter((p) => p !== undefined)]
+  return [r.default, r.secondary, ...staged].filter((p) => p !== undefined)
 }
 const hatsOf = (r: RoutingValue): string[] => {
   const staged: (string | null | undefined)[] = Object.values(r.stageHats ?? {})
-  return [...(r.hat ? [r.hat] : []), ...staged.filter((h) => typeof h === "string")]
+  return [r.hat, r.secondaryHat, ...staged].filter((h) => typeof h === "string")
 }
 
 /** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what

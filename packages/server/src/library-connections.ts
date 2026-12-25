@@ -1,11 +1,12 @@
 // The install's connections: the providers and the vault's keys, the routing row that pairs each stage with a
 // (provider, model) and the hat it wears, and the decision model; and what they resolve to, read from the tables on
 // every call so an edit is in force from the next request: the model a stage runs on (the routing row's pair, the
-// stage's own or the default; a stage the row does not name runs on the environment's model, dev.ts, and `pinned` puts
-// that over the row, MODEL=fake), the recent transcript's budget the player's ceiling makes, and the probes a settings
-// page sends. A pair that does not resolve (provider gone, disabled, no key, no endpoint) fails that request
-// naming the provider. A hat is the player's, worn where the routing puts it (`Routing.hat`, `stageHats`): deleting
-// one takes it off the routing (`pruneHat`), and a provider's delete or a model it no longer lists takes its pairs off.
+// stage's own, the secondary or the default, runtime stage-route.ts; a stage the row does not name runs on the
+// environment's model, dev.ts, and `pinned` puts that over the row, MODEL=fake), the recent transcript's budget the
+// player's ceiling makes, and the probes a settings page sends. A pair that does not resolve (provider gone, disabled,
+// no key, no endpoint) fails that request naming the provider. A hat is the player's, worn where the routing puts it
+// (`Routing.hat`, `secondaryHat`, `stageHats`): deleting one takes it off the routing (`pruneHat`), and a provider's
+// delete or a model it no longer lists takes its pairs off.
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   bind,
@@ -43,6 +44,7 @@ import { HatId, ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src
 import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Pair, Phase, Routing } from "@effect-tavern/runtime/src/session.ts"
+import { stageHat, stagePair } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Effect, Schema } from "effect"
 import { decodeStoredHat } from "./checkpoint.ts"
 import { decisionConnection, modelEntry } from "./connections.ts"
@@ -89,13 +91,9 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   const secretOf = (id?: SecretId) => (id === undefined ? undefined : data.secrets.get(id))
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
-  /** The hat id a routed phase wears: narrate + review stages (polish, record) only; an explicit null opts out
-   *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
-  const hatFor = (r: Routing, phase: Phase | "author"): string | undefined => {
-    if (phase !== "narrate" && phase !== "polish" && phase !== "record") return undefined
-    const stageHat = r.stages ? r.stageHats?.[phase] : undefined
-    return stageHat === null ? undefined : (stageHat ?? r.hat)
-  }
+  /** The hat id a routed phase wears (runtime stage-route.ts): narrate and the review stages (polish, record) only. */
+  const hatFor = (r: Routing, phase: Phase | "author"): string | undefined =>
+    phase === "narrate" || phase === "polish" || phase === "record" ? stageHat(r, phase) : undefined
   const routedEntry = (pair: Pair) => {
     const p = providerOf(pair.provider)
     return { p, m: modelEntry(p, pair.model) }
@@ -105,8 +103,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities })
   /** Whether a stage's model can call tools; one that cannot be found counts as able, and its call says what is missing. */
   const takesTools = (phase: Phase): boolean => {
-    const r = activeRouting()
-    const pair = r.stages?.[phase] ?? r.default
+    const pair = stagePair(activeRouting(), phase)
     if (!pair) return env?.(phase).tools !== false
     try {
       return capabilitiesOf(routedEntry(pair)).tools
@@ -170,8 +167,9 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   /** The model a free chat runs on (runtime chat-session.ts `ChatModels`): the pair the conversation names, else the
    *  main model (the routing's default, never a stage's); the environment's model where nothing is routed, and over
-   *  everything under MODEL=fake (`pinned`), named `env` and its own id. A chat wears no routing hat. `session`: the
-   *  conversation its calls name upstream. Throws `NoModel`, or `ConnectionError` naming a pair that does not resolve. */
+   *  everything under MODEL=fake (`pinned`), named `env` and its own id. A chat wears no routing hat. Its title is asked
+   *  of the secondary model the same way. `session`: the conversation its calls name upstream. Throws `NoModel`, or
+   *  `ConnectionError` naming a pair that does not resolve. */
   const chatModel = (
     asked: Pair | undefined,
     onExchange?: CompileOptions["onExchange"],
@@ -188,8 +186,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
    *  model, the protocol, the endpoint's host, the connection's switches; never a key or a header. What the routing
    *  says now, so read the moment the incident is opened. */
   const routeFacts = (phase: Phase): RouteFacts | undefined => {
-    const r = activeRouting()
-    const pair = r.stages?.[phase] ?? r.default
+    const pair = stagePair(activeRouting(), phase)
     if (!pair) return undefined
     try {
       const { p, m } = routedEntry(pair)
@@ -214,7 +211,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"], session?: string): Model => {
     const r = activeRouting()
-    const pair = r.stages?.[phase] ?? r.default
+    const pair = stagePair(r, phase)
     if (pair) return resolve(pair, hatFor(r, phase), onExchange, session)
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
@@ -223,12 +220,14 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const prune = (keep: (pair: Pair) => boolean) => {
     const r = routing()
     const stages = Object.entries(r.stages ?? {}).filter(([, v]) => v && keep(v))
-    const lost = (r.default && !keep(r.default)) || stages.length !== Object.keys(r.stages ?? {}).length
+    const { default: main, secondary, stages: _, ...rest } = r
+    const lost =
+      (main && !keep(main)) || (secondary && !keep(secondary)) || stages.length !== Object.keys(r.stages ?? {}).length
     if (!lost) return
-    const { default: main, stages: _, ...rest } = r
     data.routing.write({
       ...rest,
       ...(main && keep(main) && { default: main }),
+      ...(secondary && keep(secondary) && { secondary }),
       ...(r.stages && { stages: Object.fromEntries(stages) }),
     })
   }
@@ -236,12 +235,13 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const pruneHat = (id: string) => {
     const r = routing()
     const stageHats = Object.entries(r.stageHats ?? {}).filter(([, v]) => v !== id)
-    const lost = r.hat === id || stageHats.length !== Object.keys(r.stageHats ?? {}).length
+    const { hat, secondaryHat, stageHats: _, ...rest } = r
+    const lost = hat === id || secondaryHat === id || stageHats.length !== Object.keys(r.stageHats ?? {}).length
     if (!lost) return
-    const { hat, stageHats: _, ...rest } = r
     data.routing.write({
       ...rest,
       ...(hat !== undefined && hat !== id && { hat }),
+      ...(secondaryHat !== undefined && secondaryHat !== id && { secondaryHat }),
       ...(stageHats.length > 0 && { stageHats: Object.fromEntries(stageHats) }),
     })
   }
