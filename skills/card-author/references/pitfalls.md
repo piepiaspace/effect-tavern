@@ -7,6 +7,7 @@
 3. **Keep `fiction` bands descriptive of current posture, leaving room for player agency.** A band that orders a character to reject every approach traps the state in place; describe present tension and posture so player action can still shift the scene.
 4. **Cover the pending state on latching boolean switches.** When a boolean's `x-prompt` shares a threshold with a `lore` `offer`, `record` runs on the turn the topic first surfaces—before the player answers. Specify that an unanswered prompt leaves the switch unchanged (`告白尚无明确回应时保持原值`), and inspect the prompt via `bun run tavern card view <card> --stage record --state <path>=<threshold>`.
 5. **Enforce inviolable rules in code (`x-authority: logic` and `logic.normalize`).** Schema bounds clamp scalars; `x-authority: logic` reserves mechanism-owned fields to `logic.act` and `logic.normalize`; `logic.normalize` enforces conserved sums and monotonic clocks on every write.
+6. **Pair every gate with its `condition`.** A gated entry without one shows in the workshop only as wired, so the author cannot tell when it plays. When a threshold or band moves, reread the sentence beside it.
 
 ## 2. Openings, `persona` Isolation & Lookup Directory
 

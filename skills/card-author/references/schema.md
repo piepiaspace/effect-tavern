@@ -46,10 +46,12 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 - Array of `Fragment`: `{ id, label?, text?, role?, enabled?, when?, condition?, group?, at? }`.
 - `label` names the module on the Card Page without exposing `text`.
 - `when` turns a fragment into a state-gated **band**.
-- `condition` (fragments and `lore` entries) says in one plain sentence when the entry is meant to apply. The workshop shows and edits it instead of the `Cond`; the runtime never reads it and no model in play sees it. Write one for every gate you wire.
+- `condition` (fragments and `lore` entries) says in one plain sentence when the entry is meant to apply. The workshop shows and edits it instead of the `Cond`; the runtime never reads it and no model in play sees it. **Every `when`, `unlock` or `offer` you write or change on an entry takes its `condition` in the same edit.** A wired gate without one lints `missing-condition`.
+  - Say what the gate checks in the story's own terms, in the author's language: `Once the evening tide covers the sandbar`, never `tide >= 2` or `when relevant`.
+  - On layered lore, say what opens each layer: `Known from the start; the old weir comes up once the tide is over the bar`.
   - An author's unwired wish is a `condition` over `when: { any: [] }` (fiction) or `unlock: { any: [] }` (lore): it stays out of play and lints `unwired-condition`. Wire it by replacing that gate, declaring any `state` it needs. Keep the author's sentence.
-  - When `condition` and the gate disagree, the sentence is the author's intent: fix the gate.
-- `group` names the family an entry is shown under in the workshop (`Li's attitude`). Give one name to the variants of one behavior. It changes neither order nor gating.
+  - When `condition` and the gate disagree, a sentence the author wrote is the intent: fix the gate. One you wrote for the old gate is stale: rewrite it with the gate.
+- `group` names the family an entry is shown under in the workshop (`Li's attitude`). Set one shared name whenever two or more gated entries split or share one state dimension (the bands of one field, the hours of one clock), so the workshop folds them together. It changes neither order nor gating.
 - `at` places the fragment at `head` (default shared prefix) or `tail` (end of `narrate` request only).
 
 ### 3. `greetings` & `passages`
@@ -102,6 +104,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 - Give entries and sections explicit titles. An entry's `summary` describes its subject in the lookup catalog. For example, `summary: "Records of provincial taxes, including northern exemptions."` can identify a broad entry, while `judge: "Is the current exchange asking about or relying on a provincial tax record?"` can define when it matters. Both fields are optional when their runtime roles are not needed.
 - **`unlock` (monotone access floor):** single `Cond` (layer 1) or `Cond[]` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked. This deterministic gate decides what can be read and is independent of the semantic `judge` question.
 - **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`; opens `current + 1` for that turn.
+- **`condition` and `group`** work as on `fiction` (§2). One `condition` covers the entry's `unlock` and `offer` together.
 - **`ContextPolicy` defaults:** `access: { model: true, player: false }`, `activation: "on_demand"`, `residency: "window"` (`"window" | "permanent" | "turn"`).
 
 ### 6. `theaters` & `catalogs`
@@ -144,7 +147,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ## Static Checks (`card check`)
 
-Strict schema decode + `lint.ts` / `state-check.ts` / `state-authority.ts`. Unknown keys fail at their exact path (`schema`). Every JSON Pointer in `Cond`, `patches`, and `heading` is checked against `state.schema` (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`). Additional rules: `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `unsupported-macro`, `inline-theater`, `view`, `media`, `lore`, `lexicon-pattern`, `theater`, `storybook-graph`, `knot-pipeline-conflict`, `logic-owned-unwritten`, `logic-owned-uncreatable`, `logic-owned-in-list`. Inspect machine-readable diagnostics via `card check --json`.
+Strict schema decode + `lint.ts` / `state-check.ts` / `state-authority.ts`. Unknown keys fail at their exact path (`schema`). Every JSON Pointer in `Cond`, `patches`, and `heading` is checked against `state.schema` (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`). Additional rules: `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `unsupported-macro`, `inline-theater`, `view`, `media`, `lore`, `lexicon-pattern`, `theater`, `storybook-graph`, `knot-pipeline-conflict`, `unwired-condition`, `missing-condition`, `logic-owned-unwritten`, `logic-owned-uncreatable`, `logic-owned-in-list`. Inspect machine-readable diagnostics via `card check --json`.
 
 ---
 

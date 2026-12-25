@@ -13,7 +13,7 @@ Map constructs cleanly while preserving author prose verbatim and stripping sing
 
 | SillyTavern Construct                                  | Effect Tavern Target                                                                                                                                        |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` / `personality`                          | `fiction` fragments (`when`-gated bands for state-dependent posture)                                                                                        |
+| `description` / `personality`                          | `fiction` fragments (`when`-gated bands for state-dependent posture, each with its `condition` and a shared `group`)                                        |
 | `scenario`                                             | Premise and scene posture in `fiction` or always-on `lore`                                                                                                  |
 | `mes_example` (`<START>`)                              | Voice-sample fragment in `fiction`                                                                                                                          |
 | `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with route deltas in `greetings[n].patches` and `greetings[n].events`                                                                  |

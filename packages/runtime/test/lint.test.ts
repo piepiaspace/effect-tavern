@@ -842,6 +842,37 @@ test("unwired-condition: a condition in words is said until a gate carries it ou
   assert.ok(!lint(card).some((d) => d.rule === "band-gap" || d.level === "error"))
 })
 
+test("missing-condition: a wired gate is said until plain words tell of it", () => {
+  const met = { path: "bond", op: "gte", value: 8 } as const
+  const card = (condition?: string): Card => {
+    const words = condition !== undefined && { condition }
+    return {
+      ...base,
+      state: bondState,
+      fiction: [
+        { id: "warm", text: "a", when: met, ...words },
+        { id: "off", text: "b", when: met, enabled: false },
+        { id: "plain", text: "c" },
+      ],
+      lore: [
+        { id: "locked", title: "一", text: "a", unlock: met, ...words },
+        { id: "offered", title: "二", layers: ["b", "c"], unlock: { all: [] }, offer: met, ...words },
+        { id: "open", title: "三", text: "d", unlock: { all: [] } },
+        { id: "never", title: "四", text: "e", condition: "以后再说", unlock: { any: [] } },
+      ],
+    }
+  }
+  const wired = "the gate is wired, but no plain words say when the entry is in play"
+  for (const blank of [undefined, "", "  "])
+    assert.deepEqual(said(card(blank), "missing-condition"), [
+      `warn fiction.warm.condition: ${wired}`,
+      `warn lore.locked.condition: ${wired}`,
+      `warn lore.offered.condition: ${wired}`,
+    ])
+  assert.deepEqual(said(card("信得过你以后"), "missing-condition"), [])
+  assert.ok(!lint(card()).some((d) => d.level === "error"))
+})
+
 test("unknown-view-api: a view's script asks the client only for what the host has", () => {
   const view = (script: string, html = "<p></p>"): Card => ({
     ...base,

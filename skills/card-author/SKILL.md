@@ -44,7 +44,7 @@ Build or revise cards in strict sequence:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
    - Choose whether the player inhabits a character and how many openings to offer. For pure character cards, keep prose placeholders minimal and proceed directly to Hat 2 once `card check` passes.
-   - For structured cards, wire `state` (`x-bands`, `x-hidden`, `x-authority: logic`, `x-prompt` per record-judged subtree), `logic` (`normalize`, `derive`, `act`), `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` gates, `greetings`/`passages` (`patches`/`events`), `storybook` + `pipeline`, `theaters`, `catalogs`, `media`, and `views` using one-line prose placeholders.
+   - For structured cards, wire `state` (`x-bands`, `x-hidden`, `x-authority: logic`, `x-prompt` per record-judged subtree), `logic` (`normalize`, `derive`, `act`), `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` gates, a plain-language `condition` on every gated entry (and a shared `group` on entries that split one state dimension), `greetings`/`passages` (`patches`/`events`), `storybook` + `pipeline`, `theaters`, `catalogs`, `media`, and `views` using one-line prose placeholders.
    - **Completion criterion:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes offline.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) and fill `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
@@ -59,6 +59,8 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 - **Move whole paragraphs in source order** during `sort` without paraphrasing.
 - **Edit a shelved card as changes, never as a rewrite.** Through the catalog, `cards.draft` with `edit` names the revision `cards.read` gave and sets each place it changes by JSON Pointer, an entry of a list by its `id` (`/lore/harbour/text`); everything it does not name stays as the author wrote it.
 - **Wire an author's `condition` without touching the sentence.** An entry behind `{ any: [] }` with a `condition` is a wish waiting for its gate: replace that `when` (fiction) or `unlock` (lore), add the `state` it reads and what moves it, and check that the entry can open in play.
+- **Never leave a gate without its words.** The author reads the workshop's Conditional prompts, not the `Cond`. Whenever you create or change a `when`, `unlock` or `offer` on `fiction` or `lore`, write or update that entry's `condition` in the same edit, and give entries that split one state dimension the same `group`. `cards.validate` and `cards.draft` warn `missing-condition` until you do.
+- **Edit a field's words where the author reads them.** The workshop's State & outputs tab lists every state field and lets the author edit its `x-label` and `x-prompt`; types, enums, bounds, `initial` and `x-authority` come to you. Give each field the player or author meets an `x-label`.
 
 ## 4. Runnable Templates & Verification
 
