@@ -52,6 +52,7 @@ import {
   Trash,
 } from "./icons.tsx"
 import { ModelGroups, ModelName } from "./model-groups.tsx"
+import { ModelCapBadges } from "./model-badges.tsx"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import { applied, correctedModels, FORMATS, proxyMode, requestOf, staleModels, type Request } from "./connections.ts"
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
@@ -998,6 +999,7 @@ const ProviderDetail = (props: {
                         <div class="m-row">
                           <Family id={id()} />
                           <ModelName id={id()} twin={twin()} />
+                          <ModelCapBadges id={id()} compact />
                           {/* the test's slot: one width through its states, so the row never reflows; a
                               result shows the time or 失败, and a press tests again */}
                           <ProbeButton
@@ -1303,6 +1305,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                         <div class={{ "m-row": true, added: added() }}>
                           <Family id={id()} />
                           <ModelName id={id()} twin={twin()} />
+                          <ModelCapBadges id={id()} compact />
                           <button
                             type="button"
                             class="icon sm"

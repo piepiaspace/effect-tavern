@@ -512,9 +512,6 @@
 }
 
 .side-drawer {
-  .input-box.sm input {
-    font-size: var(--text-footnote);
-  }
   .row > .select {
     flex: none;
     width: 10.5rem;
@@ -1449,8 +1446,7 @@
 
 /* Keep compact inputs >= 16px on touch devices so iOS Safari never auto-zooms on focus */
 @media (hover: none), (pointer: coarse) {
-  .inline-search input,
-  .side-drawer .input-box.sm input {
+  .inline-search input {
     font-size: var(--text-prose);
   }
   .name-chip {

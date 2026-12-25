@@ -5,7 +5,8 @@ import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // about one model, which take only the provider's id and an opener: one model's settings (a draft of its entry,
 // written when the dialog closes) and a model added by id. Every write goes through wire.ts and comes back as the list.
 import type { Effort } from "@effect-tavern/provider/src/call.ts"
-import type { Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
+import { DEFAULTS, type Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
+import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
@@ -23,7 +24,8 @@ import {
   withoutModels,
 } from "./connections.ts"
 import { Next } from "./icons.tsx"
-import { providers } from "./library.ts"
+import { formatTokens, ModelFactsBar } from "./model-badges.tsx"
+import { nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { putProvider, type Listed } from "./wire.ts"
 import { notify } from "./toast.tsx"
@@ -77,127 +79,155 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
   return (
     <Modal title={entry()?.id ?? ""} controller={el} onClose={commit}>
       <Show when={entry() && p() ? { m: entry()!, x: p()! } : undefined}>
-        {(c) => (
-          <>
-            <div class="modal-body scroller gap-3 py-2">
-              <div class="field-group">
-                <span class="label">{t("models.endpointFormat")}</span>
-                <Menu
-                  label={t("models.endpointFormat")}
-                  value={c().m.format ?? ""}
-                  options={[
-                    { value: "", label: t("models.defaultFormat", { format: FORMAT[c().x.defaultFormat] }) },
-                    ...FORMATS.map((f) => ({ value: f, label: FORMAT[f] })),
-                  ]}
-                  onPick={(v) => change((m) => without(m, "format", v || undefined))}
+        {(c) => {
+          const known = () => identify(read(nameTable)().names, c().m.id).known
+          const fmt = () => formatOf(c().x, c().m)
+          const def = () => DEFAULTS[fmt()]
+          const outputPresets = () => {
+            const cap = known()?.output
+            return cap ? OUTPUT_PRESETS.filter(([, n]) => n <= cap) : OUTPUT_PRESETS
+          }
+          const structLabel = (v: Capabilities["structured"], label: string) =>
+            def().structured === v ? t("models.compatDefaultOption", { label }) : label
+          return (
+            <>
+              <div class="modal-body scroller gap-3 py-2">
+                <ModelFactsBar id={c().m.id} known={known()} />
+
+                <div class="field-group">
+                  <span class="label">{t("models.endpointFormat")}</span>
+                  <Menu
+                    label={t("models.endpointFormat")}
+                    value={c().m.format ?? ""}
+                    options={[
+                      { value: "", label: t("models.defaultFormat", { format: FORMAT[c().x.defaultFormat] }) },
+                      ...FORMATS.map((f) => ({ value: f, label: FORMAT[f] })),
+                    ]}
+                    onPick={(v) => change((m) => without(m, "format", v || undefined))}
+                  />
+                </div>
+
+                <Effort
+                  value={c().m.effort}
+                  nonReasoning={known()?.reasoning === false}
+                  onPick={(v) => change((m) => without(m, "effort", v))}
                 />
-              </div>
 
-              <Effort value={c().m.effort} onPick={(v) => change((m) => without(m, "effort", v))} />
+                <TokenField
+                  label={t("models.maxOutput")}
+                  cap={known()?.output ? t("models.metaOutput", { n: formatTokens(known()!.output!) }) : undefined}
+                  placeholder={t("models.unset")}
+                  presets={outputPresets()}
+                  min={256}
+                  value={c().m.maxOutputTokens}
+                  onChange={(v) => change((m) => without(m, "maxOutputTokens", v))}
+                />
 
-              <TokenField
-                label={t("models.maxOutput")}
-                hint={t("models.maxOutputHint")}
-                presets={OUTPUT_PRESETS}
-                min={256}
-                value={c().m.maxOutputTokens}
-                onChange={(v) => change((m) => without(m, "maxOutputTokens", v))}
-              />
-
-              <details class="model-compat">
-                <summary>
-                  <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
-                  <span>{t("models.chatSampling")}</span>
-                  <Show when={c().m.chatSampling}>
-                    <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
+                <details class="model-compat">
+                  <summary>
+                    <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
+                    <span>{t("models.chatSampling")}</span>
+                    <Show when={c().m.chatSampling}>
+                      <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
+                    </Show>
+                  </summary>
+                  <div class="grid grid-cols-2 gap-3 pt-2">
+                    <For each={["temperature", "topP"] as const}>
+                      {(key) => (
+                        <div class="field-group">
+                          <span class="label">{t(`chat.set.${key}`)}</span>
+                          <NumberInput
+                            min={0}
+                            max={key === "topP" ? 1 : 2}
+                            step={0.01}
+                            format={{ maximumFractionDigits: 10 }}
+                            value={c().m.chatSampling?.[key] ?? null}
+                            onValueChange={(v) => sample(key, v)}
+                          >
+                            <NumberInputGroup class="input-box sm">
+                              <NumberInputControl
+                                aria-label={t(`chat.set.${key}`)}
+                                placeholder={t("models.unset")}
+                                class="tabular-nums"
+                              />
+                            </NumberInputGroup>
+                          </NumberInput>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                  <Show
+                    when={checkProtocolCompatibility({ format: fmt(), prefill: false }, undefined, [], {
+                      sampling: c().m.chatSampling,
+                    }).some((issue) => issue.code === "temperature-with-top-p")}
+                  >
+                    <span class="text-caption text-danger">{t("chat.conflict.temperature-with-top-p")}</span>
                   </Show>
-                </summary>
-                <div class="grid grid-cols-2 gap-3 pt-2">
-                  <For each={["temperature", "topP"] as const}>
-                    {(key) => (
-                      <div class="field-group">
-                        <span class="label">{t(`chat.set.${key}`)}</span>
-                        <NumberInput
-                          min={0}
-                          max={key === "topP" ? 1 : 2}
-                          step={0.01}
-                          format={{ maximumFractionDigits: 10 }}
-                          value={c().m.chatSampling?.[key] ?? null}
-                          onValueChange={(v) => sample(key, v)}
-                        >
-                          <NumberInputGroup class="input-box sm">
-                            <NumberInputControl
-                              aria-label={t(`chat.set.${key}`)}
-                              placeholder={t("common.default")}
-                              class="tabular-nums"
-                            />
-                          </NumberInputGroup>
-                        </NumberInput>
+                </details>
+
+                <details class="model-compat">
+                  <summary>
+                    <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
+                    <span>{t("models.compat")}</span>
+                    <Show when={hasCompatOverrides(c().x, c().m)}>
+                      <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
+                    </Show>
+                  </summary>
+                  <div class="flex flex-col gap-2 pt-2 text-footnote text-ink-2">
+                    <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
+                      <div class="flex flex-col">
+                        <span>{t("models.prefill")}</span>
+                        <span class="text-caption text-ink-3">
+                          {def().prefill ? t("models.compatDefaultOn") : t("models.compatDefaultOff")}
+                        </span>
                       </div>
-                    )}
-                  </For>
-                </div>
-                <Show
-                  when={checkProtocolCompatibility({ format: formatOf(c().x, c().m), prefill: false }, undefined, [], {
-                    sampling: c().m.chatSampling,
-                  }).some((issue) => issue.code === "temperature-with-top-p")}
-                >
-                  <span class="text-caption text-danger">{t("chat.conflict.temperature-with-top-p")}</span>
-                </Show>
-              </details>
-
-              <details class="model-compat">
-                <summary>
-                  <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
-                  <span>{t("models.compat")}</span>
-                  <Show when={hasCompatOverrides(c().x, c().m)}>
-                    <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
-                  </Show>
-                </summary>
-                <div class="flex flex-col gap-1.5 pt-2 text-footnote text-ink-2">
-                  <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
-                    <span>{t("models.prefill")}</span>
-                    <Switch
-                      on={capOf(c().x, c().m, "prefill")}
-                      label={t("models.prefill")}
-                      onFlip={() => setCap("prefill", !capOf(c().x, c().m, "prefill"))}
-                    />
+                      <Switch
+                        on={capOf(c().x, c().m, "prefill")}
+                        label={t("models.prefill")}
+                        onFlip={() => setCap("prefill", !capOf(c().x, c().m, "prefill"))}
+                      />
+                    </div>
+                    <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
+                      <div class="flex flex-col">
+                        <span>{t("models.thinkingHistory")}</span>
+                        <span class="text-caption text-ink-3">
+                          {def().reasoningBack ? t("models.compatDefaultOn") : t("models.compatDefaultOff")}
+                        </span>
+                      </div>
+                      <Switch
+                        on={capOf(c().x, c().m, "reasoningBack")}
+                        label={t("models.thinkingHistory")}
+                        onFlip={() => setCap("reasoningBack", !capOf(c().x, c().m, "reasoningBack"))}
+                      />
+                    </div>
+                    <div class="inline-row flex items-center justify-between gap-3 min-h-[var(--control)]">
+                      <span>{t("models.structured")}</span>
+                      <Menu
+                        small
+                        label={t("models.structured")}
+                        value={capOf(c().x, c().m, "structured")}
+                        options={[
+                          { value: "schema", label: structLabel("schema", t("models.structuredSchema")) },
+                          { value: "tool", label: structLabel("tool", t("models.structuredTool")) },
+                          // `json` only differs from `schema` where the compat driver gates response_format on it
+                          ...(fmt() === "openai-compatible"
+                            ? [{ value: "json" as const, label: structLabel("json", t("models.structuredJson")) }]
+                            : []),
+                        ]}
+                        onPick={(v) => setCap("structured", v)}
+                      />
+                    </div>
                   </div>
-                  <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
-                    <span>{t("models.thinkingHistory")}</span>
-                    <Switch
-                      on={capOf(c().x, c().m, "reasoningBack")}
-                      label={t("models.thinkingHistory")}
-                      onFlip={() => setCap("reasoningBack", !capOf(c().x, c().m, "reasoningBack"))}
-                    />
-                  </div>
-                  <div class="inline-row flex items-center justify-between gap-3 min-h-[var(--control)]">
-                    <span>{t("models.structured")}</span>
-                    <Menu
-                      small
-                      label={t("models.structured")}
-                      value={capOf(c().x, c().m, "structured")}
-                      options={[
-                        { value: "schema", label: t("models.structuredSchema") },
-                        { value: "tool", label: t("models.structuredTool") },
-                        // `json` only differs from `schema` where the compat driver gates response_format on it
-                        ...(formatOf(c().x, c().m) === "openai-compatible"
-                          ? [{ value: "json" as const, label: t("models.structuredJson") }]
-                          : []),
-                      ]}
-                      onPick={(v) => setCap("structured", v)}
-                    />
-                  </div>
-                </div>
-              </details>
-            </div>
-            <div class="modal-foot">
-              <button type="button" class="btn primary" onClick={() => el.close()}>
-                {t("common.done")}
-              </button>
-            </div>
-          </>
-        )}
+                </details>
+              </div>
+              <div class="modal-foot">
+                <button type="button" class="btn primary" onClick={() => el.close()}>
+                  {t("common.done")}
+                </button>
+              </div>
+            </>
+          )
+        }}
       </Show>
     </Modal>
   )
@@ -207,7 +237,8 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
  *  Keeps a local draft while typing so partial/below-min numbers never commit to the model entry. */
 const TokenField = (props: {
   label: string
-  hint: string
+  cap?: string
+  placeholder: string
   presets: readonly [string, number][]
   min: number
   value: number | undefined
@@ -218,7 +249,10 @@ const TokenField = (props: {
   return (
     <div class="field-group">
       <div class="flex flex-wrap items-center justify-between gap-2 min-h-6">
-        <span class="text-footnote font-semibold">{props.label}</span>
+        <div class="flex items-baseline gap-2">
+          <span class="text-footnote font-semibold">{props.label}</span>
+          <Show when={props.cap}>{(cap) => <span class="text-caption text-ink-3 tabular-nums">{cap()}</span>}</Show>
+        </div>
         <div class="flex flex-wrap gap-1">
           <For each={props.presets} keyed={false}>
             {(p) => (
@@ -238,11 +272,11 @@ const TokenField = (props: {
         </div>
       </div>
       <input
-        class="field tabular-nums placeholder:font-sans placeholder:text-body placeholder:text-ink-3"
+        class="field tabular-nums"
         type="number"
         inputmode="numeric"
         min={props.min}
-        placeholder={t("common.default")}
+        placeholder={props.placeholder}
         aria-label={props.label}
         value={shown()}
         onInput={(e) => {
@@ -259,13 +293,16 @@ const TokenField = (props: {
         }}
         onBlur={() => setDraft(null)}
       />
-      <p class="m-0 text-caption text-ink-3 leading-body">{props.hint}</p>
     </div>
   )
 }
 
 /** Effort horizontal slider built on @ui-sdk/solid/slider: five bounded levels on one rail; unset leaves the rail neutral. */
-const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefined) => void }) => {
+const Effort = (props: {
+  value: Effort | undefined
+  nonReasoning?: boolean
+  onPick: (v: Effort | undefined) => void
+}) => {
   const index = () => {
     const i = EFFORTS.findIndex(([v]) => v === props.value)
     return i < 0 ? undefined : i
@@ -275,7 +312,14 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
     <div class="field-group">
       <div class="flex items-center justify-between gap-2 min-h-6">
         <span class="text-footnote font-semibold">{t("models.effort")}</span>
-        <Show when={props.value !== undefined}>
+        <Show
+          when={props.value !== undefined}
+          fallback={
+            <span class="text-caption text-ink-3">
+              {props.nonReasoning ? t("models.effortNonReasoning") : t("models.effortUpstream")}
+            </span>
+          }
+        >
           <button type="button" class="effort-reset" onClick={() => props.onPick(undefined)}>
             {t("models.effortReset")}
           </button>

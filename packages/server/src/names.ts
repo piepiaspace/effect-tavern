@@ -13,11 +13,39 @@ import type { FetchedNames } from "./sqlite-names.ts"
 const source = "https://models.dev/models.json"
 type Table = FetchedNames
 
-const reduce = (all: Record<string, { name?: unknown; family?: unknown }>): Names =>
+interface UpstreamModel {
+  name?: unknown
+  family?: unknown
+  reasoning?: unknown
+  tool_call?: unknown
+  modalities?: { input?: unknown }
+  limit?: { context?: unknown; output?: unknown }
+}
+
+const positiveInt = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined
+
+const reduce = (all: Record<string, UpstreamModel>): Names =>
   Object.fromEntries(
     Object.entries(all)
       .filter(([, m]) => typeof m.name === "string")
-      .map(([k, m]) => [k, { name: m.name as string, family: typeof m.family === "string" ? m.family : "" }]),
+      .map(([k, m]) => {
+        const vision = Array.isArray(m.modalities?.input) && m.modalities.input.includes("image")
+        const context = positiveInt(m.limit?.context)
+        const output = positiveInt(m.limit?.output)
+        return [
+          k,
+          {
+            name: m.name as string,
+            family: typeof m.family === "string" ? m.family : "",
+            ...(typeof m.reasoning === "boolean" && { reasoning: m.reasoning }),
+            ...(typeof m.tool_call === "boolean" && { tools: m.tool_call }),
+            ...(vision && { vision: true }),
+            ...(context !== undefined && { context }),
+            ...(output !== undefined && { output }),
+          },
+        ]
+      }),
   )
 const fetchTable = async (
   etag: string | null,

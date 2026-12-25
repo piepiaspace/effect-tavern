@@ -245,6 +245,7 @@ export const SoundOff = /* @__PURE__ */ make(volumeX)
 export const Stack = /* @__PURE__ */ make(layers)
 export const Wrapped = /* @__PURE__ */ make(mail, "fill") // a template that wraps its story context into the delivery tool (#220): sealed in, as a letter
 export const Tool = /* @__PURE__ */ make(wrench, "fill") // a template that delivers prose through tool calling without wrapping
+export const Wrench = /* @__PURE__ */ make(wrench) // native tool-calling capability badge
 export const Anchor = /* @__PURE__ */ make(anchor) // single-layer checkpoint anchor (#238)
 export const Pin = /* @__PURE__ */ make(pin) // pin current working state as the new checkpoint anchor (#238)
 export const More = /* @__PURE__ */ make(moreHorizontal)

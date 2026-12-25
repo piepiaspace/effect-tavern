@@ -1,13 +1,29 @@
-// Model names: models.dev's models.json reduced to a display name and a family per `owner/model` key (the server's
-// names.ts fetches and stores it, GET /models/names hands it to the client). Pricing, limits and capabilities are not
-// read; the owner's per-model settings stay in `ModelEntry`.
-export type Names = Readonly<Record<string, { name: string; family: string }>>
+// Model directory: models.dev's models.json reduced to display identity plus objective model metadata
+// (reasoning, tools, vision, context/output limits) per `owner/model` key. The server's names.ts fetches and stores
+// it, GET /models/names hands it to the client; user per-model overrides stay in `ModelEntry`.
+export interface ModelMeta {
+  /** Model supports internal reasoning / thinking. */
+  readonly reasoning?: boolean
+  /** Model supports native tool / function calling. */
+  readonly tools?: boolean
+  /** Model accepts image inputs (vision). */
+  readonly vision?: boolean
+  /** Context window ceiling in tokens. */
+  readonly context?: number
+  /** Max output tokens ceiling. */
+  readonly output?: number
+}
+export interface NameEntry extends ModelMeta {
+  readonly name: string
+  readonly family: string
+}
+export type Names = Readonly<Record<string, NameEntry>>
 /** The table with its upstream version (short ETag hash from models.dev, empty when unknown). */
 export interface NameTable {
   version: string
   names: Names
 }
-export interface Named {
+export interface Named extends ModelMeta {
   owner: string
   name: string
   family: string
@@ -136,12 +152,17 @@ const index = (names: Names) => {
   let map = cache.get(names)
   if (map) return map
   map = new Map()
-  const entry = (k: string, v: { name: string; family: string }): Named => {
+  const entry = (k: string, v: NameEntry): Named => {
     const slash = k.indexOf("/")
     return {
       owner: slash >= 0 ? k.slice(0, slash) : "",
       name: v.name.replace(/ \(latest\)$/i, ""),
       family: v.family,
+      ...(v.reasoning !== undefined && { reasoning: v.reasoning }),
+      ...(v.tools !== undefined && { tools: v.tools }),
+      ...(v.vision !== undefined && { vision: v.vision }),
+      ...(v.context !== undefined && { context: v.context }),
+      ...(v.output !== undefined && { output: v.output }),
     }
   }
   for (const [k, v] of Object.entries(names)) map.set(keyOf(normalizeBase(k)), entry(k, v))

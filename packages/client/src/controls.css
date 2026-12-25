@@ -266,6 +266,12 @@
   transition: box-shadow var(--dur-2) var(--ease);
   &.sm {
     height: var(--control);
+    input {
+      font-size: var(--text-footnote);
+      @media (hover: none), (pointer: coarse) {
+        font-size: var(--text-field);
+      }
+    }
   }
   &.grow {
     flex: 1;
@@ -298,6 +304,11 @@
 }
 .field.mono {
   font-family: var(--font-mono);
+}
+.field::placeholder,
+.input-box input::placeholder {
+  font-family: var(--font-sans);
+  font-size: var(--text-footnote);
 }
 
 .select {
