@@ -1620,8 +1620,55 @@ const run = async () => {
   const demandFilter = await agent.act({ steps: [{ ref: t("packs.onDemand"), action: "press" }] })
   await quiet()
   check(
-    demandFilter.ok && !!prodHost.querySelector('[data-pack-item="composer-1"]'),
-    "composer products remain visible while filtering demand theaters",
+    demandFilter.ok &&
+      !!prodHost.querySelector('[data-pack-item="th-1"]') &&
+      !prodHost.querySelector('[data-pack-item="composer-1"]'),
+    "the demand filter includes only products triggered on demand",
+  )
+  const turnFilter = await agent.act({ steps: [{ ref: t("packs.everyTurn"), action: "press" }] })
+  await quiet()
+  check(
+    turnFilter.ok &&
+      !!prodHost.querySelector('[data-pack-item="composer-1"]') &&
+      !prodHost.querySelector('[data-pack-item="th-1"]'),
+    "the turn filter includes composer products by their trigger",
+  )
+  const editComposer = await agent.act({
+    steps: [
+      { ref: t("packs.editTheater", { name: "输入建议" }), action: "press" },
+      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.onDemand")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    editComposer.ok &&
+      (await until(() => {
+        const composer = untrack(prodPack).theaters?.find((p) => p.id === "composer-1")
+        return composer?.trigger === "demand" && composer.schema?.items !== undefined
+      })),
+    "composer trigger can change to demand while its custom schema is retained",
+  )
+  const switchKind = await agent.act({
+    steps: [
+      { ref: t("packs.editTheater", { name: "输入建议" }), action: "press" },
+      { ref: t("packs.kind"), action: "setValue", args: [t("writing.kindTheater")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    switchKind.ok &&
+      (await until(() => {
+        const product = untrack(prodPack).theaters?.find((p) => p.id === "composer-1")
+        return (
+          product !== undefined &&
+          product.surface === undefined &&
+          product.schema === undefined &&
+          product.trigger === "demand"
+        )
+      })),
+    "switching product kind resets its shape and keeps its trigger",
   )
   const editProd = await agent.act({
     steps: [

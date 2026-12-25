@@ -209,12 +209,25 @@ export const Rewrite = (props: {
  *  nothing to ask for, no button. Not a sibling action (the demand runs no narrate). A failed demand has no draft to
  *  carry its ghost: the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
-export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet<string>; lazy?: boolean }) => {
+export const Demand = (props: {
+  node: Node
+  n: number
+  head: boolean
+  consumedIds?: ReadonlySet<string>
+  lazy?: boolean
+}) => {
   const view = () => storyCard.current
   const busy = read(working)
   const failed = read(error)
   const demands = () =>
-    demandable(view()?.layer?.theaters ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
+    demandable(
+      view()?.layer?.theaters ?? [],
+      props.node,
+      view()?.media,
+      view()?.catalogs,
+      props.consumedIds,
+      props.head,
+    )
   return (
     <>
       <Show when={demands().length}>

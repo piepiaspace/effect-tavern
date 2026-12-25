@@ -2,9 +2,9 @@ import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runti
 // The reader under the Writing page and a shelf card's page (card-view.ts `storyCard`), in a real browser (test/ui.ts), over
 // the whole App on a stand-in server with a story of 50 turns. From the Writing page a theater output, a composer
 // output and a palette switch are flipped, each written and the card read again; then another card's page is opened
-// over the story, which puts that card in `card`. Every one of these leaves the covered reader as it was: no
-// computation under `<Reader>`'s Section, Prose, Theater, Demand or RecordSheet runs again, and the reader keeps the
-// story's own card. A write the reader does draw (the turn a demand failed on) is the counter's own check.
+// over the story, which puts that card in `card`. Output writes may update action menus for the head and view-consumed
+// products, while prose, theaters and record sheets stay untouched. Opening another card leaves the covered reader
+// entirely unchanged. A write the reader does draw (the turn a demand failed on) is the counter's own check.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { OBSERVE } from "solid-js"
@@ -164,6 +164,15 @@ const labels = (node: Owned) => {
 const reruns = new Map<string, string[]>()
 const counted = () => WATCHED.map((w) => `${w} ${reruns.get(w)?.length ?? 0}`).join(", ")
 const total = () => WATCHED.reduce((n, w) => n + (reruns.get(w)?.length ?? 0), 0)
+const checkOnlyDemandMenusRerun = (why: string) => {
+  const sections = reruns.get("<Section>")?.length ?? 0
+  const demands = reruns.get("<Demand>")?.length ?? 0
+  check(sections <= 1 && demands > 0 && demands <= 4, `${why}: only the head Demand menu updates: ${counted()}`)
+  for (const scope of ["<Prose>", "<Theater>", "<RecordSheet>"]) {
+    check((reruns.get(scope)?.length ?? 0) === 0, `${why}: ${scope} stays untouched: ${counted()}`)
+  }
+}
+const clearReruns = () => reruns.clear()
 
 const output = (name: string) => {
   const row = [...document.querySelectorAll(".wprod-row")].find(
@@ -208,7 +217,8 @@ const run = async () => {
     await act(output("下一句"), "setChecked", false)
     await until(() => storyProduct("hints")?.on === false)
     check(storyProduct("hints")?.on === false && cardReads() > reads, "the composer switch is written and read back")
-    check(total() === 0, `the composer switch re-runs nothing in the reader: ${counted()}`)
+    checkOnlyDemandMenusRerun("the composer switch")
+    clearReruns()
 
     // a palette switch: the other wording of the group
     reads = cardReads()
@@ -218,7 +228,7 @@ const run = async () => {
     await quiet()
     check(pack.entries?.find((e) => e.id === "quick")?.enabled === true, "the palette switch is written")
     check(cardReads() > reads, "and the card read back")
-    check(total() === 0, `the palette switch re-runs nothing in the reader: ${counted()}`)
+    check(total() === 0, `the palette switch leaves the reader untouched: ${counted()}`)
 
     // another shelf card's page over the story: `card` is that card, the reader keeps its own
     await showCard(OTHER)

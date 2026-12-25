@@ -107,7 +107,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 ### 6. `theaters` & `catalogs`
 
 - **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge? }` — companion outputs that never mutate `state`.
-  - `schema`: JSON Schema fragment (default `{ type: "string" }`); supports `x-catalog` and `x-label`.
+  - `schema`: JSON Schema fragment (default `{ type: "string" }` for `"theater"`, `{ type: "array", items: { type: "string" }, maxItems: 4 }` for `"composer"`; custom `"composer"` schemas must still describe an array of strings); supports `x-catalog` and `x-label`.
   - `surface: "composer"` renders string-array chips above the input box; default `"theater"` renders under the turn's prose. `trigger` defaults to `"turn"` (every turn); `"demand"` waits for manual trigger. `on` defaults to `true`; `false` switches the theater off. `judge` (automatic theaters only) lets `DecisionModel` skip irrelevant turns after `when` holds.
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
   - `kind`: `image | audio | video | font`; `focus: [x, y]` (`0..1`); `aspect: "W / H"` (`0.25..4`).

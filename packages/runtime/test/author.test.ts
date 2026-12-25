@@ -24,6 +24,12 @@ test("the card commands author, check, preview and run a card", async () => {
         text: "Pics",
         schema: { type: "string", "x-catalog": "missing_cat" },
       },
+      {
+        id: "bad_options",
+        text: "Options",
+        surface: "composer",
+        schema: { type: "string" },
+      },
     ]) {
       const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid"))), theaters: [theater] }
       assert.ok(checkCard(Bun.YAML.stringify(card)).diagnostics.some((d) => d.level === "error"))
@@ -78,7 +84,6 @@ test("the card commands author, check, preview and run a card", async () => {
           {
             id: ProductId.make("options"),
             surface: "composer",
-            schema: { type: "array", items: { type: "string" }, maxItems: 4 },
             on: true,
             text: "Options.",
           },

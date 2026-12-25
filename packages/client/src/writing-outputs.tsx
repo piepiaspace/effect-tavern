@@ -22,11 +22,19 @@ import { cardTitle, packs } from "./library.ts"
 
 export type Output = CardView["layer"]["theaters"][number]
 
-function kind(product: Output) {
-  const name = t(KIND_LABEL[productKind(product)])
-  return productKind(product) === "theater"
-    ? [name, product.trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")].join(" · ")
-    : name
+export function outputLabel(
+  product: Pick<Output, "id" | "surface" | "trigger">,
+  card: Pick<CardView, "media" | "views"> | null | undefined,
+) {
+  const media = card?.media
+  const surface = media?.illustrations?.some((binding) => binding.theater === product.id)
+    ? "writing.kindIllustration"
+    : media?.bgm?.theater === product.id
+      ? "writing.kindBgm"
+      : card?.views?.some((view) => view.consumes?.includes(product.id))
+        ? "writing.kindView"
+        : KIND_LABEL[productKind(product)]
+  return [t(surface), product.trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")].join(" · ")
 }
 
 export function OutputsSection(props: {
@@ -148,7 +156,7 @@ export function OutputsSection(props: {
                                 {title(p())}
                               </strong>
                               <span class="flex min-w-0 gap-1">
-                                <span class="tag">{kind(p())}</span>
+                                <span class="tag">{outputLabel(p(), view())}</span>
                                 <span class="tag clip">
                                   {p().from === "card"
                                     ? cardTitle(view())
@@ -207,7 +215,7 @@ export function OutputsSection(props: {
             <>
               <div class="modal-body">
                 <div class="flex min-w-0 gap-1">
-                  <span class="tag">{kind(p())}</span>
+                  <span class="tag">{outputLabel(p(), view())}</span>
                   <span class="tag">{owner(p())}</span>
                 </div>
                 <p class="writing-body whitespace-pre-wrap wrap-anywhere">{p().text}</p>

@@ -195,6 +195,20 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   ]
   assert.deepEqual(demandable(declaredTheaters, { theater: {} }), [{ value: "diary", label: "日记" }])
   assert.deepEqual(demandable(declaredTheaters, { theater: { diary: "written" } }), [])
+  assert.deepEqual(
+    demandable(declaredTheaters, { theater: { next: ["旧选项"] } }, undefined, undefined, undefined, true),
+    [
+      { value: ProductId.make("next"), label: "行动选项" },
+      { value: ProductId.make("diary"), label: "日记" },
+    ],
+  )
+  assert.deepEqual(
+    demandable(declaredTheaters, { theater: {} }, undefined, undefined, new Set([ProductId.make("next")])),
+    [
+      { value: ProductId.make("next"), label: "行动选项" },
+      { value: ProductId.make("diary"), label: "日记" },
+    ],
+  )
   // a composer list is offered above the input box, whatever its id; a 小剧场 list is not
   assert.deepEqual(suggestions(declaredTheaters, { theater: { next: ["走", "留"], diary: "written", inner: ["x"] } }), [
     "走",

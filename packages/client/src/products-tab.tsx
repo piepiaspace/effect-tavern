@@ -1,6 +1,6 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { isComposerTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
@@ -20,7 +20,6 @@ interface EditingProduct extends ProductEditDraft {
   on: boolean
 }
 
-const isBuiltIn = (p: Theater) => isComposerTheater(p)
 const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
   a.length === b.length && a.every((item, i) => item === b[i])
 
@@ -88,7 +87,7 @@ export const ProductsTab = (props: {
     const finish = ed.beginSave()
     if (!finish) return
     if (await finish(persistDraft())) {
-      if (d.kind === "theater" && filter() !== "all" && filter() !== d.trigger) setFilter("all")
+      if (filter() !== "all" && filter() !== d.trigger) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
     }
@@ -105,13 +104,10 @@ export const ProductsTab = (props: {
     if (await finish(work)) dlg.close()
   }
 
-  const builtIns = createMemo(() => products().filter(isBuiltIn), { equals: sameItems })
-  const theaters = createMemo(() => products().filter((p) => !isBuiltIn(p)), { equals: sameItems })
-
   const counts = createMemo(() => {
     let demand = 0
     let turn = 0
-    for (const p of theaters()) {
+    for (const p of products()) {
       if (p.trigger === "demand") demand++
       else turn++
     }
@@ -124,19 +120,11 @@ export const ProductsTab = (props: {
     p.id.toLowerCase().includes(needle) ||
     (p.text ?? "").toLowerCase().includes(needle)
 
-  const shownBuiltIns = createMemo(
-    () => {
-      const needle = query().trim().toLowerCase()
-      return builtIns().filter((p) => matchesQuery(p, needle))
-    },
-    { equals: sameItems },
-  )
-
   const shownTheaters = createMemo(
     () => {
       const f = filter()
       const needle = query().trim().toLowerCase()
-      return theaters().filter((p) => {
+      return products().filter((p) => {
         if (f === "demand" && p.trigger !== "demand") return false
         if (f === "turn" && p.trigger === "demand") return false
         return matchesQuery(p, needle)
@@ -145,7 +133,7 @@ export const ProductsTab = (props: {
     { equals: sameItems },
   )
 
-  const totalShown = () => shownBuiltIns().length + shownTheaters().length
+  const totalShown = () => shownTheaters().length
 
   const filterLabel = (f: TheaterFilter) =>
     f === "all" ? t("polish.filterAll") : f === "demand" ? t("packs.onDemand") : t("packs.everyTurn")
@@ -187,34 +175,7 @@ export const ProductsTab = (props: {
         totalShown={totalShown()}
         emptyText={t("packs.noProducts")}
       >
-        <PackSection count={shownBuiltIns().length} head={t("packs.builtInProducts")}>
-          <For each={shownBuiltIns()} keyed={(p) => p.id}>
-            {(p) => {
-              const off = () => p().on === false
-              const kindLabel = () => t(KIND_LABEL[productKind(p())])
-              return (
-                <Button
-                  class="polish-row"
-                  aria-label={t("packs.editTheater", { name: p().label ?? p().id })}
-                  data-pack-item={p().id}
-                  data-off={off() ? "true" : undefined}
-                  onClick={() => openEdit(p())}
-                >
-                  <span class={ROW_CLS.primary}>{p().label ?? p().id}</span>
-                  <span class={ROW_CLS.note}>{p().text ?? ""}</span>
-                  <span class={ROW_CLS.meta}>
-                    <span class={ROW_CLS.tag}>{kindLabel()}</span>
-                  </span>
-                </Button>
-              )
-            }}
-          </For>
-        </PackSection>
-
-        <PackSection
-          count={shownTheaters().length}
-          head={filter() === "all" && shownBuiltIns().length > 0 ? t("writing.kindTheater") : undefined}
-        >
+        <PackSection count={shownTheaters().length}>
           <For each={shownTheaters()} keyed={(p) => p.id}>
             {(p) => {
               const off = () => p().on === false
@@ -229,6 +190,7 @@ export const ProductsTab = (props: {
                   <span class={ROW_CLS.primary}>{p().label ?? p().id}</span>
                   <span class={ROW_CLS.note}>{p().text ?? ""}</span>
                   <span class={ROW_CLS.meta}>
+                    <span class={ROW_CLS.tag}>{t(KIND_LABEL[productKind(p())])}</span>
                     <span class={ROW_CLS.tag}>
                       {p().trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")}
                     </span>
@@ -285,18 +247,16 @@ export const ProductsTab = (props: {
               }}
             >
               <div class="modal-body">
-                <Show when={d().isNew}>
-                  <div class="mfield">
-                    <span>{t("packs.kind")}</span>
-                    <Segment
-                      full
-                      label={t("packs.kind")}
-                      value={d().kind}
-                      options={kindOptions()}
-                      onPick={(kind) => setEditing({ ...d(), kind })}
-                    />
-                  </div>
-                </Show>
+                <div class="mfield">
+                  <span>{t("packs.kind")}</span>
+                  <Segment
+                    full
+                    label={t("packs.kind")}
+                    value={d().kind}
+                    options={kindOptions()}
+                    onPick={(kind) => setEditing({ ...d(), kind })}
+                  />
+                </div>
                 <div class="mfield">
                   <label for="product-label">{t("writing.name")}</label>
                   <Input
@@ -309,19 +269,17 @@ export const ProductsTab = (props: {
                     onValueChange={(label) => setEditing({ ...d(), label })}
                   />
                 </div>
-                <Show when={d().kind === "theater"}>
-                  <div class="mfield">
-                    <span>{t("packs.trigger")}</span>
-                    <Segment
-                      full
-                      label={t("packs.trigger")}
-                      value={d().trigger}
-                      options={triggerOptions()}
-                      onPick={(trigger) => setEditing({ ...d(), trigger })}
-                    />
-                  </div>
-                </Show>
-                <Show when={d().kind === "composer" || (d().kind === "theater" && d().trigger === "turn")}>
+                <div class="mfield">
+                  <span>{t("packs.trigger")}</span>
+                  <Segment
+                    full
+                    label={t("packs.trigger")}
+                    value={d().trigger}
+                    options={triggerOptions()}
+                    onPick={(trigger) => setEditing({ ...d(), trigger })}
+                  />
+                </div>
+                <Show when={d().trigger === "turn"}>
                   <div class="mfield">
                     <label for="product-judge">{t("packs.judge")}</label>
                     <Input

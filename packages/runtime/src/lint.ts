@@ -40,7 +40,9 @@ import { checkKnotPipelines, checkStorybook, firstTurns } from "./storybook.ts"
 import {
   catalogOfTheater,
   compileTheaterSchema,
+  DEFAULT_COMPOSER_THEATER_SCHEMA,
   DEFAULT_THEATER_SCHEMA,
+  isComposerTheater,
   type MediaKind,
   type Theater,
 } from "./theater.ts"
@@ -343,7 +345,7 @@ const bgmShapeOk = (t: Theater) => {
     const p = obj(s?.properties)
     return catalogString(s) || (s?.type === "object" && !!p && Object.keys(p).length === 1 && catalogString(p.id))
   }
-  const s = obj(t.schema ?? DEFAULT_THEATER_SCHEMA)
+  const s = obj(t.schema ?? (isComposerTheater(t) ? DEFAULT_COMPOSER_THEATER_SCHEMA : DEFAULT_THEATER_SCHEMA))
   return track(s) || (s?.type === "array" && s.maxItems === 1 && track(obj(s.items)))
 }
 
@@ -721,7 +723,7 @@ const rules: Rule[] = [
       "a field next to a number or a comparison",
       "the narrator never sees numbers: put the text in a fiction variant with `when`",
     ),
-  // A theater's declaration: its schema compiles, and a judge gates only an automatic theater.
+  // A theater's declaration: its schema is valid, and a judge gates only an automatic theater.
   (card) =>
     (card.theaters ?? []).flatMap((t): Diagnostic[] => {
       const out: Diagnostic[] = []

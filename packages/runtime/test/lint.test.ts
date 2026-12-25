@@ -311,6 +311,29 @@ test("catalogs: an item's `when` is checked; a theater naming no catalog and dup
       "error duplicate-catalog-item catalogs.cg.items.a",
     ],
   )
+  assert.deepEqual(
+    lint({
+      ...base,
+      catalogs: [{ id: "cg", items: [{ id: "a" }] }],
+      theaters: [
+        {
+          id: ProductId.make("bad_options"),
+          text: "选项",
+          surface: "composer",
+          trigger: "demand",
+          judge: "本轮是否需要选项？",
+          schema: { type: "string", "x-catalog": "gc" },
+        },
+      ],
+    })
+      .filter((d) => d.path.startsWith("theaters.bad_options"))
+      .map((d) => `${d.rule} ${d.path}: ${d.message}`),
+    [
+      "bad-theater theaters.bad_options: judge applies only to automatic theaters",
+      "bad-theater theaters.bad_options: schema: composer schema must be an array of strings",
+      "unknown-catalog theaters.bad_options.schema.x-catalog: gc is not a catalog of this card",
+    ],
+  )
   assert.ok(lint({ ...base, persona: {} }).some((d) => d.rule === "empty-persona"))
   assert.deepEqual(
     lint({ ...base, persona: { name: "张三", text: "" } }).filter((d) => d.path.startsWith("persona")),

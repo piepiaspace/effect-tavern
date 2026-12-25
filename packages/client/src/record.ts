@@ -145,20 +145,20 @@ export const suggestions = (
     return isComposerTheater(p) && Array.isArray(v) ? v.filter((x) => typeof x === "string") : []
   })
 
-/** The 小剧场 a node can still be asked for (the `demand` action): enabled on this card (`on !== false`), and either not
- *  on the node yet or rendered via a custom view (which carries no `.theater` dice button of its own);
- *  illustration-bound theaters stay demandable whenever they have 0 effective in-range rows (`undefined`, empty `[]`,
- *  or out-of-range rows), moving re-roll to `.illust` once rendered. */
+/** The products a node can still be asked for: ordinary theaters once, consumed products through the demand menu, and
+ *  composer products at the head so their options can be generated or rerolled where they are shown. */
 export const demandable = (
   theaters: readonly Declared[],
   node: { readonly prose?: string; readonly theater: Readonly<Record<string, unknown>> },
   media?: Media | null,
   catalogs?: readonly Catalog[],
   consumedIds?: ReadonlySet<string>,
+  head = false,
 ): { value: Declared["id"]; label: string }[] => {
   const illustIds = illustrationTheaterIds(media)
-  return theater(theaters)
+  return theaters
     .filter((p) => {
+      if (isComposerTheater(p)) return (head || Boolean(consumedIds?.has(p.id))) && p.on !== false
       if (p.on === false) return false
       if (illustIds.has(p.id)) {
         return countEffectiveIllustrations(p, { prose: node.prose ?? "", theater: node.theater }, catalogs) === 0

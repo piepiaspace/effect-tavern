@@ -18,12 +18,13 @@ import { card } from "../src/card-view.ts"
 import { cards, locals, packs, providers, routing, stories, type Pack } from "../src/library.ts"
 import { log, runPlan } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
-import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
+import { outputLabel } from "../src/writing-outputs.tsx"
 import { makeStoryRow, toolless } from "./fixtures.ts"
 import { quiet, tracked, withheld } from "./settle.ts"
 
@@ -33,6 +34,39 @@ function check(ok: unknown, why: string): asserts ok {
 
 /** Drive the real writing page through the public agent actions in both the shared-controls and phone fixtures. */
 export async function verifyWritingControls(agent: ReturnType<typeof createAgent>, host: HTMLElement) {
+  const outputProduct = (id: string, surface: "theater" | "composer" = "theater") => ({
+    id: ProductId.make(id),
+    surface,
+    trigger: "demand" as const,
+  })
+  const expected = (key: Parameters<typeof t>[0]) => `${t(key)} · ${t("packs.onDemand")}`
+  const media = {
+    media: { illustrations: [{ theater: "illustration" }], bgm: { theater: "soundtrack" } },
+  } satisfies Pick<CardView, "media" | "views">
+  const consumed = {
+    views: [{ id: "panel", consumes: ["view-data"] }],
+  } as unknown as Pick<CardView, "media" | "views">
+  check(
+    outputLabel(outputProduct("illustration"), media) === expected("writing.kindIllustration"),
+    "illustrations are labeled by their binding",
+  )
+  check(
+    outputLabel(outputProduct("soundtrack"), media) === expected("writing.kindBgm"),
+    "music is labeled by its binding",
+  )
+  check(
+    outputLabel(outputProduct("view-data"), consumed) === expected("writing.kindView"),
+    "view data is labeled by its consumer",
+  )
+  check(
+    outputLabel(outputProduct("actions", "composer"), undefined) === expected("writing.kindComposer"),
+    "composer products keep the action-options label",
+  )
+  check(
+    outputLabel(outputProduct("aside"), undefined) === expected("writing.kindTheater"),
+    "unbound products are theaters",
+  )
+
   const originalFetch = globalThis.fetch
   let asset: Card = {
     id: CardId.make("blank"),

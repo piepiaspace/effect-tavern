@@ -186,7 +186,7 @@ const TurnFooter = (props: {
       <Show when={!isEditing(props.node.id)}>
         <footer class="actions">
           <RecordSheet node={props.node} n={props.n} />
-          <Demand node={props.node} n={props.n} consumedIds={ownConsumed()} lazy={!props.recent} />
+          <Demand node={props.node} n={props.n} head={props.head} consumedIds={ownConsumed()} lazy={!props.recent} />
           <Show when={siblings().length > 1}>
             <VersionsPicker
               node={props.node}

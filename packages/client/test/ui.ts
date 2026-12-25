@@ -408,7 +408,8 @@ const fixtures: FixtureEntry[] = [
   ],
   [
     "test/story-card.tsx",
-    () => "the covered reader of 50 turns re-runs nothing for the Writing page's switches or another card's page",
+    () =>
+      "output availability updates only the reader's Demand menus, while a palette switch and another card leave it alone",
     ["--window-size=1280,800", FINE],
   ],
   [

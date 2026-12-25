@@ -37,12 +37,18 @@ export type Catalog = typeof Catalog.Type
 // ───────── Companion Theaters (Reader-Facing Only) ─────────
 
 export const DEFAULT_THEATER_SCHEMA: Readonly<Record<string, unknown>> = { type: "string" }
+export const DEFAULT_COMPOSER_THEATER_SCHEMA: Readonly<Record<string, unknown>> = {
+  type: "array",
+  items: DEFAULT_THEATER_SCHEMA,
+  maxItems: 4,
+}
 
 /**
  * A reader-facing companion theater (e.g., character inner thoughts, forum reactions, composer move suggestions,
  * or media/illustration selectors). Never mutates world state — world state lives exclusively in `card.state`.
  *
- * `schema` is a standard JSON Schema Draft 2020-12 fragment (default `{ type: "string" }`).
+ * `schema` is a standard JSON Schema Draft 2020-12 fragment. Its default follows `surface`: a string for `theater`,
+ * or up to four strings for `composer`.
  * String properties may carry `"x-catalog": "<catalogId>"` to constrain picks to currently-open catalog items.
  */
 export const Theater = Schema.Struct({
@@ -85,7 +91,13 @@ export const compileTheaterSchema = (
   catalogs: readonly Catalog[] = [],
   stateContext?: State,
 ): Schema.Top | undefined => {
-  const raw = theater.schema ?? DEFAULT_THEATER_SCHEMA
+  if (theater.surface === "composer" && theater.schema !== undefined) {
+    if (theater.schema.type !== "array" || (theater.schema.items as { type?: unknown })?.type !== "string") {
+      throw new Error("composer schema must be an array of strings")
+    }
+  }
+  const raw =
+    theater.schema ?? (theater.surface === "composer" ? DEFAULT_COMPOSER_THEATER_SCHEMA : DEFAULT_THEATER_SCHEMA)
   let cache = theaterSchemaCaches.get(theater)
   if (!cache || cache.raw !== raw) {
     cache = { raw, refIds: referencedCatalogIds(raw), variants: new Map() }

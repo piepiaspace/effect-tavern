@@ -189,9 +189,8 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
       id: "options" as ProductId,
       label: "行动选项",
       surface: "composer",
-      schema: { type: "array", items: { type: "string" }, maxItems: 4 },
       on: true,
-      text: "Four inputs that could come next, each one short line and distinct in kind: something the player character says (the exact words, in quotes) or does, or a direction for where the story goes next.",
+      text: "根据本轮情境，给出最多四条彼此不同、简短具体的后续行动选项。可以是角色会说出的原话（加引号）、会做的事，或推动故事转向的方向。只列选项，不作解释。",
     },
     {
       // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
@@ -199,7 +198,7 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
       label: "人物心声",
       surface: "theater",
       on: false,
-      text: "What the character thought this scene but did not say, one short paragraph.",
+      text: "写出角色在本轮心中闪过、却没有说出口的想法，简短成一段。",
     },
   ],
   // quick inputs with a meaning in play: directions to the narrator; inserted at the caret, never sent

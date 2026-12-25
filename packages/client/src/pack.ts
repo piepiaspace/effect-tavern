@@ -99,7 +99,7 @@ export const cleanReferenceEntry = (
   }
 }
 
-/** What a player's theater is for: 输入建议 (a list offered above the input box) or 小剧场 (any other). */
+/** The host's default rendering surface for a theater product. */
 export type ProductKind = "composer" | "theater"
 export const KIND_LABEL: Record<ProductKind, Key> = {
   composer: "writing.kindComposer",
@@ -111,8 +111,7 @@ export const productKind = (p: Pick<Theater, "surface">): ProductKind =>
 /** Switching kinds replaces the structural fields of the theater (JSON drops the undefined keys). */
 const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Theater, "id" | "text"> => {
   const none = { surface: undefined, schema: undefined, trigger: undefined }
-  if (kind === "composer")
-    return { ...none, surface: "composer", schema: { type: "array", items: { type: "string" }, maxItems: 4 } }
+  if (kind === "composer") return { ...none, surface: "composer", trigger }
   return { ...none, trigger }
 }
 
@@ -162,7 +161,7 @@ export interface ProductEditDraft {
 export function editedProduct(original: Theater | undefined, draft: ProductEditDraft): Theater {
   const { judge: _, ...fields } =
     original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
-  const auto = draft.kind === "composer" || (draft.kind === "theater" && draft.trigger === "turn")
+  const auto = draft.trigger === "turn"
   const judge = auto && draft.judge?.trim()
   return {
     ...fields,
@@ -170,7 +169,7 @@ export function editedProduct(original: Theater | undefined, draft: ProductEditD
     label: draft.label.trim(),
     text: draft.text.trim(),
     on: original ? original.on : false,
-    ...(draft.kind === "theater" && { trigger: draft.trigger }),
+    trigger: draft.trigger,
     ...(judge && { judge }),
   }
 }

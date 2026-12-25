@@ -1091,7 +1091,10 @@ const runPhaseTwo = async (isDesktop: boolean) => {
       ![...sec1.querySelectorAll(".product.theater .plabel")].some((el) => el.textContent === "江岸速写"),
     "custom_sketch is deduplicated out of generic <Theater> (zero product-name hardcoding)",
   )
-  check(!findButton(demandLabel, sec1Actions()), "once custom_sketch has >= 1 effective row, it leaves Demand menu")
+  check(
+    Boolean(findButton(demandLabel, sec1Actions())),
+    "the action-options composer keeps the head Demand menu available",
+  )
   const sketchRerollBtn = sec1.querySelector<HTMLButtonElement>(
     `.illust .acts button[aria-label="${t("readings.again")}"]`,
   )
@@ -1107,7 +1110,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
         Boolean(findButton(demandLabel, sec1Actions())) &&
         !registry.get(working),
     ),
-    "empty table [] removes .illust and returns custom_sketch (江岸速写) to Demand menu",
+    "empty table [] removes .illust while the head Demand menu stays available",
   )
   await quiet()
   check(
@@ -1149,7 +1152,10 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "re-demanded 2 rows on paragraph 2 render & decode in order",
   )
   await quiet()
-  check(!findButton(demandLabel, sec1Actions()), "2 effective rows remove 江岸速写 from Demand menu again")
+  check(
+    Boolean(findButton(demandLabel, sec1Actions())),
+    "two effective rows leave the action-options Demand menu available",
+  )
 
   // Imported stationery owns its product and consumes only the answer. The story keeps it across unmount/remount.
   const packId = "stationery"
