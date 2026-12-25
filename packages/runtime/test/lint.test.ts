@@ -76,6 +76,17 @@ test("on-demand lore and short writable state prompts receive non-blocking seman
   assert.ok(diagnostics.some((d) => d.rule === "lore-summary-risk" && d.level === "warn"))
   assert.ok(diagnostics.some((d) => d.rule === "state-prompt-baseline" && d.level === "warn"))
   assert.ok(!diagnostics.some((d) => d.level === "error"))
+  const conciseObservation: Card = {
+    ...base,
+    state: {
+      schema: {
+        type: "object",
+        properties: { weather: { type: "string", "x-prompt": "这一幕结束时窗外的天气" } },
+      },
+      initial: { weather: "晴" },
+    },
+  }
+  assert.ok(!lint(conciseObservation).some((d) => d.rule === "state-prompt-baseline"))
 })
 
 // A parked entry may contain output instructions. It round-trips through the shelf gate while disabled;

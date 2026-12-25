@@ -8,7 +8,7 @@ import { catalogDoors } from "../src/catalog/codemode.ts"
 import { declare } from "../src/catalog/declarations.ts"
 import { execute } from "../src/catalog/execute.ts"
 import { catalog, ops } from "../src/catalog/registry.ts"
-import { ObjectId } from "../src/ids.ts"
+import { NodeId, ObjectId } from "../src/ids.ts"
 import { opsFor } from "../src/catalog/surfaces.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 
@@ -247,7 +247,15 @@ describe("catalog doors", () => {
           attachments: {
             list: () =>
               Effect.succeed([
-                { hash, name: "cat.json", mediaType: "application/json", bytes: body.length, preview: body },
+                {
+                  hash,
+                  name: "cat.json",
+                  mediaType: "application/json",
+                  bytes: body.length,
+                  preview: body,
+                  node: NodeId.make(0),
+                  turn: 0,
+                },
               ]),
             read: (asked: ObjectId) => Effect.succeed(asked === hash ? body : undefined),
           },

@@ -141,7 +141,7 @@ test("scoped attachment reads cannot see a blob absent from the supplied branch"
   )
   const unrelated = hashUtf8("other conversation")
   bodies.set(unrelated, "other conversation")
-  const turn = { input: stored }
+  const turn = { id: NodeId.make(0), parent: null, input: stored }
   const held = scopedAttachments([turn], (hash) => bodies.get(hash))
   const hash = (stored.attachments[0] as TextAttachment).hash!
   assert.equal(held.read(hash), '{"ok":true}')

@@ -77,7 +77,12 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
 export const moduleContracts = (card: Card | undefined): string[] => {
   if (!card) return []
   const out: string[] = []
-  if (card.lore.some((e) => e.enabled !== false && e.activation !== "always" && e.access?.model !== false))
+  if (
+    card.lore.some((e) => {
+      const p = policy("card", e)
+      return e.enabled !== false && p.activation === "on_demand" && p.access.model
+    })
+  )
     out.push(
       "on-demand lore: summary describes retrievable knowledge; judge is a yes/no relevance question, and the DecisionModel sees title plus summary.",
     )
@@ -91,7 +96,9 @@ export const moduleContracts = (card: Card | undefined): string[] => {
   if (card.greetings.some((g) => "patches" in g && !!g.patches?.length))
     out.push("greetings.patches: patches apply to the initial state before the opening turn.")
   if (card.theaters?.length)
-    out.push("theaters: define structured output contracts and schemas, not prose instructions.")
+    out.push(
+      'theaters: produce post-turn side outputs and never mutate world state; use surface "composer" for action suggestions, while the default surface is side prose.',
+    )
   return out
 }
 
@@ -143,6 +150,12 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   run: ({ card, hash, includeText, paths }, ctx) =>
     Effect.gen(function* () {
+      if ((card === undefined) === (hash === undefined))
+        return yield* new CapabilityError({
+          capability: "cards",
+          code: "rejected",
+          message: "cards.unroll: pass exactly one of card or hash",
+        })
       let inputCard = card
       if (hash) {
         const body = yield* ctx.ports.attachments
@@ -162,15 +175,9 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
           })
         inputCard = JSON.parse(body) as Record<string, Schema.Json>
       }
-      if (!inputCard)
-        return yield* new CapabilityError({
-          capability: "cards",
-          code: "rejected",
-          message: "cards.unroll: pass card or hash",
-        })
       return yield* Effect.try({
         try: () => {
-          const result = unroll(inputCard)
+          const result = unroll(inputCard!)
           const selected = paths?.length ? new Set(paths) : undefined
           const showText = includeText ?? Boolean(paths?.length)
           const outlineBlock = (b: (typeof result.blocks)[number]) => {

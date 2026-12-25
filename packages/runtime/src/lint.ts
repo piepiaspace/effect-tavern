@@ -19,6 +19,7 @@ import {
   mediaFocusError,
 } from "./media.ts"
 import { lintNames } from "./lint-names.ts"
+import { warnsShortStatePrompt } from "./lint-semantic.ts"
 import { HOLE } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
@@ -385,7 +386,7 @@ const rules: Rule[] = [
     }
     for (const f of compiled.listFields()) {
       const prompt = f.annotations.prompt?.trim()
-      if (prompt && prompt.length < 9 && !/(unchanged|keep|same|保持|不变|未提及|没提)/iu.test(prompt))
+      if (prompt && warnsShortStatePrompt(prompt))
         out.push({
           rule: "state-prompt-baseline",
           level: "warn",

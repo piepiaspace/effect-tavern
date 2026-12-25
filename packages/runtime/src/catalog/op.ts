@@ -78,6 +78,8 @@ export interface OpPorts {
         readonly mediaType: string
         readonly bytes: number
         readonly preview: string
+        readonly node: number
+        readonly turn: number
       }[]
     >
     readonly read: (hash: ObjectId) => Effect.Effect<string | undefined>

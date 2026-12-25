@@ -28,6 +28,8 @@ export const attachmentsListOp = /* @__PURE__ */ defineOp({
         mediaType: Schema.String,
         bytes: Schema.Int,
         preview: Schema.String,
+        node: Schema.Natural,
+        turn: Schema.Natural,
       }),
     ),
   }),
@@ -47,36 +49,53 @@ export const attachmentsReadOp = /* @__PURE__ */ defineOp({
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 * 1024 * 1024 }))),
   }),
   output: Schema.Struct({
+    hash: ObjectId,
+    name: Schema.String,
+    mediaType: Schema.String,
     text: Schema.String,
     offset: Schema.Int,
     nextOffset: Schema.optionalKey(Schema.Int),
-    bytes: Schema.Int,
+    length: Schema.Int,
   }),
   effects: {},
   tier: "direct",
   run: ({ hash, offset = 0, maxBytes = 8 * 1024 * 1024 }, ctx) =>
     Effect.flatMap(port("attachments.read", ctx), (p) =>
-      Effect.flatMap(p.read(hash), (body) => {
-        if (body === undefined)
-          return Effect.fail(
-            new CapabilityError({
-              capability: "attachments",
-              code: "rejected",
-              message: `attachment ${hash} is not on this conversation branch`,
-            }),
-          )
-        const encoded = new TextEncoder().encode(body)
-        let start = Math.min(offset, encoded.length)
-        while (start > 0 && start < encoded.length && (encoded[start] & 0xc0) === 0x80) start--
-        let end = Math.min(encoded.length, start + maxBytes)
-        while (end < encoded.length && end > start && (encoded[end] & 0xc0) === 0x80) end--
-        const text = new TextDecoder().decode(encoded.subarray(start, end))
-        return Effect.succeed({
-          text,
-          offset: start,
-          ...(end < encoded.length && { nextOffset: end }),
-          bytes: encoded.length,
-        })
-      }),
+      Effect.flatMap(p.list(), (listed) =>
+        Effect.flatMap(p.read(hash), (body) => {
+          if (body === undefined)
+            return Effect.fail(
+              new CapabilityError({
+                capability: "attachments",
+                code: "rejected",
+                message: `attachment ${hash} is not on this conversation branch`,
+              }),
+            )
+          const encoded = new TextEncoder().encode(body)
+          let start = Math.min(offset, encoded.length)
+          while (start > 0 && start < encoded.length && (encoded[start] & 0xc0) === 0x80) start--
+          let end = Math.min(encoded.length, start + maxBytes)
+          while (end < encoded.length && end > start && (encoded[end] & 0xc0) === 0x80) end--
+          const text = new TextDecoder().decode(encoded.subarray(start, end))
+          const metadata = listed.find((a) => a.hash === hash)
+          if (!metadata)
+            return Effect.fail(
+              new CapabilityError({
+                capability: "attachments",
+                code: "rejected",
+                message: `attachment ${hash} is not on this conversation branch`,
+              }),
+            )
+          return Effect.succeed({
+            hash,
+            name: metadata.name,
+            mediaType: metadata.mediaType,
+            text,
+            offset: start,
+            ...(end < encoded.length && { nextOffset: end }),
+            length: encoded.length,
+          })
+        }),
+      ),
     ),
 })

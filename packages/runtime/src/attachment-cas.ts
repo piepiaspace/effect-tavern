@@ -12,12 +12,13 @@ import type { ChatTurn } from "./chat.ts"
 /** Bodies by hash, all in one read; one that is not there is left out. */
 export type ReadBodies = (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 
-export const scopedAttachments = <T extends { readonly input: PromptInput }>(
+export const scopedAttachments = <T extends Log.Noded & { readonly input: PromptInput }>(
   turns: readonly T[],
   readBody: (hash: ObjectId) => string | undefined,
 ) => {
-  const held = new Map<ObjectId, TextAttachment>()
-  for (const turn of turns) for (const a of turn.input.attachments ?? []) if (a.hash) held.set(a.hash, a)
+  const held = new Map<ObjectId, TextAttachment & { readonly node: NodeId; readonly turn: number }>()
+  for (const [index, turn] of turns.entries())
+    for (const a of turn.input.attachments ?? []) if (a.hash) held.set(a.hash, { ...a, node: turn.id, turn: index })
   return {
     list: () =>
       [...held].map(([hash, a]) => ({
@@ -26,6 +27,8 @@ export const scopedAttachments = <T extends { readonly input: PromptInput }>(
         mediaType: a.mediaType,
         bytes: a.byteLen ?? attachmentBytes(a),
         preview: a.preview ?? attachmentExcerpt(a),
+        node: a.node,
+        turn: a.turn,
       })),
     read: (hash: ObjectId) => (held.has(hash) ? readBody(hash) : undefined),
   }
