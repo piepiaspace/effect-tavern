@@ -33,12 +33,12 @@ const reads: Record<string, () => unknown> = {
   "/api/themes": () => registry.get(themes),
   "/api/storage": () => ({
     dbBytes: 65_536,
-    freeBytes: 0,
-    attachmentBytes: 0,
-    attachmentCount: 0,
-    mediaBytes: 0,
-    oldLargeAttachmentBytes: 0,
-    oldLargeAttachmentCount: 0,
+    freeBytes: 2 * 1024 * 1024,
+    attachmentBytes: 8 * 1024,
+    attachmentCount: 2,
+    mediaBytes: 4 * 1024,
+    oldLargeAttachmentBytes: 3 * 1024,
+    oldLargeAttachmentCount: 1,
   }),
 }
 /** The answer to a GET of `url` when the settings page asks it, undefined for any other. */

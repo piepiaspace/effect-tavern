@@ -40,7 +40,7 @@ import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
-import { CompanionKey, openCompanion } from "./workshop-companion.tsx"
+import { chatPlace, companionOpen, CompanionKey, openCompanion } from "./workshop-companion.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { OpeningEditor, WorkshopOpenings } from "./workshop-openings.tsx"
 import { WorkshopSource } from "./workshop-source.tsx"
@@ -321,7 +321,10 @@ export const ManuscriptPage = () => {
   const handOver = () => {
     const id = here()?.id
     if (id === undefined) return
-    talkBeside({ line: handOverLine(manuscript().prompts, cardName(), id) }) // which names the card itself
+    talkBeside({
+      card: { kind: "card", id, label: cardName() },
+      line: handOverLine(manuscript().prompts, cardName(), id),
+    })
     openCompanion()
   }
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
@@ -388,7 +391,7 @@ export const ManuscriptPage = () => {
   return (
     <Tabs
       class="status-page workshop-page"
-      inert={locked()}
+      inert={locked() || (chatPlace() === "drawer" && companionOpen())}
       value={tab()}
       onValueChange={(next) => {
         const to = WORKSHOP_TABS.find((k) => k === next)

@@ -11,7 +11,7 @@ import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
-import { LibraryNewer, LibraryOlder } from "./errors.ts"
+import { LibraryNewer, LibraryOlder, Refused } from "./errors.ts"
 import { assetStores, named } from "./sqlite-assets.ts"
 import { batch, run } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
@@ -27,6 +27,7 @@ import { compact, storageStats, stripAttachments } from "./sqlite-storage.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
 import { holdRevision, targetGoneSteps, writeStore } from "./sqlite-writes.ts"
+import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
 /** Open the SQLite store after its host has claimed the file. A library stamped by a newer program (`user_version` past
@@ -79,10 +80,20 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     providers: {
       ...named<Provider>(db, "provider", ProviderId, bumpConfig),
       put: ({ id, name, ...rest }: Provider, rev?: string) => {
-        batch(db, [
-          ...holdRevision(db, "provider", id, rev),
-          run("insert or replace into provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest)),
-        ])
+        if (rev !== undefined) {
+          const current = q("select name, json from provider where id = ?").get(id) as {
+            name?: string
+            json?: string
+          } | null
+          const stored = current && { ...JSON.parse(current.json!), id, name: current.name }
+          if (!stored || revisionHash(stored) !== rev)
+            throw new Refused({
+              code: "asset-changed",
+              message: `provider ${id} has changed since it was read`,
+              status: 409,
+            })
+        }
+        batch(db, [run("insert or replace into provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest))])
         bumpConfig()
       },
       /** Gone with its write receipts. */

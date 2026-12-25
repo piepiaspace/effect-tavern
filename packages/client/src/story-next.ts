@@ -14,8 +14,12 @@ export const sendNext = (): void => {
 const landed = (): boolean => {
   if (registry.get(error) || registry.get(lost)) return false
   const { head, nodes } = registry.get(log)
-  const status = head === null ? undefined : nodes.get(head)?.proseStatus
-  return status === "generated" || status === "supplied" || status === "omitted"
+  const node = head === null ? undefined : nodes.get(head)
+  const status = node?.proseStatus
+  return (
+    (status === "generated" || status === "supplied" || status === "omitted") &&
+    !Object.values(node?.stages ?? {}).some((stage) => stage?.status === "failed")
+  )
 }
 // after the flush that ended the run: what it landed is read whole, and a send is a write of its own
 registry.subscribe(working, (on) => {

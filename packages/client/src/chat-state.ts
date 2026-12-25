@@ -1,5 +1,3 @@
-// The conversation on the stage (#352): one at a time, as a story's Reading is (reading.ts): the active tab's free chat
-// as last read (its log of ChatTurns, revision, Run settings and what they inherit, the incident grant), the run in
 // flight on it as this reader follows it (the turn folded from its frames by the runtime's own fold, chat-fold.ts, and
 // the questions it has open), a failure it ended in, and a stream lost on the way. Every stream of the conversation
 // (an open by its first line, a command, an attach) is read here through one sink, so a reload, a late attach and a
@@ -200,6 +198,7 @@ const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: C
         const h = registry.get(held)
         if (frame.turn.parent !== null && (!h || !h.log.nodes.has(frame.turn.parent))) track?.onAttachGap()
       }
+      if (frame.asks.length > 0 && registry.get(held)) parkNext(registry.get(held)!.id)
       setLiveStructural(
         frame.runId === null && frame.turn === null
           ? null
@@ -212,6 +211,7 @@ const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: C
       return
     }
     case "ask":
+      if (registry.get(held)) parkNext(registry.get(held)!.id)
       registry.update(liveRaw, (l) =>
         l && !l.asks.some((a) => a.ask === frame.ask)
           ? { ...l, asks: [...l.asks, { ask: frame.ask, runId: frame.runId, question: frame.question }] }

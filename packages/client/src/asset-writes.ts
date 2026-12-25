@@ -1,6 +1,6 @@
 import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 export const revisionOf = (kind: "pack" | "hat" | "persona" | "provider" | "routing", current: unknown) =>
-  current === undefined ? {} : { rev: revisionHash(normalizedAsset(kind, current)) }
+  current === undefined ? {} : { rev: revisionHash(kind === "provider" ? current : normalizedAsset(kind, current)) }
 export function versioned<T>(
   kind: "pack" | "hat" | "persona" | "provider",
   list: readonly { id: string }[],

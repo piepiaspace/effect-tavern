@@ -100,7 +100,10 @@ export const Marked = (props: { text: string; q: string }) => {
   )
 }
 
-const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string => {
+export const wireErrorText = (
+  err: Pick<WireErrorInfo, "message"> & { code: string },
+  deliver?: "text" | "tool",
+): string => {
   if (err.code !== "prefill_disallowed") return err.message
   return deliver === "tool" ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
 }

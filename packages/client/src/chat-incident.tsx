@@ -21,6 +21,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { called } from "./stories.ts"
 import { page } from "./tab-state.ts"
 import { stageNames } from "./turn-state.ts"
+import { wireErrorText } from "./request-view.tsx"
 
 const start = () => void run({ kind: "send", input: { text: t("chat.analyzeLine") } })
 const mend = (b: Blocked) => openSettings(b.at, b.at === "providers" ? b.provider : undefined)
@@ -48,7 +49,7 @@ const Evidence = (props: { grant: ChatIncidentGrant }) => {
   return (
     <div class="chat-evidence" data-selectable>
       <Show when={at().request.upstream}>{(e) => <ChatFault fault={{ ...e(), code: e().code }} />}</Show>
-      <Show when={at().request.wireError}>{(e) => <p class="refused">{e().message}</p>}</Show>
+      <Show when={at().request.wireError}>{(e) => <p class="refused">{wireErrorText(e())}</p>}</Show>
       <dl class="snap">
         <For each={rows()} keyed={(row) => row.label}>
           {(row) => (

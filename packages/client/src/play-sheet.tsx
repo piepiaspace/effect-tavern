@@ -47,6 +47,7 @@ import { notify } from "./toast.ts"
 import { executionOptions, narrationMode, policyWith, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
 import { putRouting } from "./wire.ts"
 import { t } from "./i18n.ts"
+import { StoryMounts } from "./external-mcp-mounts.tsx"
 
 // the mounted sheet's handle: one per mount, so a sheet the viewport took away (wide again) is not reopened by it
 let current: DialogHandle | undefined
@@ -254,6 +255,15 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   }}
                 />
               </div>
+            )}
+          </Show>
+          <Show when={story()}>
+            {(row) => (
+              <StoryMounts
+                policy={policy()}
+                lookupTools={!!view()?.pipeline?.lookup}
+                onPick={(next) => void saveStoryPolicy(row().id, next).then((ok) => !ok && failed())}
+              />
             )}
           </Show>
         </div>

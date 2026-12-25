@@ -6,13 +6,14 @@ import type { PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { bindDrag, bindLayer, definePrimitive, dragThreshold } from "@ui-sdk/core"
 import { Button } from "@ui-sdk/solid/button"
 import { createParts } from "@ui-sdk/solid/primitive"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { followCard, talkBeside } from "./chat-box.ts"
 import { agentHere, focusComposer } from "./chat-pages.ts"
 import { t } from "./i18n.ts"
 import { Bot, Close } from "./icons.tsx"
 import { page } from "./tab-state.ts"
 import { wide } from "./viewport.ts"
+import { closable } from "./back.ts"
 
 const KEY = '[aria-controls="chat-page"]'
 
@@ -138,6 +139,11 @@ export const CompanionResizer = () => (
 /** The page as a layer of its own while it is a drawer: Escape, or a press beside it, closes it (its key does so
  *  itself), the focus goes in as it opens and back to the key as it closes. */
 export const companionLayer = (panel: () => HTMLElement | undefined): void => {
+  const offBack = closable({
+    steps: () => (chatPlace() === "drawer" && companionOpen() ? 1 : 0),
+    close: closeCompanion,
+  })
+  onCleanup(offBack)
   createEffect(
     () => companionOpen() && !wide(),
     (drawn) => {
