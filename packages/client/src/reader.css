@@ -901,16 +901,38 @@ a.btn {
     padding: var(--space-1);
     display: flex;
     flex-direction: column;
-    transition: box-shadow var(--dur-3) var(--ease);
+    transition:
+      box-shadow var(--dur-3) var(--ease),
+      background var(--dur-2) var(--ease),
+      translate var(--dur-stack-close) var(--ease-stack-close),
+      scale var(--dur-stack-close) var(--ease-stack-close);
     &:focus-within {
       box-shadow: var(--shadow-composer-focus);
     }
+    /* A file over the page: the box rises to take it, edged as the import dropzone is (shell.css). What it cannot take
+       leaves it where it stands. Nothing here is laid out, so the line and the foot keep their places. */
     &[data-dragging] {
-      background: color-mix(in oklab, var(--primary) 8%, var(--surface-3));
-      box-shadow: var(--shadow-composer-focus);
+      translate: 0 -3px;
+      scale: 1.006;
+      box-shadow:
+        var(--shadow-composer-focus),
+        inset 0 0 0 1px var(--ink-2),
+        inset 0 0 0 2px var(--alpha-2);
+      transition-duration: var(--dur-3), var(--dur-2), var(--dur-stack-lift), var(--dur-stack-lift);
+      transition-timing-function: var(--ease), var(--ease), var(--ease-stack-open), var(--ease-stack-open);
     }
-    &[data-drag-reject] {
-      background: var(--surface-3);
+    &[data-dragging]:is([data-drag-reject], [data-foreign]) {
+      translate: none;
+      scale: none;
+      background: color-mix(in oklab, var(--warn) 10%, var(--surface-3));
+      box-shadow:
+        var(--shadow-composer),
+        inset 0 0 0 1px var(--warn);
+    }
+    /* What was let go is in: the box gives under it once and a ring leaves its edge. `transform`, apart from the lift
+       above, which is still settling. */
+    &[data-landed] {
+      animation: composer-landed var(--dur-stack-lift) var(--ease);
     }
   }
   /* A row of the tray opens from nothing, its own height unknown to anyone: the track goes 0fr to 1fr. The row's one
@@ -1146,6 +1168,24 @@ a.btn {
   }
 }
 
+@keyframes composer-landed {
+  0% {
+    outline: 1px solid var(--ink-2);
+    outline-offset: 0;
+  }
+  30% {
+    transform: translateY(2px) scale(0.996);
+  }
+  100% {
+    outline: 1px solid transparent;
+    outline-offset: 6px;
+  }
+}
+/* A card view is a document of its own, and a drag over it would be that document's (frontend/surfaces.tsx). */
+:root:has(.composer .box[data-dragging]) iframe {
+  pointer-events: none;
+}
+
 /* A text that goes with a line: in the tray and on the bubble it was sent with */
 .text-cards {
   display: flex;
@@ -1197,6 +1237,41 @@ a.btn {
   }
   .icon {
     flex: none;
+  }
+}
+/* Come to the tray, it is laid down as a card is on the stack (tokens.css). */
+.tray .text-card {
+  transform-origin: 50% 80%;
+  transition:
+    opacity var(--dur-2) var(--ease),
+    translate var(--dur-stack-open) var(--ease-stack-open),
+    rotate var(--dur-stack-open) var(--ease-stack-open),
+    scale var(--dur-stack-open) var(--ease-stack-open);
+  @starting-style {
+    opacity: 0;
+    translate: 0 -10px;
+    rotate: -3deg;
+    scale: 0.92;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer .box[data-dragging] {
+    translate: none;
+    scale: none;
+  }
+  .composer .box[data-landed] {
+    animation-name: composer-landed-still;
+  }
+  .tray .text-card {
+    transition-property: opacity;
+  }
+}
+@keyframes composer-landed-still {
+  0% {
+    outline: 1px solid var(--ink-2);
+  }
+  100% {
+    outline: 1px solid transparent;
   }
 }
 .text-preview {

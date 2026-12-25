@@ -12,7 +12,7 @@ import { ChatPage } from "../src/chat-reader.tsx"
 import { waiting } from "../src/chat-box.ts"
 import { held, line as turns, running } from "../src/chat-state.ts"
 import { Composer } from "../src/composer.tsx"
-import { composition, emptyDraft, queued } from "../src/composition.ts"
+import { composition, emptyDraft, queued, updateComposition } from "../src/composition.ts"
 import { AppToasts } from "../src/toast.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
@@ -20,8 +20,10 @@ import { cards, providers, routing, stories } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { page } from "../src/tab-state.ts"
 import { log, stage } from "../src/turn-state.ts"
+import { carrying, middleOf } from "./drag.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
+import { cardText, pngOf, tEXt } from "./png.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -55,12 +57,22 @@ runBrowserFixture(async ({ check, post }) => {
     await quiet()
     return e.defaultPrevented
   }
-  const drop = async (...files: File[]) => {
+  const dropOn = async (el: Element, ...files: File[]) => {
     const dataTransfer = new DataTransfer()
     for (const file of files) dataTransfer.items.add(file)
     for (const kind of ["dragenter", "dragover", "drop"])
-      $(".composer .box")!.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer }))
+      el.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer }))
     await quiet()
+  }
+  const drop = (...files: File[]) => dropOn($(".composer .box")!, ...files)
+  const carry = carrying(post)
+  const titles = () => names(".tray .text-card .title").join()
+  const heldCount = () => $$(".tray .text-card").length
+  const emptyTray = async () => {
+    for (let key; (key = $(`.tray .text-card [aria-label^="${t("composer.removeNamed", { title: "" })}"]`));) {
+      key.click()
+      await quiet()
+    }
   }
   const answer = () => post("/__fixture/answer", { method: "POST" })
 
@@ -119,6 +131,110 @@ runBrowserFixture(async ({ check, post }) => {
   check(line().value === `请看：${"潮".repeat(1001)}` && !$(".text-card"), "one key puts a card back in the box")
   await type("")
 
+  // Files carried in from outside the page: let go anywhere on it they land in the box, which alone answers the drag, and
+  // the line under it keeps its words and its place.
+  const FIVE = { "a.txt": "一", "b.md": "# 二", "c.json": "{}", "d.yaml": "四: 4", "e.yml": "五: 5" }
+  const frame = $(".composer .box")!
+  const lit = () => ["dragging", "drag-reject", "foreign"].filter((k) => frame.hasAttribute(`data-${k}`)).join()
+  const page0 = { x: innerWidth / 2, y: 160 }
+  let landings = 0
+  new MutationObserver(() => frame.hasAttribute("data-landed") && landings++).observe(frame, {
+    attributeFilter: ["data-landed"],
+  })
+  check(!frame.contains(document.elementFromPoint(page0.x, page0.y)), "the page's own middle is not the box")
+  await type("已有的话")
+  for (const [where, at] of [
+    ["the page", () => page0],
+    ["the line", () => middleOf(line())],
+    ["the foot", () => middleOf($(".composer .foot")!)],
+  ] as const) {
+    const stood = [frame.offsetHeight, line().offsetTop, $(".composer .foot")!.offsetTop].join()
+    await carry.over(at(), FIVE)
+    check(lit() === "dragging", `a drag over ${where} lights the box: ${lit()}`)
+    check(
+      [frame.offsetHeight, line().offsetTop, $(".composer .foot")!.offsetTop].join() === stood,
+      `and moves nothing in it, over ${where}`,
+    )
+    const before = landings
+    await carry.drop(at(), FIVE)
+    check(await until(() => heldCount() === 5), `five files let go over ${where} land: ${titles()}`)
+    check(line().value === "已有的话" && lit() === "", `the line keeps its words, the drag is over: ${lit()}`)
+    await quiet()
+    check(
+      landings === before + 1 && !frame.hasAttribute("data-landed"),
+      `the box says so once over ${where}: ${landings - before}`,
+    )
+    await emptyTray()
+  }
+  const dataTransfer = new DataTransfer()
+  dataTransfer.items.add(new File(["一"], "a.txt"))
+  for (const [kind, on] of [
+    ["dragenter", true],
+    ["dragleave", false],
+  ] as const) {
+    document.body.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer }))
+    await quiet()
+    check((lit() === "dragging") === on, `the box is lit only until the file is taken away: ${kind} ${lit()}`)
+  }
+
+  // What a system calls a file is not what says whether it is taken: that is its name.
+  for (const on of [frame, line(), document.body]) {
+    await dropOn(
+      on,
+      new File(["a: 1"], "odd.yaml", { type: "application/octet-stream" }),
+      new File(["{}"], "odd.json", { type: "" }),
+      new File(["#"], "odd.md", { type: "application/x-yaml" }),
+    )
+    check(titles() === "odd.yaml,odd.json,odd.md", `by name, on ${on.tagName}: ${titles()}`)
+    await emptyTray()
+  }
+
+  // What the line cannot take is told by the box while it is still in the air, and in words once it is let go.
+  await carry.over(page0, { "photo.jpg": "x" })
+  check(lit().includes("foreign"), `a photo is turned away as it is dragged: ${lit()}`)
+  await carry.drop(page0, { "photo.jpg": "x" })
+  check(await until(() => document.body.textContent.includes(t("composer.fileKind"))), "and in words")
+  await carry.drop(page0, { ...FIVE, "f.txt": "六", "g.txt": "七", "h.txt": "八" })
+  check(await until(() => heldCount() === 8), `eight fill the line: ${titles()}`)
+  await carry.over(page0, { "i.txt": "九" })
+  check(lit().includes("drag-reject"), `a full line turns a ninth away: ${lit()}`)
+  await carry.drop(page0, { "i.txt": "九" })
+  check(await until(() => document.body.textContent.includes(t("composer.fileTooMany"))), "and says it is full")
+  check(heldCount() === 8, "holding what it held")
+  await emptyTray()
+
+  // A card view is a document of its own; a file dragged over it is still the page's.
+  const view = Object.assign(document.createElement("iframe"), { srcdoc: "<p>view</p>" })
+  view.style.cssText = "position:fixed;inset:60px 0 auto;width:100%;height:200px;z-index:9"
+  document.body.append(view)
+  await quiet()
+  check(
+    document.elementFromPoint(page0.x, page0.y) === view,
+    `the view is under the pointer: ${document.elementFromPoint(page0.x, page0.y)?.className} ${lit()} ${getComputedStyle(view).pointerEvents}`,
+  )
+  await carry.over({ x: page0.x, y: 20 }, FIVE)
+  await carry.drop(page0, FIVE)
+  check(await until(() => heldCount() === 5), `a file let go over a card's view lands: ${titles()}`)
+  view.remove()
+  await emptyTray()
+
+  // A picture from SillyTavern goes with the line as the card inside it; one with no card in it is only a picture.
+  const V3 = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "雨夜渡口", first_mes: "「上船吧。」" } }
+  await carry.over(page0, { "渡口.png": pngOf() })
+  check(lit() === "dragging", `a picture may have a card in it: ${lit()}`)
+  await carry.drop(page0, { "渡口.png": pngOf(tEXt("chara", cardText({ old: true })), tEXt("ccv3", cardText(V3))) })
+  check(await until(() => titles() === "渡口.json"), `its card is a text of the line: ${titles()}`)
+  named(t("composer.showText", { title: "渡口.json" }))!.click()
+  check(await until(() => $(".text-preview")?.textContent === JSON.stringify(V3)), "whole, as the picture had it")
+  await key({ key: "Escape" })
+  await until(() => !$(".text-preview:not([data-ending-style])"))
+  await emptyTray()
+  await carry.drop(page0, { "photo.png": pngOf() })
+  check(await until(() => document.body.textContent.includes(t("composer.fileNoCard"))), "a plain picture is refused")
+  check(heldCount() === 0, "and not held")
+  await type("请看：")
+  await type("")
+
   // Files: plain text of the kinds the contract takes, read as UTF-8.
   await drop(new File(["title: 旧卡\n"], "old-card.yaml"))
   check(
@@ -127,9 +243,7 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await drop(new File(["a\0b"], "nul.txt"))
   check(await until(() => document.body.textContent.includes(t("composer.fileNotText"))), "a NUL is refused in words")
-  await drop(new File(["x"], "face.png"))
-  check(await until(() => document.body.textContent.includes(t("composer.fileKind"))), "a picture is refused in words")
-  check($$(".text-card").length === 1, "and neither is held")
+  check($$(".text-card").length === 1, "and is not held")
 
   // An Agent's line: `@` names an object, `/` at the head of a line sets the turn.
   const modes = () => $$('.composer .tools [role="radio"]')
@@ -344,6 +458,13 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   await paste(scroll(30))
   check(registry.get(composition).attachments.length === 1, "a story's line carries texts too")
+  await carry.drop({ x: innerWidth / 2, y: 100 }, { "tide.md": "# 潮汐" })
+  check(
+    await until(() => registry.get(composition).attachments[1]?.name === "tide.md"),
+    "and files let go over its page",
+  )
+  updateComposition({ attachments: registry.get(composition).attachments.slice(0, 1) })
+  await quiet()
   registry.set(stage, "narrate")
   await quiet()
   line().focus()

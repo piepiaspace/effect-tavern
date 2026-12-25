@@ -1,6 +1,7 @@
 // The texts that ride with a line (#369): a long paste, a passage quoted from a reply, a file of plain text. One contract
 // carries all three (runtime prompt-input.ts `TextAttachment`), so what is sent comes back whole when its turn is
-// revised; where a text came from is told by the neutral name it was given here, and only a file keeps its own.
+// revised; where a text came from is told by the neutral name it was given here, and only a file keeps its own. A
+// picture is read for the character card inside it (png-card.ts) and goes with the line as that card's JSON.
 import {
   attachmentBytes,
   attachmentExcerpt,
@@ -13,6 +14,7 @@ import {
   totalBytes,
 } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Key } from "./i18n.ts"
+import { pngCard } from "./png-card.ts"
 
 const MEDIA: Readonly<Record<string, TextAttachmentMediaType>> = {
   txt: "text/plain",
@@ -21,7 +23,12 @@ const MEDIA: Readonly<Record<string, TextAttachmentMediaType>> = {
   yml: "text/yaml",
   json: "application/json",
 }
-export const TEXT_FILES = Object.keys(MEDIA).map((ext) => `.${ext}`)
+const PNG = /\.png$/i
+/** The files a line takes. */
+export const TEXT_FILES = [...Object.keys(MEDIA).map((ext) => `.${ext}`), ".png"]
+/** A dragged file whose type alone says it is none of them; the name is not known until it is dropped. */
+export const isForeign = (type: string): boolean =>
+  /^(?:image\/(?!png$)|audio\/|video\/|font\/|application\/(?:pdf|zip)$)/.test(type)
 const mediaOf = (name: string): TextAttachmentMediaType | undefined => MEDIA[name.split(".").at(-1)!.toLowerCase()]
 
 /** A paste too long to read in the box: over the characters or the lines the contract sets, not at them. */
@@ -36,6 +43,8 @@ const free = (held: readonly TextAttachment[], name: string): string => {
     if (!held.some((a) => a.name === next)) return next
   }
 }
+/** How many more texts go with the turn. */
+export const room = (held: readonly TextAttachment[]): number => Math.max(0, MAX_ATTACHMENTS_PER_TURN - held.length)
 export const full = (held: readonly TextAttachment[]): boolean => held.length >= MAX_ATTACHMENTS_PER_TURN
 /** `bytes` more still go with the turn. */
 export const fits = (held: readonly TextAttachment[], bytes: number): boolean =>
@@ -62,22 +71,27 @@ export const titleOf = (a: TextAttachment): string =>
 export const refusalOf = (
   file: File,
   held: readonly TextAttachment[],
-): "composer.fileKind" | "composer.fileTooLarge" | null =>
-  !mediaOf(file.name) ? "composer.fileKind" : fits(held, file.size) ? null : "composer.fileTooLarge"
-/** The file's text, or why there is none: bytes that are not UTF-8, or a NUL among them, are no text. */
-export const readTextFile = async (file: File): Promise<Omit<Whole, "name"> | { readonly refused: Key }> => {
+): "composer.fileKind" | "composer.fileTooLarge" | null => {
+  if (PNG.test(file.name)) return null // the card in it is what goes with the line, and only that is weighed
+  return !mediaOf(file.name) ? "composer.fileKind" : fits(held, file.size) ? null : "composer.fileTooLarge"
+}
+/** The file's text under the name it goes by, or why there is none: bytes that are not UTF-8, or a NUL among them, are
+ *  no text, and a picture has one only when a card is in it. */
+export const readTextFile = async (file: File): Promise<Whole | { readonly refused: Key }> => {
   try {
+    if (PNG.test(file.name)) {
+      const text = pngCard(new Uint8Array(await file.arrayBuffer()))
+      if (text === undefined) return { refused: "composer.fileNoCard" }
+      return { name: file.name.replace(PNG, ".json"), mediaType: "application/json", text }
+    }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
     if (text.includes("\0")) return { refused: "composer.fileNotText" }
-    return { mediaType: mediaOf(file.name)!, text: text.replace(/\r\n?/g, "\n") }
+    return { name: file.name, mediaType: mediaOf(file.name)!, text: text.replace(/\r\n?/g, "\n") }
   } catch {
     return { refused: "composer.fileNotText" }
   }
 }
-export const named = (held: readonly TextAttachment[], file: File, read: Omit<Whole, "name">): Whole => ({
-  name: free(held, file.name),
-  ...read,
-})
+export const named = (held: readonly TextAttachment[], read: Whole): Whole => ({ ...read, name: free(held, read.name) })
 
 /** Two lines' texts together, the first's before the second's, as many as one turn may carry. */
 export const joinTexts = (a: readonly TextAttachment[], b: readonly TextAttachment[]): readonly TextAttachment[] =>

@@ -62,16 +62,22 @@ export const composerTexts = (box: {
         () => refuse("common.loadFailed"),
       )
     },
-    files: async (files: readonly File[]): Promise<void> => {
-      const read = await Promise.all(files.map(async (file) => ({ file, text: await readTextFile(file) })))
-      let next = box.held()
-      for (const { file, text } of read) {
+    /** True when any of them was taken. */
+    files: async (files: readonly File[]): Promise<boolean> => {
+      const read = await Promise.all(files.map(readTextFile))
+      const before = box.held()
+      let next = before
+      for (const text of read) {
         if ("refused" in text) refuse(text.refused)
-        else if (full(next)) return (box.set(next), refuse("composer.fileTooMany"))
-        else if (!fits(next, utf8Bytes(text.text))) refuse("composer.fileTooLarge")
-        else next = [...next, named(next, file, text)]
+        else if (full(next)) {
+          refuse("composer.fileTooMany")
+          break
+        } else if (!fits(next, utf8Bytes(text.text))) refuse("composer.fileTooLarge")
+        else next = [...next, named(next, text)]
       }
+      if (next === before) return false
       box.set(next)
+      return true
     },
     refuse,
   }

@@ -8,14 +8,14 @@ import type { JSX } from "@solidjs/web"
 import { type createFileInputController, FileInput, FileInputDropzone } from "@ui-sdk/solid/file-input"
 import { type TextEditorAdapter, textFieldAdapter } from "@ui-sdk/solid/trigger-menu"
 import { Toolbar } from "@ui-sdk/solid/toolbar"
-import { type Accessor, createSignal, omit, onSettled, Show, untrack } from "solid-js"
+import { type Accessor, createSignal, flush, omit, onSettled, Show, untrack } from "solid-js"
 import type { LoadText } from "./attachment-wire.ts"
 import { autosize } from "./autosize.ts"
 import { composerTexts } from "./composer-texts.ts"
 import { t } from "./i18n.ts"
 import { Close, Edit, Send, Stop, Waiting } from "./icons.tsx"
 import { imeController, keepFocus } from "./ime.ts"
-import { refusalOf, TEXT_FILES } from "./text-attachments.ts"
+import { isForeign, refusalOf, room, TEXT_FILES } from "./text-attachments.ts"
 import { TextCards } from "./text-cards.tsx"
 import { Tip } from "./tooltip.tsx"
 import { coarse } from "./viewport.ts"
@@ -50,6 +50,13 @@ export const TrayItem = (props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "inert"
       <div class="tray-clip">{props.children}</div>
     </div>
   )
+}
+
+/** Nothing covers the box. Several are mounted at once (the story's under a page, a drawer's while it is closed), and a
+ *  dialog may stand over whichever is in front. */
+const inFront = (el: Element): boolean => {
+  const { left, top, width, height } = el.getBoundingClientRect()
+  return el.contains(document.elementFromPoint(left + width / 2, top + height / 2))
 }
 
 export const ComposerBox = (props: {
@@ -104,6 +111,21 @@ export const ComposerBox = (props: {
     field: () => box,
     editor: () => untrack(editor),
     load: (hash) => untrack(() => props.load)(hash),
+  })
+  // A file may be let go anywhere on the page while the box is in front, and the box shows where it will land. Whether it
+  // is in front is settled as the drag comes in, before the file input's own listeners read `target`.
+  let frame: HTMLElement | undefined
+  const [reach, setReach] = createSignal(false)
+  const [foreign, setForeign] = createSignal(false)
+  const [landed, setLanded] = createSignal(false)
+  onSettled(() => {
+    const enter = (e: DragEvent) => {
+      setReach(!!frame && inFront(frame))
+      setForeign([...(e.dataTransfer?.items ?? [])].some((item) => item.kind === "file" && isForeign(item.type)))
+      flush()
+    }
+    addEventListener("dragenter", enter, { capture: true })
+    return () => removeEventListener("dragenter", enter, { capture: true })
   })
   const recalled = () => {
     if (!props.recall()) return false
@@ -189,17 +211,27 @@ export const ComposerBox = (props: {
         multiple
         controller={props.files}
         accept={coarse() ? undefined : TEXT_FILES}
+        maxFiles={room(props.texts)}
         validate={(file) => refusalOf(file, props.texts)}
         onValueChange={(_held, details) => {
           details.cancel() // read here and now: the input itself holds nothing
-          void texts.files(details.added)
+          void texts.files(details.added).then((taken) => taken && setLanded(true))
         }}
-        onReject={([first]) =>
-          texts.refuse(first?.reasons.includes("composer.fileTooLarge") ? "composer.fileTooLarge" : "composer.fileKind")
-        }
+        onReject={([first]) => {
+          const why = first?.reasons[0]
+          if (why === "too-many-files") texts.refuse("composer.fileTooMany")
+          else texts.refuse(why === "composer.fileTooLarge" ? "composer.fileTooLarge" : "composer.fileKind")
+        }}
       >
         <FileInputDropzone
+          ref={(el: HTMLElement) => (frame = el)}
           class="box"
+          target={reach() ? "document" : undefined}
+          data-foreign={foreign() ? "" : undefined}
+          data-landed={landed() ? "" : undefined}
+          onAnimationEnd={(e: AnimationEvent) => {
+            if (e.target === e.currentTarget) setLanded(false)
+          }}
           // The whole box is the input: a press on its padding, a strip or the foot lands in the text, never blurs it.
           onPointerDown={(e: PointerEvent) => {
             const at = e.target as HTMLElement

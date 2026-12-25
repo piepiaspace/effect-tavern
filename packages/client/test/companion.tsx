@@ -8,10 +8,12 @@ import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
-import { editBox } from "../src/chat-box.ts"
+import { box as chatBox, editBox } from "../src/chat-box.ts"
 import { held, running } from "../src/chat-state.ts"
 import { t } from "../src/i18n.ts"
 import { cards } from "../src/library.ts"
+import { openImportCard } from "../src/cards.tsx"
+import { composition, updateComposition } from "../src/composition.ts"
 import { preloadPages } from "../src/page-chunks.ts"
 import { boot, editCard, openStory } from "../src/pages.ts"
 import { req } from "../src/route.ts"
@@ -20,6 +22,7 @@ import { activeOf, page, tabs } from "../src/tab-state.ts"
 import { remove, select } from "../src/tabs.ts"
 import { log } from "../src/turn-state.ts"
 import type { Script } from "./companion-host.ts"
+import { carrying, middleOf } from "./drag.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -102,6 +105,25 @@ runBrowserFixture(async ({ check, post }) => {
   const answers: Record<string, unknown>[] = []
   const script = (next: Script) => post("/__fixture/script", { method: "POST", body: JSON.stringify(next) })
   const input = (cmd: unknown) => post("/__input", { method: "POST", body: JSON.stringify(cmd) })
+  const carry = carrying(post)
+  /** Lets a file go over `el`, and says which box took it: the conversation's, the story's, or none. */
+  const dropped = async (el: Element) => {
+    const name = `drop-${performance.now()}.txt`
+    const at = middleOf(el)
+    await carry.over(at, { [name]: "潮" })
+    const lit = all(".composer .box[data-dragging]").length
+    await carry.drop(at, { [name]: "潮" })
+    await quiet()
+    const has = (list: readonly { name: string }[]) => list.some((a) => a.name === name)
+    const took = [
+      has(registry.get(chatBox).attachments) && "chat",
+      has(registry.get(composition).attachments) && "story",
+    ]
+    editBox({ attachments: registry.get(chatBox).attachments.filter((a) => a.name !== name) })
+    updateComposition({ attachments: registry.get(composition).attachments.filter((a) => a.name !== name) })
+    await quiet()
+    return `${took.filter(Boolean).join("+") || "none"}/${lit}`
+  }
   const send = async (path: string, body: BodyInit, story?: StoryId) => {
     const res = await post("/api" + path, {
       method: "POST",
@@ -148,8 +170,21 @@ runBrowserFixture(async ({ check, post }) => {
   const storyTab = tab().id
   const analyzeKey = () => keyed(t("chat.incident"), `#node-${registry.get(log).head!}`)
   check(one(`#node-${failed}`)?.innerText.includes("401"), "the failed turn says what the upstream said")
+  // several boxes are mounted at once; a file let go on the page is for the one in front
+  let took = await dropped(one(`#node-${failed}`)!)
+  check(took === "story/1", `over the story it is the story's: ${took}`)
   analyzeKey()!.click()
   check(await until(() => one(".chat-incident")), "the failed turn opens as a conversation")
+  await quiet()
+  took = await dropped(one(".chat-incident")!)
+  check(took === "chat/1", `over the conversation on top of it, the conversation's: ${took}`)
+  openImportCard()
+  await until(() => one(".import-dropzone"))
+  await quiet()
+  took = await dropped(document.documentElement)
+  check(took === "none/0", `with a dialog over the page, nobody's but the dialog's own: ${took}`)
+  await input({ kind: "key", key: "Escape" })
+  await until(() => !one(".import-dropzone"))
   await quiet()
   const incident = tab().chat
   check(strip().length === 2 && tab().id !== storyTab, "it has a tab of its own")
@@ -173,6 +208,8 @@ runBrowserFixture(async ({ check, post }) => {
   one(".chat-incident .primary")!.click()
   check(await until(() => registry.get(section) === "providers" && tab().page === "settings"), "one key to the setting")
   await quiet()
+  took = await dropped(document.documentElement)
+  check(took === "none/0", `the settings have no box, and the ones under them take nothing: ${took}`)
   history.back()
   check(await until(() => tab().page === "chat"), "and back")
   const chatTab = tab().id
@@ -354,6 +391,14 @@ runBrowserFixture(async ({ check, post }) => {
     place().dataset.place === "column" && !place().inert && desk.right < column.left,
     `the conversation is a separate floating card beside the workshop: ${desk.right} | ${column.left}–${column.right}`,
   )
+  took = await dropped(one(".workshop-page")!)
+  check(took === "chat/1", `a file let go over the workshop is for the talk beside it: ${took}`)
+  key().click()
+  await quiet()
+  took = await dropped(one(".workshop-page")!)
+  check(took === "none/0", `and for nobody once the talk is closed: ${took}`)
+  key().click()
+  await quiet()
   const about = () => [...all(".chat-composer .tray .chip.ref")].map((el) => el.textContent.trim()).join()
   check(
     one<HTMLTextAreaElement>(".chat-composer textarea")!.value === "" && about().endsWith("渡口"),
@@ -430,6 +475,8 @@ runBrowserFixture(async ({ check, post }) => {
   await until(() => place().dataset.place === "drawer")
   await quiet()
   check(place().inert, "under 72rem it waits off the card")
+  took = await dropped(one(".workshop-page")!)
+  check(took === "none/0", `a drawer waiting off the card takes no file: ${took}`)
   key().focus()
   key().click()
   await quiet()
