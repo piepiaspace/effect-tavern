@@ -7,7 +7,7 @@ description: Frozen incident evidence, preflight ProtocolConflict codes, upstrea
 
 Trust in diagnosis comes from separating what was recorded from what is inferred, and admitting plainly where the record stops:
 
-1. **Frozen failure snapshot (`IncidentEvidence` / `Call.trace`).** Opening a diagnostic chat freezes `RequestShape`, `RouteFacts`, and `HatFacts` from that exact `Call` (`freezeIncident`), omitting all story prose and secrets while sanitizing upstream error text through `untrustedForModel`.
+1. **Frozen failure snapshot (`IncidentEvidence` / `FiledCall`).** Opening a diagnostic chat on a failed story or chat turn freezes `RequestShape`, `RouteFacts`, and `HatFacts` from that exact call (`freezeIncident`), omitting all message prose and secrets while sanitizing upstream error text through `untrustedForModel`.
 2. **Current settings (`config.read` / `prompt.preview`).** Live routing, capabilities, hats, packs, and cards may have changed since the failure. Diff `diagnostics.incident` against `config.read` before attributing a bug to live settings.
 3. **Structural boundary.** `diagnostics.messages` reports `index`, `role`, `chars`, and non-plain `parts` (`reasoning`, `tool-call:<name>`, `tool-result:<name>`, `image`)—never message prose or tool-call IDs. Prove wire and role defects from structure; when an answer depends on unseen prose, say what remains unknown rather than guessing.
 

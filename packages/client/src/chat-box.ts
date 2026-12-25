@@ -178,15 +178,12 @@ const nameCard = (card: PromptRef): void => {
 export const followCard = (card: PromptRef): void => {
   if (readFollowed() || spokenOf().length) nameCard(card)
 }
-/** Agent beside the workshop: the conversation already there, else a draft of its own, with the card named in its box
- *  and `line` after what is typed there. */
-export const talkBeside = (say: { readonly card?: PromptRef; readonly line?: string }): void => {
+/** Agent beside the workshop: the conversation already there, else a draft of its own, with the card named in its box. */
+export const talkBeside = (say: { readonly card?: PromptRef } = {}): void => {
   if (!agentHere()) edit({ beside: "draft" })
   const { chat, key } = place()
   if (chat === "draft") setDraftSettings(key, { mode: "agent" })
   if (say.card) nameCard(say.card)
-  const { text } = registry.get(box)
-  if (say.line && !text.includes(say.line)) editBox({ text: text.trim() ? `${text}\n\n${say.line}` : say.line })
 }
 
 /** ↑ in an empty box: the line sent last on this branch, whole. */

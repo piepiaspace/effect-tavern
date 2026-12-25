@@ -474,20 +474,24 @@ test("a conversation or a story opens in the tab already on it, else in one of i
 })
 
 test("a talk beside the workshop is a place of its own: the tab's address, line and Back stay as they were", async () => {
+  const card = { kind: "card", id: "b", label: "b" } as const
   await add("chat")
   const { id } = tab()
   setHomeDraft(id, lineOf("自己的话"))
   await editCard(CardId.make("b"))
-  talkBeside({ line: "看看这张卡" })
+  talkBeside({ card })
   assert.deepEqual(
     [tab().page, tab().chat, tab().beside, conversationOf(tab())],
     ["manuscript", "draft", "draft", "draft"],
   )
   assert.equal(draftKeyOf(tab()), besideDraft(id))
-  assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡")
+  assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "")
+  assert.deepEqual(
+    registry.get(homeDrafts)[besideDraft(id)]?.refs.map((r) => r.id),
+    ["b"],
+  )
   assert.equal(registry.get(draftSettings)[besideDraft(id)]?.mode, "agent")
-  talkBeside({ line: "看看这张卡" })
-  assert.equal(registry.get(homeDrafts)[besideDraft(id)]?.text, "看看这张卡", "handed over twice, said once")
+  setHomeDraft(besideDraft(id), { ...registry.get(homeDrafts)[besideDraft(id)], text: "看看这张卡" })
   // a reload brings the talk back with what is typed in it, apart from the tab's own
   const saved = {
     ...tab(),
