@@ -2,7 +2,8 @@
 // Tab 1 (卡面与开场): title, summary, default player persona (`card.persona`), and
 // openings (`card.greetings`).
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.
-// Tab 3 (衍生产物): `card.theaters` as they are, for the shared `ProductsTab`.
+// Tab 3 (状态与产物): `card.state` and `card.theaters` as they are, for `ProductsTab`; a field's words are read and
+// written by state-fields.ts.
 //
 // Untouched blocks carry their original `from` object back verbatim so `same(cardOf(card, manuscriptOf(card)), card)`
 // is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.test.ts.
@@ -22,6 +23,7 @@ import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
+import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
@@ -36,12 +38,13 @@ import {
   type PromptMode,
 } from "./pack.ts"
 
-/** The workshop tab an edit is read on: the prompts or the outputs when those are all of the author's words it touches. */
+/** The workshop tab an edit is read on: the prompts, or the state and the outputs, when those are all of the author's
+ *  words it touches. */
 export const manuscriptTab = (paths: readonly string[]): "card" | "prompts" | "products" => {
   const parts = new Set(paths.map((path) => path.split("/")[1]))
   if (CARD_TAB.some((part) => parts.has(part))) return "card"
   if (parts.has("fiction") || parts.has("lore")) return "prompts"
-  return parts.has("theaters") ? "products" : "card"
+  return parts.has("theaters") || parts.has("state") ? "products" : "card"
 }
 const CARD_TAB: readonly (keyof Card)[] = ["title", "summary", "persona", "names", "greetings", "pipeline", "storybook"]
 
@@ -63,7 +66,8 @@ export interface Manuscript {
   names: Readonly<Record<string, string>>
   openings: readonly Opening[]
   prompts: readonly PromptItem[]
-  /** Absent on a card that has none. */
+  /** Absent on a card that has none, as the outputs are. */
+  state?: StateSpec
   theaters?: readonly Theater[]
 }
 
@@ -166,6 +170,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
     from: g,
   })),
   prompts: cardPromptsOf(card),
+  ...(card.state && { state: card.state }),
   ...(card.theaters && { theaters: card.theaters }),
 })
 
@@ -214,7 +219,7 @@ export const added = {
 
 /** What the author left of an optional word: as it was read when they did not touch it (an empty or padded one
  *  included), else trimmed, and nothing when it is blank. */
-const word = (now: string, was: string | undefined): string | undefined =>
+export const word = (now: string, was: string | undefined): string | undefined =>
   now === (was ?? "") ? was : said(now) ? now.trim() : undefined
 
 /** The gate as the card has it unless the author made the entry conditional here (held closed until an agent wires it)
@@ -322,6 +327,7 @@ export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T =>
   next = put(next, "summary", word(m.summary, card.summary))
   if (m.pipeline !== card.pipeline) next = put(next, "pipeline", m.pipeline)
   if (m.storybook !== card.storybook) next = put(next, "storybook", m.storybook)
+  if (m.state !== card.state) next = put(next, "state", m.state)
   if (m.theaters !== card.theaters) next = put(next, "theaters", m.theaters?.length ? m.theaters : undefined)
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)

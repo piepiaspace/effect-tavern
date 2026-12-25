@@ -1,5 +1,6 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
+import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
@@ -26,9 +27,14 @@ import {
 } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
+import { type StateField, stateFields } from "./state-fields.ts"
+import { StateSection } from "./state-section.tsx"
 
-type TheaterFilter = "all" | ProductMode
-const FILTERS: readonly TheaterFilter[] = ["all", "turn", "auto", "manual"]
+type ProductFilter = "all" | "state" | ProductMode
+const FILTERS: Record<ProductsTabProps["source"], readonly ProductFilter[]> = {
+  pack: ["all", "turn", "auto", "manual"],
+  card: ["all", "state", "turn", "auto", "manual"],
+}
 
 interface EditingProduct extends ProductEditDraft {
   /** A card's product its code or state relies on: what it is shows as a fact, and a bound one stays on the card. */
@@ -46,21 +52,26 @@ export type ProductsTabProps =
   | {
       source: "card"
       theaters: readonly Theater[]
+      state: StateSpec | undefined
       card: ProductBindings
       reload: number
       onChange: (edit: (theaters: readonly Theater[]) => readonly Theater[]) => void
+      onState: (edit: (state: StateSpec) => StateSpec) => void
+      /** The state's structure, a field's when one is named, handed to someone who can write it. */
+      onHandOver: (field?: StateField) => void
     }
 
 const canSaveProduct = (d: ProductEditDraft) =>
   Boolean(d.label.trim() && d.text.trim() && (d.mode !== "auto" || d.judge?.trim()))
 
-const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
-  a.length === b.length && a.every((item, i) => item === b[i])
+const sameItems = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i])
 
 export const ProductsTab = (props: ProductsTabProps) => {
   const record = createMemo(() => (props.source === "pack" ? props.pack.id : String(props.reload)))
   const products = (): readonly Theater[] => (props.source === "pack" ? props.pack.theaters : props.theaters) ?? []
   const bindings = () => (props.source === "card" ? props.card : undefined)
+  const state = createMemo(() => (props.source === "card" ? props.state : undefined))
+  const fields = createMemo(() => stateFields(state()))
   const write = async (edit: (list: readonly Theater[]) => readonly Theater[]): Promise<void> => {
     if (props.source === "card") return props.onChange(edit)
     await props.onSave((pack) => {
@@ -71,7 +82,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
     })
   }
 
-  const [filter, setFilter] = createSignal<TheaterFilter>("all")
+  const [filter, setFilter] = createSignal<ProductFilter>("all")
   const [query, setQuery] = createSignal("")
   const ed = usePackEditor<EditingProduct>(record)
   const { editing, setEditing, formError, setFormError, saving, dlg } = ed
@@ -80,7 +91,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
 
   const openNew = () => {
     const f = filter()
-    const mode: ProductMode = f === "all" ? "manual" : f
+    const mode: ProductMode = f === "all" || f === "state" ? "manual" : f
     ed.open({
       id: newId("th"),
       isNew: true,
@@ -143,41 +154,45 @@ export const ProductsTab = (props: ProductsTabProps) => {
     if (await finish(work)) dlg.close()
   }
 
-  const counts = createMemo(() => {
-    let turn = 0
-    let auto = 0
-    let manual = 0
-    for (const p of products()) {
-      const m = productMode(p)
-      if (m === "manual") manual++
-      else if (m === "auto") auto++
-      else turn++
-    }
-    return { all: products().length, turn, auto, manual }
-  })
+  const counts = createMemo(
+    () => {
+      let turn = 0
+      let auto = 0
+      let manual = 0
+      for (const p of products()) {
+        const m = productMode(p)
+        if (m === "manual") manual++
+        else if (m === "auto") auto++
+        else turn++
+      }
+      return { all: fields().length + products().length, state: fields().length, turn, auto, manual }
+    },
+    { equals: (a, b) => FILTERS.card.every((f) => a[f] === b[f]) },
+  )
 
-  const matchesQuery = (p: Theater, needle: string) =>
-    !needle ||
-    (p.label ?? "").toLowerCase().includes(needle) ||
-    p.id.toLowerCase().includes(needle) ||
-    (p.text ?? "").toLowerCase().includes(needle) ||
-    (p.judge ?? "").toLowerCase().includes(needle)
+  const needle = createMemo(() => query().trim().toLowerCase())
+  const matchesQuery = (...texts: (string | undefined)[]) =>
+    !needle() || texts.some((text) => text?.toLowerCase().includes(needle()))
 
   const shownTheaters = createMemo(
     () => {
       const f = filter()
-      const needle = query().trim().toLowerCase()
-      return products().filter((p) => {
-        if (f !== "all" && productMode(p) !== f) return false
-        return matchesQuery(p, needle)
-      })
+      return products().filter(
+        (p) => (f === "all" || productMode(p) === f) && matchesQuery(p.label, p.id, p.text, p.judge),
+      )
     },
     { equals: sameItems },
   )
+  const shownFields = createMemo(
+    () =>
+      filter() === "all" || filter() === "state" ? fields().filter((f) => matchesQuery(f.name, f.path, f.prompt)) : [],
+    { equals: sameItems },
+  )
 
-  const totalShown = () => shownTheaters().length
+  const totalShown = () => shownFields().length + shownTheaters().length
 
-  const filterLabel = (f: TheaterFilter) => (f === "all" ? t("polish.filterAll") : productModeLabel(f))
+  const filterLabel = (f: ProductFilter) =>
+    f === "all" ? t("polish.filterAll") : f === "state" ? t("workshop.stateSection") : productModeLabel(f)
 
   const kindOptions = (): readonly Option<ProductKind>[] => [
     { value: "theater", label: t(KIND_LABEL.theater) },
@@ -193,14 +208,15 @@ export const ProductsTab = (props: ProductsTabProps) => {
   return (
     <>
       <PackDirectory
-        label={t("packs.tabProducts")}
-        filters={FILTERS}
+        label={t(props.source === "card" ? "workshop.tabProducts" : "packs.tabProducts")}
+        filters={FILTERS[props.source]}
         filter={filter()}
         onFilter={setFilter}
         filterLabel={filterLabel}
         counts={counts()}
         query={query()}
         onQuery={setQuery}
+        addLabel={props.source === "card" ? t("packs.addTheater") : undefined}
         onAdd={openNew}
         transfer={
           <Show when={props.source === "pack" ? props : undefined}>
@@ -217,11 +233,21 @@ export const ProductsTab = (props: ProductsTabProps) => {
           </Show>
         }
         notice={ed.notice()}
-        hasAny={products().length > 0}
+        hasAny={counts().all > 0}
         totalShown={totalShown()}
-        emptyText={t("packs.noProducts")}
+        emptyText={t(props.source === "card" ? "workshop.noProducts" : "packs.noProducts")}
       >
-        <PackSection count={shownTheaters().length}>
+        <Show when={props.source === "card" ? props : undefined}>
+          {(card) => (
+            <StateSection
+              fields={shownFields()}
+              record={record()}
+              onState={(edit) => card().onState(edit)}
+              onHandOver={(field) => card().onHandOver(field)}
+            />
+          )}
+        </Show>
+        <PackSection count={shownTheaters().length} head={props.source === "card" ? t("packs.tabProducts") : undefined}>
           <For each={shownTheaters()} keyed={(p) => p.id}>
             {(p) => {
               const off = () => p().on === false

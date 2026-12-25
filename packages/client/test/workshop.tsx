@@ -3,7 +3,8 @@ import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the ManuscriptPage's tabs (卡面与开场, 提示词
-// reusing PromptsTab(source="card"), 衍生产物 reusing ProductsTab(source="card"), and the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
+// reusing PromptsTab(source="card"), 状态与产物 reusing ProductsTab(source="card") over the card's state and outputs, and
+// the read-only 源码), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
@@ -315,8 +316,8 @@ const run = async () => {
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
   check(
     [...document.querySelectorAll('.wtabs [role="tab"]')].map((tab) => flat(tab.textContent)).join("/") ===
-      "卡面与开场/提示词/衍生产物/源码",
-    "the tab bar holds 卡面与开场, 提示词, 衍生产物 and 源码",
+      "卡面与开场/提示词/状态与产物/源码",
+    "the tab bar holds 卡面与开场, 提示词, 状态与产物 and 源码",
   )
   check(key("角色设定"), "the persona's row shows on Tab 1")
   // a long text is written full size, saved as it is typed, and shows with the character name on the page
@@ -980,7 +981,7 @@ const run = async () => {
   await openOutput("雨夜旁白")
   check(!kinds() && key(t("common.delete"), dialog()), "a conditional output keeps its kind and can be deleted")
   await act({ ref: t("common.cancel"), action: "press" })
-  await press(t("common.add"))
+  await press(t("packs.addTheater"))
   check(kinds(), "a new output picks its kind")
   await act(
     { ref: t("packs.kind"), action: "setValue", args: [t("writing.kindComposer")] },
@@ -1014,6 +1015,125 @@ const run = async () => {
   await press(t("common.delete"), document.querySelector(".confirm")!)
   await settled()
   check(last().theaters?.length === 2, "an unbound output is deleted")
+
+  // 状态: every field the card declares is listed, its two texts are edited here, its structure is the assistant's
+  const tidal: Card = {
+    ...blank("tidal", "潮渡"),
+    state: {
+      schema: {
+        type: "object",
+        "x-kept": [{ of: "the author" }],
+        properties: {
+          tide: { "x-prompt": "晚潮漫上石阶加 1", type: "integer", minimum: 0, maximum: 3, "x-label": "潮位" },
+          boat: {
+            type: "object",
+            "x-prompt": "渡船停在哪里",
+            properties: { moor: { enum: ["岸边", "江心"] }, aboard: { type: "boolean" } },
+            required: ["moor"],
+          },
+          purse: { type: "integer", "x-authority": "logic", "x-label": "钱袋", "x-hidden": true },
+        },
+        required: ["tide", "boat"],
+      },
+      initial: { tide: 1, boat: { moor: "岸边", aboard: false }, purse: 12 },
+    },
+    logic: "export function act(state) { return { state } }",
+    theaters: [gatedAside],
+  }
+  const still = blank("still", "静物")
+  for (const card of [tidal, still]) {
+    put(card)
+    origins.set(card.id, { via: "file" })
+  }
+  await editCard(tidal.id, "products", { itemId: "state:/tide" })
+  await quiet()
+  check(
+    await until(() => document.activeElement?.getAttribute("data-pack-item") === "state:/tide"),
+    "a state field asked for by its place has the focus",
+  )
+  const listed = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-pack-item]")].map((row) => row.getAttribute("data-pack-item"))
+  const pills = () =>
+    [...document.querySelectorAll<HTMLElement>(".workbench-filter-btn")].map((pill) => flat(pill.innerText)).join("/")
+  const FIELDS = ["state:/tide", "state:/boat", "state:/boat/moor", "state:/boat/aboard", "state:/purse"]
+  check(
+    listed().join() === [...FIELDS, "aside"].join(),
+    `the state stands over the outputs, a container over its fields: ${listed().join()}`,
+  )
+  check(pills() === "全部6/状态5/每轮1/按需0/手动0", `each filter counts what it shows: ${pills()}`)
+  check(
+    outputRow("state:/tide") === "潮位tide晚潮漫上石阶加1数值0–3初始1" &&
+      outputRow("state:/boat/moor") === "boat.moor枚举初始岸边" &&
+      outputRow("state:/boat/aboard") === "boat.aboard开关初始否" &&
+      outputRow("state:/purse") === "钱袋purse数值初始12逻辑托管",
+    `a row says the name, the path, the guidance, the shape and the start: ${FIELDS.map(outputRow).join(" / ")}`,
+  )
+  await filter("状态")
+  check(listed().join() === FIELDS.join(), `状态 lists the state alone: ${listed().join()}`)
+  await filter("每轮")
+  check(listed().join() === "aside", `a trigger lists outputs alone: ${listed().join()}`)
+  await filter("全部")
+  await type(t("writing.searchEntries"), "渡船停在")
+  check(listed().join() === "state:/boat", `a search reads the guidance: ${listed().join()}`)
+  await type(t("writing.searchEntries"), "")
+
+  const openField = (name: string) => act({ ref: t("workshop.editState", { name }), action: "press" })
+  const beforeState = saves.length
+  await openField("潮位 tide")
+  check(
+    dialog().querySelectorAll("input, textarea").length === 2 && !dialog().querySelector('[role="radio"]'),
+    "a field opens on its name and its guidance, and nothing of its structure",
+  )
+  await act({ ref: t("common.save"), action: "press" })
+  await settled()
+  check(saves.length === beforeState, "saving a field as it was read writes nothing")
+  await openField("潮位 tide")
+  await act(
+    { ref: t("workshop.stateLabel"), action: "setValue", args: ["晚潮"] },
+    { ref: t("workshop.statePrompt"), action: "setValue", args: ["江水漫过石阶加 1，退落减 1"] },
+    { ref: t("common.save"), action: "press" },
+  )
+  await settled()
+  check(
+    JSON.stringify(last()) ===
+      JSON.stringify(tidal).replace("晚潮漫上石阶加 1", "江水漫过石阶加 1，退落减 1").replace("潮位", "晚潮"),
+    `an edit moves the field's two texts and nothing else: ${JSON.stringify(last().state)}`,
+  )
+  check(outputRow("state:/tide").startsWith("晚潮tide江水漫过石阶"), `the row follows: ${outputRow("state:/tide")}`)
+
+  // a field card.logic owns takes a name, never guidance no one would read; its structure goes to the assistant
+  await openField("钱袋 purse")
+  check(
+    dialog().querySelectorAll("input, textarea").length === 1 &&
+      flat(dialog().innerText).includes(t("workshop.stateLogic")) &&
+      flat(dialog().innerText).includes(t("workshop.stateHidden")),
+    `a field of the logic's says so and asks for no guidance: ${flat(dialog().innerText)}`,
+  )
+  await act({ ref: t("workshop.stateLabel"), action: "setValue", args: ["盘缠"] })
+  await press(t("workshop.stateHandOver"), dialog())
+  await settled()
+  const asked = () => registry.get(homeDrafts)[draftKeyOf(activeOf(registry.get(tabs)))]?.text ?? ""
+  check(
+    await until(() => !document.querySelector('[role="dialog"] #state-label')),
+    "handing a field over closes its dialog",
+  )
+  check(
+    asked().includes("潮渡") && asked().includes("tidal") && asked().includes("purse"),
+    `the assistant's box names the card and the field: ${asked()}`,
+  )
+  check(JSON.stringify(last().state).includes('"x-label":"盘缠"'), "what was typed before handing over is kept")
+  await press(t("workshop.stateHandOver"))
+  check(
+    asked().includes(t("workshop.stateHandOverLine", { card: "潮渡", id: tidal.id })),
+    `the state as a whole is handed over from its section: ${asked()}`,
+  )
+
+  await editCard(still.id, "products")
+  await quiet()
+  check(
+    words().includes(flat(t("workshop.noProducts"))) && !key(t("workshop.stateHandOver")) && !listed().length,
+    `a card with neither says so in one line: ${words()}`,
+  )
 }
 fixture.run(
   async () => {

@@ -706,7 +706,10 @@ test("A draft opens on the tab that holds what it changed", () => {
   assert.equal(manuscriptTab(["/theaters/0/text", "/media/bgm"]), "products")
   assert.equal(manuscriptTab(["/theaters/0/text", "/lore/0/text"]), "prompts")
   assert.equal(manuscriptTab(["/theaters/0/text", "/title"]), "card")
-  assert.equal(manuscriptTab(["/state/initial"]), "card")
+  assert.equal(manuscriptTab(["/state/initial"]), "products")
+  assert.equal(manuscriptTab(["/state/schema/properties/tide/x-prompt", "/theaters/0/text"]), "products")
+  assert.equal(manuscriptTab(["/state/schema", "/fiction/0/when"]), "prompts")
+  assert.equal(manuscriptTab(["/logic"]), "card")
 })
 
 test("cardHoles follows the outputs being edited, not the ones on the shelf", () => {
