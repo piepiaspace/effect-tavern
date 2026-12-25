@@ -46,15 +46,16 @@ export const formatOf = (d: InsertDraft): Format | undefined => {
   const label = d.label.trim() || text + after
   return d.between && after ? { id: d.id, label, text, after } : { id: d.id, label, text }
 }
-/** A snippet from the editor: it needs a name; a bare one (no text) is the channel switch itself (the default 场外). */
+/** A snippet from the editor: it needs a name and something to insert (the note channel itself is built into the composer). */
 export const snippetOf = (d: InsertDraft): Snippet | undefined => {
   const name = d.label.trim()
-  if (!name) return undefined
+  const text = d.text
   const after = d.between ? d.after : ""
+  if (!name || (!text && !after)) return undefined
   return {
     id: d.id,
     name,
-    text: d.text,
+    text,
     ...(d.between && after && { after }),
     ...(d.note && { note: true }),
   }

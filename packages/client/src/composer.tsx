@@ -106,6 +106,13 @@ export const Composer = () => {
   const hasLine = () => filled(inputOf(model()))
   /** A line written while the turn is in flight waits for it, one at a time. */
   const room = () => !next() && !revise()
+  const focusBox = (el: HTMLTextAreaElement | undefined, caret?: number, tries = 8) => {
+    if (el && caret !== undefined) el.setSelectionRange(caret, caret)
+    el?.focus()
+    if (el && document.activeElement !== el && tries > 0) {
+      requestAnimationFrame(() => focusBox(el, caret, tries - 1))
+    }
+  }
   // The caret lands after what went in, and the hand with it: a note snippet puts the hand in the note's box, where
   // its words are (sent as they stand, or finished there), and the line's box, with the keys that serve it, waits for
   // a tap of its own.
@@ -113,17 +120,18 @@ export const Composer = () => {
     updateComposition(note ? { note: value } : { text: value })
     // The note's strip is hidden until its opening starts, a frame or two after it is asked to, and a hidden box
     // takes no focus: the hand tries each frame until it lands (a handful at most).
-    const land = (tries: number) => {
-      const el = note ? noteBox : box
-      el?.setSelectionRange(caret, caret)
-      el?.focus()
-      if (el && document.activeElement !== el && tries > 0) requestAnimationFrame(() => land(tries - 1))
-    }
-    requestAnimationFrame(() => land(8))
+    requestAnimationFrame(() => focusBox(note ? noteBox : box, caret))
+  }
+  const openNote = () => {
+    picked = true
+    menu.close()
+    updateComposition({ noteOpen: true })
+    setFocused(false) // the hand leaves the line only once it lands: the keys go as the strip comes, not a frame later
+    flush() // the note's strip is inert until it opens: the hand can only land in it once it has
+    requestAnimationFrame(() => focusBox(noteBox, noteBox?.selectionEnd ?? noteText().length))
   }
   // An Insert (a format key or a snippet) goes in at the caret and never sends: `text` before the caret, `after`
-  // behind it, the selection between them. A note snippet opens the note box and goes in there; an empty one only
-  // opens it.
+  // behind it, the selection between them. A note snippet opens the note box and goes in there.
   const insert = (s: { text: string; after?: string; note?: boolean }) => {
     const note = !!s.note
     picked = true
@@ -155,7 +163,7 @@ export const Composer = () => {
           <span class="name">{s().name}</span>
           {/* the second line is what it puts in the box: the one description a snippet needs */}
           <span class="hint">{caretOf(s())}</span>
-          {/* a snippet with words fills the box, like an Options row; a mark or the bare channel switch does not */}
+          {/* a snippet with words fills the box, like an Options row; a pair mark does not */}
           <Show when={s().text && !s().after}>
             <Insert aria-hidden="true" />
           </Show>
@@ -371,7 +379,7 @@ export const Composer = () => {
                   const s = quick().find((x) => x.id === id)
                   if (s) insert(s)
                 }}
-                note={() => insert({ text: "", note: true })}
+                note={openNote}
                 upload={() => {
                   picked = true
                   menu.close()

@@ -1408,7 +1408,7 @@ const zh = {
     tagEcho: "跨轮复读",
     enabled: "启用",
     judgeLabel: "检查名称",
-    judgeLabelPlaceholder: "例如：迎合式结尾钩子",
+    judgeLabelPlaceholder: "例如：结尾互动钩子",
     judgeCriteria: "检查判据",
     judgeCriteriaPlaceholder: "描述需要检出的表达问题…",
     judgeScope: "检查范围",

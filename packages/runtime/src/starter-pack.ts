@@ -52,26 +52,24 @@ const polish = {
   judges: [
     {
       id: "judge-hook",
-      label: "迎合式结尾钩子",
+      label: "结尾互动钩子",
       scope: "tail" as const,
       enabled: false,
-      judge:
-        "结尾是否存在刻意迎合玩家的互动式反问、二选一选项或游戏化预告（如「好不好？」「不知道下一个会是谁呢？」）？",
+      judge: "叙述者是否在结尾的非对白文本中直接向玩家发问、征求行动选择或列出选项？",
     },
     {
       id: "judge-ending",
-      label: "结尾强行升华",
+      label: "结尾抽象升华",
       scope: "tail" as const,
       enabled: false,
-      judge: "结尾是否存在强行抒情升华、空泛哲理总结或预告式套话（如「或许这就是……」「一切才刚刚开始」）？",
+      judge: "结尾是否脱离当下具体的动作或感官描写，转为对关系、命运、人生的抽象总结或对未来走向的预告？",
     },
     {
       id: "judge-mindread",
       label: "替玩家下心理结论",
       scope: "paragraph" as const,
       enabled: false,
-      judge:
-        "叙述者是否越权替玩家角色（你/我）直接下心理定论或灌输情绪（如「你心里很清楚」「一股莫名的不安涌上心头」）？",
+      judge: "旁白是否直接陈述了玩家角色的内心想法、心理判断或主观情绪，而非仅描写可见的动作与感官？",
     },
   ],
 }
@@ -204,10 +202,8 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
       text: "What the character thought this scene but did not say, one short paragraph.",
     },
   ],
-  // quick inputs with a meaning in play: the note channel, directions to the narrator; inserted at the
-  // caret, never sent; an empty note snippet only switches the channel
+  // quick inputs with a meaning in play: directions to the narrator; inserted at the caret, never sent
   snippets: [
-    { id: "quick-1", name: "场外", text: "", note: true },
     { id: "quick-2", name: "继续", text: "继续。", note: true },
     { id: "quick-3", name: "推进剧情", text: "推进剧情到下一个场景。", note: true },
     { id: "quick-4", name: "时间流逝", text: "时间流逝，跳到下一件有事发生的时刻。", note: true },

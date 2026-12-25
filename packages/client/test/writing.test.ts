@@ -26,6 +26,7 @@ test("Only the effective persona supplies `user`; other names remain editable", 
   assert.deepEqual(snippetOf(draftOfSnippet(snip)), snip)
   assert.equal(formatOf(emptyDraft(false)), undefined)
   assert.equal(snippetOf(emptyDraft(true)), undefined)
+  assert.equal(snippetOf({ ...emptyDraft(true), label: "场外" }), undefined)
   assert.equal(caretOf(fmt), "「」")
   const samplePack: Layer = {
     id: PackId.make("wuxia-pack"),
