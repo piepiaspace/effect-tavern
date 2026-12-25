@@ -25,7 +25,8 @@ import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
 import { CodeSandbox, ModelRouter, tryCapability } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
-import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
+import { TurnInput } from "../prompt-input.ts"
+import { Delivery, offstageOver, StoryRows } from "./prompt.ts"
 import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({

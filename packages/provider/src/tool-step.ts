@@ -15,10 +15,11 @@ export type StepEvent =
   /** `providerOptions`: the part's whole metadata so far (a signature, a Gemini thoughtSignature), whenever it changes. */
   | {
       readonly kind: "reasoning"
-      readonly ms?: number
       readonly step: number
       readonly part: number
       readonly text: string
+      /** How long the part has been thinking so far. */
+      readonly ms?: number
       readonly providerOptions?: ProviderOptions
     }
   /** The model opened a call; its arguments are still streaming. */
@@ -100,7 +101,7 @@ export const trackReasoning = (step: number, parts: Live[], at: Map<string, numb
       part: i,
       text,
       ms: now - start,
-      ...(p.providerOptions && { providerOptions: p.providerOptions }),
+      ...(meta && { providerOptions: p.providerOptions }),
     })
   }
 }

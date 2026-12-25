@@ -179,7 +179,7 @@ export const makeChatSession = ({
     if (active.pack && !pack) throw new Rejected({ message: `no pack ${active.pack}` })
     const grant = active.mode === "agent" ? store.grant() : undefined
     const ops = chatOps(catalog, active, grant)
-    const names = chatToolNames(ops, active.mode === "agent")
+    const names = chatToolNames(ops)
     const defaults =
       active.mode === "agent"
         ? undefined
@@ -328,7 +328,6 @@ export const makeChatSession = ({
         say(change)
       }
       const tools = yield* chatTools({
-        agent: settings.mode === "agent",
         enableAutoApply: () => patchSettings({ autoApply: true }),
         format: p.model.format,
         catalog,
@@ -422,7 +421,8 @@ export const makeChatSession = ({
     }
   }
 
-  /** Scope changes take effect on the next tool call. The frozen run snapshot stays unchanged. */
+  /** The Run settings edited a setting at a time, outside any run or between a run's steps: a run's frozen snapshot stays
+   *  its own, but its next tool call reads the scope as it stands now; the next run reads the rest. */
   const patchSettings = (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
     checkRevision(clock.now(), expectedRevision)
     settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))
@@ -443,6 +443,7 @@ export const makeChatSession = ({
     write,
     patchSettings,
     inherited,
+    /** The conversation read whole, with the incident grant the host bound it to. */
     timeline: (): ChatTimeline => {
       const grant = store.grant()
       return {
@@ -455,7 +456,8 @@ export const makeChatSession = ({
         ...(grant && { grant }),
       }
     },
-    /** Resolve and preflight runs before claiming the gate or writing any node. */
+    /** A caller's command, before the gate: decoded, its revision checked, its node named, and a run that could not go
+     *  refused here, so a door answers that before any stream or write. Throws what the wire answers. */
     command: (raw: unknown): ChatCommand => {
       const c = decodeChatCommand(raw)
       checkRevision(clock.now(), c.expectedRevision)
@@ -472,6 +474,7 @@ export const makeChatSession = ({
       }
       return command
     },
+    /** The conversation as the run gate holds it (run-gate.ts `RunAdapter`). */
     adapter: {
       accepts: acceptsAnswer,
       signal: (signal: ChatSignal, aborted: () => boolean): SessionSignal => ({ ...signal, aborted }),

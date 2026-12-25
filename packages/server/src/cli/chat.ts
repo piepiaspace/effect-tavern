@@ -383,21 +383,10 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
               'yes, no, dismiss or JSON e.g. {"kind":"choice","answers":{"q":{"selected":["a"]}}}',
             ),
           ),
-          auto: Flag.Boolean("auto-apply").pipe(
-            Flag.withDescription("enable auto-apply for this chat with yes"),
-            Flag.withDefault(false),
-          ),
         },
-        ({ id, run, ask, answer, auto }) =>
+        ({ id, run, ask, answer }) =>
           hosted(async (host, c) => {
-            if (auto && (answer.kind !== "approval" || !answer.approve))
-              throw new InvalidRequest({ message: "--auto-apply requires approval" })
-            const r = await host.chats.answer(StoryId.make(id), {
-              runId: RunId.make(run),
-              ask,
-              ...answer,
-              ...(auto && { enableAutoApply: true }),
-            })
+            const r = await host.chats.answer(StoryId.make(id), { runId: RunId.make(run), ask, ...answer })
             out(c.json ? `${JSON.stringify(r)}\n` : `${r.answered ? "answered" : "no such question open"}\n`)
           }),
       ).pipe(Command.withDescription("Answer a question a run of the chat asks")),

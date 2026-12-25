@@ -51,8 +51,8 @@ export const chatOps = (
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
  *  the paging tool and the player question tool. */
-export const chatToolNames = (ops: readonly GuardedOp<unknown>[], agent: boolean): string[] =>
-  agent ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT, ASK_USER] : []
+export const chatToolNames = (ops: readonly GuardedOp<unknown>[]): string[] =>
+  ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT, ASK_USER] : []
 
 /** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
  *  where the next page starts, absent on the last. */
@@ -161,9 +161,8 @@ const approvalsOf = (ask: ChatSignal["ask"], enableAutoApply: () => void): Appro
 })
 
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
- *  through `signal`; and the paging tool over `read`. */
+ *  through `signal`; the paging tool over `read`; and the player question tool. */
 export const chatTools = (spec: {
-  readonly agent: boolean
   readonly enableAutoApply: () => void
   readonly format: Format
   readonly changes: ChangeSink
@@ -174,23 +173,24 @@ export const chatTools = (spec: {
   readonly signal: ChatSignal
   readonly read: (hash: ObjectId) => string | undefined
 }): Effect.Effect<Readonly<Record<string, LoopTool>>> =>
-  Effect.gen(function* () {
-    if (!spec.agent) return {}
-    const builtins = { [READ_OUTPUT]: readOutputTool(spec.read), [ASK_USER]: askUser(spec.signal.ask) }
-    if (!spec.catalog || !spec.ops.length) return builtins
-    return yield* loopTools<unknown>(
-      spec.ops,
-      {
-        authority: { kind: "scope", scope: Effect.sync(spec.scope) },
-        approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
-        ports: spec.catalog.ports,
-        ...(spec.grant && { incident: spec.grant }),
-        ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
-      },
-      spec.format,
-    ).pipe(
-      Effect.map((tools) => ({ ...tools, ...builtins })),
-      Effect.provideService(ChangesRef, spec.changes),
-      Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
-    )
-  })
+  !spec.catalog || !spec.ops.length
+    ? Effect.succeed({})
+    : loopTools<unknown>(
+        spec.ops,
+        {
+          authority: { kind: "scope", scope: Effect.sync(spec.scope) },
+          approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
+          ports: spec.catalog.ports,
+          ...(spec.grant && { incident: spec.grant }),
+          ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
+        },
+        spec.format,
+      ).pipe(
+        Effect.map((tools) => ({
+          ...tools,
+          [READ_OUTPUT]: readOutputTool(spec.read),
+          [ASK_USER]: askUser(spec.signal.ask),
+        })),
+        Effect.provideService(ChangesRef, spec.changes),
+        Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
+      )

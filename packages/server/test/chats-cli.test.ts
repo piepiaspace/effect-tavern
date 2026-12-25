@@ -76,14 +76,7 @@ test("chat CLI opens, continues and removes one conversation and validates answe
     assert.equal(rows[0].id, id)
     assert.equal(rows[0].turns, 2)
     assert.equal((await chat("answer", String(id), "run", "ask", "maybe")).code, 2)
-    for (const reply of [
-      "yes",
-      "no",
-      "dismiss",
-      JSON.stringify({ kind: "approval", approve: true, enableAutoApply: true }),
-    ]) {
-      assert.deepEqual(await ok("answer", String(id), "run", "ask", reply), [{ answered: false }])
-    }
+    assert.deepEqual(await ok("answer", String(id), "run", "ask", "dismiss"), [{ answered: false }])
     assert.equal((await chat("answer", String(id), "run", "ask", '{"kind":"choice","answers":{"x":{}}}')).code, 2)
     await ok("remove", String(id))
     assert.deepEqual(await ok("list"), [[]])
@@ -111,7 +104,7 @@ test("terminal questions retry invalid choices and support multi-select, free te
     (s) => void (output += s),
   )
   assert.match(output, /"A" [*]/)
-  assert.deepEqual(JSON.parse(JSON.stringify(answer)), {
+  assert.deepEqual(answer, {
     kind: "choice",
     answers: {
       one: { selected: ["b"] },

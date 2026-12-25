@@ -123,9 +123,10 @@ const loop = (
     // Calls the model opened that no tool-end closed yet: whatever ends the run closes them, unrun.
     const open = new Map<string, { step: LoopStep; name: string; input?: unknown }>()
     let running: ReturnType<typeof startToolTimer> | undefined
-    const close = (step: LoopStep, trace: ToolTrace) => {
-      const t = running?.id === trace.toolCallId ? { ...trace, ...running.elapsed() } : trace
-      if (t !== trace) running = undefined
+    const close = (step: LoopStep, call: Omit<ToolTrace, "ms" | "waitMs">) => {
+      const ran = running?.id === call.toolCallId ? running : undefined
+      if (ran) running = undefined
+      const t: ToolTrace = { ...call, ...(ran?.elapsed() ?? { ms: 0 }) }
       open.delete(t.toolCallId)
       step.calls.push(t)
       emit({ kind: "tool-end", step: step.index, trace: t })
@@ -140,7 +141,6 @@ const loop = (
           result: error("aborted", why),
           status: "aborted",
           replayed: false,
-          ms: 0,
         })
     }
     const fail = (cause: unknown) => {
@@ -341,7 +341,6 @@ const loop = (
               result,
               status: answered.status,
               replayed: answered.replayed ?? false,
-              ms: 0,
             })
             history.push({
               role: "tool",

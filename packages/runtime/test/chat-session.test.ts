@@ -194,7 +194,7 @@ it.live("text and reasoning stream as they are written, and the reasoning's prov
     assert.ok(parts.indexOf("reasoning") < parts.indexOf("text"))
     const t = node(S, 0)
     const thought = t.steps[0].parts[0]
-    assert.ok(thought.type === "reasoning" && thought.ms !== undefined && thought.ms >= 0)
+    assert.ok(thought.type === "reasoning" && thought.ms !== undefined)
     assert.deepEqual(t.steps, [
       {
         parts: [

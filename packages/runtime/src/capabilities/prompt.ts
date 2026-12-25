@@ -386,8 +386,6 @@ export const Delivery = Schema.Struct({
   superseded: Schema.optionalKey(Schema.String),
 })
 
-export { TurnInput }
-
 /** The narrate document's materials: a card under the player's rows, the scene's condition scope and state text, the
  *  history the narrator reads, what was delivered and recalled for this turn, and the player's line. The model's hat
  *  and wire say, when the caller knows them. */

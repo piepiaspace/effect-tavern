@@ -52,14 +52,16 @@ export const filled = (input: Partial<PromptInput> & { invoke?: readonly unknown
     input.text?.trim() || input.note?.trim() || input.attachments?.length || input.refs?.length || input.invoke?.length,
   )
 
-const escapeXml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+export const attribute = (s: string) =>
+  s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+/** The name is an attribute; the text goes in as written, like every block's body, so a card's own markup survives. */
 export const formatAttachments = (attachments?: readonly TextAttachment[]) =>
   attachments?.length
     ? [
         "<reference_attachments>",
         ...attachments.map(
           ({ name, mediaType, text }) =>
-            `<attachment name="${escapeXml(name).replaceAll('"', "&quot;")}" media_type="${mediaType}">\n${escapeXml(text)}\n</attachment>`,
+            `<attachment name="${attribute(name)}" media_type="${mediaType}">\n${text}\n</attachment>`,
         ),
         "</reference_attachments>",
       ].join("\n")
@@ -79,8 +81,7 @@ export const formatReferences = (refs?: readonly PromptRef[]) =>
     ? [
         "<references>",
         ...refs.map(
-          ({ kind, label, id }) =>
-            `- ${kind} ${escapeXml(JSON.stringify(label))} id=${escapeXml(JSON.stringify(id).slice(1, -1))} -> read with ${reader[kind]}`,
+          ({ kind, label, id }) => `- ${kind} ${JSON.stringify(label)} id=${id} -> read with ${reader[kind]}`,
         ),
         "</references>",
       ].join("\n")

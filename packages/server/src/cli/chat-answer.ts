@@ -22,7 +22,7 @@ export const terminalAnswer = async (
       ...(typed === "auto" && { enableAutoApply: true }),
     }
   }
-  const answers: Record<string, ChoiceAnswer["answers"][string]> = Object.create(null)
+  const answers: Record<string, ChoiceAnswer["answers"][string]> = {}
   for (const item of q.items) {
     write(JSON.stringify(item.question) + "\n")
     for (const [i, o] of item.options.entries())

@@ -32,7 +32,7 @@ import {
   type Slotted,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
-import { filled, formatAttachments } from "./prompt-input.ts"
+import { attribute, filled, formatAttachments } from "./prompt-input.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
@@ -190,8 +190,6 @@ const block = (
   })
   w.raw(`\n</${name}>`)
 }
-const attribute = (s: string) =>
-  s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 /** Lookup addresses snapshots by ID and may continue into their unread sections. */
 const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
   [
@@ -277,6 +275,9 @@ const tagged = (material: string, ...tasks: readonly string[]): Message =>
   usr([material, ...tasks.filter(Boolean)].join("\n\n"))
 /** The note line, only beside a line; alone it is already in the input text. */
 const noteLine = (i: Input) => (i.text.trim() && i.note?.trim() ? [`Player note: ${i.note}`] : [])
+/** What has happened, then what the player asked for, never in one tag: `<scene>` ("" leaves it out) holds the
+ *  established text alone, `<input>` this turn's line, `<player_note>` its note. Record, the theaters and the decision
+ *  questions read it. */
 export const sceneAndInput = (scene: string, input: { text?: string; note?: string }): string => {
   const line = input.text?.trim() && tag("input", input.text)
   const direction = noteDirection(input.note)

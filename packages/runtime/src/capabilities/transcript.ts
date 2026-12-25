@@ -94,7 +94,8 @@ export const notesJson = (notes: Notes, bodies: { readonly get: (hash: ObjectId)
       : [{ key: n.key, summary: n.summary, text, turnRefs: [...n.turnRefs], updatedAtTurn: n.updatedAtTurn }]
   })
 
-/** One change to the notes: a note written (its body named by hash) or a key retired. */
+/** One change to the notes: a note written (its body named by hash) or a key retired. Built in a pure call, as every
+ *  stage's output schema is, so the SDK's prompt compiler, which reads none of them, ships without them. */
 export const NoteOpJson = /* @__PURE__ */ (() =>
   Schema.Union([
     Schema.Struct({

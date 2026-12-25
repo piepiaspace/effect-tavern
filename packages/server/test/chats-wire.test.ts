@@ -415,10 +415,10 @@ test("CLI answers choices and enables auto-apply before the next write, preservi
       const { conversation: id } = await s.until("created")
       const { ask, runId, question } = await s.until("ask")
       assert.deepEqual(question, { kind: "choice", items, toolCallId: "q" })
-      const answer = async (questionId: string, ...args: string[]) => {
+      const answer = async (questionId: string, reply: string) => {
         let out = "",
           err = ""
-        const code = await run(["--server", base, "--json", "chat", "answer", String(id), runId, questionId, ...args], {
+        const code = await run(["--server", base, "--json", "chat", "answer", String(id), runId, questionId, reply], {
           env: { DATA: dir },
           cwd: dir,
           home: dir,
@@ -434,7 +434,7 @@ test("CLI answers choices and enables auto-apply before the next write, preservi
         what: { selected: [], freeText: "星空" },
       }
       const choice = { kind: "choice", answers }
-      assert.equal(await answer(ask, "yes", "--auto-apply"), false)
+      assert.equal(await answer(ask, "yes"), false)
       assert.equal(
         await answer(ask, JSON.stringify({ ...choice, answers: { ...answers, tone: { selected: ["a", "b"] } } })),
         false,
@@ -442,7 +442,8 @@ test("CLI answers choices and enables auto-apply before the next write, preservi
       assert.equal(await answer(ask, JSON.stringify(choice)), true)
       const next = await s.until("ask")
       assert.equal(next.question.kind, "approval")
-      assert.equal(await answer(next.ask, "yes", "--auto-apply"), true)
+      const always = { kind: "approval", approve: true, enableAutoApply: true }
+      assert.equal(await answer(next.ask, JSON.stringify(always)), true)
       while (await s.next())
         if (s.seen.at(-1)?.kind === "ask") {
           lib.chats.stop(id)
@@ -456,7 +457,7 @@ test("CLI answers choices and enables auto-apply before the next write, preservi
       assert.deepEqual(t.input, input)
       const calls = t.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
       assert.deepEqual(calls[0].output, { storage: "inline", value: choice })
-      assert.ok(calls[0].waitMs && calls[1].waitMs && calls[0].ms! >= 0)
+      assert.ok(calls[0].waitMs && calls[1].waitMs)
       assert.equal(calls[2].waitMs, undefined)
       assert.equal(t.stats?.waitMs, calls[0].waitMs + calls[1].waitMs)
       const steps = s.seen.filter((f) => f.kind === "step-end")

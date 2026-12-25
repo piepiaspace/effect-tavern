@@ -201,8 +201,8 @@ export const ChatTextPart = Schema.Union([
     type: Schema.Literal("reasoning"),
     text: Schema.String,
     /** 与 fragment.ts `Part` 100% 同构，完整保留 Anthropic signature / Gemini thoughtSignature / OpenAI 加密推理元数据。 */
-    ms: Schema.optionalKey(Schema.Finite),
     providerOptions: Schema.optionalKey(ProviderOptionsRecord),
+    ms: Schema.optionalKey(Schema.Finite),
   }),
 ])
 export type ChatTextPart = typeof ChatTextPart.Type

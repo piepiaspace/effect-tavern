@@ -30,9 +30,11 @@ export const Write = (props: { plan: PlannedWrite }) => (
   </div>
 )
 
+export type Approval = Ask & { question: ApprovalQuestion }
+
 /** A call held for the player's word. It says the call as its row in the trace does, why the conversation asks, and
  *  what would change; set aside, it is one key that brings it back. Escape on the card declines. */
-export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion }; call?: ChatLiveToolCall }) => {
+export const ApprovalCard = (props: { ask: Approval; call?: ChatLiveToolCall }) => {
   const [sent, setSent] = createSignal(false)
   const [folded, setFolded] = createSignal(false)
   const names = useNames()
@@ -69,7 +71,7 @@ export const ApprovalCard = (props: { ask: Ask & { question: ApprovalQuestion };
   const reply = (approve: boolean) => {
     if (sent()) return
     setSent(true)
-    void answer(props.ask, approve).catch(() => {
+    void answer(props.ask, { kind: "approval", approve }).catch(() => {
       setSent(false)
       notify.error(t("chat.answerFailed"))
     })

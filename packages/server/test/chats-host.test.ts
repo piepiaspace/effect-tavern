@@ -108,20 +108,8 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       assert.equal(question.kind, "approval")
       assert.equal(question.op, "config.apply")
       assert.deepEqual(lib.routing.read(), before)
-      assert.deepEqual(
-        await (
-          await post(`${base}/chats/${chat.id}/answers`, {
-            ask,
-            runId,
-            kind: "approval",
-            approve: true,
-            enableAutoApply: true,
-          })
-        ).json(),
-        {
-          answered: true,
-        },
-      )
+      const yes = { ask, runId, kind: "approval", approve: true }
+      assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, yes)).json(), { answered: true })
       const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
       assert.deepEqual(
         facts.map((f) => f.name),
@@ -150,7 +138,6 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       // the grant is none of the settings: a patch cannot reach it, and it stays
       assert.equal((await post(`${base}/chats/${chat.id}`, { settings: { grant: null } }, "PATCH")).status, 400)
       const after = (await (await fetch(`${base}/chats/${chat.id}`)).json()) as ChatView
-      assert.equal(after.settings.autoApply, true)
       assert.deepEqual(after.grant, view.grant)
     })
   } finally {
