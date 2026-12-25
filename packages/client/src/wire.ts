@@ -1,3 +1,4 @@
+import { revisionOf, versioned, writes, serialWrites } from "./asset-writes.ts"
 import type {
   CardInstallResult,
   CheckpointStatus,
@@ -281,31 +282,6 @@ export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/se
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
 export const exportUrl = (id: StoryId, ext: "md" | "json", kind: "story" | "chat" = "story"): string =>
   `${base}/${kind === "chat" ? "chats" : "stories"}/${id}/export.${ext}`
-function serialWrites() {
-  let last = Promise.resolve()
-  let owner: string | undefined
-  const settle = () => last.catch(() => {})
-  return {
-    run(id: string, write: () => Promise<void>) {
-      owner = id
-      return (last = settle().then(write))
-    },
-    pending: (id?: string) => (id === undefined || owner === id ? last : settle()),
-    settle,
-    reloaded(id: string) {
-      if (owner === id) owner = undefined
-    },
-  }
-}
-const writes = {
-  card: serialWrites(),
-  local: serialWrites(),
-  pack: serialWrites(),
-  persona: serialWrites(),
-  hat: serialWrites(),
-  story: serialWrites(),
-  routing: serialWrites(),
-}
 type RowKind = keyof typeof writes
 export const pendingAssetWrite = (kind: RowKind, id?: string) => writes[kind].pending(id)
 export const settleAssetWrites = (kind: RowKind) => writes[kind].settle()
@@ -314,7 +290,13 @@ export const putPersona = (id: PersonaId, edit: (p: Persona) => Persona): Promis
   stage.wrote(
     writes.persona.run(id, async () => {
       const { id: _, ...body } = edit(registry.get(personas).find((p) => p.id === id) ?? { id, name: "", text: "" })
-      registry.set(personas, await req("PUT /personas/:id", { params: { id }, payload: body }))
+      registry.set(
+        personas,
+        await req("PUT /personas/:id", {
+          params: { id },
+          payload: versioned("persona", registry.get(personas), id, body),
+        }),
+      )
     }),
   )
 export const deletePersona = (id: string): Promise<void> =>
@@ -468,7 +450,13 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
       const entry = run()
       if (!entry) return
       const { id, ...body } = entry
-      registry.set(providers, await req("PUT /providers/:id", { params: { id }, payload: body }))
+      registry.set(
+        providers,
+        await req("PUT /providers/:id", {
+          params: { id },
+          payload: versioned("provider", registry.get(providers), id, body),
+        }),
+      )
       await rerouted(req("GET /routing"))
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
@@ -521,11 +509,20 @@ const rerouted = async (row: Promise<Routing>): Promise<void> => registry.set(ro
 export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
   writes.routing.run("routing", async () => {
     const next = edit(registry.get(routing))
-    if (next !== registry.get(routing)) await rerouted(req("PUT /routing", { payload: next }))
+    if (next !== registry.get(routing))
+      await rerouted(req("PUT /routing", { payload: { ...next, ...revisionOf("routing", registry.get(routing)) } }))
   })
 export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
-  writes.hat.run(id, async () => registry.set(hats, await req("PUT /hats/:id", { params: { id }, payload: body })))
+  writes.hat.run(id, async () =>
+    registry.set(
+      hats,
+      await req("PUT /hats/:id", {
+        params: { id },
+        payload: versioned("hat", registry.get(hats), id, body),
+      }),
+    ),
+  )
 /** Every write still on its way, each settled (a refused one stands refused; the read after it reads what is there). */
 const writesLanded = (): Promise<unknown> => Promise.all(Object.values(writes).map((w) => w.settle()))
 export const deleteHat = async (id: string): Promise<void> => {
@@ -550,7 +547,13 @@ export const putPack = (id: PackId, edit: (p: Layer) => Layer): Promise<void> =>
     writes.pack.run(id, async () => {
       const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
       const { id: _, ...body } = edit(current)
-      registry.set(packs, await req("PUT /packs/:id", { params: { id }, payload: body }))
+      registry.set(
+        packs,
+        await req("PUT /packs/:id", {
+          params: { id },
+          payload: versioned("pack", registry.get(packs), id, body),
+        }),
+      )
     }),
   )
 export const forkPack = async (id: string): Promise<Layer> => {

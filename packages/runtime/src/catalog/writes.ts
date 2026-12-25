@@ -5,7 +5,9 @@
 // the value it would leave is checked as its kind (a routing pair names a model a provider lists, a hat's name is its
 // own, a card passes the shelf's gate); then the host lands it, the receipt and both values in its blob store in one
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
-// backwards, allowed only while the target still stands where the receipt left it. Browser-safe.
+// backwards, merged over subsequent independent edits. Browser-safe.
+import { threeWayMerge } from "./merge.ts"
+import { normalizedAsset } from "../storage.ts"
 import { Clock, Effect, Option, Schema, Struct } from "effect"
 import { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { validateCard } from "../author.ts"
@@ -46,9 +48,10 @@ export interface TargetWrite {
   readonly target: TargetRef
   readonly expect: ObjectId
   readonly value: Schema.Json
+  readonly opening?: CardDraft
   readonly mark:
     | { readonly issue: MutationReceipt; readonly before: Schema.Json }
-    | { readonly undo: string; readonly at: number }
+    | { readonly undo: readonly MutationReceipt[]; readonly at: number }
 }
 
 /** The host refused a write because the target no longer stands where it was read (`revision`: where it stands now;
@@ -68,7 +71,7 @@ export const CardDraft = Schema.Struct({
   card: Schema.String,
   title: Schema.optionalKey(Schema.String),
   hash: ObjectId,
-  base: Schema.optionalKey(Schema.Struct({ card: Schema.String, revision: ObjectId })),
+  base: Schema.optionalKey(Schema.Struct({ card: Schema.String, revision: Schema.NullOr(ObjectId) })),
   surface: Surface,
   conversation: Schema.optionalKey(StoryId),
   callId: Schema.optionalKey(Schema.String),
@@ -101,21 +104,27 @@ export interface WritePorts {
     }) => Effect.Effect<readonly MutationReceipt[]>
   }
   readonly drafts: {
+    readonly steps: (
+      id: string,
+    ) => Effect.Effect<readonly { seq: number; summary: string; hash: ObjectId; createdAt: number }[]>
     /** Kept with the card's body (stored under `draft.hash`). */
-    readonly put: (draft: CardDraft, card: Schema.Json) => Effect.Effect<void>
+    readonly put: (
+      draft: CardDraft,
+      card: Schema.Json,
+      base?: Schema.Json,
+      prior?: CardDraft,
+    ) => Effect.Effect<void, TargetRefused>
     readonly get: (id: string) => Effect.Effect<CardDraft | undefined>
     readonly list: (query: {
       readonly conversation?: StoryId
       readonly limit?: number
     }) => Effect.Effect<readonly CardDraft[]>
-    /** Marked opened as `card` at `at`. */
-    readonly opened: (id: string, card: string, at: number) => Effect.Effect<void>
     /** Thrown away by the player; false when there was none. */
     readonly discard: (id: string) => Effect.Effect<boolean>
   }
 }
 
-/** How many receipts a target keeps, newest first: an older one falls off with the values it held. */
+/** Per-target limit. Compact continuous edits at the tail to preserve their initial snapshot. */
 export const RECEIPTS_PER_TARGET = 32
 /** How many drafts made outside any conversation (MCP, the SDK) are kept; a conversation's go with it. */
 export const LOOSE_DRAFTS = 32
@@ -144,10 +153,7 @@ const HIDDEN = ["secret", "headers", "proxy"] as const
  *  are structurally absent (never masked: not there). */
 export const ProviderFace = Provider.mapFields(Struct.omit(HIDDEN))
 type StoredProvider = typeof Provider.Encoded
-export const providerFace = (p: StoredProvider): Schema.Json => {
-  const { secret: _s, headers: _h, proxy: _p, ...face } = p
-  return face
-}
+export const providerFace = (p: StoredProvider): Schema.Json => normalizedAsset("provider", p)
 /** What the face leaves out, as facts with no value in them. */
 export const providerFacts = (p: StoredProvider): { readonly [k: string]: Schema.Json } => ({
   hasKey: p.secret !== undefined,
@@ -330,7 +336,7 @@ export const plan = (
     return {
       revision: snapshotHash(current),
       current,
-      after: checked.value ?? after,
+      after: checked.value === undefined ? after : normalizedAsset(target.kind, checked.value),
       planned,
       problems: checked.problems,
     }
@@ -354,6 +360,7 @@ export const applyWrite = (
   op: OpPath,
   ctx: OpContext,
   write: PlannedWrite,
+  opening?: CardDraft,
 ): Effect.Effect<{ receipt: MutationReceipt; changes: Change[]; revision: ObjectId }, CapabilityError> =>
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
@@ -378,9 +385,9 @@ export const applyWrite = (
     const checked = yield* checkTarget(ports, target, after)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(op, "rejected", checked.problems.join("; "))
-    const value = checked.value
+    const value = normalizedAsset(target.kind, checked.value)
     const afterHash = snapshotHash(value)
-    if (afterHash === now) return yield* fail(op, "rejected", "the write changes nothing")
+    if (!opening && afterHash === now) return yield* fail(op, "rejected", "the write changes nothing")
     const receipt: MutationReceipt = {
       id: newId("r-"),
       op,
@@ -395,24 +402,9 @@ export const applyWrite = (
       createdAt: yield* Clock.currentTimeMillis,
     }
     yield* ports.targets
-      .write({ target, expect: now, value, mark: { issue: receipt, before: current } })
+      .write({ target, expect: now, value, ...(opening && { opening }), mark: { issue: receipt, before: current } })
       .pipe(Effect.mapError(refusedAs(op, target)))
     return { receipt, changes: diffValues(current, value), revision: afterHash }
-  })
-
-/** A draft replaces the whole card. The display diff is not a patch: deleting adjacent array entries shifts indices. */
-export const replaceTarget = (
-  op: OpPath,
-  ctx: OpContext,
-  target: TargetRef,
-  revision: ObjectId,
-  value: Schema.Json,
-  summary: string,
-) =>
-  Effect.gen(function* () {
-    const ports = yield* writePorts(op, ctx)
-    const { value: current } = yield* readTarget(op, ports, target)
-    return yield* applyWrite(op, ctx, { target, revision, changes: [{ path: "", from: current, to: value }], summary })
   })
 
 /** A receipt as a client draws it: what it changed (off the two values it keeps) and whether it can be undone now. */
@@ -423,33 +415,54 @@ export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect
       ports.blob(receipt.afterHash),
       ports.targets.read({ kind: receipt.targetKind, id: receipt.targetId }),
     ])
-    return { receipt, changes: diffValues(before, after), standing: undoStanding(receipt, state?.value) }
+    return { receipt, changes: diffValues(before, after), standing: undoStanding(receipt, state?.value, before, after) }
   })
 
-/** A receipt undone: the target still where the write left it (a later hand edit is a conflict, never overwritten), the
- *  value before it checked again as its kind (what it named may be gone since), then put back in one transaction that
- *  marks the receipt. The receipt as it now stands. */
-export const undoReceipt = (op: OpPath, ctx: OpContext, id: string): Effect.Effect<ReceiptView, CapabilityError> =>
+/** The owner may also undo the continuous conversation segment ending at this receipt. */
+export const undoReceipt = (
+  op: OpPath,
+  ctx: OpContext,
+  id: string,
+  segment = false,
+): Effect.Effect<ReceiptView, CapabilityError> =>
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const receipt = yield* ports.receipts.get(id)
     if (!receipt) return yield* fail(op, "rejected", `no receipt ${id}`)
+    if (ctx.conversation !== undefined && ctx.conversation !== receipt.conversation)
+      return yield* fail(op, "denied", "receipt belongs to another conversation")
+    if (receipt.undoneAt !== undefined) return yield* fail(op, "conflict", `receipt ${id} was undone already`)
     const target: TargetRef = { kind: receipt.targetKind, id: receipt.targetId }
     const state = yield* ports.targets.read(target)
-    const standing = undoStanding(receipt, state?.value)
-    if (standing === "undone") return yield* fail(op, "conflict", `receipt ${id} was undone already`)
-    if (standing === "conflict")
+    if (!state) return yield* fail(op, "conflict", `${nameOf(target)} is gone`)
+    const undo = [receipt]
+    if (segment && receipt.conversation !== undefined) {
+      const history = yield* ports.receipts.list({ target, limit: RECEIPTS_PER_TARGET })
+      const index = history.findIndex((r) => r.id === id)
+      if (index < 0) return yield* fail(op, "conflict", "receipt expired")
+      for (const older of history.slice(index + 1)) {
+        if (
+          older.conversation !== receipt.conversation ||
+          older.undoneAt !== undefined ||
+          older.afterHash !== undo.at(-1)!.beforeHash
+        )
+          break
+        undo.push(older)
+      }
+    }
+    const before = yield* ports.blob(undo.at(-1)!.beforeHash),
+      after = yield* ports.blob(receipt.afterHash)
+    if (before === undefined || after === undefined) return yield* fail(op, "unavailable", "missing receipt values")
+    const merged = threeWayMerge(after, state.value, before)
+    if (!merged.ok)
       return yield* fail(
         op,
         "conflict",
-        state
-          ? `${nameOf(target)} has changed since this write; undoing it would overwrite that, so it stands`
-          : `${nameOf(target)} is gone`,
+        `${nameOf(target)} has changed since this write: ${merged.conflicts.map((c) => c.path).join(", ")}`,
       )
-    const before = yield* ports.blob(receipt.beforeHash)
-    if (before === undefined) return yield* fail(op, "unavailable", `the value before receipt ${id} is not kept`)
-    const checked = yield* checkTarget(ports, target, before)
-    if (checked.problems.length)
+    yield* assertNoCredentialOverlap(op, merged.value, state.value, target.kind === "provider")
+    const checked = yield* checkTarget(ports, target, merged.value)
+    if (checked.problems.length || checked.value === undefined)
       return yield* fail(
         op,
         "rejected",
@@ -457,9 +470,12 @@ export const undoReceipt = (op: OpPath, ctx: OpContext, id: string): Effect.Effe
       )
     const at = yield* Clock.currentTimeMillis
     yield* ports.targets
-      .write({ target, expect: receipt.afterHash, value: before, mark: { undo: id, at } })
+      .write({
+        target,
+        expect: snapshotHash(state.value),
+        value: normalizedAsset(target.kind, checked.value),
+        mark: { undo, at },
+      })
       .pipe(Effect.mapError(refusedAs(op, target)))
-    const undone = { ...receipt, undoneAt: at }
-    const after = yield* ports.blob(receipt.afterHash)
-    return { receipt: undone, changes: diffValues(before, after), standing: "undone" as const }
+    return { receipt: { ...receipt, undoneAt: at }, changes: diffValues(before, after), standing: "undone" as const }
   })

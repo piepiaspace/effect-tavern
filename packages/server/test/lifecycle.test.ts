@@ -1,3 +1,4 @@
+import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // The player's commands, through run(argv, world) with recording sinks and a fake Device and Release: 48-column
@@ -563,6 +564,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       store.close()
       // Older installs can still have an unreferenced blob for doctor to report.
       const db = new Database(file)
+      asV43(db)
       db.exec("drop table mutation_receipt; drop table card_draft; drop table outside; pragma user_version=35")
       const orphan = checkpointObject("Old snapshot")
       db.query("insert into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,0)").run(

@@ -483,14 +483,14 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const host = (await (await api("/host")).json()) as { version: string; page: boolean; scripted: boolean }
   assert.deepEqual([host.version, host.page, host.scripted], ["test", true, false])
   assert.equal((await fullApi("")).status, 404) // `/api` bare rewrites to `/` (POST-only)
-  assert.equal((await api("/cards", { method: "POST", body: card })).status, 200) // Bun.YAML, sha1, relative /api
+  assert.equal((await api("/cards", { method: "POST", body: card })).status, 200) // Bun.YAML, SHA-256, relative /api
   assert.equal((await fullApi("/cards?replace=1", { method: "POST", body: card })).status, 200) // full origin /api
   const exported = await api("/cards/wuxia/export.yaml")
   assert.match(exported.headers.get("content-disposition") ?? "", new RegExp(encodeURIComponent("竹林.yaml")))
   assert.match(await exported.text(), /^id: wuxia$/m)
   assert.equal(tavernHost.insetsHandled, schemeOrigin === "https://mygo.localhost")
   const whole = (await (await api("/cards/wuxia/whole")).json()) as { rev: string }
-  assert.match(whole.rev, /^[0-9a-f]{40}$/)
+  assert.match(whole.rev, /^[0-9a-f]{64}$/)
   // The page's SQLite bridge sees the same independent shelf and assembly writes as the server.
   const localPath = "/cards/wuxia/local"
   const putLocal = async (suffix: string, body: object) => {

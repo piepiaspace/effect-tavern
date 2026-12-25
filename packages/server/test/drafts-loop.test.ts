@@ -48,7 +48,10 @@ test("a draft is listed, read, previewed and played by its id, revised in place 
     assert.deepEqual(listed.body, { cards: [], drafts: [{ id, card: "lamp", title: "灯铺", summary: "一间灯铺" }] })
 
     const read = await call("cards.read", { draft: id })
-    assert.deepEqual(read.body.card.fiction, lamp.fiction)
+    assert.deepEqual(
+      read.body.card.fiction,
+      lamp.fiction.map((item) => ({ ...item, enabled: true })),
+    )
     assert.deepEqual(read.body.draft, listed.body.drafts[0])
     assert.equal(read.body.revision, undefined)
     const preview = await call("prompt.preview", { draft: id, input: "我推门进去" })
@@ -116,7 +119,7 @@ test("a draft is listed, read, previewed and played by its id, revised in place 
     assert.equal(wired.body.ok, true, JSON.stringify(wired.body.diagnostics))
     assert.doesNotMatch(JSON.stringify(wired.body.diagnostics ?? []), /unwired-condition/)
     const oil = wired.body.draft.id
-    assert.deepEqual((await call("cards.read", { draft: oil })).body.card.fiction[1], { ...wish, when })
+    assert.deepEqual((await call("cards.read", { draft: oil })).body.card.fiction[1], { ...wish, when, enabled: true })
     await call("cards.discard", { draft: oil })
 
     const withdrawn = await call("cards.discard", { draft: next })

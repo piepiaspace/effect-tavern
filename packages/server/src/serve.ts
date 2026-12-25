@@ -14,11 +14,11 @@ import {
 import { makeThemesLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
 import { chatDoors } from "./serve-chats.ts"
-import { writesDoors } from "./serve-writes.ts"
+import { checkpointDoors, writesDoors } from "./serve-writes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
+
 import { Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -28,7 +28,7 @@ import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { Library } from "./library.ts"
-import { readInput } from "./request-input.ts"
+import { readInput, routeId } from "./request-input.ts"
 import {
   attachPreReadBody,
   clearPreReadBody,
@@ -89,18 +89,6 @@ function parseJsonBody<A>(text: string, decode: (value: unknown) => A): A {
     if (e instanceof SyntaxError) throw new InvalidRequest({ message: "Invalid request body", cause: e })
     throw e
   }
-}
-
-function routeId<S extends Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  value: string,
-  stored?: () => readonly { id: S["Type"] }[],
-): S["Type"] {
-  // HttpRouter (FindMyWay) has already decoded path parameters once; never decode a second time.
-  if (Schema.is(schema)(value)) return value
-  const existing = stored?.().find((row) => row.id === value)
-  if (existing) return existing.id
-  throw new InvalidRequest({ message: "Invalid resource ID" })
 }
 
 function readNode(raw: string) {
@@ -220,37 +208,12 @@ export const handle = (
       ),
   )
 
-  const checkpointTarget = (rawKind: string, rawId: string) => {
-    if (!Schema.is(CheckpointKind)(rawKind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
-    const id = routeId(
-      { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[rawKind],
-      rawId,
-      { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[rawKind],
-    )
-    return { kind: rawKind, id }
-  }
-
-  const CheckpointsLive = HttpApiBuilder.group(TavernApi, "checkpoints", (h) =>
-    h
-      .handle("get", ({ params }) =>
-        reply(() => {
-          const { kind, id } = checkpointTarget(params.kind, params.id)
-          return lib.checkpoints.get(kind, id)
-        }),
-      )
-      .handle("mutate", ({ params, payload }) =>
-        reply(() => {
-          const { kind, id } = checkpointTarget(params.kind, params.id)
-          return lib.checkpoints.mutate(kind, id, payload)
-        }),
-      ),
-  )
-
+  const CheckpointsLive = checkpointDoors(lib, reply)
   const PersonasLive = HttpApiBuilder.group(TavernApi, "personas", (h) =>
     h
       .handle("list", () => reply(() => lib.personas.list()))
-      .handle("put", ({ params, payload }) =>
-        reply(() => lib.personas.put({ id: routeId(PersonaId, params.id, lib.personas.list), ...payload })),
+      .handle("put", ({ params, payload: { rev, ...body } }) =>
+        reply(() => lib.personas.put({ id: routeId(PersonaId, params.id, lib.personas.list), ...body }, rev)),
       )
       .handle("remove", ({ params }) =>
         reply(() => lib.personas.delAndList(routeId(PersonaId, params.id, lib.personas.list))),
@@ -261,10 +224,10 @@ export const handle = (
   const HatsLive = HttpApiBuilder.group(TavernApi, "hats", (h) =>
     h
       .handle("list", () => reply(() => lib.hats.list()))
-      .handle("put", ({ params, payload }) =>
+      .handle("put", ({ params, payload: { rev, ...body } }) =>
         reply(() => {
           const id = routeId(HatId, params.id, lib.hats.list)
-          return lib.hats.put({ id, ...payload })
+          return lib.hats.put({ id, ...body }, rev)
         }),
       )
       .handle("remove", ({ params }) =>
@@ -293,10 +256,10 @@ export const handle = (
       .handle("toggle", ({ params, payload }) =>
         reply(() => lib.toggle("pack", routeId(PackId, params.id, lib.packs.list), payload)),
       )
-      .handle("put", ({ params, payload }) =>
+      .handle("put", ({ params, payload: { rev, ...body } }) =>
         reply(() => {
           const id = routeId(PackId, params.id, lib.packs.list)
-          return lib.packs.put({ ...payload, id })
+          return lib.packs.put({ ...body, id }, rev)
         }),
       )
       .handle("remove", ({ params }) =>
@@ -337,10 +300,10 @@ export const handle = (
   const ProvidersLive = HttpApiBuilder.group(TavernApi, "providers", (h) =>
     h
       .handle("list", () => reply(() => lib.providers.list()))
-      .handle("put", ({ params, payload }) =>
+      .handle("put", ({ params, payload: { rev, ...body } }) =>
         reply(() => {
           const id = routeId(ProviderId, params.id, lib.providers.list)
-          lib.providers.put({ id, ...payload })
+          lib.providers.put({ id, ...body }, rev)
           return lib.providers.list()
         }),
       )
@@ -388,7 +351,9 @@ export const handle = (
       .handle("testDecision", () => reply(() => lib.decision.test()))
       .handle("routing", () => reply(() => lib.routing.read()))
       .handle("budget", () => reply(() => lib.budget()))
-      .handle("setRouting", ({ payload }) => reply(() => (lib.routing.write(payload), lib.routing.read())))
+      .handle("setRouting", ({ payload: { rev, ...body } }) =>
+        reply(() => (lib.routing.write(body, rev), lib.routing.read())),
+      )
       .handle("outside", () => reply(() => lib.outside.settings.read()))
       .handle("setOutside", ({ payload }) => reply(() => lib.outside.settings.write(payload))),
   )

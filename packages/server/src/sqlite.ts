@@ -24,7 +24,7 @@ import { gcCollectSteps, gcFinishSteps, gcSteps, gcTargetCollector, parse, type 
 import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
-import { targetGoneSteps, writeStore } from "./sqlite-writes.ts"
+import { holdRevision, targetGoneSteps, writeStore } from "./sqlite-writes.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
 /** Open the SQLite store after its host has claimed the file. A library stamped by a newer program (`user_version` past
@@ -70,6 +70,13 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     secrets: named<Secret>(db, "secret", SecretId, bumpConfig),
     providers: {
       ...named<Provider>(db, "provider", ProviderId, bumpConfig),
+      put: ({ id, name, ...rest }: Provider, rev?: string) => {
+        batch(db, [
+          ...holdRevision(db, "provider", id, rev),
+          run("insert or replace into provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest)),
+        ])
+        bumpConfig()
+      },
       /** Gone with its write receipts. */
       del: (id: string) => {
         batch(db, [
@@ -86,8 +93,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** Which (provider, model) runs each stage, one row; what it holds is decoded by the caller. */
     routing: {
       read: (): unknown => parse<unknown>(q("select json from routing where id = 1").get() as Row | null),
-      write: (r: unknown) => {
-        q("insert or replace into routing (id, json) values (1, ?)").run(JSON.stringify(r))
+      write: (r: unknown, rev?: string) => {
+        batch(db, [
+          ...holdRevision(db, "routing", "routing", rev),
+          run("insert or replace into routing (id,json) values(1,?)", JSON.stringify(r)),
+        ])
         bumpConfig()
       },
     },

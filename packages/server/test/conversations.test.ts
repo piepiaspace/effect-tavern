@@ -1,3 +1,4 @@
+import { asV43 } from "./v34.ts"
 import { it } from "@effect/vitest"
 import { test } from "vite-plus/test"
 // The step to v35 (#352, sqlite-conversations.ts): the stories of the built-in free-chat card, under whatever id it
@@ -196,7 +197,7 @@ test("v34 -> v35: the built-in card's stories become free chats node for node; a
       assert.deepEqual(after.query("select id, origin from card").values(), [["_free-chat", '{"via":"file"}']])
       for (const table of ["local", "card_media", "checkpoint_media"])
         assert.deepEqual(after.query(`select * from ${table} where card = ?`).all(BUILTIN), [], table)
-      assert.deepEqual(after.query("select * from checkpoint where kind = 'card' and entity_id = ?").all(BUILTIN), [])
+      assert.deepEqual(after.query("select * from anchor where kind = 'card' and entity_id = ?").all(BUILTIN), [])
       assert.deepEqual(after.query("select * from note_ref").all(), [])
       assert.deepEqual(after.query("select hash from blob where hash in (?, ?)").all(note, checkpoint), [])
       for (const table of ["tool_ref", "mutation_receipt", "card_draft", "outside"])
@@ -306,6 +307,7 @@ test("v36 tool chats keep their instructions and only existing settings admins r
     add({ enabledToolGroups: ["docs"], scope: "admin" })
     add({ enabledToolGroups: ["settings"], scope: "admin" })
     add({}, '{"conversationId":4,"nodeId":1}')
+    asV43(db)
     db.exec("pragma user_version = 36")
     db.close()
     const data = open(file)

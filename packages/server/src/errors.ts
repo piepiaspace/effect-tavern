@@ -27,6 +27,7 @@ export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
     "card-exists",
     "card-invalid",
     "card-changed",
+    "asset-changed",
     "media-missing",
     "no-depot",
     "depot-unreadable",

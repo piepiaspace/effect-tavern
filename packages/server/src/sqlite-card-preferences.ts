@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
-import { unreachable } from "./sqlite-queries.ts"
+import { unreachableBeforeAnchors } from "./sqlite-queries.ts"
 // v43: a card no longer says whether it has a player character (`Card.hasPlayerCharacter`), and a card no longer keeps
 // a writing pack for its new stories (`Local.pack`): a story takes the install's default and changes its own.
 
@@ -18,7 +18,7 @@ export function migrateCardPreferences(db: Database) {
       `select 'card' as kind, id as key, json as body from card where json_type(json, '${FIELD}') is not null
        union all
        select 'blob', hash, body from blob where hash in (
-         select hash from checkpoint where kind = 'card' union select hash from card_draft
+         select hash from checkpoint where kind = 'card' union select hash from card_draft union select base_revision from card_draft
          union select before_hash from mutation_receipt where target_kind = 'card'
          union select after_hash from mutation_receipt where target_kind = 'card'
        ) and json_type(body, '${FIELD}') is not null`,
@@ -56,12 +56,13 @@ export function migrateCardPreferences(db: Database) {
     for (const [table, column] of [
       ["checkpoint", "hash"],
       ["card_draft", "hash"],
+      ["card_draft", "base_revision"],
       ["mutation_receipt", "before_hash"],
       ["mutation_receipt", "after_hash"],
     ])
       db.query(
         `update ${table} set ${column} = ${of("hash", "was")} = ${table}.${column}) where ${column} in ${listed("was")}`,
       ).run(all)
-    db.query(`delete from blob where hash in ${listed("was")} and ${unreachable}`).run(all)
+    db.query(`delete from blob where hash in ${listed("was")} and ${unreachableBeforeAnchors}`).run(all)
   }
 }

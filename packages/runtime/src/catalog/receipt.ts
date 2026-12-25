@@ -1,13 +1,13 @@
 // The write side's record (M3): a write through the catalog names its target and the revision it was decided on, is
 // refused when it would carry or clobber credential material, keeps the target's whole value before and after as content
-// addresses in the blob store, and issues a receipt. Undoing a receipt is allowed only while the target still hashes to
-// what the write left, so a later hand edit is never overwritten. What a target is (its value as a receipt addresses it)
+// addresses in the blob store, and issues a receipt. Undo merges the inverse edit over the current state.
+// What a target is (its value as a receipt addresses it)
 // and how a write lands are writes.ts's; this module is the receipt itself, the diff a person reads off it, and the
 // JSON Pointer paths both speak. Browser-safe.
 import { Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, type OpPath } from "../capabilities/env.ts"
 import { ObjectId, StoryId } from "../ids.ts"
-import { canonicalJson, hashUtf8 } from "../storage.ts"
+import { revisionHash } from "../storage.ts"
 import { Surface } from "./op.ts"
 import { credentialOverlap } from "./untrusted.ts"
 
@@ -43,17 +43,23 @@ export type MutationReceipt = typeof MutationReceipt.Type
 
 /** A target's value as a receipt addresses it, and its revision on the catalog: its canonical JSON's hash, so key order
  *  never reads as a change. The blob store keeps the canonical JSON under the same address. */
-export const snapshotHash = (value: Schema.Json): ObjectId => hashUtf8(canonicalJson(value))
+export const snapshotHash = (value: Schema.Json): ObjectId => ObjectId.make(revisionHash(value))
 
 export const ReceiptStanding = Schema.Literals(["undoable", "conflict", "undone"])
 export type ReceiptStanding = typeof ReceiptStanding.Type
 
-/** Whether a receipt can be undone now: `undoable` while the target still hashes to what the write left, `conflict`
- *  once something else changed it (or it is gone), `undone` when it already was. */
-export const undoStanding = (receipt: MutationReceipt, current: Schema.Json | undefined): ReceiptStanding =>
+/** An inverse edit can survive independent later changes. */
+export const undoStanding = (
+  receipt: MutationReceipt,
+  current: Schema.Json | undefined,
+  before?: Schema.Json,
+  after?: Schema.Json,
+): ReceiptStanding =>
   receipt.undoneAt !== undefined
     ? "undone"
-    : current !== undefined && snapshotHash(current) === receipt.afterHash
+    : current !== undefined &&
+        (snapshotHash(current) === receipt.afterHash ||
+          (before !== undefined && after !== undefined && threeWayMerge(after, current, before).ok))
       ? "undoable"
       : "conflict"
 
@@ -86,8 +92,9 @@ export const assertNoCredentialOverlap = (
 export const JsonPointer = Schema.String.check(
   Schema.makeFilter((s: string) => s === "" || s.startsWith("/") || "a JSON Pointer: empty, or starting with /"),
 )
-export const pointerOf = (segments: readonly (string | number)[]): string =>
-  segments.map((s) => `/${String(s).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("")
+export type JsonPointer = typeof JsonPointer.Type
+export { diffValues, pointerOf } from "./merge.ts"
+import { pointerOf, threeWayMerge } from "./merge.ts"
 export const segmentsOf = (pointer: string): string[] =>
   pointer === ""
     ? []
@@ -190,34 +197,6 @@ export const Change = Schema.Struct({
   after: Schema.optionalKey(Schema.Json),
 })
 export type Change = typeof Change.Type
-
-const same = (a: Schema.Json | undefined, b: Schema.Json | undefined) =>
-  a === b || (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b))
-
-/** What changed from `before` to `after`, leaf by leaf: fields by name, arrays by index (an append is its new
- *  indexes), anything else whole. A person reads a write off this, with nothing else fetched. */
-export const diffValues = (
-  before: Schema.Json | undefined,
-  after: Schema.Json | undefined,
-  at: (string | number)[] = [],
-): Change[] => {
-  if (same(before, after)) return []
-  if (isObject(before) && isObject(after))
-    return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((k) =>
-      diffValues(before[k], after[k], [...at, k]),
-    )
-  if (Array.isArray(before) && Array.isArray(after))
-    return Array.from({ length: Math.max(before.length, after.length) }, (_, i) =>
-      diffValues(before[i], after[i], [...at, i]),
-    ).flat()
-  return [
-    {
-      path: pointerOf(at),
-      ...(before !== undefined && { before }),
-      ...(after !== undefined && { after }),
-    },
-  ]
-}
 
 /** A receipt as a client draws it, whole: the receipt, what it changed, and whether it can be undone now. */
 export const ReceiptView = Schema.Struct({

@@ -3,13 +3,14 @@ import { StoredHatId, StoredPersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import {
   canonicalJson,
   hashBytes,
+  normalizedAsset,
   type CheckpointKind,
   deriveStanding,
   type CheckpointConflict,
   type CheckpointMutation,
   type ObjectId,
 } from "@effect-tavern/runtime/src/storage.ts"
-import { Hat, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
+import { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { Schema } from "effect"
 import { Name as PersonaName } from "@effect-tavern/runtime/src/names.ts"
 import { decodeStoredLayer } from "@effect-tavern/runtime/src/layer.ts"
@@ -49,34 +50,16 @@ export const decodeStoredHat = Schema.decodeUnknownSync(Hat.mapFields((fields) =
 export const checkpointPersona = Schema.decodeUnknownSync(
   Schema.Struct({ id: StoredPersonaId, name: PersonaName, text: Schema.String }),
 )
-// Optional asset switches default to true. Equal settings share a content hash on both sides of a pin.
-function toggleDefaults(value: unknown, collections: string[]) {
-  if (!value || typeof value !== "object") return value
-  const result: Record<string, unknown> = { ...value }
-  for (const key of collections) {
-    const list = result[key]
-    const flag = key === "theaters" ? "on" : "enabled"
-    if (Array.isArray(list))
-      result[key] = list.map((item) => {
-        if (item[flag] !== true) return item
-        const { [flag]: _flag, ...rest } = item
-        return rest
-      })
-  }
-  return result
-}
-// The same JSON projection seeds old libraries, anchors new assets, and measures edits.
 export function checkpointValue(kind: CheckpointKind, value: unknown) {
-  switch (kind) {
-    case "card":
-      return toggleDefaults(value, ["lore", "fiction", "lexicon", "theaters"])
-    case "hat":
-      return normalizeHatDelivery(decodeStoredHat(value))
-    case "pack":
-      return toggleDefaults(decodeStoredLayer(value), ["entries", "lexicon", "theaters"])
-    case "persona":
-      return checkpointPersona(value)
-  }
+  const decoded =
+    kind === "hat"
+      ? decodeStoredHat(value)
+      : kind === "pack"
+        ? decodeStoredLayer(value)
+        : kind === "persona"
+          ? checkpointPersona(value)
+          : value
+  return normalizedAsset(kind, decoded)
 }
 export function checkpointObject(value: unknown) {
   const body = canonicalJson(value)

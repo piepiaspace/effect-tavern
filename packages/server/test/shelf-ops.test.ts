@@ -252,7 +252,7 @@ test("an edit is drafted as changes at pointers into the card as read, an entry 
     assert.equal(drafted.body.ok, true, JSON.stringify(drafted.body.diagnostics))
     assert.deepEqual(
       drafted.body.changes.map((c) => c.path),
-      ["/summary", `/lore/${at}/layers/0`],
+      ["/summary", "/lore/timeline/layers"],
     )
     const done = await fetch(`${base}/drafts/${drafted.body.draft.id}/open`, { method: "POST" })
     const body = (await done.json()) as { receipt: { receipt: { id: string } } }

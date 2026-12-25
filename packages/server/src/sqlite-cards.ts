@@ -87,18 +87,19 @@ export const cardStore = (db: Database, released: (result: unknown) => void, onC
       preJson,
       media,
       list = false,
-    }: { anchor?: boolean; gc?: boolean; preJson?: string; media?: PutMedia; list?: boolean } = {},
+      guard = [],
+    }: { anchor?: boolean; gc?: boolean; preJson?: string; media?: PutMedia; list?: boolean; guard?: Step[] } = {},
   ) => {
     const json = preJson ?? cardBody(card)
     const anchored = anchor
     const write = cardWrite(card, json, projected, origin)
     const mediaSteps = putMediaSteps(card.id, media, anchored)
-    if (!list && !anchored && !mediaSteps.length) {
+    if (!list && !anchored && !mediaSteps.length && !guard.length) {
       q(write.sql).run(...write.params!)
       bump()
       return { written: cardWritten(card, json, projected, origin), cards: [] as CardRow[] }
     }
-    const steps: Step[] = []
+    const steps: Step[] = [...guard]
     if (anchored && gc) steps.push(...gcCollectSteps([gcCheckpointCollector("card", card.id)]))
     steps.push(write)
     if (anchored) {
@@ -184,8 +185,15 @@ export const cardStore = (db: Database, released: (result: unknown) => void, onC
       return r ? cardRow(r) : undefined
     },
     /** A card written whole with facets, origin, and optional `media` steps (sqlite-media.ts); none leaves files as is. */
-    put: (card: Card, projected: Facets, origin: Origin, anchor = true, preJson?: string, media?: PutMedia) =>
-      putCard(card, projected, origin, { anchor, preJson, media }).written,
+    put: (
+      card: Card,
+      projected: Facets,
+      origin: Origin,
+      anchor = true,
+      preJson?: string,
+      media?: PutMedia,
+      guard?: Step[],
+    ) => putCard(card, projected, origin, { anchor, preJson, media, guard }).written,
     putWithList: (
       card: Card,
       projected: Facets,
@@ -194,7 +202,8 @@ export const cardStore = (db: Database, released: (result: unknown) => void, onC
       gc = true,
       preJson?: string,
       media?: PutMedia,
-    ) => putCard(card, projected, origin, { anchor, gc, preJson, media, list: true }),
+      guard?: Step[],
+    ) => putCard(card, projected, origin, { anchor, gc, preJson, media, list: true, guard }),
     /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
     get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),
     /** The card, its stories (with their nodes and calls via cascade), and the player's local row on it. */

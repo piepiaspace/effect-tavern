@@ -179,7 +179,7 @@ export const receiptsUndoOp = /* @__PURE__ */ defineOp({
   name: "receipts.undo",
   title: "Undo a write",
   description:
-    "Restore a setting or card by receipt id and mark it undone. Fails if the target changed or the receipt was already undone.",
+    "Reverse a receipt while keeping independent edits. Chats may undo only their own receipts. Conflicting or already undone writes are refused.",
   input: Schema.Struct({ id: Schema.String }),
   output: ReceiptView,
   effects: { mutatesAsset: true },

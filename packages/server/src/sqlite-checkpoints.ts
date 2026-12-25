@@ -1,9 +1,9 @@
 // Working rows and immutable anchors, read together on either SQLite host.
 import type { Database } from "bun:sqlite"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
-import { type CheckpointKind, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
+import { type NamedAnchor, type CheckpointKind, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { checkpointObject } from "./checkpoint.ts"
-import { batch, run, type Step } from "./sqlite-batch.ts"
+import { requireRow, batch, run, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 
 interface AssetRow {
@@ -39,12 +39,12 @@ export function anchorSteps(
       Date.now(),
     ),
     run(
-      "insert or replace into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values(?,?,?,?,?)",
+      "insert or replace into anchor(id,is_pin,kind,entity_id,hash,origin_edited,created_at) values(lower(hex(randomblob(16))),1,?,?,?,?,?)",
       kind,
       id,
       obj.hash,
       Number(edited),
-      updatedAt,
+      updatedAt ?? 0,
     ),
   ]
 }
@@ -53,7 +53,7 @@ export function anchorSteps(
 export function initialAnchor(kind: CheckpointKind, id: string, obj: ReturnType<typeof checkpointObject>) {
   return [
     run(
-      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) select ?,'utf8',?,?,? where not exists(select 1 from checkpoint where kind=? and entity_id=?)",
+      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) select ?,'utf8',?,?,? where not exists(select 1 from anchor where is_pin=1 and kind=? and entity_id=?)",
       obj.hash,
       obj.body,
       obj.size,
@@ -62,7 +62,7 @@ export function initialAnchor(kind: CheckpointKind, id: string, obj: ReturnType<
       id,
     ),
     run(
-      "insert or ignore into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values(?,?,?,0,null)",
+      "insert or ignore into anchor(id,is_pin,kind,entity_id,hash,origin_edited,created_at) values(lower(hex(randomblob(16))),1,?,?,?,0,0)",
       kind,
       id,
       obj.hash,
@@ -76,23 +76,104 @@ export const initialPackAnchor = (id: string, obj: ReturnType<typeof checkpointO
 
 export const CHECKPOINT_TABLES_SQL = `
 create table if not exists blob(hash text primary key, encoding text not null, body text not null, byte_len integer not null, created_at integer not null);
-create table if not exists checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
-  origin_edited integer not null, updated_at integer, primary key(kind,entity_id));
-create index if not exists checkpoint_hash on checkpoint(hash);
 create table if not exists call_ref(seq integer not null references call(seq) on delete cascade, hash text not null references blob(hash) on delete restrict, primary key(seq,hash));
 create index if not exists call_ref_hash on call_ref(hash);`
 
 export function checkpointStore(db: Database) {
+  const named = (kind: CheckpointKind, entity: string, id?: string) =>
+    db
+      .query<NamedAnchor, [string, string, string | null]>(
+        `select id,name,hash,created_at as createdAt,origin_edited as originEdited from anchor
+    where kind=?1 and entity_id=?2 and is_pin=0 and (?3 is null or id=?3) order by created_at desc,rowid desc`,
+      )
+      .all(kind, entity, id ?? null)
+      .map((a) => ({ ...a, originEdited: !!a.originEdited }))
+  const exists = (a: NamedAnchor) =>
+    requireRow("asset-changed", "select 1 from anchor where id=? and is_pin=0 and hash=?", a.id, a.hash)
   return {
+    named,
+    exists,
+    create(
+      kind: CheckpointKind,
+      entity: string,
+      name: string,
+      obj: ReturnType<typeof checkpointObject>,
+      originEdited: boolean,
+      held: Step,
+      paths: readonly string[],
+    ) {
+      const id = crypto.randomUUID(),
+        createdAt = Date.now()
+      batch(db, [
+        held,
+        run(
+          "insert or ignore into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,?)",
+          obj.hash,
+          obj.body,
+          obj.size,
+          createdAt,
+        ),
+        run(
+          "insert into anchor(id,kind,entity_id,name,hash,origin_edited,created_at) values(?,?,?,?,?,?,?)",
+          id,
+          kind,
+          entity,
+          name,
+          obj.hash,
+          Number(originEdited),
+          createdAt,
+        ),
+        ...(paths.length
+          ? [
+              run(
+                "insert into anchor_media(anchor,path,hash) select ?,path,hash from card_media where card=? and path in (select value from json_each(?))",
+                id,
+                entity,
+                JSON.stringify(paths),
+              ),
+            ]
+          : []),
+      ])
+      return { id, name, hash: obj.hash, createdAt, originEdited }
+    },
+    rename(a: NamedAnchor, name: string) {
+      batch(db, [exists(a), run("update anchor set name=? where id=?", name, a.id)])
+      return { ...a, name }
+    },
+    drop(a: NamedAnchor, media: Step) {
+      return batch(db, [
+        exists(a),
+        run("delete from anchor where id=?", a.id),
+        ...gcHashesSteps([a.hash], 0),
+        media,
+      ]).at(-1)
+    },
+
     read(kind: CheckpointKind, id: string) {
       const row = db
         .query<AssetRow & { hash: ObjectId; updated_at: number | null; origin_edited: number }, [string, string]>(
-          `select w.*, a.hash,a.updated_at,a.origin_edited from (${assets(kind)}) w join checkpoint a on a.entity_id=w.id and a.kind=? where w.id=?`,
+          `select w.*, a.hash,nullif(a.created_at,0) as updated_at,a.origin_edited from (${assets(kind)}) w join anchor a on a.is_pin=1 and a.entity_id=w.id and a.kind=? where w.id=?`,
         )
         .get(kind, id)
       if (!row) return undefined
       const raw = row.json === null ? undefined : JSON.parse(row.json)
       return {
+        held:
+          kind === "card"
+            ? requireRow(
+                "card-changed",
+                "select 1 from card where id=? and json=? and origin is ?",
+                id,
+                row.json,
+                row.origin,
+              )
+            : requireRow(
+                "asset-changed",
+                `select 1 from ${kind} where id=? and json=? and name=?`,
+                id,
+                row.json,
+                row.name,
+              ),
         value: assetValue(kind, row),
         raw,
         origin: row.origin ? (JSON.parse(row.origin) as Origin) : undefined,
@@ -109,14 +190,17 @@ export function checkpointStore(db: Database) {
       at: number,
       prevHash?: ObjectId,
       extra: readonly Step[] = [],
+      guard: Step[] = [],
     ): unknown[] => {
       const prev =
         prevHash ??
         db
-          .query<{ hash: ObjectId }, [string, string]>("select hash from checkpoint where kind=? and entity_id=?")
+          .query<{ hash: ObjectId }, [string, string]>(
+            "select hash from anchor where is_pin=1 and kind=? and entity_id=?",
+          )
           .get(kind, id)?.hash
       const gc = prev && prev !== obj.hash ? gcHashesSteps([prev]) : []
-      return batch(db, [...anchorSteps(kind, id, obj, edited, at), ...gc, ...extra])
+      return batch(db, [...guard, ...anchorSteps(kind, id, obj, edited, at), ...gc, ...extra])
     },
   }
 }

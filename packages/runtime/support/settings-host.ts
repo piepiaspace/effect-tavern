@@ -1,3 +1,4 @@
+import { normalizedAsset } from "../src/storage.ts"
 // A host's writable settings held in memory (runtime catalog/writes.ts `WritePorts`): the routing row, the providers as
 // stored (keys, headers and proxies included, which no port lends), the hats, packs, personas and cards, the blob store a
 // receipt keeps both values in, the receipts and the drafts. What the server's SQLite does (server sqlite-writes.ts), so
@@ -45,13 +46,18 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
   const blobs = new Map<ObjectId, Json>()
   let receipts: MutationReceipt[] = []
   let drafts: CardDraft[] = []
+  const history = new Map<string, (CardDraft & { seq: number })[]>()
+  const opened = (id: string, card: string, at: number) => {
+    history.delete(id)
+    drafts = drafts.map((d) => (d.id === id ? { ...d, openedAt: at, openedCard: card } : d))
+  }
   const state = (t: TargetRef): TargetState | undefined => {
     if (t.kind === "routing") return t.id === ROUTING_ID ? { value: routing } : undefined
     const row = tables[t.kind].get(t.id)
     if (!row) return undefined
     return t.kind === "provider"
       ? { value: providerFace(row as Provider), facts: providerFacts(row as Provider) }
-      : { value: row as unknown as Json }
+      : { value: normalizedAsset(t.kind, row) }
   }
   const put = (t: TargetRef, value: Json) => {
     if (t.kind === "routing") routing = value
@@ -72,6 +78,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
             return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.value) } : {}))
           put(w.target, w.value)
           if ("issue" in w.mark) {
+            if (w.opening) opened(w.opening.id, w.target.id, w.mark.issue.createdAt)
             keep(w.mark.before)
             keep(w.value)
             const r = w.mark.issue
@@ -81,7 +88,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
             receipts = receipts.filter((x) => !gone.has(x.id))
           } else {
             const { undo, at } = w.mark
-            receipts = receipts.map((r) => (r.id === undo ? { ...r, undoneAt: at } : r))
+            receipts = receipts.map((r) => (undo.some((item) => item.id === r.id) ? { ...r, undoneAt: at } : r))
           }
           return Effect.void
         }),
@@ -101,8 +108,16 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
         ),
     },
     drafts: {
-      put: (draft, card) =>
+      steps: (id) => Effect.succeed(history.get(id) ?? []),
+      put: (draft, card, base, prior) =>
         Effect.sync(() => {
+          if (base !== undefined) keep(base)
+          if (prior) {
+            const list = history.get(prior.id) ?? []
+            history.set(draft.id, [{ ...prior, seq: (list[0]?.seq ?? 0) + 1 }, ...list].slice(0, 32))
+            history.delete(prior.id)
+            drafts = drafts.filter((d) => d.id !== prior.id)
+          }
           keep(card)
           drafts = [draft, ...drafts]
           const loose = new Set(drafts.filter((d) => d.conversation === undefined).slice(LOOSE_DRAFTS))
@@ -119,10 +134,6 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
           drafts = drafts.filter((d) => d.id !== id)
           return drafts.length < had
         }),
-      opened: (id, card, at) =>
-        Effect.sync(() => {
-          drafts = drafts.map((d) => (d.id === id ? { ...d, openedAt: at, openedCard: card } : d))
-        }),
     },
   }
   return {
@@ -132,11 +143,12 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
     /** A target's value as stored (a provider whole, its key reference with it). */
     stored: (t: TargetRef): unknown => (t.kind === "routing" ? routing : tables[t.kind].get(t.id)),
     /** A new card on the shelf (the host's install). */
-    install: (card: Json) =>
+    install: (card: Json, draft?: CardDraft, at = 0) =>
       Effect.sync(() => {
         let id = (card as { id: string }).id
         while (tables.card.has(id)) id = `card-${crypto.randomUUID().slice(0, 8)}`
         tables.card.set(id, { ...(card as object), id })
+        if (draft) opened(draft.id, id, at)
         return id
       }),
   }

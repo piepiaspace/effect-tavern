@@ -1,3 +1,5 @@
+import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
+import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -70,6 +72,19 @@ const standingOf = (e: unknown): Standing => {
  *  the shelf took, the one moment its checkpoint standing can move. */
 const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => void) => {
   let [manuscript, shelf, rev] = [manuscriptOf(read), read, at]
+  // Keep the local manuscript baseline separate from the last acknowledged server value.
+  // Subsequent keystrokes must not undo changes incorporated while the previous PUT was in flight.
+  let acknowledged = read
+  const reconcile = (base: Card, current: Card, incoming: Card) => {
+    const merged = threeWayMerge(
+      normalizedAsset("card", base),
+      normalizedAsset("card", current),
+      normalizedAsset("card", incoming),
+    )
+    if (!merged.ok)
+      throw Object.assign(new Error("card-changed"), { code: "card-changed", conflicts: merged.conflicts })
+    return merged.value as unknown as Card
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<boolean> = Promise.resolve(true)
   let [failed, letGone, running] = [false, false, 0]
@@ -89,7 +104,16 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
           return true
         }
         try {
-          rev = await saveCard(next, rev, last)
+          let candidate = shelf === acknowledged ? next : reconcile(shelf, acknowledged, next)
+          try {
+            rev = await saveCard(candidate, rev, last)
+          } catch (e) {
+            if (standingOf(e).is !== "changed") throw e
+            const fresh = await wholeCard(next.id)
+            candidate = reconcile(acknowledged, fresh.card, candidate)
+            rev = await saveCard(candidate, fresh.rev, last)
+          }
+          acknowledged = candidate
           shelf = next
           if (failed) say({ is: "clean" })
           failed = false

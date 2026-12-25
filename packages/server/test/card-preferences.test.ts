@@ -1,3 +1,4 @@
+import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Database } from "bun:sqlite"
@@ -25,6 +26,7 @@ test("v43 takes the player-character flag and the per-card pack out of everythin
 
     // as v42 left it: the flag in the row, its anchor and a draft of it; a pack picked for each card
     const db = new Database(path)
+    asV43(db)
     const row = JSON.parse(db.query<{ json: string }, [string]>("select json from card where id = ?").get(id)!.json)
     const anchor = db
       .query<{ hash: string; body: string }, [string]>(
@@ -66,7 +68,9 @@ test("v43 takes the player-character flag and the per-card pack out of everythin
     const kept = checkpointObject(JSON.parse(anchor.body)).hash
     assert.deepEqual(
       raw
-        .query("select hash, hash from card_draft union all select before_hash, after_hash from mutation_receipt")
+        .query(
+          "select head_hash, head_hash from card_draft union all select before_hash, after_hash from mutation_receipt",
+        )
         .values(),
       [
         [kept, kept],

@@ -5,7 +5,17 @@ import type { Database } from "bun:sqlite"
 import { extractNodeText } from "../src/sqlite-search.ts"
 
 /** On a library no story has been written to yet (a fresh `open`). */
-export const asV34 = (db: Database) =>
+import { WRITES_SQL } from "../src/sqlite-writes.ts"
+export function asV43(db: Database) {
+  db.exec(`drop table anchor_media;drop table card_draft_step;drop table card_draft;
+ create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
+ origin_edited integer not null, updated_at integer, primary key(kind,entity_id));
+ create index checkpoint_hash on checkpoint(hash);
+ insert into checkpoint select kind,entity_id,hash,origin_edited,nullif(created_at,0) from anchor where is_pin=1;
+ drop table anchor;${WRITES_SQL};pragma user_version=43;`)
+}
+export const asV34 = (db: Database) => {
+  asV43(db)
   db.exec(`pragma foreign_keys = off;
 begin;
 create table story_v34 (
@@ -36,6 +46,7 @@ drop table tool_ref;
 pragma user_version = 34;
 commit;
 pragma foreign_keys = on;`)
+}
 
 export interface V34Story {
   readonly id: number

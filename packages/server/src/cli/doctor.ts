@@ -13,6 +13,7 @@ import { announced, holder } from "../announce.ts"
 import {
   unreachableBeforeWrites,
   unreachable,
+  unreachableBeforeAnchors,
   unreachableBeforeNotes,
   unreachableBeforeToolRefs,
 } from "../sqlite-queries.ts"
@@ -173,18 +174,20 @@ function storageFacts(file: string) {
       const tables = new Set(
         db
           .query<{ name: string }, []>(
-            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref','tool_ref','mutation_receipt')",
+            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref','tool_ref','mutation_receipt','anchor')",
           )
           .all()
           .map((r) => r.name),
       )
-      const orphan = tables.has("mutation_receipt")
+      const orphan = tables.has("anchor")
         ? unreachable
-        : tables.has("tool_ref")
-          ? unreachableBeforeWrites
-          : tables.has("note_ref")
-            ? unreachableBeforeToolRefs
-            : unreachableBeforeNotes
+        : tables.has("mutation_receipt")
+          ? unreachableBeforeAnchors
+          : tables.has("tool_ref")
+            ? unreachableBeforeWrites
+            : tables.has("note_ref")
+              ? unreachableBeforeToolRefs
+              : unreachableBeforeNotes
       const blobs = tables.has("blob")
         ? db
             .query<{ blob_count: number; blob_bytes: number; orphan_blobs: number; orphan_bytes: number }, []>(

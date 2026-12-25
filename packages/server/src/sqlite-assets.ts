@@ -21,7 +21,7 @@ import {
   type Row,
 } from "./sqlite-queries.ts"
 import { objects, packRow, personaRow } from "./sqlite-view.ts"
-import { targetGoneSteps } from "./sqlite-writes.ts"
+import { holdRevision, targetGoneSteps } from "./sqlite-writes.ts"
 
 const packListMarkedSql =
   "select p.id, p.name, p.json, case when d.pack = p.id then 1 else 0 end as is_default from pack p left join pack_default d on d.id = 1 order by p.name, p.id"
@@ -90,7 +90,7 @@ export const removeAssetSteps = (
   ]),
   ...related,
   run(`delete from ${kind} where id=?`, id),
-  run("delete from checkpoint where entity_id=? and kind=?", id, kind),
+  run("delete from anchor where entity_id=? and kind=?", id, kind),
   ...targetGoneSteps(kind, id),
   ...gcFinishSteps(),
 ]
@@ -126,8 +126,15 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
     batch(db, removeAssetSteps(kind, id, related))
     bump()
   }
-  const putNamed = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown) => {
-    batch(db, putNamedSteps(kind, id, name, json, value))
+  const putNamed = (
+    kind: "hat" | "persona",
+    id: string,
+    name: string,
+    json: string,
+    value: unknown,
+    guard: Step[] = [],
+  ) => {
+    batch(db, [...guard, ...putNamedSteps(kind, id, name, json, value)])
     bump()
   }
   return {
@@ -171,9 +178,9 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
         const r = q("select id, name, json from persona where id = ?").get(id) as Row | null
         return r ? personaRow(r) : undefined
       },
-      put: (p: Persona) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p),
-      putAndList: ({ default: mark, ...p }: Persona): Persona[] => {
-        const steps: Step[] = []
+      put: (p: Persona, guard?: Step[]) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p, guard),
+      putAndList: ({ default: mark, ...p }: Persona, rev?: string): Persona[] => {
+        const steps = holdRevision(db, "persona", p.id, rev)
         if (mark === undefined)
           steps.push(
             run(
@@ -213,13 +220,17 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
         const r = q("select id, name, json from hat where id = ?").get(id) as Row | null
         return r ? hatRow(r) : undefined
       },
-      put: (hat: Hat) => {
+      put: (hat: Hat, guard?: Step[]) => {
         const { id, name, ...body } = hat
-        putNamed("hat", id, name, JSON.stringify(body), hat)
+        putNamed("hat", id, name, JSON.stringify(body), hat, guard)
       },
-      putAndList: (hat: Hat): Hat[] => {
+      putAndList: (hat: Hat, rev?: string): Hat[] => {
         const { id, name, ...body } = hat
-        const list = batch(db, [...putNamedSteps("hat", id, name, JSON.stringify(body), hat), rows(hatListSql)]).at(-1)
+        const list = batch(db, [
+          ...holdRevision(db, "hat", id, rev),
+          ...putNamedSteps("hat", id, name, JSON.stringify(body), hat),
+          rows(hatListSql),
+        ]).at(-1)
         bump()
         return objects(list).map(hatRow)
       },
@@ -237,12 +248,16 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
         const r = q("select id,name,json from pack where id=?").get(id) as Row | null
         return r ? packRow(r) : undefined
       },
-      put: (pack: Layer, mark?: unknown) => {
-        batch(db, putPackSteps(pack, mark))
+      put: (pack: Layer, mark?: unknown, guard: Step[] = []) => {
+        batch(db, [...guard, ...putPackSteps(pack, mark)])
         bump()
       },
-      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] => {
-        const list = batch(db, [...putPackSteps(pack, mark), rows(packListMarkedSql)]).at(-1)
+      putAndList: (pack: Layer, mark?: unknown, rev?: string): (Layer & { default?: true })[] => {
+        const list = batch(db, [
+          ...holdRevision(db, "pack", pack.id, rev),
+          ...putPackSteps(pack, mark),
+          rows(packListMarkedSql),
+        ]).at(-1)
         bump()
         return objects(list).map(markedPackRow)
       },

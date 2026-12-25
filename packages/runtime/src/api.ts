@@ -41,7 +41,7 @@ import type { Revision } from "./revision.ts"
 import { LogicTrigger } from "./session-command.ts"
 import { WindowBudget } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
-import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
+import { type NamedAnchor, CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
 export interface HostFacts {
@@ -102,7 +102,7 @@ export interface TimelineSnapshot extends L.Snapshot<TimelineNode> {
 }
 
 /** A pack written whole under its route's id; `default` marks it the install's default. */
-export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean }
+export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean; readonly rev?: string }
 
 export interface CompileResult {
   candidate: CardType
@@ -120,7 +120,9 @@ export interface ReviewResult {
 
 // ── Shared request payload schemas ───────────────────────────────────────────────────────────────────────────────────
 
+const rev = Schema.optionalKey(Schema.String)
 export const PersonaPayload = Schema.Struct({
+  rev,
   name: PersonaName,
   text: Schema.String,
   default: Schema.optionalKey(Schema.Boolean),
@@ -151,8 +153,8 @@ export const ThemePayload = Schema.Struct({
   }),
   default: Schema.optionalKey(Schema.Boolean),
 })
-export const HatPayload = Hat.mapFields(Struct.omit(["id"]))
-export const ProviderPayload = Provider.mapFields(Struct.omit(["id"]))
+export const HatPayload = Hat.mapFields((f) => ({ ...Struct.omit(f, ["id"]), rev }))
+export const ProviderPayload = Provider.mapFields((f) => ({ ...Struct.omit(f, ["id"]), rev }))
 export const SecretCreatePayload = Schema.Struct({
   name: Secret.fields.name,
   type: Schema.optionalKey(Secret.fields.type),
@@ -225,7 +227,26 @@ const StoriesGroup = HttpApiGroup.make("stories")
   .add(patch("patch", "/stories/:id", ok<{ story: StoryRow }>(), { payload: StoryPatchPayload }))
   .add(del("remove", "/stories/:id", ok<Listing>(), withStory))
 
+const anchorName = Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1))
 const CheckpointsGroup = HttpApiGroup.make("checkpoints")
+  .add(get("anchors", "/anchors/:kind/:id", ok<readonly NamedAnchor[]>()))
+  .add(
+    post("createAnchor", "/anchors/:kind/:id", ok<NamedAnchor>(), {
+      payload: Schema.Struct({ name: anchorName, rev: Schema.String }),
+    }),
+  )
+  .add(get("anchor", "/anchors/:kind/:id/:anchor", ok<{ anchor: NamedAnchor; value: unknown }>()))
+  .add(
+    patch("renameAnchor", "/anchors/:kind/:id/:anchor", ok<NamedAnchor>(), {
+      payload: Schema.Struct({ name: anchorName }),
+    }),
+  )
+  .add(del("deleteAnchor", "/anchors/:kind/:id/:anchor", ok<{ ok: true }>()))
+  .add(
+    post("restoreAnchor", "/anchors/:kind/:id/:anchor/restore", ok<CheckpointStatus>(), {
+      payload: Schema.Struct({ rev: Schema.String }),
+    }),
+  )
   .add(get("get", "/checkpoints/:kind/:id", ok<CheckpointStatus>()))
   .add(post("mutate", "/checkpoints/:kind/:id", ok<CheckpointStatus>(), { payload: CheckpointMutation }))
 
@@ -277,7 +298,7 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(get("routing", "/routing", ok<RoutingType>()))
   // the install's recent transcript budget as resolved (a story's window rides its view, library.ts `CardView.window`)
   .add(get("budget", "/budget", WindowBudget))
-  .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
+  .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing.mapFields((f) => ({ ...f, rev })) }))
   // what outside agents (MCP) may do, read at each of their calls (outside.ts)
   .add(get("outside", "/outside", ok<OutsideSettings>()))
   .add(put("setOutside", "/outside", ok<OutsideSettings>(), { payload: OutsideSettings }))
@@ -360,6 +381,7 @@ const WritesGroup = HttpApiGroup.make("writes")
     }),
   )
   .add(get("receipt", "/receipts/:id", ok<ReceiptView>()))
+  .add(post("undoSegment", "/receipts/:id/undo-segment", ok<ReceiptView>()))
   .add(post("undo", "/receipts/:id/undo", ok<ReceiptView>()))
   .add(get("drafts", "/drafts", ok<{ readonly drafts: readonly CardDraft[] }>(), { query: Conversation }))
   .add(get("draft", "/drafts/:id", ok<DraftView>()))

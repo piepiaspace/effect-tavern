@@ -17,7 +17,8 @@ import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
-import { WRITES_SQL } from "./sqlite-writes.ts"
+import { VERSION_SQL, migrateVersions } from "./sqlite-versions.ts"
+import { RECEIPT_SQL, WRITES_SQL } from "./sqlite-writes.ts"
 
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
@@ -45,7 +46,8 @@ create index if not exists call_story_seq on call (story, seq desc);
 ${CHECKPOINT_TABLES_SQL}
 ${NOTE_REF_SQL};
 ${TOOL_REF_SQL};
-${WRITES_SQL};
+${RECEIPT_SQL}
+${VERSION_SQL}
 ${SEARCH_TABLES_SQL}
 ${THEME_TABLES_SQL};
 ${MEDIA_TABLES_SQL}
@@ -175,6 +177,7 @@ const steps: readonly UpgradeStep[] = [
   },
   // v42 -> v43: a card declares no player character, and keeps no writing pack for its new stories
   { run: migrateCardPreferences },
+  { run: migrateVersions },
 ]
 
 export const latest = baseline + steps.length

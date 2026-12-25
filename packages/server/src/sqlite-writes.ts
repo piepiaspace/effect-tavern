@@ -5,6 +5,7 @@
 // its newest receipts (`RECEIPTS_PER_TARGET`), and they go with it when it is deleted (`targetGoneSteps`); a conversation's
 // deletion leaves its receipts, unnamed; a draft goes with its conversation, and the drafts made outside one are the
 // newest few (`LOOSE_DRAFTS`). The hashes a receipt or a draft names are kept from GC (sqlite-queries.ts `unreachable`).
+import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { ROUTING_ID, type MutationReceipt, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
@@ -22,13 +23,15 @@ import {
 import type { Schema } from "effect"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
-import { batch, requireRow, run, type Step } from "./sqlite-batch.ts"
-import { gcHashesSteps, type Row } from "./sqlite-queries.ts"
+import { InvalidRequest, Refused } from "./errors.ts"
+import { objects } from "./sqlite-view.ts"
+import { batch, rows, requireRow, run, type Step } from "./sqlite-batch.ts"
+import { gcCollectSteps, gcFinishSteps, draftHashes, type Row } from "./sqlite-queries.ts"
 
 type Json = Schema.Json
 
 /** v35 */
-export const WRITES_SQL = `create table if not exists mutation_receipt(id text primary key, op text not null,
+export const RECEIPT_SQL = `create table if not exists mutation_receipt(id text primary key, op text not null,
   summary text not null, target_kind text not null, target_id text not null,
   before_hash text not null references blob(hash) on delete restrict,
   after_hash text not null references blob(hash) on delete restrict,
@@ -38,7 +41,8 @@ export const WRITES_SQL = `create table if not exists mutation_receipt(id text p
   create index if not exists mutation_receipt_conversation on mutation_receipt(conversation, created_at desc);
   create index if not exists mutation_receipt_before on mutation_receipt(before_hash);
   create index if not exists mutation_receipt_after on mutation_receipt(after_hash);
-  create table if not exists card_draft(id text primary key, hash text not null references blob(hash) on delete restrict,
+`
+export const WRITES_SQL = `${RECEIPT_SQL} create table if not exists card_draft(id text primary key, hash text not null references blob(hash) on delete restrict,
   card text not null, title text, base_card text, base_revision text, summary text not null, surface text not null,
   conversation integer references story(id) on delete cascade, call_id text, created_at integer not null,
   opened_at integer, opened_card text);
@@ -94,9 +98,12 @@ const draftOf = (r: Row): CardDraft => ({
   summary: r["summary"] as string,
   card: r["card"] as string,
   ...(r["title"] != null && { title: r["title"] as string }),
-  hash: ObjectId.make(r["hash"] as string),
+  hash: ObjectId.make(r["head_hash"] as string),
   ...(r["base_card"] != null && {
-    base: { card: r["base_card"] as string, revision: ObjectId.make(r["base_revision"] as string) },
+    base: {
+      card: r["base_card"] as string,
+      revision: r["base_hash"] == null ? null : ObjectId.make(r["base_hash"] as string),
+    },
   }),
   surface: r["surface"] as CardDraft["surface"],
   ...(r["conversation"] != null && { conversation: StoryId.make(r["conversation"] as number) }),
@@ -107,6 +114,23 @@ const draftOf = (r: Row): CardDraft => ({
 })
 
 const NAMED = new Set<TargetRef["kind"]>(["hat", "pack", "persona", "provider"])
+
+const heldDraft = (draft: CardDraft) =>
+  requireRow(
+    TARGET_MOVED,
+    "select 1 from card_draft where id=? and head_hash=? and opened_at is null",
+    draft.id,
+    draft.hash,
+  )
+const collectDraft = (id: string) =>
+  gcCollectSteps([run(`insert or ignore into temp._gc_cand ${draftHashes("id=?1")}`, id)])
+export const openSteps = (draft: CardDraft, card: string, at: number) => [
+  heldDraft(draft),
+  ...collectDraft(draft.id),
+  run("update card_draft set opened_at=?,opened_card=? where id=?", at, card, draft.id),
+  run("delete from card_draft_step where draft=?", draft.id),
+  ...gcFinishSteps(0),
+]
 
 export const writeStore = (db: Database, onConfigWrite?: () => void) => {
   const q = (sql: string) => db.query(sql)
@@ -124,9 +148,9 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
         return { value: providerFace(p), facts: providerFacts(p) }
       }
       case "card":
-        return { value: { ...json, id } }
+        return { value: normalizedAsset(kind, { ...json, id }) }
       default:
-        return { value: { ...json, id, name: r["name"] } }
+        return { value: normalizedAsset(kind, { ...json, id, name: r["name"] }) }
     }
   }
 
@@ -175,20 +199,43 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
 
   /** The receipt issued with its two values (and the oldest past what the target keeps let go), or the undo marked. */
   const markSteps = (w: TargetWrite): Step[] => {
-    if ("undo" in w.mark)
+    if ("undo" in w.mark) {
+      const expected = JSON.stringify(w.mark.undo.map((r) => [r.id, r.beforeHash, r.afterHash, r.conversation]))
       return [
-        requireRow(TARGET_MOVED, "select 1 from mutation_receipt where id=? and undone_at is null", w.mark.undo),
-        run("update mutation_receipt set undone_at=? where id=?", w.mark.at, w.mark.undo),
+        requireRow(
+          TARGET_MOVED,
+          `select count(*) from json_each(?1) e join mutation_receipt r
+          on r.id=e.value->>0 and r.before_hash=e.value->>1 and r.after_hash=e.value->>2
+          and r.conversation is (e.value->>3) and r.undone_at is null having count(*)=json_array_length(?1)`,
+          expected,
+        ),
+        run(
+          "update mutation_receipt set undone_at=? where id in (select value->>0 from json_each(?))",
+          w.mark.at,
+          expected,
+        ),
       ]
+    }
     const r = w.mark.issue
-    const past = all(
-      "select before_hash, after_hash from mutation_receipt where target_kind=? and target_id=? order by created_at desc, rowid desc limit -1 offset ?",
+    // Coalesce the two oldest links only when their target, conversation and content boundary agree.
+    const tail = all(
+      `select id,before_hash,after_hash,conversation,undone_at from mutation_receipt
+      where target_kind=? and target_id=? order by created_at desc,rowid desc limit 2 offset ?`,
       r.targetKind,
       r.targetId,
-      RECEIPTS_PER_TARGET - 1,
+      RECEIPTS_PER_TARGET - 2,
     )
+    const [next, first] = tail
+    const join =
+      first &&
+      first["conversation"] != null &&
+      next["conversation"] === first["conversation"] &&
+      first["after_hash"] === next["before_hash"] &&
+      first["undone_at"] == null &&
+      next["undone_at"] == null
     return [
       ...blobSteps([w.mark.before, w.value], r.createdAt),
+      ...(w.opening ? openSteps(w.opening, w.target.id, r.createdAt) : []),
       run(
         "insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",
         r.id,
@@ -203,18 +250,25 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
         r.callId ?? null,
         r.createdAt,
       ),
-      ...(past.length
+      ...(first
         ? [
-            run(
-              "delete from mutation_receipt where target_kind=?1 and target_id=?2 and id not in (select id from mutation_receipt where target_kind=?1 and target_id=?2 order by created_at desc, rowid desc limit ?3)",
-              r.targetKind,
-              r.targetId,
-              RECEIPTS_PER_TARGET,
-            ),
-            ...gcHashesSteps(
-              past.flatMap((p) => [p["before_hash"] as string, p["after_hash"] as string]),
-              0,
-            ),
+            ...gcCollectSteps([
+              run(
+                "insert or ignore into temp._gc_cand select before_hash from mutation_receipt where id=?1 union select after_hash from mutation_receipt where id=?1",
+                (join ? next : first)["id"] as string,
+              ),
+            ]),
+            ...(join
+              ? [
+                  run(
+                    "update mutation_receipt set after_hash=? where id=?",
+                    next["after_hash"] as string,
+                    first["id"] as string,
+                  ),
+                ]
+              : []),
+            run("delete from mutation_receipt where id=?", (join ? next : first)["id"] as string),
+            ...gcFinishSteps(0),
           ]
         : []),
     ]
@@ -294,18 +348,23 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
       },
     },
     drafts: {
-      put: (d: CardDraft, card: Json) => {
-        const loose =
-          d.conversation === undefined
-            ? all(
-                "select id, hash from card_draft where conversation is null order by created_at desc, rowid desc limit -1 offset ?",
-                LOOSE_DRAFTS - 1,
-              )
-            : []
+      steps: (id: string) =>
+        all("select seq,hash,summary,created_at from card_draft_step where draft=? order by seq desc", id).map((r) => ({
+          seq: r["seq"] as number,
+          hash: ObjectId.make(r["hash"] as string),
+          summary: r["summary"] as string,
+          createdAt: r["created_at"] as number,
+        })),
+      put: (d: CardDraft, card: Json, base?: Json, prior?: CardDraft) => {
+        const stored = d.base ? read({ kind: "card", id: d.base.card }) : undefined
+        if (d.base && (!stored || revisionHash(stored.state.value) !== d.base.revision))
+          throw new InvalidRequest({ message: TARGET_MOVED })
+        const excess = `id in (select id from card_draft where conversation is null order by created_at desc,rowid desc limit -1 offset ${LOOSE_DRAFTS})`
         batch(db, [
-          ...blobSteps([card], d.createdAt),
+          ...(stored ? [stored.held] : []),
+          ...blobSteps(base === undefined ? [card] : [card, base], d.createdAt),
           run(
-            "insert into card_draft(id,hash,card,title,base_card,base_revision,summary,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",
+            `insert into card_draft(id,head_hash,card,title,base_card,base_hash,summary,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)`,
             d.id,
             d.hash,
             d.card,
@@ -318,16 +377,31 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
             d.callId ?? null,
             d.createdAt,
           ),
-          ...(loose.length
+          ...(prior
             ? [
+                heldDraft(prior),
+                ...collectDraft(prior.id),
+                run("update card_draft_step set draft=? where draft=?", d.id, prior.id),
                 run(
-                  "delete from card_draft where id in (select value from json_each(?))",
-                  JSON.stringify(loose.map((l) => l["id"])),
+                  "insert into card_draft_step select ?1,coalesce(max(seq),0)+1,?2,?3,?4 from card_draft_step where draft=?1",
+                  d.id,
+                  prior.hash,
+                  prior.summary,
+                  prior.createdAt,
                 ),
-                ...gcHashesSteps(
-                  loose.map((l) => l["hash"] as string),
-                  0,
+                run(
+                  "delete from card_draft_step where draft=?1 and seq<=(select max(seq)-32 from card_draft_step where draft=?1)",
+                  d.id,
                 ),
+                run("delete from card_draft where id=?", prior.id),
+                ...gcFinishSteps(0),
+              ]
+            : []),
+          ...(d.conversation === undefined
+            ? [
+                ...gcCollectSteps([run(`insert or ignore into temp._gc_cand ${draftHashes(excess)}`)]),
+                run(`delete from card_draft where ${excess}`),
+                ...gcFinishSteps(0),
               ]
             : []),
         ])
@@ -345,19 +419,25 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
             )
           : all("select * from card_draft order by created_at desc, rowid desc limit ?1", limit)
         ).map(draftOf),
-      opened: (id: string, card: string, at: number) =>
-        void q("update card_draft set opened_at=?, opened_card=? where id=? and opened_at is null").run(at, card, id),
-      /** A draft thrown away, its card with it when nothing else names it. */
       del: (id: string): boolean => {
-        const r = one("select hash from card_draft where id = ? and opened_at is null", id)
-        if (!r) return false
-        batch(db, [
-          run("delete from card_draft where id=? and opened_at is null", id),
-          ...gcHashesSteps([r["hash"] as string], 0),
+        const collect = collectDraft(id)
+        const result = batch(db, [
+          ...collect,
+          rows("delete from card_draft where id=? and opened_at is null returning id", id),
+          ...gcFinishSteps(0),
         ])
-        return true
+        return objects(result[collect.length]).length > 0
       },
     },
   }
 }
 export type WriteStore = ReturnType<typeof writeStore>
+
+/** A PUT holds the exact row it checked until the batch commits. Older callers omit rev. */
+export function holdRevision(db: Database, kind: TargetRef["kind"], id: string, rev?: string): Step[] {
+  if (rev === undefined) return []
+  const stored = writeStore(db).read({ kind, id })
+  if (!stored || revisionHash(stored.state.value) !== rev)
+    throw new Refused({ code: "asset-changed", message: `${kind} ${id} has changed since it was read`, status: 409 })
+  return [{ ...stored.held, required: "asset-changed" }]
+}

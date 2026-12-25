@@ -6,9 +6,30 @@ import { Schema } from "effect"
 import { ObjectId } from "./ids.ts"
 export { ObjectId } from "./ids.ts"
 
-export { canonicalJson } from "./canonical-json.ts"
+import { canonicalJson } from "./canonical-json.ts"
+import { normalizeHatDelivery } from "./hat-delivery.ts"
+import type { Hat } from "./fragment.ts"
+export { canonicalJson }
+// The browser needs only the hex string. Host boundaries brand the digest with ObjectId.
+const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes))
+export const revisionHash = (value: unknown) => digest(utf8ToBytes(canonicalJson(value)))
+export function normalizedAsset(kind: CheckpointKind | "provider" | "routing", value: unknown): Schema.Json {
+  const asset = { ...(value as Record<string, unknown>) }
+  if (kind === "hat") return normalizeHatDelivery(asset as unknown as Hat)
+  if (kind === "provider") for (const key of ["secret", "headers", "proxy"]) delete asset[key]
+  if (kind === "persona" || kind === "pack") delete asset.default
+  if (kind === "card" || kind === "pack")
+    for (const key of kind === "card"
+      ? ["lore", "fiction", "lexicon", "theaters"]
+      : ["entries", "lexicon", "theaters"]) {
+      const items = asset[key],
+        flag = key === "theaters" ? "on" : "enabled"
+      if (Array.isArray(items)) asset[key] = items.map((item) => ({ [flag]: true, ...(item as object) }))
+    }
+  return asset as Schema.Json
+}
 
-export const hashBytes = (bytes: Uint8Array): ObjectId => ObjectId.make(bytesToHex(sha256(bytes)))
+export const hashBytes = (bytes: Uint8Array): ObjectId => ObjectId.make(digest(bytes))
 export const wellFormedText = (s: string) => !/\p{Surrogate}/u.test(s)
 export function hashUtf8(s: string): ObjectId {
   if (!wellFormedText(s)) throw new TypeError("Unpaired surrogate in UTF-8 text")
@@ -55,3 +76,11 @@ export const CheckpointConflict = Schema.Struct({
   takenByHatId: Schema.String,
 })
 export type CheckpointConflict = typeof CheckpointConflict.Type
+
+export interface NamedAnchor {
+  readonly id: string
+  readonly name: string
+  readonly hash: ObjectId
+  readonly createdAt: number
+  readonly originEdited: boolean
+}

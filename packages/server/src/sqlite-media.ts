@@ -29,6 +29,7 @@ export interface MediaRow {
 }
 
 const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
+  and not exists (select 1 from anchor_media where anchor_media.hash=media_blob.hash)
   and not exists (select 1 from checkpoint_media where checkpoint_media.hash = media_blob.hash) returning hash`
 /** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
 const mediaGcStep = (): Step => rows(GC_SQL)
@@ -109,16 +110,25 @@ export const cardSnapshot = (db: Database, id: string) => {
 
 /** A card write's media steps, GC last: an install's rows, a revert's `"checkpoint"`, a removal's `[]` (the cascade
  *  has taken the pointers already); none, the card's files stand. */
-export type PutMedia = readonly MediaRow[] | "checkpoint"
+export type PutMedia = readonly MediaRow[] | "checkpoint" | { anchor: string }
 export const putMediaSteps = (card: string, media: PutMedia | undefined, anchor: boolean): Step[] =>
   media === undefined
     ? []
     : [
         ...(media === "checkpoint"
           ? revertMediaSteps(card)
-          : media.length || anchor
-            ? bindMediaSteps(card, media, anchor)
-            : []),
+          : "anchor" in media
+            ? [
+                run("delete from card_media where card=?", card),
+                run(
+                  "insert into card_media(card,path,hash) select ?,path,hash from anchor_media where anchor=?",
+                  card,
+                  media.anchor,
+                ),
+              ]
+            : media.length || anchor
+              ? bindMediaSteps(card, media, anchor)
+              : []),
         mediaGcStep(),
       ]
 
@@ -135,6 +145,7 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
     released,
     checkpoints: {
       ...store,
+      remove: (a: Parameters<typeof store.drop>[0]) => released(store.drop(a, mediaGcStep())),
       /** A pin; on a card, also its files: it keeps the ones it names (`mediaPaths`) and the anchor takes them. */
       pin: (
         kind: Pin[0],
@@ -144,9 +155,13 @@ export const mediaPointers = (db: Database, store: ReturnType<typeof checkpointS
         at: number,
         prev?: Pin[5],
         mediaPaths?: readonly string[],
+        guard: Step[] = [],
       ) => {
-        if (kind !== "card" || mediaPaths === undefined) return void store.pin(kind, id, obj, edited, at, prev)
-        released(store.pin(kind, id, obj, edited, at, prev, [...pinMediaSteps(id, mediaPaths), mediaGcStep()]).at(-1))
+        if (kind !== "card" || mediaPaths === undefined)
+          return void store.pin(kind, id, obj, edited, at, prev, [], guard)
+        released(
+          store.pin(kind, id, obj, edited, at, prev, [...pinMediaSteps(id, mediaPaths), mediaGcStep()], guard).at(-1),
+        )
       },
     },
     media: {

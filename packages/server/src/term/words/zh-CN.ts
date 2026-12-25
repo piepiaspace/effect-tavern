@@ -126,6 +126,7 @@ export const zh: Table = {
       kept: "库里原来的写作包没有被改动。",
     }
   },
+  "asset-changed": () => ({ what: "设置在别处被改过了", next: "重新读取设置，再改一次。" }),
   "card-changed": () => ({ what: "卡片在别处被改过了", next: "重新读取卡片，再改一次。" }),
   "media-missing": () => ({
     what: "卡片自带的媒体文件已从本地池中缺失",

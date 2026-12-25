@@ -100,8 +100,11 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: rejected, publicCode: "run-over", httpStatus: 409 }
     case "tavern/MissingPack":
       return { facts: rejected, httpStatus: routeStatus, publicCode: "missing-pack" }
-    case "tavern/AssetValidationError":
     case "tavern/InvalidRequest":
+      if (message === "card-changed" || message === "asset-changed")
+        return { facts: { code: message, message }, httpStatus: 409 }
+      return { facts: rejected, httpStatus: routeStatus }
+    case "tavern/AssetValidationError":
     case "tavern/Rejected":
       return { facts: rejected, httpStatus: routeStatus }
     case "tavern/LibraryHeld":

@@ -70,7 +70,7 @@ chatWriteScenarios("on SQLite", (settings, grant) => {
       if (t.kind !== "routing") throw new Error("the scenarios edit the routing by hand")
       data.routing.write(value)
     },
-    install: (card) => Effect.sync(() => cards.install(card, { via: "workshop" }).id),
+    install: (card, draft, at) => Effect.sync(() => cards.install(card, { via: "workshop" }, { draft, at }).id),
   }
 })
 

@@ -49,10 +49,18 @@ const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite" | "medi
       list: (query) => Effect.sync(() => store.receipts.list(query)),
     },
     drafts: {
-      put: (draft, card) => Effect.sync(() => store.drafts.put(draft, card)),
+      put: (...args) =>
+        Effect.try({
+          try: () => store.drafts.put(...args),
+          catch: (e) => {
+            if (e instanceof InvalidRequest && e.message === TARGET_MOVED) return new TargetRefused({})
+            throw e
+          },
+        }),
+      steps: (id) => Effect.sync(() => store.drafts.steps(id)),
       get: (id) => Effect.sync(() => store.drafts.get(id)),
       list: (query) => Effect.sync(() => store.drafts.list(query)),
-      opened: (id, card, at) => Effect.sync(() => store.drafts.opened(id, card, at)),
+
       discard: (id) => Effect.sync(() => store.drafts.del(id)),
     },
   }

@@ -76,9 +76,7 @@ test("branches share a body, and the last node that names it takes it along", ()
     assert.equal(s.note(root, "k").body, "third")
     committed(s.perform({ kind: "drop", node: root }))
     assert.equal(edges(db), 0)
-    assert.deepEqual(db.query("select count(*) from blob where hash not in (select hash from checkpoint)").values(), [
-      [0],
-    ])
+    assert.deepEqual(db.query("select count(*) from blob where hash not in (select hash from anchor)").values(), [[0]])
   }))
 
 test("a deleted story leaves no edge and no body; another story's stay", () =>

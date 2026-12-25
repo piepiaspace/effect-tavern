@@ -1,3 +1,4 @@
+import { asV43 } from "./v34.ts"
 // Structural regression tests for incremental SQLite maintenance:
 // - GET /receipts O(1) batched blob & target reads + indexed receipt/draft queries
 // - Unchanged story amend: 0 releasedHashes, 0 node_text/FTS rewrites, 0 note_ref writes, 0 incremental_vacuum
@@ -375,6 +376,7 @@ test("v39 -> v40 migrates cleanly, cardIndexSql avoids card.json, and CHAT_LIST 
     open(file).close()
     // Downgrade schema to exact v39 shape (no card.bytes, no card.world, no story.first_input, no call_story_seq).
     const raw = new Database(file)
+    asV43(raw)
     const worldCardJson = JSON.stringify({
       title: "竹林世界",
       summary: "带世界状态",

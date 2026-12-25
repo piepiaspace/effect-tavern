@@ -4,13 +4,15 @@ import { tokenizer, tokTypes } from "acorn"
 import type { Card } from "./card.ts"
 import { CLIENT_EVENTS, CLIENT_MEMBERS } from "./frontend/dts.ts"
 import { transpileViewScript } from "./frontend/transpile.ts"
+import { tokensToPointer, type CompiledState } from "./state.ts"
 import type { Diagnostic } from "./lint.ts"
 
 const INLINE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
 const dot = (s: string) => s === "." || s === "?."
 
-const unknown = (script: string, path: string): Diagnostic[] => {
+const unknown = (script: string, path: string, compiled: CompiledState): Diagnostic[] => {
   const members = new Set<string>()
+  const missing = new Set<string>()
   const events = new Set<string>()
   try {
     const tokens = [...tokenizer(script, { ecmaVersion: "latest" })]
@@ -20,6 +22,16 @@ const unknown = (script: string, path: string): Diagnostic[] => {
       if (dot(at(i - 1)) && (at(i - 2) !== "window" || dot(at(i - 3)))) continue
       const name = at(i + 2)
       if (tokens[i + 2]?.type === tokTypes.name && !CLIENT_MEMBERS.has(name)) members.add(name)
+      // Inspect literal reads only. Aliases and computed keys are opaque to the harness.
+      if (name === "current" && dot(at(i + 3)) && at(i + 4) === "state") {
+        const key =
+          dot(at(i + 5)) && tokens[i + 6]?.type === tokTypes.name
+            ? at(i + 6)
+            : at(i + 5) === "[" && tokens[i + 6]?.type === tokTypes.string && at(i + 7) === "]"
+              ? at(i + 6).slice(1, -1)
+              : undefined
+        if (key !== undefined && !compiled.resolvePointer(tokensToPointer([key]))) missing.add(key)
+      }
       if (name !== "on" || at(i + 3) !== "(") continue
       const event =
         tokens[i + 4]?.type === tokTypes.string
@@ -34,6 +46,12 @@ const unknown = (script: string, path: string): Diagnostic[] => {
     return []
   }
   return [
+    ...[...missing].map((key) => ({
+      rule: "state-path",
+      level: "warn" as const,
+      path,
+      message: `tavern.current.state has no declared field ${key}`,
+    })),
     ...[...members].map((name) => ({
       rule: "unknown-view-api",
       level: "warn" as const,
@@ -51,18 +69,18 @@ const unknown = (script: string, path: string): Diagnostic[] => {
   ]
 }
 
-export const viewLint = (card: Card): Diagnostic[] =>
+export const viewLint = (card: Card, compiled: CompiledState): Diagnostic[] =>
   (card.views ?? []).flatMap((view) => {
     const path = `views.${view.id}`
     const out = [...view.html.matchAll(INLINE)].flatMap(([, attrs, body]) => {
       const type = /\stype\s*=\s*["']?([^\s"';]+)/i.exec(attrs)?.[1]
       return type && !/^(?:module|(?:application|text)\/(?:java|ecma)script)$/i.test(type)
         ? []
-        : unknown(body, `${path}.html`)
+        : unknown(body, `${path}.html`, compiled)
     })
     if (!view.script) return out
     try {
-      out.push(...unknown(transpileViewScript(view.script), `${path}.script`))
+      out.push(...unknown(transpileViewScript(view.script), `${path}.script`, compiled))
     } catch (err) {
       out.push({
         rule: "bad-view",

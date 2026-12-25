@@ -684,7 +684,13 @@ const run = async () => {
 
   // Switch back to Tab 1 to test conflict / reread / preview / Back / Escape / export / delete
   await press("卡面与开场")
-  const elsewhere = { ...last(), title: "终端装的", guard: ["不替玩家说话"] }
+  put({ ...last(), title: "终端装的", guard: ["不替玩家说话"] })
+  await press("一句话简介")
+  await type("一句话简介", "本地摘要")
+  await press("关闭")
+  await settled()
+  check(last().summary === "本地摘要" && last().title === "终端装的", "independent edits merge on retry")
+  const elsewhere = { ...last(), summary: "外部摘要" }
   put(elsewhere)
   const stood = saves.length
   await press("一句话简介")
@@ -714,8 +720,7 @@ const run = async () => {
   await press("卡面与开场")
   check(
     await until(
-      () =>
-        fields("卡片名")[0]?.value === "终端装的" && flat(key("一句话简介")?.innerText) === "一句话简介" && !unsaved(),
+      () => fields("卡片名")[0]?.value === "终端装的" && !unsaved() && held.get("made")?.summary === "外部摘要",
     ),
     `read again, the page is the shelf's card: ${fields("卡片名")[0]?.value}`,
   )

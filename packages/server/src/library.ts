@@ -423,7 +423,7 @@ export const library = ({
       /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
        *  leaves the mark as it is. A pack's id may not be a rank's name: `from` says which row an item came from; nor
        *  `base` or `harness`, the ranks of libraries before (sqlite-overlay.ts). */
-      put: (value: unknown): (Layer & { default?: true })[] => {
+      put: (value: unknown, rev?: string): (Layer & { default?: true })[] => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
         const id = "id" in rest ? rest.id : undefined
         const existing = typeof id === "string" && !Schema.is(PackId)(id) && data.packs.get(id) !== undefined
@@ -432,7 +432,7 @@ export const library = ({
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
-        return data.packs.putAndList(r, mark)
+        return data.packs.putAndList(r, mark, rev)
       },
       /** A settings copy with its own checkpoint. */
       fork: (source: string, fallbackName?: string) =>

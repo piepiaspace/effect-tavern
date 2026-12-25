@@ -1,3 +1,4 @@
+import { asV43 } from "./v34.ts"
 import { test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/data.ts) in memory and on disk: a story's store is log.ts's Store, written change by change and read
@@ -351,6 +352,7 @@ test("an early v35 library gains receipts, drafts and outside permissions withou
     const story = seed.stories.create(card)
     seed.close()
     const db = new Database(file)
+    asV43(db)
     db.exec("drop table mutation_receipt; drop table card_draft; drop table outside; pragma user_version=35")
     db.close()
     open(file).close()
@@ -481,6 +483,7 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
   const db = new Database(":memory:")
   try {
     upgrade(db, 0)
+    asV43(db)
     db.exec(`pragma user_version = 37;
       insert into story (id, card, updated, policy) values
         (1, 'card', 0, '{"lookup":true,"dream":false,"offstage":true}'), (2, 'card', 0, null);
@@ -533,6 +536,7 @@ test("v42 removes language model targets and preserves dedicated decision settin
     const db = new Database(":memory:")
     try {
       upgrade(db, 0)
+      asV43(db)
       db.exec("pragma user_version = 41")
       db.query("insert into decision values (1, ?)").run(JSON.stringify(legacy))
       upgrade(db, 41)
@@ -551,6 +555,7 @@ test("v41 gives the reply back to the narrator and keeps polish's take beside it
   const db = new Database(":memory:")
   try {
     upgrade(db, 0)
+    asV43(db)
     db.exec("pragma user_version = 40; insert into story (id, card, updated) values (1, 'card', 0)")
     const thought = { type: "reasoning", text: "想", providerOptions: { p: { signature: "s" } } }
     const plain = { reply: [thought, { type: "text", text: "没润色过" }] }
@@ -584,6 +589,7 @@ test("v39 restores the frozen plan stored as text by v38", () => {
   const db = new Database(":memory:")
   try {
     upgrade(db, 0)
+    asV43(db)
     db.exec("pragma user_version = 38; insert into story (id, card, updated) values (1, 'card', 0)")
     const modes = { lookup: "direct", narrate: "direct", polish: "off", record: "off", theater: "off" }
     const plans = [

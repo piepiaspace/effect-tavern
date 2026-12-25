@@ -13,8 +13,6 @@ import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // from its first save on. A save names the revision it was written from: the workshop holds a card while its author
 // types, and a card that changed under it meanwhile (an install from a terminal, another window) is `card-changed`,
 // never overwritten by a page that has not seen it.
-import { sha1 } from "@noble/hashes/legacy.js"
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import type { CardRow, Origin } from "@effect-tavern/runtime/src/library.ts"
@@ -30,11 +28,13 @@ import {
   type ReadSource,
 } from "@effect-tavern/runtime/src/bundle.ts"
 import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
-import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
+import { hashBytes, normalizedAsset, revisionHash, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { leasedMediaCas, memoryMediaCas, sliceBytes, type LeasedMediaCas, type MediaCas } from "./media-cas.ts"
-import type { MediaRow } from "./sqlite-media.ts"
+import type { PutMedia, MediaRow } from "./sqlite-media.ts"
 import type { CardWritten } from "./sqlite-cards.ts"
-import type { Step } from "./sqlite-batch.ts"
+import { openSteps } from "./sqlite-writes.ts"
+import type { CardDraft } from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { requireRow, type Step } from "./sqlite-batch.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { preparedCache } from "./prepared-cache.ts"
 
@@ -69,7 +69,6 @@ const checkedCard = (value: unknown, preparePure?: (source: string) => PureInvok
   if (!card || errors.length) throw invalidCard(errors)
   return card
 }
-const hashJson = (json: string): string => bytesToHex(sha1(utf8ToBytes(json)))
 /** A bundle that cannot be read is the card's fault, by the gate's words; one too large is the wire's `too-large`. */
 const bundleRefusal = (e: BundleError) =>
   e.reason === "too-large"
@@ -100,7 +99,7 @@ const parsedCard = (input: unknown, preparePure?: (source: string) => PureInvoke
     }
   return checkedCard(value, preparePure)
 }
-const cardRevision = (stored: unknown): string => hashJson(JSON.stringify(stored))
+const cardRevision = (stored: unknown): string => revisionHash(normalizedAsset("card", stored))
 
 export const shelf = (
   data: Data,
@@ -151,7 +150,7 @@ export const shelf = (
     return { rows, prepared: cache.get(id) ?? (json === undefined ? prepared(id) : stored(id, json)) }
   }
   const get = (id: CardId): Card => prepared(id).card
-  const rev = (id: string): string => cardRevision(data.cards.get(id))
+  const rev = (id: string): string => cardRevision({ ...(data.cards.get(id) as object), id })
   /** A card through the gate, prepared once: its facets go beside the json, and the prepared form is kept, weighed by
    *  the json the write stored. The shelf row as written; none when the write lost to a concurrent one. */
   const write = (card: Card, store: (facets: Facets) => CardWritten | undefined): CardRow | undefined => {
@@ -168,8 +167,9 @@ export const shelf = (
     origin: Origin,
     anchor = true,
     preJson?: string,
-    media?: readonly MediaRow[] | "checkpoint",
-  ): CardRow => write(card, (f) => data.cards.put(card, f, origin, anchor, preJson, media))!
+    media?: PutMedia,
+    guard?: Step[],
+  ): CardRow => write(card, (f) => data.cards.put(card, f, origin, anchor, preJson, media, guard))!
   /** What an install may write over: an id already here only when the caller says so. */
   const admit = (card: Card, replace: boolean) => {
     if (!replace && row(card.id))
@@ -200,11 +200,12 @@ export const shelf = (
     anchor = true,
     gc = true,
     preJson?: string,
-    media?: readonly MediaRow[] | "checkpoint",
+    media?: PutMedia,
+    guard?: Step[],
   ): { card: CardRow; cards: CardRow[] } => {
     let cards!: CardRow[]
     const cardRow = write(card, (f) => {
-      const res = data.cards.putWithList(card, f, origin, anchor, gc, preJson, media)
+      const res = data.cards.putWithList(card, f, origin, anchor, gc, preJson, media, guard)
       cards = res.cards
       return res.written
     })!
@@ -263,7 +264,7 @@ export const shelf = (
     let raw: Record<string, unknown> | undefined
     const getRaw = () => (raw ??= JSON.parse(saved.json) as Record<string, unknown>)
     let currentRev: string | undefined
-    const getCurrentRev = () => (currentRev ??= cardRevision(getRaw()))
+    const getCurrentRev = () => (currentRev ??= cardRevision({ ...getRaw(), id }))
     if (was !== undefined && was !== getCurrentRev())
       throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
     const card = checkedCard(value, preparePure)
@@ -290,12 +291,21 @@ export const shelf = (
       return { card: had, rev: getCurrentRev(), cards: withList ? data.cards.list() : [] }
     }
     const nextOrigin = origin.via === "workshop" ? origin : { ...origin, edited: true }
-    const nextRev = hashJson(nextJson)
+    const guard = [
+      requireRow(
+        "card-changed",
+        "select 1 from card where id=? and json=? and origin is ?",
+        id,
+        saved.json,
+        saved.origin,
+      ),
+    ]
+    const nextRev = cardRevision(card)
     if (withList) {
-      const res = putWithList(card, nextOrigin, false, false, nextJson)
+      const res = putWithList(card, nextOrigin, false, false, nextJson, undefined, guard)
       return { card: res.card, rev: nextRev, cards: res.cards }
     }
-    return { card: put(card, nextOrigin, false, nextJson), rev: nextRev, cards: [] }
+    return { card: put(card, nextOrigin, false, nextJson, undefined, guard), rev: nextRev, cards: [] }
   }
   return {
     /** The card of `id` changed by `change`, through the gate, retried over a concurrent write; the row as it now
@@ -338,14 +348,18 @@ export const shelf = (
     /** The bytes of the prepared cards no live session holds (prepared-cache.ts). */
     inactiveBytes: cache.inactiveBytes,
     revision: rev,
-    revisionOf: cardRevision,
+
     /** A revert: the anchor's card, and its files with it. */
-    restore: (value: unknown, origin: Origin) =>
-      put(checkedCard(value, preparePure), origin, false, undefined, "checkpoint"),
+    restore: (value: unknown, origin: Origin, guard: Step[], anchor?: string) =>
+      put(checkedCard(value, preparePure), origin, false, undefined, anchor ? { anchor } : "checkpoint", guard),
     has: (id: string) => row(id) !== undefined,
     /** A card's text (YAML or JSON) or its value, onto the shelf as `origin` says it came. An id already here is
      *  `card-exists` unless `replace`: two authors may pick one id, and only the caller knows this is the same card again. */
-    install: (input: unknown, origin: Origin, { replace = false } = {}): CardRow => {
+    install: (
+      input: unknown,
+      origin: Origin,
+      { replace = false, draft, at = Date.now() }: { replace?: boolean; draft?: CardDraft; at?: number } = {},
+    ): CardRow => {
       const card = parsedCard(input, preparePure)
       admit(card, replace)
       const files = bundleAssetPaths(card.catalogs)
@@ -358,7 +372,19 @@ export const shelf = (
             message: `the card names its own file ${f}: install it from its folder or a .zip`,
           })),
         )
-      return put(card, origin, true, undefined, [])
+      return put(
+        card,
+        origin,
+        true,
+        undefined,
+        [],
+        draft
+          ? [
+              requireRow("card-exists", "select 1 where not exists(select 1 from card where id=?)", card.id),
+              ...openSteps(draft, card.id, at),
+            ]
+          : [],
+      )
     },
     /** A card from a source that may carry files (runtime bundle.ts: a folder, a .zip, a text): its text through the
      *  gate, then every bundle file it names checked and stored under in-flight leases, then the card and its files
@@ -428,7 +454,7 @@ export const shelf = (
       const saved = data.cards.snapshot(id)
       if (!saved) throw noCard(id)
       const p = cache.get(id) ?? stored(id, saved.json)
-      return { card: p.card, rev: cardRevision(JSON.parse(saved.json)) }
+      return { card: p.card, rev: cardRevision({ ...JSON.parse(saved.json), id }) }
     },
     /** The workshop's save: the card whole, through the gate, over the card of this id. A card that arrived from
      *  elsewhere keeps where it came from and is marked `edited`; one that began here is the workshop's. A save that

@@ -1,3 +1,4 @@
+import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -143,7 +144,7 @@ test("Installation-level checkpoints through the wire, without a story header", 
   assert.equal(stale.status, 409)
   assert.equal((await stale.json()).rev, revision.rev)
   await apply("card", id, "revert")
-  assert.deepEqual(l.cards.get(id), original)
+  assert.deepEqual(l.cards.get(id), normalizedAsset("card", original))
   assert.equal(l.cards.list().find((c) => c.id === id)?.origin.edited, undefined)
   editCard("Accepted")
   await apply("card", id, "pin")

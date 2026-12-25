@@ -3,7 +3,7 @@
 // test/chat-writes.test.ts) run the same two scenarios. North-star task 2: a failed story call's incident chat reads the
 // frozen evidence and the settings (no key anywhere in what it read), proposes taking the hat off, the player approves on
 // the approval card (which shows the diff off the call's own input), the receipt lands on the tool call's fact, an undo
-// by the player's hand puts the hat back, and an undo after a manual edit is refused. Task 3: a card drafted with an
+// by the player's hand puts the hat back, and an independent manual edit survives undo. Task 3: a card drafted with an
 // error is refused with its diagnostics, repaired, validated, drafted, and the draft stands ready to open; an edit of a
 // shelved card is drafted as changes at pointers into the card as read, entries named by their ids.
 import { it } from "@effect/vitest"
@@ -82,7 +82,11 @@ export interface OpenedWrites {
   readonly conversation: StoryId
   readonly ports: WritePorts
   readonly manual: (target: TargetRef, value: Schema.Json) => void
-  readonly install: (card: Schema.Json) => Effect.Effect<string>
+  readonly install: (
+    card: Schema.Json,
+    draft: import("../src/catalog/writes.ts").CardDraft,
+    at: number,
+  ) => Effect.Effect<string>
 }
 
 const scripted = (script: (o: FakeCall, n: number) => FakeReply) => {
@@ -218,7 +222,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const again = yield* Effect.flip(undoReceipt("receipts.undo", owner(ports), receipt.id))
         assert.equal(again.code, "conflict")
 
-        // the same repair applied again, then the player changes the routing by hand: the undo would overwrite that
+        // the same repair applied again, then the player changes the routing by hand: the undo keeps the new model
         const ctx = owner(ports)
         const fresh = yield* ports.targets.read({ kind: "routing", id: ROUTING_ID })
         const second = yield* applyWrite("config.apply", ctx, {
@@ -226,11 +230,9 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
           revision: snapshotHash(fresh!.value),
         })
         manual({ kind: "routing", id: ROUTING_ID }, { default: { provider: "vendor", model: "spare" } })
-        const refused = yield* Effect.flip(undoReceipt("receipts.undo", ctx, second.receipt.id))
-        assert.equal(refused.code, "conflict")
-        assert.match(refused.message, /changed since this write/)
+        yield* undoReceipt("receipts.undo", ctx, second.receipt.id)
         const kept = yield* routing()
-        assert.deepEqual(kept, { default: { provider: "vendor", model: "spare" } })
+        assert.deepEqual(kept, { default: { provider: "vendor", model: "spare" }, hat: TOOL_HAT.id })
       }),
   )
 
@@ -348,15 +350,18 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
       assert.deepEqual(
         edit.changes?.filter((c) => c.path.startsWith("/fiction")),
         [
-          { path: "/fiction/1/text", before: "The wind rises.", after: text },
-          { path: "/fiction/2", before: VALID.fiction[2] },
+          { path: "/fiction/wind/text", before: "The wind rises.", after: text },
+          { path: "/fiction/sea", before: { ...VALID.fiction[2], enabled: true } },
         ],
       )
       const edited = yield* openDraft(owner(ports), edit.draft.id, install)
       assert.ok(edited.receipt)
       assert.match(JSON.stringify(edited.receipt.changes), /torch bearer learns basic instructions/)
       const after = yield* ports.targets.read({ kind: "card", id: VALID.id })
-      assert.deepEqual((after!.value as { fiction: unknown[] }).fiction, [VALID.fiction[0], { id: "wind", text }])
+      assert.deepEqual((after!.value as { fiction: unknown[] }).fiction, [
+        { ...VALID.fiction[0], enabled: true },
+        { id: "wind", text, enabled: true },
+      ])
     }),
   )
 }

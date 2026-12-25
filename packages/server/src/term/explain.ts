@@ -97,6 +97,7 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "stale-revision":
     case "no-card":
     case "card-exists":
+    case "asset-changed":
     case "card-changed":
     case "no-depot":
     case "depot-is-card":

@@ -153,6 +153,7 @@ export const en: Table = {
       kept: "The writing packs in the library were left as they were.",
     }
   },
+  "asset-changed": () => ({ what: "Settings changed elsewhere", next: "Reload them and edit again." }),
   "card-changed": () => ({
     what: "The card was changed elsewhere",
     next: "Reread the card, then make the change again.",

@@ -1,11 +1,14 @@
+import { CardId, HatId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 // The catalog's writes for the player's own hands (#352 M3): the receipts a write left, listed by conversation or by
 // target and undone without a model, and the card drafts a model or an outside agent made, read whole, opened in the
 // workshop or thrown away. Every door runs the catalog's own mechanism (runtime catalog/writes.ts, drafts.ts) with the
 // owner's hands on the host's ports: "open in workshop" is this host action, never a catalog operation, so no caller
 // but the player puts a draft on the shelf. A new card opens under its own id, or a fresh one when the shelf now holds
-// a card of that id; an edit opens over the card it was drafted from under a receipt, refused when that card moved.
+// a card of that id; an edit opens over the card it was drafted from under a receipt, merging independent changes.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import type { CardDraft } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
@@ -21,6 +24,7 @@ import { Effect, Schema } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { InvalidRequest, Refused } from "./errors.ts"
+import { routeId } from "./request-input.ts"
 import type { Library } from "./library.ts"
 
 type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
@@ -49,17 +53,17 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
     Effect.runPromise(lib.sandbox ? Effect.provideService(e, CodeSandbox, lib.sandbox) : e)
   const ports = () => writePorts("receipts.list", ctx)
   /** A new card onto the shelf as the workshop's: under a fresh id when its own is taken now. */
-  const install = (card: Schema.Json) =>
+  const install = (card: Schema.Json, draft: CardDraft, at: number) =>
     Effect.try({
       try: () => {
         try {
-          return lib.cards.install(card, { via: "workshop" }).id
+          return lib.cards.install(card, { via: "workshop" }, { draft, at }).id
         } catch (e) {
           if (!(e instanceof Refused && e.code === "card-exists")) throw e
           let id: string
           do id = `card-${crypto.randomUUID().slice(0, 8)}`
           while (lib.cards.list().some((c) => c.id === id))
-          return lib.cards.install({ ...(card as object), id }, { via: "workshop" }).id
+          return lib.cards.install({ ...(card as object), id }, { via: "workshop" }, { draft, at }).id
         }
       },
       catch: (e) =>
@@ -117,9 +121,9 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
           return found && (yield* receiptView(p, found))
         }),
       ),
-    undo: (id: string) =>
+    undo: (id: string, segment = false) =>
       run(
-        undoReceipt("receipts.undo", ctx, id).pipe(
+        undoReceipt("receipts.undo", ctx, id, segment).pipe(
           Effect.tap(({ receipt }) => lib.outside.live.announce([{ kind: receipt.targetKind, id: receipt.targetId }])),
         ),
       ),
@@ -166,6 +170,7 @@ export const writesDoors = (lib: Library, reply: Reply) => {
         reply(async () => (await w.receipt(params.id)) ?? notFound(`no receipt ${params.id}`)),
       )
       .handle("undo", ({ params }) => reply(() => w.undo(params.id)))
+      .handle("undoSegment", ({ params }) => reply(() => w.undo(params.id, true)))
       .handle("drafts", ({ query }) => reply(() => w.drafts(query)))
       .handle("draft", ({ params }) =>
         reply(async () => (await w.draft(params.id)) ?? notFound(`no draft ${params.id}`)),
@@ -173,6 +178,51 @@ export const writesDoors = (lib: Library, reply: Reply) => {
       .handle("openDraft", ({ params }) => reply(() => w.open(params.id)))
       .handle("discardDraft", ({ params }) =>
         reply(async () => ((await w.discard(params.id)) ? { ok: true as const } : notFound(`no draft ${params.id}`))),
+      ),
+  )
+}
+
+export const checkpointDoors = (lib: Library, reply: Reply) => {
+  const checkpointTarget = (rawKind: string, rawId: string) => {
+    if (!Schema.is(CheckpointKind)(rawKind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
+    const id = routeId(
+      { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[rawKind],
+      rawId,
+      { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[rawKind],
+    )
+    return { kind: rawKind, id }
+  }
+
+  const target = (p: { kind: string; id: string }) => {
+    const { kind, id } = checkpointTarget(p.kind, p.id)
+    return [kind, id] as const
+  }
+  const cp = lib.checkpoints
+  return HttpApiBuilder.group(TavernApi, "checkpoints", (h) =>
+    h
+      .handle("anchors", ({ params }) => reply(() => cp.anchors(...target(params))))
+      .handle("anchor", ({ params }) => reply(() => cp.anchor(...target(params), params.anchor)))
+      .handle("createAnchor", ({ params, payload }) =>
+        reply(() => cp.createAnchor(...target(params), payload.name, payload.rev)),
+      )
+      .handle("renameAnchor", ({ params, payload }) =>
+        reply(() => cp.renameAnchor(...target(params), params.anchor, payload.name)),
+      )
+      .handle("deleteAnchor", ({ params }) => reply(() => cp.deleteAnchor(...target(params), params.anchor)))
+      .handle("restoreAnchor", ({ params, payload }) =>
+        reply(() => cp.restoreAnchor(...target(params), params.anchor, payload.rev)),
+      )
+      .handle("get", ({ params }) =>
+        reply(() => {
+          const { kind, id } = checkpointTarget(params.kind, params.id)
+          return lib.checkpoints.get(kind, id)
+        }),
+      )
+      .handle("mutate", ({ params, payload }) =>
+        reply(() => {
+          const { kind, id } = checkpointTarget(params.kind, params.id)
+          return lib.checkpoints.mutate(kind, id, payload)
+        }),
       ),
   )
 }

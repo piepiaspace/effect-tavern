@@ -352,13 +352,15 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       list: listHats,
       /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
        *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
-      put: (h: Hat): Hat[] => {
+      put: (h: Hat, rev?: string): Hat[] => {
         const existing = data.hats.list()
         const hat = checkedHat(
           h,
           Schema.is(HatId)(h.id) || !existing.some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
         )
-        return data.hats.putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }).map(normalizeHatDelivery)
+        return data.hats
+          .putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }, rev)
+          .map(normalizeHatDelivery)
       },
       del: (id: string) => {
         data.hats.del(id)
@@ -391,8 +393,8 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       get: data.providers.get,
       /** Written; a routing pair on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
        *  switched back on). */
-      put: (p: Provider) => {
-        data.providers.put(p)
+      put: (p: Provider, rev?: string) => {
+        data.providers.put(p, rev)
         prune((pair) => pair.provider !== p.id || p.models.some((m) => m.id === pair.model))
       },
       /** Gone, and from the routing: a stage that ran on it follows the default again, or the environment's model. */

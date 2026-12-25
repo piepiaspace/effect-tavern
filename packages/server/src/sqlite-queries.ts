@@ -33,18 +33,29 @@ export const CHAT_LIST_BOUND = `${CHAT_LIST_COLS} and s.id = (select max(id) fro
 /** The free chat a batch has just created (sqlite-tool-refs.ts `NEW_CHAT`). */
 export const CHAT_LIST_NEWEST = `${CHAT_LIST_COLS} and s.id = (select max(id) from story)`
 
+const unreferenced = (...tables: string[]) =>
+  tables.map((t) => `not exists (select 1 from ${t} where hash = blob.hash)`).join(" and ")
 /** What kept a blob before v28 gave notes their own edge: the migrations below it, and the doctor on such a file. */
-export const unreachableBeforeNotes =
-  "not exists (select 1 from checkpoint where hash = blob.hash) and not exists (select 1 from call_ref where hash = blob.hash)"
+export const unreachableBeforeNotes = unreferenced("checkpoint", "call_ref")
 /** What kept a blob before v35 gave a chat's large tool outputs and system prompts their edge (`tool_ref`). */
 export const unreachableBeforeToolRefs = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
 export const unreachableBeforeWrites = `${unreachableBeforeToolRefs} and not exists (select 1 from tool_ref where hash = blob.hash)`
 /** What keeps a blob: a checkpoint, a call, a note, a chat node, a receipt's before or after, a card draft (sqlite-writes.ts). */
-export const unreachable = `${unreachableBeforeWrites}
+export const unreachableBeforeAnchors = `${unreachableBeforeWrites}
   and not exists (select 1 from mutation_receipt where before_hash = blob.hash)
   and not exists (select 1 from mutation_receipt where after_hash = blob.hash)
   and not exists (select 1 from card_draft where hash = blob.hash)`
 
+export const unreachable = `${unreferenced("anchor", "call_ref", "note_ref", "tool_ref")}
+ and not exists (select 1 from mutation_receipt where before_hash=blob.hash)
+ and not exists (select 1 from mutation_receipt where after_hash=blob.hash)
+ and not exists (select 1 from card_draft where base_hash=blob.hash)
+ and not exists (select 1 from card_draft where head_hash=blob.hash)
+ and not exists (select 1 from card_draft_step where hash=blob.hash)`
+
+export const draftHashes = (where: string) => `select head_hash from card_draft where ${where}
+ union select base_hash from card_draft where base_hash is not null and ${where}
+ union select hash from card_draft_step where draft in (select id from card_draft where ${where})`
 export function gcSteps(pages = 64, unreachable_ = unreachable): Step[] {
   const steps: Step[] = [run(`delete from blob where ${unreachable_}`)]
   if (Number.isSafeInteger(pages) && pages > 0) steps.push({ mode: "exec", sql: `pragma incremental_vacuum(${pages})` })
@@ -78,7 +89,7 @@ export const gcFinishSteps = (pages = 64, unreachable_ = unreachable): Step[] =>
 }
 
 export const gcCheckpointCollector = (kind: string, id: string): Step =>
-  run("insert or ignore into temp._gc_cand(hash) select hash from checkpoint where kind=?1 and entity_id=?2", kind, id)
+  run("insert or ignore into temp._gc_cand(hash) select hash from anchor where kind=?1 and entity_id=?2", kind, id)
 
 export const gcTargetCollector = (kind: string, id: string): Step =>
   run(
@@ -86,7 +97,7 @@ export const gcTargetCollector = (kind: string, id: string): Step =>
       ? `insert or ignore into temp._gc_cand(hash)
          select before_hash from mutation_receipt where target_kind=?1 and target_id=?2
          union select after_hash from mutation_receipt where target_kind=?1 and target_id=?2
-         union select hash from card_draft where base_card=?2`
+         union ${draftHashes("base_card=?2")}`
       : `insert or ignore into temp._gc_cand(hash)
          select before_hash from mutation_receipt where target_kind=?1 and target_id=?2
          union select after_hash from mutation_receipt where target_kind=?1 and target_id=?2`,
@@ -100,7 +111,7 @@ export const gcStoryCollector = (story: number): Step =>
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story=?1
      union select hash from note_ref where story=?1
      union select hash from tool_ref where story=?1
-     union select hash from card_draft where conversation=?1`,
+     union ${draftHashes("conversation=?1")}`,
     story,
   )
 
@@ -113,7 +124,7 @@ export const gcStoriesCollector = (idsJson: string, kind: "story" | "chat", card
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
      union select hash from note_ref where story in (select id from doomed)
      union select hash from tool_ref where story in (select id from doomed)
-     union select hash from card_draft where conversation in (select id from doomed)`,
+     union ${draftHashes("conversation in (select id from doomed)")}`,
     idsJson,
     kind,
     card,
@@ -126,6 +137,6 @@ export const gcCardStoriesCollector = (card: string): Step =>
      select r.hash from call c join call_ref r on r.seq=c.seq where c.story in (select id from doomed)
      union select hash from note_ref where story in (select id from doomed)
      union select hash from tool_ref where story in (select id from doomed)
-     union select hash from card_draft where conversation in (select id from doomed)`,
+     union ${draftHashes("conversation in (select id from doomed)")}`,
     card,
   )

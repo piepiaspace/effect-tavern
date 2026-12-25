@@ -7,9 +7,10 @@
 // place) or withdrawn (`cards.discard`), while the player has not opened it and only by the writer that made it, in the
 // conversation it was made in: a draft writes nothing on the shelf, so taking one back needs nobody's word. The player
 // opens it (`openDraft`, the host's action behind its "open in workshop"): a new card goes onto the shelf as the
-// workshop's; an edit goes over the card it was drafted from, only while that card still stands at the revision the
-// draft names, and leaves a receipt that undoes it.
+// workshop's. An edit merges over the current card and leaves a receipt that undoes it.
 import { Clock, Effect, Option, Schema } from "effect"
+import { normalizedAsset } from "../storage.ts"
+import { threeWayMerge } from "./merge.ts"
 import { validateCard } from "../author.ts"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { CardId, ObjectId } from "../ids.ts"
@@ -25,7 +26,7 @@ import {
   type ReceiptView,
 } from "./receipt.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
-import { applied, CardDraft, receiptView, replaceTarget, writePorts } from "./writes.ts"
+import { type WritePorts, applied, CardDraft, receiptView, applyWrite, writePorts } from "./writes.ts"
 
 const refused = (op: "cards.list" | "cards.read" | "cards.draft" | "cards.discard", message: string) =>
   Effect.fail(new CapabilityError({ capability: "cards", code: "rejected", message: `${op}: ${message}` }))
@@ -101,22 +102,40 @@ export const cardsReadOp = /* @__PURE__ */ defineOp({
   name: "cards.read",
   title: "Read a card",
   description:
-    "Read a complete card as JSON by either shelf card id or draft id. Shelf reads include the revision required to draft edits.",
-  input: Schema.Struct({ card: Schema.optionalKey(CardId), draft: Schema.optionalKey(DraftId) }),
+    "Read a complete card as JSON by either shelf card id or draft id. Shelf reads include the revision required to draft edits. For your own draft, pass step to read a previous version and its diff.",
+  input: Schema.Struct({
+    card: Schema.optionalKey(CardId),
+    draft: Schema.optionalKey(DraftId),
+    step: Schema.optionalKey(Schema.Int),
+  }),
   output: Schema.Struct({
     card: Schema.Record(Schema.String, Schema.Json),
     revision: Schema.optionalKey(ObjectId),
     draft: Schema.optionalKey(DraftEntry),
+    steps: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ seq: Schema.Int, summary: Schema.String, createdAt: Schema.Int })),
+    ),
+    changes: Schema.optionalKey(Schema.Array(Change)),
   }),
   effects: {},
   tier: "direct",
-  run: ({ card, draft }, ctx) =>
+  run: ({ card, draft, step }, ctx) =>
     Effect.gen(function* () {
       if ((card === undefined) === (draft === undefined))
         return yield* refused("cards.read", "name a card on the shelf or a draft: one of the two")
       if (draft !== undefined) {
         const drafted = yield* readDraft("cards.read", ctx, draft)
-        return { card: drafted.card, draft: entryOf(drafted.draft) }
+        const result = { card: drafted.card, draft: entryOf(drafted.draft) }
+        if (notTheirs(drafted.draft, ctx))
+          return step === undefined ? result : yield* refused("cards.read", "private draft step")
+        const ports = yield* writePorts("cards.read", ctx)
+        const steps = yield* ports.drafts.steps(draft)
+        if (step === undefined)
+          return { ...result, steps: steps.map(({ seq, summary, createdAt }) => ({ seq, summary, createdAt })) }
+        const chosen = steps.find((s) => s.seq === step)
+        const card = chosen && (yield* ports.blob(chosen.hash))
+        if (!isCard(card)) return yield* refused("cards.read", "unknown draft step")
+        return { ...result, card, changes: diffValues(card, drafted.card) }
       }
       const ports = yield* writePorts("cards.read", ctx)
       const shelved = yield* ports.targets.read({ kind: "card", id: card! })
@@ -136,13 +155,14 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
   name: "cards.draft",
   title: "Draft a card for the workshop",
   description:
-    "Save a validated workshop draft with a summary. Supply a complete new card, edit a shelf card at its revision with JSON Pointers, or replace your unopened draft here. Validation errors prevent saving and only the player opening a draft changes the shelf.",
+    "Save a validated workshop draft with a summary. Supply a complete new card, edit a shelf card at its revision with JSON Pointers, or revise your unopened draft or restore it with edit.{draft,step}. Validation errors prevent saving and only the player opening a draft changes the shelf.",
   input: Schema.Struct({
     card: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     edit: Schema.optionalKey(
       Schema.Union([
         Schema.Struct({ card: CardId, revision: ObjectId, set: Sets }),
         Schema.Struct({ draft: DraftId, set: Sets }),
+        Schema.Struct({ draft: DraftId, step: Schema.Int }),
       ]),
     ),
     summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -193,11 +213,15 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
           refuse("edit.draft", why)
           return answer()
         }
-        from = yield* ports.blob(prior!.hash)
+        const hash =
+          "step" in edit ? (yield* ports.drafts.steps(edit.draft)).find((s) => s.seq === edit.step)?.hash : prior!.hash
+        if (!hash) return yield* refused("cards.draft", "unknown draft step")
+        from = yield* ports.blob(hash)
         base = prior!.base
       } else if (edit) base = { card: edit.card, revision: edit.revision }
       const at = prior ? "edit.draft" : "edit.card"
       const shelved = base ? yield* ports.targets.read({ kind: "card", id: base.card }) : undefined
+      let ancestor: Schema.Json | undefined
       if (base) {
         if (!shelved) {
           refuse(at, `no card ${base.card} is on the shelf: cards.list names the cards there`)
@@ -205,21 +229,26 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
         }
         const now = snapshotHash(shelved.value)
         if (now !== base.revision) {
-          if (prior)
-            refuse(at, `card ${base.card} changed since this draft was made: read it again and draft an edit of it`)
-          else refuse("edit.revision", `card ${base.card} stands at ${now} now: read it again and point into that`)
-          return answer()
+          ancestor = base.revision ? yield* ports.blob(base.revision) : undefined
+          if (!isCard(ancestor) || ancestor["id"] !== base.card) {
+            refuse(prior ? at : "edit.revision", `card ${base.card} stands at ${now} now: read it again`)
+            return answer()
+          }
+          base = { card: base.card, revision: now }
         }
-        from ??= shelved.value
+        from ??= ancestor ?? shelved.value
       }
       let raw: Json
       if (edit) {
-        const patched = yield* applied(
-          "cards.draft",
-          from,
-          edit.set.map(({ path, value }) => ({ path, to: value })),
-          (i, message) => refuse(`edit.set.${i}`, message),
-        )
+        const patched =
+          "step" in edit
+            ? from
+            : yield* applied(
+                "cards.draft",
+                from,
+                edit.set.map(({ path, value }) => ({ path, to: value })),
+                (i, message) => refuse(`edit.set.${i}`, message),
+              )
         if (problems.length) return answer()
         if (!isCard(patched)) {
           refuse("edit.set", "the edit leaves no card: a card is an object")
@@ -227,6 +256,15 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
         }
         raw = patched
       } else raw = whole!
+      if (ancestor !== undefined && shelved) {
+        const merged = threeWayMerge(ancestor, shelved.value, raw)
+        if (!merged.ok) {
+          for (const c of merged.conflicts) refuse(c.path, c.kind)
+          return answer()
+        }
+        if (!isCard(merged.value)) return yield* refused("cards.draft", "expected a card")
+        raw = merged.value
+      }
       // an edit keeps its card's id; a new card, drafted whole or revised, may not take one the shelf holds
       const keep = prior?.card ?? base?.card
       const id = keep ?? (typeof raw["id"] === "string" ? raw["id"] : undefined)
@@ -247,7 +285,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
         refuse("edit.set", `an edit keeps the card's id ${keep}: draft a new card to give it another`)
       if (taken)
         refuse("id", `a card ${id} is on the shelf: to change it, draft an edit of it; for a new card, give another id`)
-      const value = card as unknown as Schema.Json
+      const value = normalizedAsset("card", card)
       const changes = shelved && card ? diffValues(shelved.value, value) : undefined
       if (card && (prior ? snapshotHash(value) === prior.hash : changes?.length === 0))
         refuse("edit.set", "the edit changes nothing")
@@ -264,8 +302,13 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
         ...(ctx.callId !== undefined && { callId: ctx.callId }),
         createdAt: yield* Clock.currentTimeMillis,
       }
-      yield* ports.drafts.put(draft, value)
-      if (prior) yield* ports.drafts.discard(prior.id)
+      yield* ports.drafts
+        .put(draft, value, shelved?.value, prior)
+        .pipe(
+          Effect.mapError(
+            () => new CapabilityError({ capability: "cards", code: "conflict", message: "draft or shelf changed" }),
+          ),
+        )
       return { ...answer(), draft, ...(changes && { changes }), ...(prior && { replaced: prior.id }) }
     }),
 })
@@ -291,12 +334,13 @@ export const cardsDiscardOp = /* @__PURE__ */ defineOp({
 })
 
 /** A draft as the workshop reads it before opening it: the draft, the card whole, and for an edit what it changes on
- *  the card as the shelf holds it now and whether that card still stands where the draft was made (`stale`: opening it
- *  is refused). Everything a client draws, in one answer. */
+ *  the card as the shelf holds it now. A conflict or a failed validation makes the draft stale. */
 export interface DraftView {
   readonly draft: CardDraft
   readonly card: Schema.Json
   readonly changes?: readonly Change[]
+  readonly conflicts?: readonly { path: string; kind: string }[]
+  readonly diagnostics?: readonly (typeof Diagnostic.Type)[]
   readonly stale?: boolean
 }
 /** A draft opened: the card it became on the shelf, and for an edit the receipt that undoes it. */
@@ -313,14 +357,32 @@ export const draftView = (ctx: OpContext, id: string): Effect.Effect<DraftView |
     if (!draft) return undefined
     const card = yield* ports.blob(draft.hash)
     const shelved = draft.base ? yield* ports.targets.read({ kind: "card", id: draft.base.card }) : undefined
+    if (!draft.base) return { draft, card: card ?? null }
+    if (!shelved || card === undefined) return { draft, card: card ?? null, stale: true }
+    const merged = yield* rebase(ports, draft.base.revision, shelved.value, card)
+    const candidate = merged.ok ? merged.value : card
+    const sandbox = yield* Effect.serviceOption(CodeSandbox)
+    const diagnostics =
+      merged.ok && draft.base.revision !== snapshotHash(shelved.value)
+        ? validateCard(candidate, Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined)
+            .diagnostics
+        : []
     return {
       draft,
-      card: card ?? null,
-      ...(shelved && {
-        changes: diffValues(shelved.value, card),
-        stale: snapshotHash(shelved.value) !== draft.base!.revision,
-      }),
+      card: candidate,
+      changes: diffValues(shelved.value, candidate),
+      stale: !merged.ok || diagnostics.some((d) => d.level === "error"),
+      ...(diagnostics.length && { diagnostics }),
+      ...(!merged.ok && { conflicts: merged.conflicts }),
     }
+  })
+
+const rebase = (ports: WritePorts, revision: ObjectId | null, current: Schema.Json, card: Schema.Json) =>
+  Effect.gen(function* () {
+    if (snapshotHash(current) === revision) return { ok: true, value: card } as const
+    const base = revision ? yield* ports.blob(revision) : undefined
+    if (base === undefined) return { ok: false, conflicts: [{ path: "", kind: "missing-base" }] } as const
+    return threeWayMerge(base, current, card)
   })
 
 const OPEN = "cards.openDraft"
@@ -331,7 +393,7 @@ const OPEN = "cards.openDraft"
 export const openDraft = (
   ctx: OpContext,
   id: string,
-  install: (card: Schema.Json) => Effect.Effect<string, CapabilityError>,
+  install: (card: Schema.Json, draft: CardDraft, at: number) => Effect.Effect<string, CapabilityError>,
 ): Effect.Effect<OpenedDraft, CapabilityError> =>
   Effect.gen(function* () {
     const ports = yield* writePorts(OPEN, ctx)
@@ -344,17 +406,32 @@ export const openDraft = (
     const card = yield* ports.blob(draft.hash)
     if (card === undefined) return yield* fail("unavailable", `the card of draft ${id} is not kept`)
     let receipt: ReceiptView | undefined
+    const at = yield* Clock.currentTimeMillis
     let opened: string
     if (draft.base) {
       const target = { kind: "card" as const, id: draft.base.card }
-      const done = yield* replaceTarget(OPEN, ctx, target, draft.base.revision, card, draft.summary)
+      const shelved = yield* ports.targets.read(target)
+      if (!shelved) return yield* fail("conflict", "card is gone")
+      const merged = yield* rebase(ports, draft.base.revision, shelved.value, card)
+      if (!merged.ok)
+        return yield* fail("conflict", `card changed: ${merged.conflicts.map((c) => c.kind + " " + c.path).join(", ")}`)
+      const done = yield* applyWrite(
+        OPEN,
+        { ...ctx, ...(draft.conversation !== undefined && { conversation: draft.conversation }) },
+        {
+          target,
+          revision: snapshotHash(shelved.value),
+          changes: [{ path: "", from: shelved.value, to: merged.value }],
+          summary: draft.summary,
+        },
+        draft,
+      )
       receipt = yield* receiptView(ports, done.receipt)
       opened = draft.base.card
     } else {
       yield* assertNoCredentialOverlap(OPEN, card, undefined, false)
-      opened = yield* install(card)
+      opened = yield* install(card, draft, at)
     }
-    const at = yield* Clock.currentTimeMillis
-    yield* ports.drafts.opened(id, opened, at)
+
     return { draft: { ...draft, openedAt: at, openedCard: opened }, card: opened, ...(receipt && { receipt }) }
   })
