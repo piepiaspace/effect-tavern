@@ -140,6 +140,7 @@ export const CapabilityName = Schema.Literals([
   "divert",
   "docs",
   "cards",
+  "attachments",
   "diagnostics",
   "config",
   "receipts",

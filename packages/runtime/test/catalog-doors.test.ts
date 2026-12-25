@@ -8,6 +8,7 @@ import { catalogDoors } from "../src/catalog/codemode.ts"
 import { declare } from "../src/catalog/declarations.ts"
 import { execute } from "../src/catalog/execute.ts"
 import { catalog, ops } from "../src/catalog/registry.ts"
+import { ObjectId } from "../src/ids.ts"
 import { opsFor } from "../src/catalog/surfaces.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 
@@ -233,6 +234,33 @@ describe("catalog doors", () => {
         value: { code: "rejected", message: "world.holds:" },
         calls: [{ name: "world.holds", status: "error" }],
       })
+    }),
+  )
+
+  it.effect("code.run can read and unroll only attachments lent by its conversation port", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify({ spec: "chara_card_v2", data: { name: "猫", first_mes: "你好" } })
+      const hash = ObjectId.make("a".repeat(64))
+      const scoped = {
+        ...owner,
+        ports: {
+          attachments: {
+            list: () =>
+              Effect.succeed([
+                { hash, name: "cat.json", mediaType: "application/json", bytes: body.length, preview: body },
+              ]),
+            read: (asked: ObjectId) => Effect.succeed(asked === hash ? body : undefined),
+          },
+        },
+      }
+      const result = yield* execute(
+        door("chat", "code.run"),
+        {
+          script: `const l = await host.attachments.list({}); const a = await host.attachments.read({ hash: "${hash}" }); const c = await host.cards.unroll({ hash: "${hash}", paths: ["/data/first_mes"] }); return { count: l.attachments.length, name: JSON.parse(a.text).data.name, text: c.blocks[0].text }`,
+        },
+        scoped,
+      ).pipe(sandbox)
+      expect(result.output).toMatchObject({ value: { count: 1, name: "猫", text: "你好" } })
     }),
   )
 })

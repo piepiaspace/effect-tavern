@@ -184,13 +184,14 @@ export const chatTools = (spec: {
   readonly grant: ChatIncidentGrant | undefined
   readonly signal: ChatSignal
   readonly read: (hash: ObjectId) => string | undefined
+  readonly attachments: NonNullable<OpPorts["attachments"]>
 }): Effect.Effect<Readonly<Record<string, LoopTool>>> => {
   const { catalog, foreign } = spec
   if (!catalog || (!spec.ops.length && !foreign.length)) return Effect.succeed({})
   const call = {
     authority: { kind: "scope" as const, scope: Effect.sync(spec.scope) },
     approvals: approvalsOf(spec.signal.ask, spec.enableAutoApply),
-    ports: catalog.ports,
+    ports: { ...catalog.ports, attachments: spec.attachments },
     ...(spec.grant && { incident: spec.grant }),
     ...(catalog.conversation !== undefined && { conversation: catalog.conversation }),
   }

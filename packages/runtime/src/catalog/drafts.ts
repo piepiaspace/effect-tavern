@@ -15,7 +15,7 @@ import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { CardId, ObjectId } from "../ids.ts"
 import { bundleAssetPaths } from "../media.ts"
 import { normalizedAsset } from "../storage.ts"
-import { Diagnostic, LogicExports, unchecked, verdict } from "./cards.ts"
+import { Diagnostic, LogicExports, moduleContracts, unchecked, verdict } from "./cards.ts"
 import { threeWayMerge } from "./merge.ts"
 import { defineOp, shelfPort, type OpContext } from "./op.ts"
 import {
@@ -173,6 +173,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
     errors: Schema.Int,
     warnings: Schema.Int,
     diagnostics: Schema.Array(Diagnostic),
+    contracts: Schema.Array(Schema.String),
     draft: Schema.optionalKey(CardDraft),
     /** For an edit of a shelved card (or a revised draft of one): what it changes on the card as shelved. */
     changes: Schema.optionalKey(Schema.Array(Change)),
@@ -202,8 +203,9 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
           "give card for a new card, or edit for a change of a card or a draft: one of the two",
         )
       const problems: (typeof Diagnostic.Type)[] = []
+      let contracts: string[] = []
       const refuse = (path: string, message: string) => problems.push({ rule: "draft", level: "error", path, message })
-      const answer = () => verdict(problems)
+      const answer = () => ({ ...verdict(problems), contracts })
       // what an edit is put on: a draft of the writer's own, as drafted, or a shelved card at the revision it names
       const prior = edit && "draft" in edit ? yield* ports.drafts.get(edit.draft) : undefined
       let from: Schema.Json | undefined
@@ -268,6 +270,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
         merged ? merged.value : value,
         Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined,
       )
+      contracts = moduleContracts(card)
       problems.push(...diagnostics, ...unchecked(card))
       yield* assertNoCredentialOverlap("cards.draft", { card: raw, summary }, (shelved ?? taken)?.value, false)
       if (card) {
@@ -305,7 +308,12 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
             }),
         ),
       )
-      return { ...answer(), draft, ...(changes && { changes }), ...(prior && { replaced: prior.id }) }
+      return {
+        ...answer(),
+        draft,
+        ...(changes && { changes }),
+        ...(prior && { replaced: prior.id }),
+      }
     }),
 })
 

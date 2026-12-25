@@ -3,12 +3,51 @@
 // the bodies it needs.
 import type { NodeId, ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
-import { attachmentExcerpt, utf8Bytes, type PromptInput, type TextAttachment } from "./prompt-input.ts"
+import { attachmentBytes, attachmentExcerpt, utf8Bytes, type PromptInput, type TextAttachment } from "./prompt-input.ts"
 import { Rejected } from "./rejected.ts"
 import { hashUtf8 } from "./storage.ts"
+import { chatTurnBlobHashes } from "./chat.ts"
+import type { ChatTurn } from "./chat.ts"
 
 /** Bodies by hash, all in one read; one that is not there is left out. */
 export type ReadBodies = (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
+
+export const scopedAttachments = <T extends { readonly input: PromptInput }>(
+  turns: readonly T[],
+  readBody: (hash: ObjectId) => string | undefined,
+) => {
+  const held = new Map<ObjectId, TextAttachment>()
+  for (const turn of turns) for (const a of turn.input.attachments ?? []) if (a.hash) held.set(a.hash, a)
+  return {
+    list: () =>
+      [...held].map(([hash, a]) => ({
+        hash,
+        name: a.name,
+        mediaType: a.mediaType,
+        bytes: a.byteLen ?? attachmentBytes(a),
+        preview: a.preview ?? attachmentExcerpt(a),
+      })),
+    read: (hash: ObjectId) => (held.has(hash) ? readBody(hash) : undefined),
+  }
+}
+
+export const scopedChatBodies = <T extends Log.Noded & Pick<ChatTurn, "input" | "steps" | "run">>(
+  turns: readonly T[],
+  pending: Map<ObjectId, string>,
+  read: ReadBodies,
+) => {
+  const attachments = scopedAttachments(turns, (hash) => pending.get(hash) ?? read([hash]).get(hash))
+  const outputs = new Set(turns.flatMap(chatTurnBlobHashes))
+  return {
+    attachments,
+    read: (hash: ObjectId) =>
+      pending.get(hash) ?? attachments.read(hash) ?? (outputs.has(hash) ? read([hash]).get(hash) : undefined),
+    keepOutput: (hash: ObjectId, body: string) => {
+      outputs.add(hash)
+      pending.set(hash, body)
+    },
+  }
+}
 
 const mapped = <T extends PromptInput>(input: T, f: (a: TextAttachment) => TextAttachment): T =>
   input.attachments?.length ? { ...input, attachments: input.attachments.map(f) } : input

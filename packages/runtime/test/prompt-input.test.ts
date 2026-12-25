@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import { fake, fakeText } from "@effect-tavern/provider"
-import { storedInput } from "../src/attachment-cas.ts"
+import { scopedAttachments, storedInput } from "../src/attachment-cas.ts"
 import { ChatInput, type ChatTurn } from "../src/chat.ts"
 import { chatRequest } from "../src/chat-request.ts"
 import { ModelId, NodeId, type ObjectId, ProviderId } from "../src/ids.ts"
@@ -113,6 +113,43 @@ test("past attachments go back whole while 64 KiB lasts, the newest first; one t
   assert.ok(omitted.includes("OLD xxx") && omitted.length < 1000)
   assert.ok(!read.includes(hashUtf8(large))) // never loaded only to be left out
   assert.ok(!lines("playground")[1].includes("read_with"))
+})
+
+test("Agent folds an oversized current attachment with its readable content hash while Playground keeps it whole", () => {
+  const text = "雪".repeat(12_000)
+  const base = {
+    format: "anthropic" as const,
+    ceiling: null,
+    path: [],
+    input: { text: "inspect", attachments: [{ name: "card.json", mediaType: "application/json" as const, text }] },
+    run: { provider: ProviderId.make("p"), model: ModelId.make("m"), hasSystemPrompt: false, windowCeiling: null },
+  }
+  const agent = chatRequest({ ...base, run: { ...base.run, mode: "agent" as const } }).messages.at(-1)!
+  const agentText = typeof agent.content === "string" ? agent.content : JSON.stringify(agent.content)
+  assert.match(agentText, new RegExp(`hash="${hashUtf8(text)}" omitted="true" read_with="read_output"`))
+  const playground = chatRequest(base).messages.at(-1)!
+  const playgroundText =
+    typeof playground.content === "string" ? playground.content : JSON.stringify(playground.content)
+  assert.ok(playgroundText.includes(text))
+})
+
+test("scoped attachment reads cannot see a blob absent from the supplied branch", () => {
+  const bodies = new Map<ObjectId, string>()
+  const stored = storedInput(
+    { text: "", attachments: [{ name: "held.json", mediaType: "application/json", text: '{"ok":true}' }] },
+    bodies,
+  )
+  const unrelated = hashUtf8("other conversation")
+  bodies.set(unrelated, "other conversation")
+  const turn = { input: stored }
+  const held = scopedAttachments([turn], (hash) => bodies.get(hash))
+  const hash = (stored.attachments[0] as TextAttachment).hash!
+  assert.equal(held.read(hash), '{"ok":true}')
+  assert.equal(held.read(unrelated), undefined)
+  assert.deepEqual(
+    held.list().map((item) => item.name),
+    ["held.json"],
+  )
 })
 
 test("a story's attachment reaches narration, record and theater whole, again on a swipe, and stays out of spoken history", async () => {

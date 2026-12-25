@@ -86,26 +86,24 @@ export const examples = (raw: string, user: string, char: string) => {
       const out: { role: "example_user" | "example_assistant"; text: string }[] = []
       let lines: string[] = []
       let speaker: "example_user" | "example_assistant" | undefined
+      let speakerPrefix = ""
       const flush = () => {
         if (!speaker) return
         out.push({
           role: speaker,
-          text: lines
-            .join("\n")
-            .replace(speaker === "example_user" ? `${user}:` : `${char}:`, "")
-            .trim(),
+          text: lines.join("\n").replace(speakerPrefix, "").trim(),
         })
         lines = []
       }
       for (const line of `<START>\n${block.trim()}\n`.split("\n").slice(1)) {
-        const next = line.startsWith(`${user}:`)
-          ? "example_user"
-          : line.startsWith(`${char}:`)
-            ? "example_assistant"
-            : undefined
-        if (next && next !== speaker) {
+        const prefix = [`${user}:`, "{{user}}:"].find((value) => line.startsWith(value))
+        const assistantPrefix = [`${char}:`, "{{char}}:"].find((value) => line.startsWith(value))
+        const next = prefix ? "example_user" : assistantPrefix ? "example_assistant" : undefined
+        const nextPrefix = prefix ?? assistantPrefix
+        if (next && (next !== speaker || nextPrefix !== speakerPrefix)) {
           flush()
           speaker = next
+          speakerPrefix = nextPrefix!
         }
         lines.push(line)
       }
@@ -119,6 +117,11 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
     throw new Error(`not a V2/V3 card (spec: ${card.spec ?? "none"}); V1 cards are not handled`)
   const data = card.data ?? {}
   const char = String(data.name ?? "")
+  const creatorNotes = [
+    { path: "/data/creator_notes", value: data.creator_notes },
+    { path: "/data/creatorcomment", value: data.creatorcomment },
+    { path: "/creatorcomment", value: card.creatorcomment },
+  ].find((candidate) => typeof candidate.value === "string" && candidate.value.trim())
   const macros = new Set<string>()
   const expand = (s: unknown) => {
     const raw = typeof s === "string" ? s : ""
@@ -212,15 +215,7 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
     ...((data.group_only_greetings ?? []) as unknown[]).flatMap((g, i) =>
       field(`group_only_greetings[${i}]`, g, `/data/group_only_greetings/${i}`),
     ),
-    ...field(
-      "creator_notes",
-      data.creator_notes ?? data.creatorcomment ?? card.creatorcomment,
-      data.creator_notes !== undefined
-        ? "/data/creator_notes"
-        : data.creatorcomment !== undefined
-          ? "/data/creatorcomment"
-          : "/creatorcomment",
-    ),
+    ...field("creator_notes", creatorNotes?.value, creatorNotes?.path),
     ...depth,
     ...field("post_history_instructions", data.post_history_instructions),
   ]

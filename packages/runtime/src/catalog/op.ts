@@ -10,7 +10,7 @@
 import { Cause, Effect, Schema } from "effect"
 import type { ChatIncidentGrant } from "../chat.ts"
 import type { Card } from "../card.ts"
-import type { CardId, StoryId } from "../ids.ts"
+import type { CardId, ObjectId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
 import type { LibraryChange } from "../outside.ts"
 import type { PreviewScene } from "../preview-request.ts"
@@ -70,6 +70,18 @@ export interface ShelfEntry {
 /** The host's stores, lent as narrow ports: each reads one thing, and none reads a secret. A port the host does not lend
  *  leaves the operation that needs it unavailable there. */
 export interface OpPorts {
+  readonly attachments?: {
+    readonly list: () => Effect.Effect<
+      readonly {
+        readonly hash: ObjectId
+        readonly name: string
+        readonly mediaType: string
+        readonly bytes: number
+        readonly preview: string
+      }[]
+    >
+    readonly read: (hash: ObjectId) => Effect.Effect<string | undefined>
+  }
   readonly cards?: {
     readonly read: (id: CardId) => Effect.Effect<ShelvedCard | undefined>
     readonly list: () => Effect.Effect<readonly ShelfEntry[]>

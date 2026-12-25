@@ -41,7 +41,7 @@ import {
   type ChatStreamEvent,
   type ChatTimeline,
 } from "./chat-protocol.ts"
-import { detach, externalizeInput } from "./attachment-cas.ts"
+import { detach, externalizeInput, scopedChatBodies } from "./attachment-cas.ts"
 import { type ChatModels, chatCallOptions, chatRequest, inheritedOf, runSnapshot } from "./chat-request.ts"
 import { filled } from "./prompt-input.ts"
 import { hatProtocol } from "./hat-messages.ts"
@@ -63,7 +63,6 @@ import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
 import type { ObjectId } from "./storage.ts"
-
 export type { ChatModels } from "./chat-request.ts"
 /** What a chat command's stream can fail with. */
 export type ChatError =
@@ -89,13 +88,10 @@ export type ChatEvent =
   | ChatCall
 type SessionSignal = ChatSignal & { readonly aborted?: () => boolean }
 type RunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
-
 /** A run nobody attends: no Stop comes, and a question is answered none. */
 const unattended: ChatSignal = { stopped: () => false, onStop: Effect.never, ask: () => Effect.succeedNone }
-
 /** A failed turn's fault as the node keeps it: no stack. */
 const kept = ({ stack: _stack, ...f }: Fault): Fault => f
-
 export const makeChatSession = ({
   store = createChatStore(),
   models,
@@ -146,7 +142,6 @@ export const makeChatSession = ({
   }
   /** A failed turn with nothing written and nothing after it: asked again, it is asked in place. */
   const again = (t: ChatTurn) => t.status === "failed" && !chatTurnWrote(t) && !Log.children(inner.log, t.id).length
-
   /** The turn a run command asks for, refused before anything is written when it cannot go: no line, a parent still
    *  running, no model, a broken connection, a missing hat, a protocol conflict. */
   const prepare = (command: RunCommand, onExchange: OnExchange) => {
@@ -211,7 +206,6 @@ export const makeChatSession = ({
     }
     return { node, inPlace, model, ops, foreign, grant, request, options: chatCallOptions(s, hat), blobs }
   }
-
   // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
   const prepared = new WeakMap<RunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
@@ -319,6 +313,7 @@ export const makeChatSession = ({
         )
         say(change)
       }
+      const bodyScope = scopedChatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
       const tools = yield* chatTools({
         enableAutoApply: () => patchSettings({ autoApply: true }),
         foreign: p.foreign,
@@ -330,14 +325,18 @@ export const makeChatSession = ({
         scope: () => (settings.mode !== "agent" ? "readonly" : settings.autoApply ? "admin" : "workspace"),
         grant: p.grant,
         signal,
-        read: (hash) => blobs.get(hash) ?? store.readBlobs([hash]).get(hash),
+        read: bodyScope.read,
+        attachments: {
+          list: () => Effect.succeed(bodyScope.attachments.list()),
+          read: (hash) => Effect.succeed(bodyScope.attachments.read(hash)),
+        },
       })
       const events = runToolLoop(p.model, p.request.messages, {
         tools,
         budget: { maxIdenticalToolSteps: 2 },
         call: p.options,
         stop: signal,
-        rewriteResult: chatResult({ put: (hash, text) => void blobs.set(hash, text) }),
+        rewriteResult: chatResult({ put: bodyScope.keepOutput }),
       })
       const exit = yield* Effect.exit(
         Stream.runForEach(events, (e) => Effect.sync(() => onLoop(e))).pipe(
@@ -364,7 +363,6 @@ export const makeChatSession = ({
       settle("failed", { fault: readFault(error ?? found.value), ...(error && { error }) })
       return yield* Effect.fail(error ?? found.value)
     })
-
   /** The writes that ask no model, at once. */
   const write = (command: Exclude<ChatCommand, RunCommand>): ChatStreamEvent => {
     switch (command.kind) {

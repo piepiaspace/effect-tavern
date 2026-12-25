@@ -61,13 +61,47 @@ describe("the card gate answers everything it can at once", () => {
     Effect.gen(function* () {
       const card = { id: "strip", ...keys }
       const plain = yield* cardsValidateOp.run({ card }, { surface: "chat", ports: {} })
-      expect(plain).toEqual({ ok: true, errors: 0, warnings: 0, diagnostics: [] })
+      expect(plain).toEqual({ ok: true, errors: 0, warnings: 0, diagnostics: [], contracts: [] })
       const view = { id: "hud", html: "<p id=x></p>", script: "document.getElementById('x')!.textContent = '1'" }
       const viewed = yield* cardsValidateOp.run({ card: { ...card, views: [view] } }, { surface: "chat", ports: {} })
       expect([viewed.ok, viewed.errors, viewed.warnings]).toEqual([true, 0, 0])
       expect(viewed.diagnostics).toEqual([
         expect.objectContaining({ rule: "views-not-run", level: "info", path: "views" }),
       ])
+    }),
+  )
+
+  it.effect("uses policy defaults for on-demand lore and reports active module contracts", () =>
+    Effect.gen(function* () {
+      const result = yield* cardsValidateOp.run(
+        {
+          card: {
+            id: "lookup",
+            ...keys,
+            lore: [{ id: "weather", title: "Weather", summary: "Regional climate history", text: "Rain." }],
+            state: {
+              schema: { type: "object", properties: { mood: { type: "string", "x-prompt": "Update mood" } } },
+              initial: { mood: "calm" },
+            },
+            greetings: [{ text: "Hello", patches: [] }],
+            theaters: [{ id: "shape", text: "return structured details", schema: { type: "object" } }],
+          },
+        },
+        { surface: "chat", ports: {} },
+      )
+      expect(result.diagnostics).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ rule: "lookup-not-run" }),
+          expect.objectContaining({ rule: "record-not-run" }),
+        ]),
+      )
+      expect(result.contracts).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("DecisionModel"),
+          expect.stringContaining("x-prompt"),
+          expect.stringContaining("theaters"),
+        ]),
+      )
     }),
   )
 })

@@ -109,7 +109,9 @@ test("a library from before v44 opens with each text under its hash, and a row's
 test("a chat's first line files its text; past what goes back whole, the model reads it by hash", () =>
   harness(async ({ lib, asked, answer }) => {
     const id = await openChat(lib, line(LARGE), { mode: "agent" })
-    assert.ok(asked[0].prompt.some((m) => fakeText(m).includes(LARGE)))
+    assert.ok(!asked[0].prompt.some((m) => fakeText(m).includes(LARGE)))
+    const firstPrompt = asked[0].prompt.map(fakeText).join("\n")
+    assert.ok(firstPrompt.includes(hashUtf8(LARGE)) && firstPrompt.includes('read_with="read_output"'))
     const view = lib.chats.get(id)
     assert.deepEqual([view.nodes[0].input, view.chat.first, view.chat.last], [kept(LARGE), kept(LARGE), kept(LARGE)])
     assert.equal(lib.chats.exported(id)?.blobs.get(hashUtf8(LARGE)), LARGE)
@@ -117,7 +119,7 @@ test("a chat's first line files its text; past what goes back whole, the model r
     asked.length = 0
     answer(() => (asked.length === 1 ? call("read_output", { hash: hashUtf8(LARGE) }, "read") : { text: "雨。" }))
     await collect(lib.chats.command(id, { kind: "send", input: { text: "那份文件呢？" } }))
-    assert.ok(!JSON.stringify(asked[0].prompt).includes("雨".repeat(200)))
+    assert.ok(asked[0].prompt.map(fakeText).join("\n").includes('omitted="true"'))
     assert.ok(JSON.stringify(asked[1].prompt.at(-1)).includes("雨".repeat(200)))
   }))
 

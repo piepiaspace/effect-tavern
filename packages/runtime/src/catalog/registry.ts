@@ -4,6 +4,7 @@
 // capability it calls and gathered here by name.
 import { promptNarrateOp, promptOffstageOp } from "../capabilities/compiler.ts"
 import { divertOp } from "../capabilities/divert.ts"
+import { attachmentsListOp, attachmentsReadOp } from "./attachments.ts"
 import { dreamOp } from "../capabilities/dream.ts"
 import { lookupOp } from "../capabilities/lookup.ts"
 import { narrateOp } from "../capabilities/narrate.ts"
@@ -25,6 +26,8 @@ const byName = <const D extends readonly Pick<CatalogOp, "name">[]>(...all: D) =
 
 export const ops = byName(
   docsSearchOp,
+  attachmentsListOp,
+  attachmentsReadOp,
   docsReadOp,
   docsListOp,
   cardsValidateOp,

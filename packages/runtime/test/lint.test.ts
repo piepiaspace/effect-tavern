@@ -54,6 +54,30 @@ test("The lore namespace is reserved for derived counters", () => {
   )
 })
 
+test("on-demand lore and short writable state prompts receive non-blocking semantic warnings", () => {
+  const card: Card = {
+    ...base,
+    lore: [
+      {
+        id: "gate",
+        title: "Gate",
+        summary: "When the user mentions the gate, trigger this",
+        judge: "Check relevance",
+        text: "A stone gate.",
+      },
+    ],
+    state: {
+      schema: { type: "object", properties: { mood: { type: "string", "x-prompt": "Mood" } } },
+      initial: { mood: "calm" },
+    },
+  }
+  const diagnostics = lint(card)
+  assert.ok(diagnostics.some((d) => d.rule === "lore-judge-not-question" && d.level === "warn"))
+  assert.ok(diagnostics.some((d) => d.rule === "lore-summary-risk" && d.level === "warn"))
+  assert.ok(diagnostics.some((d) => d.rule === "state-prompt-baseline" && d.level === "warn"))
+  assert.ok(!diagnostics.some((d) => d.level === "error"))
+})
+
 // A parked entry may contain output instructions. It round-trips through the shelf gate while disabled;
 // reactivating it as prompt text runs the normal prose checks.
 test("A parked entry may contain output instructions", () => {

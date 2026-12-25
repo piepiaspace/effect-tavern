@@ -74,6 +74,27 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
   return diagnostics
 }
 
+export const moduleContracts = (card: Card | undefined): string[] => {
+  if (!card) return []
+  const out: string[] = []
+  if (card.lore.some((e) => e.enabled !== false && e.activation !== "always" && e.access?.model !== false))
+    out.push(
+      "on-demand lore: summary describes retrievable knowledge; judge is a yes/no relevance question, and the DecisionModel sees title plus summary.",
+    )
+  if (
+    card.state &&
+    compileState(card.state, false)
+      .listFields()
+      .some((f) => !!f.annotations.prompt)
+  )
+    out.push("state x-prompt: explicitly preserve the current value when the turn does not mention a change.")
+  if (card.greetings.some((g) => "patches" in g && !!g.patches?.length))
+    out.push("greetings.patches: patches apply to the initial state before the opening turn.")
+  if (card.theaters?.length)
+    out.push("theaters: define structured output contracts and schemas, not prose instructions.")
+  return out
+}
+
 export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
 
 const UnrolledBlock = Schema.Struct({
@@ -120,24 +141,50 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   output: UnrolledCard,
   effects: {},
   tier: "direct",
-  run: ({ card, includeText, paths }) =>
-    Effect.try({
-      try: () => {
-        if (!card) throw new Error("cards.unroll currently requires card JSON")
-        const result = unroll(card)
-        const selected = paths?.length ? new Set(paths) : undefined
-        const showText = includeText ?? Boolean(paths?.length)
-        const outlineBlock = (b: (typeof result.blocks)[number]) => {
-          const { text: _text, ...outline } = b
-          return showText ? b : outline
-        }
-        return {
-          ...result,
-          blocks: result.blocks.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
-          disabled: result.disabled.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
-        }
-      },
-      catch: (cause) => new CapabilityError({ capability: "cards", code: "rejected", message: String(cause) }),
+  run: ({ card, hash, includeText, paths }, ctx) =>
+    Effect.gen(function* () {
+      let inputCard = card
+      if (hash) {
+        const body = yield* ctx.ports.attachments
+          ? ctx.ports.attachments.read(hash)
+          : Effect.fail(
+              new CapabilityError({
+                capability: "cards",
+                code: "unavailable",
+                message: "cards.unroll: no conversation attachment scope",
+              }),
+            )
+        if (body === undefined)
+          return yield* new CapabilityError({
+            capability: "cards",
+            code: "rejected",
+            message: `cards.unroll: attachment ${hash} is not on this conversation branch`,
+          })
+        inputCard = JSON.parse(body) as Record<string, Schema.Json>
+      }
+      if (!inputCard)
+        return yield* new CapabilityError({
+          capability: "cards",
+          code: "rejected",
+          message: "cards.unroll: pass card or hash",
+        })
+      return yield* Effect.try({
+        try: () => {
+          const result = unroll(inputCard)
+          const selected = paths?.length ? new Set(paths) : undefined
+          const showText = includeText ?? Boolean(paths?.length)
+          const outlineBlock = (b: (typeof result.blocks)[number]) => {
+            const { text: _text, ...outline } = b
+            return showText ? b : outline
+          }
+          return {
+            ...result,
+            blocks: result.blocks.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
+            disabled: result.disabled.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
+          }
+        },
+        catch: (cause) => new CapabilityError({ capability: "cards", code: "rejected", message: String(cause) }),
+      })
     }),
 })
 
@@ -152,6 +199,7 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
     errors: Schema.Int,
     warnings: Schema.Int,
     diagnostics: Schema.Array(Diagnostic),
+    contracts: Schema.Array(Schema.String),
     exports: Schema.optionalKey(LogicExports),
   }),
   effects: {},
@@ -164,6 +212,7 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
       )
       return {
         ...verdict([...checked.diagnostics, ...unchecked(checked.card)]),
+        contracts: moduleContracts(checked.card),
         ...(checked.exports && { exports: checked.exports }),
       }
     }),
