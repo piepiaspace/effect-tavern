@@ -85,26 +85,6 @@
     background: var(--ink-3);
   }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .chat-bubbles > span {
-    transition:
-      translate var(--dur-2) var(--ease),
-      rotate var(--dur-2) var(--ease);
-  }
-  .chat-empty button:is(:hover, :focus-visible, :active) .chat-bubbles {
-    > span:first-child {
-      translate: -3px -3px;
-      rotate: -12deg;
-    }
-    > span:last-child {
-      translate: 3px 0;
-      rotate: 0deg;
-    }
-    i {
-      background: var(--brand);
-    }
-  }
-}
 .story-list.chat-list {
   max-height: none;
 }

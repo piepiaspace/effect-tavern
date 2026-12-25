@@ -3,7 +3,7 @@ import { turnSearch } from "./turn-search.ts"
 import { createMemo, createSignal, For, latest, Show } from "solid-js"
 import { sameItems } from "./atom.ts"
 import { read } from "./bridge.ts"
-import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
+import { newChat, openChat, toChats } from "./chat-pages.ts"
 import { chatRows, naming } from "./chat-rows.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
@@ -95,17 +95,15 @@ export const ChatSpace = (props: {
       <ul class="story-list chat-list scroller">
         <Show when={!rows().length}>
           <li class="shelf-empty chat-empty">
-            <button type="button" class="card-stack-entry is-shelf" onClick={() => void props.leaveFor(focusComposer)}>
-              <span class="chat-bubbles" aria-hidden="true">
-                <span />
-                <span>
-                  <i />
-                  <i />
-                  <i />
-                </span>
+            <span class="chat-bubbles" aria-hidden="true">
+              <span />
+              <span>
+                <i />
+                <i />
+                <i />
               </span>
-              <span class="card-stack-action">{t("chat.firstLine")}</span>
-            </button>
+            </span>
+            <span class="shelf-empty-label">{t("chat.firstLine")}</span>
           </li>
         </Show>
         <For each={shown()} keyed={(r) => r.id}>

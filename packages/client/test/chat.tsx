@@ -75,6 +75,30 @@ runBrowserFixture(async ({ check, post }) => {
   const resize = (width: number) =>
     post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
   await resize(1280)
+  // its title on the way concurrently with the first run, it is a new conversation everywhere it is named, breathing;
+  // then the title settles in even before the main model finishes
+  const names = () => [
+    ...document.querySelectorAll<HTMLElement>(".chat-head h1 .chat-name, .chat-space .story-row .chat-name"),
+  ]
+  check(
+    await until(
+      () =>
+        names().length === 2 &&
+        names().every((e) => e.textContent === t("chat.new") && e.matches("[data-naming]")) &&
+        getComputedStyle(names()[0]).animationName === "chat-naming",
+    ),
+    `a first title on its way: ${names()
+      .map((e) => e.outerHTML)
+      .join()}`,
+  )
+  await post("/__fixture/title", { method: "POST" })
+  await until(() => names().every((e) => !e.matches("[data-naming]")))
+  check(
+    names().length === 2 && names().every((e) => e.textContent === "chatneedle by night"),
+    `the title lands in both: ${names()
+      .map((e) => e.textContent)
+      .join()}`,
+  )
   await quiet()
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
   button(t("chat.manager"))!.click()
@@ -104,26 +128,6 @@ runBrowserFixture(async ({ check, post }) => {
   check(
     await until(() => !registry.get(running) && document.body.innerText.includes("First answer")),
     "denial lets the run finish",
-  )
-  // its title on the way, it is a new conversation everywhere it is named, breathing; then the title settles in
-  const names = () => [
-    ...document.querySelectorAll<HTMLElement>(".chat-head h1 .chat-name, .chat-space .story-row .chat-name"),
-  ]
-  check(
-    names().length === 2 &&
-      names().every((e) => e.textContent === t("chat.new") && e.matches("[data-naming]")) &&
-      getComputedStyle(names()[0]).animationName === "chat-naming",
-    `a first title on its way: ${names()
-      .map((e) => e.outerHTML)
-      .join()}`,
-  )
-  await post("/__fixture/title", { method: "POST" })
-  await until(() => names().every((e) => !e.matches("[data-naming]")))
-  check(
-    names().length === 2 && names().every((e) => e.textContent === "chatneedle by night"),
-    `the title lands in both: ${names()
-      .map((e) => e.textContent)
-      .join()}`,
   )
   await quiet()
   await reconnect
@@ -469,10 +473,8 @@ runBrowserFixture(async ({ check, post }) => {
   check((await listChats()).length === 0 && !registry.get(held), "batch delete empties the library and reader")
   await quiet()
   const draft = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
-  const firstLine = document.querySelector<HTMLButtonElement>(".chat-empty button")!
-  firstLine.click()
-  await quiet()
-  check(document.activeElement === draft, "empty history points to the composer")
+  const empty = document.querySelector<HTMLElement>(".chat-empty")!
+  check(Boolean(empty) && !empty.querySelector("button"), "empty history renders as a passive placeholder")
   check(footModes()[0]?.getAttribute("aria-checked") === "true", "a draft's composer offers the mode")
   footModes()[1].click()
   await quiet()
