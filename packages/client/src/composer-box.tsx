@@ -114,9 +114,7 @@ export const ComposerBox = (props: {
           void texts.files(details.added)
         }}
         onReject={([first]) =>
-          texts.refuse(
-            first && refusalOf(first.file) === "composer.fileTooLarge" ? "composer.fileTooLarge" : "composer.fileKind",
-          )
+          texts.refuse(first?.reasons.includes("composer.fileTooLarge") ? "composer.fileTooLarge" : "composer.fileKind")
         }
       >
         <FileInputDropzone

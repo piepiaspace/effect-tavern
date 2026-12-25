@@ -64,8 +64,12 @@ const save = (): void => {
   }
 }
 
+let unwire: (() => void) | undefined
+
 /** Once, as the page boots, before any tab is entered: what the last page left, then every change after it. */
 export const restoreDrafts = (): void => {
+  unwire?.()
+  kept.clear()
   try {
     const rows = JSON.parse(localStorage.getItem(KEY) ?? "[]") as [string, unknown][]
     for (const [key, value] of rows) {
@@ -86,6 +90,11 @@ export const restoreDrafts = (): void => {
     // nothing kept, or nothing readable
   }
   const later = soon(save)
-  for (const atom of [composition, revising, queued, lines, revisions, queuedLines])
-    registry.subscribe<unknown>(atom, later)
+  const stops = [composition, revising, queued, lines, revisions, queuedLines].map((atom) =>
+    registry.subscribe<unknown>(atom, later),
+  )
+  unwire = () => {
+    for (const stop of stops) stop()
+    later.dispose()
+  }
 }

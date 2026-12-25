@@ -5,6 +5,7 @@ import type { Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { CommandItem, CommandSeparator } from "@ui-sdk/solid/command"
 import { createFileInputController } from "@ui-sdk/solid/file-input"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { Toggle } from "@ui-sdk/solid/toggle"
 import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
@@ -354,20 +355,25 @@ export const Composer = () => {
                 />
               </PopoverContent>
             </Popover>
-            <ToolbarButton
+            <Toggle
               class="icon"
               aria-label={t("composer.note")}
-              aria-pressed={toNarratorOn() ? "true" : "false"}
               data-tip=""
+              pressed={toNarratorOn()}
               onPointerDown={keepFocus}
-              onClick={() => {
+              onPressedChange={(on, details) => {
                 // open with words in it, the key leads to them; only × gives them up
-                if (toNarratorOn() && !noteText()) closeNote()
+                if (!on && noteText()) {
+                  details.cancel()
+                  insert({ text: "", note: true })
+                  return
+                }
+                if (!on) closeNote()
                 else insert({ text: "", note: true })
               }}
             >
               <Record />
-            </ToolbarButton>
+            </Toggle>
             <For each={keys()} keyed={(k) => k.id}>
               {(k) => (
                 <ToolbarButton class="chip format-key" onPointerDown={keepFocus} onClick={() => insert(k())}>

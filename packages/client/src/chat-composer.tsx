@@ -71,7 +71,7 @@ export const ChatComposer = (props: {
       cancel: () => cancelReviseLine(h.id),
     }
   }
-  const field = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")
+  let field: HTMLTextAreaElement | undefined
   return (
     <>
       <ComposerBox
@@ -100,12 +100,15 @@ export const ChatComposer = (props: {
               words: wordsOf(n.line),
               parked: n.parked,
               send: releaseNext,
-              takeBack: () => (takeNextBack(), field()?.focus()),
+              takeBack: () => (takeNextBack(), field?.focus()),
               drop: dropNext,
             }
           )
         })()}
-        boxRef={props.boxRef}
+        boxRef={(el) => {
+          field = el
+          props.boxRef?.(el)
+        }}
         onFocus={props.onFocus}
         tray={
           <Show when={setup()}>
@@ -177,7 +180,7 @@ export const ChatComposer = (props: {
             const { attachments } = registry.get(box)
             if (full(attachments)) return notify.error(t("composer.fileTooMany"))
             editBox({ attachments: [...attachments, quoted(attachments, text)] })
-            field()?.focus()
+            field?.focus()
           }}
         />
       </Show>

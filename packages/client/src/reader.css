@@ -1057,7 +1057,7 @@ a.btn {
     > * {
       flex: none;
     }
-    .icon[aria-pressed="true"] {
+    .icon[data-pressed] {
       color: var(--ink);
       background: var(--ghost-hover);
     }

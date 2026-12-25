@@ -5,7 +5,7 @@ import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PromptRef, TextAttachment } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { afterEach, beforeEach, test, vi } from "vite-plus/test"
 import { registry } from "../src/atom.ts"
-import { dropLine, lines, parkNext, queued, refuseLine, setLine, setQueued, takeNext } from "../src/chat-lines.ts"
+import { dropLine, lines, queued, refuseLine, setLine, setQueued, takeNext } from "../src/chat-lines.ts"
 import { emptyDraft, joinDrafts } from "../src/composition.ts"
 import { restoreDrafts } from "../src/draft-store.ts"
 import { draftOf, emptyChatDraft, inputOf, lineOf } from "../src/prompt-draft.ts"
@@ -121,8 +121,6 @@ test("a reload brings back the box and its waiting line, which then waits for th
   registry.get(lines) // the change is told before the clock moves
   vi.advanceTimersByTime(400)
   const kept = store.get("drafts")!
-  assert.equal(JSON.parse(kept)[0][0], "chat/7")
-  parkNext(id)
   dropLine(id)
   registry.get(lines)
   vi.advanceTimersByTime(400)

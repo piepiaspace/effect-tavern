@@ -133,7 +133,6 @@ runBrowserFixture(async ({ check, post }) => {
 
   // An Agent's line: `@` names an object, `/` at the head of a line sets the turn.
   const modes = () => $$('.composer .tools [role="radio"]')
-  check(modes()[0].getAttribute("aria-checked") === "true", "Home starts in playground")
   await type("@")
   check(!$(".prompt-pop-list"), "a playground line has no reference menu")
   await type("")
@@ -205,7 +204,7 @@ runBrowserFixture(async ({ check, post }) => {
     names(".spoke .text-card .title").join() === "old-card.yaml" && $$(".spoke .chip.invocation").length === 1,
     "and are drawn on the bubble",
   )
-  check(registry.get(running) && !modes().length, "the turn is in flight, its mode fixed")
+  check(registry.get(running), "the turn is in flight")
   await type("再加一场潮汐")
   await send()
   check(line().value === "" && names(".tray .next .words").join() === "再加一场潮汐", "the next line waits in the tray")

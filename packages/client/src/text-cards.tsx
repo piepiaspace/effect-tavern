@@ -7,6 +7,7 @@ import { t } from "./i18n.ts"
 import { Close, Insert, QuoteMark, TextFile } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
 import { isQuote, titleOf } from "./text-attachments.ts"
+import { Tip } from "./tooltip.tsx"
 
 const TextCard = (props: { item: TextAttachment; expand?: () => void; remove?: () => void }) => {
   const title = () => titleOf(props.item)
@@ -35,30 +36,28 @@ const TextCard = (props: { item: TextAttachment; expand?: () => void; remove?: (
       </Popover>
       <Show when={props.expand}>
         {(expand) => (
-          <button
-            type="button"
+          <Tip
             class="icon sm"
+            label={t("composer.expand")}
             aria-label={t("composer.expandNamed", { title: title() })}
-            data-tip={t("composer.expand")}
             onPointerDown={keepFocus}
             onClick={() => expand()()}
           >
             <Insert />
-          </button>
+          </Tip>
         )}
       </Show>
       <Show when={props.remove}>
         {(remove) => (
-          <button
-            type="button"
+          <Tip
             class="icon sm"
+            label={t("composer.remove")}
             aria-label={t("composer.removeNamed", { title: title() })}
-            data-tip={t("composer.remove")}
             onPointerDown={keepFocus}
             onClick={() => remove()()}
           >
             <Close />
-          </button>
+          </Tip>
         )}
       </Show>
     </div>
