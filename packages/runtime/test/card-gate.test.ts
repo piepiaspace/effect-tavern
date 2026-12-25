@@ -2,11 +2,12 @@
 // one answer, a start that does not fit beside the rest of the lint, a line for the views it never ran, and a draft
 // that only the writer that made it, in the conversation it was made in, revises or withdraws before the player opens it.
 import { describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Arbitrary, Effect, Schema } from "effect"
 import { validateCard } from "../src/author.ts"
-import { cardsValidateOp } from "../src/catalog/cards.ts"
+import { cardsValidateOp, unchecked, verdict } from "../src/catalog/cards.ts"
 import { cardsDiscardOp, cardsDraftOp, cardsListOp } from "../src/catalog/drafts.ts"
 import type { OpContext } from "../src/catalog/op.ts"
+import { wellFormed } from "../src/chat-fold.ts"
 import { StoryId } from "../src/ids.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { settingsHost } from "../support/settings-host.ts"
@@ -97,10 +98,20 @@ describe("the card gate answers everything it can at once", () => {
       )
       expect(result.contracts).toEqual(
         expect.arrayContaining([
-          expect.stringContaining("DecisionModel"),
+          expect.stringContaining("on-demand lore"),
           expect.stringContaining("x-prompt"),
           expect.stringContaining("theaters"),
         ]),
+      )
+      expect(result.contracts.join()).not.toMatch(/condition|greetings/)
+      // a gate is the module whose words the author reads, so a card with one is told of `condition`
+      const gated = yield* cardsValidateOp.run(
+        { card: { id: "gated", ...keys, fiction: [{ id: "a", text: "Rain.", when: { event: "rain" } }] } },
+        { surface: "chat", ports: {} },
+      )
+      expect(gated.contracts).toEqual([expect.stringContaining("condition")])
+      expect(gated.diagnostics).toEqual(
+        expect.arrayContaining([expect.objectContaining({ rule: "missing-condition" })]),
       )
     }),
   )
@@ -164,4 +175,52 @@ describe("a draft is its writer's until the player opens it", () => {
       expect(own).toEqual({ withdrawn: id })
     }),
   )
+})
+
+describe("what the gate says of words for a model is never an error", () => {
+  const RULES = ["lore-judge-not-question", "lore-summary-risk", "state-prompt-baseline", "missing-condition"]
+  /** Words a card may carry, the signs the rules read for among them; blank or broken text is refused as such. */
+  const words = Arbitrary.schema(
+    Schema.Union([
+      Schema.Literals(["Weather", "当玩家提到雾", "Trigger when asked", "Is it foggy?", "雾天", "保持不变"]),
+      Schema.String,
+    ]),
+  ).pipe(Arbitrary.filter((text) => text.trim() !== "" && wellFormed(text) === text))
+  const flag = Arbitrary.schema(Schema.Boolean)
+  const seen = new Set<string>()
+
+  it.prop(
+    "whatever an entry's judge, summary, title and condition and a field's x-prompt say, the card still passes",
+    {
+      entry: Arbitrary.all({ title: words, summary: words, judge: words, condition: words }),
+      prompt: words,
+      gated: flag,
+      told: flag,
+    },
+    ({ entry: { condition, ...entry }, prompt, gated, told }) => {
+      const gate = { ...(gated && { when: { path: "fog", is: true } }), ...(told && { condition }) }
+      const { card, diagnostics } = validateCard(
+        {
+          id: "said",
+          ...keys,
+          fiction: [{ id: "bank", text: "雾。", ...gate }],
+          lore: [{ id: "weather", text: "Rain.", ...entry }],
+          state: {
+            schema: { type: "object", properties: { fog: { type: "boolean", "x-prompt": prompt } } },
+            initial: { fog: false },
+          },
+        },
+        pure,
+      )
+      expect(card).toBeDefined()
+      const all = [...diagnostics, ...unchecked(card)]
+      for (const { rule } of diagnostics) seen.add(rule)
+      expect(diagnostics.filter((d) => RULES.includes(d.rule) && d.level !== "warn")).toEqual([])
+      expect(unchecked(card).filter((d) => d.level !== "info")).toEqual([])
+      expect(verdict(all)).toMatchObject({ ok: true, errors: 0 })
+    },
+    { arbitrary: { runs: 300 } },
+  )
+
+  it("and each of the rules was among what it said", () => expect([...seen]).toEqual(expect.arrayContaining(RULES)))
 })

@@ -124,6 +124,7 @@ test("Assembly order: before_char by insertion_order, card fields, after_char, e
   assert.ok(!silent.blocks.some((b) => b.kind === "mes_example"))
   assert.equal(paragraphs.at(-1), "not expanded: {{random::short::long}}")
   assert.throws(() => unroll({ name: "v1" }), /V1/)
+  assert.throws(() => parseCard(png.subarray(0, 60)), /no readable ccv3 or chara card/)
   const noted = unroll({
     ...card,
     data: {

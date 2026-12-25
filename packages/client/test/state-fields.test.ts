@@ -1,10 +1,14 @@
-import { test } from "vite-plus/test"
 // A card's state as the workshop reads it and writes its words back (src/state-fields.ts).
+import { it } from "@effect/vitest"
+import { Arbitrary, Schema } from "effect"
+import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
+import { canonicalJson } from "@effect-tavern/runtime/src/canonical-json.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { threeWayMerge } from "@effect-tavern/runtime/src/catalog/merge.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { compileState, type StateSpec } from "@effect-tavern/runtime/src/state.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
@@ -215,3 +219,152 @@ test("the manuscript carries the state into the card, and none to a card without
   assert.ok(!("state" in manuscriptOf(bare)) && !("state" in cardOf(bare, manuscriptOf(bare))))
   assert.equal(cardOf(card, manuscriptOf(card)).state, spec)
 })
+
+// ── Whatever a schema looks like ──
+const of = <const A extends readonly (string | number | boolean)[]>(...values: A) =>
+  Arbitrary.schema(Schema.Literals(values))
+/** An author's word as a card may hold it: none, blank, padded or plain. */
+const said = of("none", "", "  ", " 潮位 ", "Tide", "How far?\nKeep it otherwise.")
+const typed = of("", "   ", "潮位", " 晚潮 ", "Judge it by the last line.\n\nKeep it otherwise.")
+type Json = Record<string, unknown>
+const node = (depth: number): Arbitrary.Arbitrary<Json> =>
+  Arbitrary.all({
+    shape: of("enum", "boolean", "integer", "string", "nullable", "ref", ...(depth ? DEEP : [])),
+    label: said,
+    prompt: said,
+    marks: Arbitrary.all({ logic: of(false, false, false, true), hidden: of(false, true), first: of(false, true) }),
+    kids: depth
+      ? Arbitrary.array(node(depth - 1), { minLength: 1, maxLength: 3 })
+      : Arbitrary.Constant([{ type: "string" }]),
+  }).pipe(
+    Arbitrary.map(({ shape, label, prompt, marks, kids }): Json => {
+      if (shape === "ref") return { $ref: `#/$defs/${prompt === "Tide" ? "crew" : "mood"}` }
+      const words = {
+        ...(label !== "none" && { "x-label": label }),
+        ...(prompt !== "none" && { "x-prompt": prompt }),
+        ...(marks.logic && { "x-authority": "logic" }),
+        ...(marks.hidden && { "x-hidden": true }),
+      }
+      const fields = Object.fromEntries(kids.map((kid, i) => [`f${i}`, kid]))
+      const body: Json = {
+        enum: { enum: ["岸边", "江心"] },
+        boolean: { type: "boolean", default: false },
+        integer: { type: "integer", minimum: 0, maximum: 3, "x-bands": [{ id: "low", min: 0, label: "低" }] },
+        string: { type: "string", title: "A title" },
+        nullable: { type: ["string", "null"] },
+        object: { type: "object", properties: fields, required: ["f0"] },
+        array: { type: "array", items: kids[0], maxItems: 4 },
+        map: { type: "object", additionalProperties: kids[0] },
+        union: { anyOf: [{ type: "object", properties: fields, ...words }, { type: "null" }] },
+      }[shape]
+      return shape === "union" ? body : marks.first ? { ...words, ...body } : { ...body, ...words }
+    }),
+  )
+const DEEP = ["object", "array", "map", "union"] as const
+const cardWith = Arbitrary.all({
+  fields: Arbitrary.array(node(2), { minLength: 1, maxLength: 4 }),
+  mood: node(0).pipe(Arbitrary.map((n) => ("$ref" in n ? { type: "string", "x-prompt": "How it reads." } : n))),
+  crew: node(1),
+}).pipe(
+  Arbitrary.map(({ fields, mood, crew }): Card & { readonly state: StateSpec } => ({
+    id: CardId.make("any"),
+    fiction: [{ id: "tense", text: "雾。", when: { path: "p0", is: 1 } }],
+    greetings: [{ text: "开场。" }],
+    lore: [],
+    guard: [],
+    state: {
+      schema: {
+        type: "object",
+        "x-note": [{ of: "the author" }],
+        // a member of `crew` is another: a definition may hold itself
+        $defs: { mood, crew: { type: "object", properties: { self: crew, next: { $ref: "#/$defs/crew" } } } },
+        properties: Object.fromEntries(fields.map((field, i) => [`p${i}`, field])),
+      },
+      initial: { p0: 1 },
+    },
+  })),
+)
+/** A schema with every word of an author's taken out of it. */
+const mute = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(mute)
+    : typeof v === "object" && v !== null
+      ? Object.fromEntries(
+          Object.entries(v).flatMap(([k, x]) => (k === "x-label" || k === "x-prompt" ? [] : [[k, mute(x)]])),
+        )
+      : v
+const kept = (now: string, was: string | undefined) => (now === (was ?? "") ? was : now.trim() || undefined)
+
+it.prop("any state read and left alone is the card's own, key for key", { card: cardWith }, ({ card }) => {
+  const m = manuscriptOf(card)
+  const back = cardOf(card, m)
+  assert.equal(JSON.stringify(back), JSON.stringify(card))
+  assert.equal(back.state, card.state)
+  for (const f of stateFields(card.state)) assert.equal(wordedState(card.state, f, asRead(f)), card.state, f.path)
+})
+
+it.prop(
+  "a field of any state takes the words given it, trimmed; every other field and every key that is no word stays",
+  { card: cardWith, label: typed, prompt: typed },
+  ({ card: { state }, label, prompt }) => {
+    const before = stateFields(state)
+    for (const f of before) {
+      const next = wordedState(state, f, { label, prompt })
+      const after = new Map(stateFields(next).map((g) => [g.id, g]))
+      const now = after.get(f.id)
+      // a list's item or an object is a field of its own by its words alone, and goes with the last of them
+      if (now || kept(label, f.label) || kept(prompt, f.prompt))
+        assert.deepEqual([now?.label, now?.prompt], [kept(label, f.label), kept(prompt, f.prompt)], f.path)
+      assert.equal(next.initial, state.initial)
+      assert.deepEqual(mute(next.schema), mute(state.schema))
+      for (const g of before) {
+        if (g.labelAt.join("/") !== f.labelAt.join("/")) assert.equal(after.get(g.id)?.label, g.label, g.path)
+        if (g.promptAt.join("/") !== f.promptAt.join("/")) assert.equal(after.get(g.id)?.prompt, g.prompt, g.path)
+      }
+      // a word that was not there, taken back, leaves the state it was never written in
+      const without = (from: StateSpec, field: StateField, words: { label: string; prompt: string }) =>
+        wordedState(from, field, {
+          label: f.label === undefined ? "" : words.label,
+          prompt: f.prompt === undefined ? "" : words.prompt,
+        })
+      if (now)
+        assert.equal(
+          canonicalJson(without(next, now, asRead(now)).schema),
+          canonicalJson(without(state, f, { label, prompt }).schema),
+          f.path,
+        )
+    }
+  },
+)
+
+it.prop(
+  "an author's words and the assistant's structure, written at once, both stand",
+  { card: cardWith, prompt: typed },
+  ({ card, prompt }) => {
+    /** What the assistant writes meanwhile: a field of its own, and another gate on the prompts. */
+    const structured = (from: typeof card): Card => ({
+      ...from,
+      fiction: from.fiction.map((f) => ({ ...f, when: { path: "added", is: true }, condition: "起雾以后" })),
+      state: {
+        initial: { ...(from.state.initial as object), added: false },
+        schema: {
+          ...from.state.schema,
+          properties: {
+            ...(from.state.schema.properties as object),
+            added: { type: "boolean", "x-prompt": "起雾了没有；没提到就不变" },
+          },
+        },
+      },
+    })
+    const m = manuscriptOf(card)
+    for (const f of stateFields(card.state)) {
+      const state = wordedState(card.state, f, { label: f.label ?? "", prompt })
+      const authored = cardOf(card, { ...m, state })
+      const merged = threeWayMerge(
+        ...([card, authored, structured(card)] as unknown as [Schema.Json, Schema.Json, Schema.Json]),
+      )
+      assert.ok(merged.ok, JSON.stringify(merged))
+      assert.equal(canonicalJson(merged.value), canonicalJson(structured({ ...authored, state })), f.path)
+    }
+  },
+)

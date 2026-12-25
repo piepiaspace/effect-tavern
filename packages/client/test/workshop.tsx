@@ -1023,6 +1023,7 @@ const run = async () => {
       schema: {
         type: "object",
         "x-kept": [{ of: "the author" }],
+        $defs: { air: { "x-prompt": "雾气怎样压着人", type: "string", maxLength: 12 } },
         properties: {
           tide: { "x-prompt": "晚潮漫上石阶加 1", type: "integer", minimum: 0, maximum: 3, "x-label": "潮位" },
           boat: {
@@ -1032,10 +1033,12 @@ const run = async () => {
             required: ["moor"],
           },
           purse: { type: "integer", "x-authority": "logic", "x-label": "钱袋", "x-hidden": true },
+          bank: { $ref: "#/$defs/air" },
+          stream: { $ref: "#/$defs/air" },
         },
         required: ["tide", "boat"],
       },
-      initial: { tide: 1, boat: { moor: "岸边", aboard: false }, purse: 12 },
+      initial: { tide: 1, boat: { moor: "岸边", aboard: false }, purse: 12, bank: "薄", stream: "浓" },
     },
     logic: "export function act(state) { return { state } }",
     theaters: [gatedAside],
@@ -1055,17 +1058,18 @@ const run = async () => {
     [...document.querySelectorAll<HTMLElement>("[data-pack-item]")].map((row) => row.getAttribute("data-pack-item"))
   const pills = () =>
     [...document.querySelectorAll<HTMLElement>(".workbench-filter-btn")].map((pill) => flat(pill.innerText)).join("/")
-  const FIELDS = ["state:/tide", "state:/boat", "state:/boat/moor", "state:/boat/aboard", "state:/purse"]
+  const FIELDS = ["tide", "boat", "boat/moor", "boat/aboard", "purse", "bank", "stream"].map((at) => `state:/${at}`)
   check(
     listed().join() === [...FIELDS, "aside"].join(),
     `the state stands over the outputs, a container over its fields: ${listed().join()}`,
   )
-  check(pills() === "全部6/状态5/每轮1/按需0/手动0", `each filter counts what it shows: ${pills()}`)
+  check(pills() === "全部8/状态7/每轮1/按需0/手动0", `each filter counts what it shows: ${pills()}`)
   check(
     outputRow("state:/tide") === "潮位tide晚潮漫上石阶加1数值0–3初始1" &&
       outputRow("state:/boat/moor") === "boat.moor枚举初始岸边" &&
       outputRow("state:/boat/aboard") === "boat.aboard开关初始否" &&
-      outputRow("state:/purse") === "钱袋purse数值初始12逻辑托管",
+      outputRow("state:/purse") === "钱袋purse数值初始12逻辑托管" &&
+      outputRow("state:/stream") === "stream雾气怎样压着人文本初始浓",
     `a row says the name, the path, the guidance, the shape and the start: ${FIELDS.map(outputRow).join(" / ")}`,
   )
   await filter("状态")
@@ -1100,6 +1104,30 @@ const run = async () => {
     `an edit moves the field's two texts and nothing else: ${JSON.stringify(last().state)}`,
   )
   check(outputRow("state:/tide").startsWith("晚潮tide江水漫过石阶"), `the row follows: ${outputRow("state:/tide")}`)
+
+  // a `$ref` field's words are its definition's: written there, read by every field that names it, and the source shows
+  // the card so
+  await openField("stream")
+  await act(
+    { ref: t("workshop.statePrompt"), action: "setValue", args: ["江上的雾有多浓；没写到就不变"] },
+    { ref: t("common.save"), action: "press" },
+  )
+  await settled()
+  check(
+    ["bank", "stream"].every((at) => outputRow(`state:/${at}`).startsWith(`${at}江上的雾有多浓`)),
+    `both fields of the definition follow: ${outputRow("state:/bank")} / ${outputRow("state:/stream")}`,
+  )
+  await press("源码")
+  const shown = JSON.parse(source() ?? "null") as Card
+  check(
+    JSON.stringify(shown.state) ===
+      JSON.stringify(tidal.state)
+        .replace("晚潮漫上石阶加 1", "江水漫过石阶加 1，退落减 1")
+        .replace("潮位", "晚潮")
+        .replace("雾气怎样压着人", "江上的雾有多浓；没写到就不变"),
+    `the source has the edited words, each where the schema held it: ${JSON.stringify(shown.state)}`,
+  )
+  await press("状态与产物")
 
   // a field card.logic owns takes a name, never guidance no one would read; its structure goes to the assistant
   await openField("钱袋 purse")

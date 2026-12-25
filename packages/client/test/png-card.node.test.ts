@@ -1,9 +1,9 @@
-// The character card inside a picture (src/png-card.ts), and what a line makes of the picture (src/text-attachments.ts).
+// The character card inside a picture (runtime unroll.ts `pngCard`), and what a line makes of the picture (src/text-attachments.ts).
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { MAX_TURN_ATTACHMENT_BYTES } from "@effect-tavern/runtime/src/prompt-input.ts"
-import { pngCard } from "../src/png-card.ts"
-import { isForeign, readTextFile, refusalOf } from "../src/text-attachments.ts"
+import { pngCard } from "@effect-tavern/runtime/src/unroll.ts"
+import { isForeign, MAX_PICTURE_BYTES, readTextFile, refusalOf } from "../src/text-attachments.ts"
 import { cardText, joinBytes, pngChunk, pngOf, tEXt } from "./png.ts"
 
 const V3 = { spec: "chara_card_v3", spec_version: "3.0", data: { name: "雨夜渡口", first_mes: "「上船吧。」🌧" } }
@@ -49,6 +49,9 @@ test("a picture goes with the line as its card's JSON, weighed by that and not b
   ])
   const file = new File([heavy], "渡口.PNG", { type: "image/png" })
   assert.equal(refusalOf(file, []), null)
+  // a picture past any card's art is refused by its size, unread
+  const sized = (size: number) => refusalOf(Object.defineProperty(new File([], "a.png"), "size", { value: size }), [])
+  assert.deepEqual([sized(MAX_PICTURE_BYTES), sized(MAX_PICTURE_BYTES + 1)], [null, "composer.fileTooLarge"])
   assert.deepEqual(await readTextFile(file), {
     name: "渡口.json",
     mediaType: "application/json",

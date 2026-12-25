@@ -8,12 +8,12 @@ import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
+import { openImportCard } from "../src/cards.tsx"
 import { box as chatBox, editBox } from "../src/chat-box.ts"
 import { held, running } from "../src/chat-state.ts"
+import { composition, updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
 import { cards } from "../src/library.ts"
-import { openImportCard } from "../src/cards.tsx"
-import { composition, updateComposition } from "../src/composition.ts"
 import { preloadPages } from "../src/page-chunks.ts"
 import { boot, editCard, openStory } from "../src/pages.ts"
 import { req } from "../src/route.ts"
@@ -24,6 +24,7 @@ import { log } from "../src/turn-state.ts"
 import type { Script } from "./companion-host.ts"
 import { carrying, middleOf } from "./drag.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
+import { pngOf } from "./png.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -183,6 +184,14 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   took = await dropped(document.documentElement)
   check(took === "none/0", `with a dialog over the page, nobody's but the dialog's own: ${took}`)
+  const zone = one(".import-dropzone")!
+  await carry.over(middleOf(zone), { "old.png": pngOf() })
+  check(
+    zone.hasAttribute("data-dragging") && !one(".composer .box[data-dragging]"),
+    "over its dropzone the file is the dropzone's, and no box answers",
+  )
+  took = await dropped(zone)
+  check(took === "none/0", `and let go there it is in no box: ${took}`)
   await input({ kind: "key", key: "Escape" })
   await until(() => !one(".import-dropzone"))
   await quiet()
