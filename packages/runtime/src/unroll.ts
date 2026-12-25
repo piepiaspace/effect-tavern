@@ -212,7 +212,15 @@ export const unroll = (card: CardFile, options: { expandMacros?: boolean; user?:
     ...((data.group_only_greetings ?? []) as unknown[]).flatMap((g, i) =>
       field(`group_only_greetings[${i}]`, g, `/data/group_only_greetings/${i}`),
     ),
-    ...field("creator_notes", data.creator_notes ?? data.creatorcomment ?? card.creatorcomment, "/data/creator_notes"),
+    ...field(
+      "creator_notes",
+      data.creator_notes ?? data.creatorcomment ?? card.creatorcomment,
+      data.creator_notes !== undefined
+        ? "/data/creator_notes"
+        : data.creatorcomment !== undefined
+          ? "/data/creatorcomment"
+          : "/creatorcomment",
+    ),
     ...depth,
     ...field("post_history_instructions", data.post_history_instructions),
   ]

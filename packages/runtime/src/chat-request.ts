@@ -72,7 +72,8 @@ const userText = (input: ChatInput, tag?: (a: TextAttachment) => string): string
 /** A past attachment that does not go back whole: its opening and, for an Agent, the tool that reads the rest. */
 const omittedTag = (a: TextAttachment, reader?: string): string => {
   const [opening, bytes] = [attachmentExcerpt(a), attachmentBytes(a)]
-  const by = a.hash ? ` hash="${a.hash}" omitted="true"${reader ? ` read_with="${reader}"` : ""}` : ` omitted="true"`
+  const hash = a.hash ?? (a.text === undefined ? undefined : hashUtf8(a.text))
+  const by = hash ? ` hash="${hash}" omitted="true"${reader ? ` read_with="${reader}"` : ""}` : ` omitted="true"`
   return attachmentTag(a, bytes > utf8Bytes(opening) ? `${opening}…` : opening, ` bytes="${bytes}"${by}`)
 }
 

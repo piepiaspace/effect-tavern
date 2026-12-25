@@ -76,6 +76,36 @@ export const unchecked = (card: Card | undefined): Diagnostic[] => {
 
 export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
 
+const UnrolledBlock = Schema.Struct({
+  kind: Schema.String,
+  heading: Schema.String,
+  text: Schema.optionalKey(Schema.String),
+  sourcePath: Schema.String,
+  chars: Schema.Int,
+  bytes: Schema.Int,
+  entry: Schema.optionalKey(Schema.Json),
+})
+const UnrolledTrigger = Schema.Struct({
+  name: Schema.String,
+  order: Schema.Number,
+  keys: Schema.Array(Schema.String),
+  secondary: Schema.Array(Schema.String),
+  logic: Schema.optionalKey(Schema.String),
+})
+const UnrolledCard = Schema.Struct({
+  name: Schema.String,
+  spec: Schema.String,
+  blocks: Schema.Array(UnrolledBlock),
+  disabled: Schema.Array(UnrolledBlock),
+  triggers: Schema.Array(UnrolledTrigger),
+  macros: Schema.Array(Schema.String),
+  extensions: Schema.Array(Schema.String),
+  tags: Schema.Array(Schema.String),
+  creatorNotes: Schema.optionalKey(Schema.String),
+  creator: Schema.optionalKey(Schema.String),
+  characterVersion: Schema.optionalKey(Schema.String),
+})
+
 export const cardsUnrollOp = /* @__PURE__ */ defineOp({
   name: "cards.unroll",
   title: "Unroll a SillyTavern card",
@@ -87,7 +117,7 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
     includeText: Schema.optionalKey(Schema.Boolean),
     paths: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
-  output: Schema.Json,
+  output: UnrolledCard,
   effects: {},
   tier: "direct",
   run: ({ card, includeText, paths }) =>
@@ -96,15 +126,16 @@ export const cardsUnrollOp = /* @__PURE__ */ defineOp({
         if (!card) throw new Error("cards.unroll currently requires card JSON")
         const result = unroll(card)
         const selected = paths?.length ? new Set(paths) : undefined
+        const showText = includeText ?? Boolean(paths?.length)
+        const outlineBlock = (b: (typeof result.blocks)[number]) => {
+          const { text: _text, ...outline } = b
+          return showText ? b : outline
+        }
         return {
           ...result,
-          blocks: result.blocks
-            .filter((b) => !selected || selected.has(b.sourcePath))
-            .map((b) => (includeText ? b : { ...b, text: undefined })),
-          disabled: result.disabled
-            .filter((b) => !selected || selected.has(b.sourcePath))
-            .map((b) => (includeText ? b : { ...b, text: undefined })),
-        } as Schema.Json
+          blocks: result.blocks.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
+          disabled: result.disabled.filter((b) => !selected || selected.has(b.sourcePath)).map(outlineBlock),
+        }
       },
       catch: (cause) => new CapabilityError({ capability: "cards", code: "rejected", message: String(cause) }),
     }),
