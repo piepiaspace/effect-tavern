@@ -57,7 +57,7 @@ const shownServer = (server: ExternalMcpServer): ExternalMcpServer => {
       }
 }
 /** The servers as their controls stand: what is held, under the edits still on their way. */
-export const shownServers = Atom.make((get) => get(externalMcp).map(shownServer))
+export const shownServers = Atom.make((get) => get(externalMcp).map(shownServer), { equals: Atom.sameItems })
 /** The server is being asked for its tools. */
 export const isAsking = (id: ExternalMcpId): boolean => asking.shown(id, false)
 

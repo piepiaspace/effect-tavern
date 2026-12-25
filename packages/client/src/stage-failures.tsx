@@ -69,11 +69,12 @@ const Upstream = (props: { node: NodeId; stage: Stage }) => {
   // an effect, not an async memo: a turn's own writes never wait on this read
   const node = createMemo(() => props.node)
   const stage = createMemo(() => props.stage)
+  const story = createMemo(() => stories()?.current ?? null)
   createEffect(
-    () => ({ node: node(), stage: stage() }),
+    () => ({ node: node(), stage: stage(), story: story() }),
     (at) => {
       const ctl = new AbortController()
-      void req("GET /nodes/:id/trace", { params: { id: at.node }, signal: ctl.signal }).then(
+      void req("GET /nodes/:id/trace", { params: { id: at.node }, story: at.story, signal: ctl.signal }).then(
         (calls) => {
           const said = calls.findLast((c) => callOf(at.stage, c) && c.fault && c.via !== "decision")?.fault
           if (!ctl.signal.aborted) setFault(said)

@@ -2,7 +2,7 @@
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
@@ -229,7 +229,7 @@ export const ManuscriptPage = () => {
       const { tab, draft } = takeWorkshopTarget(id)
       setTab(tab)
       setUndoing(false)
-      setReloading(opened()?.id === id)
+      setReloading(untrack(opened)?.id === id)
       void wholeCard(id).then(
         (whole) => {
           install(owner, whole)

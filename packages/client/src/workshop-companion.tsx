@@ -3,12 +3,12 @@
 // On a wide screen it is a column of the stage next to the card, which is laid out in what is left; under 72rem a
 // drawer over the card, closed until its key is pressed. The card keeps the stage: nothing here splits it further.
 import { bindLayer } from "@ui-sdk/core"
+import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createSignal, Show } from "solid-js"
 import { agentHere, focusComposer, talkBeside } from "./chat-pages.ts"
 import { t } from "./i18n.ts"
 import { Bot, Close } from "./icons.tsx"
 import { page } from "./tab-state.ts"
-import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
 
 const KEY = '[aria-controls="chat-page"]'
@@ -64,9 +64,10 @@ export const companionLayer = (panel: () => HTMLElement | undefined): void => {
 
 /** The workshop's key for it. With no conversation beside the card yet, `line` starts one: what card this is. */
 export const CompanionKey = (props: { line: () => string }) => (
-  <Tip
-    label={t("chat.mode.agent")}
+  <Button
     class="icon sm"
+    aria-label={t("chat.mode.agent")}
+    data-tip={t("chat.mode.agent")}
     aria-controls="chat-page"
     aria-expanded={companionOpen() ? "true" : "false"}
     onClick={() => {
@@ -76,7 +77,7 @@ export const CompanionKey = (props: { line: () => string }) => (
     }}
   >
     <Bot aria-hidden="true" />
-  </Tip>
+  </Button>
 )
 
 export const CompanionClose = () => (

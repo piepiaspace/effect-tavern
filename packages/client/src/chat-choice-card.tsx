@@ -7,7 +7,7 @@ import type { ChoiceAnswer, ChoiceItem, ChoiceQuestion } from "@effect-tavern/ru
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/solid/radio"
-import { createEffect, createSignal, For, onSettled, Show, untrack } from "solid-js"
+import { createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { answer, type Ask } from "./chat-state.ts"
 import { Tick } from "./controls.tsx"
 import { t } from "./i18n.ts"
@@ -42,6 +42,11 @@ export const ChatChoiceCard = (props: { ask: ChoiceAsk; under?: (el: HTMLElement
       return { ...p, selected: on ? [] : [id] }
     })
   }
+  /** To another question, the hand on the card: its keys answer that one too. */
+  const go = (to: number) => {
+    setAt(to)
+    if (!untrack(coarse)) card.focus({ preventScroll: true })
+  }
   const send = (reply: ChoiceAnswer) => {
     if (sent()) return
     setSent(true)
@@ -52,10 +57,10 @@ export const ChatChoiceCard = (props: { ask: ChoiceAsk; under?: (el: HTMLElement
   }
   const on = () => {
     if (!given(mine())) return
-    if (!last()) return setAt((i) => i + 1)
+    if (!last()) return go(at() + 1)
     // an earlier one gone back to and emptied is asked again
     const open = items().findIndex((x) => !given(picked()[x.id] ?? NONE))
-    if (open >= 0) return setAt(open)
+    if (open >= 0) return go(open)
     send({
       kind: "choice",
       answers: Object.fromEntries(
@@ -72,9 +77,6 @@ export const ChatChoiceCard = (props: { ask: ChoiceAsk; under?: (el: HTMLElement
     if (!untrack(coarse) && !typing && (field === document.body || field?.closest(".chat-main")))
       card.focus({ preventScroll: true })
     return props.under?.(card)
-  })
-  createEffect(at, (_, was) => {
-    if (was !== undefined && !untrack(coarse)) card.focus({ preventScroll: true })
   })
   return (
     <div
@@ -157,7 +159,7 @@ export const ChatChoiceCard = (props: { ask: ChoiceAsk; under?: (el: HTMLElement
             class="icon sm"
             aria-label={t("chat.choice.prev")}
             disabled={at() === 0 || sent()}
-            onClick={() => setAt((i) => i - 1)}
+            onClick={() => go(at() - 1)}
           >
             <Back />
           </button>
