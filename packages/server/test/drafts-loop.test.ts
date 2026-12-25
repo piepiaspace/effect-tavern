@@ -119,6 +119,14 @@ test("a draft is listed, read, previewed and played by its id, revised in place 
     assert.equal(wired.body.ok, true, JSON.stringify(wired.body.diagnostics))
     assert.doesNotMatch(JSON.stringify(wired.body.diagnostics ?? []), /unwired-condition/)
     const oil = wired.body.draft.id
+    // a gate whose words are lost is said, and the draft still stands
+    const mute = await call("cards.draft", {
+      card: { ...plain, id: "mute-lamp", state, fiction: [{ id: "oil", text: wish.text, when }] },
+      summary: "没有说明",
+    })
+    assert.equal(mute.body.ok, true, JSON.stringify(mute.body.diagnostics))
+    assert.match(JSON.stringify(mute.body.diagnostics), /missing-condition.*fiction\.oil\.condition/)
+    await call("cards.discard", { draft: mute.body.draft.id })
     assert.deepEqual((await call("cards.read", { draft: oil })).body.card.fiction[1], { ...wish, when, enabled: true })
     await call("cards.discard", { draft: oil })
 

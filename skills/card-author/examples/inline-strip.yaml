@@ -14,14 +14,20 @@ fiction:
     text: "{{char}}坐在壁炉旁整理行囊，语气平和，习惯先听对方说完再回应。"
   - id: embers
     label: 余烬
+    group: 炉火
+    condition: 炉火快灭时
     when: { path: warmth, band: embers }
     text: 炉膛只剩几块暗红的炭，壶嘴不再冒汽。门缝里钻进来的风卷起一小撮灰。
   - id: steady
     label: 平稳
+    group: 炉火
+    condition: 炉火烧得平稳时
     when: { path: warmth, band: steady }
     text: 松木间的火苗有一掌高，细白的水汽从壶嘴里冒出来。
   - id: blaze
     label: 旺火
+    group: 炉火
+    condition: 炉火正旺时
     when: { path: warmth, band: blazing }
     text: 壶盖被蒸汽顶得咔哒响。{{char}}拿袖口垫住壶柄，把水壶挪到炉沿。
 greetings:

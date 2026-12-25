@@ -289,13 +289,20 @@ export const PackDirectory = <F extends string>(props: {
   </section>
 )
 
-export const PackSection = (props: { count: number; head?: string; listClass?: string; children: JSX.Element }) => (
+export const PackSection = (props: {
+  count: number
+  head?: string
+  action?: JSX.Element
+  listClass?: string
+  children: JSX.Element
+}) => (
   <Show when={props.count > 0}>
     <div class="flex flex-col">
       <Show when={props.head}>
         <div class="flex items-baseline gap-2 pt-1 pb-2 text-caption font-[550] text-ink-3">
           <span>{props.head}</span>
           <span class="tabular-nums">{props.count}</span>
+          {props.action}
         </div>
       </Show>
       <div class={props.listClass ?? ["flex", "flex-col", "gap-2"]}>{props.children}</div>

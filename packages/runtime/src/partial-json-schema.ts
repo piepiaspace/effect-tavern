@@ -10,7 +10,7 @@ const ONE_KEYS = new Set(["items", "contains", "additionalProperties", "if", "th
 const ITEM_KEYS = new Set(["items", "prefixItems", "contains"])
 
 /** Resolve a local JSON Schema `$ref` (`#` or `#/...`, unescaping `~1`/`~0`) against `root`. */
-const resolveJsonRef = (
+export const resolveJsonRef = (
   root: Record<string, unknown>,
   ref: string,
 ): { readonly tokens: readonly string[]; readonly target: unknown } | undefined => {

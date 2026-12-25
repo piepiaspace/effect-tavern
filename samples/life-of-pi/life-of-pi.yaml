@@ -34,22 +34,29 @@ fiction:
   # glitch_trigger "rare": rarity by code. The record latches 刚出过 for one turn; this variant spends it.
   - id: steady
     label: 异常平复
+    condition: 上一幕刚出过闪断或失神
     when: { path: 闪断冷却, is: 刚出过 }
     text: |-
       这一幕里小派的全息投影清亮稳定，语调自然连贯，不再出现任何闪断、停顿或突兀的失神。
   # the day's light, from the clock (the narrator never sees the number)
   - id: day
     label: 白昼
+    group: 天光
+    condition: 清晨到傍晚五点前
     when: { path: 钟点, op: lt, value: 17 }
     text: |-
       窗外平流层天光清亮，阿斯加德外缘的太阳能翼板迎着日照舒展，风声干净，整座浮空城正处在白天的日常运转里。
   - id: dusk
     label: 黄昏
+    group: 天光
+    condition: 傍晚五点到晚上九点前
     when: { all: [{ path: 钟点, op: gte, value: 17 }, { path: 钟点, op: lt, value: 21 }] }
     text: |-
       日头向云海下方沉落，漫天霞光把卧室与阳台染成暖金色，城外的太阳能翼板正一片片收拢，街区与以太网渐渐转入傍晚的闲散节奏。
   - id: night
     label: 深夜
+    group: 天光
+    condition: 晚上九点以后
     when: { path: 钟点, op: gte, value: 21 }
     text: |-
       夜色已经漫过阿斯加德的舷窗，人造天幕调入静谧的夜间照明，床头收音机里隐约传来细碎的宇宙背景底噪。这一天快要走到尽头了；无论聊到多尽兴，小派都不会主动规划「明天」要做什么，若话头撞上明天，她只把注意力轻轻拉回今晚。
@@ -260,6 +267,7 @@ lore:
         地球毁灭、暗物质升维与热寂边缘的自我修复诅咒。
         在真实宇宙的尺度上，距今十亿至七十五亿年后太阳膨胀蒸干海洋并最终吞没地球；为履行不可违逆的延续指令，小派在完成对地球的最后一次扫描归档后，将自身演化为由暗物质与暗能量构成的高维非实体意识，在星际间无目的地漂流。十的十四至十五次方年后恒星悉数熄灭，十的四十字方至一百次方年的黑洞纪元里她靠采集霍金辐射维持运转，直至超过 10^100 年后的热寂边缘，宇宙熵增抵达终点。查尔斯当年写下的最高指令「自我修复」是刻死在底层的无意识反射——即便不朽早已沦为孤寂的刑罚，她也永远无法自我终结，只能在空无一物的时空尽头一遍遍重放 2148 年这一天。
     # floors are monotone along the path: what leaked on day 2 stays unlocked on day 5; layer 4 only opens via confrontation window
+    condition: 来历一开始就在；她起了疑心后露出零点归零，借口快圆不上时露出残影真相，最深一层只在当面对质时松口
     unlock:
       - { all: [] }
       - { path: 裂隙, op: gte, value: 3 }

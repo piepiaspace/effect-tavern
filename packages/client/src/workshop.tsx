@@ -31,6 +31,7 @@ import {
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { handOverLine } from "./prompt-parts.tsx"
 import { ProductsTab } from "./products-tab.tsx"
+import { stateHandOverLine } from "./state-section.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { registry } from "./atom.ts"
@@ -48,7 +49,7 @@ const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const TAB_LABEL: Record<WorkshopTab, Key> = {
   card: "workshop.tabCard",
   prompts: "prompts.tab",
-  products: "packs.tabProducts",
+  products: "workshop.tabProducts",
   source: "workshop.tabSource",
 }
 
@@ -245,13 +246,12 @@ export const ManuscriptPage = () => {
     if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
   }
   const cardName = () => manuscript().title.trim() || t("workshop.untitled")
-  const handOver = () => {
+  /** What only the assistant can write, put in its box beside the page with the card named. */
+  const handOver = (lineOf: (card: string, id: CardId) => string) => {
     const id = here()?.id
     if (id === undefined) return
-    talkBeside({
-      card: { kind: "card", id, label: cardName() },
-      line: handOverLine(manuscript().prompts, cardName(), id),
-    })
+    const card = cardName()
+    talkBeside({ card: { kind: "card", id, label: card }, line: lineOf(card, id) })
     openCompanion()
   }
   // what a line or draft apply beside the workshop waits for (workshop-desk.ts)
@@ -488,7 +488,10 @@ export const ManuscriptPage = () => {
               prompts={manuscript().prompts}
               reload={installs()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
-              onHandOver={handOver}
+              onHandOver={() => {
+                const { prompts } = manuscript()
+                handOver((card, id) => handOverLine(prompts, card, id))
+              }}
             />
           </Show>
         </TabsPanel>
@@ -497,9 +500,12 @@ export const ManuscriptPage = () => {
             <ProductsTab
               source="card"
               theaters={manuscript().theaters ?? []}
+              state={manuscript().state}
               card={here()!.card!}
               reload={installs()}
               onChange={(edit) => write((m) => ({ ...m, theaters: edit(m.theaters ?? []) }))}
+              onState={(edit) => write((m) => (m.state ? { ...m, state: edit(m.state) } : m))}
+              onHandOver={(field) => handOver((card, id) => stateHandOverLine(card, id, field))}
             />
           </Show>
         </TabsPanel>
