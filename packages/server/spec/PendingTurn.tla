@@ -9,8 +9,8 @@ EXTENDS Naturals, FiniteSets
   Act / setField (amendments) may be sent while a turn runs.
 
   Run:
-    everystate -workers auto packages/server/spec/PendingTurn.tla
-    everystate -workers auto -config packages/server/spec/PendingTurnBroken.cfg packages/server/spec/PendingTurn.tla
+    timeout 60 everystate -workers 2 packages/server/spec/PendingTurn.tla
+    timeout 60 everystate -workers 2 -config packages/server/spec/PendingTurnBroken.cfg packages/server/spec/PendingTurn.tla
     # or: vp run verify:spec
 
   Code mapping:

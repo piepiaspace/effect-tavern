@@ -6,8 +6,8 @@ EXTENDS Naturals, Sequences
   standing head / tail placement, lookup, narrate, reword, and history folding.
 
   Run:
-    everystate -workers auto packages/runtime/spec/EntryResidency.tla
-    everystate -workers auto -config packages/runtime/spec/EntryResidencyBroken.cfg packages/runtime/spec/EntryResidency.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/EntryResidency.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/EntryResidencyBroken.cfg packages/runtime/spec/EntryResidency.tla
     # or: vp run verify:spec
 
   Code mapping (confirmed against commit 2b7cdec):

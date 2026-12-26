@@ -9,8 +9,8 @@ EXTENDS Naturals, Sequences
   background work, so it has no part here.
 
   Run:
-    everystate -workers auto packages/runtime/spec/BackgroundCommit.tla
-    everystate -workers auto -config packages/runtime/spec/BackgroundCommitBroken.cfg packages/runtime/spec/BackgroundCommit.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/BackgroundCommit.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/BackgroundCommitBroken.cfg packages/runtime/spec/BackgroundCommit.tla
     # or: vp run verify:spec
 
   Code mapping:

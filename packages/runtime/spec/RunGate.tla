@@ -14,8 +14,8 @@ EXTENDS Naturals, FiniteSets
     attach carries the question.
 
   Run:
-    timeout 90 everystate -workers 2 packages/runtime/spec/RunGate.tla
-    timeout 90 everystate -workers 2 -config packages/runtime/spec/RunGateBroken.cfg packages/runtime/spec/RunGate.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/RunGate.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/RunGateBroken.cfg packages/runtime/spec/RunGate.tla
     # or: vp run verify:spec
 
   Code mapping (run-gate.ts unless named):

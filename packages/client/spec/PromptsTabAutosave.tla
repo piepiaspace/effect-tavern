@@ -7,9 +7,9 @@ EXTENDS Naturals, Sequences
   (ItemTransferActions), and props.pack sync effect.
 
   Run:
-    everystate -workers auto packages/client/spec/PromptsTabAutosave.tla
-    everystate -workers auto -config packages/client/spec/PromptsTabAutosaveBroken.cfg packages/client/spec/PromptsTabAutosave.tla
-    everystate -workers auto -config packages/client/spec/PromptsTabAutosaveMoveBroken.cfg packages/client/spec/PromptsTabAutosave.tla
+    timeout 60 everystate -workers 2 packages/client/spec/PromptsTabAutosave.tla
+    timeout 60 everystate -workers 2 -config packages/client/spec/PromptsTabAutosaveBroken.cfg packages/client/spec/PromptsTabAutosave.tla
+    timeout 60 everystate -workers 2 -config packages/client/spec/PromptsTabAutosaveMoveBroken.cfg packages/client/spec/PromptsTabAutosave.tla
     # or: vp run verify:spec
 
   Code mapping:

@@ -9,8 +9,8 @@ EXTENDS Naturals, Sequences
   takes its default. card.logic's act sets hp. An ancestor's own writes move the parent's state under the node.
 
   Run:
-    timeout 90 everystate -workers 2 packages/runtime/spec/OwnedLeaf.tla
-    timeout 90 everystate -workers 2 -config packages/runtime/spec/OwnedLeafBroken.cfg packages/runtime/spec/OwnedLeaf.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/OwnedLeaf.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/OwnedLeafBroken.cfg packages/runtime/spec/OwnedLeaf.tla
     # or: vp run verify:spec
 
   Code mapping:

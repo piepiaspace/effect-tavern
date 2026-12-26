@@ -6,8 +6,8 @@ EXTENDS FiniteSets
   card.persona, effectivePov, local.persona, story (persona, yields), CardView, and PersonaPicker.
 
   Run:
-    everystate -workers auto packages/runtime/spec/PersonaLifecycle.tla
-    everystate -workers auto -config packages/runtime/spec/PersonaLifecycleBroken.cfg packages/runtime/spec/PersonaLifecycle.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/PersonaLifecycle.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/PersonaLifecycleBroken.cfg packages/runtime/spec/PersonaLifecycle.tla
     # or: vp run verify:spec
 
   Code mapping (confirmed against commit 2b7cdec):

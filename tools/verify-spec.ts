@@ -6,6 +6,8 @@ import { basename, dirname, join, relative } from "node:path"
 const root = join(import.meta.dirname, "..")
 const optional = process.argv.includes("--optional")
 const bin = process.env.EVERYSTATE ?? Bun.which("everystate")
+const workers = 2
+const timeoutMs = 60_000
 
 if (!bin) {
   const msg = "everystate binary not found on PATH (install via Homebrew or set EVERYSTATE)"
@@ -40,8 +42,8 @@ interface EverystateJson {
 }
 
 const runSpec = (tla: string, cfg?: string) => {
-  const args = ["-workers", "auto", "-json", ...(cfg ? ["-config", cfg] : []), tla]
-  const proc = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe" })
+  const args = ["-workers", String(workers), "-json", ...(cfg ? ["-config", cfg] : []), tla]
+  const proc = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs })
   const stdout = proc.stdout.toString().trim()
   const stderr = proc.stderr.toString().trim()
   const lastLine = stdout.split(/\r?\n/).at(-1) ?? ""
@@ -49,7 +51,7 @@ const runSpec = (tla: string, cfg?: string) => {
   try {
     parsed = JSON.parse(lastLine) as EverystateJson
   } catch {}
-  return { code: proc.exitCode, parsed, stdout, stderr }
+  return { code: proc.exitCode, timedOut: proc.exitCode === null, parsed, stdout, stderr }
 }
 
 let failed = false
@@ -58,7 +60,8 @@ for (const tla of specs) {
   const res = runSpec(tla)
   if (res.code !== 0) {
     failed = true
-    console.error(`FAIL ${rel} (exit ${res.code})${res.parsed?.name ? `: ${res.parsed.name}` : ""}`)
+    const reason = res.timedOut ? `timed out after ${timeoutMs / 1000}s` : `exit ${res.code}`
+    console.error(`FAIL ${rel} (${reason})${res.parsed?.name ? `: ${res.parsed.name}` : ""}`)
     if (res.stderr) console.error(res.stderr)
     continue
   }
@@ -72,7 +75,8 @@ for (const tla of specs) {
     // Expect a genuine model-checking violation (11 deadlock, 12 safety/invariant, 13 liveness), never 0 or parse error.
     if (mut.code !== 11 && mut.code !== 12 && mut.code !== 13) {
       failed = true
-      console.error(`FAIL mutation ${brokenRel}: expected counterexample (exit 11/12/13), got exit ${mut.code}`)
+      const reason = mut.timedOut ? `timed out after ${timeoutMs / 1000}s` : `exit ${mut.code}`
+      console.error(`FAIL mutation ${brokenRel}: expected counterexample (exit 11/12/13), got ${reason}`)
       if (mut.stderr) console.error(mut.stderr)
       continue
     }

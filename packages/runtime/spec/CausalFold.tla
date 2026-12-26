@@ -15,8 +15,8 @@ EXTENDS Naturals, Sequences, FiniteSets
   amendment (old act and setField patches, already apart from record's), actSeq -> the act counter.
 
   Run:
-    nice -n 15 everystate -workers 2 packages/runtime/spec/CausalFold.tla
-    nice -n 15 everystate -workers 2 -config packages/runtime/spec/CausalFoldBroken.cfg packages/runtime/spec/CausalFold.tla
+    timeout 60 nice -n 15 everystate -workers 2 packages/runtime/spec/CausalFold.tla
+    timeout 60 nice -n 15 everystate -workers 2 -config packages/runtime/spec/CausalFoldBroken.cfg packages/runtime/spec/CausalFold.tla
     # or: vp run verify:spec
 
   Code mapping:

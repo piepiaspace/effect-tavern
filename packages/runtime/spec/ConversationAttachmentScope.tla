@@ -15,8 +15,8 @@ EXTENDS Naturals, FiniteSets
   - NamedBodyStored: a body some node names is in the store, so a retry or an edit always has its attachments again.
 
   Run:
-    everystate -workers auto packages/runtime/spec/ConversationAttachmentScope.tla
-    everystate -workers auto -config packages/runtime/spec/ConversationAttachmentScopeBroken.cfg packages/runtime/spec/ConversationAttachmentScope.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/ConversationAttachmentScope.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/ConversationAttachmentScopeBroken.cfg packages/runtime/spec/ConversationAttachmentScope.tla
     # or: vp run verify:spec
 
   Code mapping (packages/runtime/src/chat-session.ts unless named):

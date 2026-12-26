@@ -9,8 +9,8 @@ EXTENDS Naturals
   sweep, retries and amendments are PendingTurn.tla's.
 
   Run:
-    everystate -workers auto packages/server/spec/TurnLifecycle.tla
-    everystate -workers auto -config packages/server/spec/TurnLifecycleBroken.cfg packages/server/spec/TurnLifecycle.tla
+    timeout 60 everystate -workers 2 packages/server/spec/TurnLifecycle.tla
+    timeout 60 everystate -workers 2 -config packages/server/spec/TurnLifecycleBroken.cfg packages/server/spec/TurnLifecycle.tla
     # or: vp run verify:spec
 
   Code mapping:

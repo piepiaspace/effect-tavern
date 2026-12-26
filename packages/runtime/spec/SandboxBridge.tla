@@ -11,8 +11,8 @@ EXTENDS Naturals, Sequences
     and `if (terminating) return` guard on `worker.postMessage`).
 
   Run:
-    everystate -workers auto packages/runtime/spec/SandboxBridge.tla
-    everystate -workers auto -config packages/runtime/spec/SandboxBridgeBroken.cfg packages/runtime/spec/SandboxBridge.tla
+    timeout 60 everystate -workers 2 packages/runtime/spec/SandboxBridge.tla
+    timeout 60 everystate -workers 2 -config packages/runtime/spec/SandboxBridgeBroken.cfg packages/runtime/spec/SandboxBridge.tla
     # or: vp run verify:spec
 
   Code mapping:
