@@ -280,7 +280,7 @@ pub fn search_rank(h: u64, query: [u8], mut out: [u32]) -> u32 {
         if id == std.u32.MAX { continue }
         let at = id.to_u64()
         let df = c.postings[at].len().to_f64()
-        let idf = std.math.ln(1.0 + (docs.to_f64() - df + 0.5) / (df + 0.5))
+        let idf = std.f64.ln(1.0 + (docs.to_f64() - df + 0.5) / (df + 0.5))
         for p in c.postings[at] {
             let f = p.tf.to_f64()
             let len = c.lengths[p.doc.to_u64()].to_f64()
