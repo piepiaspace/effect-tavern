@@ -19,12 +19,13 @@ part() { # package root file exports-to-keep [workspace holding vendored package
   local dir members="\"$1\""
   dir="$(mktemp -d)"
   cp -r "$here/$1" "$dir/$1"
-  # drop every other export whole, from its attribute to its closing brace
+  # drop every other export whole: its doc, its attribute, and its body to the closing brace
   awk -v keep="^@export\\(\"($4)\"\\)" '
-    /^@export\(/ && $0 !~ keep { cut = 1; next }
     cut == 1 { cut = ($0 ~ /\}$/) ? 0 : 2; next }
     cut == 2 { if ($0 ~ /^\}/) cut = 0; next }
-    { print }' "$here/$1/$1.blood" >"$dir/$1/$1.blood"
+    /^\/\/\// { doc = doc $0 "\n"; next }
+    /^@export\(/ && $0 !~ keep { cut = 1; doc = ""; next }
+    { printf "%s%s\n", doc, $0; doc = "" }' "$here/$1/$1.blood" >"$dir/$1/$1.blood"
   sed -i -E "s/entry: \"[^\"]*\"/entry: \"$1.$2\"/" "$dir/$1/package.blood"
   if [ -n "${5:-}" ]; then
     cp -r "$5/pkg" "$dir/pkg"
@@ -46,7 +47,6 @@ parser_only() {
   git -C "$src" sparse-checkout set pkg/md pkg/html pkg/ansi
   mkdir "$dir/pkg"
   cp -r "$src/pkg/md" "$src/pkg/html" "$src/pkg/ansi" "$dir/pkg/"
-  find "$dir" -name '*_tests.blood' -delete
   sed -i -E \
     -e 's/let is_html: bool = .*/let is_html: bool = false/' \
     -e 's/let is_ansi: bool = .*/let is_ansi: bool = false/' \
