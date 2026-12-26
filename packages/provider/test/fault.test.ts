@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { Cause, Effect, Exit, Schema, Stream } from "effect"
 import { object, stream, text } from "../src/call.ts"
 import { bind, type Fetch } from "../src/connection.ts"
-import { readFault, mask } from "../src/fault.ts"
+import { readFault, mask, type FaultReason } from "../src/fault.ts"
 import { ConnectionError } from "../src/providers.ts"
 import { observe as observer, type Exchange, type OnExchange } from "../src/exchange.ts"
 import type { Format } from "../src/url.ts"
@@ -126,6 +126,28 @@ test("faults mask credentials in headers even when short, and leave ordinary Eng
   assert.equal(mask("Basic dXNlcjpwYXNz"), "Basic ****")
   const prose = "basic validation failed. The ring bearer finished Basic Training. key-moments. cookie: sweet"
   assert.equal(mask(prose), prose)
+})
+
+test("upstream faults classify retry reason and Retry-After by status, never by prose", () => {
+  const cases: readonly [number, FaultReason, boolean][] = [
+    [400, "invalid-request", false],
+    [401, "unauthorized", false],
+    [403, "forbidden", false],
+    [408, "timeout", true],
+    [429, "rate-limited", true],
+    [503, "server", true],
+  ]
+  for (const [statusCode, reason, isRetryable] of cases) {
+    const fault = readFault({
+      name: "AI_APICallError",
+      message: "please retry this",
+      statusCode,
+      responseHeaders: { "retry-after": "2" },
+    })
+    assert.equal(fault.reason, reason)
+    assert.equal(fault.isRetryable, isRetryable)
+    assert.equal(fault.retryAfter, 2)
+  }
 })
 
 const events: Exchange[] = []

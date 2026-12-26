@@ -31,6 +31,23 @@ export const Fault = Schema.Struct({
   message: Schema.mutableKey(Schema.String),
   conflicts: Schema.optionalKey(Schema.Array(ProtocolConflictItem)),
   status: Schema.mutableKey(Schema.optional(Schema.Number)),
+  reason: Schema.mutableKey(
+    Schema.optional(
+      Schema.Literals([
+        "invalid-request",
+        "unauthorized",
+        "forbidden",
+        "not-found",
+        "rate-limited",
+        "server",
+        "timeout",
+        "transport",
+        "unknown",
+      ]),
+    ),
+  ),
+  retryAfter: Schema.mutableKey(Schema.optional(Schema.Number)),
+  isRetryable: Schema.mutableKey(Schema.optional(Schema.Boolean)),
   requestId: Schema.mutableKey(Schema.optional(Schema.String)),
   body: Schema.mutableKey(Schema.optional(Schema.String)),
   attempts: Schema.mutableKey(Schema.optional(Schema.Number)),
@@ -40,12 +57,47 @@ export const Fault = Schema.Struct({
   errno: Schema.mutableKey(Schema.optional(Schema.String)),
 })
 export type Fault = typeof Fault.Type
+export const FaultReason = Schema.Literals([
+  "invalid-request",
+  "unauthorized",
+  "forbidden",
+  "not-found",
+  "rate-limited",
+  "server",
+  "timeout",
+  "transport",
+  "unknown",
+])
+export type FaultReason = typeof FaultReason.Type
 const isFault = Schema.is(Fault)
 export const isFaultCode = (code: unknown): code is FaultCode =>
   code === "protocol-conflict" ||
   code === "upstream" ||
   code === "internal" ||
   (typeof code === "string" && Object.hasOwn(connectionCodes, code))
+
+const reasonOf = (status: number | undefined): FaultReason => {
+  if (status === undefined) return "transport"
+  if (status === 400 || status === 422) return "invalid-request"
+  if (status === 401) return "unauthorized"
+  if (status === 403) return "forbidden"
+  if (status === 404) return "not-found"
+  if (status === 408 || status === 504) return "timeout"
+  if (status === 429) return "rate-limited"
+  if (status >= 500) return "server"
+  return "unknown"
+}
+
+const retryable = (reason: FaultReason) => ["rate-limited", "server", "timeout", "transport"].includes(reason)
+const retryAfterOf = (headers: Fields): number | undefined => {
+  const raw =
+    typeof headers.get === "function" ? headers.get("retry-after") : (headers["retry-after"] ?? headers["Retry-After"])
+  if (typeof raw !== "string") return undefined
+  const seconds = Number(raw)
+  if (Number.isFinite(seconds)) return Math.max(0, seconds)
+  const date = Date.parse(raw)
+  return Number.isNaN(date) ? undefined : Math.max(0, (date - Date.now()) / 1000)
+}
 
 const MASK = "****"
 
@@ -108,10 +160,16 @@ export const readFault = (error: unknown): Fault => {
       const body = cause.responseBody ?? cause.data
       const headers = fields(cause.responseHeaders) ? cause.responseHeaders : {}
       const id = headers["request-id"] ?? headers["x-request-id"]
+      const status = typeof cause.statusCode === "number" ? cause.statusCode : undefined
+      const reason = reasonOf(status)
+      const retryAfter = retryAfterOf(headers)
       return {
         code: "upstream",
         message: mask(rawError(cause.message ?? "")),
-        ...(typeof cause.statusCode === "number" && { status: cause.statusCode }),
+        ...(status !== undefined && { status }),
+        reason,
+        isRetryable: retryable(reason),
+        ...(retryAfter !== undefined && { retryAfter }),
         ...(body !== undefined && { body: mask(rawError(body)) }),
         ...(typeof id === "string" && { requestId: mask(id) }),
         ...(attempts && { attempts }),
@@ -124,6 +182,9 @@ export const readFault = (error: unknown): Fault => {
     ...(original instanceof Error && { stack: mask(original.stack ?? original.message) }),
   }
 }
+
+/** Retry only failures classified from transport facts, never from provider wording. */
+export const isRetryable = (error: unknown): boolean => readFault(error).isRetryable ?? false
 
 /** What a call spent, in tokens. */
 export const Usage = Schema.Struct({

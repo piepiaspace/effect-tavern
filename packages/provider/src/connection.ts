@@ -69,13 +69,18 @@ export const authHeaders = (c: Connection): Record<string, string> => {
 
 // the call signature, not `typeof fetch`: under Bun types that also carries `preconnect`, which a wrapper does not have
 export type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+type BunFetchRequestInit = RequestInit & { timeout?: false; proxy?: string | false }
 
 /** The fetch this connection sends through: the runtime's, with `proxy` set on each request when the connection names
  *  one (`proxy` is not in the DOM RequestInit type, hence the cast). */
 export const fetchFor =
   (c: Pick<Connection, "proxy">): Fetch =>
   (input, init) =>
-    globalThis.fetch(input, { ...init, proxy: c.proxy === "system" ? undefined : c.proxy } as RequestInit)
+    globalThis.fetch(input, {
+      ...init,
+      timeout: false,
+      proxy: c.proxy === "system" ? undefined : c.proxy,
+    } as BunFetchRequestInit)
 
 /** Wraps fetch so the inspector can see what was actually sent: URL, status, latency, optionally the converted body.
  *  A fetch that throws (no route, a closed proxy, a timeout) is traced too, as status 0 with the time it took, and the
@@ -127,7 +132,7 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     headers.set("user-agent", userAgent)
     headers.set(SESSION_HEADER, session)
-    return inner(input, { ...init, headers })
+    return inner(input, { ...init, timeout: false, headers } as BunFetchRequestInit)
   }
   return o.onTrace ? traced(o.onTrace, o.traceBody ?? false, send) : send
 }

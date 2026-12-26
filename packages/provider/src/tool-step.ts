@@ -3,9 +3,25 @@
 // the request and the drain runs on to ai-sdk's `abort` part (drain.ts); what had streamed by then is the step's reply.
 import { streamText, type AssistantModelMessage, type ToolSet } from "ai"
 import { Effect } from "effect"
-import { observedError, replyText, usage, type Message, type Model, type Part } from "./call.ts"
+import { cacheFor } from "./cache.ts"
+import {
+  effectiveOptions,
+  settings,
+  wireForModel,
+  observedError,
+  replyText,
+  usage,
+  type CallOptions,
+  type Message,
+  type Model,
+  type Part,
+} from "./call.ts"
 import { drain } from "./drain.ts"
+import { modelError, type ModelError } from "./fault.ts"
 import type { Usage } from "./fault.ts"
+import { readFault } from "./fault.ts"
+import type { LoopTool } from "./tools.ts"
+import { promptCacheKey } from "./transform.ts"
 
 export type ProviderOptions = Record<string, Record<string, unknown>>
 /** What a step tells while it streams. `part`: the part's place in the step's reply, counted over text, reasoning and
@@ -48,10 +64,16 @@ export type StepEvent =
     }
 
 export interface StepRequest {
-  readonly messages: Message[]
-  readonly tools: ToolSet | undefined
-  /** call.ts `settings`, with this step's output cap. */
-  readonly settings: Record<string, unknown>
+  readonly model: Model
+  readonly step: number
+  readonly messages: readonly Message[]
+  readonly tools: Readonly<Record<string, LoopTool>>
+  /** AgentCore freezes these across steps. */
+  readonly call: CallOptions
+  readonly timeout?: { readonly firstChunkMs?: number; readonly chunkIdleMs?: number }
+  readonly sessionId?: string
+  /** Internal guard for the single cache-off 400 fallback. */
+  readonly cacheFallbackAttempted?: boolean
 }
 
 export type StepToolCall = {
@@ -72,6 +94,7 @@ export interface Streamed {
   readonly usage: Usage
   readonly text: string
 }
+export type StepResult = Streamed
 
 export type Live =
   | { type: "text"; text: string }
@@ -129,15 +152,23 @@ export const cut = (parts: readonly Live[]): Message[] => {
 }
 
 /** One request, streamed under `halt` (the run's stop) and the effect's own interruption, either of which aborts it. */
-export const streamStep = (
-  model: Model,
-  step: number,
-  request: StepRequest,
+interface PreparedStepRequest {
+  readonly model: Model
+  readonly step: number
+  readonly messages: Message[]
+  readonly tools: ToolSet | undefined
+  readonly call: Record<string, unknown>
+  readonly timeout?: StepRequest["timeout"]
+}
+
+const streamStepOnce = (
+  request: PreparedStepRequest,
   emit: (event: StepEvent) => void,
   halt: AbortSignal,
-): Effect.Effect<Streamed, unknown> =>
+): Effect.Effect<Streamed, ModelError> =>
   Effect.tryPromise({
     try: async (interrupt): Promise<Streamed> => {
+      const { model, step } = request
       const ac = new AbortController()
       const abort = () => ac.abort()
       interrupt.addEventListener("abort", abort, { once: true })
@@ -147,6 +178,21 @@ export const streamStep = (
       const at = new Map<string, number>() // stream block id → part
       let partial = ""
       let aborted = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let timeoutFailure: Error | undefined
+      const clearTimer = () => {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
+      }
+      const armTimer = (ms: number | undefined, label: string) => {
+        clearTimer()
+        if (ms === undefined || ms <= 0) return
+        timer = setTimeout(() => {
+          timeoutFailure = new Error(`model stream ${label} timeout after ${ms}ms`)
+          ac.abort()
+        }, ms)
+      }
+      armTimer(request.timeout?.firstChunkMs, "first chunk")
       const stopped = (): Streamed => {
         model.exchange?.finish(partial)
         return {
@@ -173,7 +219,21 @@ export const streamStep = (
         maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget or the trace
         messages: request.messages,
         ...(request.tools && { tools: request.tools }),
-        ...request.settings,
+        ...request.call,
+        onChunk: ({ chunk }) => {
+          if (
+            chunk.type !== "text-delta" &&
+            chunk.type !== "reasoning-start" &&
+            chunk.type !== "reasoning-delta" &&
+            chunk.type !== "reasoning-end" &&
+            chunk.type !== "tool-input-start" &&
+            chunk.type !== "tool-input-delta" &&
+            chunk.type !== "tool-input-end" &&
+            chunk.type !== "tool-call"
+          )
+            return
+          armTimer(request.timeout?.chunkIdleMs, "chunk idle")
+        },
       })
       let failure: unknown
       try {
@@ -229,6 +289,8 @@ export const streamStep = (
             }
           },
         })
+        clearTimer()
+        if (timeoutFailure) throw timeoutFailure
         if (failed) throw failure
         if (aborted) return stopped()
         const [messages, toolCalls, finishReason, rawFinishReason, used] = await Promise.all([
@@ -249,10 +311,94 @@ export const streamStep = (
           text: partial,
         }
       } catch (e) {
+        clearTimer()
         // a stop wins over whatever the abort it caused surfaced as
         if (halt.aborted) return stopped()
-        throw failure ?? observedError(e, model.exchange, partial)
+        throw timeoutFailure
+          ? observedError(timeoutFailure, model.exchange, partial)
+          : (failure ?? observedError(e, model.exchange, partial))
       }
     },
-    catch: (e) => e,
+    catch: modelError,
+  })
+
+/** A pure single-model step. One unsupported Anthropic cache-breakpoint 400 retries the identical call with cache off. */
+const cacheUnsupported = new WeakSet<Model>()
+export const streamStep = (
+  request: StepRequest,
+  emit: (event: StepEvent) => void,
+  halt: AbortSignal,
+): Effect.Effect<StepResult, ModelError> =>
+  Effect.suspend(() => {
+    let hadBreakpoints = false
+    const run = (cacheOff: boolean) =>
+      Effect.gen(function* () {
+        const effective = effectiveOptions(request.model, request.call)
+        const declarations = Object.fromEntries(
+          Object.entries(request.tools).map(([name, tool]) => [
+            name,
+            { description: tool.description, inputSchema: tool.inputSchema },
+          ]),
+        ) as ToolSet
+        const sent = yield* cacheFor(request.model, request.messages, effective)
+        hadBreakpoints = sent.breakpoints.size > 0
+        const compiled = cacheOff
+          ? sent.messages.map((message) => {
+              if (!message.providerOptions?.anthropic?.cacheControl) return message
+              const { cacheControl: _cacheControl, ...anthropic } = message.providerOptions.anthropic
+              const providerOptions = { ...message.providerOptions }
+              if (Object.keys(anthropic).length) providerOptions.anthropic = anthropic
+              else delete providerOptions.anthropic
+              return { ...message, providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined }
+            })
+          : sent.messages
+        const messages = yield* Effect.try({
+          try: () => wireForModel(request.model, compiled),
+          catch: modelError,
+        })
+        const modelId =
+          (typeof request.model.model === "string" ? request.model.model : request.model.model.modelId) || undefined
+        const callSettings = settings(request.model.format, effective, modelId, cacheOff || sent.off)
+        const callProviderOptions = callSettings.providerOptions as Record<string, Record<string, unknown>> | undefined
+        const call = {
+          ...callSettings,
+          ...(effective.maxOutputTokens !== undefined && { maxOutputTokens: effective.maxOutputTokens }),
+          ...(request.model.format === "openai-compatible" && request.sessionId
+            ? {
+                providerOptions: {
+                  ...callProviderOptions,
+                  compat: {
+                    ...callProviderOptions?.compat,
+                    promptCacheKey: promptCacheKey(request.sessionId),
+                  },
+                },
+              }
+            : {}),
+        }
+        return yield* streamStepOnce(
+          {
+            model: request.model,
+            step: request.step,
+            messages,
+            tools: Object.keys(declarations).length ? declarations : undefined,
+            call,
+            timeout: request.timeout,
+          },
+          emit,
+          halt,
+        ).pipe(Effect.mapError(modelError))
+      })
+    return run(cacheUnsupported.has(request.model)).pipe(
+      Effect.catch((error) => {
+        const fallback =
+          !request.cacheFallbackAttempted &&
+          request.model.format === "anthropic" &&
+          hadBreakpoints &&
+          readFault(error).reason === "invalid-request" &&
+          !halt.aborted
+        if (!fallback) return Effect.fail(error)
+        cacheUnsupported.add(request.model)
+        return run(true)
+      }),
+    )
   })

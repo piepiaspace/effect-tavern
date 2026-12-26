@@ -9,7 +9,6 @@ import { cacheFor, zoned, zoneOf } from "./cache.ts"
 import {
   contentFilterMessage,
   effectiveOptions,
-  settings,
   upstreamOutputError,
   wireForModel,
   type Message,
@@ -212,9 +211,9 @@ const loop = (
       // probes or forced its choice would read nothing back, though it carries the whole grown history. A probe's result
       // needs a later request to read it, and the last step has none: there a probe is refused, not run, and the step's
       // own trailing message, after its last breakpoint, says so.
-      const probes = names.filter(
-        (name) => options.tools[name].probe && !("tool" in completion && name === completion.tool),
-      )
+      const terminalTools =
+        "tool" in completion ? new Set([completion.tool, completion.also?.tool].filter(Boolean)) : new Set<string>()
+      const probes = names.filter((name) => options.tools[name].probe && !terminalTools.has(name))
       const closing: Message[] = probes.length
         ? [
             {
@@ -295,7 +294,7 @@ const loop = (
                 ),
                 status: "failed",
               }
-            } else if (index === last && probes.includes(call.toolName)) {
+            } else if (index === last && probes.includes(call.toolName) && !terminalTools.has(call.toolName)) {
               // a probe only reads: refused, it leaves the work whole, so it does not block a completion after it
               refusedProbe = true
               answered = {
@@ -400,9 +399,13 @@ const loop = (
             const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
             begin(messages)
             return yield* streamStep(
-              model,
-              index,
-              { messages, tools, settings: { ...settings(model.format, eff, modelId, sent.off), maxOutputTokens } },
+              {
+                model,
+                step: index,
+                messages,
+                tools: options.tools,
+                call: { ...eff, maxOutputTokens },
+              },
               onEvent,
               halt.signal,
             ).pipe(Effect.mapError(fail))

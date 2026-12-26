@@ -2,6 +2,7 @@
 // may stand, the one prefill rule. No driver here: the documents a browser compiles go through it too.
 import type { Message } from "./call.ts"
 import type { Format } from "./url.ts"
+import { stripTransformMetadata } from "./transform.ts"
 
 /** Anthropic takes reasoning back only as a thinking block carrying its own reply's signature (or redacted data);
  *  @ai-sdk/anthropic drops any other reasoning part into a warning nobody reads, and an assistant message holding only
@@ -26,7 +27,7 @@ export const signedOnly = (m: Message): Message | undefined => {
  *  messages stay untouched. */
 export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean): Message[] => {
   const messages: Message[] = []
-  for (const m of assembled) {
+  for (const m of stripTransformMetadata(assembled)) {
     // a message left out carries no breakpoint: cache.ts `compileCache` gave its mark to the message before
     const kept = format === "anthropic" ? signedOnly(m) : m
     if (kept) messages.push(kept)
