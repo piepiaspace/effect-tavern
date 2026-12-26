@@ -296,17 +296,46 @@ pub fn search_rank(h: u64, query: [u8], mut out: [u32]) -> u32 {
     n.to_u32()
 }
 
-/// Keeps every export reachable from the module's one root.
+/// The roots the size ledger builds from: the whole kernel, and each of its three parts on its own.
 @export("search_root")
-pub fn root(flag: u32) -> u32 {
+pub fn root(flag: u32) -> u32 { root_fuzzy(flag) + root_literals(flag) + root_rank(flag) }
+
+@export("search_root_fuzzy")
+pub fn root_fuzzy(flag: u32) -> u32 {
+    if flag == 0x7365_6172 {
+        let h = search_new()
+        let one: [u8; 1] = ['a']
+        let ends: [u32; 1] = [1u32]
+        let rows: [u32; 4] = [0u32; 4]
+        let _ = search_load(h, one, ends, 0u32)
+        let _ = search_fuzzy(h, one, mut rows)
+        let _ = search_free(h)
+    }
+    1u32
+}
+
+@export("search_root_literals")
+pub fn root_literals(flag: u32) -> u32 {
+    if flag == 0x7365_6172 {
+        let h = search_new()
+        let one: [u8; 1] = ['a']
+        let ends: [u32; 1] = [1u32]
+        let rows: [u32; 4] = [0u32; 4]
+        let _ = search_load(h, one, ends, 0u32)
+        let _ = search_literals(h, one, ends, mut rows)
+        let _ = search_free(h)
+    }
+    1u32
+}
+
+@export("search_root_rank")
+pub fn root_rank(flag: u32) -> u32 {
     if flag == 0x7365_6172 {
         let h = search_new()
         let one: [u8; 1] = ['a']
         let ends: [u32; 1] = [1u32]
         let rows: [u32; 4] = [0u32; 4]
         let _ = search_load(h, one, ends, 1u32)
-        let _ = search_fuzzy(h, one, mut rows)
-        let _ = search_literals(h, one, ends, mut rows)
         let _ = search_rank(h, one, mut rows)
         let _ = search_free(h)
     }

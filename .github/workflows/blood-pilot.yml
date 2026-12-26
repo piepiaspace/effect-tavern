@@ -31,7 +31,7 @@ jobs:
           export PATH="$RUNNER_TEMP/blood:$PATH"
           clang --version | head -1; wasm-ld --version; wasm-opt --version
           status=0
-          for name in search prose; do tools/blood/build.sh "$RUNNER_TEMP/out" $name || status=1; done
+          tools/blood/build.sh "$RUNNER_TEMP/out" || status=1
           for f in "$RUNNER_TEMP"/out/*.wasm; do echo "== $f"; wasm-objdump -x -j Import "$f" 2>/dev/null | head -5 || true; done
           exit $status
       - uses: actions/upload-artifact@v4

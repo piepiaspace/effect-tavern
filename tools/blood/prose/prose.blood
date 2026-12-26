@@ -112,12 +112,25 @@ fn tone(t: syntax.Tone) -> u32 {
     }
 }
 
+/// The three roots the size ledger builds from: a cdylib keeps only what its root reaches.
 @export("prose_root")
-pub fn root(flag: u32) -> u32 {
+pub fn root(flag: u32) -> u32 { root_markdown(flag) + root_lexer(flag) }
+
+@export("prose_root_markdown")
+pub fn root_markdown(flag: u32) -> u32 {
     if flag == 0x7072_6f73 {
         let one: [u8; 1] = ['a']
         let rows: [u32; 3] = [0u32; 3]
         let _ = prose_markdown(one, mut rows)
+    }
+    1u32
+}
+
+@export("prose_root_lexer")
+pub fn root_lexer(flag: u32) -> u32 {
+    if flag == 0x7072_6f73 {
+        let one: [u8; 1] = ['a']
+        let rows: [u32; 3] = [0u32; 3]
         let h = prose_lexer_new(one)
         let _ = prose_lexer_feed(h, one, mut rows)
         let _ = prose_lexer_free(h)
