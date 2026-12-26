@@ -232,7 +232,7 @@ pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u3
         list.push(std.slice.to_vec(needles[from..e.to_u64()]))
         from = e.to_u64()
     }
-    let .Some(t) = regex.Teddy.from_vecs(move list, true) else { return 0u32 }
+    let .Some(t) = regex.Teddy.from_vecs(list, true) else { return 0u32 }
     let cap = out.len() / 4
     let n: u64 = 0
     for i in 0..c.ends.len() {
