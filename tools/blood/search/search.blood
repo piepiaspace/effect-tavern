@@ -160,10 +160,8 @@ pub fn search_load(h: u64, data: [u8], ends: [u32], with_index: u32) -> bool {
     }
     let .Some(old) = std.hot.try_box_take<Corpus>(h) else { return false }
     let c = Corpus { matcher: old.matcher, ..empty() }
-    c.data = Vec.with_capacity<u8>(data.len())
-    c.data.extend(data)
-    c.ends = Vec.with_capacity<u32>(ends.len())
-    c.ends.extend(ends)
+    c.data = std.slice.to_vec(data)
+    c.ends = std.slice.to_vec(ends)
     for i in 0..ends.len() {
         let lo = doc_start(c, i)
         c.ascii.push(std.bytes.is_ascii(data[lo..ends[i].to_u64()]))
@@ -231,9 +229,7 @@ pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u3
     let list: Vec<Vec<u8>> = []
     let from: u64 = 0
     for e in ends {
-        let one: Vec<u8> = []
-        one.extend(needles[from..e.to_u64()])
-        list.push(move one)
+        list.push(std.slice.to_vec(needles[from..e.to_u64()]))
         from = e.to_u64()
     }
     let .Some(t) = regex.Teddy.from_vecs(move list, true) else { return 0u32 }
