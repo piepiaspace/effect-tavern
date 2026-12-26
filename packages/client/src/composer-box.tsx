@@ -18,7 +18,7 @@ import { imeController, keepFocus } from "./ime.ts"
 import { isForeign, refusalOf, room, TEXT_FILES } from "./text-attachments.ts"
 import { TextCards } from "./text-cards.tsx"
 import { Tip } from "./tooltip.tsx"
-import { coarse } from "./viewport.ts"
+import { pickerAccept } from "./viewport.ts"
 
 /** The turn whose line is in the box: its name, the way to it, and the way out. */
 export interface Revising {
@@ -216,7 +216,7 @@ export const ComposerBox = (props: {
         aria-label={t("composer.texts")}
         multiple
         controller={props.files}
-        accept={coarse() ? undefined : TEXT_FILES}
+        accept={pickerAccept(TEXT_FILES)}
         maxFiles={room(props.texts)}
         validate={(file) => refusalOf(file, props.texts)}
         onValueChange={(_held, details) => {

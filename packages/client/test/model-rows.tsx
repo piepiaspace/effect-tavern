@@ -81,19 +81,58 @@ runBrowserFixture(async ({ check, post }) => {
   check(box(twin, ".m-caps").top >= box(twin, ".keep-tail").bottom, "the capabilities are under the name")
   check(box(twin, ".detail").left >= box(twin, ".m-caps").right, "the path follows the capabilities")
 
-  // Removing from the settings: the model goes, and the settings make that one write.
-  const last = rows().at(-1)!
-  last.querySelector<HTMLElement>(".m-open")!.click()
-  const remove = () =>
+  // Another row pressed while the settings are still leaving: each model gets its own write, and no other's.
+  const openRow = (n: number) => rows()[n].querySelector<HTMLElement>(".m-open")!.click()
+  const foot = (words: string) => () =>
     [...document.querySelectorAll<HTMLElement>(".modal-foot button")].find(
-      (b) => b.getClientRects().length && b.textContent === t("providers.removeModel"),
+      (b) => b.getClientRects().length && b.textContent === words,
     )
-  if (!(await until(remove))) throw new Error("the settings offer no removal")
-  remove()!.click()
+  const [remove, done] = [foot(t("providers.removeModel")), foot(t("common.done"))]
+  const press = async (key: () => HTMLElement | undefined) => {
+    if (!(await until(key))) throw new Error("the settings did not open")
+    key()!.click()
+  }
+  const closed = async () => {
+    await until(() => !done())
+    await quiet()
+  }
+  const ids = () => registry.get(providers)[0].models.map((m) => m.id)
+  const [auto, direct] = ids()
+  // A modal leaves at once today; given a way out (at fifty times its speed, test/ui.ts) it is caught on it.
+  const exit = document.createElement("style")
+  exit.textContent = ".modal { transition: opacity 20s } .modal:is([data-ending-style], [data-closed]) { opacity: 0 }"
+  document.head.append(exit)
+  const leaving = async (key: () => HTMLElement | undefined) => {
+    await press(key)
+    check(
+      await until(() => document.querySelector(".modal[data-ending-style]")),
+      "the settings are still on their way out",
+    )
+  }
+
+  openRow(0)
+  await until(done)
+  const effort = [...document.querySelectorAll<HTMLElement>(".effort-tick")].at(-1)!
+  effort.click()
   await quiet()
-  check(await until(() => rows().length === 2 && !remove()), "the removed model leaves the list, the settings closed")
+  await leaving(done)
+  openRow(0) // its own row again: the edit is still there
   await quiet()
-  check(writes.length === 1 && writes[0].models.length === 2, `one write, without it: ${writes.length}`)
+  await press(done)
+  await closed()
+  check(registry.get(providers)[0].models[0].effort !== undefined, "an edit outlives its row pressed again")
+
+  openRow(2)
+  await leaving(remove)
+  openRow(1)
+  await quiet()
+  await press(done)
+  await closed()
+  check(
+    ids().join() === [auto, direct].join(),
+    `the model removed goes, and the next one opened stays: ${ids().join()}`,
+  )
+  check(writes.length === 2, `one write for the edit, one for the removal: ${writes.length}`)
   check(tests === 0, "no press tested a model")
 
   await post("/__input", {

@@ -11,6 +11,14 @@ const touch = typeof window === "undefined" ? undefined : window.matchMedia("(po
 const [coarse, setCoarse] = createSignal(touch?.matches ?? false)
 touch?.addEventListener("change", (event) => setCoarse(event.matches))
 export { coarse }
+
+const android = typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
+/** What a file picker is told to take. A touch system's picker (Android's under a mouse or a pen too) filters by a MIME
+ *  table that often knows no `.yaml` or `.md`, and greys those files out: it is told nothing, and what was picked is
+ *  checked by name. */
+export const pickerAccept = (kinds: readonly string[]): string[] | undefined =>
+  coarse() || android ? undefined : [...kinds]
+
 // A mouse is the pointer: it hovers, and it is fine. Home answers one (the mechanism's parallax and hover, the ink
 // plume's wind, the composer taking the focus on entry) and only idles under a finger. Asked when a page mounts, not
 // followed: a pointer that changes under a mounted page is taken up the next time it mounts.

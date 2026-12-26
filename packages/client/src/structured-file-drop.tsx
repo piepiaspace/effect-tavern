@@ -3,7 +3,7 @@ import { Show } from "solid-js"
 import { FileInput } from "@ui-sdk/solid/file-input"
 import { ImportDropStage } from "./empty-art.tsx"
 import { type Key, t, type Words, words } from "./i18n.ts"
-import { coarse } from "./viewport.ts"
+import { pickerAccept } from "./viewport.ts"
 
 export type RefusalNote = Words & { lines?: string }
 export const Refusal = (props: { note: RefusalNote | null; class: string }) => (
@@ -28,10 +28,8 @@ const BUNDLE_MB = BUNDLE_UPLOAD_BYTES / MiB
 const isBundleFile = (f: File) => /\.zip$/i.test(f.name)
 /** The most a picked file may weigh, in MB: a bundle the upload ceiling, a card's text its own. */
 export const fileMb = (f: File) => (isBundleFile(f) ? BUNDLE_MB : STRUCTURED_MB)
-const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
-/** Touch/Android native pickers filter by OS MIME tables where `.yaml` is often unknown or `application/octet-stream`,
- *  greying out `.yaml` files when `accept` lists `.json`. Validate by filename here so every `.yaml`/`.yml`/`.json`
- *  (and, where `bundle` is set, `.zip`) can be picked; the size by the kind the name says. */
+/** By filename, a picker's own filter being no guard (viewport.ts `pickerAccept`): every `.yaml`/`.yml`/`.json` (and,
+ *  where `bundle` is set, `.zip`); the size by the kind the name says. */
 const validStructuredFile = (bundle: boolean) => (f: File) =>
   !(/\.(?:ya?ml|json)$/i.test(f.name) || (bundle && isBundleFile(f)))
     ? "file-type"
@@ -50,7 +48,7 @@ export const StructuredFileDrop = (props: {
   onReject: (why: Words) => void
 }) => (
   <FileInput
-    accept={coarse() || isAndroid() ? undefined : [...(props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT)]}
+    accept={pickerAccept(props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT)}
     validate={validStructuredFile(props.bundle === true)}
     disabled={props.disabled}
     onValueChange={(_files, details) => {

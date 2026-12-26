@@ -52,7 +52,18 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
   const p = () => list().find((x) => x.id === props.id)
   const el = dialogHandle()
   const [entry, setEntry] = createSignal<ModelEntry | null>(null)
-  onSettled(() => props.opener((m) => (setEntry(m), void el.open())))
+  /** Opened again while it is still leaving, the dialog never closes (`onClose`): the model it leaves is written now, and
+   *  its own row pressed again takes it up as it stands, an edit kept and a removal called off. */
+  const openOn = (m: ModelEntry) => {
+    const held = entry()
+    if (held?.id !== m.id) {
+      if (held) commit()
+      setEntry(m)
+    }
+    removing = false
+    void el.open()
+  }
+  onSettled(() => void props.opener(openOn))
   const change = (f: (m: ModelEntry) => ModelEntry) => setEntry((m) => (m ? f(m) : m))
   /** An override set only where it differs from the format's default. */
   const setCap = <K extends keyof Capabilities>(k: K, v: Capabilities[K]) => {
@@ -403,7 +414,7 @@ const Effort = (props: {
 export const AddModelDialog = (props: { id: string; opener: Opener<undefined> }) => {
   const el = dialogHandle()
   const [id, setId] = createSignal("")
-  onSettled(() => props.opener(() => (setId(""), void el.open())))
+  onSettled(() => void props.opener(() => (setId(""), void el.open())))
   return (
     <Modal title={t("models.addModel")} narrow controller={el}>
       <form
