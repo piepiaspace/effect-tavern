@@ -1,0 +1,280 @@
+// Agent chat tools adapt the chat catalog to checkpointed execution. Human questions return a planned suspension so
+// AgentCore can persist the pending turn before the host publishes it.
+import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
+import { jsonTool, loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import { Effect, Schema, Context } from "effect"
+import type { AgentTool, AgentToolExecution } from "./agent-core/types.ts"
+import type { ForeignTool } from "./external-mcp.ts"
+import type { Format } from "@effect-tavern/provider/src/url.ts"
+import type { ChatBodies } from "./attachment-cas.ts"
+import type { ScopePreset } from "./catalog/authorize.ts"
+import { authorizeAndAudit, verdictFor, type ApprovalRequest, type Approvals, type Risk } from "./catalog/authorize.ts"
+import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
+import { execute } from "./catalog/execute.ts"
+import { toolInputSchema } from "./catalog/surfaces.ts"
+import { wireToolName } from "./catalog/op.ts"
+import type { ChatCatalog } from "./chat-tools.ts"
+import { readOutputTool } from "./chat-tools.ts"
+import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
+import {
+  ChatAnswer,
+  ChatQuestion,
+  type ChatAnswer as ChatAnswerType,
+  type ChatQuestion as ChatQuestionType,
+} from "./chat-protocol.ts"
+import { ObjectId } from "./ids.ts"
+import { untrustedForModel } from "./catalog/untrusted.ts"
+import { inlineToolRefs } from "./partial-json-schema.ts"
+
+const failed = (code: string, message: string): ToolResult => ({ ok: false, code, message })
+const result = (value: unknown): ToolResult => ({ ok: true, value: value as Schema.Json })
+
+const asAgentTool = (tool: LoopTool): AgentTool => ({
+  description: tool.description,
+  inputSchema: tool.inputSchema,
+  ...(tool.timeoutMs !== undefined && { timeoutMs: tool.timeoutMs }),
+  ...(tool.probe !== undefined && { probe: tool.probe }),
+  execute: (input, context) => tool.execute(input, context),
+})
+
+const toQuestion = (request: ApprovalRequest, toolCallId: string): ChatQuestionType => ({
+  kind: "approval",
+  toolCallId,
+  op: request.op,
+  title: request.title,
+  because: request.because,
+  input: (request.input ?? null) as Schema.Json,
+})
+
+const plannedApproval = (
+  spec: ChatAgentToolsSpec,
+  effects: GuardedOp["effects"],
+  request: Omit<ApprovalRequest, "surface" | "callId" | "effects" | "because">,
+  context: Parameters<NonNullable<AgentTool["executeAgent"]>>[1],
+): AgentToolExecution | undefined => {
+  const decision = verdictFor(effects, spec.scope())
+  if (decision.verdict !== "ask" || context.resolution?.toolCallId === context.toolCallId) return undefined
+  const approval: ApprovalRequest = {
+    ...request,
+    effects,
+    because: decision.because as Risk,
+    surface: "chat",
+    callId: context.toolCallId,
+  }
+  return { kind: "suspend", question: toQuestion(approval, context.toolCallId) }
+}
+
+const callContext = (
+  spec: ChatAgentToolsSpec,
+  approvals: Approvals,
+): Omit<import("./catalog/authorize.ts").CallContext, "callId" | "surface"> => ({
+  authority: { kind: "scope", scope: Effect.sync(spec.scope) },
+  approvals,
+  ports: {
+    ...spec.catalog?.ports,
+    attachments: {
+      list: () => Effect.sync(spec.bodies.attachments),
+      read: (hash: ObjectId) => Effect.sync(() => spec.bodies.attachment(hash)),
+    },
+  },
+  ...(spec.grant && { incident: spec.grant }),
+  ...(spec.catalog?.conversation !== undefined && { conversation: spec.catalog.conversation }),
+})
+
+const approvalAgentTool = (
+  op: GuardedOp<unknown>,
+  spec: ChatAgentToolsSpec,
+  services: Context.Context<unknown>,
+): AgentTool => {
+  const invoke = (
+    input: unknown,
+    context: Parameters<NonNullable<AgentTool["executeAgent"]>>[1],
+  ): Effect.Effect<AgentToolExecution> => {
+    const approval = plannedApproval(spec, op.effects, { op: op.name, title: op.title, input }, context)
+    if (approval) return Effect.succeed(approval)
+    const approvals: Approvals = {
+      request: () => {
+        const resolution = context.resolution
+        if (resolution?.toolCallId === context.toolCallId) {
+          if (resolution.approve) {
+            if (resolution.answer && typeof resolution.answer === "object") {
+              const answer = resolution.answer as { enableAutoApply?: unknown }
+              if (answer.enableAutoApply === true) spec.enableAutoApply()
+            }
+            return Effect.succeed({ approved: true as const })
+          }
+          return Effect.succeed({ approved: false as const, reason: resolution.feedback ?? "the player declined" })
+        }
+        return Effect.succeed({ approved: false as const, reason: "approval resolution is missing or stale" })
+      },
+    }
+    const work = execute(op, input, {
+      ...callContext(spec, approvals),
+      surface: "chat",
+      callId: context.toolCallId,
+    }).pipe(
+      Effect.map(({ output, receiptId, draftId }): ToolResult => ({
+        ok: true,
+        value: output,
+        ...((receiptId !== undefined || draftId !== undefined) && {
+          detail: { ...(receiptId !== undefined && { receiptId }), ...(draftId !== undefined && { draftId }) },
+        }),
+      })),
+      Effect.catch((error) => Effect.succeed(failed(error.code, untrustedForModel(error.message)))),
+      Effect.provideContext(services),
+      Effect.provideService(ChangesRef, spec.changes),
+    )
+    return work.pipe(Effect.map((toolResult): AgentToolExecution => ({ kind: "result", result: toolResult })))
+  }
+  return {
+    description: op.description,
+    inputSchema: jsonTool({
+      description: op.description,
+      inputSchema: toolInputSchema(op),
+      execute: () => Effect.succeed(failed("unavailable", "AgentCore owns execution.")),
+    }).inputSchema,
+    execute: (input, context) =>
+      invoke(input, { ...context, onUpdate: () => {}, finalizeReserve: false }).pipe(
+        Effect.map((execution) =>
+          execution.kind === "result"
+            ? execution.result
+            : failed("approval_pending", "Approval must be resumed by AgentCore."),
+        ),
+      ),
+    executeAgent: invoke,
+  }
+}
+
+const foreignAgentTool = (
+  foreign: ForeignTool,
+  spec: ChatAgentToolsSpec,
+  services: Context.Context<unknown>,
+): AgentTool => {
+  const title = foreign.server.name + " · " + (foreign.tool.title ?? foreign.tool.name)
+  const invoke = (
+    input: unknown,
+    context: Parameters<NonNullable<AgentTool["executeAgent"]>>[1],
+  ): Effect.Effect<AgentToolExecution> => {
+    const effects = foreign.server.trusted ? {} : { reachesOutside: true as const }
+    const approval = plannedApproval(spec, effects, { op: `catalog.external.${foreign.wire}`, title, input }, context)
+    if (approval) return Effect.succeed(approval)
+    const approvals: Approvals = {
+      request: () => {
+        const resolution = context.resolution
+        if (resolution?.toolCallId === context.toolCallId)
+          return Effect.succeed(
+            resolution.approve
+              ? { approved: true as const }
+              : { approved: false as const, reason: resolution.feedback ?? "the player declined" },
+          )
+        return Effect.succeed({ approved: false as const, reason: "approval resolution is missing or stale" })
+      },
+    }
+    const chat = callContext(spec, approvals)
+    const work = authorizeAndAudit(
+      {
+        name: `catalog.external.${foreign.wire}`,
+        title,
+        effects,
+      },
+      { ...chat, surface: "chat", callId: context.toolCallId },
+      input,
+      Effect.suspend(() => foreign.call(input, spec.lease)),
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ value, mediaHashes }): ToolResult => ({
+          ok: true,
+          value,
+          detail: { serverId: foreign.server.id, tool: foreign.tool.name, mediaHashes },
+        }),
+        onFailure: (error): ToolResult => ({
+          ok: false,
+          code: error.code,
+          message: untrustedForModel(error.message),
+          detail: { serverId: foreign.server.id, tool: foreign.tool.name, mediaHashes: [] },
+        }),
+      }),
+      Effect.provideContext(services),
+    )
+    return work.pipe(Effect.map((toolResult): AgentToolExecution => ({ kind: "result", result: toolResult })))
+  }
+  return {
+    description: untrustedForModel(title + " " + (foreign.tool.description ?? ""), 4096),
+    inputSchema: jsonTool({
+      description: title,
+      inputSchema: inlineToolRefs(foreign.tool.inputSchema),
+      execute: () => Effect.succeed(failed("unavailable", "AgentCore owns execution.")),
+    }).inputSchema,
+    execute: (input, context) =>
+      invoke(input, { ...context, onUpdate: () => {}, finalizeReserve: false }).pipe(
+        Effect.map((execution) =>
+          execution.kind === "result"
+            ? execution.result
+            : failed("approval_pending", "Approval must be resumed by AgentCore."),
+        ),
+      ),
+    executeAgent: invoke,
+  }
+}
+
+const askUserAgentTool = (): AgentTool => ({
+  description:
+    "Ask the player 1–4 questions when their preferences would change your next step. Give distinct item and option ids. Mark recommended options and allow multiple selections with multiSelect when appropriate. The player can always write a free-text answer or dismiss the questions.",
+  inputSchema: loopTool(AskInput, "Ask the player a question.", () =>
+    Effect.succeed(failed("unavailable", "AgentCore owns execution.")),
+  ).inputSchema,
+  execute: () => Effect.succeed(failed("approval_pending", "Questions must be resumed by AgentCore.")),
+  executeAgent: (input, context) => {
+    const decoded = input as { items?: unknown }
+    const question = { kind: "choice" as const, toolCallId: context.toolCallId, items: decoded.items }
+    let valid: ChatQuestionType
+    try {
+      valid = Schema.decodeUnknownSync(ChatQuestion)(question)
+    } catch {
+      return Effect.succeed({ kind: "result", result: failed("invalid_input", "Question input is invalid.") })
+    }
+    const resolution = context.resolution
+    if (!resolution || resolution.toolCallId !== context.toolCallId)
+      return Effect.succeed({ kind: "suspend", question: valid })
+    if (!resolution.approve)
+      return Effect.succeed({ kind: "result", result: failed("denied", resolution.feedback ?? "The player declined.") })
+    let answer: ChatAnswerType
+    try {
+      answer = Schema.decodeUnknownSync(ChatAnswer)(resolution.answer)
+    } catch {
+      return Effect.succeed({ kind: "result", result: failed("invalid_answer", "The player's answer is invalid.") })
+    }
+    if (!acceptsAnswer(valid, answer))
+      return Effect.succeed({
+        kind: "result",
+        result: failed("invalid_answer", "The player's answer does not match the question."),
+      })
+    return Effect.succeed({ kind: "result", result: result(answer) })
+  },
+})
+
+export interface ChatAgentToolsSpec {
+  readonly enableAutoApply: () => void
+  readonly foreign: readonly ForeignTool[]
+  readonly lease: string
+  readonly format: Format
+  readonly changes: ChangeSink
+  readonly catalog: ChatCatalog | undefined
+  readonly ops: readonly GuardedOp<unknown>[]
+  readonly scope: () => ScopePreset
+  readonly grant: import("./chat.ts").ChatIncidentGrant | undefined
+  readonly bodies: ChatBodies
+}
+
+/** Tools for AgentCore. `ask_user` and scope approvals return suspensions that the runner checkpoints before publish. */
+export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly<Record<string, AgentTool>>> => {
+  const services = spec.catalog?.services ?? (Context.empty() as Context.Context<unknown>)
+  const catalog = Object.fromEntries(
+    spec.ops.map((op) => [wireToolName(op.name), approvalAgentTool(op, spec, services)]),
+  )
+  const external = Object.fromEntries(
+    spec.foreign.map((foreign) => [foreign.wire, foreignAgentTool(foreign, spec, services)]),
+  )
+  const read = asAgentTool(readOutputTool(spec.bodies.read))
+  return Effect.succeed({ ...catalog, ...external, ["read_output"]: read, [ASK_USER]: askUserAgentTool() })
+}
