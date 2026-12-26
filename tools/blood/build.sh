@@ -15,16 +15,21 @@ build() { # entry file level
   printf 'size %-22s raw %8d  gzip %7d\n' "$2" "$(stat -c %s "$out/$2.wasm")" "$(gzip -9 -n -c "$out/$2.wasm" | wc -c)"
 }
 
-part() { # package root file exports-to-keep [folder of vendored packages]
+part() { # package root file exports-to-keep [workspace holding vendored packages under pkg/]
   local dir members="\"$1\""
   dir="$(mktemp -d)"
   cp -r "$here/$1" "$dir/$1"
-  sed -i -E "/^@export\(\"($4)\"\)/! { /^@export\(/d }" "$dir/$1/$1.blood"
+  # drop every other export whole, from its attribute to its closing brace
+  awk -v keep="^@export\\(\"($4)\"\\)" '
+    /^@export\(/ && $0 !~ keep { cut = 1; next }
+    cut == 1 { cut = ($0 ~ /\}$/) ? 0 : 2; next }
+    cut == 2 { if ($0 ~ /^\}/) cut = 0; next }
+    { print }' "$here/$1/$1.blood" >"$dir/$1/$1.blood"
   sed -i -E "s/entry: \"[^\"]*\"/entry: \"$1.$2\"/" "$dir/$1/package.blood"
   if [ -n "${5:-}" ]; then
-    cp -r "$5"/* "$dir/"
-    for p in "$5"/*; do
-      members="$members, \"$(basename "$p")\""
+    cp -r "$5/pkg" "$dir/pkg"
+    for p in "$5"/pkg/*; do
+      members="$members, \"pkg/$(basename "$p")\""
       sed -i "s/name: \"$(basename "$p")\", source: .Blood/name: \"$(basename "$p")\"/" "$dir/$1/package.blood"
     done
   fi
@@ -36,16 +41,18 @@ part() { # package root file exports-to-keep [folder of vendored packages]
 parser_only() {
   local src dir
   src="$(mktemp -d)" dir="$(mktemp -d)"
-  git clone -q --depth 1 --branch v0.0.23 --filter=blob:none --sparse https://github.com/anomalyco/blood "$src"
+  git -c advice.detachedHead=false clone -q --depth 1 --branch v0.0.23 --filter=blob:none --sparse \
+    https://github.com/anomalyco/blood "$src"
   git -C "$src" sparse-checkout set pkg/md pkg/html pkg/ansi
-  cp -r "$src/pkg/md" "$src/pkg/html" "$src/pkg/ansi" "$dir/"
+  mkdir "$dir/pkg"
+  cp -r "$src/pkg/md" "$src/pkg/html" "$src/pkg/ansi" "$dir/pkg/"
   find "$dir" -name '*_tests.blood' -delete
   sed -i -E \
     -e 's/let is_html: bool = .*/let is_html: bool = false/' \
     -e 's/let is_ansi: bool = .*/let is_ansi: bool = false/' \
     -e 's/^( *)\.Html \{ opts \} => htm_blocks\(.*/\1.Html { .. } => (),/' \
     -e 's/^( *)\.Ansi \{ width \} => ans_blocks\(.*/\1.Ansi { .. } => (),/' \
-    -e 's/if d\.output is \.Ansi \{ \.\. \} \{/if false {/' "$dir/md/stream.blood"
+    -e 's/if d\.output is \.Ansi \{ \.\. \} \{/if false {/' "$dir/pkg/md/stream.blood"
   echo "$dir"
 }
 
