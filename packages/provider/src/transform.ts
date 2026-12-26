@@ -9,9 +9,12 @@ export interface ModelIdentity {
 }
 
 const ORIGIN = "tavern"
-const originOf = (message: Message): string | undefined => {
-  const value = message.providerOptions?.[ORIGIN]?.origin
-  return typeof value === "string" ? value : undefined
+type OriginMetadata = { origin?: unknown; sourceContent?: unknown; sourceProviderOptions?: unknown }
+const metadataOf = (message: Message): OriginMetadata | undefined => message.providerOptions?.[ORIGIN]
+const optionsWithoutOrigin = (message: Message) => {
+  const options = { ...message.providerOptions }
+  delete options[ORIGIN]
+  return Object.keys(options).length ? options : undefined
 }
 const identityKey = (identity: ModelIdentity) => `${identity.format}\0${identity.model}`
 
@@ -65,19 +68,47 @@ export const transformForTargetModel = (
       ]
     }
 
-    const origin = originOf(message) ?? sourceKey
+    const metadata = metadataOf(message)
+    const origin = typeof metadata?.origin === "string" ? metadata.origin : sourceKey
     const sameModel = origin === current
-    if (typeof message.content === "string") {
-      const providerOptions = { ...(sameModel ? message.providerOptions : {}), [ORIGIN]: { origin } }
-      return [{ ...message, providerOptions }]
+    let sourceContent = message.content
+    if (typeof metadata?.sourceContent === "string") {
+      try {
+        const restored = JSON.parse(metadata.sourceContent) as unknown
+        if (typeof restored === "string" || Array.isArray(restored)) sourceContent = restored as typeof message.content
+      } catch {
+        /* Ignore malformed internal metadata and project the visible message. */
+      }
     }
+    const savedOptions = metadata?.sourceProviderOptions
+    const sourceOptions =
+      typeof savedOptions === "object" && savedOptions !== null
+        ? (savedOptions as typeof message.providerOptions)
+        : optionsWithoutOrigin(message)
+    if (typeof sourceContent === "string") {
+      if (sameModel) return [{ ...message, content: sourceContent, providerOptions: sourceOptions }]
+      return [
+        {
+          ...message,
+          content: sourceContent,
+          providerOptions: {
+            [ORIGIN]: { origin, sourceContent, sourceProviderOptions: sourceOptions },
+          },
+        },
+      ]
+    }
+    const currentCalls =
+      typeof message.content === "string" ? [] : message.content.filter((part) => part.type === "tool-call")
+    let callIndex = 0
 
-    const content = message.content.flatMap((part): AssistantPart[] => {
+    const content = sourceContent.flatMap((part): AssistantPart[] => {
       if (part.type === "reasoning") {
-        if (!sameModel) return []
-        const signed =
-          part.providerOptions?.anthropic?.signature != null || part.providerOptions?.anthropic?.redactedData != null
-        return part.text !== "" || signed ? [part] : []
+        if (sameModel) {
+          const signed =
+            part.providerOptions?.anthropic?.signature != null || part.providerOptions?.anthropic?.redactedData != null
+          return part.text !== "" || signed ? [part] : []
+        }
+        return []
       }
       if (part.type === "text") {
         const { textSignature: _textSignature, ...providerOptions } = sameModel ? (part.providerOptions ?? {}) : {}
@@ -88,15 +119,41 @@ export const transformForTargetModel = (
       if (part.type === "tool-call") {
         const id = safeId(part.toolCallId, target.format)
         remap.set(part.toolCallId, id)
+        const current = currentCalls[callIndex++]
+        if (current?.type === "tool-call") remap.set(current.toolCallId, id)
         remap.set(id, id)
         return [{ ...part, toolCallId: id, providerOptions: sameModel ? part.providerOptions : undefined }]
       }
       return [part]
     })
     if (content.length === 0) return []
-    const providerOptions = { ...(sameModel ? message.providerOptions : {}), [ORIGIN]: { origin } }
-    return [{ ...message, content, providerOptions }]
+    if (sameModel) return [{ ...message, content, providerOptions: sourceOptions }]
+    return [
+      {
+        ...message,
+        content,
+        providerOptions: {
+          [ORIGIN]: {
+            origin,
+            sourceContent: JSON.stringify(sourceContent),
+            sourceProviderOptions: sourceOptions,
+          },
+        },
+      },
+    ]
   })
+}
+
+/** Mark an assistant message with the model that produced it. The marker is removed before the AI SDK sees it. */
+export const withModelOrigin = (message: Message, source?: ModelIdentity): Message => {
+  if (message.role !== "assistant") return message
+  return {
+    ...message,
+    providerOptions: {
+      ...message.providerOptions,
+      [ORIGIN]: { origin: source ? identityKey(source) : "unknown" },
+    },
+  }
 }
 
 /** Remove provider-internal provenance before handing messages to the AI SDK. */

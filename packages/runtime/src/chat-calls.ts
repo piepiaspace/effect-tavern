@@ -1,15 +1,25 @@
 // Keep the in-flight request from step-start, even when a network failure prevents step-end.
 // Filing a step flushes its messages to storage. Only its bill is needed to settle the turn.
 import { type ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
-import type { ToolLoopEvent } from "@effect-tavern/provider/src/tool-events.ts"
+import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
+import { breakpointed, stripTraceRawText } from "./capabilities/prompt-parts.ts"
+import { traceForMessage } from "./document-builder.ts"
+import type { MessageTrace } from "./trace.ts"
 import type { WindowView } from "./budget.ts"
 import type { NodeId } from "./ids.ts"
 import { chatStats } from "./chat.ts"
 import type { ChatCall } from "./session.ts"
 
-export const trackChatCalls = (model: string, window: WindowView, file: (call: ChatCall) => void) => {
+export const trackChatCalls = (
+  model: string,
+  window: WindowView,
+  file: (call: ChatCall) => void,
+  traces?: (messages: readonly Message[]) => readonly MessageTrace[],
+) => {
   const totals: Pick<ChatCall, "ms" | "usage">[] = []
-  let open: Pick<ChatCall, "step" | "at" | "msgs"> | undefined
+  let open: (Pick<ChatCall, "step" | "at" | "msgs"> & { trace?: readonly MessageTrace[] }) | undefined
   const record = (call: Pick<ChatCall, "out" | "usage" | "ms" | "fault" | "finishReason">) => {
     if (!open) return
     totals.push({ ms: call.ms, usage: call.usage })
@@ -24,14 +34,27 @@ export const trackChatCalls = (model: string, window: WindowView, file: (call: C
     open = undefined
   }
   return {
-    start: ({ step, messages }: Extract<ToolLoopEvent, { kind: "step-start" }>) => {
-      open = { step, msgs: messages, at: Date.now() }
+    start: (step: number, messages: readonly Message[]) => {
+      open = {
+        step,
+        msgs: messages,
+        at: Date.now(),
+        ...(traces && { trace: traceForStorage(traces(messages)) }),
+      }
     },
-    sent: (step: number, messages: ChatCall["msgs"]) => {
-      if (open?.step === step) open = { ...open, msgs: messages }
+    sent: (step: number, messages: ChatCall["msgs"], breakpoints?: ReadonlyMap<number, CacheTtl>) => {
+      if (open?.step === step)
+        open = {
+          ...open,
+          msgs: messages,
+          ...(open.trace && breakpoints && { trace: breakpointed(open.trace, breakpoints) }),
+        }
     },
-    end: ({ call, step }: Extract<ToolLoopEvent, { kind: "step-end" }>, node: NodeId) => {
-      const { response, usage, finishReason, ms } = call
+    end: (
+      call: { step: number; response: Message[]; usage: Usage; finishReason: string; ms: number },
+      node: NodeId,
+    ) => {
+      const { step, response, usage, finishReason, ms } = call
       record({ out: response, usage, finishReason, ms })
       return { kind: "step-end" as const, node, step, usage, finishReason, ms }
     },
@@ -49,3 +72,30 @@ export const trackChatCalls = (model: string, window: WindowView, file: (call: C
     },
   }
 }
+
+/** Keep the compiled chat document trace and add a small runtime trace for each message AgentCore appends later. */
+export const traceChatMessages = (
+  baseMessages: readonly Message[],
+  baseTraces: readonly MessageTrace[],
+  messages: readonly Message[],
+): readonly MessageTrace[] =>
+  messages.map((message, index) => {
+    const original = baseTraces[index]
+    if (index < baseMessages.length && original) return traceForMessage(original, message, index)
+    return traceForMessage(
+      {
+        index,
+        zone: "history",
+        subzone: message.role === "tool" ? "context" : "history",
+        role: message.role,
+        contentKind: typeof message.content === "string" ? "text" : "parts",
+        chars: 0,
+        source: { kind: "runtime", label: "AgentCore step" },
+        spans: [],
+      },
+      message,
+      index,
+    )
+  })
+
+const traceForStorage = (traces: readonly MessageTrace[]) => stripTraceRawText(traces)

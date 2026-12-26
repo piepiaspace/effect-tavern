@@ -72,6 +72,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
         value: ToolResult,
         terminal = false,
         waitMs?: number,
+        stop = false,
       ): Effect.Effect<BatchResult, unknown, never> => {
         slots[index] = { ...slot, state: "completed", result: value }
         options.onEvent?.({
@@ -82,11 +83,13 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
           result: value,
           ...(waitMs !== undefined && { waitMs }),
         })
-        if (terminal) {
+        if (terminal || stop) {
           for (let rest = index + 1; rest < slots.length; rest++) {
             const queued = slots[rest]
             if (queued.state === "completed") continue
-            const skipped = error("terminal_reached", "The run already completed in an earlier tool slot.")
+            const skipped = terminal
+              ? error("terminal_reached", "The run already completed in an earlier tool slot.")
+              : error("aborted", "The run stopped before this tool call could execute.")
             slots[rest] = { ...queued, state: "completed", result: skipped }
             options.onEvent?.({
               kind: "tool-end",
@@ -96,7 +99,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
               result: skipped,
             })
           }
-          return Effect.succeed({ status: "completed", slots })
+          return Effect.succeed({ status: terminal ? "completed" : "stopped", slots })
         }
         return advance(index + 1)
       }
@@ -111,6 +114,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
             error(decision.code ?? "denied", decision.feedback ?? "The player declined."),
             false,
             decision.waitMs,
+            decision.stop,
           )
         }
         const currentPermission = options.revalidate ? options.revalidate(slot) : Effect.succeed(true)

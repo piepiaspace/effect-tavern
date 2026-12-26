@@ -88,6 +88,7 @@ it.effect("a naked chat sends the line alone: no system message, no RP material,
     const t = node(S, 0)
     assert.deepEqual(t.run, {
       mode: "playground",
+      format: "openai-compatible",
       provider: MAIN.provider,
       model: MAIN.model,
       hasSystemPrompt: false,
@@ -163,6 +164,7 @@ it.effect("the connection's own effort and cap are inherited, and the conversati
     )
     assert.deepEqual(node(S, 1).run, {
       mode: "playground",
+      format: "openai-compatible",
       provider: OTHER.provider,
       model: OTHER.model,
       hasSystemPrompt: true,

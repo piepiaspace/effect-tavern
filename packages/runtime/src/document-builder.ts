@@ -81,6 +81,20 @@ const partSummary = (parts: readonly unknown[]) => {
   }
 }
 
+/** Keep a source trace aligned with a provider projection that may remove assistant parts or whole messages. */
+export const traceForMessage = (trace: MessageTrace, message: Message, index: number): MessageTrace => {
+  const text = typeof message.content === "string" ? undefined : partSummary(message.content)
+  const contentKind = typeof message.content === "string" ? "text" : "parts"
+  return {
+    ...trace,
+    index,
+    role: message.role,
+    contentKind,
+    chars: typeof message.content === "string" ? message.content.length : text!.chars,
+    ...(text ? { partSummary: text.partSummary } : { partSummary: undefined }),
+  }
+}
+
 /** One request document's messages and 1:1 source traces. */
 export class DocumentBuilder {
   readonly messages: Message[] = []

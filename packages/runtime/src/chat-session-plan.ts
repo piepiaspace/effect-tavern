@@ -1,4 +1,6 @@
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
+import { uncompileCache } from "@effect-tavern/provider/src/cache.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import {
   chatSamplingDefaults,
   checkProtocolCompatibility,
@@ -20,6 +22,7 @@ import { NodeId, ObjectId, RunId, type PackId } from "./ids.ts"
 import * as Log from "./log.ts"
 import { Rejected } from "./rejected.ts"
 import { externalizeInput } from "./attachment-cas.ts"
+import { chatAgentToolSurfaceFingerprint } from "./chat-agent-tools.ts"
 
 export type PublicRunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
 export type ResumeCommand = {
@@ -53,7 +56,7 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   if (parent !== null && (get(parent).status === "pending" || get(parent).status === "suspended"))
     throw new Rejected({ message: `node ${parent}: its own turn is still running` })
   const activeSettings = effectiveChatSettings(deps.settings())
-  const { pair, model } = models.resolve(activeSettings.model ?? undefined, onExchange)
+  const { pair, model, sessionId } = models.resolve(activeSettings.model ?? undefined, onExchange)
   const hat = activeSettings.hat ? hatOf(activeSettings.hat) : undefined
   if (activeSettings.hat && !hat) throw new Rejected({ message: `no hat ${activeSettings.hat}` })
   const pack = activeSettings.pack ? packOf(activeSettings.pack) : undefined
@@ -77,7 +80,8 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   if (conflicts.length) throw new ProtocolConflict({ conflicts })
   const blobs = new Map<ObjectId, string>()
   const { resolved, stored } = externalizeInput(input, blobs, store.readBlobs)
-  const run = runSnapshot(settings, pair, model, hat, names, blobs)
+  const toolSurfaceFingerprint = settings.mode === "agent" ? chatAgentToolSurfaceFingerprint(ops, foreign) : undefined
+  const run = runSnapshot(settings, pair, model, hat, names, blobs, toolSurfaceFingerprint)
   const request = chatRequest({
     path: Log.chain(log(), parent),
     run,
@@ -112,11 +116,12 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
     options: chatCallOptions(settings, hat),
     settings,
     blobs,
+    ...(sessionId && { sessionId }),
   }
 }
 
 export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: OnExchange) => {
-  const checkpoint = command.checkpoint.json as unknown as AgentCheckpoint
+  let checkpoint = command.checkpoint.json as unknown as AgentCheckpoint
   const node = deps.get(NodeId.make(command.checkpoint.node))
   const run = node.run
   if (node.status !== "suspended" || run?.mode !== "agent")
@@ -128,8 +133,17 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
   const window = calls.find((call) => call.step === 0)?.window
   if (!last || last.step !== checkpoint.step || !window)
     throw new Rejected({ message: `node ${node.id}: the suspended request is not in its call trace` })
+  if (!Array.isArray(checkpoint.messagesBeforeSealedResponse) || !Array.isArray(checkpoint.sealedAssistantResponse)) {
+    if (!Array.isArray(last.out))
+      throw new Rejected({ message: `node ${node.id}: the suspended response is not in its call trace` })
+    checkpoint = {
+      ...checkpoint,
+      messagesBeforeSealedResponse: uncompileCache(last.msgs),
+      sealedAssistantResponse: last.out as Message[],
+    }
+  }
   const pair = { provider: run.provider, model: run.model }
-  const { model } = deps.models.resolve(pair, onExchange)
+  const { model, sessionId } = deps.models.resolve(pair, onExchange)
   const hat = run.hat ? deps.hatOf(run.hat) : undefined
   if (run.hat && !hat) throw new Rejected({ message: `no hat ${run.hat}` })
   const settings = effectiveChatSettings({
@@ -146,10 +160,11 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
   const grant = deps.store.grant()
   const ops = chatOps(deps.catalog, settings, grant)
   const foreign = settings.externalMcp ? (deps.catalog?.external?.offer(settings.externalMcp) ?? []) : []
-  const names = chatToolNames(ops, foreign).sort()
-  const frozenNames = [...(run.activeTools ?? [])].sort()
-  if (names.length !== frozenNames.length || names.some((name, index) => name !== frozenNames[index]))
-    throw new Rejected({ message: `node ${node.id}: the Agent tool surface changed while it was suspended` })
+  const toolSurfaceFingerprint = chatAgentToolSurfaceFingerprint(ops, foreign)
+  if (!run.toolSurfaceFingerprint || toolSurfaceFingerprint !== run.toolSurfaceFingerprint)
+    throw new Rejected({
+      message: `node ${node.id}: the Agent tool schema or implementation version changed while suspended`,
+    })
   return {
     node: { ...node, status: "pending" as const },
     inPlace: true,
@@ -157,10 +172,11 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
     ops,
     foreign,
     grant,
-    request: { messages: last.msgs, window },
+    request: { messages: last.msgs, traces: last.trace, window },
     options: chatCallOptions(settings, hat),
     settings,
     blobs: new Map<ObjectId, string>(),
+    ...(sessionId && { sessionId }),
     resume: { checkpoint, resolution: command.resolution },
     runId: RunId.make(checkpoint.runId),
   }

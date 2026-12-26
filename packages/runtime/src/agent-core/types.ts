@@ -87,6 +87,7 @@ export type AgentResolution =
       readonly approve: false
       readonly feedback?: string
       readonly code?: string
+      readonly stop?: boolean
       readonly waitMs?: number
     }
 
@@ -126,6 +127,7 @@ export interface AgentStepRequest {
   readonly step: number
   readonly emit: (event: StepEvent) => void
   readonly timeout?: { readonly firstChunkMs?: number; readonly chunkIdleMs?: number }
+  readonly sessionId?: string
 }
 
 export type AgentStep = (request: AgentStepRequest, signal: AbortSignal) => Effect.Effect<Streamed, unknown>
@@ -175,6 +177,7 @@ export type AgentOutcome<Out = unknown> =
 
 export interface AgentRunnerOptions {
   readonly snapshot: InvocationSnapshot
+  readonly sessionId?: string
   readonly step: AgentStep
   readonly cas?: BlobCasPort
   readonly onEvent?: (event: AgentEvent) => void

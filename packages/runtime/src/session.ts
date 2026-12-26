@@ -132,6 +132,8 @@ export interface ChatCall {
   readonly phase: "chat"
   readonly step: number
   readonly msgs: readonly Message[]
+  /** Source spans from the PromptDocument, plus runtime messages added by later AgentCore steps. */
+  readonly trace?: readonly MessageTrace[]
   readonly out: unknown
   readonly usage: Usage
   readonly ms: number

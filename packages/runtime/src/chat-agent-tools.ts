@@ -13,6 +13,8 @@ import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.t
 import { execute } from "./catalog/execute.ts"
 import { toolInputSchema } from "./catalog/surfaces.ts"
 import { wireToolName } from "./catalog/op.ts"
+import { canonicalJson } from "./storage.ts"
+import { hashUtf8 } from "./storage.ts"
 import type { ChatCatalog } from "./chat-tools.ts"
 import { readOutputTool } from "./chat-tools.ts"
 import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
@@ -28,6 +30,36 @@ import { inlineToolRefs } from "./partial-json-schema.ts"
 
 const failed = (code: string, message: string): ToolResult => ({ ok: false, code, message })
 const result = (value: unknown): ToolResult => ({ ok: true, value: value as Schema.Json })
+const CHAT_AGENT_TOOL_ADAPTER_VERSION = 1
+
+/** Fingerprint a suspended chat's executable contract. Bump the adapter version when tool execution semantics change. */
+export const chatAgentToolSurfaceFingerprint = (ops: readonly GuardedOp<unknown>[], foreign: readonly ForeignTool[]) =>
+  hashUtf8(
+    canonicalJson({
+      adapterVersion: CHAT_AGENT_TOOL_ADAPTER_VERSION,
+      builtins: { read_output: 1, ask_user: 1 },
+      ops: ops
+        .map((op) => ({
+          name: wireToolName(op.name),
+          description: op.description,
+          input: toolInputSchema(op),
+          effects: op.effects,
+          tier: op.tier,
+          binding: op.binding,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      foreign: foreign
+        .map((item) => ({
+          name: item.wire,
+          configRevision: item.configRevision,
+          trusted: item.server.trusted,
+          title: item.tool.title,
+          description: item.tool.description,
+          input: item.tool.inputSchema,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    }),
+  )
 
 const asAgentTool = (tool: LoopTool): AgentTool => ({
   description: tool.description,

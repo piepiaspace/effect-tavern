@@ -180,6 +180,8 @@ export const ChatRunSnapshot = Schema.Struct({
   pack: Schema.optionalKey(PackId),
   provider: ProviderId,
   model: ModelId,
+  /** Wire format used to produce this turn's assistant history. Absent on snapshots written before this field. */
+  format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
   /** 仅当会话显式挂载了 Hat 时记录。 */
   hat: Schema.optionalKey(HatId),
   hasSystemPrompt: Schema.Boolean,
@@ -191,6 +193,8 @@ export const ChatRunSnapshot = Schema.Struct({
   sampling: Schema.optionalKey(ChatSampling),
   windowCeiling: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   activeTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Hash of the suspended Agent's tool schemas and explicit adapter implementation version. */
+  toolSurfaceFingerprint: Schema.optionalKey(ObjectId),
   /** Prefix under which signed reasoning may be replayed. Absent on connections that omit it. */
   thinkingPrefix: Schema.optionalKey(ObjectId),
 })

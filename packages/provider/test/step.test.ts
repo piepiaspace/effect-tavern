@@ -45,6 +45,22 @@ test("the first-chunk clock stops a request whose provider never starts streamin
   if (result._tag === "Failure") assert.match(String(result.cause), /first chunk timeout/)
 })
 
+test("an OpenAI-compatible step carries its session prompt-cache key", async () => {
+  let key: unknown
+  const model = fake((request) => {
+    key = request.providerOptions?.compat?.promptCacheKey
+    return { text: "ok" }
+  })
+  await Effect.runPromise(
+    streamStep(
+      { model, step: 0, messages: [...message], tools: {}, call: {}, sessionId: "chat-session-42" },
+      () => {},
+      new AbortController().signal,
+    ),
+  )
+  assert.equal(key, "chat-session-42")
+})
+
 test("an Anthropic cache-control 400 retries once without breakpoints and remembers the fallback", async () => {
   let requests = 0
   let markedRequests = 0

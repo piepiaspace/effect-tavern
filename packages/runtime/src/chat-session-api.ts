@@ -152,7 +152,10 @@ export const chatSessionApi = <P>(spec: {
         ? {
             toolCallId: waiting.toolCallId,
             approve: reply.approve,
-            ...(!reply.approve && { feedback: "declined: the player said no" }),
+            ...(!reply.approve && {
+              ...(reply.feedback?.trim() && { feedback: reply.feedback.trim() }),
+              stop: !reply.feedback?.trim(),
+            }),
             answer: reply,
           }
         : { toolCallId: waiting.toolCallId, approve: true, answer: reply }

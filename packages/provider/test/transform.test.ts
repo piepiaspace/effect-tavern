@@ -1,5 +1,7 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
+import { it } from "@effect/vitest"
+import { Schema } from "effect"
 import { transformForTargetModel, promptCacheKey } from "../src/transform.ts"
 import { wire } from "../src/messages.ts"
 import type { Message } from "../src/call.ts"
@@ -61,13 +63,53 @@ test("an assistant message keeps its source signature when projecting away and b
   const source: Message[] = [
     {
       role: "assistant",
-      content: [{ type: "reasoning", text: "", providerOptions: { anthropic: { signature: "sig" } } }],
+      content: [
+        { type: "reasoning", text: "", providerOptions: { anthropic: { signature: "sig" } } },
+        { type: "text", text: "answer" },
+      ],
     },
   ]
   const away = transformForTargetModel(source, anthropic, openai)
-  assert.equal(away.length, 0)
-  const back = transformForTargetModel(source, anthropic, anthropic)
+  assert.equal(away.length, 1)
+  const back = transformForTargetModel(away, openai, anthropic)
   assert.equal(back.length, 1)
+  const assistant = back[0]
+  assert.equal(assistant?.role, "assistant")
+  if (assistant?.role === "assistant" && typeof assistant.content !== "string")
+    assert.deepEqual(assistant.content[0], {
+      type: "reasoning",
+      text: "",
+      providerOptions: { anthropic: { signature: "sig" } },
+    })
   assert.equal(promptCacheKey("story-session"), "story-session")
   assert.equal(promptCacheKey("x".repeat(100)).length, 64)
+})
+
+it.prop("tool-call and tool-result ids stay paired on every target wire", { id: Schema.String }, ({ id }) => {
+  const callId = `${id}|item`
+  const projected = transformForTargetModel(
+    [
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: callId, toolName: "read", input: {} }] },
+      {
+        role: "tool",
+        content: [{ type: "tool-result", toolCallId: callId, toolName: "read", output: { type: "text", value: "ok" } }],
+      },
+    ],
+    openai,
+    anthropic,
+  )
+  const assistant = projected[0]
+  const result = projected[1]
+  assert.equal(assistant?.role, "assistant")
+  assert.equal(result?.role, "tool")
+  if (assistant?.role !== "assistant" || typeof assistant.content === "string" || result?.role !== "tool") return
+  const call = assistant.content[0]
+  const toolResult = result.content[0]
+  assert.equal(call?.type, "tool-call")
+  assert.equal(toolResult?.type, "tool-result")
+  if (call?.type === "tool-call" && toolResult?.type === "tool-result") {
+    assert.equal(call.toolCallId, toolResult.toolCallId)
+    assert.ok(call.toolCallId.length <= 64)
+    assert.match(call.toolCallId, /^[a-zA-Z0-9_-]+$/)
+  }
 })

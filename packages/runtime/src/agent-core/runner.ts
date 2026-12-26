@@ -151,6 +151,7 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
             step: currentStep,
             emit: (event) => emit(options.onEvent, event),
             timeout: { firstChunkMs: options.llmFirstChunkMs, chunkIdleMs: options.llmChunkIdleMs },
+            sessionId: options.sessionId,
           },
           abort.signal,
         )
@@ -340,6 +341,7 @@ export const providerStep: AgentRunnerOptions["step"] = (request, signal) =>
         ...(request.snapshot.cacheKey.effort !== undefined && { effort: request.snapshot.cacheKey.effort as never }),
       },
       timeout: request.timeout,
+      sessionId: request.sessionId,
     },
     request.emit,
     signal,

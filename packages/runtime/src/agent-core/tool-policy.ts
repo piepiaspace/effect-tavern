@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { jsonTool } from "@effect-tavern/provider/src/tools.ts"
 import type { BlobCasPort } from "./types.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 
@@ -57,27 +58,35 @@ const alignedTailStart = (text: string, keep: number): number => {
   return start
 }
 
-export const makeReadOutputTool = (cas: BlobCasPort) => ({
-  description: "Read a paged section of a large tool result by hash.",
-  inputSchema: {
-    type: "object",
-    properties: { hash: { type: "string" }, offset: { type: "integer", minimum: 0 } },
-    required: ["hash"],
-    additionalProperties: false,
-  },
-  execute: (input: unknown) => {
-    const { hash, offset = 0 } = input as { hash: string; offset?: number }
-    return cas
-      .read(hash)
-      .pipe(
-        Effect.map((text): ToolResult =>
-          text === undefined
-            ? { ok: false, code: "not_found", message: `No output stored under ${hash}.` }
-            : { ok: true, value: page(text, offset) },
-        ),
-      )
-  },
-})
+export const makeReadOutputTool = (cas: BlobCasPort) => {
+  const description = "Read a paged section of a large tool result by hash."
+  const inputSchema = jsonTool({
+    description,
+    inputSchema: {
+      type: "object",
+      properties: { hash: { type: "string" }, offset: { type: "integer", minimum: 0 } },
+      required: ["hash"],
+      additionalProperties: false,
+    },
+    execute: () => Effect.succeed({ ok: true as const, value: null }),
+  }).inputSchema
+  return {
+    description,
+    inputSchema,
+    execute: (input: unknown) => {
+      const { hash, offset = 0 } = input as { hash: string; offset?: number }
+      return cas
+        .read(hash)
+        .pipe(
+          Effect.map((text): ToolResult =>
+            text === undefined
+              ? { ok: false, code: "not_found", message: `No output stored under ${hash}.` }
+              : { ok: true, value: page(text, offset) },
+          ),
+        )
+    },
+  }
+}
 
 const page = (text: string, offset: number) => {
   let end = Math.min(text.length, Math.max(0, offset) + 8 * 1024)

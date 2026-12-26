@@ -105,6 +105,18 @@ export const compileCache = (call: CacheCall, messages: readonly ModelMessage[])
   return { messages: out, breakpoints, off }
 }
 
+/** Remove compiler-owned cache marks when a persisted provider request becomes the next run's input history. */
+export const uncompileCache = (messages: readonly ModelMessage[]): ModelMessage[] =>
+  messages.map((message) => {
+    const anthropic = message.providerOptions?.anthropic
+    if (!anthropic?.cacheControl) return message
+    const { cacheControl: _cacheControl, ...provider } = anthropic
+    const providerOptions = { ...message.providerOptions }
+    if (Object.keys(provider).length) providerOptions.anthropic = provider
+    else delete providerOptions.anthropic
+    return { ...message, providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined }
+  })
+
 /** A call's cache under the cadence it runs in: every provider call compiles its document through here, and hands what
  *  it compiled to its caller's `onSend` (call.ts `CallOptions`), which is what the harness shows of the call.
  *  `model`: the bound connection. */

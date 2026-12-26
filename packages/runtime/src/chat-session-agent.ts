@@ -1,7 +1,6 @@
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
-import type { ToolLoopEvent } from "@effect-tavern/provider/src/tool-events.ts"
 import { deliveredStep } from "@effect-tavern/provider/src/tool-deliver.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import { Cause, Effect, Exit, Option, Schema } from "effect"
@@ -27,12 +26,18 @@ import type { GuardedOp } from "./catalog/execute.ts"
 import { chatAgentTools } from "./chat-agent-tools.ts"
 import { chatTurnProse } from "./chat.ts"
 import { trackChatCalls } from "./chat-calls.ts"
+import type { MessageTrace } from "./trace.ts"
 
 type Signal = ChatSignal & { readonly aborted?: () => boolean }
 type Prepared = {
   readonly node: ChatTurn
   readonly model: Model
-  readonly request: { readonly messages: readonly Message[]; readonly window: import("./budget.ts").WindowView }
+  readonly request: {
+    readonly messages: readonly Message[]
+    readonly traces?: readonly MessageTrace[]
+    readonly window: import("./budget.ts").WindowView
+  }
+  readonly sessionId?: string
   readonly options: CallOptions
   readonly settings: ChatSettings
   readonly ops: readonly GuardedOp<unknown>[]
@@ -93,8 +98,10 @@ export const runChatAgent = (spec: {
         }),
       settle: (_checkpoint: AgentCheckpoint, result: import("./agent-core/index.ts").AgentOutcome) =>
         Effect.sync(() => {
-          const status: ChatTurnStatus =
-            result.status === "completed"
+          const contentFiltered = finish === "content-filter" && chatTurnProse(now()).trim().length > 0
+          const status: ChatTurnStatus = contentFiltered
+            ? "truncated"
+            : result.status === "completed"
               ? "generated"
               : result.status === "stopped"
                 ? "stopped"
@@ -116,6 +123,7 @@ export const runChatAgent = (spec: {
                 ),
               })),
             }),
+            ...(contentFiltered && { truncation: "content-filter" as const }),
             ...(result.status === "budget_exhausted" && { truncation: result.reason as ChatTurn["truncation"] }),
           }
           const stats = tracker.settle(undefined, () => chatTurnProse(turn))
@@ -141,7 +149,7 @@ export const runChatAgent = (spec: {
     const step = (request: Parameters<typeof providerStep>[0], halt: AbortSignal): Effect.Effect<Streamed, unknown> => {
       const call = {
         ...request.snapshot.call,
-        onSend: (compiled: CompiledCache) => tracker.sent(request.step, compiled.messages),
+        onSend: (compiled: CompiledCache) => tracker.sent(request.step, compiled.messages, compiled.breakpoints),
       }
       if (request.snapshot.call.deliver === "tool")
         return deliveredStep(
@@ -162,22 +170,19 @@ export const runChatAgent = (spec: {
       if (signal.aborted?.()) return
       if (event.kind === "step-start") {
         starts.set(event.step, Date.now())
-        tracker.start(event)
+        tracker.start(event.step, event.messages)
         say({ kind: "step", node: id, step: event.step })
       } else if (event.kind === "step-end") {
         finish = event.result.finishReason
         say(
           tracker.end(
             {
-              kind: "step-end",
               step: event.step,
-              call: {
-                response: event.result.response,
-                usage: event.result.usage,
-                finishReason: event.result.finishReason,
-                ms: Date.now() - (starts.get(event.step) ?? Date.now()),
-              },
-            } as unknown as Extract<ToolLoopEvent, { kind: "step-end" }>,
+              response: event.result.response,
+              usage: event.result.usage,
+              finishReason: event.result.finishReason,
+              ms: Date.now() - (starts.get(event.step) ?? Date.now()),
+            },
             id,
           ),
         )
@@ -228,19 +233,22 @@ export const runChatAgent = (spec: {
         })
       }
     }
-    const cas = {
-      put: (text: string) =>
-        Effect.sync(() => {
-          const hash = ObjectId.make(hashUtf8(text))
-          p.blobs.set(hash, text)
-          return hash
-        }),
-      read: (hash: string) => Effect.sync(() => bodies.read(ObjectId.make(hash))),
-    }
+    const cas = p.node.run?.activeTools?.includes("read_output")
+      ? {
+          put: (text: string) =>
+            Effect.sync(() => {
+              const hash = ObjectId.make(hashUtf8(text))
+              p.blobs.set(hash, text)
+              return hash
+            }),
+          read: (hash: string) => Effect.sync(() => bodies.read(ObjectId.make(hash))),
+        }
+      : undefined
     const runOptions = {
       snapshot,
+      ...(p.sessionId && { sessionId: p.sessionId }),
       step,
-      cas,
+      ...(cas && { cas }),
       checkpointStore,
       onEvent,
       rewriteResult: chatResult({ put: bodies.keepOutput }),
@@ -316,6 +324,7 @@ export const runChatAgent = (spec: {
               toolCallId: waiting.toolCallId,
               approve: false,
               feedback: question.kind === "choice" ? "Nobody is available to answer." : "nobody answered",
+              stop: true,
               ...(question.kind === "choice" && { code: "unavailable" }),
               ...(elapsed > 0 && { waitMs: elapsed }),
             },
@@ -327,7 +336,10 @@ export const runChatAgent = (spec: {
             ? {
                 toolCallId: waiting.toolCallId,
                 approve: reply.approve,
-                ...(!reply.approve && { feedback: "declined: the player said no" }),
+                ...(!reply.approve && {
+                  ...(reply.feedback?.trim() && { feedback: reply.feedback.trim() }),
+                  stop: !reply.feedback?.trim(),
+                }),
                 answer: reply,
                 ...(elapsed > 0 && { waitMs: elapsed }),
               }

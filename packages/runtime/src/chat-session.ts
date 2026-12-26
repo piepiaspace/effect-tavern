@@ -4,25 +4,15 @@
 // Resolve the request before claiming the gate. Write the pending turn before calling the provider and file each
 // step before asking for the next one. The session and any attached readers fold the same events via chat-fold.ts.
 import type { LibraryChanged } from "./outside.ts"
-import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
-import { ModelError, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import { ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
-import type { ToolLoopError, ToolLoopEvent, ToolLoopOutcome } from "@effect-tavern/provider/src/tool-events.ts"
-import { runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
-import { Cause, Effect, Exit, Queue, Schema, Stream } from "effect"
-import type { AgentCheckpoint } from "./agent-core/index.ts"
-import {
-  chatTurnProse,
-  chatTurnWrote,
-  filterChatSettingsPatch,
-  type ChatSettingsPatch,
-  type ChatTurn,
-  type ChatTurnStatus,
-} from "./chat.ts"
+import { Effect, Queue, Schema, Stream } from "effect"
+import { persistedCheckpoint, type AgentCheckpoint } from "./agent-core/index.ts"
+import { chatTurnWrote, filterChatSettingsPatch, type ChatSettingsPatch, type ChatTurn } from "./chat.ts"
 import { chatRunStart, foldChatRun, settleSteps } from "./chat-fold.ts"
-import { trackChatCalls } from "./chat-calls.ts"
+import { trackChatCalls, traceChatMessages } from "./chat-calls.ts"
 import {
   recordStands,
   type ChatCommand,
@@ -33,7 +23,7 @@ import {
 import { chatBodies } from "./attachment-cas.ts"
 import { type ChatModels, inheritedOf } from "./chat-request.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
-import { chatResult, chatTools, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import type { ChatCatalog, ChatSignal } from "./chat-tools.ts"
 import { runChatAgent } from "./chat-session-agent.ts"
 import {
   prepareChat,
@@ -53,14 +43,7 @@ import type { ChatCall } from "./session.ts"
 
 export type { ChatModels } from "./chat-request.ts"
 /** What a chat command's stream can fail with. */
-export type ChatError =
-  | ModelError
-  | Rejected
-  | ConnectionError
-  | NoModel
-  | ProtocolConflict
-  | StaleRevision
-  | ToolLoopError
+export type ChatError = ModelError | Rejected | ConnectionError | NoModel | ProtocolConflict | StaleRevision
 /** What a command's stream says: the reader's events, and the logbook's (each HTTP exchange as it happens, each
  *  model request filed with the node, `phase: "chat"`). */
 export type ChatEvent =
@@ -78,9 +61,6 @@ type SessionSignal = ChatSignal & { readonly aborted?: () => boolean }
 
 /** A run nobody attends: no Stop comes, and a question is answered none. */
 const unattended: ChatSignal = { stopped: () => false, onStop: Effect.never, ask: () => Effect.succeedNone }
-
-/** A failed turn's fault as the node keeps it: no stack. */
-const kept = ({ stack: _stack, ...f }: Fault): Fault => f
 
 export const makeChatSession = ({
   store = createChatStore(),
@@ -191,7 +171,7 @@ export const makeChatSession = ({
                 if (!("resume" in restored) || !restored.resume)
                   throw new Rejected({ message: `node ${checkpoint.node}: suspended invocation could not be restored` })
                 const json = {
-                  ...(checkpoint.json as unknown as AgentCheckpoint),
+                  ...restored.resume.checkpoint,
                   generation: claimed.generation,
                 }
                 return {
@@ -221,7 +201,7 @@ export const makeChatSession = ({
                 checkpoint: {
                   runId: checkpoint.runId,
                   generation: checkpoint.generation,
-                  json: checkpoint as unknown as Schema.Json,
+                  json: persistedCheckpoint(checkpoint) as unknown as Schema.Json,
                 },
               }),
         })
@@ -244,7 +224,6 @@ export const makeChatSession = ({
         queuedSteering: [],
         queuedFollowUp: [],
       }
-      const durable = p.settings.mode === "agent"
       // the write reads the Stop in the same step: a run stopped before it writes nothing
       const pending = yield* Effect.uninterruptible(
         Effect.sync(() => {
@@ -258,130 +237,36 @@ export const makeChatSession = ({
       const id = (at.node = pending.id)
       const sdk = p.model.model
       const model = typeof sdk === "string" ? sdk : sdk.modelId
-      const tracker = trackChatCalls(model, p.request.window, (call) => {
-        calls.push(call)
-        emit(call)
-      })
-      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
-      if (durable) {
-        const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
-        return yield* runChatAgent({
-          p,
-          id,
-          lease,
-          tracker,
-          signal,
-          store,
-          catalog,
-          bodies,
-          emit,
-          say,
-          file,
-          log: () => inner.log,
-          now,
-          view: () => view,
-          settings: () => settings,
-          patchSettings,
-          ...(resumeInvocation && { resume: resumeInvocation }),
-        }).pipe(Effect.mapError((cause) => cause as ChatError))
-      }
-      let finish: string | undefined
-      let outcome: ToolLoopOutcome | undefined
-      const onLoop = (e: ToolLoopEvent) => {
-        if (signal.aborted?.()) return
-        switch (e.kind) {
-          case "deliver-text":
-          case "tool-input-delta":
-            return
-          case "step-start":
-            // the step before ended with its tools settled: what it did is kept before the next is asked
-            if (e.step > 0 && now().steps.some((s) => s.parts.some((q) => q.type === "tool-call")))
-              say(file(Log.replace(inner.log, now())))
-            tracker.start(e)
-            return say({ kind: "step", node: id, step: e.step })
-          case "text":
-          case "tool-input":
-            return say({ ...e, node: id })
-          case "reasoning": {
-            const { providerOptions, ...rest } = e
-            return say({ ...rest, node: id, ...(providerOptions && { providerOptions: providerOptions as never }) })
-          }
-          case "tool-call":
-            return say({ ...e, node: id, input: e.input as Schema.Json })
-          case "step-end":
-            finish = e.call.finishReason
-            return say(tracker.end(e, id))
-          case "tool-start":
-            return say({ kind: "tool-start", node: id, step: e.step, toolCallId: e.toolCallId })
-          case "tool-end":
-            return say({ kind: "tool-end", node: id, step: e.step, call: toolFact(e.trace) })
-          case "done":
-            outcome = e.outcome
-        }
-      }
-      // Stop keeps partial output. Abort leaves recovery to the next open because the store may be gone.
-      const settle = (
-        status: ChatTurnStatus,
-        o: { fault?: Fault; error?: ModelError; truncation?: ChatTurn["truncation"] } = {},
-      ) => {
-        if (signal.aborted?.()) return
-        const stats = tracker.settle(o.error, () => chatTurnProse(now()))
-        const change = file(
-          Log.replace(inner.log, {
-            ...now(),
-            status,
-            stats: { ...stats, waitMs: view.turn?.stats?.waitMs ?? 0 },
-            ...(o.truncation && { truncation: o.truncation }),
-            ...(o.fault && { fault: kept(o.fault) }),
-          }),
-        )
-        say(change)
-      }
-      const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
-      const tools = yield* chatTools({
-        enableAutoApply: () => patchSettings({ autoApply: true }),
-        foreign: p.foreign,
-        lease,
-        format: p.model.format,
-        catalog,
-        ops: p.ops,
-        changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
-        scope: () => (settings.mode !== "agent" ? "readonly" : settings.autoApply ? "admin" : "workspace"),
-        grant: p.grant,
-        signal,
-        bodies,
-      })
-      const events = runToolLoop(p.model, p.request.messages, {
-        tools,
-        budget: { maxIdenticalToolSteps: 2 },
-        call: p.options,
-        stop: signal,
-        rewriteResult: chatResult({ put: bodies.keepOutput }),
-      })
-      const exit = yield* Effect.exit(
-        Stream.runForEach(events, (e) => Effect.sync(() => onLoop(e))).pipe(
-          Effect.provideService(CallCadenceRef, "session"),
-        ),
+      const tracker = trackChatCalls(
+        model,
+        p.request.window,
+        (call) => {
+          calls.push(call)
+          emit(call)
+        },
+        (messages) => traceChatMessages(p.request.messages, p.request.traces ?? [], messages),
       )
-      if (Exit.isSuccess(exit)) {
-        if (signal.stopped() || !outcome || outcome.status === "stopped") return settle("stopped")
-        if (outcome.status === "completed") return settle("generated")
-        return settle("truncated", { truncation: outcome.reason })
-      }
-      // a failure after a Stop is the Stop's
-      if (signal.stopped()) return settle("stopped")
-      const found = Cause.findErrorOption(exit.cause)
-      if (found._tag === "None") {
-        // A defective tool still ends this turn. An interrupted owner may already have lost its store.
-        if (!Cause.hasInterruptsOnly(exit.cause)) settle("failed", { fault: readFault(Cause.squash(exit.cause)) })
-        return yield* Effect.failCause(exit.cause)
-      }
-      const error = found.value.cause instanceof ModelError ? found.value.cause : undefined
-      // a filter that cut the reply short keeps what it wrote: truncated
-      if (error && finish === "content-filter" && chatTurnProse(now()).trim())
-        return settle("truncated", { truncation: "content-filter" })
-      settle("failed", { fault: readFault(error ?? found.value), ...(error && { error }) })
-      return yield* Effect.fail(error ?? found.value)
+      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
+      const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
+      return yield* runChatAgent({
+        p,
+        id,
+        lease,
+        tracker,
+        signal,
+        store,
+        catalog,
+        bodies,
+        emit,
+        say,
+        file,
+        log: () => inner.log,
+        now,
+        view: () => view,
+        settings: () => settings,
+        patchSettings,
+        ...(resumeInvocation && { resume: resumeInvocation }),
+      }).pipe(Effect.mapError((cause) => cause as ChatError))
     })
 
   /** The writes that ask no model, at once. */

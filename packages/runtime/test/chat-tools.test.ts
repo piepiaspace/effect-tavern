@@ -10,12 +10,38 @@ import type { ChatAnswer, ChatQuestion } from "../src/chat-protocol.ts"
 import { makeChatSession } from "../src/chat-session.ts"
 import { createChatStore } from "../src/chat-store.ts"
 import { chatOps } from "../src/chat-tools.ts"
+import { chatAgentToolSurfaceFingerprint } from "../src/chat-agent-tools.ts"
+import type { ForeignTool } from "../src/external-mcp.ts"
 import { catalog } from "../src/catalog/registry.ts"
-import { ModelId, NodeId, PackId, ProviderId, StoryId } from "../src/ids.ts"
+import { ExternalMcpId, ModelId, NodeId, PackId, ProviderId, StoryId } from "../src/ids.ts"
 import type { Layer } from "../src/layer.ts"
 import * as Log from "../src/log.ts"
 import { makeRunSignal } from "../src/run-signal.ts"
 import { chatToolScenarios } from "../support/chat-tools.ts"
+
+it("a suspended tool fingerprint changes with the offered external schema", () => {
+  const tool: ForeignTool = {
+    server: { id: ExternalMcpId.make("books"), name: "Books", trusted: true },
+    configRevision: "r1",
+    tool: {
+      name: "read",
+      title: "Read a book",
+      description: "Read by path.",
+      inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    },
+    wire: "mcp__books__read",
+    call: () => Effect.succeed({ value: {}, mediaHashes: [] }),
+  }
+  const changed: ForeignTool = {
+    ...tool,
+    tool: {
+      ...tool.tool,
+      inputSchema: { type: "object", properties: { path: { type: "integer" } }, required: ["path"] },
+    },
+  }
+  assert.equal(chatAgentToolSurfaceFingerprint([], [tool]), chatAgentToolSurfaceFingerprint([], [tool]))
+  assert.notEqual(chatAgentToolSurfaceFingerprint([], [tool]), chatAgentToolSurfaceFingerprint([], [changed]))
+})
 
 chatToolScenarios("in memory", (settings) => {
   const store = createChatStore({ log: { nodes: [], head: null }, bodies: {}, settings })

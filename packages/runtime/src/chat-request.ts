@@ -5,6 +5,7 @@ import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
+import { transformForTargetModel, withModelOrigin } from "@effect-tavern/provider/src/transform.ts"
 import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import {
@@ -25,7 +26,7 @@ import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.t
 import { writingBlocks } from "./request.ts"
 import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
 import type { ReadBodies } from "./attachment-cas.ts"
-import { DocumentBuilder, type DocumentMessage } from "./document-builder.ts"
+import { DocumentBuilder, traceForMessage, type DocumentMessage } from "./document-builder.ts"
 import { hatDocuments, sourceMessage } from "./chat-document.ts"
 import { projectHatForAgent } from "./hat-projection.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
@@ -295,7 +296,9 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const boundary = thinkingBoundary(kept, thinkingPrefix)
   const tag = pastAttachments(kept, spec.run.mode, spec.readBodies)
   const pastItems = kept.flatMap((t, i) =>
-    turnMessages(t, i >= boundary, tag).map((message) => {
+    turnMessages(t, i >= boundary, tag).map((rawMessage) => {
+      const origin = t.run?.format ? { format: t.run.format, model: String(t.run.model) } : undefined
+      const message = withModelOrigin(rawMessage, origin)
       const source: SourceRef = {
         kind: "story",
         nodeId: t.id,
@@ -368,10 +371,19 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   ]
   const document = new DocumentBuilder()
   all.forEach((item) => document.add(item))
+  const identity = { format: spec.format, model: String(spec.run.model) }
+  const projected = transformForTargetModel(document.messages, identity, identity)
+  let traceIndex = 0
+  const traces = document.traces.flatMap((trace, sourceIndex) => {
+    const retained = transformForTargetModel([document.messages[sourceIndex]], identity, identity).length > 0
+    if (!retained) return []
+    const message = projected[traceIndex]
+    return [traceForMessage(trace, message, traceIndex++)]
+  })
   return {
     ...(thinkingPrefix && { thinkingPrefix }),
-    messages: document.messages,
-    traces: document.traces,
+    messages: projected,
+    traces,
     omitted,
     window,
   }
@@ -409,10 +421,11 @@ const capOf = (n: number | undefined) => (n !== undefined && Number.isInteger(n)
 export const runSnapshot = (
   s: ChatSettings,
   pair: ChatModelPair,
-  model: Pick<Model, "effort" | "maxOutputTokens">,
+  model: Pick<Model, "effort" | "maxOutputTokens" | "format">,
   hat: Hat | undefined,
   tools: readonly string[],
   blobs: Map<ObjectId, string>,
+  toolSurfaceFingerprint?: ObjectId,
 ): ChatRunSnapshot => {
   const userPrompt = s.mode === "agent" ? s.agentPrompt : s.systemPrompt
   const prompt = userPrompt?.trim() ? userPrompt : undefined
@@ -425,6 +438,7 @@ export const runSnapshot = (
   return {
     provider: pair.provider,
     model: pair.model,
+    format: model.format,
     mode: s.mode ?? "playground",
     ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
     ...(s.externalMcp && { externalMcp: s.externalMcp }),
@@ -437,6 +451,7 @@ export const runSnapshot = (
     ...(Object.keys(sampling).length && { sampling }),
     windowCeiling: s.window?.ceiling ?? null,
     ...(tools.length && { activeTools: [...tools] }),
+    ...(toolSurfaceFingerprint && { toolSurfaceFingerprint }),
   }
 }
 
@@ -470,5 +485,5 @@ export interface ChatModels {
   readonly resolve: (
     pair: ChatModelPair | undefined,
     onExchange?: OnExchange,
-  ) => { readonly pair: ChatModelPair; readonly model: Model }
+  ) => { readonly pair: ChatModelPair; readonly model: Model; readonly sessionId?: string }
 }

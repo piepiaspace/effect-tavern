@@ -52,6 +52,7 @@ import { NoChat, NoStory } from "./errors.ts"
 import { chatBackup, chatMarkdown, type ExportedChat } from "./export-chat.ts"
 import { chatTitles, type Titling } from "./library-chat-titles.ts"
 import type { connections } from "./library-connections.ts"
+import { chatModelsForSession } from "./chat-models.ts"
 import type { Logbook } from "./logbook.ts"
 import { readInput } from "./request-input.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
@@ -230,7 +231,7 @@ export const chatLibrary = ({
         held.set(chat.id, h)
         titles.auto(h, log)
       }),
-      models: { resolve: (pair, onExchange) => conn.chatModel(pair, onExchange, `${epoch}-${h.id ?? "new"}`) },
+      models: { resolve: chatModelsForSession(conn.chatModel, () => `${epoch}-${h.id ?? "new"}`).resolve },
       hat: conn.hat,
       pack: data.packs.get,
       catalog: catalogOf(() => h.id),
