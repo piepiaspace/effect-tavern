@@ -1,0 +1,318 @@
+/// Pilot P1: the corpus crosses the bridge once and stays; a query crosses as a few bytes and answers as `u32` rows.
+///
+/// A document is one UTF-8 slice of `data`; `ends[i]` is where document `i` stops. Rows are written into the caller's
+/// table: fuzzy `(doc, score, start, end)`, literals `(doc, needle, start, end)`, rank `(doc, score * 1024)`. Offsets
+/// are UTF-16 code units inside the document, so JS slices its own string with them.
+namespace search
+
+@derive(Copy)
+struct Posting { doc: u32, tf: u32 }
+
+pub struct Corpus {
+    data: Vec<u8>
+    ends: Vec<u32>
+    ascii: Vec<bool>
+    matcher: fuzzy.Matcher
+    terms: Map<str, u32>
+    postings: Vec<Vec<Posting>>
+    lengths: Vec<u32>
+    total: u64
+}
+
+@derive(Copy)
+struct Row { doc: u32, score: i64, start: u32, end: u32 }
+
+const K1: f64 = 1.2
+const B: f64 = 0.75
+
+fn empty() -> Corpus {
+    Corpus {
+        data: [], ends: [], ascii: [], matcher: fuzzy.Matcher.new(.Smart)
+        terms: Map.new(), postings: [], lengths: [], total: 0
+    }
+}
+
+fn doc_start(c: Corpus, i: u64) -> u64 { if i == 0 { 0 } else { c.ends[i - 1].to_u64() } }
+
+/// UTF-16 code units in `bytes`: one per scalar, one more for a four-byte one.
+pub fn units(bytes: [u8]) -> u64 {
+    let n: u64 = 0
+    for b in bytes {
+        if b < 0x80 || b >= 0xC0 { n += 1 }
+        if b >= 0xF0 { n += 1 }
+    }
+    n
+}
+
+fn unit_at(c: Corpus, doc: u64, lo: u64, at: u64) -> u32 {
+    if c.ascii[doc] { at.to_u32() } else { units(c.data.view_of()[lo..lo + at]).to_u32() }
+}
+
+fn is_word(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+fn is_joint(b: u8) -> bool { b == '.' || b == '_' || b == '-' }
+
+/// Han, kana and Hangul: scripts written without spaces between words.
+pub fn is_cjk(c: u32) -> bool {
+    (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF)
+        || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x323AF)
+}
+
+/// An ASCII word folded as `docs.ts` folds it: lower case, a plural's `s` dropped.
+fn folded(bytes: [u8]) -> str {
+    let out = Vec.with_capacity<u8>(bytes.len())
+    let alpha = true
+    for b in bytes {
+        if is_upper(b) { out.push(b + 32) } else {
+            if !is_lower(b) { alpha = false }
+            out.push(b)
+        }
+    }
+    let n = out.len()
+    if alpha && n >= 4 && out[n - 1] == 's' && out[n - 2] != 's' { let _ = out.pop() ?? 0 }
+    std.text.from_utf8_slice(out.view_of()) ?? ""
+}
+
+/// The terms of `bytes`: whole ASCII identifiers and their parts, CJK characters and adjacent pairs.
+pub fn terms(bytes: [u8], mut out: Vec<str>) {
+    let n = bytes.len()
+    let i: u64 = 0
+    let last: u64 = 0
+    let last_end: u64 = n + 1
+    while i < n {
+        let b = bytes[i]
+        if is_word(b) {
+            let j = i + 1
+            while j < n && (is_word(bytes[j]) || (is_joint(bytes[j]) && j + 1 < n && is_word(bytes[j + 1]))) { j += 1 }
+            out.push(folded(bytes[i..j]))
+            let from = i
+            let parts: u64 = 0
+            for k in i + 1..j {
+                if is_joint(bytes[k]) {
+                    out.push(folded(bytes[from..k]))
+                    from = k + 1
+                    parts += 1
+                } else if is_upper(bytes[k]) && is_lower(bytes[k - 1]) {
+                    out.push(folded(bytes[from..k]))
+                    from = k
+                    parts += 1
+                }
+            }
+            if parts > 0 { out.push(folded(bytes[from..j])) }
+            i = j
+        } else if b < 0x80 {
+            i += 1
+        } else {
+            let w: u64 = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
+            if i + w > n { return }
+            let c: u32 = b.to_u32() & (0x7Fu32 >> w.to_u32())
+            for k in 1..w { c = (c << 6) | (bytes[i + k].to_u32() & 0x3F) }
+            if is_cjk(c) {
+                out.push(std.text.from_utf8_slice(bytes[i..i + w]) ?? "")
+                if last_end == i { out.push(std.text.from_utf8_slice(bytes[last..i + w]) ?? "") }
+                last = i
+                last_end = i + w
+            }
+            i += w
+        }
+    }
+}
+
+fn index(mut c: Corpus) {
+    let words: Vec<str> = []
+    for i in 0..c.ends.len() {
+        words.clear()
+        let lo = doc_start(c, i)
+        terms(c.data.view_of()[lo..c.ends[i].to_u64()], mut words)
+        c.lengths.push(words.len().to_u32())
+        c.total += words.len()
+        for w in words {
+            let id = c.terms.lookup(w) ?? std.u32.MAX
+            if id == std.u32.MAX {
+                c.terms.insert(w.clone(), c.postings.len().to_u32())
+                c.postings.push([Posting { doc: i.to_u32(), tf: 1 }])
+            } else {
+                let at = id.to_u64()
+                let top = c.postings[at].len() - 1
+                if c.postings[at][top].doc == i.to_u32() { c.postings[at][top].tf += 1 }
+                else { c.postings[at].push(Posting { doc: i.to_u32(), tf: 1 }) }
+            }
+        }
+    }
+}
+
+@export("search_new")
+pub fn search_new() -> u64 { std.hot.box_new<Corpus>(empty()) }
+
+@export("search_free")
+pub fn search_free(h: u64) -> bool { std.hot.try_box_drop<Corpus>(h) }
+
+/// Replace the corpus. `with_index` also builds the BM25 postings. Refuses text that is not UTF-8.
+@export("search_load")
+pub fn search_load(h: u64, data: [u8], ends: [u32], with_index: u32) -> bool {
+    let ok = try { std.bytes.validate_utf8(data)?; true } catch { std.Malformed { .. } => false }
+    if !ok { return false }
+    let from: u32 = 0
+    for e in ends {
+        if e < from || e.to_u64() > data.len() { return false }
+        from = e
+    }
+    let .Some(old) = std.hot.try_box_take<Corpus>(h) else { return false }
+    let c = Corpus { matcher: old.matcher, ..empty() }
+    c.data = Vec.with_capacity<u8>(data.len())
+    c.data.extend(data)
+    c.ends = Vec.with_capacity<u32>(ends.len())
+    c.ends.extend(ends)
+    for i in 0..ends.len() {
+        let lo = doc_start(c, i)
+        c.ascii.push(std.bytes.is_ascii(data[lo..ends[i].to_u64()]))
+    }
+    if with_index != 0 { index(mut c) }
+    std.hot.box_put<Corpus>(h, move c)
+    true
+}
+
+/// Every document holding all of the query's words as subsequences, best first; returns how many rows were written.
+@export("search_fuzzy")
+pub fn search_fuzzy(h: u64, query: [u8], mut out: [u32]) -> u32 {
+    let .Some(c) = std.hot.try_box_take<Corpus>(h) else { return 0u32 }
+    defer { std.hot.box_put<Corpus>(h, move c) }
+    let q = std.text.from_utf8_slice(query) ?? ""
+    let words = fuzzy.parse_terms(q, .Fuzzy)
+    let rows: Vec<Row> = []
+    let hits: Vec<u64> = []
+    for i in 0..c.ends.len() {
+        let lo = doc_start(c, i)
+        let hi = c.ends[i].to_u64()
+        let score: i64 = 0
+        let first: u64 = std.u64.MAX
+        let last: u64 = 0
+        let all = true
+        for w in words {
+            hits.clear()
+            let needle = std.bytes.of_str(w.text)
+            let got = c.matcher.match_indices(needle, c.data.view_of()[lo..hi])
+            match got {
+                .Some(m) => {
+                    score += m.score
+                    if m.positions.len() > 0 {
+                        first = std.num.min(first, m.positions[0])
+                        last = std.num.max(last, m.positions[m.positions.len() - 1] + 1)
+                    }
+                }
+                .None => { all = false }
+            }
+            if !all { break }
+        }
+        if all && first != std.u64.MAX {
+            // the last matched byte may start a wider scalar's tail: step to its end
+            while lo + last < hi && c.data[lo + last] >= 0x80 && c.data[lo + last] < 0xC0 { last += 1 }
+            rows.push(Row { doc: i.to_u32(), score, start: unit_at(c, i, lo, first), end: unit_at(c, i, lo, last) })
+        }
+    }
+    rows.sort_by { a, b => if a.score == b.score { a.doc.cmp(b.doc) } else { b.score.cmp(a.score) } }
+    let n = std.num.min(rows.len(), out.len() / 4)
+    for i in 0..n {
+        let r = rows[i]
+        out[i * 4] = r.doc
+        out[i * 4 + 1] = r.score.to_u32()
+        out[i * 4 + 2] = r.start
+        out[i * 4 + 3] = r.end
+    }
+    n.to_u32()
+}
+
+/// Every place one of the needles (`needles` cut at `ends`) stands, ASCII case ignored, in document order.
+@export("search_literals")
+pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u32 {
+    let .Some(c) = std.hot.try_box_take<Corpus>(h) else { return 0u32 }
+    defer { std.hot.box_put<Corpus>(h, move c) }
+    let list: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    for e in ends {
+        let one: Vec<u8> = []
+        one.extend(needles[from..e.to_u64()])
+        list.push(move one)
+        from = e.to_u64()
+    }
+    let .Some(t) = regex.Teddy.from_vecs(move list, true) else { return 0u32 }
+    let cap = out.len() / 4
+    let n: u64 = 0
+    for i in 0..c.ends.len() {
+        let lo = doc_start(c, i)
+        let hay = c.data.view_of()[lo..c.ends[i].to_u64()]
+        let at: u64 = 0
+        let seen: u64 = 0
+        let seen_units: u64 = 0
+        while n < cap {
+            let .Some(m) = t.find_longest_at(hay, at) else { break }
+            let start = if c.ascii[i] { m.lo } else { seen_units + units(hay[seen..m.lo]) }
+            let end = if c.ascii[i] { m.hi } else { start + units(hay[m.lo..m.hi]) }
+            seen = m.hi
+            seen_units = end
+            out[n * 4] = i.to_u32()
+            out[n * 4 + 1] = m.pattern.to_u32()
+            out[n * 4 + 2] = start.to_u32()
+            out[n * 4 + 3] = end.to_u32()
+            n += 1
+            at = std.num.max(m.hi, at + 1)
+        }
+    }
+    n.to_u32()
+}
+
+/// BM25 over the index `search_load` built, best first.
+@export("search_rank")
+pub fn search_rank(h: u64, query: [u8], mut out: [u32]) -> u32 {
+    let .Some(c) = std.hot.try_box_take<Corpus>(h) else { return 0u32 }
+    defer { std.hot.box_put<Corpus>(h, move c) }
+    let docs = c.ends.len()
+    if docs == 0 { return 0u32 }
+    let raw: Vec<str> = []
+    terms(query, mut raw)
+    let seen: Set<str> = Set.new()
+    let scores = Vec.filled<f64>(docs, 0.0)
+    let avg = c.total.to_f64() / docs.to_f64()
+    for w in raw {
+        if !seen.insert(w.clone()) { continue }
+        let id = c.terms.lookup(w) ?? std.u32.MAX
+        if id == std.u32.MAX { continue }
+        let at = id.to_u64()
+        let df = c.postings[at].len().to_f64()
+        let idf = std.math.ln(1.0 + (docs.to_f64() - df + 0.5) / (df + 0.5))
+        for p in c.postings[at] {
+            let f = p.tf.to_f64()
+            let len = c.lengths[p.doc.to_u64()].to_f64()
+            scores[p.doc.to_u64()] += (idf * f * (K1 + 1.0)) / (f + K1 * (1.0 - B + (B * len) / avg))
+        }
+    }
+    let rows: Vec<(u32, f64)> = []
+    for i in 0..docs { if scores[i] > 0.0 { rows.push((i.to_u32(), scores[i])) } }
+    rows.sort_by { a, b =>
+        if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.0.cmp(b.0) }
+    }
+    let n = std.num.min(rows.len(), out.len() / 2)
+    for i in 0..n {
+        out[i * 2] = rows[i].0
+        out[i * 2 + 1] = (rows[i].1 * 1024.0).to_u32()
+    }
+    n.to_u32()
+}
+
+/// Keeps every export reachable from the module's one root.
+@export("search_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x7365_6172 {
+        let h = search_new()
+        let one: [u8; 1] = ['a']
+        let ends: [u32; 1] = [1u32]
+        let rows: [u32; 4] = [0u32; 4]
+        let _ = search_load(h, one, ends, 1u32)
+        let _ = search_fuzzy(h, one, mut rows)
+        let _ = search_literals(h, one, ends, mut rows)
+        let _ = search_rank(h, one, mut rows)
+        let _ = search_free(h)
+    }
+    1u32
+}

@@ -1,0 +1,12 @@
+/// `search`: pilot P1. Fuzzy ranking, multi-literal scan and a CJK-aware BM25 index over a corpus kept in linear memory.
+Package {
+    name: "search"
+    entry: "search.root"
+    deps: [
+        Dep { name: "fuzzy", source: .Blood, caps: [] }
+        Dep { name: "regex", source: .Blood, caps: [] }
+    ]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["search_*"] }
+}

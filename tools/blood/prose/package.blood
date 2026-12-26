@@ -1,0 +1,13 @@
+/// `prose`: pilot P2's floor. Upstream `pkg/md` and `pkg/syntax` unmodified, behind one tape writer: the least a
+/// `prose-syntax.wasm` can weigh before the dialect, the missing languages and UTF-16 offsets are added.
+Package {
+    name: "prose"
+    entry: "prose.root"
+    deps: [
+        Dep { name: "md", source: .Blood, caps: [] }
+        Dep { name: "syntax", source: .Blood, caps: [] }
+    ]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["prose_*"] }
+}

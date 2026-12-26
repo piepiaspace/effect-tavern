@@ -1,0 +1,126 @@
+/// Pilot P2's floor: what upstream already does, written out as a flat tape `(kind, start, end)` of byte offsets.
+/// It has none of the reader's dialect (`cjk-friendly`, no indented code, HTML as text), so its size and speed are a
+/// lower bound for a kernel that could replace micromark, never a stand-in for one.
+namespace prose
+
+struct Tape { rows: Vec<u32> }
+
+fn put(mut t: Tape, kind: u32, start: u64, end: u64) {
+    t.rows.push(kind)
+    t.rows.push(start.to_u32())
+    t.rows.push(end.to_u32())
+}
+
+/// The Markdown events of `src` as rows; returns how many `u32`s the whole tape needs.
+@export("prose_markdown")
+pub fn prose_markdown(src: [u8], mut out: [u32]) -> u32 {
+    let text = std.text.from_utf8_slice(src) ?? ""
+    let t = Tape { rows: Vec.with_capacity<u32>(out.len()) }
+    md.parse_events(text, .Gfm) { batch, inlines =>
+        for i in 0..batch.events.len() {
+            let at = batch.sources[i]
+            match batch.events[i] {
+                .Quote { .. } => put(mut t, 1, at.start, at.end),
+                .EndQuote { .. } => put(mut t, 2, at.start, at.end),
+                .EndList { .. } => put(mut t, 3, at.start, at.end),
+                .Item { .. } => put(mut t, 4, at.start, at.end),
+                .EndItem => put(mut t, 5, at.start, at.end),
+                .Heading { level, text: span } => {
+                    put(mut t, 6 + level.to_u32(), at.start, at.end)
+                    inline(mut t, mut inlines, batch.text[span.start..span.end], at.start)
+                }
+                .Para { text: span, .. } => {
+                    put(mut t, 13, at.start, at.end)
+                    inline(mut t, mut inlines, batch.text[span.start..span.end], at.start)
+                }
+                .Rule => put(mut t, 14, at.start, at.end),
+                .Code { .. } => put(mut t, 15, at.start, at.end),
+                .Raw { .. } => put(mut t, 16, at.start, at.end),
+                .Table { .. } => put(mut t, 17, at.start, at.end),
+            }
+        }
+    }
+    let n = std.num.min(t.rows.len(), out.len())
+    for i in 0..n { out[i] = t.rows[i] }
+    t.rows.len().to_u32()
+}
+
+fn inline(mut t: Tape, mut inlines: md.Inlines, text: [u8], base: u64) {
+    let at = base
+    inlines.parse(text) { ev =>
+        match ev {
+            .Text { text: s } => { put(mut t, 32, at, at + s.len()); at += s.len() }
+            .Code { text: s } => { put(mut t, 33, at, at + s.len()); at += s.len() }
+            .Html { text: s } => { put(mut t, 34, at, at + s.len()); at += s.len() }
+            .Autolink { text: s, .. } => { put(mut t, 35, at, at + s.len()); at += s.len() }
+            .Open { .. } => put(mut t, 36, at, at),
+            .Close { .. } => put(mut t, 37, at, at),
+            .Link { .. } => put(mut t, 38, at, at),
+            .EndLink => put(mut t, 39, at, at),
+            .Image { .. } => put(mut t, 40, at, at),
+            .EndImage => put(mut t, 41, at, at),
+            .Break { .. } => put(mut t, 42, at, at),
+        }
+    }
+}
+
+pub struct Highlighter {
+    lexer: syntax.Lexer
+    spans: Vec<syntax.Span>
+}
+
+@export("prose_lexer_new")
+pub fn prose_lexer_new(language: [u8]) -> u64 {
+    let name = std.text.from_utf8_slice(language) ?? ""
+    std.hot.box_new<Highlighter>(Highlighter { lexer: syntax.start(name), spans: [] })
+}
+
+@export("prose_lexer_free")
+pub fn prose_lexer_free(h: u64) -> bool { std.hot.try_box_drop<Highlighter>(h) }
+
+/// Lex whole lines of `src`, carrying the state on: the caller sends only the lines it has not sent. Rows are
+/// `(tone, start, end)` in bytes of `src`; returns how many `u32`s they need.
+@export("prose_lexer_feed")
+pub fn prose_lexer_feed(h: u64, src: [u8], mut out: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Highlighter>(h) else { return 0u32 }
+    defer { std.hot.box_put<Highlighter>(h, move s) }
+    let text = std.text.from_utf8_slice(src) ?? ""
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < src.len() {
+        let end = std.bytes.find_byte(src, at, src.len(), '\n')
+        s.spans.clear()
+        syntax.lex_line(mut s.lexer, text[at..end], mut s.spans)
+        for sp in s.spans {
+            if n + 3 <= out.len() {
+                out[n] = tone(sp.tone)
+                out[n + 1] = (at + sp.start).to_u32()
+                out[n + 2] = (at + sp.end).to_u32()
+            }
+            n += 3
+        }
+        at = end + 1
+    }
+    n.to_u32()
+}
+
+fn tone(t: syntax.Tone) -> u32 {
+    match t {
+        .Plain => 0, .Space => 1, .Keyword => 2, .StringLit => 3, .Comment => 4, .Number => 5, .Type => 6
+        .Function => 7, .Property => 8, .Parameter => 9, .Variable => 10, .Constant => 11, .Operator => 12
+        .Punctuation => 13, .Addition => 14, .Deletion => 15, .Info => 16
+    }
+}
+
+@export("prose_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x7072_6f73 {
+        let one: [u8; 1] = ['a']
+        let rows: [u32; 3] = [0u32; 3]
+        let _ = prose_markdown(one, mut rows)
+        let h = prose_lexer_new(one)
+        let _ = prose_lexer_feed(h, one, mut rows)
+        let _ = prose_lexer_free(h)
+    }
+    1u32
+}
