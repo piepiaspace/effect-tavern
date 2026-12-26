@@ -33,7 +33,7 @@ type Emit = (frame: ChatFrame) => void
 /** Every browser reader can answer tool approvals, including one reattaching after a reload. */
 const frames = async (
   path: string,
-  payload: ChatOpen | ChatWireCommand | undefined,
+  payload: ChatOpen | ChatWireCommand | ChatWireAnswer | undefined,
   emit: Emit,
   signal?: AbortSignal,
 ): Promise<boolean> => {
@@ -51,6 +51,8 @@ export const openChat = (body: ChatOpen, emit: Emit, signal?: AbortSignal) => fr
 export const command = (id: StoryId, cmd: ChatWireCommand, emit: Emit, signal?: AbortSignal) =>
   frames(`/${id}/commands`, cmd, emit, signal)
 export const attach = (id: StoryId, emit: Emit, signal?: AbortSignal) => frames(`/${id}/run`, undefined, emit, signal)
+export const resume = (id: StoryId, payload: ChatWireAnswer, emit: Emit, signal?: AbortSignal) =>
+  frames(`/${id}/resume`, payload, emit, signal)
 export const blob = async (id: StoryId, hash: ObjectId, signal?: AbortSignal): Promise<string> => {
   const r = await fetch(`/api/chats/${id}/blobs/${hash}`, signal && { signal })
   if (!r.ok) throw await responseError(r)

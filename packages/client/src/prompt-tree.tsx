@@ -46,6 +46,8 @@ const OMITTED_REASON: Record<OmittedReason, Key> = {
   invalid: "promptTree.reasonInvalid",
   not_wrapped: "promptTree.reasonNotWrapped",
   earlier_passage: "promptTree.reasonEarlierPassage",
+  agent_protocol_incompatible: "promptTree.reasonAgentProtocolIncompatible",
+  attachment_spilled: "promptTree.reasonAttachmentSpilled",
 }
 
 const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {

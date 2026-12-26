@@ -28,6 +28,7 @@ import {
   createChatSyncTracker,
   failureOf,
   fromTimeline,
+  resumableLive,
   upsertChatRowIn,
   type ChatSyncTracker,
   type Held,
@@ -369,8 +370,7 @@ export const reread = async (id: StoryId, gen = generation): Promise<void> => {
 
 // ───────── The stage's conversation ─────────
 
-/** The conversation a tab is on put on the stage: none, a draft (nothing to read), or one by id, read whole and, when
- *  a run may be on it, attached to. What was on the stage before lets go of its stream (its run goes on). */
+/** Opens a draft or reads a conversation, attaching when a run may still be active. */
 export const activate = async (to: StoryId | "draft" | null, valid: () => boolean = () => true): Promise<void> => {
   const was = registry.get(held)
   if (to !== "draft" && to !== null && was?.id === to) return
@@ -399,6 +399,8 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   registry.set(held, fromTimeline(to, tl))
   checkRevision()
   busy(to, tl.chat.busy)
+  const restored = resumableLive(tl)
+  if (restored) setLiveStructural(restored)
   if (tl.chat.busy || tl.nodes.some((n) => n.status === "pending"))
     void follow((emit, signal) => wire.attach(to, emit, signal))
 }
@@ -454,8 +456,7 @@ export const run = (cmd: ChatWireCommand, apart = false): Promise<void> => {
   return follow((emit, signal) => wire.command(h.id, guarded, emit, signal))
 }
 
-/** The line that waited, on its way. Beside the workshop the card there is saved first; when that failed, or the reader
- *  left meanwhile, the line is the conversation's unsent one again. */
+/** Sends a queued line after saving the workshop card, returning it to the draft when that fails. */
 export const sendLine = async (line: ChatDraft): Promise<void> => {
   const [id, saved] = [registry.get(held)?.id, flushDesk()]
   if (saved && id !== undefined) {
@@ -476,15 +477,14 @@ export const stop = async (): Promise<void> => {
   await wire.stop(h.id, registry.get(live)?.runId ?? undefined)
 }
 
-/** The player's answer to a question the run has open; the question leaves once the run says it was answered. */
 export const answer = async (a: Ask, reply: ChatAnswer): Promise<void> => {
   const h = registry.get(held)
   if (!h) return
-  await wire.answer(h.id, { runId: a.runId, ask: a.ask, ...reply })
+  const payload = { runId: a.runId, ask: a.ask, ...reply }
+  if (!(await wire.answer(h.id, payload)).answered)
+    return follow((emit, signal) => wire.resume(h.id, payload, emit, signal))
 }
 
-/** A change of the open conversation's own (a name, a star, its settings), decided on the revision last read; its row
- *  comes back into the listing, and its settings onto the stage. A refusal reads the conversation again. */
 export const change = async (id: StoryId, c: wire.ChatChange): Promise<void> => {
   const h = registry.get(held)
   const onStage = h?.id === id

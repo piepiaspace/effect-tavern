@@ -1,7 +1,13 @@
 // Incremental end-of-turn row/revision sync and timeline projection helpers for `chat-state.ts`.
 import type { ChatIncidentGrant, ChatSettings, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import type { ChatFailure, ChatFrame, ChatInherited, ChatTimeline } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type {
+  ChatFailure,
+  ChatFrame,
+  ChatInherited,
+  ChatQuestion,
+  ChatTimeline,
+} from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { ChatRow } from "./chat-wire.ts"
@@ -35,6 +41,17 @@ export const fromTimeline = (id: StoryId, tl: ChatTimeline): Held => ({
   inherited: tl.inherited,
   ...(tl.grant && { grant: tl.grant }),
 })
+
+export const resumableLive = (
+  tl: ChatTimeline,
+): {
+  readonly runId: RunId
+  readonly view: { readonly turn: null }
+  readonly asks: readonly { readonly ask: string; readonly runId: RunId; readonly question: ChatQuestion }[]
+} | null => {
+  const asks = tl.resumable ?? []
+  return asks.length ? { runId: asks[0].runId, view: { turn: null }, asks } : null
+}
 
 /** Inserts or replaces `next` in `updated desc, id desc` order (matching `GET /chats`). */
 export const upsertChatRowIn = (rows: readonly ChatRow[], next: ChatRow): readonly ChatRow[] => {

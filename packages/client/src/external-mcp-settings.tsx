@@ -381,14 +381,13 @@ const AddServer = (props: { opener: Opener<undefined>; onAdded: (id: string) => 
   const [submitting, setSubmitting] = createSignal(false)
   // the key a refused try already put in the vault, not put there twice
   let kept: { readonly value: string; readonly secret: SecretView } | undefined
-  onSettled(
-    () =>
-      void props.opener(() => {
-        kept = undefined
-        setDraft(FRESH)
-        setError(null)
-        void el.open()
-      }),
+  onSettled(() =>
+    props.opener(() => {
+      kept = undefined
+      setDraft(FRESH)
+      setError(null)
+      void el.open()
+    }),
   )
   const submit = async (e: SubmitEvent) => {
     e.preventDefault()

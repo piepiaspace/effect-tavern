@@ -248,7 +248,8 @@ export const ThoughtChain = (props: {
     equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
   })
   const live = () => props.live && props.turn.status === "pending"
-  const asks = () => (live() ? props.asks : [])
+  const asks = () =>
+    props.live && (props.turn.status === "pending" || props.turn.status === "suspended") ? props.asks : []
   const held = createMemo(() => new Set(asks().map((a) => a.question.toolCallId)), {
     equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
   })

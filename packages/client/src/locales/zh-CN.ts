@@ -1551,6 +1551,8 @@ const zh = {
     cacheOff: "前缀缓存关闭",
     reasonNotWrapped: "思考未封装",
     reasonEarlierPassage: "此前篇章",
+    reasonAgentProtocolIncompatible: "Agent 协议不支持此消息",
+    reasonAttachmentSpilled: "附件正文单独保存",
     resourcesTitle: "按需与手动条目",
     resNone: "未带入",
     resLocked: "未解锁",

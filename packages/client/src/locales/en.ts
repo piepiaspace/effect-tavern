@@ -1561,6 +1561,8 @@ const en: Dict = {
     cacheOff: "Prefix cache off",
     reasonNotWrapped: "Reasoning not wrapped",
     reasonEarlierPassage: "Earlier passage",
+    reasonAgentProtocolIncompatible: "Unsupported Agent message",
+    reasonAttachmentSpilled: "Attachment body stored separately",
     resourcesTitle: "On-demand & manual entries",
     resNone: "Not included",
     resLocked: "Locked",

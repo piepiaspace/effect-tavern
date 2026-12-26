@@ -1349,7 +1349,9 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
   })
   const [draft, setDraft] = createSignal(fresh())
   const [submitting, setSubmitting] = createSignal(false)
-  onSettled(() => void props.opener(() => (setDraft(fresh()), void el.open())))
+  onSettled(() => {
+    props.opener(() => (setDraft(fresh()), void el.open()))
+  })
   const submit = async (e: SubmitEvent) => {
     e.preventDefault()
     if (submitting()) return
