@@ -50,6 +50,7 @@
   },
   "packageManager": "bun@1.5.0",
   "patchedDependencies": {
+    "@ui-sdk/core@0.1.0-beta.26": "patches/@ui-sdk%2Fcore@0.1.0-beta.26.patch",
     "quickjs-wasi@3.7.1": "patches/quickjs-wasi@3.7.1.patch"
   }
 }

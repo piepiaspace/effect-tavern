@@ -383,6 +383,18 @@ const fixtures: FixtureEntry[] = [
     (s) => `the reader's play sheet routes, holds while running and stacks the picker, in ${s.length} writes`,
   ],
   [
+    "test/keyboard-sheet.tsx",
+    () => "a sheet opened with the keyboard up rests in view once the keyboard has left",
+    ["--window-size=390,844", COARSE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
     "test/back.tsx",
     (s) => `the system's back steps out of layers, pages, a settings detail and an edit, in ${s.length} pushed entries`,
   ],

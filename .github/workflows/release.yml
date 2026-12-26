@@ -194,7 +194,7 @@ jobs:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          go tool mygo build -platform "${{ matrix.platform }}"
+          bun run mygo build -platform "${{ matrix.platform }}"
           mkdir -p "$RUNNER_TEMP/app"
           cd build
           cp */*.dmg */*-setup-*.exe */*.tar.gz */*.deb */*.apk */update-*.json "$RUNNER_TEMP/app/" 2>/dev/null || true

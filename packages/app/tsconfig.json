@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["web/*.ts", "icon/*.ts", "test/*.ts"]
+  "include": ["*.ts", "web/*.ts", "icon/*.ts", "test/*.ts"]
 }

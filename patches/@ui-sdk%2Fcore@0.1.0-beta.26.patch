@@ -1,0 +1,13 @@
+diff --git a/dist/foundation/popups/sheet-scroll-snap.js b/dist/foundation/popups/sheet-scroll-snap.js
+index b74f5cb..e3b243d 100644
+--- a/dist/foundation/popups/sheet-scroll-snap.js
++++ b/dist/foundation/popups/sheet-scroll-snap.js
+@@ -475,6 +475,8 @@ function createScrollSnapDriver(options) {
+           );
+           flip = Object.assign(moving, flip);
+         }
++        // A host that grew (Android's keyboard leaving) had its scroll clamped to the old, shorter content.
++        host.scrollTop = Math.max(extentAtTop, flip.to) - extentAtTop;
+         return;
+       }
+       host.scrollTop = point.extent - extentAtTop;

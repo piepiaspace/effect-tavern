@@ -1,0 +1,19 @@
+diff --git a/internal/mobile/android/mygo/src/main/java/dev/mygo/WebWindow.kt b/internal/mobile/android/mygo/src/main/java/dev/mygo/WebWindow.kt
+index 6f520ff..f8eb16d 100644
+--- a/internal/mobile/android/mygo/src/main/java/dev/mygo/WebWindow.kt
++++ b/internal/mobile/android/mygo/src/main/java/dev/mygo/WebWindow.kt
+@@ -443,7 +443,13 @@ class WebWindow(context: Context, c: CreateWindowCall) : HostWindow(context, c.i
+ 
+         fun activityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+             if (requestCode != CHOOSE_FILE) return
+-            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
++            // A picker asked for several files may answer in clipData alone, even for one (Samsung's My Files);
++            // parseResult reads only data.
++            val clip = data?.clipData?.takeIf { resultCode == Activity.RESULT_OK }
++            val picked = clip?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
++            fileCallback?.onReceiveValue(
++                if (picked.isNotEmpty()) picked.toTypedArray() else WebChromeClient.FileChooserParams.parseResult(resultCode, data)
++            )
+             fileCallback = null
+         }
+ 

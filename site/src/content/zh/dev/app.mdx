@@ -38,9 +38,9 @@ Go 把每个请求交给页面，等待时从不持有 SQLite 锁（`loopback_br
 ```sh
 cd packages/app
 bun run verify
-go tool mygo build -platform linux/amd64
+bun run mygo build -platform linux/amd64
 ```
 
-`verify` 会运行 Go 测试，并在只有浏览器接口的环境中测试服务端代码。打版本标签时，`release.yml` 会构建并发布所有安装包；手动运行时只构建，不发布。
+`bun run mygo` 就是 `go tool mygo`，只是其中的 Android 宿主打上了 `packages/app/patches` 里的补丁。`verify` 会运行 Go 测试，并在只有浏览器接口的环境中测试服务端代码。打版本标签时，`release.yml` 会构建并发布所有安装包；手动运行时只构建，不发布。
 
 iOS 已有配置，但发布流程还不会构建 iOS 版。

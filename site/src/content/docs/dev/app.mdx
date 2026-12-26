@@ -38,9 +38,9 @@ Phones have no listener: an agent that could use one runs on a computer.
 ```sh
 cd packages/app
 bun run verify
-go tool mygo build -platform linux/amd64
+bun run mygo build -platform linux/amd64
 ```
 
-`verify` runs the Go tests, then tests the server code with only browser APIs available. On a version tag, `release.yml` builds and publishes every installer. A manual run only builds them.
+`bun run mygo` is `go tool mygo` with the patch in `packages/app/patches` applied to its Android host. `verify` runs the Go tests, then tests the server code with only browser APIs available. On a version tag, `release.yml` builds and publishes every installer. A manual run only builds them.
 
 iOS is configured, but the release workflow does not build it yet.

@@ -19,6 +19,8 @@ Irreducible invariants for the MyGo WebView app (`packages/app`) and any SQLite/
 - Uploads from the page to Go send raw bytes (WebKit drops `Blob` bodies on custom schemes).
 - Recovery (`recovery.go`) acts on the process-gone signal alone; a live page blocking on Go is intentional.
 
+- Build with `bun run mygo build`, never bare `go tool mygo`: `patched-mygo.ts` applies `patches/mygo@<version>.patch` to MyGo's Android host. A MyGo bump carries the patch over or drops it once upstream has the fix.
+
 ## Host Seam & Appearance
 
 - Add host capabilities strictly in order: `packages/client/src/host.ts` (`Host` interface) → `packages/app/web/host.ts` (`tavernHost`) → Go (`host.go` via `mygo.call("Host.<Method>")`, or a custom scheme path for bodies too large for JSON) → `packages/app/test/page.test.ts`.

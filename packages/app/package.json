@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "web": "bun web/build.ts",
+    "mygo": "bun patched-mygo.ts",
     "test": "bun --bun vp test run --root ../.. --project app",
     "test:go": "go test -count=1 ./...",
     "verify": "bun run test:go && bun run test"
