@@ -183,7 +183,7 @@ export const run = async (input: Input): Promise<Report> => {
   facts.push(`manual: the first eight sections agree on ${agree} of ${queries.length} English queries`)
   for (const q of ["提示词缓存", "审批流程", "世界书"])
     facts.push(
-      `manual: ${q} → today ${rank(index, q).length} sections, wasm with CJK terms ${manual.rank(q).length / 2}, docs.ts with CJK terms ${rank(indexCjk, q).length}`,
+      `manual: ${q} → today ${rank(index, q).length} sections, wasm with CJK terms ${manual.rank(q).length / 2}, docs.ts with CJK terms ${cjk.rank(indexCjk, q).length}`,
     )
   row(
     `manual: build the index over ${docs.length} sections`,

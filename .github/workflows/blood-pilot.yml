@@ -4,6 +4,9 @@ on:
   push:
     branches: [feat/383-blood-wasm-pilot]
     paths: ["tools/blood/**", ".github/workflows/blood-pilot.yml"]
+concurrency:
+  group: blood-pilot
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
