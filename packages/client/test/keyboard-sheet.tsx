@@ -1,13 +1,13 @@
 // The composer's bottom sheets, opened while Android's keyboard is up (test/ui.ts): taking the focus sends the keyboard
 // away, and the WebView grows under the sheet while it is still on its way in. It comes to rest in view all the same
 // (patches/@ui-sdk%2Fcore: the scroll the growth clamped is put back), and spans the screen, the models of two providers
-// beside their rail included.
+// beside their rail included. A model's long name keeps clear of Send.
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { registry } from "../src/atom.ts"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
-import { providers } from "../src/library.ts"
+import { providers, routing } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -58,10 +58,27 @@ runBrowserFixture(async ({ check, post }) => {
       enabled: true,
       defaultFormat: "openai-compatible" as const,
       endpoints: { "openai-compatible": { url: `https://${id}.example/v1` } },
-      models: [{ id: ModelId.make(`${id}-large`) }],
+      models: [{ id: ModelId.make(`${id}-large-preview-of-a-long-name-20261225`) }],
     })),
   )
+  registry.set(routing, {
+    default: {
+      provider: ProviderId.make("harbor"),
+      model: ModelId.make("harbor-large-preview-of-a-long-name-20261225"),
+    },
+  })
   await quiet()
+
+  // A name too long for the foot gives way in its middle: its end and the caret stay, clear of Send.
+  const edge = (sel: string) => document.querySelector(`.composer ${sel}`)!.getBoundingClientRect().right
+  const tools = document.querySelector<HTMLElement>(".composer .tools")!
+  const send = document.querySelector(".composer .send")!.getBoundingClientRect().left
+  check(
+    tools.scrollWidth <= tools.clientWidth,
+    `the foot does not scroll: ${tools.scrollWidth} in ${tools.clientWidth}`,
+  )
+  check(edge(".model-key") <= send - 8, `the model key keeps clear of Send: ${edge(".model-key")} by ${send}`)
+  check(edge(".model-key .keep-tail > :last-child") <= edge(".model-key .words"), "the name's end is in view")
 
   for (const key of [
     `[aria-label="${t("composer.more")}"]`,

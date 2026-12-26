@@ -715,8 +715,19 @@
       min-height: 44px;
       font-size: var(--text-body);
     }
+    /* a name its key had to cut is read whole here */
+    .rows .item {
+      padding-block: var(--space-2);
+      line-height: var(--leading-tight);
+      .keep-tail {
+        display: block;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+    }
+    /* as tall as its longest provider up to seven rows, and half of the next to say there are more */
     &.railed {
-      height: calc(var(--rows) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
+      height: calc(min(var(--rows), 7.5) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
     }
   }
 }

@@ -1115,11 +1115,21 @@ a.btn {
     display: flex;
     align-items: center;
     gap: var(--space-1);
+    margin-inline-end: var(--space-1);
     overflow: auto hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     > * {
       flex: none;
+    }
+    /* the one key whose words can be any length gives way before the row scrolls */
+    > .model-key {
+      flex: 0 1 auto;
+      min-width: 6rem;
+      /* both ends of a name cut in its middle */
+      &:has(.keep-tail > :last-child:not(:empty)) {
+        min-width: 8rem;
+      }
     }
     .icon[data-pressed] {
       color: var(--ink);
@@ -1155,6 +1165,15 @@ a.btn {
       transition: rotate var(--dur-2) var(--ease);
     }
     .words {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .keep-tail > :first-child {
+      flex-shrink: 9999;
+    }
+    .keep-tail > :last-child {
+      flex-shrink: 1;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;

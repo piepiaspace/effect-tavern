@@ -32,6 +32,7 @@ import { countText, fetchExternalMcp, shownServers, withChatMount } from "./exte
 import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Attach, Bot, Caret, Check, Close, Model, Next, Plugs, Plus, Warning, Write } from "./icons.tsx"
+import { KeepTail } from "./keep-tail.tsx"
 import { keepFocus } from "./ime.ts"
 import { nameTable, providers } from "./library.ts"
 import { Menu, type MenuController, type Option } from "./menu.tsx"
@@ -204,7 +205,9 @@ export const ChatTools = (props: {
             <Show when={activeModel()?.model} fallback={<Model aria-hidden="true" />}>
               {(id) => <Family id={id()} />}
             </Show>
-            <span class="words">{nameOf(activeModel())}</span>
+            <span class="words">
+              <KeepTail text={nameOf(activeModel())} />
+            </span>
             <Caret class="caret" aria-hidden="true" />
           </ToolbarButton>
         )}
