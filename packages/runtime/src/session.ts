@@ -149,6 +149,8 @@ export type FiledCall = Call | ChatCall
 export type Filed<C extends FiledCall = Call> = {
   readonly node: NodeId
   readonly calls: readonly C[]
+  /** A planned, serializable AgentCore checkpoint. Chat stores write it in the same SQLite batch as the node update. */
+  readonly checkpoint?: { readonly runId: string; readonly generation: number; readonly json: Schema.Json } | null
   /** Only the committing run can transfer its staged media. Never part of a node or a serialized call. */
   readonly mediaLease?: string
   /** The bodies the change's nodes name (a story's notes, a chat's blobs) and the store may not hold yet, by hash. */

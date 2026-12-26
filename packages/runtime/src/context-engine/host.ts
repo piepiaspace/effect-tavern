@@ -319,6 +319,14 @@ export const createRunCodeTool = <T>({
         }
       }
       if (raw["kind"] === "inspect") {
+        const finalizeReserve = (ctx as typeof ctx & { finalizeReserve?: boolean }).finalizeReserve
+        if (finalizeReserve)
+          return {
+            ok: false as const,
+            code: "finalize_only",
+            message: "code_run inspect is unavailable in the Finalize Reserve step; return a commit now.",
+            detail: sandbox,
+          }
         return {
           ok: true as const,
           value: {
@@ -351,5 +359,7 @@ export const createRunCodeTool = <T>({
       ctx.signal.removeEventListener("abort", onAbort)
     }
   })
-  return validateCommit ? tool : { ...tool, probe: true }
+  // `code_run` can inspect or commit. It is a probe unless its result matches the stage's alternate completion
+  // predicate (`isRunCodeCommit`), so the Finalize Reserve prompt and runner keep the inspect path closed.
+  return { ...tool, probe: true }
 }

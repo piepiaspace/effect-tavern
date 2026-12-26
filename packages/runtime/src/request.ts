@@ -36,7 +36,7 @@ import { attribute, filled, formatAttachments } from "./prompt-input.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
-import { DELIVER, hatEntryMessages, hatSlotMessages } from "./hat-messages.ts"
+import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
 import {
   lookupTask,
@@ -58,6 +58,7 @@ import type {
   WrapSection,
   WrapTrace,
 } from "./trace.ts"
+import { DocumentBuilder, spanWriter } from "./document-builder.ts"
 
 // ───────── The harness's wording ─────────
 // Every non-narrate stage opens with STAGE_ROLE before `<standing_context>` and closes with its own task after the closing material
@@ -296,23 +297,7 @@ export interface DetailedRequest {
   wrap?: WrapTrace & { messages: Message[] }
 }
 
-const writer = () => {
-  let buf = ""
-  const spans: Span[] = []
-  return {
-    raw: (s: string) => {
-      buf += s
-    },
-    push: (s: string, kind: SpanKind, source: SourceRef) => {
-      const start = buf.length
-      buf += s
-      const end = buf.length
-      if (end > start) spans.push({ start, end, kind, source })
-    },
-    spans,
-    text: () => buf,
-  }
-}
+const writer = spanWriter
 
 const slottedSource = (m: Slotted, c: Common, defaultKind: SourceRef["kind"] = "card"): SourceRef =>
   m.source ?? {
@@ -322,57 +307,6 @@ const slottedSource = (m: Slotted, c: Common, defaultKind: SourceRef["kind"] = "
     ...(defaultKind === "card" && c.cardId && { cardId: c.cardId }),
     rawText: m.text,
   }
-
-const summarizeParts = (parts: readonly unknown[]) => {
-  let textCount = 0
-  let reasoningCount = 0
-  let reasoningChars = 0
-  let toolCallCount = 0
-  let toolResultCount = 0
-  let chars = 0
-  for (const p of parts) {
-    if (typeof p !== "object" || p === null) continue
-    const rec = p as {
-      type?: unknown
-      text?: unknown
-      toolName?: unknown
-      input?: unknown
-      output?: unknown
-    }
-    if (rec.type === "reasoning") {
-      const len = typeof rec.text === "string" ? rec.text.length : 0
-      chars += len
-      reasoningCount++
-      reasoningChars += len
-    } else if (rec.type === "text") {
-      const len = typeof rec.text === "string" ? rec.text.length : 0
-      chars += len
-      textCount++
-    } else if (rec.type === "tool-call") {
-      toolCallCount++
-      const nameLen = typeof rec.toolName === "string" ? rec.toolName.length : 0
-      const argsStr = typeof rec.input === "string" ? rec.input : (JSON.stringify(rec.input) ?? "")
-      chars += nameLen + (argsStr ? argsStr.length + 1 : 0)
-    } else if (rec.type === "tool-result") {
-      toolResultCount++
-      if (typeof rec.output === "object" && rec.output !== null) {
-        const out = rec.output as { value?: unknown }
-        const outStr = typeof out.value === "string" ? out.value : (JSON.stringify(out.value) ?? "")
-        chars += outStr.length
-      }
-    }
-  }
-  return {
-    chars,
-    partSummary: {
-      textCount,
-      reasoningCount,
-      reasoningChars,
-      ...(toolCallCount > 0 && { toolCallCount }),
-      ...(toolResultCount > 0 && { toolResultCount }),
-    },
-  }
-}
 
 const hatRawText = (m: HatEntry): string => {
   if (m.role === "assistant" && m.reasoning?.trim()) {
@@ -637,63 +571,137 @@ const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
-  /** What every off-stage pass opens with, on the standing context it reads: the hat's `review.head` closes it. */
-  const offstage = (frame = standing): Message[] => {
-    const messages: Message[] = [
-      sys(STAGE_ROLE),
-      ...(frame.length ? [sys(standingBlock(frame, c, NOTE.reference).text())] : []),
-      ...hatSlotMessages(w.hat?.review?.head, "head"),
-    ]
-    const last = messages.length - 1
-    messages[last] = zoned(messages[last], "static")
-    return messages
+  const builder = new DocumentBuilder()
+  const runtimeSource = (label: string, rawText?: string): SourceRef => ({ kind: "runtime", label, rawText })
+  const appendOffstage = (frame = standing) => {
+    const roleSource = builtIn("stage.role")
+    builder.addText(sys(STAGE_ROLE), "head", "lead", roleSource, "lead")
+    if (frame.length) {
+      const standingDoc = standingBlock(frame, c, NOTE.reference)
+      builder.add({
+        message: sys(standingDoc.text()),
+        zone: "head",
+        subzone: "standing_context",
+        spans: standingDoc.spans,
+        source: builtIn("standing_context"),
+      })
+    }
+    const entries = w.hat?.review?.head ?? []
+    entries.forEach((entry, index) => {
+      const source: SourceRef = {
+        kind: "hat",
+        hatId: w.hat?.id,
+        hatName: w.hat?.name,
+        hatStage: "review",
+        hatSlot: "head",
+        hatIndex: index,
+        rawText: hatRawText(entry),
+      }
+      for (const message of hatEntryMessages(entry, "head", index))
+        builder.addText(message, "head", "hat-head", source, "hat")
+    })
+    if (builder.messages.length) {
+      const last = builder.messages.length - 1
+      builder.messages[last] = zoned(builder.messages[last], "static")
+    }
   }
+  const addOffstageMessage = (message: Message, zone: MessageZone, subzone: MessageSubzone, label: string) =>
+    builder.addText(
+      message,
+      zone,
+      subzone,
+      runtimeSource(label, typeof message.content === "string" ? message.content : undefined),
+      zone === "head" ? "lead" : zone === "turn" ? "turn" : "input",
+    )
+  const finishOffstage = (): DetailedRequest => ({ messages: builder.messages, traces: builder.traces, omitted })
   switch (a.stage) {
-    case "lookup":
-      return {
-        messages: [
-          ...offstage(),
-          ...reference(
-            ...lines(
-              "recent_scenes",
-              (a.history ?? []).map((s) =>
-                s.kind === "exchange"
-                  ? tag("scene", s.line.trim() ? `Player's line: ${s.line}\n\n${sceneText(s)}` : sceneText(s))
-                  : sceneText(s),
-              ),
+    case "lookup": {
+      appendOffstage()
+      const refs = reference(
+        ...lines(
+          "recent_scenes",
+          (a.history ?? []).map((s) =>
+            s.kind === "exchange"
+              ? tag("scene", s.line.trim() ? `Player's line: ${s.line}\n\n${sceneText(s)}` : sceneText(s))
+              : sceneText(s),
+          ),
+          "\n\n",
+        ),
+        ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
+        ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
+        ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
+        ...lines("notes", a.notes ?? []),
+        a.catalog,
+        ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
+        ...noteLine(c.input),
+      )
+      if (refs[0]) addOffstageMessage(refs[0], "turn", "context", "lookup.references")
+      addOffstageMessage(tagged(tag("input", inputText(c.input)), lookupTask(a)), "input", "input", "lookup.task")
+      return finishOffstage()
+    }
+    case "direct":
+      if (a.sleep === "motifs") {
+        appendOffstage([])
+        addOffstageMessage(
+          usr(
+            [tag("recent_scenes", a.history.map((s) => tag("scene", s.prose)).join("\n\n")), REVIEW_MOTIFS].join(
               "\n\n",
             ),
-            ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
-            ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
-            ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
-            ...lines("notes", a.notes ?? []),
-            a.catalog,
-            ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
-            ...noteLine(c.input),
           ),
-          tagged(tag("input", inputText(c.input)), lookupTask(a)),
-        ],
-        traces: [],
-        omitted,
+          "input",
+          "input",
+          "direct.motifs",
+        )
+        return finishOffstage()
       }
-    case "direct":
-      if (a.sleep === "motifs")
-        return {
-          messages: [
-            ...offstage([]),
-            usr(
-              [tag("recent_scenes", a.history.map((s) => tag("scene", s.prose)).join("\n\n")), REVIEW_MOTIFS].join(
-                "\n\n",
-              ),
-            ),
-          ],
-          traces: [],
-          omitted,
-        }
-      return { messages: [...offstage(), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
+      appendOffstage()
+      const refs = reference(...a.reference)
+      if (refs[0]) addOffstageMessage(refs[0], "turn", "context", "direct.reference")
+      addOffstageMessage(usr(a.task), "input", "input", "direct.task")
+      return finishOffstage()
+    case "polish": {
+      appendOffstage()
+      const tailBlock = c.tail?.length ? [writingTail(c.tail).text()] : []
+      const refs = reference(...tailBlock, ...lines("guide", a.guide), ...lines("recent_motifs", a.motifs ?? []))
+      if (refs[0]) addOffstageMessage(refs[0], "turn", "context", "polish.reference")
+      addOffstageMessage(
+        tagged(
+          tag("draft", a.prose),
+          polishTask(a.agent),
+          ...(a.motifs?.length
+            ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
+            : []),
+        ),
+        "input",
+        "input",
+        "polish.task",
+      )
+      return finishOffstage()
+    }
+    case "record": {
+      appendOffstage()
+      const refs = reference(
+        ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
+        ...lines("state_schema", a.schema ? [a.schema] : []),
+        ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
+      )
+      if (refs[0]) addOffstageMessage(refs[0], "turn", "context", "record.reference")
+      addOffstageMessage(
+        tagged(
+          sceneAndInput(a.prose, c.input),
+          formatAttachments(c.input.attachments),
+          a.asks?.length ? a.asks.join("\n") : recordTask(a),
+          ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
+        ),
+        "input",
+        "input",
+        "record.task",
+      )
+      return finishOffstage()
+    }
     case "narrate": {
-      const messages: Message[] = []
-      const traces: MessageTrace[] = []
+      const document = new DocumentBuilder()
+      const { messages, traces } = document
       const wraps = hatWraps(w.hat)
       const tool = w.hat?.deliver === "tool" ? deliveryTool(w.hat, wraps, omitted) : undefined
       const pushMsg = (
@@ -705,26 +713,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           source?: SourceRef
           wholeMessage?: boolean
         } = {},
-      ) => {
-        const index = messages.length
-        messages.push(msg)
-        const isText = typeof msg.content === "string"
-        const info = isText
-          ? { chars: (msg.content as string).length }
-          : summarizeParts(msg.content as readonly unknown[])
-        traces.push({
-          index,
-          zone: zoneName,
-          subzone,
-          role: msg.role,
-          contentKind: isText ? "text" : "parts",
-          chars: info.chars,
-          ...("partSummary" in info && { partSummary: info.partSummary }),
-          ...(opts.wholeMessage && { wholeMessage: true }),
-          ...(opts.source && { source: opts.source }),
-          spans,
-        })
-      }
+      ) => document.add({ message: msg, zone: zoneName, subzone, spans, ...opts })
       const pushHatMsg = (zoneName: MessageZone, subzone: MessageSubzone, item: CompiledHatMessage) => {
         const isText = typeof item.msg.content === "string"
         const text = isText ? (item.msg.content as string) : ""
@@ -928,44 +917,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       if (!wraps) return { messages, traces, omitted, tool: finalTool(tool, tool.template) }
       return wrapNarrate(messages, traces, omitted, tool)
     }
-    case "polish": {
-      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head (its static zone), `<draft>` with `<target>` marks below
-      const tailBlock = c.tail?.length ? [writingTail(c.tail).text()] : []
-      return {
-        messages: [
-          ...offstage(),
-          ...reference(...tailBlock, ...lines("guide", a.guide), ...lines("recent_motifs", a.motifs ?? [])),
-          tagged(
-            tag("draft", a.prose),
-            polishTask(a.agent),
-            ...(a.motifs?.length
-              ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
-              : []),
-          ),
-        ],
-        traces: [],
-        omitted,
-      }
-    }
-    case "record":
-      return {
-        messages: [
-          ...offstage(),
-          ...reference(
-            ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
-            ...lines("state_schema", a.schema ? [a.schema] : []),
-            ...(a.hostApi ? [tag("host_api", a.hostApi)] : []),
-          ),
-          tagged(
-            sceneAndInput(a.prose, c.input),
-            formatAttachments(c.input.attachments),
-            a.asks?.length ? a.asks.join("\n") : recordTask(a),
-            ...(a.asks?.length && a.agent ? ["Call commit with each requested result keyed by its id."] : []),
-          ),
-        ],
-        traces: [],
-        omitted,
-      }
   }
 }
 export const request = (c: Common, a: Ask, w: Wire = {}): Message[] => requestDetailed(c, a, w).messages

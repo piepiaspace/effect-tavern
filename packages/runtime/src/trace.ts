@@ -118,6 +118,8 @@ export type OmittedReason =
   | "earlier_passage" // a turn before the last passage boundary: the request's history starts at the boundary
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)
+  | "agent_protocol_incompatible" // an Agent preserves the compatible Hat slots, dropping only tool delivery or a final prefill
+  | "attachment_spilled" // the body is available by content hash, while only its opening is inline
 
 export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "turn" | "name" | "entry"
 

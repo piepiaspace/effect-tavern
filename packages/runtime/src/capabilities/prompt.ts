@@ -21,6 +21,7 @@ import { labels } from "../phrase.ts"
 import { narratorMessages, projectModelTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { request, requestDetailed, type Ask, type Common } from "../request.ts"
+import { projectHatForAgent } from "../hat-projection.ts"
 import { ExecutionMode } from "../plan.ts"
 import { agentCadence } from "../stage-execution.ts"
 import { compileState, type CompiledState } from "../state.ts"
@@ -104,7 +105,9 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
 export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { prefill?: boolean | undefined } => {
   const { card, resolvedTrace: RT, wire: w, state } = o
   const agent = o.execution === "agent"
-  const hat = agent ? undefined : o.hat
+  const hat = o.hat
+  const agentHat = agent ? projectHatForAgent(hat) : { hat, omitted: [] as OmittedItem[] }
+  const promptHat = agent ? agentHat.hat : hat
   const R = RT.resolved
   const cardId = card.id
   const by = labels(o.compiledState ?? compileState(card.state))
@@ -159,7 +162,7 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
       }
     })
 
-  const prepHat = hat ? prepareHat(hat, R.names) : undefined
+  const prepHat = promptHat ? prepareHat(promptHat, R.names) : undefined
 
   const keptFrame = enrichKept(at.frame)
   const keptTail = enrichKept(at.tail)
@@ -281,6 +284,7 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
       ...omittedFromHead("tail", at.omitted.tail),
       ...omittedFromHead("fiction", evalFiction.omitted),
       ...(prepHat?.omitted ?? []),
+      ...agentHat.omitted,
       ...detailed.omitted,
     ],
     ...(wireError && { wireError }),

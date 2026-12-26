@@ -469,7 +469,7 @@ test("Infinite inspect loop is bounded at maxSteps=4", async () => {
   const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal(f.lookup.length, 4)
   assert.equal(t.deliveries.length, 0)
-  assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
+  assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "did_not_commit")
 })
 
 test("lookup can commit directly against the native schema even with a complete catalog", async () => {
@@ -479,7 +479,7 @@ test("lookup can commit directly against the native schema even with a complete 
   const tools = f.lookup[0].tools
   assert.deepEqual(
     tools?.map((t) => t.name),
-    ["lore_search", "lore_read", "history_search", "history_read", "state_diff", "code_run", "commit"],
+    ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "state_diff"],
   )
   assert.doesNotMatch(JSON.stringify(tools?.at(-1)), /recallNotes|citeLeads/)
   assert.doesNotMatch(JSON.stringify(f.lookup[0].prompt), /recallNotes|namespace notes/)
@@ -506,10 +506,10 @@ test("the last step keeps code_run on the wire and says it will not run, even af
     if (n === 1) return deliver(["card:none"])
     if (n === 2) return runCode('return {deliver:["card:b"]}')
     assert.match(JSON.stringify(o.prompt), /invalid_commit/)
-    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: .*code_run will not run.*Call commit/)
+    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: .*code_run.*will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["lore_search", "lore_read", "history_search", "history_read", "state_diff", "code_run", "commit"],
+      ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "state_diff"],
     )
     return deliver(["card:a"])
   })
@@ -530,7 +530,7 @@ test("a probe never delivers, even if its result has a valid commit shape", asyn
     const f = fixture(entries, (_, n) => (n === 3 ? { text: "done" } : runCode(code)))
     const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
     assert.deepEqual(t.deliveries, [])
-    assert.match(t.stages?.lookup?.error ?? "", /budget_exhausted: steps/)
+    assert.match(t.stages?.lookup?.error ?? "", /did_not_commit/)
     const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
     assert.equal(out["degraded"], undefined)
   }

@@ -166,6 +166,20 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
   }
 })
 
+test("off-stage documents trace every message and preserve exact stage sources", () => {
+  for (const stage of offStages) {
+    const detailed = requestDetailed(c(drawn), asks[stage])
+    assert.equal(detailed.traces.length, detailed.messages.length, stage)
+    detailed.traces.forEach((trace, index) => {
+      assert.equal(trace.index, index, stage)
+      assert.equal(trace.role, detailed.messages[index].role, stage)
+      assert.ok(trace.source || trace.spans.length, `${stage} message ${index} has a source`)
+    })
+    assert.equal(detailed.traces[0]?.source?.path, "harness.stage.role", stage)
+    assert.equal(detailed.traces.at(-1)?.source?.kind, "runtime", stage)
+  }
+})
+
 test("narrate turn message ordering, recalled entry privacy, and omissions", () => {
   const narrate = request(c(drawn), asks.narrate)
   assert.equal(roles(narrate), "system system user assistant user system")

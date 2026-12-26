@@ -866,7 +866,7 @@ test("a first dream can commit on step one without starting QuickJS", async () =
   assert.match(asText(t.dreams[0]), /<notes count="0" complete="true" \/>/)
   assert.deepEqual(
     t.dreams[0].tools?.map((t) => t.name),
-    ["history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
+    ["code_run", "commit", "history_read", "history_search", "notes_read", "state_diff"],
   )
   const out = calls[0].out as { budget: unknown; trace: { calls: { name: string }[] }[] }
   assert.deepEqual(
@@ -1179,14 +1179,14 @@ test("a probe assembling a valid nonempty DreamOutput from whole notes never adv
   )
   wrote(t.s.perform({ kind: "setNote", node: t.root, key: "人物/林晚", summary: "guarded", body: "She knows." }))
   const next = laid(t.s, { text: LONG }, t.root).node!.id
-  await assert.rejects(drain(t.s.prepareDream(next)), /budget_exhausted: steps/)
+  await assert.rejects(drain(t.s.prepareDream(next)), /did_not_commit/)
   assert.equal(t.dreams.length, 8)
   // the last step reads the probe before it, keeps every tool, and its own closing words say code_run will not run
   assert.match(JSON.stringify(t.dreams[7].prompt.at(-2)), /She knows/)
-  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: .*code_run will not run.*Call commit/)
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: .*code_run.*will not run.*Call commit/)
   assert.deepEqual(
     t.dreams[7].tools?.map((t) => t.name),
-    ["history_search", "history_read", "notes_read", "state_diff", "code_run", "commit"],
+    ["code_run", "commit", "history_read", "history_search", "notes_read", "state_diff"],
   )
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)

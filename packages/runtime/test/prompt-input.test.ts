@@ -5,6 +5,7 @@ import { fake, fakeText } from "@effect-tavern/provider"
 import { chatBodies, storedInput } from "../src/attachment-cas.ts"
 import { ChatInput, type ChatTurn } from "../src/chat.ts"
 import { chatRequest } from "../src/chat-request.ts"
+import { HatId } from "../src/ids.ts"
 import { ModelId, NodeId, type ObjectId, ProviderId } from "../src/ids.ts"
 import {
   filled,
@@ -76,6 +77,67 @@ secret-雪 & <START>
 </references>`,
     },
   ])
+  assert.equal(rich.traces.length, rich.messages.length)
+  assert.equal(rich.traces.at(-1)?.source?.label, "input")
+  assert.equal(rich.traces.at(-1)?.spans[0]?.source.kind, "runtime")
+})
+
+test("Agent chat keeps compatible Hat slots and removes only its terminal assistant prefill", () => {
+  const hat = {
+    id: HatId.make("agent-hat"),
+    name: "Agent Hat",
+    deliver: "tool" as const,
+    toolChoice: "force" as const,
+    tool: { name: "answer" },
+    wrap: true,
+    narrate: {
+      lead: [{ role: "system" as const, text: "LEAD" }],
+      head: [{ role: "system" as const, text: "HEAD" }],
+      turn: [{ role: "user" as const, text: "TURN" }],
+      tail: [
+        { role: "system" as const, text: "TAIL-COMPATIBLE" },
+        { role: "tool" as const, toolName: "lookup", toolInput: "{}", text: "DONE" },
+        { role: "assistant" as const, text: "PREFILL" },
+      ],
+    },
+  }
+  const result = chatRequest({
+    format: "openai-compatible",
+    ceiling: null,
+    path: [],
+    input: { text: "next" },
+    run: {
+      provider: ProviderId.make("p"),
+      model: ModelId.make("m"),
+      mode: "agent",
+      hasSystemPrompt: false,
+      windowCeiling: null,
+    },
+    hat,
+  })
+  const text = result.messages.map((message) => (typeof message.content === "string" ? message.content : "")).join("\n")
+  assert.match(text, /LEAD/)
+  assert.match(text, /HEAD/)
+  assert.match(text, /TURN/)
+  assert.match(text, /TAIL-COMPATIBLE/)
+  assert.doesNotMatch(text, /PREFILL|Deliver your entire reply/)
+  assert.ok(result.messages.some((message) => message.role === "tool"))
+  assert.ok(
+    result.messages.some(
+      (message) =>
+        message.role === "assistant" &&
+        typeof message.content !== "string" &&
+        message.content.some((part) => part.type === "tool-call"),
+    ),
+  )
+  assert.equal(result.omitted.length, 5)
+  assert.equal(result.omitted[0]?.id, "hat.deliver")
+  assert.equal(result.omitted[1]?.id, "hat.toolChoice")
+  assert.equal(result.omitted[2]?.id, "hat.tool")
+  assert.equal(result.omitted[3]?.id, "hat.wrap")
+  assert.equal(result.omitted[4]?.id, "narrate.tail[2]")
+  assert.equal(result.traces.length, result.messages.length)
+  assert.ok(result.traces.some((trace) => trace.source?.hatSlot === "head"))
 })
 
 test("past attachments go back whole while 64 KiB lasts, the newest first; one that does not is its opening and its hash", () => {

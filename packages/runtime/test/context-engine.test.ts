@@ -73,6 +73,7 @@ test("code_run forwards the live TurnSignal and cancels a pending host call", as
     decideUsage: emptyDecideUsage(),
     validateCommit: (value) => ({ ok: true, value }),
   })
+  assert.equal(tool.probe, true)
   const pending = tool.execute(
     { code: 'await host.wait(); return { kind: "commit", value: {} };' },
     {
@@ -189,9 +190,9 @@ test("record never takes a look at the state on its last step as a commit", asyn
   })
   const { node, calls } = await collect(S.perform({ kind: "advance", parent: null, input: { text: "go" } }))
   assert.equal(node.stages?.record?.status, "failed")
-  assert.match(node.stages?.record?.error ?? "", /budget_exhausted: steps/)
+  assert.match(node.stages?.record?.error ?? "", /did_not_commit/)
   const out = calls.find((c) => c.phase === "record")!.out as Record<string, unknown>
-  assert.deepEqual([out["status"], out["degraded"]], ["budget_exhausted", undefined])
+  assert.deepEqual([out["status"], out["degraded"]], ["did_not_commit", undefined])
 })
 
 test("source.ts strips export default wrappers (arrow, function, object literal) in Tier 1 Code Mode", async () => {
@@ -607,7 +608,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   assert.ok(recordPrompts.every((r) => !JSON.stringify(r.prompt).includes(existing)))
   assert.deepEqual(
     recordPrompts[0].tools?.map((t) => t.name),
-    ["history_recent", "notes_read", "state_read", "state_diff", "state_validate", "code_run", "commit"],
+    ["code_run", "commit", "history_recent", "notes_read", "state_diff", "state_read", "state_validate"],
   )
   assert.deepEqual(S.node(node.id).state, {
     day: 2,

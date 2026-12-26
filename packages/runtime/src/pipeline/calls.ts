@@ -2,11 +2,13 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { object, parseJsonText, text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
+import { narrativeDecoder } from "@effect-tavern/provider/src/deliver.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { traceEvent, traceUsage, type LoopStep, type ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
-import { drainToolLoop, runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
-import { Effect, Result, Schema, Stream } from "effect"
+import { traceUsage, type LoopStep, type ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
+import { Effect, Result, Schema } from "effect"
+import { runAgent, type AgentEvent } from "../agent-core/index.ts"
+import { agentCompletion, agentTools, foldAgentEvent, observedStep, plusUsage } from "./agent-call.ts"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -217,12 +219,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       })
       return r.value
     })
-
-  /** The decision pass of one stage (decision.ts builds the questions): none (`undefined`, no row) when there is no
-   *  decision model; otherwise the stage event, the call, and one trace row `{lines, verdict, error?, delivered?}`.
-   *  `read` turns the answers into the lines and, when they settle the stage, its value; `undefined` back (a failed
-   *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model.
-   *  A stage that read the model first hands its resolution over (`decided`). A `fullText` pass is not sent while its
+  /** Decision pass. `read` maps answers to lines, a settled value, or fallback. Full-text passes pause while their
    *  branch cools down from blocked calls. */
   const decisionPass = <V>(
     emit: CallEmit,
@@ -397,18 +394,103 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
             ...(fault && { fault }),
           })
         })
-      const call = { ...options.call, onSend: sending.onSend }
-      const { hat: _hat, ...bare } = M
-      const events = runToolLoop(bare, messages(bare), { ...options, call }).pipe(
-        Stream.tap((e) => (e.kind === "deliver-text" && narration ? narration.onText(e.text) : Effect.void)),
-      )
-      return yield* drainToolLoop(events, (e) => traceEvent(trace, e)).pipe(
-        Effect.tap((r) => report(r, r.usage)),
-        Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
-        Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),
+      const sentByStep: CompiledCache[] = []
+      const toolStarted = new Map<string, number>()
+      const stepStarted = new Map<number, number>()
+      const complete = options.completion && "tool" in options.completion ? options.completion : undefined
+      const streamedField = complete?.streamTextField
+      const decodeDelivery = streamedField ? narrativeDecoder(streamedField) : undefined
+      let deliveryCall: string | undefined
+      const context = yield* Effect.context<never>()
+      const completion = agentCompletion(options)
+      const sendDelivered = (chunk: string) => {
+        if (chunk && narration) Effect.runSyncWith(context)(narration.onText(chunk))
+      }
+      const onEvent = (event: AgentEvent) => {
+        if (event.kind === "tool-input" && event.name === complete?.tool && streamedField)
+          deliveryCall ??= event.toolCallId
+        if (event.kind === "tool-input-delta") {
+          if (event.toolCallId === deliveryCall && decodeDelivery) sendDelivered(decodeDelivery(event.delta))
+          return
+        }
+        if (event.kind === "tool-call" && event.toolCallId === deliveryCall && streamedField) {
+          const whole =
+            event.input && typeof event.input === "object" ? Reflect.get(event.input, streamedField) : undefined
+          const delivered = narration?.deliveredText() ?? ""
+          if (typeof whole === "string" && whole.startsWith(delivered)) sendDelivered(whole.slice(delivered.length))
+        }
+        if (event.kind === "tool-start") toolStarted.set(event.toolCallId, Date.now())
+        foldAgentEvent(event, trace, sentByStep, toolStarted, stepStarted)
+        if (event.kind === "step-end") {
+          const step = trace.find((item) => item.index === event.step)
+          const sent = sentByStep[event.step]
+          if (step && sent) step.messages = [...sent.messages]
+        }
+      }
+      const signal = new AbortController()
+      if (options.stop?.stopped()) signal.abort()
+      const { hat: _hat, ...agentModel } = M
+      const agent = runAgent({
+        snapshot: {
+          role: options.call?.name ?? phase,
+          model: agentModel,
+          messages: messages(M),
+          tools: agentTools(options.tools),
+          call: options.call ?? {},
+          cacheKey: {
+            toolChoice: "auto",
+            ...(options.budget.maxOutputTokens !== undefined && { maxOutputTokens: options.budget.maxOutputTokens }),
+            ...(options.call?.effort !== undefined && { effort: options.call.effort }),
+          },
+          completion,
+          budget: options.budget,
+        },
+        step: observedStep((index, sent) => {
+          sentByStep[index] = sent
+          sending.onSend(sent)
+        }, options.budget.maxSteps),
+        onEvent,
+        signal: signal.signal,
+      })
+      const stop = options.stop
+      const driven = stop
+        ? Effect.scoped(
+            Effect.forkScoped(stop.onStop.pipe(Effect.tap(() => Effect.sync(() => signal.abort())))).pipe(
+              Effect.andThen(agent),
+            ),
+          )
+        : agent
+      return yield* driven.pipe(
+        Effect.tap((outcome) => {
+          for (const step of trace) {
+            const sent = sentByStep[step.index]
+            if (sent) step.messages = [...sent.messages]
+          }
+          return report(
+            {
+              status: outcome.status === "stopped" ? (narration ? "stopped" : "cancelled") : outcome.status,
+              ...(outcome.status === "completed" && { value: outcome.value }),
+              ...(outcome.status === "budget_exhausted" && { reason: outcome.reason }),
+              ...(outcome.status === "suspended" && { checkpoint: outcome.checkpoint }),
+              trace,
+            },
+            traceUsage(trace),
+          )
+        }),
+        Effect.tapError((error) =>
+          report(
+            { status: "failed", message: error instanceof Error ? error.message : String(error), trace },
+            error instanceof ModelError && error.usage ? plusUsage(traceUsage(trace), error.usage) : traceUsage(trace),
+            readFault(error),
+          ),
+        ),
+        Effect.mapError(
+          (error) => new ModelError({ message: error instanceof Error ? error.message : String(error), cause: error }),
+        ),
         Effect.ensuring(
           Effect.suspend(() => (reported ? Effect.void : report({ status: "cancelled", trace }, traceUsage(trace)))),
         ),
+        Effect.map((outcome) => ({ ...outcome, trace, usage: traceUsage(trace) })),
       )
     })
   /** A connection's hat by id, as the request that wears it reads it. */
