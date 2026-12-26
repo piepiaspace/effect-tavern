@@ -1,11 +1,18 @@
 // The measurements themselves, the same in Bun, Chrome and WKWebView: each row times what the app runs today against
 // the kernel doing the same job from the same JS strings, bridge included. `main.ts` runs it here, `page.ts` in a page.
-import { indexOf, rank, type DocPage } from "../../../packages/runtime/src/catalog/docs.ts"
+import * as docsTools from "../../../packages/runtime/src/catalog/docs.ts"
 import { blocks, mend, parse } from "../../../packages/client/src/markdown.ts"
 import { highlight } from "../../../packages/client/src/highlight.ts"
 import { fold, pieces } from "../../../packages/client/src/stories.ts"
 import { corpus, random } from "./corpus.ts"
 import { Prose, Search } from "./kernel.ts"
+
+type DocPage = docsTools.DocPage
+/** The manual's index and ranking, private to docs.ts: `main.ts` loads that file with these two exported. */
+const { indexOf, rank } = docsTools as unknown as {
+  readonly indexOf: (pages: readonly DocPage[]) => { readonly entries: readonly unknown[] }
+  readonly rank: (index: unknown, query: string) => { readonly entry: { readonly id: string } }[]
+}
 
 export interface Input {
   readonly search: Uint8Array
@@ -72,8 +79,8 @@ export const run = async (input: Input): Promise<Report> => {
     let n = 0
     let module!: WebAssembly.Module
     do {
-      module = await WebAssembly.compile(bytes as BufferSource)
-      void new WebAssembly.Instance(module, {})
+      module = await WebAssembly.compile(bytes)
+      new WebAssembly.Instance(module, {})
       n++
     } while (performance.now() - t < 100)
     return { module, ms: (performance.now() - t) / n }
@@ -82,7 +89,8 @@ export const run = async (input: Input): Promise<Report> => {
   const text = corpus(input.code)
   const facts: string[] = []
   const rows: Row[] = []
-  const row = (name: string, ts: () => number, wasm: () => number) => rows.push({ name, ts: time(ts), wasm: time(wasm) })
+  const row = (name: string, ts: () => number, wasm: () => number) =>
+    rows.push({ name, ts: time(ts), wasm: time(wasm) })
 
   // ── P1 ──
   const search = new Search(s.module)
@@ -157,7 +165,10 @@ export const run = async (input: Input): Promise<Report> => {
   const docs = sections.map((x) => x.text)
   manual.load(docs, true)
   const index = indexOf(input.pages)
-  const top = (q: string) => rank(index, q).slice(0, 8).map((h) => h.entry.id)
+  const top = (q: string) =>
+    rank(index, q)
+      .slice(0, 8)
+      .map((h) => h.entry.id)
   const topWasm = (q: string) => {
     const r = manual.rank(q)
     return Array.from({ length: Math.min(8, r.length / 2) }, (_, i) => sections[r[i * 2]].id)
@@ -183,7 +194,9 @@ export const run = async (input: Input): Promise<Report> => {
   const prose = new Prose(p.module)
   const cjk = "**“对吧？”**她"
   const strong = (t: Uint32Array) => t.some((k, i) => i % 3 === 0 && k === 36)
-  facts.push(`upstream bold in ${cjk}: ${strong(prose.markdown(cjk))}; ours: ${JSON.stringify(parse(cjk)).includes("strong")}`)
+  facts.push(
+    `upstream bold in ${cjk}: ${strong(prose.markdown(cjk))}; ours: ${JSON.stringify(parse(cjk)).includes("strong")}`,
+  )
   let salt = 0
   row(
     `markdown: a ${Math.round(text.prose.length / 1024)}K-char reply, whole`,

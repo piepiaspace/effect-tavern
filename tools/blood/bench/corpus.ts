@@ -13,7 +13,16 @@ const EN =
   "the ferry waits at the crossing while the lantern burns low and nobody answers the bell twice tonight a letter lies folded under the stone and the keeper counts every name before the tide returns".split(
     " ",
   )
-const NAMES = ["Misty Pier", "雾中渡口", "Night Market", "夜航船", "Clock Tower", "钟楼来信", "白山茶", "Lantern Keeper"]
+const NAMES = [
+  "Misty Pier",
+  "雾中渡口",
+  "Night Market",
+  "夜航船",
+  "Clock Tower",
+  "钟楼来信",
+  "白山茶",
+  "Lantern Keeper",
+]
 
 export interface Corpus {
   readonly cards: readonly { id: string; title: string; summary: string }[]
