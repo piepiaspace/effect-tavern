@@ -395,6 +395,12 @@ const fixtures: FixtureEntry[] = [
     },
   ],
   [
+    "test/model-rows.tsx",
+    () =>
+      "a phone's model rows give the name a line and open the settings, removal included; a wide row keeps its keys",
+    ["--window-size=390,844", COARSE],
+  ],
+  [
     "test/back.tsx",
     (s) => `the system's back steps out of layers, pages, a settings detail and an edit, in ${s.length} pushed entries`,
   ],

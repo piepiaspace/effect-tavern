@@ -66,15 +66,27 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
       else knobs[key] = value
       return without(m, "chatSampling", Object.keys(knobs).length ? knobs : undefined)
     })
+  let removing = false
+  /** As the dialog has closed: the one write it makes, the entry's or its removal. */
   const commit = () => {
     const m = entry()
     const x = p()
+    const gone = removing
+    removing = false
     setEntry(null)
+    if (gone) {
+      if (m && x) removeModels(x, [m.id])
+      return
+    }
     const stored = x?.models.find((y) => y.id === m?.id)
     if (m && x && JSON.stringify(m) !== JSON.stringify(stored))
       void putProvider({ ...x, models: x.models.map((y) => (y.id === m.id ? m : y)) }).catch(() =>
         notify.error(t("common.saveFailed")),
       )
+  }
+  const remove = () => {
+    removing = true
+    el.close()
   }
   return (
     <Modal title={entry()?.id ?? ""} controller={el} onClose={commit}>
@@ -221,6 +233,9 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 </details>
               </div>
               <div class="modal-foot">
+                <button type="button" class="btn ghost danger mr-auto" onClick={remove}>
+                  {t("providers.removeModel")}
+                </button>
                 <button type="button" class="btn primary" onClick={() => el.close()}>
                   {t("common.done")}
                 </button>

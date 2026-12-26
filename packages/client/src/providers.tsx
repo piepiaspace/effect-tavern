@@ -44,6 +44,7 @@ import {
   Key,
   Lightning,
   Minus,
+  Next,
   Settings as Gear,
   Play,
   Plus,
@@ -1007,15 +1008,17 @@ const ProviderDetail = (props: {
                             label={t("providers.probeOne", { model: id() })}
                             onClick={() => void probing.test(id())}
                           />
+                          {/* in a narrow list this key is the whole row (settings.css), and removing is in its dialog */}
                           <Tip
-                            class="icon sm"
+                            class="icon sm m-open"
                             label={t("providers.modelSettings")}
                             onClick={() => openModel(x().models.find((m) => m.id === id())!)}
                           >
                             <Gear />
+                            <Next class="m-more" aria-hidden="true" />
                           </Tip>
                           <Tip
-                            class="icon sm"
+                            class="icon sm m-remove"
                             label={t("providers.removeModel")}
                             onClick={() => removeModels(x(), [id()])}
                           >
