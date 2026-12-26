@@ -1,5 +1,5 @@
 /// The two pilot kernels of issue #383. Built only by `build.sh`; nothing in the everyday toolchain reads this folder.
 Workspace {
-    members: ["search", "prose"]
+    members: ["search", "prose", "floor"]
     toolchain: "0.0.23"
 }

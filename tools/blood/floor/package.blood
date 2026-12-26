@@ -1,0 +1,8 @@
+/// `floor`: what any stateful freestanding module pays before it does a thing (allocator, handles, checked text).
+Package {
+    name: "floor"
+    entry: "floor.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["floor_*"] }
+}
