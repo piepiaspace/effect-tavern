@@ -384,7 +384,7 @@ const fixtures: FixtureEntry[] = [
   ],
   [
     "test/keyboard-sheet.tsx",
-    () => "a sheet opened with the keyboard up rests in view once the keyboard has left",
+    () => "a sheet opened with the keyboard up rests in view once the keyboard has left, as wide as the screen",
     ["--window-size=390,844", COARSE],
     () => {
       const data = openData(":memory:")

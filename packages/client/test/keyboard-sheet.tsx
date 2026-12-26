@@ -1,9 +1,13 @@
 // The composer's bottom sheets, opened while Android's keyboard is up (test/ui.ts): taking the focus sends the keyboard
 // away, and the WebView grows under the sheet while it is still on its way in. It comes to rest in view all the same
-// (patches/@ui-sdk%2Fcore: the scroll the growth clamped is put back).
+// (patches/@ui-sdk%2Fcore: the scroll the growth clamped is put back), and spans the screen, the models of two providers
+// beside their rail included.
+import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
+import { registry } from "../src/atom.ts"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
+import { providers } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -21,7 +25,7 @@ runBrowserFixture(async ({ check, post }) => {
       body: JSON.stringify({ kind: "size", width: 390, height } satisfies InputCommand),
     })
   // The page's animations run fifty times as fast (test/ui.ts); a sheet's at its own pace, so the growth lands within it.
-  const animate = Element.prototype.animate
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate")!.value as Element["animate"]
   let grew = false
   Element.prototype.animate = function (...args) {
     const animation = animate.apply(this, args)
@@ -46,6 +50,18 @@ runBrowserFixture(async ({ check, post }) => {
     document.getElementById("root")!,
   )
   await quiet()
+  registry.set(
+    providers,
+    ["harbor", "relay"].map((id) => ({
+      id: ProviderId.make(id),
+      name: id,
+      enabled: true,
+      defaultFormat: "openai-compatible" as const,
+      endpoints: { "openai-compatible": { url: `https://${id}.example/v1` } },
+      models: [{ id: ModelId.make(`${id}-large`) }],
+    })),
+  )
+  await quiet()
 
   for (const key of [
     `[aria-label="${t("composer.more")}"]`,
@@ -62,7 +78,8 @@ runBrowserFixture(async ({ check, post }) => {
     check(await until(() => innerHeight === TALL), "the keyboard is gone")
     check(grew, `${key}: the page grew while the sheet was on its way`)
     await quiet()
-    const { top, bottom } = sheet()!.getBoundingClientRect()
+    const { top, bottom, left, right } = sheet()!.getBoundingClientRect()
+    check(left === 0 && right === innerWidth, `${key}: the sheet spans the screen: ${left}..${right} of ${innerWidth}`)
     check(
       top < TALL - 40 && Math.abs(bottom - TALL) < 40,
       `${key}: the sheet rests in view: ${top}..${bottom} of ${TALL}`,

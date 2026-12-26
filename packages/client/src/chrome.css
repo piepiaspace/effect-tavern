@@ -671,8 +671,8 @@
     gap: var(--space-1);
     width: var(--anchor-width);
     max-width: none;
-    /* over a composer's short key rather than a field of its own width */
-    &.wide {
+    /* over a composer's short key rather than a field of its own width; a sheet is the screen's */
+    &.wide:not([data-presentation="sheet"]) {
       width: min(24rem, calc(100vw - 2 * var(--space-4)));
     }
     height: calc(var(--rows) * var(--control) + 2 * var(--space-1));
