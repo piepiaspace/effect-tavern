@@ -173,6 +173,13 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     session?: string,
   ): { pair: Pair; model: Model } => {
     const pair = pinned ? undefined : (asked ?? routing().default)
+    if (pair?.provider === ProviderId.make("env")) {
+      if (!env) throw new NoModel()
+      const model = env("direct", onExchange)
+      const id = typeof model.model === "string" ? model.model : model.model.modelId
+      if (pair.model !== ModelId.make(id || "env")) throw new NoModel()
+      return { pair, model }
+    }
     if (pair) return { pair, model: resolve(pair, undefined, onExchange, session) }
     if (!env) throw new NoModel()
     const model = env("direct", onExchange)

@@ -190,6 +190,75 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
     })
   }))
 
+test("a persisted Agent question resumes after its chat holder restarts", () =>
+  withTempDir("chats-resume-", async (dir) => {
+    const items = [{ id: "tone", question: "What tone?", options: [{ id: "warm", label: "Warm" }] }]
+    const first = opened(dir, () => call("ask_user", { items }, "question"))
+    let conversation: number | undefined
+    try {
+      await withServer(first.lib, async (base) => {
+        const stream = sse(
+          await post(`${base}/chats?answers=1`, {
+            input: { text: "write a greeting" },
+            settings: { mode: "agent" },
+          }),
+        )
+        conversation = (await stream.until("created")).conversation
+        const ask = await stream.until("ask")
+        assert.equal(ask.question.kind, "choice")
+        await stream.close()
+      })
+    } finally {
+      await Effect.runPromise(first.lib.close)
+      first.data.close()
+    }
+
+    assert.ok(conversation !== undefined)
+    const second = opened(dir, () => ({ text: "A warm hello." }))
+    try {
+      await withServer(second.lib, async (base) => {
+        const before = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
+        assert.equal(before.nodes[0].status, "suspended")
+        assert.deepEqual(
+          before.resumable?.map((item) => [item.ask, item.question.kind]),
+          [["question", "choice"]],
+        )
+        const [pending] = before.resumable
+        const stream = sse(
+          await post(`${base}/chats/${conversation}/resume`, {
+            runId: pending.runId,
+            ask: pending.ask,
+            kind: "choice",
+            answers: { tone: { selected: ["warm"] } },
+          }),
+        )
+        const frames = await stream.rest()
+        assert.ok(frames.some((frame) => frame.kind === "text"))
+        assert.ok(!frames.some((frame) => frame.kind === "error"))
+        assert.equal(second.asked.length, 1)
+
+        const after = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
+        assert.equal(after.nodes[0].status, "generated")
+        assert.equal(prose(after.nodes[0]), "A warm hello.")
+        assert.equal(after.resumable, undefined)
+        const calls = after.nodes[0].steps.flatMap((step) =>
+          step.parts.flatMap((part) => (part.type === "tool-call" ? [part.call] : [])),
+        )
+        assert.deepEqual(
+          [calls[0].name, calls[0].status, calls[0].output],
+          [
+            "ask_user",
+            "completed",
+            { storage: "inline", value: { kind: "choice", answers: { tone: { selected: ["warm"] } } } },
+          ],
+        )
+      })
+    } finally {
+      await Effect.runPromise(second.lib.close)
+      second.data.close()
+    }
+  }))
+
 test("reading just an attach or retried open prefix does not leave a phantom approver", () =>
   withTempDir("chats-wire-", async (dir) => {
     const held = gate()
@@ -246,7 +315,7 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
         attach.asks.map((a) => [a.ask, a.question.kind === "approval" && a.question.op]),
         [[ask.ask, "cards.stamp"]],
       )
-      assert.equal(attach.turn?.status, "pending")
+      assert.equal(attach.turn?.status, "suspended")
       await post(`${base}/chats/${id}/answers`, { runId, ask: ask.ask, kind: "approval", approve: true })
       await held.entered
       // a command while the run holds the chat is refused, and so is its deletion

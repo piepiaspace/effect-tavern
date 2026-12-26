@@ -20,6 +20,7 @@ import {
 } from "@effect-tavern/runtime/src/chat.ts"
 import {
   ChatOpen,
+  ChatWireAnswer,
   runs,
   type ChatAnswer,
   type ChatFrame,
@@ -61,6 +62,7 @@ const OPEN_REMEMBERED_MS = 10 * 60_000
 const INCIDENT_SETTINGS: ChatSettings = { mode: "agent" }
 
 const decodeOpen = Schema.decodeUnknownSync(ChatOpen)
+const decodeAnswer = Schema.decodeUnknownSync(ChatWireAnswer)
 /** A frame of the host's beside the session's events: the conversation exists now. */
 type Created = Extract<ChatFrame, { kind: "created" }>
 type HostEvent = ChatEvent | Created
@@ -140,7 +142,6 @@ export const chatLibrary = ({
       },
     }
   }
-
   const applyCommitted = (
     h: { meta: StoredChat | undefined },
     summary: { readonly updated: number; readonly turns: number; readonly last: unknown; readonly first: unknown },
@@ -177,6 +178,9 @@ export const chatLibrary = ({
         if (filed?.calls.length) real.write(change, log, filed)
       },
       readBlobs: (hashes) => real?.readBlobs(hashes) ?? new Map(),
+      checkpoints: () => real?.checkpoints?.() ?? [],
+      callsForNode: (node) => real?.callsForNode?.(node) ?? [],
+      claimCheckpoint: (node, runId, generation) => real?.claimCheckpoint?.(node, runId, generation),
       settings: {
         read: () => real?.settings.read() ?? own,
         patch: (patch) => (real ? real.settings.patch(patch) : (own = applyChatSettingsPatch(own, patch))),
@@ -184,7 +188,6 @@ export const chatLibrary = ({
       grant: () => real?.grant(),
     }
   }
-
   const titles = chatTitles({ data, conn, epoch, opened: held.peek })
   const gateOf = (h: Holder, session: ChatSession, announced: () => StoryId | undefined) =>
     makeRunGate(
@@ -210,7 +213,6 @@ export const chatLibrary = ({
         if (h.id !== undefined) held.evict()
       },
     )
-
   /** A holder over `store`: the session on the install's models, hats and catalog, under its gate. */
   const holder = (
     id: StoryId | undefined,
@@ -241,7 +243,6 @@ export const chatLibrary = ({
     })
     return h
   }
-
   /** A chat's holder, opened on its first request and kept after; a chat that is not here is a 404. Returns the
    *  freshly read row on cold open so `chats.get` avoids a duplicate SQL query. */
   const openWithRow = (id: StoryId): { holder: Holder; row?: StoredChat } => {
@@ -334,7 +335,6 @@ export const chatLibrary = ({
       else if (now - o.seen > OPEN_REMEMBERED_MS) opening.delete(key)
     }
   }
-  /** Every holder with a run, the opens not yet written among them. */
   const holders = () => [
     ...held.values(),
     ...[...opening.values()].map((o) => o.holder).filter((h) => h.id === undefined),
@@ -343,9 +343,7 @@ export const chatLibrary = ({
   return {
     list: (): ChatRow[] => data.chats.list().map(row),
     search: (q: string): Hit[] => data.chats.search(q),
-    /** `POST /chats`: a conversation opened by its first line, its frames from the run's id on; refused (thrown)
-     *  before anything is written when its run could not go. A `requestId` seen before answers that open: its
-     *  conversation once it exists, and its run while it goes. */
+    /** Open a chat with its first line or attach to the original request. */
     open: (raw: unknown, answers = false): Stream.Stream<ChatFrame> => {
       const o = readInput(decodeOpen, raw)
       forget()
@@ -361,15 +359,13 @@ export const chatLibrary = ({
       if (o.requestId !== undefined) opening.set(o.requestId, { holder: h, seen: Date.now() })
       return withSync(h, frames(events))
     },
-    /** `GET /chats/:id`: the conversation read whole, with its row. */
     get: (id: StoryId): ChatView => {
       const { holder: h, row: pre } = openWithRow(id)
       const r = pre ?? data.chats.get(id)
       if (!r) throw notFound(id)
       return { ...h.session.timeline(), chat: row(r) }
     },
-    /** `POST /chats/:id/commands`: a run's frames, or the one change a write that asks no model makes. `Busy` while a
-     *  run holds the conversation; refused before anything when the command or its run could not go. */
+    /** Run a command or make one model-free write. */
     command: (id: StoryId, raw: unknown, answers = false): Stream.Stream<ChatFrame> => {
       const h = open(id)
       if (h.gate.current) throw new Busy()
@@ -378,8 +374,7 @@ export const chatLibrary = ({
       return withSync(h, Stream.succeed<ChatFrame>(h.session.write(c as Parameters<ChatSession["write"]>[0])))
     },
     attach: (id: StoryId, answers = false) => attachTo(open(id), answers),
-    /** The run named (unnamed: whatever runs now) stopped; its first node is written in the step that began it, so a
-     *  stop finds it written and halts it ("halted"), or finds the run over (null). */
+    /** Stop the named run, if it is still active. */
     stop: (id: StoryId, runId?: RunId): ChatStopped => ({ stopped: open(id).gate.stop(runId) }),
     answer: (id: StoryId, runId: RunId, ask: string, answer: ChatAnswer): { answered: boolean } => {
       try {
@@ -389,8 +384,14 @@ export const chatLibrary = ({
         throw e
       }
     },
-    /** `PATCH /chats/:id`: its Run settings through its session (decided on `expectedRevision`, refused stale
-     *  before anything is written), then its title and star; the row as it stands and the revision. */
+    /** A persisted question whose original run gate is gone: start a fresh gate run over its claimed checkpoint. */
+    resume: (id: StoryId, raw: unknown): Stream.Stream<ChatFrame> => {
+      const h = open(id)
+      if (h.gate.current) throw new Busy()
+      const answer = readInput(decodeAnswer, raw)
+      return withSync(h, frames(h.gate.begin(h.session.resume(answer))))
+    },
+    /** Patch settings, title, and star. */
     patch: (id: StoryId, p: ChatPatchPayload): ChatPatched => {
       const h = open(id)
       let revision = h.session.revision()
@@ -405,8 +406,7 @@ export const chatLibrary = ({
       h.meta = r
       return { chat: row(r), revision }
     },
-    /** `POST /chats/:id/title`: `auto`, the title it has, else the one being asked for or a first one asked now; else
-     *  one made again, over the title it has as it is asked (a name given after that stands). */
+    /** Read or request a generated title. */
     title: async (id: StoryId, auto = false) => titles.title(id, open(id), auto),
     /** Gone with its nodes, its calls and every blob no other edge keeps; `Busy` while a run holds it. */
     del: (id: StoryId): ChatRow[] => {

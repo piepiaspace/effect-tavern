@@ -129,6 +129,9 @@ export const chatDoors = (
       route("POST", "/chats/:id/commands", (request, params) =>
         onChat(params["id"], (id) => streamed(request, (body) => chats.command(id, body, answers(request.url)))),
       ),
+      route("POST", "/chats/:id/resume", (request, params) =>
+        onChat(params["id"], (id) => streamed(request, (body) => chats.resume(id, body))),
+      ),
       route("GET", "/chats/:id/run", (request, params) =>
         onChat(params["id"], (id) => streamed(request, () => chats.attach(id, answers(request.url)))),
       ),

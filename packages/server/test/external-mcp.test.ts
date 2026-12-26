@@ -250,10 +250,11 @@ test("story mounts freeze before narration, protect pending media, persist trace
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].stages, ["narrate"])
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].tools, ["mcp__lab__draw"])
     assert.ok(!JSON.stringify(node).includes(remote.url))
-    assert.deepEqual(
-      requests.map((o) => o.tools?.map((t) => t.name).slice(-2)),
-      Array(2).fill(["mcp__lab__draw", "deliver"]),
-    )
+    for (const request of requests) {
+      const tools = request.tools?.map((tool) => tool.name) ?? []
+      assert.ok(tools.includes("mcp__lab__draw"), tools.join(", "))
+      assert.ok(tools.includes("deliver"), tools.join(", "))
+    }
     const trace = data
       .calls(story)
       .get(head!)

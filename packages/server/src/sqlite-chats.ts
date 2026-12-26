@@ -14,7 +14,7 @@ import {
   type ChatSettingsPatch,
   type ChatTurn,
 } from "@effect-tavern/runtime/src/chat.ts"
-import type { ChatFiled, ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
+import type { ChatCheckpoint, ChatFiled, ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
 import { NodeId, StoryId, type ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
@@ -22,6 +22,8 @@ import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate, type CommittedSummary } from "./sqlite-log.ts"
+import { storyCalls } from "./sqlite-calls.ts"
+import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import {
   BOUND_TO,
   CHAT_LIST,
@@ -191,6 +193,48 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
       } | null
       return r ? (r.chat_grant === null ? null : (JSON.parse(r.chat_grant) as ChatIncidentGrant)) : undefined
     },
+    /** Planned suspensions only. Pending runs never receive a checkpoint and remain subject to the orphan sweep. */
+    checkpoints: (id: StoryId): ChatCheckpoint[] =>
+      (
+        q("select story,node,run_id,generation,json from agent_checkpoint where story=? order by node").all(id) as {
+          story: number
+          node: number
+          run_id: string
+          generation: number
+          json: string
+        }[]
+      ).map((row) => ({
+        story: row.story,
+        node: row.node,
+        runId: row.run_id,
+        generation: row.generation,
+        json: JSON.parse(row.json),
+      })),
+    /** A suspended run is claimed with a generation CAS. A stale or duplicate answer returns undefined. */
+    claimCheckpoint: (id: StoryId, node: NodeId, runId: string, generation: number): ChatCheckpoint | undefined => {
+      const [row] = objects(
+        batch(db, [
+          rows(
+            `update agent_checkpoint set generation=generation+1
+             where story=? and node=? and run_id=? and generation=?
+             returning story,node,run_id,generation,json`,
+            id,
+            node,
+            runId,
+            generation,
+          ),
+        ]).at(-1),
+      )
+      return row
+        ? {
+            story: Number(row.story),
+            node: Number(row.node),
+            runId: String(row.run_id),
+            generation: Number(row.generation),
+            json: JSON.parse(String(row.json)),
+          }
+        : undefined
+    },
     /** Binds (or with null lifts) a chat's incident grant; false when the id is no chat. */
     bindGrant: (id: StoryId, grant: ChatIncidentGrant | null): boolean =>
       q("update story set chat_grant=? where id=? and kind='chat'").run(
@@ -258,6 +302,9 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
         patch: (patch) => chats.patch(story, { settings: patch })?.settings ?? {},
       },
       grant: () => chats.grant(story) ?? undefined,
+      checkpoints: () => chats.checkpoints(story),
+      callsForNode: (node) => storyCalls<ChatCall>(db, story).get(node),
+      claimCheckpoint: (node, runId, generation) => chats.claimCheckpoint(story, node, runId, generation),
     }),
   }
 }

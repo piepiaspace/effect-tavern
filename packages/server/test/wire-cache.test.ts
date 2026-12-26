@@ -33,7 +33,8 @@ const answerFor = (o: FakeCall): Answer => {
   if (doc.tools.includes("commit") && doc.phase === "direct") {
     // a note the story keeps already is read whole before it is rewritten (dream.ts `planDream`), as a model told so does
     const kept = o.prompt.some((m) => /<notes count="[1-9]/.test(fakeText(m)))
-    if (kept && !o.prompt.some((m) => m.role === "tool"))
+    const readKeptNote = o.prompt.some((m) => m.role === "tool")
+    if (kept && !readKeptNote)
       return {
         text: "",
         toolCalls: [{ name: "code_run", input: { code: 'return await host.notes.read(["地点/雾港"])' } }],
@@ -309,14 +310,13 @@ test(
           assert.ok(!captured.some((c) => c.body.includes("invalid_commit")), `${label}: a commit refused`)
           for (const c of captured)
             assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
-          // every stage beside narrate opens with its hat's review head on a direct call, and never on an agent's
+          // each off-stage call retains its hat's review head across direct and Agent execution
           const ran = calls.filter((x) => x.phase !== "narrate")
           const agents = new Set(ran.filter((x) => x.execution === "agent").map((x) => x.task ?? x.phase))
           assert.deepEqual([...agents].toSorted(), variant === "sandbox" ? ["dream", "lookup"] : [], label)
           for (const c of ran)
-            assert.equal(
+            assert.ok(
               JSON.stringify(c.msgs).includes("Review head."),
-              c.execution !== "agent",
               `${label} ${c.phase} ${c.task ?? ""} ${c.execution ?? "direct"}`,
             )
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none

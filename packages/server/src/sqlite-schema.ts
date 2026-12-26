@@ -20,6 +20,20 @@ import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { VERSION_SQL, migrateVersions } from "./sqlite-versions.ts"
 import { RECEIPT_SQL, WRITES_SQL } from "./sqlite-writes.ts"
 
+const AGENT_CHECKPOINT_SQL = `
+create table if not exists agent_checkpoint (
+  story integer not null,
+  node integer not null,
+  run_id text not null,
+  generation integer not null check (generation >= 0),
+  json text not null,
+  primary key (story, node),
+  unique (story, run_id),
+  foreign key (story, node) references node (story, id) on delete cascade
+);
+create index if not exists agent_checkpoint_run on agent_checkpoint(story, run_id, generation);
+`
+
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
 create table if not exists persona_default (id integer primary key check (id = 1), persona text not null);
@@ -39,6 +53,7 @@ ${storyTableSql("story")};
 ${STORY_INDEXES_SQL};
 create table if not exists node (story integer not null references story (id) on delete cascade, id integer not null,
   parent integer, json text not null, primary key (story, id));
+${AGENT_CHECKPOINT_SQL}
 create table if not exists call (seq integer primary key autoincrement, story integer not null, node integer not null,
   json text not null, foreign key (story, node) references node (story, id) on delete cascade);
 create index if not exists call_node on call (story, node);
@@ -185,6 +200,8 @@ const steps: readonly UpgradeStep[] = [
   { run: (db) => db.exec(EXTERNAL_MCP_SQL) },
   // v45 -> v46: an attachment's text leaves its node for the shared blobs
   { run: migrateAttachments },
+  // v46 -> v47 (#379): a deliberately suspended AgentCore run keeps only its control checkpoint beside the chat node.
+  { run: (db) => db.exec(AGENT_CHECKPOINT_SQL) },
 ]
 
 export const latest = baseline + steps.length

@@ -161,6 +161,20 @@ export const logStore = <T extends Noded, M extends Filing>(
         if (!(sameNode && single === node && sameNodeText(last!.text, extracted)))
           steps.push(nodeTextStep(story, node.id, extracted))
       }
+      if (kind === "chat" && filed?.checkpoint === null)
+        steps.push(run("delete from agent_checkpoint where story=? and node=?", story, filed.node))
+      else if (kind === "chat" && filed?.checkpoint)
+        steps.push(
+          run(
+            `insert into agent_checkpoint(story,node,run_id,generation,json) values(?,?,?,?,?)
+             on conflict(story,node) do update set run_id=excluded.run_id,generation=excluded.generation,json=excluded.json`,
+            story,
+            filed.node,
+            filed.checkpoint.runId,
+            filed.checkpoint.generation,
+            JSON.stringify(filed.checkpoint.json),
+          ),
+        )
       const priorRefs = sameNode ? last!.refs : undefined
       const nextRefs = single && new Set(REFS[kind].flatMap((r) => r.hashes(single)))
       const refsUnchanged =
