@@ -72,7 +72,7 @@ export function dehydrateCall(call: FiledCall) {
     if (cursor < description.length) parts.push(text(description.slice(cursor)))
     return { $slices: parts }
   }
-  function encode(raw: unknown): Schema.Json {
+  function encode(raw: unknown, root = false): Schema.Json {
     const value = toJsonValue(raw)
     if (typeof value === "string") return text(value)
     if (typeof value === "number") return Number.isFinite(value) ? value : null
@@ -95,6 +95,16 @@ export function dehydrateCall(call: FiledCall) {
       const v = toJsonValue(value[key])
       if (v === undefined || typeof v === "function" || typeof v === "symbol") continue
       if (key === "$text" || key === "$esc" || key === "$slices") escaped = true
+      if (root && (key === "msgs" || key === "trace") && Array.isArray(v)) {
+        // Later requests repeat the same message and trace prefix. Intern each entry so the wire stays complete without
+        // storing or crossing that prefix again in every call row.
+        setField(
+          fields,
+          key,
+          v.map((item) => text(JSON.stringify(encode(item)) ?? "null")),
+        )
+        continue
+      }
       setField(
         fields,
         key,
@@ -103,7 +113,7 @@ export function dehydrateCall(call: FiledCall) {
     }
     return escaped ? { $esc: fields } : fields
   }
-  const envelope = { $v: 1, call: encode(call) } as const
+  const envelope = { $v: 1, call: encode(call, true) } as const
   return { envelope, objects }
 }
 
@@ -119,14 +129,26 @@ export function hydrateCall(row: Schema.Json, objects: ReadonlyMap<ObjectId, str
     if (body === undefined) throw new Error(`Missing stored text ${ref.$text}`)
     return body
   }
-  function decodeObject(obj: Schema.JsonObject): Schema.JsonObject {
+  function decodeObject(obj: Schema.JsonObject, root = false): Schema.JsonObject {
     const out: Record<string, Schema.Json> = {}
     for (const key in obj) {
-      if (Object.hasOwn(obj, key)) setField(out, key, decode(obj[key]))
+      if (!Object.hasOwn(obj, key)) continue
+      const value = obj[key]
+      if (root && (key === "msgs" || key === "trace") && Array.isArray(value)) {
+        setField(
+          out,
+          key,
+          value.map((item) => {
+            if (typeof item === "string") return decode(JSON.parse(item) as Schema.Json)
+            if (isTextRef(item)) return decode(JSON.parse(resolve(item)) as Schema.Json)
+            return decode(item)
+          }),
+        )
+      } else setField(out, key, decode(value))
     }
     return out
   }
-  function decode(value: Schema.Json): Schema.Json {
+  function decode(value: Schema.Json, root = false): Schema.Json {
     if (Array.isArray(value)) {
       const out: Schema.Json[] = []
       for (let i = 0; i < value.length; i++) out.push(decode(value[i]))
@@ -142,9 +164,9 @@ export function hydrateCall(row: Schema.Json, objects: ReadonlyMap<ObjectId, str
       if (!isEscaped(value)) throw new Error("Invalid escaped object")
       return decodeObject(value.$esc)
     }
-    return decodeObject(value)
+    return decodeObject(value, root)
   }
-  const call = decode(row.call)
+  const call = decode(row.call, true)
   if (!isRecord(call) || call.kind !== "call") throw new Error("Invalid stored call root")
   return call
 }

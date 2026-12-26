@@ -173,6 +173,34 @@ const recordCall: Call = {
   ms: 9,
 }
 
+test("stored call history reuses identical message prefixes and hydrates the exact request", () => {
+  const shared: Call["msgs"][number] = {
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "read-1",
+        toolName: "docs_read",
+        output: { type: "text", value: "x".repeat(1_000) },
+      },
+    ],
+  }
+  const firstCall: Call = { ...recordCall, msgs: [shared] }
+  const secondCall: Call = {
+    ...recordCall,
+    msgs: [shared, { role: "assistant", content: "Done." }],
+    out: { msgs: ["not JSON"], trace: ["plain"] },
+  }
+  const first = dehydrateCall(firstCall)
+  const second = dehydrateCall(secondCall)
+  const firstMessage = (first.envelope.call as unknown as { msgs: unknown[] }).msgs[0]
+  const secondMessage = (second.envelope.call as unknown as { msgs: unknown[] }).msgs[0]
+  assert.deepEqual(firstMessage, secondMessage)
+
+  const objects = new Map([...first.objects, ...second.objects])
+  assert.deepEqual(hydrateCall(second.envelope, objects), JSON.parse(JSON.stringify(secondCall)))
+})
+
 const prefix = "剧场🎭\n<message>\n"
 
 const gap = "\n</message>\n\n<message>\n"

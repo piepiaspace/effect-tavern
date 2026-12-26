@@ -61,7 +61,8 @@ test("a run past two dozen steps ends on the model's own answer; its requests on
         .get(text) as { size: number; copies: number }
       assert.equal(sizes.copies, 1)
       assert.ok(sizes.size < 256 * 1024, `${sizes.size} stored bytes`)
-      assert.ok(sent < 1280 * 1024, `${sent} bytes over the bridge`)
+      // Durable AgentCore boundaries write the growing turn after each batch. Bound bridge traffic for this 25-step run.
+      assert.ok(sent < 1536 * 1024, `${sent} bytes over the bridge`)
       assert.ok(runs <= 2 + 2 * calls.length, `${runs} crossings`)
     } finally {
       db.close()
