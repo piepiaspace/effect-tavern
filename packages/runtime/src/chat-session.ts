@@ -7,62 +7,49 @@ import type { LibraryChanged } from "./outside.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
-import {
-  chatSamplingDefaults,
-  checkProtocolCompatibility,
-  ProtocolConflict,
-} from "@effect-tavern/provider/src/protocol.ts"
+import { ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import type { ToolLoopError, ToolLoopEvent, ToolLoopOutcome } from "@effect-tavern/provider/src/tool-events.ts"
 import { runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
-import { Cause, Effect, Exit, Queue, Stream, type Schema } from "effect"
+import { Cause, Effect, Exit, Queue, Schema, Stream } from "effect"
+import type { AgentCheckpoint } from "./agent-core/index.ts"
 import {
   chatTurnProse,
   chatTurnWrote,
-  effectiveChatSettings,
   filterChatSettingsPatch,
-  type ChatInput,
   type ChatSettingsPatch,
   type ChatTurn,
   type ChatTurnStatus,
 } from "./chat.ts"
 import { chatRunStart, foldChatRun, settleSteps } from "./chat-fold.ts"
-import { acceptsAnswer } from "./chat-ask.ts"
 import { trackChatCalls } from "./chat-calls.ts"
-import { chatInstructions } from "./chat-instructions.ts"
 import {
-  chatCommandAt,
-  chatFailure,
-  decodeChatCommand,
   recordStands,
   type ChatCommand,
   type ChatInherited,
   type ChatRunView,
   type ChatStreamEvent,
-  type ChatTimeline,
 } from "./chat-protocol.ts"
-import { chatBodies, detach, externalizeInput } from "./attachment-cas.ts"
-import { type ChatModels, chatCallOptions, chatRequest, inheritedOf, runSnapshot } from "./chat-request.ts"
-import { filled } from "./prompt-input.ts"
-import { hatProtocol } from "./hat-messages.ts"
+import { chatBodies } from "./attachment-cas.ts"
+import { type ChatModels, inheritedOf } from "./chat-request.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
+import { chatResult, chatTools, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import { runChatAgent } from "./chat-session-agent.ts"
 import {
-  chatOps,
-  chatResult,
-  chatToolNames,
-  chatTools,
-  toolFact,
-  type ChatCatalog,
-  type ChatSignal,
-} from "./chat-tools.ts"
+  prepareChat,
+  restoreChat,
+  type PublicRunCommand,
+  type ResumeCommand,
+  type RunCommand,
+} from "./chat-session-plan.ts"
+import { chatSessionApi } from "./chat-session-api.ts"
 import type { Hat } from "./fragment.ts"
-import type { NodeId, PackId } from "./ids.ts"
+import { NodeId, RunId, type PackId } from "./ids.ts"
 import type { Layer } from "./layer.ts"
 import * as Log from "./log.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
-import type { ObjectId } from "./storage.ts"
 
 export type { ChatModels } from "./chat-request.ts"
 /** What a chat command's stream can fail with. */
@@ -88,7 +75,6 @@ export type ChatEvent =
     }
   | ChatCall
 type SessionSignal = ChatSignal & { readonly aborted?: () => boolean }
-type RunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
 
 /** A run nobody attends: no Stop comes, and a question is answered none. */
 const unattended: ChatSignal = { stopped: () => false, onStop: Effect.never, ask: () => Effect.succeedNone }
@@ -147,73 +133,23 @@ export const makeChatSession = ({
   /** A failed turn with nothing written and nothing after it: asked again, it is asked in place. */
   const again = (t: ChatTurn) => t.status === "failed" && !chatTurnWrote(t) && !Log.children(inner.log, t.id).length
 
-  /** The turn a run command asks for, refused before anything is written when it cannot go: no line, a parent still
-   *  running, no model, a broken connection, a missing hat, a protocol conflict. */
-  const prepare = (command: RunCommand, onExchange: OnExchange) => {
-    const base = command.kind === "send" ? undefined : get(command.node)
-    const parent = base
-      ? base.parent
-      : command.kind === "send" && command.parent !== undefined
-        ? command.parent
-        : inner.log.head
-    const input: ChatInput = command.kind === "retry" ? base!.input : (command as { input: ChatInput }).input
-    if (!filled(input)) throw new Rejected({ message: "a turn needs a line" })
-    if (parent !== null && get(parent).status === "pending")
-      throw new Rejected({ message: `node ${parent}: its own turn is still running` })
-    const { pair, model } = models.resolve(settings.model ?? undefined, onExchange)
-    const active = effectiveChatSettings(settings)
-    const hat = active.hat ? hatOf(active.hat) : undefined
-    if (active.hat && !hat) throw new Rejected({ message: `no hat ${active.hat}` })
-    const pack = active.pack ? packOf(active.pack) : undefined
-    if (active.pack && !pack) throw new Rejected({ message: `no pack ${active.pack}` })
-    const grant = active.mode === "agent" ? store.grant() : undefined
-    const ops = chatOps(catalog, active, grant)
-    const foreign = active.externalMcp ? (catalog?.external?.offer(active.externalMcp) ?? []) : []
-    const names = chatToolNames(ops, foreign)
-    const defaults =
-      active.mode === "agent"
-        ? undefined
-        : chatSamplingDefaults(model.format, active.effort ?? model.effort, model.chatSampling)
-    const s = {
-      ...active,
-      ...(defaults && { sampling: { ...defaults, ...active.sampling } }),
-    }
-    const conflicts = checkProtocolCompatibility(model, hatProtocol(hat), names, {
-      effort: s.effort,
-      sampling: s.sampling,
-    })
-    if (conflicts.length) throw new ProtocolConflict({ conflicts })
-    const blobs = new Map<ObjectId, string>()
-    const { resolved, stored } = externalizeInput(input, blobs, store.readBlobs)
-    const run = runSnapshot(s, pair, model, hat, names, blobs)
-    const request = chatRequest({
-      path: Log.chain(inner.log, parent),
-      run,
-      input: resolved,
-      systemPrompt: s.mode === "agent" ? chatInstructions(!!grant, s.agentPrompt) : s.systemPrompt,
-      hat,
-      pack,
-      format: model.format,
-      reasoningBack: model.reasoningBack,
-      ceiling: s.window?.ceiling ?? null,
-      readBodies: store.readBlobs,
-    })
-    const inPlace = command.kind === "retry" && again(base!)
-    const sibling = inPlace ? base!.sibling : base && (command.kind === "edit" ? "edit" : "retry")
-    const node: ChatTurn = {
-      id: inPlace ? base!.id : inner.log.next,
-      parent,
-      input: stored,
-      status: "pending",
-      ...(sibling && { sibling }),
-      run: request.thinkingPrefix ? { ...run, thinkingPrefix: request.thinkingPrefix } : run,
-      steps: [],
-    }
-    return { node, inPlace, model, ops, foreign, grant, request, options: chatCallOptions(s, hat), blobs }
-  }
+  const planDeps = () => ({
+    store,
+    models,
+    hatOf,
+    packOf,
+    catalog,
+    get,
+    log: () => inner.log,
+    settings: () => settings,
+    again,
+  })
+  const prepare = (command: PublicRunCommand, onExchange: OnExchange) => prepareChat(planDeps(), command, onExchange)
+  const restore = (command: ResumeCommand, onExchange: OnExchange) => restoreChat(planDeps(), command, onExchange)
 
   // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
-  const prepared = new WeakMap<RunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
+  const prepared = new WeakMap<PublicRunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
+  const resumed = new WeakSet<object>()
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
    *  over it, the node settled however the run ends. */
   const run = (
@@ -229,32 +165,92 @@ export const makeChatSession = ({
         if (exchange.kind === "request") serial++
         emit({ kind: "exchange", ...(at.node !== undefined && { node: at.node }), attempt: serial, model, exchange })
       }
-      const ready = prepared.get(command)
-      prepared.delete(command)
-      const p = yield* Effect.try({
-        try: () => (ready ? ready(onExchange) : prepare(command, onExchange)),
+      const ready = command.kind === "resume" ? undefined : prepared.get(command)
+      if (command.kind !== "resume") prepared.delete(command)
+      const restored = yield* Effect.try({
+        try: () =>
+          command.kind === "resume"
+            ? restore(command, onExchange)
+            : ready
+              ? ready(onExchange)
+              : prepare(command, onExchange),
         catch: (e) => e as ChatError,
       })
+      const p =
+        command.kind === "resume"
+          ? yield* Effect.try({
+              try: () => {
+                const checkpoint = command.checkpoint
+                const claimed = store.claimCheckpoint?.(
+                  NodeId.make(checkpoint.node),
+                  checkpoint.runId,
+                  checkpoint.generation,
+                )
+                if (!claimed)
+                  throw new Rejected({ message: `node ${checkpoint.node}: suspended checkpoint was already claimed` })
+                if (!("resume" in restored) || !restored.resume)
+                  throw new Rejected({ message: `node ${checkpoint.node}: suspended invocation could not be restored` })
+                const json = {
+                  ...(checkpoint.json as unknown as AgentCheckpoint),
+                  generation: claimed.generation,
+                }
+                return {
+                  ...restored,
+                  resume: { ...restored.resume, checkpoint: json },
+                }
+              },
+              catch: (e) => e as ChatError,
+            })
+          : restored
       const calls: ChatCall[] = []
       const { blobs } = p
       /** A write of the run's node, with the calls and the kept texts gathered since the last one. */
-      const file = (written: Log.Written<ChatTurn>) => {
-        if (!calls.length && !blobs.size && !p.foreign.length) return commit(written)
+      const file = (written: Log.Written<ChatTurn>, checkpoint?: AgentCheckpoint | null) => {
+        if (!calls.length && !blobs.size && !p.foreign.length && checkpoint === undefined) return commit(written)
         const bodies = blobs.size ? new Map(blobs) : undefined
         blobs.clear()
         const node = written[1].node!.id
-        return commit(written, { node, calls: calls.splice(0), mediaLease: lease, ...(bodies && { bodies }) })
+        return commit(written, {
+          node,
+          calls: calls.splice(0),
+          mediaLease: lease,
+          ...(bodies && { bodies }),
+          ...(checkpoint === null
+            ? { checkpoint: null }
+            : checkpoint && {
+                checkpoint: {
+                  runId: checkpoint.runId,
+                  generation: checkpoint.generation,
+                  json: checkpoint as unknown as Schema.Json,
+                },
+              }),
+        })
       }
       let view: ChatRunView = chatRunStart
       const say = (e: ChatStreamEvent) => {
         view = foldChatRun(view, e)
         emit(e)
       }
+      const resumeInvocation = "resume" in p ? p.resume : undefined
+      const runId = ("runId" in p && p.runId) || RunId.make(crypto.randomUUID())
+      const initial: AgentCheckpoint = resumeInvocation?.checkpoint ?? {
+        runId,
+        generation: 0,
+        step: 0,
+        reserve: false,
+        messagesBeforeSealedResponse: [],
+        sealedAssistantResponse: [],
+        slots: [],
+        queuedSteering: [],
+        queuedFollowUp: [],
+      }
+      const durable = p.settings.mode === "agent"
       // the write reads the Stop in the same step: a run stopped before it writes nothing
       const pending = yield* Effect.uninterruptible(
         Effect.sync(() => {
           if (signal.stopped()) return undefined
-          say(file(p.inPlace ? Log.replace(inner.log, p.node) : Log.add(inner.log, p.node)))
+          if (command.kind === "resume") say(file(Log.replace(inner.log, { ...p.node, status: "pending" }), initial))
+          else say(file(p.inPlace ? Log.replace(inner.log, p.node) : Log.add(inner.log, p.node)))
           return p.node
         }),
       )
@@ -266,9 +262,31 @@ export const makeChatSession = ({
         calls.push(call)
         emit(call)
       })
+      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
+      if (durable) {
+        const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
+        return yield* runChatAgent({
+          p,
+          id,
+          lease,
+          tracker,
+          signal,
+          store,
+          catalog,
+          bodies,
+          emit,
+          say,
+          file,
+          log: () => inner.log,
+          now,
+          view: () => view,
+          settings: () => settings,
+          patchSettings,
+          ...(resumeInvocation && { resume: resumeInvocation }),
+        }).pipe(Effect.mapError((cause) => cause as ChatError))
+      }
       let finish: string | undefined
       let outcome: ToolLoopOutcome | undefined
-      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
       const onLoop = (e: ToolLoopEvent) => {
         if (signal.aborted?.()) return
         switch (e.kind) {
@@ -394,16 +412,22 @@ export const makeChatSession = ({
   }
 
   /** The conversation's one write: a command, as its stream (a run's under the gate: `adapter`). */
-  const perform = (command: ChatCommand, signal: SessionSignal = unattended): Stream.Stream<ChatEvent, ChatError> =>
+  const perform = (
+    command: RunCommand | ChatCommand,
+    signal: SessionSignal = unattended,
+  ): Stream.Stream<ChatEvent, ChatError> =>
     Stream.callback<ChatEvent, ChatError>((q) => {
       const emit = (e: ChatEvent) => void Queue.offerUnsafe(q, e)
       const lease = crypto.randomUUID()
       const body =
-        command.kind === "send" || command.kind === "retry" || command.kind === "edit"
+        command.kind === "send" || command.kind === "retry" || command.kind === "edit" || command.kind === "resume"
           ? run(command, signal, emit, lease).pipe(
               Effect.ensuring(Effect.sync(() => catalog?.external?.release(lease))),
             )
-          : Effect.try({ try: () => emit(write(command)), catch: (e) => e as ChatError })
+          : Effect.try({
+              try: () => emit(write(command)),
+              catch: (e) => e as ChatError,
+            })
       return Effect.exit(body).pipe(
         Effect.andThen((x) => (x._tag === "Success" ? Queue.end(q) : Queue.failCause(q, x.cause))),
       )
@@ -426,75 +450,23 @@ export const makeChatSession = ({
     settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))
     return { settings, revision: clock.tick() }
   }
-  return {
-    get log() {
-      return inner.log
-    },
-    get settings() {
-      return settings
-    },
-    revision: clock.now,
-    /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */
-    stripAttachment: (id: NodeId, hash: string) => {
-      const written = detach(inner.log, id, hash)
-      return written && { node: written[1].node!, revision: commit(written).revision }
-    },
+  return chatSessionApi({
+    inner,
+    store,
+    clock,
+    commit,
+    get,
+    getSettings: () => settings,
     perform,
-    /** A write that asks no model (`checkout`, `drop`, `supply`), now, as the change a reader receives; a door
-     *  holding the conversation's gate calls it only while no run holds it. Throws `Rejected` naming a missing node. */
     write,
     patchSettings,
     inherited,
-    timeline: (): ChatTimeline => {
-      const grant = store.grant()
-      return {
-        nodes: [...inner.log.nodes.values()].sort((a, b) => a.id - b.id),
-        head: inner.log.head,
-        next: inner.log.next,
-        revision: clock.now(),
-        settings,
-        inherited: inherited(),
-        ...(grant && { grant }),
-      }
-    },
-    /** A caller's command, before the gate: decoded, its revision checked, its node named, and a run that could not go
-     *  refused here, so a door answers that before any stream or write. Throws what the wire answers. */
-    command: (raw: unknown): ChatCommand => {
-      const c = decodeChatCommand(raw)
-      checkRevision(clock.now(), c.expectedRevision)
-      const command = chatCommandAt(c, inner.log.head)
-      if (command.kind === "send" || command.kind === "retry" || command.kind === "edit") {
-        const revision = clock.now()
-        let observer: OnExchange | undefined
-        const plan = prepare(command, (...args) => observer?.(...args))
-        prepared.set(command, (observe) => {
-          checkRevision(clock.now(), revision)
-          observer = observe
-          return plan
-        })
-      }
-      return command
-    },
-    /** The conversation as the run gate holds it (run-gate.ts `RunAdapter`). */
-    adapter: {
-      accepts: acceptsAnswer,
-      signal: (signal: ChatSignal, aborted: () => boolean): SessionSignal => ({ ...signal, aborted }),
-      run: perform,
-      initial: (): ChatRunView => chatRunStart,
-      reduce: (view: ChatRunView, e: ChatEvent): ChatRunView =>
-        e.kind === "exchange" || e.kind === "call" || e.kind === "changed" ? view : foldChatRun(view, e),
-      written: (c: ChatCommand) => {
-        const next = inner.log.next
-        const named = c.kind === "retry" ? c.node : undefined
-        return () =>
-          inner.log.next !== next || (named !== undefined && inner.log.nodes.get(named)?.status === "pending")
-      },
-      fault: (_view: ChatRunView, at: number, cause: Cause.Cause<unknown>) => ({
-        kind: "error" as const,
-        ...chatFailure(cause),
-        at,
-      }),
-    },
-  }
+    prepare,
+    prepared,
+    resumed,
+    fold: (view, event) =>
+      event.kind === "exchange" || event.kind === "call" || event.kind === "changed" ? view : foldChatRun(view, event),
+    start: chatRunStart,
+  })
 }
 export type ChatSession = ReturnType<typeof makeChatSession>

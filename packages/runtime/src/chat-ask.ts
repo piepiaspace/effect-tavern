@@ -6,7 +6,7 @@ import type { ChatSignal } from "./chat-tools.ts"
 
 export const ASK_USER = "ask_user"
 const distinct = (items: readonly { id: string }[]) => new Set(items.map((item) => item.id)).size === items.length
-const AskInput = Schema.Struct({ items: ChoiceQuestion.fields.items }).check(
+export const AskInput = Schema.Struct({ items: ChoiceQuestion.fields.items }).check(
   Schema.makeFilter(
     ({ items }) =>
       (distinct(items) && items.every((item) => distinct(item.options))) ||

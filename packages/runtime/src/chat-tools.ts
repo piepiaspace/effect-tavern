@@ -80,7 +80,7 @@ const ReadInput = Schema.Struct({
 })
 
 /** The paging tool over what `read` finds by hash (this run's outputs, then the conversation's kept outputs and attachments). */
-const readOutputTool = (read: (hash: ObjectId) => string | undefined): LoopTool =>
+export const readOutputTool = (read: (hash: ObjectId) => string | undefined): LoopTool =>
   loopTool(
     ReadInput,
     "Read a large tool output or an omitted conversation attachment a page at a time, by the blob hash named in its " +

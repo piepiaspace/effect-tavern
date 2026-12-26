@@ -116,6 +116,7 @@ it.effect(
             return {
               status: "completed" as const,
               value: { committed: true },
+              messages: [],
               steps: 1,
               trace: [],
               usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

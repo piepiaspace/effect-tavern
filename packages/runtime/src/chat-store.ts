@@ -17,6 +17,7 @@ import { ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
 import { attachmentHashes } from "./prompt-input.ts"
 import type { ChatCall, Filed } from "./session.ts"
+import type { Schema } from "effect"
 
 /** What a chat's holder files beside a change, in the same write: the model calls under the node they belong to, and
  *  the blobs the change's nodes name that the store may not hold yet, by content hash. A story's filing exactly. */
@@ -35,6 +36,25 @@ export interface ChatStore extends Log.Store<ChatTurn, ChatFiled> {
   }
   /** The incident the host bound this chat to, read at each call; none when it is bound to none. No patch reaches it. */
   readonly grant: () => ChatIncidentGrant | undefined
+  /** Planned AgentCore runs survive a host restart only when their node and checkpoint land in one store write. */
+  readonly checkpoints?: () => readonly ChatCheckpoint[]
+  /** Model requests already filed for a node, in send order, used to reconstruct a suspended invocation. */
+  readonly callsForNode?: (node: import("./ids.ts").NodeId) => readonly ChatCall[]
+  /** Compare-and-swap claim of a planned suspension. */
+  readonly claimCheckpoint?: (
+    node: import("./ids.ts").NodeId,
+    runId: string,
+    generation: number,
+  ) => ChatCheckpoint | undefined
+}
+
+/** Serializable control state for a deliberately suspended turn. It contains no live Fiber or Deferred handles. */
+export interface ChatCheckpoint {
+  readonly story?: number
+  readonly node: number
+  readonly runId: string
+  readonly generation: number
+  readonly json: Schema.Json
 }
 
 /** A chat kept as JSON: its log, the blobs its nodes name by hash, its settings and its grant. */
@@ -43,6 +63,7 @@ export interface ChatStoreJson {
   readonly bodies: Readonly<Record<string, string>>
   readonly settings?: ChatSettings
   readonly grant?: ChatIncidentGrant
+  readonly checkpoints?: readonly ChatCheckpoint[]
 }
 
 const named = (log: Log.Log<ChatTurn>): Set<ObjectId> =>
@@ -57,12 +78,30 @@ export const createChatStore = (
   let bodies = new Map(Object.entries(saved?.bodies ?? {}).map(([hash, body]) => [ObjectId.make(hash), body] as const))
   let settings = storedChatSettings(saved?.settings ?? {})
   const grant = saved?.grant
+  let checkpoints = [...(saved?.checkpoints ?? [])]
   const calls: ChatCall[] = []
+  const callsByNode = new Map<number, ChatCall[]>()
   return {
     read: () => log && Log.snapshot(log),
     write: (_change, next, filed) => {
       log = next
-      if (filed) calls.push(...filed.calls)
+      if (filed) {
+        calls.push(...filed.calls)
+        const at = callsByNode.get(filed.node) ?? []
+        at.push(...filed.calls)
+        callsByNode.set(filed.node, at)
+      }
+      if (filed?.checkpoint === null) checkpoints = checkpoints.filter((c) => c.node !== filed.node)
+      else if (filed?.checkpoint)
+        checkpoints = [
+          ...checkpoints.filter((c) => c.node !== filed.node),
+          {
+            node: filed.node,
+            runId: filed.checkpoint.runId,
+            generation: filed.checkpoint.generation,
+            json: filed.checkpoint.json,
+          },
+        ]
       const live = named(next)
       for (const [hash, body] of filed?.bodies ?? []) if (live.has(hash)) bodies.set(hash, body)
       bodies = new Map([...bodies].filter(([hash]) => live.has(hash)))
@@ -76,12 +115,24 @@ export const createChatStore = (
       patch: (patch) => (settings = applyChatSettingsPatch(settings, patch)),
     },
     grant: () => grant,
+    checkpoints: () => checkpoints,
+    callsForNode: (node) => callsByNode.get(node) ?? [],
+    claimCheckpoint: (node, runId, generation) => {
+      const current = checkpoints.find(
+        (item) => item.node === node && item.runId === runId && item.generation === generation,
+      )
+      if (!current) return undefined
+      const claimed = { ...current, generation: generation + 1 }
+      checkpoints = checkpoints.map((item) => (item === current ? claimed : item))
+      return claimed
+    },
     calls,
     toJSON: () => ({
       log: log ? Log.snapshot(log) : { nodes: [], head: null },
       bodies: Object.fromEntries(bodies),
       ...(Object.keys(settings).length && { settings }),
       ...(grant && { grant }),
+      ...(checkpoints.length && { checkpoints }),
     }),
   }
 }

@@ -242,6 +242,16 @@ export const ChatStreamEvent = Schema.Union([
     input: Schema.Json,
   }),
   Schema.Struct({ kind: Schema.Literal("tool-start"), ...at, toolCallId: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("tool-update"),
+    ...at,
+    toolCallId: Schema.String,
+    label: Schema.optionalKey(Schema.String),
+    current: Schema.optionalKey(Schema.Finite),
+    total: Schema.optionalKey(Schema.Finite),
+    deltaText: Schema.optionalKey(Schema.String),
+    parentToolCallId: Schema.optionalKey(Schema.String),
+  }),
   Schema.Struct({ kind: Schema.Literal("tool-end"), ...at, call: ChatToolCallFact }),
 ])
 export type ChatStreamEvent = typeof ChatStreamEvent.Type
@@ -334,5 +344,9 @@ export const ChatTimeline = Schema.Struct({
   settings: ChatSettings,
   inherited: ChatInherited,
   grant: Schema.optionalKey(ChatIncidentGrant),
+  /** Planned questions kept in a checkpoint, available to a new reader after the original run has ended. */
+  resumable: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ runId: RunId, ask: Schema.String, question: ChatQuestion })),
+  ),
 })
 export type ChatTimeline = typeof ChatTimeline.Type

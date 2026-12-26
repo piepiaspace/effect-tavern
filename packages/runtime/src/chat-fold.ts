@@ -99,6 +99,8 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
       )
     case "tool-start":
       return steps((s) => atCall(s, e.toolCallId, (c) => ({ ...c, status: "running" })))
+    case "tool-update":
+      return run
     case "tool-end": {
       const next = steps((s) => atCall(s, e.call.toolCallId, () => e.call))
       if (!turn.stats || !e.call.waitMs) return next

@@ -18,13 +18,17 @@ import {
 } from "./chat.ts"
 import { head, READ_OUTPUT, resultOfFact, wellFormed } from "./chat-fold.ts"
 import { hatToolName, staged, type Hat } from "./fragment.ts"
-import { DELIVER, hatSlotMessages } from "./hat-messages.ts"
+import { DELIVER } from "./hat-messages.ts"
 import { resolveWithTrace, type Layer } from "./layer.ts"
 import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
 import { writingBlocks } from "./request.ts"
 import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
 import type { ReadBodies } from "./attachment-cas.ts"
+import { DocumentBuilder, type DocumentMessage } from "./document-builder.ts"
+import { hatDocuments, sourceMessage } from "./chat-document.ts"
+import { projectHatForAgent } from "./hat-projection.ts"
+import type { OmittedItem, SourceRef } from "./trace.ts"
 import {
   attachmentBytes,
   attachmentExcerpt,
@@ -62,6 +66,8 @@ export interface ChatRequest {
   readonly messages: Message[]
   /** Where the past was cut, a story's window in the same shape (its budget the conversation's own ceiling). */
   readonly window: WindowView
+  readonly traces: import("./trace.ts").MessageTrace[]
+  readonly omitted: OmittedItem[]
 }
 
 /** Keep migrated notes beside the text, then all reference material in the user message. */
@@ -221,19 +227,52 @@ const thinkingBoundary = (kept: readonly ChatTurn[], prefix: ObjectId | undefine
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
  *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
-  const { hat } = spec
+  const sourceHat = spec.hat
+  const projection =
+    spec.run.mode === "agent" ? projectHatForAgent(sourceHat) : { hat: sourceHat, omitted: [] as OmittedItem[] }
+  const hat = projection.hat
   const tool = hatToolName(hat)
   const writing = spec.pack
     ? writingBlocks({ ...staged(resolveWithTrace(undefined, { pack: spec.pack }).resolved, {}), input: spec.input })
     : undefined
   const standing = writing?.head?.text()
   const tail = writing?.tail?.text()
-  const head: Message[] = [
-    ...hatSlotMessages(hat?.narrate?.lead, "lead"),
-    ...(tool ? [{ role: "system" as const, content: expand(DELIVER, { tool }) }] : []),
-    ...(standing ? [{ role: "system" as const, content: standing }] : []),
-    ...(spec.systemPrompt?.trim() ? [{ role: "system" as const, content: spec.systemPrompt }] : []),
-    ...hatSlotMessages(hat?.narrate?.head, "head"),
+  const headItems: DocumentMessage[] = [
+    ...hatDocuments(hat?.narrate?.lead, "lead", hat, "head"),
+    ...(tool
+      ? [
+          sourceMessage(
+            { role: "system", content: expand(DELIVER, { tool }) },
+            "head",
+            "lead",
+            { kind: "harness", builtIn: true, path: "chat.deliver" },
+            "lead",
+          ),
+        ]
+      : []),
+    ...(standing
+      ? [
+          sourceMessage(
+            { role: "system", content: standing },
+            "head",
+            "standing_context",
+            { kind: "pack", packId: spec.pack?.id, packName: spec.pack?.name, label: "standing context" },
+            "context",
+          ),
+        ]
+      : []),
+    ...(spec.systemPrompt?.trim()
+      ? [
+          sourceMessage(
+            { role: "system", content: spec.systemPrompt },
+            "head",
+            "lead",
+            { kind: "runtime", label: "agentInstructions", rawText: spec.systemPrompt },
+            "lead",
+          ),
+        ]
+      : []),
+    ...hatDocuments(hat?.narrate?.head, "head", hat, "head"),
   ]
   const { kept, window } = windowed(spec.path, spec.ceiling)
   const { provider, model, activeTools } = spec.run
@@ -244,7 +283,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
           model,
           format: spec.format,
           mode: spec.run.mode,
-          hat,
+          hat: sourceHat,
           standing,
           tail,
           activeTools,
@@ -255,20 +294,85 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     : undefined
   const boundary = thinkingBoundary(kept, thinkingPrefix)
   const tag = pastAttachments(kept, spec.run.mode, spec.readBodies)
-  const past = kept.flatMap((t, i) => turnMessages(t, i >= boundary, tag))
+  const pastItems = kept.flatMap((t, i) =>
+    turnMessages(t, i >= boundary, tag).map((message) => {
+      const source: SourceRef = {
+        kind: "story",
+        nodeId: t.id,
+        label: message.role === "user" ? "turn.input" : "turn.reply",
+      }
+      const subzone = message.role === "user" ? "input" : message.role === "tool" ? "context" : "history"
+      return sourceMessage(message, "history", subzone, source, "history")
+    }),
+  )
   const line = userText(spec.input, lineAttachments(spec.input, spec.run.mode))
-  const mark = (ms: Message[], zone: "static" | "prefix") =>
-    ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
+  const mark = (items: DocumentMessage[], zone: "static" | "prefix") =>
+    items.map((item, i) => (i === items.length - 1 ? { ...item, message: zoned(item.message, zone) } : item))
+  const turnItems = hatDocuments(hat?.narrate?.turn, "turn", hat, "input")
+  const lineMessage = line
+    ? sourceMessage(
+        { role: "user", content: line },
+        "input",
+        "input",
+        { kind: "runtime", label: "input", rawText: line },
+        "input",
+      )
+    : undefined
+  const tailItems = [
+    ...(tail
+      ? [
+          sourceMessage(
+            { role: "system", content: tail },
+            "tail",
+            "tail",
+            { kind: "pack", packId: spec.pack?.id, packName: spec.pack?.name, label: "writing tail" },
+            "tail",
+          ),
+        ]
+      : []),
+    ...hatDocuments(hat?.narrate?.tail, "tail", hat, "tail"),
+  ]
+  const omitted = [...projection.omitted]
+  const outside = spec.path.slice(0, spec.path.length - kept.length)
+  if (outside.length) {
+    const first = outside[0]
+    const last = outside.at(-1)!
+    const label = first === last ? `#${first.id}` : `#${first.id}–#${last.id}`
+    omitted.push({
+      category: "turn",
+      id: `turns-${first.id}-${last.id}`,
+      label,
+      reason: "outside_window",
+      detail: `${outside.length} turns before the conversation window`,
+      source: { kind: "story", nodeId: first.id, label },
+    })
+  }
+  for (const attachment of spec.input.attachments ?? []) {
+    if (!wholeOf(spec.input, spec.run.mode).includes(attachment))
+      omitted.push({
+        category: "entry",
+        id: `attachment-${attachment.hash ?? hashUtf8(attachment.text ?? attachment.name)}`,
+        label: attachment.name,
+        reason: "attachment_spilled",
+        detail: "Only the opening and content hash are inline. Use read_output for the remainder when available.",
+        source: { kind: "runtime", label: "input.attachment", rawText: attachment.name },
+        preview: attachmentExcerpt(attachment),
+      })
+  }
+  const all = [
+    ...mark(headItems, "static"),
+    ...mark(pastItems, "prefix"),
+    ...turnItems,
+    ...(lineMessage ? [lineMessage] : []),
+    ...tailItems,
+  ]
+  const document = new DocumentBuilder()
+  all.forEach((item) => document.add(item))
   return {
     ...(thinkingPrefix && { thinkingPrefix }),
-    messages: [
-      ...mark(head, "static"),
-      ...mark(past, "prefix"),
-      ...hatSlotMessages(hat?.narrate?.turn, "turn"),
-      ...(line ? [{ role: "user" as const, content: line }] : []),
-      ...(tail ? [{ role: "system" as const, content: tail }] : []),
-      ...hatSlotMessages(hat?.narrate?.tail, "tail"),
-    ],
+    messages: document.messages,
+    traces: document.traces,
+    omitted,
     window,
   }
 }
@@ -350,7 +454,7 @@ export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOpti
     ...(s.effort && { effort: s.effort }),
     ...(maxOutputTokens !== undefined && { maxOutputTokens }),
     ...(Object.keys(knobs).length && { sampling: knobs }),
-    ...hatCallOptions(hat),
+    ...hatCallOptions(s.mode === "agent" ? projectHatForAgent(hat).hat : hat),
   }
 }
 

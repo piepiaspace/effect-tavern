@@ -27,6 +27,9 @@ export const trackChatCalls = (model: string, window: WindowView, file: (call: C
     start: ({ step, messages }: Extract<ToolLoopEvent, { kind: "step-start" }>) => {
       open = { step, msgs: messages, at: Date.now() }
     },
+    sent: (step: number, messages: ChatCall["msgs"]) => {
+      if (open?.step === step) open = { ...open, msgs: messages }
+    },
     end: ({ call, step }: Extract<ToolLoopEvent, { kind: "step-end" }>, node: NodeId) => {
       const { response, usage, finishReason, ms } = call
       record({ out: response, usage, finishReason, ms })

@@ -266,7 +266,15 @@ export const ChatStepFact = Schema.Struct({
 export type ChatStepFact = typeof ChatStepFact.Type
 
 /** 包含 `truncated`（上游输出长度/过滤截断但保留已生成部分），兼顾实时运行与旧 RP 节点无损迁移。 */
-export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
+export const ChatTurnStatus = Schema.Literals([
+  "pending",
+  "suspended",
+  "generated",
+  "supplied",
+  "stopped",
+  "failed",
+  "truncated",
+])
 export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
 export const ChatInput = PromptInput
