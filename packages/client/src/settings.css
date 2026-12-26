@@ -1379,6 +1379,22 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
+/* One column: the page fits a phone whole, the brand's plate taking what height is left. */
+@media (width < 64rem) {
+  .general-plinth {
+    flex: 1 0 auto;
+    display: grid;
+    align-items: center;
+    max-height: 20rem;
+    padding-block: var(--space-2);
+  }
+  .general-plinth-body {
+    gap: var(--space-2);
+  }
+  .general-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (width >= 64rem) {
   .general-stage {
     flex: none;

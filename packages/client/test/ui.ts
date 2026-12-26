@@ -395,6 +395,11 @@ const fixtures: FixtureEntry[] = [
     },
   ],
   [
+    "test/general-page.tsx",
+    () => "the general settings stand whole on a phone in both languages",
+    ["--window-size=360,732", COARSE],
+  ],
+  [
     "test/model-rows.tsx",
     () =>
       "a phone's model rows give the name a line and open the settings, removal included; a wide row keeps its keys",
