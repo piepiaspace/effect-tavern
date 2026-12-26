@@ -216,6 +216,11 @@
       translate var(--dur-4) var(--ease),
       visibility 0s var(--dur-4);
   }
+  /* A phone has no room for a strip of the card beside it: the whole screen, as .side-drawer is. */
+  @media (width <= 29rem) {
+    width: 100%;
+    box-shadow: none;
+  }
 }
 .chat-main {
   position: relative;

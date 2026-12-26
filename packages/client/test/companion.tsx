@@ -494,6 +494,11 @@ runBrowserFixture(async ({ check, post }) => {
   key().click()
   await quiet()
   check(!place().inert && place().contains(document.activeElement), "its key draws it, with the focus")
+  const across = () => {
+    const { left, right } = place().getBoundingClientRect()
+    return left === 0 && right === innerWidth
+  }
+  check(await until(across), `on a phone it is the whole screen: from ${place().getBoundingClientRect().left}`)
   await input({ kind: "key", key: "Escape" })
   await until(() => place().inert)
   await quiet()
