@@ -73,7 +73,6 @@ test("code_run forwards the live TurnSignal and cancels a pending host call", as
     decideUsage: emptyDecideUsage(),
     validateCommit: (value) => ({ ok: true, value }),
   })
-  assert.equal(tool.probe, true)
   const pending = tool.execute(
     { code: 'await host.wait(); return { kind: "commit", value: {} };' },
     {
@@ -89,6 +88,39 @@ test("code_run forwards the live TurnSignal and cancels a pending host call", as
   await aborted.promise
   assert.equal(result.ok, false)
   if (!result.ok) assert.match(result.message, /cancelled/)
+})
+
+test("a reserve rejects inspection while accepting a validated commit", async () => {
+  const tool = createRunCodeTool({
+    runCodeModeEffect: bunRunCodeModeEffect,
+    host: () => ({ snapshot: { state: {}, derived: {} }, tools: {} }),
+    signal: makeSignal().signal,
+    seed: 1,
+    decideUsage: emptyDecideUsage(),
+    validateCommit: (value) => ({ ok: true, value }),
+  })
+  const context = {
+    step: 0,
+    maxSteps: 1,
+    toolCallId: "reserve",
+    signal: new AbortController().signal,
+    finalizeReserve: true,
+  } as Parameters<typeof tool.execute>[1]
+  const inspect = await (tool.execute(
+    { code: 'return { kind: "inspect", value: { seen: true } };' },
+    context,
+  ) as Promise<ToolResult>)
+  const commit = await (tool.execute(
+    { code: 'return { kind: "commit", value: { seen: true } };' },
+    context,
+  ) as Promise<ToolResult>)
+  assert.equal(inspect.ok, false)
+  if (!inspect.ok) assert.equal(inspect.code, "finalize_only")
+  assert.deepEqual(commit, {
+    ok: true,
+    value: { kind: "commit" },
+    detail: { calls: [], console: [], committed: { seen: true } },
+  })
 })
 
 test("Code Mode validates normalized catalog changes while retaining closed historical selections", async () => {

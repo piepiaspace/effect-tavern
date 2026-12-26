@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import assert from "node:assert/strict"
 import {
   applyToolResultPolicy,
@@ -12,6 +12,22 @@ import {
   type AgentRunnerOptions,
   type InvocationSnapshot,
 } from "../src/agent-core/index.ts"
+import { argsFingerprint } from "../src/agent-core/checkpoint.ts"
+
+const reverseObjectMembers = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(reverseObjectMembers)
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value)
+            .reverse()
+            .map(([key, member]) => [key, reverseObjectMembers(member)]),
+        )
+      : value
+
+it.prop("tool argument fingerprints ignore JSON object insertion order", { value: Schema.Json }, ({ value }) => {
+  assert.equal(argsFingerprint(value), argsFingerprint(reverseObjectMembers(value)))
+})
 
 const response = (spec: Partial<Streamed> = {}): Streamed => ({
   stopped: false,
