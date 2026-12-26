@@ -232,6 +232,8 @@ pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u3
         list.push(std.slice.to_vec(needles[from..e.to_u64()]))
         from = e.to_u64()
     }
+    // Teddy takes two literals or more; a tie goes to the first, so a lone one stands twice
+    if list.len() == 1 { list.push(list[0].clone()) }
     let .Some(t) = regex.Teddy.from_vecs(list, true) else { return 0u32 }
     let cap = out.len() / 4
     let n: u64 = 0

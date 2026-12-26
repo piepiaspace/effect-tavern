@@ -20,7 +20,7 @@ part() { # package root file exports-to-keep [workspace holding vendored package
   dir="$(mktemp -d)"
   cp -r "$here/$1" "$dir/$1"
   # drop every other export whole: its doc, its attribute, and its body to the closing brace
-  awk -v keep="^@export\\(\"($4)\"\\)" '
+  awk -v keep="^@export[(]\"($4)\"[)]" '
     cut == 1 { cut = ($0 ~ /\}$/) ? 0 : 2; next }
     cut == 2 { if ($0 ~ /^\}/) cut = 0; next }
     /^\/\/\// { doc = doc $0 "\n"; next }
