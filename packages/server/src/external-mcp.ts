@@ -8,6 +8,7 @@ import {
   type ExternalTools,
   type ExternalMcpProblemCode,
 } from "@effect-tavern/runtime/src/external-mcp.ts"
+import { asksForTools, endpointKey, type Endpoint } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
 import { hashBytes, hashUtf8, wellFormedText } from "@effect-tavern/runtime/src/storage.ts"
@@ -26,9 +27,8 @@ type McpClientError = Errors.McpClientError
 // @effect-diagnostics-next-line experimentalApiUsage:off
 type Session = McpClient.McpClient
 const protocols = [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26]
-type Endpoint = Pick<ExternalMcpServer, "id" | "url" | "secret" | "header" | "proxy">
-const keyOf = ({ id, url, secret, header, proxy }: Endpoint) => JSON.stringify({ id, url, secret, header, proxy })
-const revision = (s: ExternalMcpServer) => hashUtf8(JSON.stringify([keyOf(s), s.off, s.trusted, s.listing?.tools]))
+const revision = (s: ExternalMcpServer) =>
+  hashUtf8(JSON.stringify([endpointKey(s), s.off, s.trusted, s.listing?.tools]))
 const canNegotiate = ({ reason: r }: McpClientError) =>
   r._tag === "ProtocolError" ||
   r._tag === "UnsupportedError" ||
@@ -116,7 +116,7 @@ export const externalMcpRegistry = (
     })
   const pool = Effect.runSync(RcMap.make({ lookup: connect, idleTimeToLive: "5 minutes" }).pipe(Scope.provide(scope)))
   const use = <A>(s: Endpoint, work: (m: Session) => Effect.Effect<A, McpClientError>) => {
-    const key = keyOf(s)
+    const key = endpointKey(s)
     // RcMap retains failed acquisitions too. Let the next explicit request reconnect immediately.
     const once = RcMap.get(pool, key).pipe(
       Effect.tapError(() => RcMap.invalidate(pool, key)),
@@ -176,7 +176,7 @@ export const externalMcpRegistry = (
     )
     // No await between the compare and write. Preserve edits to name, trust and disabled tools.
     const current = known(id)
-    if (keyOf(current) !== keyOf(s)) return current
+    if (endpointKey(current) !== endpointKey(s)) return current
     const { problem: _problem, ...clean } = current
     const next =
       result._tag === "Success"
@@ -282,8 +282,8 @@ export const externalMcpRegistry = (
         throw new InvalidRequest({ message: "Unknown vault secret" })
       const old = store.get(raw)
       const next = { ...payload, id: raw }
-      if (old && keyOf(old) !== keyOf(next)) versions.delete(keyOf(old))
-      if (old && keyOf(old) === keyOf(next) && (old.listing !== undefined || old.problem !== undefined)) {
+      if (old && endpointKey(old) !== endpointKey(next)) versions.delete(endpointKey(old))
+      if (old && !asksForTools(old, next)) {
         store.put({
           ...next,
           ...(old.listing && { listing: old.listing }),
@@ -291,12 +291,12 @@ export const externalMcpRegistry = (
         })
         return store.get(raw)!
       }
-      store.put(old?.listing && keyOf(old) === keyOf(next) ? { ...next, listing: old.listing } : next)
+      store.put(next)
       return refresh(raw)
     },
     remove: (id: string) => {
       const endpoint = known(id)
-      versions.delete(keyOf(endpoint))
+      versions.delete(endpointKey(endpoint))
       store.del(endpoint.id)
       return store.list()
     },

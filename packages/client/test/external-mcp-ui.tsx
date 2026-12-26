@@ -62,11 +62,28 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   name.form!.requestSubmit()
   check(await until(() => server()?.listing?.tools.length === 2), "the added server lists its tools")
+  let connecting = 0
+  const seen = new MutationObserver(() => {
+    if ([...document.querySelectorAll("[role=status]")].some((el) => el.textContent === t("externalMcp.connecting")))
+      connecting++
+  })
+  seen.observe(root, { subtree: true, childList: true })
   await press("mute")
   check(await until(() => server()?.off?.includes("mute")), "one tool switched off is written to the server")
   await press(t("externalMcp.trusted"))
   check(await until(() => server()?.trusted), "trust is written to the server")
   check(server()?.off?.includes("mute"), "and keeps the tools that are off")
+  await quiet()
+  check(connecting === 0, "neither asks the server again, nor says it does")
+  const field = document.querySelector<HTMLInputElement>(`input[aria-label="${t("externalMcp.url")}"]`)!
+  type(field, `${url}?moved`)
+  field.dispatchEvent(new Event("change", { bubbles: true }))
+  check(
+    await until(() => server()?.url.endsWith("?moved") && server()?.listing),
+    "another address is asked for its tools",
+  )
+  check(connecting > 0, "and the page says it is connecting")
+  seen.disconnect()
   settings()
 
   await newChat()

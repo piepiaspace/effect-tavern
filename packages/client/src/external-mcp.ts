@@ -2,6 +2,7 @@
 // pure reads over it — a wire name said as a person knows it, the media a result left, what is mounted where. The panel
 // (external-mcp-settings.tsx), the mounts (external-mcp-mounts.tsx) and the trace draw from here.
 import type { ExternalMcpId, ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
+import { asksForTools } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
 import { isMediaExt, MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
@@ -41,8 +42,8 @@ export const without = <K extends "secret" | "header" | "proxy" | "trusted" | "o
   return next
 }
 
-/** Every control edits the whole declaration, picks still in flight included: a write also asks the server for its
- *  tools again, so its answer can be seconds away. */
+/** Every control edits the whole declaration, picks still in flight included: a write that moves the endpoint also asks
+ *  the server for its tools, so its answer can be seconds away. */
 const pending = pendingTable<ExternalMcpPayload>()
 const asking = pendingTable<boolean>()
 const shownServer = (server: ExternalMcpServer): ExternalMcpServer => {
@@ -58,7 +59,7 @@ const shownServer = (server: ExternalMcpServer): ExternalMcpServer => {
 }
 /** The servers as their controls stand: what is held, under the edits still on their way. */
 export const shownServers = Atom.make((get) => get(externalMcp).map(shownServer), { equals: Atom.sameItems })
-/** The server is being asked for its tools. */
+/** The server is being asked for its tools; a write that only changes how they are offered does not ask. */
 export const isAsking = (id: ExternalMcpId): boolean => asking.shown(id, false)
 
 const heldServer = (id: ExternalMcpId) => registry.get(externalMcp).find((s) => s.id === id)
@@ -90,11 +91,14 @@ export const editExternalMcp = (
   const write = () =>
     inLane(id, async () => {
       // a later declaration holds this edit too; a server removed meanwhile is not brought back
-      if (asked.get(id) === next && heldServer(id)) await put(id, next)
+      const held = heldServer(id)
+      if (asked.get(id) !== next || !held) return
+      if (!asksForTools(held, { id, ...next })) return put(id, next)
+      if (!(await asking.ask(id, true, () => put(id, next)))) throw new Error("save")
     }).finally(() => {
       if (asked.get(id) === next) asked.delete(id)
     })
-  return pending.ask(id, next, () => asking.ask(id, true, write).then((ok) => (ok ? undefined : Promise.reject())))
+  return pending.ask(id, next, write)
 }
 export const addExternalMcp = async (payload: ExternalMcpPayload): Promise<ExternalMcpId> => {
   const id = externalMcpId(payload.name, new Set(registry.get(externalMcp).map((s) => s.id)))

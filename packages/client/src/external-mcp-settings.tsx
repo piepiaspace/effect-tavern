@@ -1,6 +1,6 @@
 // The settings page's MCP 工具 section (#371): the external MCP servers whose tools the agents may call, each with its
-// address, its key from the vault, its proxy, whether it is trusted, and which of its tools are offered. A write asks
-// the server for its tools again (external-mcp.ts), so the detail says when it is being asked and what went wrong.
+// address, its key from the vault, its proxy, whether it is trusted, and which of its tools are offered. A write that
+// moves the endpoint asks the server for its tools (external-mcp.ts): the detail says when it is, and what went wrong.
 import type { ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"

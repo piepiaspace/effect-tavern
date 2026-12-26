@@ -119,7 +119,10 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
       offered.map((f) => f.wire),
       ["mcp__lab__echo", "mcp__lab__next", "mcp__alpha__echo"],
     )
+    const heard = remote.requests.length
+    await reg.put(id, { ...config, name: "Lab 2", trusted: true })
     await reg.put(id, { ...config, off: ["echo"] })
+    assert.equal(remote.requests.length, heard, "a name, trust or a tool switched off is no reason to ask the server")
     assert.equal((await Effect.runPromise(Effect.flip(offered[0].call({}, "stale")))).code, "unavailable")
     assert.equal(remote.of("tools/call").length, 0)
   } finally {
