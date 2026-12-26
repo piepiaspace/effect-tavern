@@ -180,13 +180,94 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
       assert.equal(prose(view.nodes[0]), "盖好了。")
       assert.equal(view.nodes[0].steps.length, 3)
       // each step's request, as it was sent, under the node
-      const calls = (await (await fetch(`${base}/chats/${conversation}/nodes/0/calls`)).json()) as { step: number }[]
+      const calls = (await (await fetch(`${base}/chats/${conversation}/nodes/0/calls`)).json()) as {
+        step: number
+        msgs: readonly unknown[]
+        trace?: readonly { index: number; source?: { label?: string } }[]
+      }[]
       assert.deepEqual(
         calls.map((c) => c.step),
         [0, 1, 2],
       )
+      assert.ok(calls.every((call) => call.trace?.length === call.msgs.length))
+      assert.ok(calls[0]?.trace?.some((trace) => trace.source?.label === "input"))
       // no exchange or call of the logbook's reaches a reader
       assert.ok(!s.seen.some((f) => (f.kind as string) === "exchange" || (f.kind as string) === "call"))
+    })
+  }))
+
+test("a bare denial stops the turn before another model step", () =>
+  withTempDir("chats-deny-stop-", async (dir) => {
+    stamped.length = 0
+    const { lib, asked } = opened(dir, (_o, n) =>
+      n === 0 ? call("cards_stamp", { mark: "★" }, "deny-stop") : { text: "This step must not run." },
+    )
+    await withServer(lib, async (base) => {
+      const stream = sse(
+        await post(`${base}/chats?answers=1`, {
+          input: { text: "盖个章" },
+          settings: { mode: "agent" },
+        }),
+      )
+      const { runId } = await stream.until("run")
+      const { conversation } = await stream.until("created")
+      const ask = await stream.until("ask")
+      const answer = await post(`${base}/chats/${conversation}/answers`, {
+        runId,
+        ask: ask.ask,
+        kind: "approval",
+        approve: false,
+      })
+      assert.deepEqual(await answer.json(), { answered: true })
+      await stream.rest()
+
+      assert.equal(asked.length, 1, "a bare denial must not call the model again")
+      assert.deepEqual(stamped, [])
+      const view = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
+      assert.equal(view.nodes[0].status, "stopped")
+      const calls = view.nodes[0].steps.flatMap((step) =>
+        step.parts.flatMap((part) => (part.type === "tool-call" ? [part.call] : [])),
+      )
+      assert.deepEqual(
+        calls.map((call) => [call.name, call.status]),
+        [["cards_stamp", "denied"]],
+      )
+    })
+  }))
+
+test("a denial with feedback returns the reason to the model for a correction", () =>
+  withTempDir("chats-deny-feedback-", async (dir) => {
+    stamped.length = 0
+    const feedback = "Use a safer alternative."
+    const { lib, asked } = opened(dir, (_o, n) =>
+      n === 0 ? call("cards_stamp", { mark: "★" }, "deny-feedback") : { text: "I'll revise that." },
+    )
+    await withServer(lib, async (base) => {
+      const stream = sse(
+        await post(`${base}/chats?answers=1`, {
+          input: { text: "盖个章" },
+          settings: { mode: "agent" },
+        }),
+      )
+      const { runId } = await stream.until("run")
+      const { conversation } = await stream.until("created")
+      const ask = await stream.until("ask")
+      const answer = await post(`${base}/chats/${conversation}/answers`, {
+        runId,
+        ask: ask.ask,
+        kind: "approval",
+        approve: false,
+        feedback,
+      })
+      assert.deepEqual(await answer.json(), { answered: true })
+      await stream.rest()
+
+      assert.equal(asked.length, 2, "feedback denial should continue through a model correction step")
+      assert.match(JSON.stringify(asked[1]?.prompt), /Use a safer alternative\./)
+      assert.deepEqual(stamped, [])
+      const view = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
+      assert.equal(view.nodes[0].status, "generated")
+      assert.equal(prose(view.nodes[0]), "I'll revise that.")
     })
   }))
 
@@ -206,6 +287,15 @@ test("a persisted Agent question resumes after its chat holder restarts", () =>
         conversation = (await stream.until("created")).conversation
         const ask = await stream.until("ask")
         assert.equal(ask.question.kind, "choice")
+        const raw = first.raw()
+        try {
+          const saved = raw.query("select json from agent_checkpoint").get() as { json: string }
+          const checkpoint = JSON.parse(saved.json) as Record<string, unknown>
+          assert.equal("messagesBeforeSealedResponse" in checkpoint, false)
+          assert.equal("sealedAssistantResponse" in checkpoint, false)
+        } finally {
+          raw.close()
+        }
         await stream.close()
       })
     } finally {

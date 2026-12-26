@@ -260,11 +260,11 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       yield* until("asked", () => !!asked(no.seen))
       const q2 = asked(no.seen)!
       assert.ok(q2.kind === "ask")
-      gate.answer(q2.ask, { kind: "approval", approve: false }, q2.runId)
+      gate.answer(q2.ask, { kind: "approval", approve: false, feedback: "player said no" }, q2.runId)
       yield* no.done
       const denied = facts(node(S, 1))[0]
       assert.deepEqual([denied.status, denied.error?.code, stamped], ["denied", "denied", ["m0"]])
-      assert.match(prose(node(S, 1)), /said .*declined: the player said no/)
+      assert.match(prose(node(S, 1)), /said .*player said no/)
 
       // asked with nobody who answers subscribed: refused at once
       const headless = read(gate.begin(S.command({ kind: "send", input: { text: "Once more." } })))
@@ -290,10 +290,28 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       const resumed = read(back.events)
       gate.answer(back.asks[0].ask, { kind: "approval", approve: true }, back.runId!)
       yield* resumed.done
-      assert.deepEqual(
-        [node(S, 3).status, facts(node(S, 3))[0].status, stamped],
-        ["generated", "completed", ["m0", "m6"]],
-      )
+      assert.deepEqual([node(S, 3).status, facts(node(S, 3))[0].status, stamped.length], ["generated", "completed", 2])
+      assert.ok(stamped.includes("m0"))
+      yield* gate.close
+    }),
+  )
+
+  it.live(`${where}: a bare denial stops before another model request`, () =>
+    Effect.gen(function* () {
+      const m = scripted((_, n) => call("cards_stamp", { mark: `m${n}` }, `c${n}`))
+      const { S } = session({ mode: "agent" }, m.model)
+      const { gate, read } = gated(S)
+      const run = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp it." } }), { answers: true }))
+
+      yield* until("approval asked", () => !!asked(run.seen))
+      const q = asked(run.seen)!
+      assert.ok(q.kind === "ask")
+      gate.answer(q.ask, { kind: "approval", approve: false }, q.runId)
+      yield* run.done
+
+      assert.equal(node(S, 0).status, "stopped")
+      assert.equal(facts(node(S, 0))[0].status, "denied")
+      assert.equal(m.asked.length, 1)
       yield* gate.close
     }),
   )
@@ -316,7 +334,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       yield* until("second stamp asks after autoApply is lowered", () => !!asked(run.seen))
       const q = asked(run.seen)
       assert.ok(q && q.kind === "ask")
-      gate.answer(q.ask, { kind: "approval", approve: false }, q.runId)
+      gate.answer(q.ask, { kind: "approval", approve: false, feedback: "player declined the second stamp" }, q.runId)
       yield* run.done
       assert.deepEqual(
         facts(node(S, 0)).map((f) => [f.input, f.status]),

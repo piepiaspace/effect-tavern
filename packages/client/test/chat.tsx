@@ -123,16 +123,25 @@ runBrowserFixture(async ({ check, post }) => {
   check(!deny() && approval()?.matches(".gate-stub"), "the pending request can be set aside")
   approval()!.querySelector<HTMLButtonElement>("button")!.click()
   await quiet()
+  const feedback = approval()!.querySelector<HTMLInputElement>(".deny-feedback")!
+  feedback.value = "Suggest a gentler alternative."
+  feedback.dispatchEvent(new Event("input", { bubbles: true }))
+  await quiet()
   deny()!.focus()
   deny()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
   check(
     await until(() => !registry.get(running) && document.body.innerText.includes("First answer")),
-    "denial lets the run finish",
+    "denial feedback lets the model revise before the run finishes",
   )
   await quiet()
   await reconnect
   const head = registry.get(held)!.log.head!
-  check((await calls(id, head)).length === 2, "Inspector sees both model calls")
+  const inspection = await calls(id, head)
+  check(inspection.length === 2, "Inspector sees both model calls")
+  check(
+    JSON.stringify(inspection[1]?.msgs).includes("Suggest a gentler alternative."),
+    "Inspector sees denial feedback",
+  )
   interrupt = `/api/chats/${id}/run?answers=1`
   await reattach()
   check(registry.get(lost), "truncated SSE after a run starts offers reattachment")

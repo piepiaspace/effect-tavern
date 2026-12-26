@@ -1789,6 +1789,16 @@ const run = async () => {
     both.ok && askHost.querySelectorAll('.chat-choice [aria-checked="true"]').length === 2,
     `several options stand checked: ${JSON.stringify(both)}`,
   )
+  const denyFeedback = t("chat.denyFeedback")
+  const feedbackSet = await agent.act({
+    steps: [{ ref: denyFeedback, action: "setValue", args: ["Use a safer alternative."] }],
+  })
+  await quiet()
+  check(
+    feedbackSet.ok &&
+      askHost.querySelector<HTMLInputElement>(".chat-ask .deny-feedback")?.value === "Use a safer alternative.",
+    `approval feedback is named and editable: ${JSON.stringify(feedbackSet)}`,
+  )
   for (const label of ["chat.mode.agent", "chat.deny", "chat.approveAll", "chat.approve"] as const)
     check(
       agent.snapshot().some((e) => e.label === t(label) && e.actions.includes("press")),

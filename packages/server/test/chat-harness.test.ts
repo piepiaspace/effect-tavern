@@ -132,7 +132,7 @@ test("after a prefix change only fresh reasoning travels, while the archived tur
   })
 })
 
-test("a mid-run downgrade binds the next tool without changing the prefix, length and HTTP errors survive the wire", async () => {
+test("a mid-run downgrade stops the denied write, while length and HTTP errors survive the wire", async () => {
   const asked: FakeCall[] = []
   const paused = Promise.withResolvers<void>()
   const model = fake(
@@ -178,9 +178,13 @@ test("a mid-run downgrade binds the next tool without changing the prefix, lengt
     }
     await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
     const { nodes } = (await (await fetch(url)).json()) as ChatView
-    assert.deepEqual([nodes[0].status, nodes[0].truncation, nodes[0].fault], ["truncated", "output_tokens", undefined])
-    const [call] = (await (await fetch(`${url}/nodes/1/calls`)).json()) as ChatCall[]
-    for (const fault of [nodes[1].fault, call.fault])
+    assert.deepEqual([nodes[0].status, nodes[0].truncation, nodes[0].fault], ["stopped", undefined, undefined])
+    assert.deepEqual([nodes[1].status, nodes[1].truncation, nodes[1].fault], ["truncated", "output_tokens", undefined])
+    await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
+    const { nodes: afterError } = (await (await fetch(url)).json()) as ChatView
+    assert.equal(afterError[2].status, "failed")
+    const [call] = (await (await fetch(`${url}/nodes/2/calls`)).json()) as ChatCall[]
+    for (const fault of [afterError[2].fault, call.fault])
       assert.deepEqual([fault?.status, fault?.body, fault?.requestId], [400, "context limit reached", "trace-4"])
     assert.match(JSON.stringify(call.msgs), /go/)
   })

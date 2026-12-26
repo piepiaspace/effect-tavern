@@ -7,6 +7,7 @@ import type {
   ChoiceQuestion,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
+import { Input } from "@ui-sdk/solid/input"
 import { useContext, createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { manuscriptTab } from "./manuscript.ts"
@@ -78,6 +79,7 @@ export const Decided = (props: { calls: readonly ChatLiveToolCall[]; alone: bool
 export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall }) => {
   const [sent, setSent] = createSignal(false)
   const [folded, setFolded] = createSignal(false)
+  const [feedback, setFeedback] = createSignal("")
   const names = useNames()
   const question = () => props.ask.question
   /** The call's wire name; without the call, the one its operation stands for (`catalog.external.<wire>`). */
@@ -116,7 +118,13 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
   const reply = (approve: boolean, enableAutoApply?: true) => {
     if (sent()) return
     setSent(true)
-    void answer(props.ask, { kind: "approval", approve, ...(enableAutoApply && { enableAutoApply }) }).catch(() => {
+    const note = feedback().trim()
+    void answer(props.ask, {
+      kind: "approval",
+      approve,
+      ...(!approve && note && { feedback: note }),
+      ...(enableAutoApply && { enableAutoApply }),
+    }).catch(() => {
       setSent(false)
       notify.error(t("chat.answerFailed"))
     })
@@ -173,6 +181,14 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
             )}
           </Match>
         </Switch>
+        <Input
+          class="deny-feedback"
+          aria-label={t("chat.denyFeedback")}
+          placeholder={t("chat.denyFeedback")}
+          value={feedback()}
+          disabled={sent()}
+          onValueChange={setFeedback}
+        />
         <div class="row choices">
           <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
             {t("chat.deny")}

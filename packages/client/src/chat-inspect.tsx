@@ -185,7 +185,7 @@ const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolea
           </Tip>
         </div>
         <Show when={cut()}>{(n) => <p class="cut-line">{t("chat.cutLine", { n: n() })}</p>}</Show>
-        <RequestView messages={c().msgs} compact />
+        <RequestView messages={c().msgs} traces={c().trace} compact />
         <details class="chat-call-out">
           <summary>{t("chat.callOut")}</summary>
           <pre class="io">{shown(c().out)}</pre>
