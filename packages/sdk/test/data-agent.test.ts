@@ -56,7 +56,7 @@ test("record preflights a sparse draft and repairs a rejected commit without a s
   const out = await record({
     ...task,
     model: fake((o) => {
-      assert.deepEqual(names(o), ["state_read", "state_diff", "state_validate", "commit"])
+      assert.deepEqual(names(o), ["commit", "state_diff", "state_read", "state_validate"])
       assert.doesNotMatch(JSON.stringify(o.prompt), /the captain lied/)
       if (++calls === 1) return invoke("state_validate", { state: { sail: "torn" } })
       if (calls === 2) {
@@ -89,7 +89,7 @@ test("dream repairs an unread rewrite by opening the whole note without a sandbo
     turns,
     notes,
     model: fake((o) => {
-      assert.deepEqual(names(o), ["history_search", "history_read", "notes_read", "commit"])
+      assert.deepEqual(names(o), ["commit", "history_read", "history_search", "notes_read"])
       if (++calls === 1) return invoke("commit", change)
       if (calls === 2) {
         assert.match(results(o), /invalid_commit/)
