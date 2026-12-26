@@ -38,7 +38,10 @@ fn doc_start(c: Corpus, i: u64) -> u64 { if i == 0 { 0 } else { c.ends[i - 1].to
 @overflow(wrap)
 pub fn units(bytes: [u8]) -> u64 {
     let n: u64 = 0
-    for b in bytes { n += ((b & 0xC0) != 0x80).to_u64() + (b >= 0xF0).to_u64() }
+    for b in bytes {
+        n += if (b & 0xC0) != 0x80 { 1 } else { 0 }
+        n += if b >= 0xF0 { 1 } else { 0 }
+    }
     n
 }
 

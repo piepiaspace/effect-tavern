@@ -2,7 +2,7 @@
 // in, and with `CHROME=<binary>` it also opens that page there and prints what comes back.
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "../../..")
 const [dir, page] = process.argv.slice(2)
@@ -26,8 +26,12 @@ const reach = {
     build.onLoad({ filter: /bench\/docs-cjk\.ts$/ }, async () => {
       const [before, after] = (await source()).split("\n  return out\n}\n\ninterface Entry")
       if (after === undefined) throw new Error("docs.ts: tokens() is not where the bench expects it")
-      const contents = (before + CJK + after).replaceAll('from "../', `from "${join(root, "packages/runtime/src")}/`)
-      return { contents: contents.replaceAll('"./', `"${join(root, "packages/runtime/src/catalog")}/`), loader: "ts" }
+      // the text loads from this folder, so what it imports is named from its own
+      const contents = (before + CJK + after).replaceAll(
+        /(from |import\()"([^"]+)"/g,
+        (_, how: string, id: string) => `${how}"${Bun.resolveSync(id, dirname(DOCS))}"`,
+      )
+      return { contents, loader: "ts" }
     })
   },
 }
