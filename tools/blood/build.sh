@@ -53,6 +53,10 @@ parser_only() {
     -e 's/^( *)\.Html \{ opts \} => htm_blocks\(.*/\1.Html { .. } => (),/' \
     -e 's/^( *)\.Ansi \{ width \} => ans_blocks\(.*/\1.Ansi { .. } => (),/' \
     -e 's/if d\.output is \.Ansi \{ \.\. \} \{/if false {/' "$dir/pkg/md/stream.blood"
+  # and, for the second weighing, without HTML's 2231 named entities (micromark carries that table too)
+  if [ "${1:-}" = no-entities ]; then
+    sed -i -E 's/let len = html\.named_entity_into\(.*/let len: u64 = 0/' "$dir/pkg/md/entity.blood"
+  fi
   echo "$dir"
 }
 
@@ -72,4 +76,6 @@ part prose root_markdown prose-markdown.z 'prose_(markdown|root_markdown)' || st
 part prose root_lexer prose-lexer.z 'prose_(lexer_new|lexer_free|lexer_feed|root_lexer)' || status=1
 vendored="$(parser_only)"
 part prose root_markdown prose-parser.z 'prose_(markdown|root_markdown)' "$vendored" || status=1
+vendored="$(parser_only no-entities)"
+part prose root_markdown prose-parser-bare.z 'prose_(markdown|root_markdown)' "$vendored" || status=1
 exit $status

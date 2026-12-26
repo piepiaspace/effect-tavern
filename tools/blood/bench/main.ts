@@ -6,14 +6,29 @@ import { join, resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "../../..")
 const [dir, page] = process.argv.slice(2)
-// the index and its ranking are private to docs.ts; the bench reads them from the same source, one export line added
+// The index and its ranking are private to docs.ts; the bench reads them from the same source, one export line added.
+// `docs-cjk` is that source again with CJK characters and pairs among its terms: what the same reach costs without WASM.
+const DOCS = join(root, "packages/runtime/src/catalog/docs.ts")
+const CJK = `
+  for (const [run] of text.matchAll(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]+/gu)) {
+    const chars = [...run]
+    chars.forEach((c, i) => out.push(c, ...(i ? [chars[i - 1] + c] : [])))
+  }
+  return out
+}
+
+interface Entry`
 const reach = {
   name: "docs-internals",
   setup(build: Bun.PluginBuilder) {
-    build.onLoad({ filter: /catalog\/docs\.ts$/ }, async ({ path }) => ({
-      contents: `${await Bun.file(path).text()}\nexport { indexOf, rank }\n`,
-      loader: "ts",
-    }))
+    const source = async () => `${await Bun.file(DOCS).text()}\nexport { indexOf, rank }\n`
+    build.onLoad({ filter: /catalog\/docs\.ts$/ }, async () => ({ contents: await source(), loader: "ts" }))
+    build.onLoad({ filter: /bench\/docs-cjk\.ts$/ }, async () => {
+      const [before, after] = (await source()).split("\n  return out\n}\n\ninterface Entry")
+      if (after === undefined) throw new Error("docs.ts: tokens() is not where the bench expects it")
+      const contents = (before + CJK + after).replaceAll('from "../', `from "${join(root, "packages/runtime/src")}/`)
+      return { contents: contents.replaceAll('"./', `"${join(root, "packages/runtime/src/catalog")}/`), loader: "ts" }
+    })
   },
 }
 const wasm = (name: string) => Bun.file(join(dir, name)).bytes()

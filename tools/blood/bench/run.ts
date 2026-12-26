@@ -5,14 +5,17 @@ import { blocks, mend, parse } from "../../../packages/client/src/markdown.ts"
 import { highlight } from "../../../packages/client/src/highlight.ts"
 import { fold, pieces } from "../../../packages/client/src/stories.ts"
 import { corpus, random } from "./corpus.ts"
+import * as docsWithCjk from "./docs-cjk.ts"
 import { Prose, Search } from "./kernel.ts"
 
 type DocPage = docsTools.DocPage
 /** The manual's index and ranking, private to docs.ts: `main.ts` loads that file with these two exported. */
-const { indexOf, rank } = docsTools as unknown as {
+interface Manual {
   readonly indexOf: (pages: readonly DocPage[]) => { readonly entries: readonly unknown[] }
   readonly rank: (index: unknown, query: string) => { readonly entry: { readonly id: string } }[]
 }
+const { indexOf, rank } = docsTools as unknown as Manual
+const cjk = docsWithCjk as unknown as Manual
 
 export interface Input {
   readonly search: Uint8Array
@@ -165,6 +168,7 @@ export const run = async (input: Input): Promise<Report> => {
   const docs = sections.map((x) => x.text)
   manual.load(docs, true)
   const index = indexOf(input.pages)
+  const indexCjk = cjk.indexOf(input.pages)
   const top = (q: string) =>
     rank(index, q)
       .slice(0, 8)
@@ -178,10 +182,17 @@ export const run = async (input: Input): Promise<Report> => {
   for (const q of queries) if (JSON.stringify(top(q)) === JSON.stringify(topWasm(q))) agree++
   facts.push(`manual: the first eight sections agree on ${agree} of ${queries.length} English queries`)
   for (const q of ["提示词缓存", "审批流程", "世界书"])
-    facts.push(`manual: ${q} → ts ${top(q).length} sections, wasm with CJK terms ${topWasm(q).length}`)
+    facts.push(
+      `manual: ${q} → today ${rank(index, q).length} sections, wasm with CJK terms ${manual.rank(q).length / 2}, docs.ts with CJK terms ${rank(indexCjk, q).length}`,
+    )
   row(
     `manual: build the index over ${docs.length} sections`,
     () => indexOf(input.pages).entries.length,
+    () => (manual.load(docs, true), 1),
+  )
+  row(
+    "manual: the same with CJK terms in docs.ts too",
+    () => cjk.indexOf(input.pages).entries.length,
     () => (manual.load(docs, true), 1),
   )
   row(
@@ -192,10 +203,10 @@ export const run = async (input: Input): Promise<Report> => {
 
   // ── P2: upstream as it stands, without the reader's dialect: a lower bound on both size and time ──
   const prose = new Prose(p.module)
-  const cjk = "**“对吧？”**她"
+  const said = "**“对吧？”**她"
   const strong = (t: Uint32Array) => t.some((k, i) => i % 3 === 0 && k === 36)
   facts.push(
-    `upstream bold in ${cjk}: ${strong(prose.markdown(cjk))}; ours: ${JSON.stringify(parse(cjk)).includes("strong")}`,
+    `upstream bold in ${said}: ${strong(prose.markdown(said))}; ours: ${JSON.stringify(parse(said)).includes("strong")}`,
   )
   let salt = 0
   row(

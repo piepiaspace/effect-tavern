@@ -20,7 +20,7 @@ pub struct Corpus {
 }
 
 @derive(Copy)
-struct Row { doc: u32, score: i64, start: u32, end: u32 }
+struct Row { doc: u32, score: i64 }
 
 const K1: f64 = 1.2
 const B: f64 = 0.75
@@ -34,13 +34,11 @@ fn empty() -> Corpus {
 
 fn doc_start(c: Corpus, i: u64) -> u64 { if i == 0 { 0 } else { c.ends[i - 1].to_u64() } }
 
-/// UTF-16 code units in `bytes`: one per scalar, one more for a four-byte one.
+/// UTF-16 code units in `bytes`: one per scalar, one more for a four-byte one. No branch in the loop, so it vectorizes.
+@overflow(wrap)
 pub fn units(bytes: [u8]) -> u64 {
     let n: u64 = 0
-    for b in bytes {
-        if b < 0x80 || b >= 0xC0 { n += 1 }
-        if b >= 0xF0 { n += 1 }
-    }
+    for b in bytes { n += ((b & 0xC0) != 0x80).to_u64() + (b >= 0xF0).to_u64() }
     n
 }
 
@@ -172,51 +170,50 @@ pub fn search_load(h: u64, data: [u8], ends: [u32], with_index: u32) -> bool {
 }
 
 /// Every document holding all of the query's words as subsequences, best first; returns how many rows were written.
+/// Scoring alone allocates nothing, so positions are asked for only where a row is handed back.
 @export("search_fuzzy")
 pub fn search_fuzzy(h: u64, query: [u8], mut out: [u32]) -> u32 {
     let .Some(c) = std.hot.try_box_take<Corpus>(h) else { return 0u32 }
     defer { std.hot.box_put<Corpus>(h, move c) }
     let q = std.text.from_utf8_slice(query) ?? ""
-    let words = fuzzy.parse_terms(q, .Fuzzy)
+    let words: Vec<Vec<u8>> = []
+    for w in fuzzy.parse_terms(q, .Fuzzy) { words.push(std.bytes.of_str(w.text)) }
+    if words.len() == 0 { return 0u32 }
     let rows: Vec<Row> = []
-    let hits: Vec<u64> = []
     for i in 0..c.ends.len() {
         let lo = doc_start(c, i)
         let hi = c.ends[i].to_u64()
         let score: i64 = 0
-        let first: u64 = std.u64.MAX
-        let last: u64 = 0
         let all = true
         for w in words {
-            hits.clear()
-            let needle = std.bytes.of_str(w.text)
-            let got = c.matcher.match_indices(needle, c.data.view_of()[lo..hi])
-            match got {
-                .Some(m) => {
-                    score += m.score
-                    if m.positions.len() > 0 {
-                        first = std.num.min(first, m.positions[0])
-                        last = std.num.max(last, m.positions[m.positions.len() - 1] + 1)
-                    }
-                }
+            match c.matcher.score_only(w.view_of(), c.data.view_of()[lo..hi]) {
+                .Some(s) => { score += s }
                 .None => { all = false }
             }
             if !all { break }
         }
-        if all && first != std.u64.MAX {
-            // the last matched byte may start a wider scalar's tail: step to its end
-            while lo + last < hi && c.data[lo + last] >= 0x80 && c.data[lo + last] < 0xC0 { last += 1 }
-            rows.push(Row { doc: i.to_u32(), score, start: unit_at(c, i, lo, first), end: unit_at(c, i, lo, last) })
-        }
+        if all { rows.push(Row { doc: i.to_u32(), score }) }
     }
     rows.sort_by { a, b => if a.score == b.score { a.doc.cmp(b.doc) } else { b.score.cmp(a.score) } }
     let n = std.num.min(rows.len(), out.len() / 4)
     for i in 0..n {
         let r = rows[i]
+        let doc = r.doc.to_u64()
+        let lo = doc_start(c, doc)
+        let hi = c.ends[doc].to_u64()
+        let first: u64 = std.u64.MAX
+        let last: u64 = 0
+        for w in words {
+            if c.matcher.match_indices(w.view_of(), c.data.view_of()[lo..hi]) is .Some(m) && m.positions.len() > 0 {
+                first = std.num.min(first, m.positions[0])
+                last = std.num.max(last, m.positions[m.positions.len() - 1] + 1)
+            }
+        }
+        if first == std.u64.MAX { first = 0 }
         out[i * 4] = r.doc
         out[i * 4 + 1] = r.score.to_u32()
-        out[i * 4 + 2] = r.start
-        out[i * 4 + 3] = r.end
+        out[i * 4 + 2] = unit_at(c, doc, lo, first)
+        out[i * 4 + 3] = unit_at(c, doc, lo, last)
     }
     n.to_u32()
 }
@@ -232,8 +229,7 @@ pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u3
         list.push(std.slice.to_vec(needles[from..e.to_u64()]))
         from = e.to_u64()
     }
-    // Teddy takes two literals or more; a tie goes to the first, so a lone one stands twice
-    if list.len() == 1 { list.push(list[0].clone()) }
+    if list.len() == 1 { return lone(c, list[0].view_of(), mut out) }
     let .Some(t) = regex.Teddy.from_vecs(list, true) else { return 0u32 }
     let cap = out.len() / 4
     let n: u64 = 0
@@ -241,20 +237,49 @@ pub fn search_literals(h: u64, needles: [u8], ends: [u32], mut out: [u32]) -> u3
         let lo = doc_start(c, i)
         let hay = c.data.view_of()[lo..c.ends[i].to_u64()]
         let at: u64 = 0
-        let seen: u64 = 0
-        let seen_units: u64 = 0
+        let seen = Seen { byte: 0, unit: 0 }
         while n < cap {
             let .Some(m) = t.find_longest_at(hay, at) else { break }
-            let start = if c.ascii[i] { m.lo } else { seen_units + units(hay[seen..m.lo]) }
-            let end = if c.ascii[i] { m.hi } else { start + units(hay[m.lo..m.hi]) }
-            seen = m.hi
-            seen_units = end
-            out[n * 4] = i.to_u32()
-            out[n * 4 + 1] = m.pattern.to_u32()
-            out[n * 4 + 2] = start.to_u32()
-            out[n * 4 + 3] = end.to_u32()
+            hit(c, i, hay, m.pattern, m.lo, m.hi, mut seen, n, mut out)
             n += 1
             at = std.num.max(m.hi, at + 1)
+        }
+    }
+    n.to_u32()
+}
+
+/// How far into a document its bytes are already counted in UTF-16 units.
+struct Seen { byte: u64, unit: u64 }
+
+fn hit(c: Corpus, doc: u64, hay: [u8], needle: u64, lo: u64, hi: u64, mut seen: Seen, n: u64, mut out: [u32]) {
+    let start = if c.ascii[doc] { lo } else { seen.unit + units(hay[seen.byte..lo]) }
+    let end = if c.ascii[doc] { hi } else { start + units(hay[lo..hi]) }
+    seen.byte = hi
+    seen.unit = end
+    out[n * 4] = doc.to_u32()
+    out[n * 4 + 1] = needle.to_u32()
+    out[n * 4 + 2] = start.to_u32()
+    out[n * 4 + 3] = end.to_u32()
+}
+
+/// One literal: Teddy takes two or more, and the paired-byte scan is made for this.
+fn lone(c: Corpus, needle: [u8], mut out: [u32]) -> u32 {
+    if needle.len() == 0 { return 0u32 }
+    let pair = regex.fast_icase_pair_new(needle)
+    let cap = out.len() / 4
+    let n: u64 = 0
+    for i in 0..c.ends.len() {
+        let hay = c.data.view_of()[doc_start(c, i)..c.ends[i].to_u64()]
+        if hay.len() < needle.len() { continue }
+        let starts = hay.len() - needle.len() + 1
+        let at: u64 = 0
+        let seen = Seen { byte: 0, unit: 0 }
+        while n < cap && at < starts {
+            let lo = regex.fast_icase_find_from(hay, at, starts, needle, pair)
+            if lo >= starts { break }
+            hit(c, i, hay, 0, lo, lo + needle.len(), mut seen, n, mut out)
+            n += 1
+            at = lo + needle.len()
         }
     }
     n.to_u32()
