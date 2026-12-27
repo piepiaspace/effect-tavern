@@ -1,104 +1,104 @@
-import { Effect } from "effect"
-import { jsonTool } from "@effect-tavern/provider/src/tools.ts"
-import type { BlobCasPort } from "./types.ts"
-import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
+import { Effect, Option, Schema } from "effect"
+import { utf8ToBytes } from "@noble/hashes/utils.js"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
+import { toolResultOutput, type ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
+import { EXCERPT_HEAD_CHARS, EXCERPT_TAIL_CHARS, INLINE_TOOL_RESULT_BYTES, type ToolOutputPayload } from "../chat.ts"
+import { alignedHeadEnd, alignedTailStart, outputForModel, READ_OUTPUT, wellFormed } from "../chat-fold.ts"
+import { utf8End } from "../context-engine/evidence.ts"
+import { ObjectId } from "../ids.ts"
+import type { AgentTool, BlobCasPort } from "./types.ts"
 
-const MAX_INLINE_BYTES = 16 * 1024
-const HEAD_CHARS = 1_500
-const TAIL_CHARS = 1_000
+/** A page of a kept-apart output, strictly bounded in UTF-8 bytes so even CJK/emoji pages stay well under 16 KiB. */
+export const PAGE_BYTES = 8 * 1024
 
-/** Keep large output addressable through the frozen read_output tool without widening the next prompt. */
-export const applyToolResultPolicy = (
-  result: ToolResult,
-  callName: string,
-  cas?: BlobCasPort,
-): Effect.Effect<ToolResult, unknown> => {
-  if (!result.ok || callName === "read_output") return Effect.succeed(result)
-  const encoded = JSON.stringify(result.value)
-  if (encoded === undefined) return Effect.succeed(result)
-  if (new TextEncoder().encode(encoded).byteLength <= MAX_INLINE_BYTES) return Effect.succeed(result)
-  if (!cas) {
-    return Effect.succeed({
-      ok: false,
-      code: "result_too_large",
-      message: "The tool result exceeded 16 KiB, but this invocation has no blob store.",
-    })
-  }
-  return cas.put(encoded).pipe(
-    Effect.map((hash) => {
-      const headEnd = alignedHeadEnd(encoded, HEAD_CHARS)
-      const tailStart = alignedTailStart(encoded, TAIL_CHARS)
-      const value = `${encoded.slice(0, headEnd)}\n… [stored as ${hash}; read_output offset ${headEnd}] …\n${encoded.slice(tailStart)}`
-      return {
-        ok: true as const,
-        value,
-        detail: { storage: "cas", hash, bytes: new TextEncoder().encode(encoded).byteLength },
-      }
-    }),
-  )
-}
-
-const alignedHeadEnd = (text: string, limit: number): number => {
-  let end = Math.min(limit, text.length)
-  if (end < text.length) {
-    const lineEnd = text.lastIndexOf("\n", end)
-    if (lineEnd > Math.floor(end / 2)) end = lineEnd
-    if (end > 0 && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--
-  }
-  return end
-}
-
-const alignedTailStart = (text: string, keep: number): number => {
-  let start = Math.max(0, text.length - keep)
-  if (start > 0) {
-    const lineStart = text.indexOf("\n", start)
-    if (lineStart >= 0 && lineStart < start + Math.floor(keep / 2)) start = lineStart + 1
-    if (start < text.length && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++
-  }
-  return start
-}
-
-export const makeReadOutputTool = (cas: BlobCasPort) => {
-  const description = "Read a paged section of a large tool result by hash."
-  const inputSchema = jsonTool({
-    description,
-    inputSchema: {
-      type: "object",
-      properties: { hash: { type: "string" }, offset: { type: "integer", minimum: 0 } },
-      required: ["hash"],
-      additionalProperties: false,
-    },
-    execute: () => Effect.succeed({ ok: true as const, value: null }),
-  }).inputSchema
-  return {
-    description,
-    inputSchema,
-    execute: (input: unknown) => {
-      const { hash, offset = 0 } = input as { hash: string; offset?: number }
-      return cas
-        .read(hash)
-        .pipe(
-          Effect.map((text): ToolResult =>
-            text === undefined
-              ? { ok: false, code: "not_found", message: `No output stored under ${hash}.` }
-              : { ok: true, value: page(text, offset) },
-          ),
-        )
-    },
-  }
-}
-
-const page = (text: string, offset: number) => {
-  let end = Math.min(text.length, Math.max(0, offset) + 8 * 1024)
-  if (end < text.length && end > 0) {
-    const c = text.charCodeAt(end - 1)
-    if (c >= 0xd800 && c <= 0xdbff) end--
-  }
+/** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
+ *  where the next page starts, absent on the last. */
+export const pageOf = (text: string, offset: number, maxBytes = PAGE_BYTES) => {
   const from = Math.max(0, Math.min(Math.floor(offset), text.length))
+  const end = utf8End(text, from, maxBytes)
   return {
     text: text.slice(from, end),
     offset: from,
     ...(end < text.length && { nextOffset: end }),
     length: text.length,
+  }
+}
+
+/** Single full-stack ToolResultPolicy: inline up to `maxInlineBytes` UTF-8 bytes; above that, spill whole text to CAS
+ *  and return a line/code-point aligned `keepEnds` excerpt + `ToolOutputPayload` on `detail.output`. */
+export const applyToolResultPolicy = (
+  result: ToolResult,
+  callName: string,
+  cas?: BlobCasPort,
+  maxInlineBytes = INLINE_TOOL_RESULT_BYTES,
+): Effect.Effect<ToolResult, unknown> => {
+  if (!result.ok || callName === READ_OUTPUT) return Effect.succeed(result)
+  const raw = typeof result.value === "string" ? result.value : JSON.stringify(result.value, null, 2)
+  if (raw === undefined) return Effect.succeed(result)
+  const text = wellFormed(raw)
+  const byteLength = utf8ToBytes(text).length
+  const withinLimit = cas
+    ? byteLength <= maxInlineBytes
+    : byteLength <= maxInlineBytes && utf8ToBytes(toolResultOutput(result).value).length <= maxInlineBytes
+  if (withinLimit) return Effect.succeed(result)
+  if (!cas) {
+    return Effect.succeed({
+      ok: false,
+      code: "result_too_large",
+      message: `Tool result exceeds ${maxInlineBytes} bytes, and this invocation has no blob store.`,
+    })
+  }
+  return cas.put(text).pipe(
+    Effect.map((hash) => {
+      const head = text.slice(0, alignedHeadEnd(text, EXCERPT_HEAD_CHARS))
+      const tail = text.slice(alignedTailStart(text, EXCERPT_TAIL_CHARS))
+      const totalLines = text.split("\n").length
+      const objectHash = Schema.decodeUnknownOption(ObjectId)(hash)
+      const output: ToolOutputPayload | undefined = Option.isSome(objectHash)
+        ? { storage: "blob", hash: objectHash.value, byteLength, totalLines, head, tail }
+        : undefined
+      const modelValue = output
+        ? outputForModel(output)
+        : `[output of ${byteLength} bytes in ${totalLines} lines, kept whole as blob ${hash}; ${READ_OUTPUT} pages ` +
+          `it back by that hash; its first ${head.length} and last ${tail.length} characters follow]\n${head}\n[… the middle left out …]\n${tail}`
+      const existing =
+        result.detail && typeof result.detail === "object" && !Array.isArray(result.detail)
+          ? (result.detail as Record<string, unknown>)
+          : {}
+      return {
+        ok: true as const,
+        value: modelValue,
+        detail: { ...existing, storage: "cas", hash, bytes: byteLength, ...(output && { output }) },
+      }
+    }),
+  )
+}
+
+const ReadOutputInput = Schema.Struct({
+  hash: Schema.String.check(Schema.isNonEmpty()),
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+
+export const makeReadOutputTool = (cas: BlobCasPort): AgentTool => {
+  const base = loopTool(
+    ReadOutputInput,
+    "Read a large tool output or an omitted conversation attachment a page at a time, by the blob hash named in its " +
+      "excerpt or omitted attachment tag. Start at offset 0 (or leave it out) and continue from nextOffset until it is absent.",
+    ({ hash, offset }) =>
+      cas
+        .read(hash)
+        .pipe(
+          Effect.map((text): ToolResult =>
+            text === undefined
+              ? { ok: false, code: "not_found", message: `No output or attachment is kept under ${hash}.` }
+              : { ok: true, value: pageOf(text, offset ?? 0) },
+          ),
+        ),
+  )
+  return {
+    description: base.description,
+    inputSchema: base.inputSchema,
+    probe: true,
+    execute: (input, context) => base.execute(input, context),
   }
 }

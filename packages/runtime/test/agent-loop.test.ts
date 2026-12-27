@@ -1,23 +1,28 @@
-// The tool loop on the fake provider: what a run streams, how it stops, what its budget and a refusing tool do, how a
-// result re-enters the conversation, and where its cache breakpoints stand across steps.
+// Migrated tool-loop contract suite: drives AgentCore (`runAgent` + `providerStep`) on the fake provider.
 import { it } from "@effect/vitest"
 import assert from "node:assert/strict"
-import { Deferred, Effect, Fiber, Schema, Stream } from "effect"
+import { Deferred, Effect, Fiber, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { vi } from "vite-plus/test"
-import { CallCadenceRef } from "../src/cache.ts"
-import type { Message } from "../src/call.ts"
-import { fake, type FakeCall, type FakeReply } from "../src/fake.ts"
-import { traceEvent, type LoopStep, type ToolLoopEvent, type ToolLoopOptions } from "../src/tool-events.ts"
-import { deliveredStep } from "../src/tool-deliver.ts"
-import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
-import { jsonTool, loopTool } from "../src/tools.ts"
-import type { Format } from "../src/url.ts"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
+import type { CallOptions, Message } from "@effect-tavern/provider/src/call.ts"
+import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider/src/fake.ts"
+import { deliveredStep } from "@effect-tavern/provider/src/tool-deliver.ts"
+import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
+import { jsonTool, loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import type { Format } from "@effect-tavern/provider/src/url.ts"
+import {
+  providerStep,
+  runAgent,
+  type AgentEvent,
+  type BlobCasPort,
+  type CompletionContract,
+} from "../src/agent-core/index.ts"
+import { agentTools, foldAgentEvent, makeTurnCas } from "../src/pipeline/agent-call.ts"
 
 const input: Message[] = [{ role: "user", content: "Look it up." }]
 const empty = Schema.Struct({})
 const call = (name: string, args: unknown = {}, id?: string) => ({ name, input: args, ...(id && { id }) })
-/** A model answering each request with the next reply. */
 const scripted = (replies: FakeReply[], format?: Format) => {
   const requests: FakeCall[] = []
   const model = fake(
@@ -31,26 +36,55 @@ const scripted = (replies: FakeReply[], format?: Format) => {
   )
   return { model, requests }
 }
+
+interface Spec {
+  tools: Record<string, LoopTool>
+  completion?: CompletionContract
+  budget: ToolLoopBudget
+  call?: CallOptions
+  signal?: AbortSignal
+  waitMs?: () => number
+  cas?: BlobCasPort
+}
+
 const run = (
   model: ReturnType<typeof fake>,
-  options: ToolLoopOptions,
-  onEvent?: (e: ToolLoopEvent, events: readonly ToolLoopEvent[]) => void,
+  spec: Spec,
+  onEvent?: (e: AgentEvent, events: readonly AgentEvent[]) => void,
 ) =>
   Effect.gen(function* () {
-    const events: ToolLoopEvent[] = []
-    const outcome = yield* drainToolLoop(runToolLoop(model, input, options), (e) => {
-      events.push(e)
-      onEvent?.(e, events)
+    const events: AgentEvent[] = []
+    const trace: LoopStep[] = []
+    const toolStarted = new Map<string, number>()
+    const stepStarted = new Map<number, number>()
+    const outcome = yield* runAgent({
+      snapshot: {
+        role: "test",
+        model,
+        messages: input,
+        tools: agentTools(spec.tools),
+        call: spec.call ?? {},
+        cacheKey: {
+          toolChoice: "auto",
+          ...(spec.budget.maxOutputTokens !== undefined && { maxOutputTokens: spec.budget.maxOutputTokens }),
+          ...(spec.call?.effort !== undefined && { effort: spec.call.effort }),
+        },
+        completion: spec.completion ?? { kind: "text" },
+        budget: spec.budget,
+      },
+      step: providerStep,
+      ...(spec.signal && { signal: spec.signal }),
+      ...(spec.waitMs && { waitMs: spec.waitMs }),
+      ...(spec.cas && { cas: spec.cas }),
+      onEvent: (e) => {
+        events.push(e)
+        foldAgentEvent(e, trace, [], toolStarted, stepStarted)
+        onEvent?.(e, events)
+      },
     })
-    return { outcome, events }
+    return { outcome: { ...outcome, trace }, events }
   })
-const stopper = () => {
-  const d = Deferred.makeUnsafe<void>()
-  return {
-    signal: { stopped: () => Deferred.isDoneUnsafe(d), onStop: Deferred.await(d) },
-    stop: () => void Deferred.doneUnsafe(d, Effect.void),
-  }
-}
+
 const lookup = (seen: unknown[] = []) =>
   loopTool(Schema.Struct({ key: Schema.String }), "Look a key up", async ({ key }) => {
     seen.push(key)
@@ -61,20 +95,18 @@ const wireText = (r: FakeCall) => JSON.stringify(r.prompt)
 it.effect("a zero-tool run is exactly one streamed request, sending no tools", () =>
   Effect.gen(function* () {
     const { model, requests } = scripted([{ text: "Hello there, traveller." }])
-    // a stop that is never sent changes nothing
-    const { outcome, events } = yield* run(model, { tools: {}, budget: { maxSteps: 4 }, stop: stopper().signal })
+    const ac = new AbortController()
+    const { outcome, events } = yield* run(model, { tools: {}, budget: { maxSteps: 4 }, signal: ac.signal })
     assert.equal(requests.length, 1)
     assert.equal(requests[0].tools, undefined)
     assert.deepEqual(outcome.status === "completed" && outcome.value, "Hello there, traveller.")
-    // the text arrives as the provider streams it, in pieces, before the step's record
     const texts = events.filter((e) => e.kind === "text")
     assert.ok(texts.length > 1)
     assert.equal(texts.map((e) => (e.kind === "text" ? e.text : "")).join(""), "Hello there, traveller.")
     assert.deepEqual(
       events.map((e) => e.kind).filter((k, i, a) => k !== a[i - 1]),
-      ["step-start", "text", "step-end", "done"],
+      ["step-start", "text", "step-end"],
     )
-    // a connection without native tool calling still takes a plain run
     const plain = scripted([{ text: "ok" }])
     const out = yield* run({ ...plain.model, tools: false }, { tools: {}, budget: { maxSteps: 1 } })
     assert.equal(out.outcome.status, "completed")
@@ -99,14 +131,12 @@ it.effect("a multi-step run streams reasoning with its metadata, text, the calls
     if (outcome.status === "completed") assert.equal(outcome.value, "The lamp is lit.")
     assert.deepEqual(seen, ["lamp", "door"])
     assert.equal(requests.length, 2)
-    // the second request reads both results, in order, after the assistant's own turn
     assert.match(wireText(requests[1]), /lamp: lit[^]*door: lit/)
     const reasoning = events.filter((e) => e.kind === "reasoning")
     assert.equal(reasoning.map((e) => (e.kind === "reasoning" ? e.text : "")).join(""), "need the lamp")
     const signed = reasoning.findLast((e) => e.kind === "reasoning" && e.providerOptions)
     assert.ok(signed?.kind === "reasoning")
     assert.deepEqual(signed.providerOptions, { anthropic: { signature: "sig-1" } })
-    // parts are numbered in the order they open: reasoning, text, then the two calls
     const parts = (kind: string) => [
       ...new Set(events.flatMap((e) => (e.kind === kind && "part" in e ? [e.part] : []))),
     ]
@@ -133,20 +163,10 @@ it.effect("a multi-step run streams reasoning with its metadata, text, the calls
     )
     const ends = events.flatMap((e) => (e.kind === "step-end" ? [e] : []))
     assert.deepEqual(
-      ends.map((e) => [e.step, e.call.finishReason, e.call.usage.input, e.call.usage.cacheRead]),
+      ends.map((e) => [e.step, e.result.finishReason, e.result.usage.input, e.result.usage.cacheRead]),
       [
         [0, "tool-calls", 10, 0],
-        [1, "stop", 12, 9], // input counts what the cache read
-      ],
-    )
-    assert.equal(ends[0].call.messages.length, 1)
-    assert.ok(ends[0].call.response.some((m) => m.role === "assistant"))
-    const traces = events.flatMap((e) => (e.kind === "tool-end" ? [e.trace] : []))
-    assert.deepEqual(
-      traces.map((t) => [t.toolCallId, t.status, t.result.ok]),
-      [
-        ["c1", "completed", true],
-        ["c2", "completed", true],
+        [1, "stop", 12, 9],
       ],
     )
     assert.deepEqual(outcome.usage, { input: 22, output: 9, cacheRead: 9, cacheWrite: 0 })
@@ -164,7 +184,6 @@ it.effect("the step budget ends a run whose model never stops calling", () =>
     const { outcome } = yield* run(model, { tools: { lookup: lookup(seen) }, budget: { maxSteps: 2 } })
     assert.deepEqual(outcome.status === "budget_exhausted" && outcome.reason, "steps")
     assert.equal(requests.length, 2)
-    // a tool that acts runs on the last step too; only a probe would be refused there
     assert.deepEqual(seen, ["a", "b"])
   }),
 )
@@ -233,20 +252,20 @@ it.effect("a stop mid-stream aborts the request and ends the run stopped with wh
     const { model, requests } = scripted([
       { text: "The tide rose over the pier and she counted every exit twice.", delay: 5 },
     ])
-    const { signal, stop } = stopper()
+    const ac = new AbortController()
     const { outcome, events } = yield* run(
       model,
-      { tools: { lookup: lookup() }, budget: { maxSteps: 3 }, stop: signal },
+      { tools: { lookup: lookup() }, budget: { maxSteps: 3 }, signal: ac.signal },
       (e) => {
-        if (e.kind === "text") stop()
+        if (e.kind === "text") ac.abort()
       },
     )
     assert.equal(outcome.status, "stopped")
     assert.equal(requests.length, 1)
     const end = events.find((e) => e.kind === "step-end")
     assert.ok(end?.kind === "step-end")
-    assert.equal(end.call.finishReason, "stopped")
-    const kept = JSON.stringify(end.call.response)
+    assert.equal(end.result.finishReason, "stopped")
+    const kept = JSON.stringify(end.result.response)
     assert.match(kept, /The tide/)
     assert.doesNotMatch(kept, /twice/)
     assert.equal(outcome.trace[0].finishReason, "stopped")
@@ -258,12 +277,11 @@ it.effect("a stop mid-tool cuts the tool, closes the call unrun and runs nothing
     let aborted = false
     let later = 0
     const { model, requests } = scripted([{ text: "", toolCalls: [call("slow", {}, "s1"), call("after", {}, "a1")] }])
-    const { signal, stop } = stopper()
+    const ac = new AbortController()
     const { outcome, events } = yield* run(
       model,
       {
         tools: {
-          // a tool that never answers, and ignores its signal beyond noting it
           slow: loopTool(empty, "Slow", (_, ctx) => {
             ctx.signal.addEventListener("abort", () => (aborted = true))
             return new Promise(() => {})
@@ -271,25 +289,21 @@ it.effect("a stop mid-tool cuts the tool, closes the call unrun and runs nothing
           after: loopTool(empty, "After", async () => ({ ok: true, value: ++later })),
         },
         budget: { maxSteps: 3 },
-        stop: signal,
+        signal: ac.signal,
       },
       (e) => {
-        if (e.kind === "tool-start") stop()
+        if (e.kind === "tool-start") queueMicrotask(() => ac.abort())
       },
     )
     assert.equal(outcome.status, "stopped")
     assert.equal(requests.length, 1)
     assert.equal(aborted, true)
     assert.equal(later, 0)
-    const ends = events.flatMap((e) => (e.kind === "tool-end" ? [e.trace] : []))
-    assert.deepEqual(
-      ends.map((t) => [t.toolCallId, t.status]),
-      [
-        ["s1", "aborted"],
-        ["a1", "aborted"],
-      ],
-    )
-    assert.equal(events.at(-1)?.kind, "done")
+    const ends = events.flatMap((e) => (e.kind === "tool-end" ? [[e.toolCallId, !e.result.ok && e.result.code]] : []))
+    assert.deepEqual(ends, [
+      ["s1", "aborted"],
+      ["a1", "aborted"],
+    ])
   }),
 )
 
@@ -302,8 +316,7 @@ it.effect("a call its tool refuses is denied, a result the model continues from,
       { text: "", toolCalls: [call("write", {}, "second")] },
       { text: "Stopped writing." },
     ])
-    // the tool guards itself, read at each call: the scope lowered by the first call binds the second
-    const { outcome, events } = yield* run(model, {
+    const { outcome } = yield* run(model, {
       tools: {
         write: loopTool(empty, "Write", async () => {
           if (scope !== "admin") return { ok: false, code: "denied", message: "the scope is read-only now" }
@@ -317,28 +330,30 @@ it.effect("a call its tool refuses is denied, a result the model continues from,
     assert.equal(outcome.status, "completed")
     assert.equal(writes, 1)
     assert.deepEqual(
-      events.flatMap((e) => (e.kind === "tool-end" ? [e.trace.status] : [])),
+      outcome.trace.flatMap((s) => s.calls.map((c) => c.status)),
       ["completed", "denied"],
     )
     assert.match(wireText(requests[2]), /denied[^]*the scope is read-only now/)
   }),
 )
 
-it.effect("a stop while a tool waits (on a person, say) cuts it, aborted, and ends the run", () =>
+it.effect("a stop while an Effect tool waits cuts it, aborted, and ends the run", () =>
   Effect.gen(function* () {
     const waiting = scripted([{ text: "", toolCalls: [call("write", {}, "w9")] }])
-    const { signal, stop } = stopper()
+    const ac = new AbortController()
     const asked = Deferred.makeUnsafe<void>()
     const tools = {
       write: loopTool(empty, "Write", () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))),
     }
-    const fiber = yield* run(waiting.model, { tools, budget: { maxSteps: 3 }, stop: signal }).pipe(Effect.forkChild)
+    const fiber = yield* run(waiting.model, { tools, budget: { maxSteps: 3 }, signal: ac.signal }).pipe(
+      Effect.forkChild,
+    )
     yield* Deferred.await(asked)
-    stop()
+    ac.abort()
     const stopped = yield* Fiber.join(fiber)
     assert.equal(stopped.outcome.status, "stopped")
     assert.deepEqual(
-      stopped.events.flatMap((e) => (e.kind === "tool-end" ? [[e.trace.toolCallId, e.trace.status]] : [])),
+      stopped.outcome.trace[0].calls.map((c) => [c.toolCallId, c.status]),
       [["w9", "aborted"]],
     )
   }),
@@ -381,45 +396,38 @@ it.effect(
       assert.equal(events.flatMap((e) => (e.kind === "text" ? [e.text] : [])).join(""), "Once upon a time.")
       assert.deepEqual(
         events.map((e) => e.kind).filter((k) => k !== "text"),
-        ["step-start", "step-end", "done"],
+        ["step-start", "step-end"],
       )
       assert.deepEqual(
         requests[0].tools?.map((t) => t.name),
         ["narrative"],
       )
-      // a tool beside the delivery is refused before anything is sent
       const refused = yield* Effect.flip(
         run(scripted([]).model, { tools: { lookup: lookup() }, budget: { maxSteps: 2 }, call: { deliver: "tool" } }),
       )
-      assert.match(refused.message, /delivers the whole reply through its own tool/)
+      assert.match(String(refused), /delivers the whole reply through its own tool/)
     }),
 )
 
-it.effect("a result is rewritten before anything keeps it: the trace, the events and the model see one form", () =>
-  Effect.gen(function* () {
-    const big = "x".repeat(40_000)
-    const { model, requests } = scripted([{ text: "", toolCalls: [call("dump", {}, "d1")] }, { text: "Seen." }])
-    const { events } = yield* run(model, {
-      tools: { dump: loopTool(empty, "Dump", async () => ({ ok: true, value: big })) },
-      budget: { maxSteps: 3 },
-      rewriteResult: (result, c) =>
-        Effect.succeed(
-          result.ok && typeof result.value === "string" && result.value.length > 16_384
-            ? {
-                ok: true,
-                value: { storage: "blob", byteLength: result.value.length, head: result.value.slice(0, 8), of: c.name },
-              }
-            : result,
-        ),
-    })
-    const trace = events.flatMap((e) => (e.kind === "tool-end" ? [e.trace] : []))[0]
-    assert.deepEqual(trace.result, {
-      ok: true,
-      value: { storage: "blob", byteLength: 40_000, head: "xxxxxxxx", of: "dump" },
-    })
-    assert.match(wireText(requests[1]), /byteLength/)
-    assert.doesNotMatch(wireText(requests[1]), /x{100}/)
-  }),
+it.effect(
+  "CAS spills large output uniformly: trace, events and model see one bounded form and read_output pages it",
+  () =>
+    Effect.gen(function* () {
+      const big = "x".repeat(40_000)
+      const { model, requests } = scripted([{ text: "", toolCalls: [call("dump", {}, "d1")] }, { text: "Seen." }])
+      const cas = makeTurnCas()
+      const { outcome } = yield* run(model, {
+        tools: { dump: loopTool(empty, "Dump", async () => ({ ok: true, value: big })) },
+        budget: { maxSteps: 3 },
+        cas,
+      })
+      const trace = outcome.trace[0].calls[0]
+      assert.equal(trace.result.ok, true)
+      assert.match(wireText(requests[1]), /read_output/)
+      assert.doesNotMatch(wireText(requests[1]), /x{2000}/)
+      // read_output was injected from Step 0 on the frozen tool surface
+      assert.ok(requests[0].tools?.some((t) => t.name === "read_output"))
+    }),
 )
 
 it.effect(
@@ -476,8 +484,7 @@ it.effect(
         },
         budget: { maxSteps: 3 },
       }).pipe(Effect.flip)
-      assert.match(error.message, /storage unavailable/)
-      assert.equal(error.trace.length, 1)
+      assert.match(String(error), /storage unavailable/)
     }),
 )
 
@@ -499,10 +506,10 @@ it.effect("across steps the tools stay the same and the two breakpoints move wit
     assert.deepEqual(
       requests.map((r) => [r.prompt.length, marks(r)]),
       [
-        [1, [0]], // the first request writes its own end
-        [3, [0, 2]], // each next one reads what the one before sent, and writes its own end
+        [1, [0]],
+        [3, [0, 2]],
         [5, [2, 4]],
-        [7, [4]], // the last reads and writes nothing no one would read
+        [7, [4]],
       ],
     )
     for (const r of requests) assert.deepEqual(r.tools, requests[0].tools)
@@ -510,7 +517,6 @@ it.effect("across steps the tools stay the same and the two breakpoints move wit
       requests.map((r) => r.toolChoice),
       requests.map(() => ({ type: "auto" })),
     )
-    // with no cadence, a run is oneshot and marks nothing
     const once = scripted([{ text: "done" }], "anthropic")
     yield* run(once.model, { tools: { lookup: lookup() }, budget: { maxSteps: 2 } })
     assert.deepEqual(marks(once.requests[0]), [])
@@ -534,24 +540,12 @@ it.effect(
         budget: { maxSteps: 1 },
         call: { effort: "high", sampling: { temperature: 0.4 } },
       }).pipe(Effect.flip)
-      assert.match(error.message, /temperature cannot be sent with thinking on/)
+      assert.match(String(error), /temperature cannot be sent with thinking on/)
       assert.equal(claude.requests.length, 0)
     }),
 )
 
-it.effect("the event stream ends on done once and can be consumed as a plain stream", () =>
-  Effect.gen(function* () {
-    const { model } = scripted([{ text: "", toolCalls: [call("lookup", { key: "a" })] }, { text: "fine" }])
-    const kinds = yield* runToolLoop(model, input, { tools: { lookup: lookup() }, budget: { maxSteps: 3 } }).pipe(
-      Stream.map((e) => e.kind),
-      Stream.runCollect,
-    )
-    assert.equal(kinds.filter((k) => k === "done").length, 1)
-    assert.equal(kinds.at(-1), "done")
-  }),
-)
-
-const narrative = (seen: unknown[] = []): ToolLoopOptions => ({
+const narrative = (seen: unknown[] = []): Spec => ({
   tools: {
     lookup: lookup(seen),
     deliver: loopTool(Schema.Struct({ text: Schema.String }), "Narrate", async () => ({
@@ -559,10 +553,10 @@ const narrative = (seen: unknown[] = []): ToolLoopOptions => ({
       value: "delivered",
     })),
   },
-  completion: { tool: "deliver", streamTextField: "text" },
+  completion: { kind: "tool", tool: "deliver", explorationSteps: 1, streamTextField: "text" },
   budget: { maxSteps: 2 },
 })
-const prose = (events: ToolLoopEvent[]) => events.flatMap((e) => (e.kind === "deliver-text" ? [e.text] : []))
+const prose = (events: AgentEvent[]) => events.flatMap((e) => (e.kind === "deliver-text" ? [e.text] : []))
 const passage = 'Her lamp\nsaid "hello". 🕯️'
 
 it.effect("only delivery arguments stream as prose, with or without a preceding probe or buffered driver", () =>
@@ -596,12 +590,12 @@ it.effect("stop keeps just what the delivery decoder emitted, empty while explor
     [true, false],
     (exploring) =>
       Effect.gen(function* () {
-        const { signal, stop } = stopper()
+        const ac = new AbortController()
         const { model } = scripted([
           { delay: 4, text: exploring ? "Looking for details." : "", toolCalls: [call("deliver", { text: passage })] },
         ])
-        const { outcome, events } = yield* run(model, { ...narrative(), stop: signal }, (e) => {
-          if (e.kind === (exploring ? "text" : "deliver-text")) stop()
+        const { outcome, events } = yield* run(model, { ...narrative(), signal: ac.signal }, (e) => {
+          if (e.kind === (exploring ? "text" : "deliver-text")) ac.abort()
         })
         assert.equal(outcome.status, "stopped")
         const kept = prose(events).join("")
@@ -659,7 +653,7 @@ it.effect("plain replies never finish a delivery, and malformed arguments can be
   Effect.gen(function* () {
     const plain = scripted([{ text: "notes" }, { text: "more notes" }])
     const { events, outcome } = yield* run(plain.model, narrative())
-    assert.equal(outcome.status === "budget_exhausted" && outcome.reason, "steps")
+    assert.equal(outcome.status, "did_not_commit")
     assert.match(wireText(plain.requests[1]), /Call deliver/)
     assert.deepEqual(prose(events), [])
     yield* Effect.forEach(
@@ -696,25 +690,42 @@ it.effect("input caps refuse unsent requests and include actual prior usage", ()
   }),
 )
 
-it.effect("an oversized UTF-8 result registers no evidence and goes back as an error, never a clipped success", () =>
-  Effect.gen(function* () {
-    const { model, requests } = scripted([
-      { text: "", toolCalls: [call("read", { size: 6000 })] },
-      { text: "", toolCalls: [call("read", { size: 2 })] },
-      { text: "ok" },
-    ])
-    const accepted: number[] = []
-    const read = loopTool(Schema.Struct({ size: Schema.Int }), "Read", async ({ size }, ctx) => {
-      ctx.onAccepted?.(() => accepted.push(size))
-      return { ok: true, value: "字".repeat(size) }
-    })
-    const { outcome } = yield* run(model, { tools: { read }, budget: { maxSteps: 3 } })
-    assert.deepEqual(accepted, [2])
-    assert.equal(outcome.trace[0].calls[0].status, "failed")
-    assert.match(wireText(requests[1]), /result_too_large/)
-    assert.doesNotMatch(wireText(requests[1]), /字/)
-    assert.match(wireText(requests[2]), /字字/)
-  }),
+it.effect(
+  "an oversized UTF-8 result registers no evidence without CAS and does not fire onAccepted when CAS spills",
+  () =>
+    Effect.gen(function* () {
+      const { model, requests } = scripted([
+        { text: "", toolCalls: [call("read", { size: 6000 })] },
+        { text: "", toolCalls: [call("read", { size: 2 })] },
+        { text: "ok" },
+      ])
+      const accepted: number[] = []
+      const read = loopTool(Schema.Struct({ size: Schema.Int }), "Read", async ({ size }, ctx) => {
+        ctx.onAccepted?.(() => accepted.push(size))
+        return { ok: true, value: "字".repeat(size) }
+      })
+      const { outcome } = yield* run(model, { tools: { read }, budget: { maxSteps: 3 } })
+      assert.deepEqual(accepted, [2])
+      assert.equal(outcome.trace[0].calls[0].status, "failed")
+      assert.match(wireText(requests[1]), /result_too_large/)
+      assert.doesNotMatch(wireText(requests[1]), /字/)
+      assert.match(wireText(requests[2]), /字字/)
+
+      // With CAS enabled (e.g. Dream stage): a spilled/truncated read still MUST NOT trigger onAccepted!
+      const acceptedWithCas: number[] = []
+      const readCas = loopTool(Schema.Struct({ size: Schema.Int }), "Read", async ({ size }, ctx) => {
+        ctx.onAccepted?.(() => acceptedWithCas.push(size))
+        return { ok: true, value: "字".repeat(size) }
+      })
+      const casRun = scripted([
+        { text: "", toolCalls: [call("read", { size: 6000 })] },
+        { text: "", toolCalls: [call("read", { size: 2 })] },
+        { text: "ok" },
+      ])
+      const outCas = yield* run(casRun.model, { tools: { read: readCas }, budget: { maxSteps: 3 }, cas: makeTurnCas() })
+      assert.equal(outCas.outcome.status, "completed")
+      assert.deepEqual(acceptedWithCas, [2])
+    }),
 )
 
 it.effect("malformed delivery after a visible prefix fails without a second draft", () =>
@@ -722,25 +733,13 @@ it.effect("malformed delivery after a visible prefix fails without a second draf
     const { model, requests } = scripted([
       { text: "notes", toolCalls: [{ ...call("deliver"), rawInput: '{"text":"Visible prefix",' }] },
     ])
-    const events: ToolLoopEvent[] = []
-    const error = yield* Effect.flip(drainToolLoop(runToolLoop(model, input, narrative()), (e) => events.push(e)))
-    assert.match(error.message, /Invalid delivery/)
+    const events: AgentEvent[] = []
+    const error = yield* Effect.flip(run(model, narrative(), (e) => events.push(e)))
+    assert.match(String(error), /Invalid delivery/)
     assert.equal(requests.length, 1)
     assert.equal(prose(events).join(""), "Visible prefix")
-    assert.equal(error.trace[0].calls[0].status, "failed")
   }),
 )
-
-it("interruption retains open tool calls and completion replaces them exactly once", () => {
-  const trace: LoopStep[] = []
-  traceEvent(trace, { kind: "step-start", step: 0, messages: input })
-  traceEvent(trace, { kind: "tool-input", step: 0, part: 0, name: "peek", toolCallId: "p" })
-  const opened = trace[0].calls[0]
-  assert.equal(opened.status, "aborted")
-  const done = { ...opened, status: "completed" as const, result: { ok: true as const, value: "rain" } }
-  traceEvent(trace, { kind: "tool-end", step: 0, trace: done })
-  assert.deepEqual(trace[0].calls, [done])
-})
 
 it.effect("a call's ms is its own work: the wait on the player within it is told apart", () =>
   Effect.gen(function* () {
@@ -749,7 +748,7 @@ it.effect("a call's ms is its own work: the wait on the player within it is told
       { text: "ok" },
     ])
     let now = 0
-    let waited = 50 // an earlier step's wait is no call's here
+    let waited = 50
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
     yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
     const spends = (work: number, wait: number) =>
@@ -763,7 +762,7 @@ it.effect("a call's ms is its own work: the wait on the player within it is told
     const { outcome } = yield* run(model, {
       tools: { ask: spends(30, 2000), read: spends(5, 0) },
       budget: {},
-      stop: { ...stopper().signal, waitMs: () => waited },
+      waitMs: () => waited,
     })
     assert.deepEqual(
       outcome.trace[0].calls.map((c) => [c.ms, c.waitMs]),

@@ -8,12 +8,12 @@ import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
-import type { ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
 import type { Hat } from "../fragment.ts"
+import type { AgentStageOptions } from "../pipeline/agent-call.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
@@ -108,11 +108,11 @@ export class ModelRouter extends Context.Service<
         readonly exposure?: "full" | "slice"
       },
     ) => Effect.Effect<V | undefined, ModelError>
-    /** A tool loop on the slot's model. */
+    /** An AgentCore run on the slot's model. */
     readonly native: (
       slot: ModelRouteSlot,
       messages: (model: Model) => Message[],
-      options: ToolLoopOptions,
+      options: AgentStageOptions,
       about?: Parameters<Calls["native"]>[4],
     ) => ReturnType<Calls["native"]>
   }

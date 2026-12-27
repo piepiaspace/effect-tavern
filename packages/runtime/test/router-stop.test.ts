@@ -58,8 +58,10 @@ it.effect("native calls report Agent steps, completion output, usage and the sen
     const result = yield* calls.native(emit, "record", () => [{ role: "user", content: "work" }], {
       tools: { commit, finalize },
       completion: {
+        kind: "tool",
         tool: "commit",
-        when: (value) => value === "done",
+        explorationSteps: 1,
+        isComplete: (result): result is Extract<typeof result, { ok: true }> => result.ok && result.value === "done",
         also: { tool: "finalize", when: (value) => value === "done" },
       },
       budget: { maxSteps: 2 },

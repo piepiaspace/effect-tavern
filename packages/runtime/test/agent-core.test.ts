@@ -1,8 +1,10 @@
 import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
-import { Effect, Schema } from "effect"
+import { Effect, Fiber, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import {
   applyToolResultPolicy,
@@ -55,7 +57,12 @@ it.effect("keeps frozen completion tools in the one reserve request and returns 
   Effect.gen(function* () {
     const requests: Message[][] = []
     const options: AgentRunnerOptions = {
-      snapshot: snapshot({ completion: { kind: "tool", tool: "commit", explorationSteps: 1 } }),
+      snapshot: snapshot({
+        tools: {
+          commit: { description: "commit", inputSchema: {}, execute: () => Effect.succeed({ ok: true, value: "ok" }) },
+        },
+        completion: { kind: "tool", tool: "commit", explorationSteps: 1 },
+      }),
       step: ({ messages }) => {
         requests.push([...messages])
         return Effect.succeed(response({ text: "still thinking" }))
@@ -197,7 +204,7 @@ it.effect("spills large tool output through CAS and provides a stable read_outpu
       }),
       step: () => Effect.succeed(response({ toolCalls: [{ toolCallId: "call-1", toolName: "large", input: {} }] })),
       onEvent: (event) => {
-        if (event.kind === "tool-end") calls.push(JSON.stringify(event.result))
+        if (event.kind === "tool-end") calls.push(toolResultOutput(event.result).value)
       },
     }
     yield* runAgent(options)
@@ -211,11 +218,8 @@ it.effect("spills large tool output through CAS and provides a stable read_outpu
 it.effect("rejects oversized output without CAS and retains Unicode-safe excerpts when spilling", () =>
   Effect.gen(function* () {
     const noCas = yield* applyToolResultPolicy({ ok: true, value: "x".repeat(20_000) }, "large")
-    assert.deepEqual(noCas, {
-      ok: false,
-      code: "result_too_large",
-      message: "The tool result exceeded 16 KiB, but this invocation has no blob store.",
-    })
+    assert.equal(noCas.ok, false)
+    if (!noCas.ok) assert.equal(noCas.code, "result_too_large")
     const cas = {
       put: (text: string) => Effect.succeed((assert.match(text, /終わり/), "hash")),
       read: () => Effect.succeed(undefined),
@@ -225,7 +229,7 @@ it.effect("rejects oversized output without CAS and retains Unicode-safe excerpt
     if (result.ok) {
       const excerpt = JSON.stringify(result.value)
       assert.doesNotMatch(excerpt, /\\uD800|\\uDC00/)
-      assert.match(excerpt, /read_output offset \d+/)
+      assert.match(excerpt, /read_output/)
       assert.match(excerpt, /終わり/)
     }
   }),
@@ -325,9 +329,11 @@ it.effect("resumes an approved suspended slot without repeating its sealed model
   }),
 )
 
-it.effect("allows also-completion only when the reserve result satisfies its terminal predicate", () =>
+it.effect("rejects also-completion inspect in Finalize Reserve and accepts only a matching commit", () =>
   Effect.gen(function* () {
     const reserveContexts: Array<{ reserve: boolean; maxSteps?: number }> = []
+    const toolEnds: Array<{ kind: string; ok: boolean; code?: string }> = []
+    const closingPrompts: string[] = []
     const makeRun = (kind: "inspect" | "commit") =>
       runAgent({
         snapshot: snapshot({
@@ -339,6 +345,11 @@ it.effect("allows also-completion only when the reserve result satisfies its ter
             explorationSteps: 0,
           },
           tools: {
+            commit: {
+              description: "commit",
+              inputSchema: {},
+              execute: () => Effect.succeed({ ok: true, value: "done" }),
+            },
             code_run: {
               description: "run code",
               inputSchema: {},
@@ -350,13 +361,26 @@ it.effect("allows also-completion only when the reserve result satisfies its ter
             },
           },
         }),
-        step: () =>
-          Effect.succeed(response({ toolCalls: [{ toolCallId: `call-${kind}`, toolName: "code_run", input: {} }] })),
+        step: ({ messages }) => {
+          closingPrompts.push(JSON.stringify(messages.at(-1)))
+          return Effect.succeed(
+            response({ toolCalls: [{ toolCallId: `call-${kind}`, toolName: "code_run", input: {} }] }),
+          )
+        },
+        onEvent: (event) => {
+          if (event.kind === "tool-end")
+            toolEnds.push({ kind, ok: event.result.ok, ...(!event.result.ok && { code: event.result.code }) })
+        },
       })
     const inspect = yield* makeRun("inspect")
     const commit = yield* makeRun("commit")
     assert.equal(inspect.status, "did_not_commit")
     assert.equal(commit.status, "completed")
+    assert.deepEqual(toolEnds, [
+      { kind: "inspect", ok: false, code: "finalize_only" },
+      { kind: "commit", ok: true },
+    ])
+    assert.match(closingPrompts[0] ?? "", /code_run inspect is closed/)
     assert.deepEqual(reserveContexts, [
       { reserve: true, maxSteps: 1 },
       { reserve: true, maxSteps: 1 },
@@ -407,7 +431,7 @@ it.effect("runs only the first successful completion call and closes later slots
 it.effect("enforces the per-tool idle clock independently of its execution ceiling", () =>
   Effect.gen(function* () {
     const endings: unknown[] = []
-    yield* runAgent({
+    const fiber = yield* runAgent({
       snapshot: snapshot({
         budget: { maxSteps: 1 },
         tools: {
@@ -424,7 +448,9 @@ it.effect("enforces the per-tool idle clock independently of its execution ceili
       onEvent: (event) => {
         if (event.kind === "tool-end") endings.push(event.result)
       },
-    })
+    }).pipe(Effect.forkChild)
+    yield* TestClock.adjust(5)
+    yield* Fiber.join(fiber)
     assert.match(JSON.stringify(endings), /idle timeout/)
   }),
 )

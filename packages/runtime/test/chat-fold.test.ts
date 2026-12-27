@@ -16,7 +16,7 @@ import {
   type ChatSettings,
 } from "../src/chat.ts"
 import { chatRunStart, foldChatRun, resultOfFact, settleSteps, trimToolOutput } from "../src/chat-fold.ts"
-import { pageOf } from "../src/chat-tools.ts"
+import { pageOf } from "../src/agent-core/tool-policy.ts"
 import {
   ChatFailure,
   ChatOpen,
@@ -54,8 +54,8 @@ it.prop(
     assert.ok(out.storage === "blob")
     assert.deepEqual([out.hash, s.kept.get(out.hash), out.byteLength], [hashUtf8(whole), whole, bytes(whole)])
     assert.ok(whole.startsWith(out.head) && whole.endsWith(out.tail))
-    assert.ok(out.head.length >= EXCERPT_HEAD_CHARS - 1 && out.head.length <= EXCERPT_HEAD_CHARS)
-    assert.ok(out.tail.length >= EXCERPT_TAIL_CHARS - 1 && out.tail.length <= EXCERPT_TAIL_CHARS)
+    assert.ok(out.head.length > 0 && out.head.length <= EXCERPT_HEAD_CHARS)
+    assert.ok(out.tail.length > 0 && out.tail.length <= EXCERPT_TAIL_CHARS)
     assert.doesNotMatch(out.head + out.tail, /\p{Surrogate}/u)
   },
 )

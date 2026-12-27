@@ -1,14 +1,29 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
-import { object, parseJsonText, text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import {
+  effectiveOptions,
+  object,
+  parseJsonText,
+  text,
+  type Message,
+  type Model,
+} from "@effect-tavern/provider/src/call.ts"
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
-import { narrativeDecoder } from "@effect-tavern/provider/src/deliver.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { traceUsage, type LoopStep, type ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
+import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs } from "@effect-tavern/provider/src/stream-timeout.ts"
+import { traceUsage, type LoopStep } from "@effect-tavern/provider/src/tool-events.ts"
 import { Effect, Result, Schema } from "effect"
-import { runAgent, type AgentEvent } from "../agent-core/index.ts"
-import { agentCompletion, agentTools, foldAgentEvent, observedStep, plusUsage } from "./agent-call.ts"
+import { DEFAULT_TOOL_EXEC_MS, runAgent, type AgentEvent } from "../agent-core/index.ts"
+import {
+  agentTools,
+  externalToolTraces,
+  foldAgentEvent,
+  makeTurnCas,
+  observedStep,
+  plusUsage,
+  type AgentStageOptions,
+} from "./agent-call.ts"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -126,6 +141,7 @@ export interface ModelServices {
   model: (phase: Phase, onExchange?: OnExchange) => Model
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
+  sessionId?: string | undefined
 }
 /** A pass that sends a whole scene (or a slice of it), which a moderated service may refuse for any of it: the turn's
  *  own node, and the branch before it. `asked`: the player asked for this run, bypassing ancestor cooldown (never a
@@ -138,7 +154,10 @@ export interface FullText {
   readonly scope?: "full" | "slice"
 }
 /** The calls of a story or of a capability run alone, on the models `ModelServices` binds. */
-export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelServices, backoff: BlockedBackoff) => {
+export const callsFor = (
+  { model: modelFor, decision: decisionFor, hat, sessionId }: ModelServices,
+  backoff: BlockedBackoff,
+) => {
   const configured = <A>(read: () => A) =>
     Effect.try({
       try: read,
@@ -322,12 +341,12 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       return v?.value
     })
 
-  /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
+  /** Native tool stages report the full AgentCore trace, including cancellation and nested decide usage. */
   const native = (
     emit: CallEmit,
     phase: Phase,
     messages: (model: Model) => Message[],
-    options: ToolLoopOptions,
+    options: AgentStageOptions,
     about?: CallAbout & {
       readonly narration?: Pick<CallRequest, "trace" | "window"> & {
         readonly deliveredText: () => string
@@ -361,22 +380,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const report = <A extends { status: string }>(out: A, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
           reported = true
-          const messages = [...(narration?.trace ?? [])]
-          for (const step of trace)
-            for (const call of step.calls) {
-              if (!call.name.startsWith("mcp__") || !call.result.detail) continue
-              const external = call.result.detail as NonNullable<import("../trace.ts").MessageTrace["external"]>
-              messages.push({
-                index: messages.length,
-                zone: "turn",
-                subzone: "context",
-                role: "tool",
-                contentKind: "text",
-                chars: 0,
-                spans: [],
-                external,
-              })
-            }
+          const messages = externalToolTraces(narration?.trace, trace)
           const deliveredText = out.status !== "completed" && narration?.deliveredText()
           yield* emit({
             kind: "call",
@@ -397,27 +401,11 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const sentByStep: CompiledCache[] = []
       const toolStarted = new Map<string, number>()
       const stepStarted = new Map<number, number>()
-      const complete = options.completion && "tool" in options.completion ? options.completion : undefined
-      const streamedField = complete?.streamTextField
-      const decodeDelivery = streamedField ? narrativeDecoder(streamedField) : undefined
-      let deliveryCall: string | undefined
       const context = yield* Effect.context<never>()
-      const completion = agentCompletion(options)
-      const sendDelivered = (chunk: string) => {
-        if (chunk && narration) Effect.runSyncWith(context)(narration.onText(chunk))
-      }
       const onEvent = (event: AgentEvent) => {
-        if (event.kind === "tool-input" && event.name === complete?.tool && streamedField)
-          deliveryCall ??= event.toolCallId
-        if (event.kind === "tool-input-delta") {
-          if (event.toolCallId === deliveryCall && decodeDelivery) sendDelivered(decodeDelivery(event.delta))
+        if (event.kind === "deliver-text" && event.text && narration) {
+          Effect.runSyncWith(context)(narration.onText(event.text))
           return
-        }
-        if (event.kind === "tool-call" && event.toolCallId === deliveryCall && streamedField) {
-          const whole =
-            event.input && typeof event.input === "object" ? Reflect.get(event.input, streamedField) : undefined
-          const delivered = narration?.deliveredText() ?? ""
-          if (typeof whole === "string" && whole.startsWith(delivered)) sendDelivered(whole.slice(delivered.length))
         }
         if (event.kind === "tool-start") toolStarted.set(event.toolCallId, Date.now())
         foldAgentEvent(event, trace, sentByStep, toolStarted, stepStarted)
@@ -430,6 +418,8 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const signal = new AbortController()
       if (options.stop?.stopped()) signal.abort()
       const { hat: _hat, ...agentModel } = M
+      const eff = effectiveOptions(M, options.call ?? {})
+      const cas = options.cas === false ? undefined : (options.cas ?? makeTurnCas())
       const agent = runAgent({
         snapshot: {
           role: options.call?.name ?? phase,
@@ -442,13 +432,19 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
             ...(options.budget.maxOutputTokens !== undefined && { maxOutputTokens: options.budget.maxOutputTokens }),
             ...(options.call?.effort !== undefined && { effort: options.call.effort }),
           },
-          completion,
+          completion: options.completion ?? { kind: "text" },
           budget: options.budget,
         },
+        ...(sessionId && { sessionId }),
+        ...(cas && { cas }),
+        llmFirstChunkMs: options.llmFirstChunkMs ?? defaultFirstChunkMs(eff.effort),
+        llmChunkIdleMs: options.llmChunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS,
+        defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
+        ...(options.stop?.waitMs && { waitMs: options.stop.waitMs }),
         step: observedStep((index, sent) => {
           sentByStep[index] = sent
           sending.onSend(sent)
-        }, options.budget.maxSteps),
+        }),
         onEvent,
         signal: signal.signal,
       })

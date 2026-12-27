@@ -198,6 +198,7 @@ export const makeSession = ({
   storyPolicy,
   lookupTools = () => lookupToolsOf(modelFor),
   revision,
+  sessionId,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -227,6 +228,7 @@ export const makeSession = ({
   /** Whether lookup's model can call tools, for a host that keeps the answer; none: asked of `model` at every plan. */
   lookupTools?: () => boolean
   revision?: RevisionClock
+  sessionId?: string
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
@@ -244,7 +246,7 @@ export const makeSession = ({
       A,
       story,
       derived,
-      { model: modelFor, decision: decisionFor, hat },
+      { model: modelFor, decision: decisionFor, hat, ...(sessionId && { sessionId }) },
       {
         external,
         evidence: contextPort,

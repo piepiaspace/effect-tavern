@@ -1,10 +1,11 @@
-import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
-import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
+import { CallCadenceRef, type CompiledCache } from "@effect-tavern/provider/src/cache.ts"
+import { effectiveOptions, type CallOptions, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
-import { deliveredStep } from "@effect-tavern/provider/src/tool-deliver.ts"
+import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs } from "@effect-tavern/provider/src/stream-timeout.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import { Cause, Effect, Exit, Option, Schema } from "effect"
 import {
+  DEFAULT_TOOL_EXEC_MS,
   providerStep,
   runAgent,
   type AgentCheckpoint,
@@ -12,7 +13,7 @@ import {
   type AgentTool,
 } from "./agent-core/index.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
-import { chatResult, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import { toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
 import { ChatQuestion, type ChatRunView, type ChatStreamEvent } from "./chat-protocol.ts"
 import type { ChatSettings, ChatTurn, ChatTurnStatus } from "./chat.ts"
 import type { ChatStore } from "./chat-store.ts"
@@ -151,16 +152,6 @@ export const runChatAgent = (spec: {
         ...request.snapshot.call,
         onSend: (compiled: CompiledCache) => tracker.sent(request.step, compiled.messages, compiled.breakpoints),
       }
-      if (request.snapshot.call.deliver === "tool")
-        return deliveredStep(
-          request.snapshot.model,
-          request.step,
-          request.messages,
-          call,
-          (messages) => tracker.sent(request.step, messages),
-          request.emit,
-          halt,
-        )
       return providerStep({ ...request, snapshot: { ...request.snapshot, call } }, halt)
     }
     const starts = new Map<number, number>()
@@ -237,13 +228,14 @@ export const runChatAgent = (spec: {
       ? {
           put: (text: string) =>
             Effect.sync(() => {
-              const hash = ObjectId.make(hashUtf8(text))
-              p.blobs.set(hash, text)
+              const hash = hashUtf8(text)
+              bodies.keepOutput(hash, text)
               return hash
             }),
           read: (hash: string) => Effect.sync(() => bodies.read(ObjectId.make(hash))),
         }
       : undefined
+    const effective = effectiveOptions(p.model, p.options)
     const runOptions = {
       snapshot,
       ...(p.sessionId && { sessionId: p.sessionId }),
@@ -251,7 +243,9 @@ export const runChatAgent = (spec: {
       ...(cas && { cas }),
       checkpointStore,
       onEvent,
-      rewriteResult: chatResult({ put: bodies.keepOutput }),
+      llmFirstChunkMs: defaultFirstChunkMs(effective.effort),
+      llmChunkIdleMs: DEFAULT_CHUNK_IDLE_MS,
+      defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
       revalidate: (slot: import("./agent-core/index.ts").AgentToolSlot) =>
         Effect.sync(() => {
           const current = spec.settings()
@@ -354,7 +348,7 @@ export const runChatAgent = (spec: {
           Effect.andThen(Effect.never),
         ),
       ),
-    )
+    ).pipe(Effect.provideService(CallCadenceRef, "session"))
     if (Exit.isSuccess(exit) || signal.stopped()) return
     const found = Cause.findErrorOption(exit.cause)
     if (found._tag === "None") {

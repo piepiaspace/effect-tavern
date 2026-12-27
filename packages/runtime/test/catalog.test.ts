@@ -1,7 +1,12 @@
 // The catalog (catalog/): one list of operations, every surface derived from it, every call through one guard.
 import { describe, expect, it } from "@effect/vitest"
-import { runTool } from "@effect-tavern/provider/src/tools.ts"
+import type { LoopTool, ToolContext } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Exit, Fiber, Ref, Schema } from "effect"
+
+const runTool = (tool: LoopTool, input: unknown, context: ToolContext) => {
+  const out = tool.execute(input, context)
+  return Effect.isEffect(out) ? out : Effect.promise(() => out)
+}
 import { CapabilityError } from "../src/capabilities/env.ts"
 import type { ScopePreset } from "../src/catalog/authorize.ts"
 import {

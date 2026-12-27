@@ -1,8 +1,13 @@
 // Agent chat tools adapt the chat catalog to checkpointed execution. Human questions return a planned suspension so
 // AgentCore can persist the pending turn before the host publishes it.
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { jsonTool, loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import { jsonTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema, Context } from "effect"
+import {
+  DEFAULT_EXTERNAL_TOOL_EXEC_MS,
+  DEFAULT_EXTERNAL_TOOL_IDLE_MS,
+  DEFAULT_TOOL_EXEC_MS,
+} from "./agent-core/budget.ts"
 import type { AgentTool, AgentToolExecution } from "./agent-core/types.ts"
 import type { ForeignTool } from "./external-mcp.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
@@ -16,7 +21,6 @@ import { wireToolName } from "./catalog/op.ts"
 import { canonicalJson } from "./storage.ts"
 import { hashUtf8 } from "./storage.ts"
 import type { ChatCatalog } from "./chat-tools.ts"
-import { readOutputTool } from "./chat-tools.ts"
 import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
 import {
   ChatAnswer,
@@ -60,14 +64,6 @@ export const chatAgentToolSurfaceFingerprint = (ops: readonly GuardedOp<unknown>
         .sort((a, b) => a.name.localeCompare(b.name)),
     }),
   )
-
-const asAgentTool = (tool: LoopTool): AgentTool => ({
-  description: tool.description,
-  inputSchema: tool.inputSchema,
-  ...(tool.timeoutMs !== undefined && { timeoutMs: tool.timeoutMs }),
-  ...(tool.probe !== undefined && { probe: tool.probe }),
-  execute: (input, context) => tool.execute(input, context),
-})
 
 const toQuestion = (request: ApprovalRequest, toolCallId: string): ChatQuestionType => ({
   kind: "approval",
@@ -160,6 +156,7 @@ const approvalAgentTool = (
   }
   return {
     description: op.description,
+    execMs: DEFAULT_TOOL_EXEC_MS,
     inputSchema: jsonTool({
       description: op.description,
       inputSchema: toolInputSchema(op),
@@ -232,6 +229,8 @@ const foreignAgentTool = (
   }
   return {
     description: untrustedForModel(title + " " + (foreign.tool.description ?? ""), 4096),
+    execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
+    idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
     inputSchema: jsonTool({
       description: title,
       inputSchema: inlineToolRefs(foreign.tool.inputSchema),
@@ -298,7 +297,8 @@ export interface ChatAgentToolsSpec {
   readonly bodies: ChatBodies
 }
 
-/** Tools for AgentCore. `ask_user` and scope approvals return suspensions that the runner checkpoints before publish. */
+/** Tools for AgentCore. `ask_user` and scope approvals return suspensions that the runner checkpoints before publish.
+ *  `read_output` is injected uniformly by AgentCore's frozen snapshot whenever a `BlobCasPort` is provided. */
 export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly<Record<string, AgentTool>>> => {
   const services = spec.catalog?.services ?? (Context.empty() as Context.Context<unknown>)
   const catalog = Object.fromEntries(
@@ -307,6 +307,5 @@ export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly
   const external = Object.fromEntries(
     spec.foreign.map((foreign) => [foreign.wire, foreignAgentTool(foreign, spec, services)]),
   )
-  const read = asAgentTool(readOutputTool(spec.bodies.read))
-  return Effect.succeed({ ...catalog, ...external, ["read_output"]: read, [ASK_USER]: askUserAgentTool() })
+  return Effect.succeed({ ...catalog, ...external, [ASK_USER]: askUserAgentTool() })
 }

@@ -12,11 +12,9 @@ import { join } from "node:path"
 import { Effect, Schema, Stream } from "effect"
 import { CallCadenceRef, zoned } from "../src/cache.ts"
 import { object, stream, text, type Message, type Model } from "../src/call.ts"
-import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
+import { streamStep } from "../src/tool-step.ts"
 import { loopTool } from "../src/tools.ts"
 import { capabilities, compile, listModels, type Connection, type Trace } from "../src/connection.ts"
-
-const loop = (...run: Parameters<typeof runToolLoop>) => drainToolLoop(runToolLoop(...run))
 
 const deckledKey = (): string | undefined => {
   try {
@@ -128,26 +126,21 @@ const program = Effect.gen(function* () {
   assert.ok(arr.some((p) => p.type === "text-delta" && p.text.length > 0))
   const fin = arr.find((p) => p.type === "finish")
   assert.ok(fin && fin.type === "finish" && (fin.totalUsage.outputTokens ?? 0) > 0)
-  // 7. native multi-step tools: the model must obtain a host-only value before completing.
-  const stage = yield* loop(
-    m,
-    [user("Call read_secret first, then pass its returned secret to finish. Do not guess it.")],
+  // 7. single-step native tool wire: model emits a tool call on the real Anthropic Messages API.
+  const step = yield* streamStep(
     {
+      model: m,
+      step: 0,
+      messages: [user("Call read_secret now.")],
       tools: {
         read_secret: loopTool(Schema.Struct({}), "Read the secret", async () => ({ ok: true, value: "river-729" })),
-        finish: loopTool(Schema.Struct({ secret: Schema.String }), "Finish with the secret", async ({ secret }) =>
-          secret === "river-729"
-            ? { ok: true, value: secret }
-            : { ok: false, code: "wrong_secret", message: "Read the secret first" },
-        ),
       },
-      completion: { tool: "finish" },
-      budget: { maxSteps: 4, maxOutputTokens: 300, timeoutMs: 30000 },
-      call: { effort: "off" },
+      call: { effort: "off", maxOutputTokens: 300 },
     },
+    () => {},
+    new AbortController().signal,
   )
-  assert.equal(stage.status, "completed")
-  assert.ok(stage.trace.some((s) => s.calls.some((c) => c.name === "read_secret" && c.result.ok)))
+  assert.ok(step.toolCalls.some((c) => c.toolName === "read_secret"))
 
   console.log(`anthropic ok (${traces.length} requests, all ${[...new Set(traces.map((t) => t.status))].join("/")})`)
 })

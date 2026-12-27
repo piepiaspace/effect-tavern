@@ -1,20 +1,16 @@
-// A tool loop on the Anthropic wire, its cache read off the request bodies (#348 Cut 4): an offstage-shaped document
-// (a short static head, tens of thousands of chars of reference, the stage's input) driven 8 steps against a double
-// that caches as the vendor documents it (anthropic-cache-double.ts). Its probe is a probe, as the real lookup and dream
-// loops' run_code is. Each step after the first must carry a breakpoint at or after the end of what the step before sent,
-// and so read it; the last step reads the whole prefix the step before wrote and writes none, since no step reads after
-// it; under `oneshot` nothing is written.
+// AgentCore on the Anthropic wire, its cache read off the request bodies (#348/#379): an offstage-shaped document
+// driven 8 steps against the Anthropic cache double. Every step after the first carries rolling breakpoints via
+// `cache.ts` `markLoopBreakpoints`; the last step reads the whole prefix and writes none; `oneshot` and `off` write none.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Effect, Schema } from "effect"
-import { CallCadenceRef, zoned, type CacheMode, type CallCadence } from "../src/cache.ts"
-import type { Message } from "../src/call.ts"
-import { bind } from "../src/connection.ts"
-import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
-import { loopTool } from "../src/tools.ts"
-import { anthropicCacheDouble, blocksOf, breakpointsOf } from "./anthropic-cache-double.ts"
-
-const settle = (...run: Parameters<typeof runToolLoop>) => drainToolLoop(runToolLoop(...run))
+import { CallCadenceRef, zoned, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { bind } from "@effect-tavern/provider/src/connection.ts"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
+import { anthropicCacheDouble, blocksOf, breakpointsOf } from "../../provider/test/anthropic-cache-double.ts"
+import { providerStep, runAgent, type AgentEvent } from "../src/agent-core/index.ts"
+import { agentTools } from "../src/pipeline/agent-call.ts"
 
 const STEPS = 8
 const reference = Array.from(
@@ -27,7 +23,7 @@ const document: Message[] = [
   { role: "user", content: "<input>Look around.</input>\n\nProbe what you need, then finish." },
 ]
 
-const loop = (cadence: CallCadence, cache?: CacheMode) => {
+const runLoop = (cadence: CallCadence, cache?: CacheMode) => {
   const wire = anthropicCacheDouble((_body, i) => ({
     content: [
       i < STEPS - 1
@@ -47,26 +43,37 @@ const loop = (cadence: CallCadence, cache?: CacheMode) => {
     },
     { fetch: wire.fetch },
   )
+  const stepEnds: Array<Extract<AgentEvent, { kind: "step-end" }>> = []
   return Effect.runPromise(
-    settle(model, document, {
-      tools: {
-        probe: {
-          ...loopTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
+    runAgent({
+      snapshot: {
+        role: "stage-cache",
+        model,
+        messages: document,
+        tools: agentTools({
+          probe: {
+            ...loopTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
+              ok: true,
+              value: `${key}: ${"the lamp by the door is lit; ".repeat(12)}`,
+            })),
+            probe: true,
+          },
+          finish: loopTool(Schema.Struct({ summary: Schema.String }), "Finish", async ({ summary }) => ({
             ok: true,
-            value: `${key}: ${"the lamp by the door is lit; ".repeat(12)}`,
+            value: summary,
           })),
-          probe: true,
-        },
-        finish: loopTool(Schema.Struct({ summary: Schema.String }), "Finish", async ({ summary }) => ({
-          ok: true,
-          value: summary,
-        })),
+        }),
+        call: { effort: "off" },
+        cacheKey: { toolChoice: "auto", effort: "off" },
+        completion: { kind: "tool", tool: "finish", explorationSteps: STEPS - 1 },
+        budget: { maxSteps: STEPS },
       },
-      completion: { tool: "finish" },
-      budget: { maxSteps: STEPS },
-      call: { effort: "off" },
+      step: providerStep,
+      onEvent: (event) => {
+        if (event.kind === "step-end") stepEnds.push(event)
+      },
     }).pipe(Effect.provideService(CallCadenceRef, cadence)),
-  ).then((out) => ({ out, ...wire }))
+  ).then((out) => ({ out, stepEnds, ...wire }))
 }
 
 for (const [cadence, cache] of [
@@ -75,7 +82,7 @@ for (const [cadence, cache] of [
   ["session", "1h"],
 ] as const)
   test(`a ${cadence} loop${cache ? ` (${cache})` : ""}: every step reads the prefix the step before wrote`, async () => {
-    const { out, bodies, usages } = await loop(cadence, cache)
+    const { out, stepEnds, bodies, usages } = await runLoop(cadence, cache)
     assert.equal(out.status, "completed")
     assert.equal(bodies.length, STEPS)
     for (let n = 1; n < STEPS; n++) {
@@ -85,12 +92,10 @@ for (const [cadence, cache] of [
         marks.some((m) => m.at >= sentBefore - 1),
         `step ${n}: breakpoints at ${marks.map((m) => m.at).join(",")}, the step before sent ${sentBefore} blocks`,
       )
-      // what is not read from the cache is only what this step added: the reference is never paid for again
       assert.ok(usages[n].cacheRead > 0, `step ${n}: ${JSON.stringify(usages[n])}`)
       assert.ok(usages[n].input < 400, `step ${n}: ${JSON.stringify(usages[n])}`)
-      assert.equal(out.trace[n].usage?.cacheRead, usages[n].cacheRead)
+      assert.equal(stepEnds[n]?.result.usage.cacheRead, usages[n].cacheRead)
     }
-    // every step but the last writes the end of what it sent; the last reads all the step before sent and writes nothing
     const last = STEPS - 1
     const whole = (u: (typeof usages)[number]) => u.input + u.cacheRead + u.cacheWrite
     for (let n = 0; n < last; n++) assert.ok(usages[n].cacheWrite > 0, `step ${n}: ${JSON.stringify(usages[n])}`)
@@ -99,7 +104,6 @@ for (const [cadence, cache] of [
     const sentBefore = blocksOf(bodies[last - 1]).length
     assert.ok(breakpointsOf(bodies[last]).every((m) => m.at < sentBefore))
     assert.deepEqual(bodies[last].tools, bodies[0].tools)
-    // the head keeps the connection's TTL in a session, and the rest the short one
     const ttls = breakpointsOf(bodies[STEPS - 1]).map((m) => m.ttl)
     assert.deepEqual(ttls[0], cadence === "session" && cache === "1h" ? "1h" : "5m")
     assert.ok(ttls.slice(1).every((t) => t === "5m"))
@@ -131,7 +135,7 @@ test("the double misses as the vendor does: a tool changed misses everything, a 
 })
 
 test("a oneshot loop writes no breakpoint", async () => {
-  const { out, bodies, usages } = await loop("oneshot")
+  const { out, bodies, usages } = await runLoop("oneshot")
   assert.equal(out.status, "completed")
   assert.equal(bodies.length, STEPS)
   for (const body of bodies) assert.doesNotMatch(JSON.stringify(body), /cache_control/)
@@ -139,6 +143,6 @@ test("a oneshot loop writes no breakpoint", async () => {
 })
 
 test("the connection's off beats a burst", async () => {
-  const { bodies } = await loop("burst", "off")
+  const { bodies } = await runLoop("burst", "off")
   for (const body of bodies) assert.doesNotMatch(JSON.stringify(body), /cache_control/)
 })

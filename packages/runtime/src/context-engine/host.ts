@@ -3,6 +3,7 @@ import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide
 import { type LoopTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema, Semaphore } from "effect"
+import { DEFAULT_TOOL_EXEC_MS } from "../agent-core/budget.ts"
 import { NodeId } from "../ids.ts"
 import { loreSearchLimit } from "../context-search.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
@@ -319,8 +320,7 @@ export const createRunCodeTool = <T>({
         }
       }
       if (raw["kind"] === "inspect") {
-        const finalizeReserve = (ctx as typeof ctx & { finalizeReserve?: boolean }).finalizeReserve
-        if (finalizeReserve)
+        if (ctx.finalizeReserve)
           return {
             ok: false as const,
             code: "finalize_only",
@@ -361,5 +361,5 @@ export const createRunCodeTool = <T>({
   })
   // `code_run` can inspect or commit. It is a probe unless its result matches the stage's alternate completion
   // predicate (`isRunCodeCommit`), so the Finalize Reserve prompt and runner keep the inspect path closed.
-  return { ...tool, probe: true }
+  return { ...tool, probe: true, execMs: DEFAULT_TOOL_EXEC_MS }
 }

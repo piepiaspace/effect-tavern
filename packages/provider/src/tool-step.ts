@@ -1,6 +1,6 @@
-// One model request of a tool loop (tool-loop.ts), streamed: its text and reasoning told as they arrive, each tool call
-// told when it opens and again when its arguments are whole, and what the request came to once it ends. A stop aborts
-// the request and the drain runs on to ai-sdk's `abort` part (drain.ts); what had streamed by then is the step's reply.
+// One pure stateless model step, streamed: its text and reasoning told as they arrive, each tool call told when it
+// opens and again when its arguments are whole, and what the request came to once it ends. A stop aborts the request
+// and the drain runs on to ai-sdk's `abort` part (drain.ts); what had streamed by then is the step's reply.
 import { streamText, type AssistantModelMessage, type ToolSet } from "ai"
 import { Effect } from "effect"
 import { cacheFor } from "./cache.ts"
@@ -17,9 +17,8 @@ import {
   type Part,
 } from "./call.ts"
 import { drain } from "./drain.ts"
-import { modelError, type ModelError } from "./fault.ts"
-import type { Usage } from "./fault.ts"
-import { readFault } from "./fault.ts"
+import { modelError, type ModelError, type Usage, readFault } from "./fault.ts"
+import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs, makeClockWatchdog, type StreamTimeout } from "./stream-timeout.ts"
 import type { LoopTool } from "./tools.ts"
 import { promptCacheKey } from "./transform.ts"
 
@@ -70,10 +69,8 @@ export interface StepRequest {
   readonly tools: Readonly<Record<string, LoopTool>>
   /** AgentCore freezes these across steps. */
   readonly call: CallOptions
-  readonly timeout?: { readonly firstChunkMs?: number; readonly chunkIdleMs?: number }
+  readonly timeout?: StreamTimeout
   readonly sessionId?: string
-  /** Internal guard for the single cache-off 400 fallback. */
-  readonly cacheFallbackAttempted?: boolean
 }
 
 export type StepToolCall = {
@@ -166,161 +163,160 @@ const streamStepOnce = (
   emit: (event: StepEvent) => void,
   halt: AbortSignal,
 ): Effect.Effect<Streamed, ModelError> =>
-  Effect.tryPromise({
-    try: async (interrupt): Promise<Streamed> => {
-      const { model, step } = request
-      const ac = new AbortController()
-      const abort = () => ac.abort()
-      interrupt.addEventListener("abort", abort, { once: true })
-      halt.addEventListener("abort", abort, { once: true })
-      if (halt.aborted) ac.abort()
-      const parts: Live[] = []
-      const at = new Map<string, number>() // stream block id → part
-      let partial = ""
-      let aborted = false
-      let timer: ReturnType<typeof setTimeout> | undefined
-      let timeoutFailure: Error | undefined
-      const clearTimer = () => {
-        if (timer !== undefined) clearTimeout(timer)
-        timer = undefined
-      }
-      const armTimer = (ms: number | undefined, label: string) => {
-        clearTimer()
-        if (ms === undefined || ms <= 0) return
-        timer = setTimeout(() => {
-          timeoutFailure = new Error(`model stream ${label} timeout after ${ms}ms`)
-          ac.abort()
-        }, ms)
-      }
-      armTimer(request.timeout?.firstChunkMs, "first chunk")
-      const stopped = (): Streamed => {
-        model.exchange?.finish(partial)
-        return {
-          stopped: true,
-          response: cut(parts),
-          toolCalls: [],
-          finishReason: "stopped",
-          usage: ZERO,
-          text: partial,
+  Effect.flatMap(makeClockWatchdog(), (watchdog) =>
+    Effect.tryPromise({
+      try: async (interrupt): Promise<Streamed> => {
+        const { model, step } = request
+        const ac = new AbortController()
+        const abort = () => ac.abort()
+        interrupt.addEventListener("abort", abort, { once: true })
+        halt.addEventListener("abort", abort, { once: true })
+        if (halt.aborted) ac.abort()
+        const parts: Live[] = []
+        const at = new Map<string, number>() // stream block id → part
+        let partial = ""
+        let aborted = false
+        let timeoutFailure: Error | undefined
+        const arm = (ms: number | undefined, label: string) => {
+          watchdog.arm(ms, () => {
+            timeoutFailure = new Error(`model stream ${label} timeout after ${ms}ms`)
+            ac.abort()
+          })
         }
-      }
-      const open = (id: string, part: Live): number => {
-        const i = parts.push(part) - 1
-        at.set(id, i)
-        return i
-      }
-      const reasoning = trackReasoning(step, parts, at, emit)
-      const r = streamText({
-        model: model.model,
-        abortSignal: ac.signal,
-        // the failure reaches the drain as an error part; ai-sdk's default prints the whole error to the console
-        onError: () => {},
-        includeRawChunks: !!model.exchange,
-        maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget or the trace
-        messages: request.messages,
-        ...(request.tools && { tools: request.tools }),
-        ...request.call,
-        onChunk: ({ chunk }) => {
-          if (
-            chunk.type !== "text-delta" &&
-            chunk.type !== "reasoning-start" &&
-            chunk.type !== "reasoning-delta" &&
-            chunk.type !== "reasoning-end" &&
-            chunk.type !== "tool-input-start" &&
-            chunk.type !== "tool-input-delta" &&
-            chunk.type !== "tool-input-end" &&
-            chunk.type !== "tool-call"
-          )
-            return
-          armTimer(request.timeout?.chunkIdleMs, "chunk idle")
-        },
-      })
-      let failure: unknown
-      try {
-        const failed = await drain(r.fullStream as AsyncIterable<Part>, {
-          error: (error, raw) => {
-            failure = observedError(error, model.exchange, partial, raw)
-            return true
-          },
-          part: (p) => {
-            switch (p.type) {
-              case "text-delta": {
-                if (p.text === "") return
-                const i = at.get(p.id) ?? open(p.id, { type: "text", text: "" })
-                ;(parts[i] as Extract<Live, { type: "text" }>).text += p.text
-                partial += p.text
-                return emit({ kind: "text", step, part: i, text: p.text })
-              }
-              case "reasoning-start":
-              case "reasoning-end":
-                return reasoning(p.id, "", p.providerMetadata, p.type === "reasoning-end")
-              case "reasoning-delta":
-                return reasoning(p.id, p.text, p.providerMetadata)
-              case "tool-input-start": {
-                const i = open(p.id, { type: "tool-call", toolCallId: p.id, toolName: p.toolName })
-                return emit({ kind: "tool-input", step, part: i, toolCallId: p.id, name: p.toolName })
-              }
-              case "tool-input-delta": {
-                const part = at.get(p.id)
-                if (part === undefined) return
-                return emit({ kind: "tool-input-delta", step, part, toolCallId: p.id, delta: p.delta })
-              }
-              case "tool-call": {
-                const known = at.get(p.toolCallId)
-                const i =
-                  known ?? open(p.toolCallId, { type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName })
-                if (known === undefined)
-                  emit({ kind: "tool-input", step, part: i, toolCallId: p.toolCallId, name: p.toolName })
-                ;(parts[i] as Extract<Live, { type: "tool-call" }>).input = p.input
-                return emit({
-                  kind: "tool-call",
-                  step,
-                  part: i,
-                  toolCallId: p.toolCallId,
-                  name: p.toolName,
-                  input: p.input,
-                })
-              }
-              case "abort":
-                aborted = true
-                return
-              default:
-                return
-            }
+        arm(request.timeout?.firstChunkMs, "first chunk")
+        const stopped = (): Streamed => {
+          model.exchange?.finish(partial)
+          return {
+            stopped: true,
+            response: cut(parts),
+            toolCalls: [],
+            finishReason: "stopped",
+            usage: ZERO,
+            text: partial,
+          }
+        }
+        const open = (id: string, part: Live): number => {
+          const i = parts.push(part) - 1
+          at.set(id, i)
+          return i
+        }
+        const reasoning = trackReasoning(step, parts, at, emit)
+        const r = streamText({
+          model: model.model,
+          abortSignal: ac.signal,
+          // the failure reaches the drain as an error part; ai-sdk's default prints the whole error to the console
+          onError: () => {},
+          includeRawChunks: !!model.exchange,
+          maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget or the trace
+          messages: request.messages,
+          ...(request.tools && { tools: request.tools }),
+          ...request.call,
+          onChunk: ({ chunk }) => {
+            if (
+              chunk.type !== "text-delta" &&
+              chunk.type !== "reasoning-start" &&
+              chunk.type !== "reasoning-delta" &&
+              chunk.type !== "reasoning-end" &&
+              chunk.type !== "tool-input-start" &&
+              chunk.type !== "tool-input-delta" &&
+              chunk.type !== "tool-input-end" &&
+              chunk.type !== "tool-call"
+            )
+              return
+            arm(request.timeout?.chunkIdleMs, "chunk idle")
           },
         })
-        clearTimer()
-        if (timeoutFailure) throw timeoutFailure
-        if (failed) throw failure
-        if (aborted) return stopped()
-        const [messages, toolCalls, finishReason, rawFinishReason, used] = await Promise.all([
-          r.responseMessages,
-          r.toolCalls,
-          r.finishReason,
-          r.rawFinishReason,
-          r.usage,
-        ])
-        model.exchange?.finish(replyText(messages))
-        return {
-          stopped: false,
-          response: messages,
-          toolCalls,
-          finishReason,
-          rawFinishReason,
-          usage: usage(used),
-          text: partial,
+        let failure: unknown
+        try {
+          const failed = await drain(r.fullStream as AsyncIterable<Part>, {
+            error: (error, raw) => {
+              failure = observedError(error, model.exchange, partial, raw)
+              return true
+            },
+            part: (p) => {
+              switch (p.type) {
+                case "text-delta": {
+                  if (p.text === "") return
+                  const i = at.get(p.id) ?? open(p.id, { type: "text", text: "" })
+                  ;(parts[i] as Extract<Live, { type: "text" }>).text += p.text
+                  partial += p.text
+                  return emit({ kind: "text", step, part: i, text: p.text })
+                }
+                case "reasoning-start":
+                case "reasoning-end":
+                  return reasoning(p.id, "", p.providerMetadata, p.type === "reasoning-end")
+                case "reasoning-delta":
+                  return reasoning(p.id, p.text, p.providerMetadata)
+                case "tool-input-start": {
+                  const i = open(p.id, { type: "tool-call", toolCallId: p.id, toolName: p.toolName })
+                  return emit({ kind: "tool-input", step, part: i, toolCallId: p.id, name: p.toolName })
+                }
+                case "tool-input-delta": {
+                  const part = at.get(p.id)
+                  if (part === undefined) return
+                  return emit({ kind: "tool-input-delta", step, part, toolCallId: p.id, delta: p.delta })
+                }
+                case "tool-call": {
+                  const known = at.get(p.toolCallId)
+                  const i =
+                    known ?? open(p.toolCallId, { type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName })
+                  if (known === undefined)
+                    emit({ kind: "tool-input", step, part: i, toolCallId: p.toolCallId, name: p.toolName })
+                  ;(parts[i] as Extract<Live, { type: "tool-call" }>).input = p.input
+                  return emit({
+                    kind: "tool-call",
+                    step,
+                    part: i,
+                    toolCallId: p.toolCallId,
+                    name: p.toolName,
+                    input: p.input,
+                  })
+                }
+                case "abort":
+                  aborted = true
+                  return
+                default:
+                  return
+              }
+            },
+          })
+          watchdog.clear()
+          if (timeoutFailure) throw timeoutFailure
+          if (failed) throw failure
+          if (aborted) return stopped()
+          const [messages, toolCalls, finishReason, rawFinishReason, used] = await Promise.all([
+            r.responseMessages,
+            r.toolCalls,
+            r.finishReason,
+            r.rawFinishReason,
+            r.usage,
+          ])
+          model.exchange?.finish(replyText(messages))
+          return {
+            stopped: false,
+            response: messages,
+            toolCalls,
+            finishReason,
+            rawFinishReason,
+            usage: usage(used),
+            text: partial,
+          }
+        } catch (e) {
+          watchdog.clear()
+          // a stop wins over whatever the abort it caused surfaced as
+          if (halt.aborted) return stopped()
+          throw timeoutFailure
+            ? observedError(timeoutFailure, model.exchange, partial)
+            : (failure ?? observedError(e, model.exchange, partial))
+        } finally {
+          watchdog.clear()
+          interrupt.removeEventListener("abort", abort)
+          halt.removeEventListener("abort", abort)
         }
-      } catch (e) {
-        clearTimer()
-        // a stop wins over whatever the abort it caused surfaced as
-        if (halt.aborted) return stopped()
-        throw timeoutFailure
-          ? observedError(timeoutFailure, model.exchange, partial)
-          : (failure ?? observedError(e, model.exchange, partial))
-      }
-    },
-    catch: modelError,
-  })
+      },
+      catch: modelError,
+    }),
+  )
 
 /** A pure single-model step. One unsupported Anthropic cache-breakpoint 400 retries the identical call with cache off. */
 const cacheUnsupported = new WeakSet<Model>()
@@ -375,6 +371,10 @@ export const streamStep = (
               }
             : {}),
         }
+        const timeout: StreamTimeout = {
+          firstChunkMs: request.timeout?.firstChunkMs ?? defaultFirstChunkMs(effective.effort),
+          chunkIdleMs: request.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS,
+        }
         return yield* streamStepOnce(
           {
             model: request.model,
@@ -382,7 +382,7 @@ export const streamStep = (
             messages,
             tools: Object.keys(declarations).length ? declarations : undefined,
             call,
-            timeout: request.timeout,
+            timeout,
           },
           emit,
           halt,
@@ -391,7 +391,6 @@ export const streamStep = (
     return run(cacheUnsupported.has(request.model)).pipe(
       Effect.catch((error) => {
         const fallback =
-          !request.cacheFallbackAttempted &&
           request.model.format === "anthropic" &&
           hadBreakpoints &&
           readFault(error).reason === "invalid-request" &&

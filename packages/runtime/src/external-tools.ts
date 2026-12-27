@@ -10,6 +10,7 @@ import {
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { type Context, Effect } from "effect"
+import { DEFAULT_EXTERNAL_TOOL_EXEC_MS, DEFAULT_EXTERNAL_TOOL_IDLE_MS } from "./agent-core/budget.ts"
 import { authorizeAndAudit, type CallContext } from "./catalog/authorize.ts"
 import { untrustedForModel } from "./catalog/untrusted.ts"
 import { inlineToolRefs } from "./partial-json-schema.ts"
@@ -25,6 +26,8 @@ export const foreignLoopTool = (
   return jsonTool({
     description: untrustedForModel(title + " " + (f.tool.description ?? ""), 4096),
     inputSchema: inlineToolRefs(f.tool.inputSchema),
+    execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
+    idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
     execute: (input, { toolCallId }) => {
       const work = Effect.suspend(() => f.call(input, lease))
       const result = chat

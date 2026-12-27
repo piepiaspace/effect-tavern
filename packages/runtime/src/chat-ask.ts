@@ -1,8 +1,5 @@
-import { loopTool } from "@effect-tavern/provider/src/tools.ts"
-import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { Effect, Option, Schema } from "effect"
+import { Schema } from "effect"
 import { ChoiceQuestion, type ChatAnswer, type ChatQuestion } from "./chat-protocol.ts"
-import type { ChatSignal } from "./chat-tools.ts"
 
 export const ASK_USER = "ask_user"
 const distinct = (items: readonly { id: string }[]) => new Set(items.map((item) => item.id)).size === items.length
@@ -32,17 +29,3 @@ export const acceptsAnswer = (q: ChatQuestion, a: ChatAnswer) => {
     })
   )
 }
-
-export const askUser = (ask: ChatSignal["ask"]) =>
-  loopTool(
-    AskInput,
-    "Ask the player 1–4 questions when their preferences would change your next step. Give distinct item and option ids. Mark recommended options and allow multiple selections with multiSelect when appropriate. The player can always write a free-text answer or dismiss the questions.",
-    ({ items }, { toolCallId }) =>
-      ask({ kind: "choice", toolCallId, items }).pipe(
-        Effect.map((reply): ToolResult =>
-          Option.isSome(reply) && reply.value.kind === "choice"
-            ? { ok: true, value: reply.value }
-            : { ok: false, code: "unavailable", message: "Nobody is available to answer." },
-        ),
-      ),
-  )

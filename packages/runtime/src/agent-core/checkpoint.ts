@@ -9,7 +9,7 @@ export const argsFingerprint = (input: unknown): string => bytesToHex(sha256(utf
 export const serializableCheckpoint = (checkpoint: AgentCheckpoint): AgentCheckpoint =>
   JSON.parse(JSON.stringify(checkpoint)) as AgentCheckpoint
 
-/** Message history is already in the chat call trace. Persist only suspension state, then rehydrate from that call. */
+/** Message history is already in the chat call trace. Persist only suspension state + zone boundaries, then rehydrate. */
 export const persistedCheckpoint = (checkpoint: AgentCheckpoint) => ({
   runId: checkpoint.runId,
   generation: checkpoint.generation,
@@ -18,4 +18,5 @@ export const persistedCheckpoint = (checkpoint: AgentCheckpoint) => ({
   slots: checkpoint.slots,
   queuedSteering: checkpoint.queuedSteering,
   queuedFollowUp: checkpoint.queuedFollowUp,
+  ...(checkpoint.zoneBounds && { zoneBounds: checkpoint.zoneBounds }),
 })

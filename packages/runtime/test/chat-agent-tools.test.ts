@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
+import { makeReadOutputTool } from "../src/agent-core/tool-policy.ts"
 import { chatBodies } from "../src/attachment-cas.ts"
 import { chatAgentTools } from "../src/chat-agent-tools.ts"
 import type { AgentResolution } from "../src/agent-core/types.ts"
@@ -58,15 +59,18 @@ it("ask_user plans suspension and consumes a validated answer on resume", async 
   })
 })
 
-it("read_output remains an ordinary AgentTool", async () => {
+it("read_output is owned solely by AgentCore's ToolResultPolicy CAS surface", async () => {
   const surface = await Effect.runPromise(tools())
-  const read = surface.read_output
-  assert.ok(read)
+  assert.equal(surface.read_output, undefined)
+  const read = makeReadOutputTool({
+    put: () => Effect.succeed("0".repeat(64)),
+    read: () => Effect.succeed(undefined),
+  })
   assert.equal(typeof read.execute, "function")
   const output = await evaluate(read.execute({ hash: "000000000000000000000000" }, context("read-1")))
   assert.deepEqual(output, {
     ok: false,
     code: "not_found",
-    message: "no output or attachment is kept under 000000000000000000000000 in this conversation",
+    message: "No output or attachment is kept under 000000000000000000000000.",
   })
 })

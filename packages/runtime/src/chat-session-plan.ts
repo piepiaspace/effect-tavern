@@ -1,5 +1,5 @@
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
-import { uncompileCache } from "@effect-tavern/provider/src/cache.ts"
+import { applyZoneBounds, uncompileCache } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import {
   chatSamplingDefaults,
@@ -138,7 +138,7 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
       throw new Rejected({ message: `node ${node.id}: the suspended response is not in its call trace` })
     checkpoint = {
       ...checkpoint,
-      messagesBeforeSealedResponse: uncompileCache(last.msgs),
+      messagesBeforeSealedResponse: applyZoneBounds(uncompileCache(last.msgs), checkpoint.zoneBounds),
       sealedAssistantResponse: last.out as Message[],
     }
   }

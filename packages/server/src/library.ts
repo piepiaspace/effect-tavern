@@ -239,6 +239,7 @@ export const library = ({
       storyPolicy: () => readStory().policy,
       lookupTools: conn.lookupTools,
       revision: clocks.of(id),
+      sessionId: upstream,
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })
     const title = () => {

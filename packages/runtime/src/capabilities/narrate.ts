@@ -136,8 +136,10 @@ export const executeNarrate = (
             ),
           }),
         })
+      const worn = M.hat === undefined ? undefined : router.hat(M.hat)
       const document = assembleNarrate({
         ...prompt,
+        hat: worn,
         execution: "agent",
         wire: { format: M.format, reasoningBack: M.reasoningBack },
       })
@@ -155,8 +157,13 @@ export const executeNarrate = (
             () => document.messages,
             {
               tools: { ...stageTools("narrate", view), ...external, deliver },
-              completion: { tool: "deliver", streamTextField: "text" },
-              budget: { maxSteps: 8, maxStepInputTokens: 131072, maxTotalInputTokens: 524288, timeoutMs: 300000 },
+              completion: { kind: "tool", tool: "deliver", explorationSteps: 7, streamTextField: "text" },
+              budget: {
+                maxSteps: 8,
+                maxStepInputTokens: 131072,
+                maxTotalInputTokens: 524288,
+                maxActiveComputeMs: 300_000,
+              },
               call: { name: "narrate" },
             },
             {

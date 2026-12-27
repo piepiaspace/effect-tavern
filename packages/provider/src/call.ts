@@ -1,5 +1,5 @@
 // Single model calls as Effects. Interrupting the fiber aborts the HTTP request.
-// Structured stages: `object`. Narrate: `text` or `stream`. Multi-step native tool runs live in tool-loop.ts.
+// Structured stages: `object`. Narrate: `text` or `stream`. Multi-step native tool runs live in runtime/agent-core.
 import {
   NoObjectGeneratedError,
   Output,
@@ -31,15 +31,24 @@ import {
 } from "./deliver.ts"
 import { ModelError, modelError, Usage } from "./fault.ts"
 import { wire } from "./messages.ts"
+import {
+  DEFAULT_CHUNK_IDLE_MS,
+  defaultFirstChunkMs,
+  defaultRequestMs,
+  isActivityChunk,
+  makeClockWatchdog,
+  withRequestTimeout,
+  type StreamTimeout,
+} from "./stream-timeout.ts"
 import type { Format } from "./url.ts"
 
 export type Message = ModelMessage
 export type Part = TextStreamPart<Record<string, never>>
 
 export * from "./deliver.ts"
+import { effortOptions, geminiThreshold, type Effort } from "./effort.ts"
+export { effortOptions, geminiThreshold, type Effort } from "./effort.ts"
 export type DeliverMode = "text" | "tool"
-
-export type Effort = "off" | "low" | "medium" | "high" | "max"
 export interface CallOptions extends SendOptions {
   /** Stage name; goes out as the schema name on `object` and is what a fake or a trace sees. */
   name?: string
@@ -55,64 +64,13 @@ export interface CallOptions extends SendOptions {
   providerOptions?: Record<string, Record<string, unknown>>
   /** Sampling knobs exactly as a caller set them (free chat's run settings); an unset knob is never sent. */
   sampling?: Sampling
+  /** Orthogonal stream/request timeouts (Effect-Clock backed; overrides defaults for this call). */
+  timeout?: StreamTimeout
 }
 export interface Sampling {
   temperature?: number
   topP?: number
   stopSequences?: readonly string[]
-}
-
-const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
-const GEMINI_1_RE = /(^|[/.])gemini-1(?:[.-]|$)/i
-const GEMINI_2_RE = /(^|[/.])gemini-2(?:[.-]|$)/i
-const GEMINI_PRE2_RE = /(^|[/.])gemini-pro(?:-vision)?$/i
-const GEMINI_ROBOTICS_15_RE = /(^|[/.])gemini-robotics-er-1\.5(?:[.-]|$)/i
-const GEMINI_ANY_RE = /(^|[/.])gemini-/i
-
-const usesGemini3ThinkingLevel = (modelId: string): boolean =>
-  GEMINI_ANY_RE.test(modelId) &&
-  !GEMINI_1_RE.test(modelId) &&
-  !GEMINI_2_RE.test(modelId) &&
-  !GEMINI_PRE2_RE.test(modelId) &&
-  !GEMINI_ROBOTICS_15_RE.test(modelId) &&
-  !/gemini-3-pro-image/i.test(modelId)
-
-const geminiThinkingConfig = (effort: Effort, modelId?: string): Record<string, unknown> => {
-  const includeThoughts = effort !== "off"
-  if (modelId !== undefined && usesGemini3ThinkingLevel(modelId)) {
-    const thinkingLevel = effort === "off" ? "low" : effort === "max" ? "high" : effort
-    return { thinkingLevel, includeThoughts }
-  }
-  let budget = GEMINI_BUDGET[effort]
-  if (modelId !== undefined && GEMINI_2_RE.test(modelId)) {
-    const min = /2\.5-pro/i.test(modelId) ? 128 : 0
-    const max = /2\.5-pro/i.test(modelId) ? 32768 : 24576
-    budget = Math.min(max, Math.max(min, budget))
-  }
-  return { thinkingBudget: budget, includeThoughts }
-}
-
-// Deckled's reasoning-effort table, cut to three formats. `off` is only sent where the format has an off value.
-export const effortOptions = (
-  format: Format,
-  effort: Effort,
-  modelId?: string,
-): Record<string, Record<string, unknown>> => {
-  switch (format) {
-    case "anthropic":
-      return {
-        anthropic:
-          effort === "off"
-            ? { thinking: { type: "disabled" } }
-            : { thinking: { type: "adaptive", display: "summarized" }, effort: effort === "max" ? "max" : effort },
-      }
-    case "gemini":
-      return {
-        google: { thinkingConfig: geminiThinkingConfig(effort, modelId) },
-      }
-    case "openai-compatible":
-      return effort === "off" ? {} : { compat: { reasoningEffort: effort } }
-  }
 }
 
 /** Effect Schema as an ai-sdk schema: Standard Schema for validation plus Standard JSON Schema for the wire. */
@@ -136,17 +94,6 @@ const mergeProviderOptions = (
   }
   return out
 }
-
-/** The safety threshold a gemini call sends for the four adjustable harm categories (the driver's `threshold` is
- *  shorthand for the wire's `safetySettings`, the upstream `HarmBlockThreshold` enum passed through; the Developer API
- *  and Vertex declare the same enum). `OFF` turns the adjustable filter off: nothing blocked, no ratings returned. It is
- *  the upstream's own default on the Developer API for Gemini 2.5 and later, and sending it also covers the channels
- *  and older models whose default still blocks (Vertex names `BLOCK_MEDIUM_AND_ABOVE`). `BLOCK_NONE` keeps the
- *  classifiers running and returns their scores without blocking; it is sent only to the 1.x generation, which
- *  predates `OFF`. Neither value touches the protections no setting adjusts (`PROHIBITED_CONTENT`, `SPII`). A caller's
- *  `providerOptions.google` overrides it; a refusal is never retried under another threshold. */
-export const geminiThreshold = (modelId?: string): "OFF" | "BLOCK_NONE" =>
-  modelId !== undefined && (GEMINI_1_RE.test(modelId) || GEMINI_PRE2_RE.test(modelId)) ? "BLOCK_NONE" : "OFF"
 
 /** The SDK call's settings; `off`: the call writes no cache (`CompiledCache.off`), which Gemini is told in its body. */
 export const settings = (format: Format, o: CallOptions, modelId?: string, off?: boolean) => ({
@@ -429,106 +376,111 @@ export const object = <S extends ObjectSchema>(
   messages: readonly Message[],
   o: CallOptions = {},
 ) =>
-  Effect.flatMap(cacheFor(m, messages, o), (cache) => {
+  Effect.flatMap(Effect.all([cacheFor(m, messages, o), makeClockWatchdog()]), ([cache, watchdog]) => {
     let partial: string | undefined
     return Effect.tryPromise({
-      try: async (abortSignal) => {
+      try: (outerSignal) => {
         const eff = effectiveOptions(m, o)
-        const modelId = modelIdOf(m.model)
-        const wired = wireForModel(m, cache.messages)
-        const cached = objectSchemaOf(schema)
-        const { output, decode } = cached
-        const spy = spyGenerate(m.model)
-        const toolMode = m.structured === "tool"
-        const toolName = eff.name || "structured_output"
+        const limitMs = eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
+          const modelId = modelIdOf(m.model)
+          const wired = wireForModel(m, cache.messages)
+          const cached = objectSchemaOf(schema)
+          const { output, decode } = cached
+          const spy = spyGenerate(m.model)
+          const toolMode = m.structured === "tool"
+          const toolName = eff.name || "structured_output"
 
-        // openai-compatible: gateways often enforce strict JSON Schema (`required` = all keys) even when `strict: false`.
-        // `compatStrictSchema` maps optional keys to nullable required keys on the wire and strips synthetic nulls on decode.
-        const compat = !toolMode && m.format === "openai-compatible"
-        const jsonOnly = compat && m.structured === "json"
-        const wireOutput = compat && !jsonOnly ? (cached.strict ??= compatStrictSchema(output)) : output
-        const callOpts = compat
-          ? {
-              ...eff,
-              providerOptions: {
-                ...eff.providerOptions,
-                compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
-              },
-            }
-          : eff
-        const requestMessages = jsonOnly
-          ? [
-              ...wired,
-              {
-                role: "system" as const,
-                content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
-              },
-            ]
-          : wired
-        const fail = (
-          fin: string,
-          rawFin: string | undefined,
-          used: Usage | undefined,
-          cause?: unknown,
-          detail?: string,
-        ) => failStructured(fin, rawFin, modelId, used, partial, cause, detail)
-        const tools: ToolSet = { [toolName]: { description: "Return the structured output.", inputSchema: output } }
-        let result: Awaited<ReturnType<typeof generateText>>
-        try {
-          result = await generateText({
-            model: spy.model,
-            messages: requestMessages,
-            abortSignal,
-            ...(toolMode
-              ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
-              : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
-            ...settings(m.format, callOpts, modelId, cache.off),
-          })
-        } catch (err) {
-          if (toolMode && ToolChoiceViolationError.isInstance(err)) {
-            const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
-            partial = extracted.text || undefined
-            if (finishReason === "content-filter" || !extracted.text.trim())
-              throw fail(finishReason, rawFinishReason, used, err)
-            const value = await decode(parseJsonText(extracted.text)).catch((e) => {
-              throw fail(finishReason, rawFinishReason, used, e, e instanceof Error ? e.message : String(e))
+          // openai-compatible: gateways often enforce strict JSON Schema (`required` = all keys) even when `strict: false`.
+          // `compatStrictSchema` maps optional keys to nullable required keys on the wire and strips synthetic nulls on decode.
+          const compat = !toolMode && m.format === "openai-compatible"
+          const jsonOnly = compat && m.structured === "json"
+          const wireOutput = compat && !jsonOnly ? (cached.strict ??= compatStrictSchema(output)) : output
+          const callOpts = compat
+            ? {
+                ...eff,
+                providerOptions: {
+                  ...eff.providerOptions,
+                  compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
+                },
+              }
+            : eff
+          const requestMessages = jsonOnly
+            ? [
+                ...wired,
+                {
+                  role: "system" as const,
+                  content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
+                },
+              ]
+            : wired
+          const fail = (
+            fin: string,
+            rawFin: string | undefined,
+            used: Usage | undefined,
+            cause?: unknown,
+            detail?: string,
+          ) => failStructured(fin, rawFin, modelId, used, partial, cause, detail)
+          const tools: ToolSet = { [toolName]: { description: "Return the structured output.", inputSchema: output } }
+          let result: Awaited<ReturnType<typeof generateText>>
+          try {
+            result = await generateText({
+              model: spy.model,
+              messages: requestMessages,
+              abortSignal,
+              ...(toolMode
+                ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
+                : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
+              ...settings(m.format, callOpts, modelId, cache.off),
             })
-            m.exchange?.finish(extracted.text)
-            return { value, usage: used, finishReason, rawFinishReason }
+          } catch (err) {
+            const timeoutFailure = timedOut()
+            if (timeoutFailure) throw timeoutFailure
+            if (toolMode && ToolChoiceViolationError.isInstance(err)) {
+              const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
+              partial = extracted.text || undefined
+              if (finishReason === "content-filter" || !extracted.text.trim())
+                throw fail(finishReason, rawFinishReason, used, err)
+              const value = await decode(parseJsonText(extracted.text)).catch((e) => {
+                throw fail(finishReason, rawFinishReason, used, e, e instanceof Error ? e.message : String(e))
+              })
+              m.exchange?.finish(extracted.text)
+              return { value, usage: used, finishReason, rawFinishReason }
+            }
+            if (!toolMode && NoObjectGeneratedError.isInstance(err)) {
+              const fin = spy.last()
+              partial = err.text || undefined
+              throw fail(fin?.unified ?? err.finishReason ?? "other", fin?.raw, fin?.usage, err, err.message)
+            }
+            throw err
           }
-          if (!toolMode && NoObjectGeneratedError.isInstance(err)) {
-            const fin = spy.last()
-            partial = err.text || undefined
-            throw fail(fin?.unified ?? err.finishReason ?? "other", fin?.raw, fin?.usage, err, err.message)
-          }
-          throw err
-        }
 
-        const body = replyText(result.response.messages)
-        const used = usage(result.usage)
-        partial = body || undefined
-        if (result.finishReason === "content-filter") throw fail(result.finishReason, result.rawFinishReason, used)
-        let value: S["Type"] | undefined
-        try {
-          if (toolMode) {
-            const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
-            if (call !== undefined) {
-              if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
-              value = await decode(typeof call.input === "string" ? parseJsonText(call.input) : call.input)
-            } else if (result.text.trim()) value = await decode(parseJsonText(result.text))
-          } else value = result.output
-        } catch (err) {
-          throw fail(
-            result.finishReason,
-            result.rawFinishReason,
-            used,
-            err,
-            err instanceof Error ? err.message : String(err),
-          )
-        }
-        if (value === undefined) throw fail(result.finishReason, result.rawFinishReason, used)
-        m.exchange?.finish(body)
-        return { value, usage: used, finishReason: result.finishReason, rawFinishReason: result.rawFinishReason }
+          const body = replyText(result.response.messages)
+          const used = usage(result.usage)
+          partial = body || undefined
+          if (result.finishReason === "content-filter") throw fail(result.finishReason, result.rawFinishReason, used)
+          let value: S["Type"] | undefined
+          try {
+            if (toolMode) {
+              const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
+              if (call !== undefined) {
+                if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
+                value = await decode(typeof call.input === "string" ? parseJsonText(call.input) : call.input)
+              } else if (result.text.trim()) value = await decode(parseJsonText(result.text))
+            } else value = result.output
+          } catch (err) {
+            throw fail(
+              result.finishReason,
+              result.rawFinishReason,
+              used,
+              err,
+              err instanceof Error ? err.message : String(err),
+            )
+          }
+          if (value === undefined) throw fail(result.finishReason, result.rawFinishReason, used)
+          m.exchange?.finish(body)
+          return { value, usage: used, finishReason: result.finishReason, rawFinishReason: result.rawFinishReason }
+        })
       },
       catch: (e) => observedError(e, m.exchange, partial),
     })
@@ -665,35 +617,41 @@ const buildNarrativeReply = (
 }
 
 export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.flatMap(cacheFor(m, messages, o), (cache) =>
+  Effect.flatMap(Effect.all([cacheFor(m, messages, o), makeClockWatchdog()]), ([cache, watchdog]) =>
     Effect.tryPromise({
-      try: async (abortSignal) => {
-        const { modelId, tool, call } = prepareNarrative(m, cache.messages, o, cache.off)
-        const spy = tool ? spyGenerate(m.model) : undefined
-        try {
-          const r = await generateText({ model: spy ? spy.model : m.model, abortSignal, ...call })
-          const body = replyText(r.response.messages)
-          const reply = buildNarrativeReply(
-            r.response.messages,
-            r.usage,
-            r.finishReason,
-            r.rawFinishReason,
-            r.text,
-            r.toolCalls,
-            tool,
-            modelId,
-            { fallbackPartial: body || undefined },
-          )
-          m.exchange?.finish(body)
-          return { ...reply, reasoning: r.reasoningText }
-        } catch (err) {
-          if (tool && ToolChoiceViolationError.isInstance(err)) {
-            const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
-            m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
-            return { ...extracted, usage: used, finishReason, rawFinishReason }
+      try: (outerSignal) => {
+        const eff = effectiveOptions(m, o)
+        const limitMs = eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
+          const { modelId, tool, call } = prepareNarrative(m, cache.messages, o, cache.off)
+          const spy = tool ? spyGenerate(m.model) : undefined
+          try {
+            const r = await generateText({ model: spy ? spy.model : m.model, abortSignal, ...call })
+            const body = replyText(r.response.messages)
+            const reply = buildNarrativeReply(
+              r.response.messages,
+              r.usage,
+              r.finishReason,
+              r.rawFinishReason,
+              r.text,
+              r.toolCalls,
+              tool,
+              modelId,
+              { fallbackPartial: body || undefined },
+            )
+            m.exchange?.finish(body)
+            return { ...reply, reasoning: r.reasoningText }
+          } catch (err) {
+            const timeoutFailure = timedOut()
+            if (timeoutFailure) throw timeoutFailure
+            if (tool && ToolChoiceViolationError.isInstance(err)) {
+              const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
+              m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
+              return { ...extracted, usage: used, finishReason, rawFinishReason }
+            }
+            throw err
           }
-          throw err
-        }
+        })
       },
       catch: (e) => observedError(e, m.exchange),
     }),
@@ -703,15 +661,27 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
  *  what `text` would have returned, resolved once `parts` is drained. Interrupting `parts` aborts the request, and the
  *  drain runs on to the `abort` part (drain.ts), which is dropped. */
 export const streamed = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  cacheFor(m, messages, o).pipe(
-    Effect.flatMap((cache) =>
-      Effect.try({ try: () => prepareNarrative(m, cache.messages, o, cache.off), catch: modelError }),
+  Effect.all([cacheFor(m, messages, o), makeClockWatchdog()]).pipe(
+    Effect.flatMap(([cache, watchdog]) =>
+      Effect.try({
+        try: () => ({ ...prepareNarrative(m, cache.messages, o, cache.off), eff: effectiveOptions(m, o), watchdog }),
+        catch: modelError,
+      }),
     ),
-    Effect.map(({ modelId, tool, call }) => {
+    Effect.map(({ modelId, tool, call, eff, watchdog }) => {
       const ac = new AbortController()
+      const firstChunkMs = eff.timeout?.firstChunkMs ?? defaultFirstChunkMs(eff.effort)
+      const chunkIdleMs = eff.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS
+      let timeoutFailure: Error | undefined
+      const arm = (ms: number | undefined, label: string) =>
+        watchdog.arm(ms, () => {
+          timeoutFailure = new Error(`model stream ${label} timeout after ${ms}ms`)
+          ac.abort()
+        })
       // Start only after parts owns the abort finalizer. An interruption can win before the stream opens.
-      const start = () =>
-        streamText({
+      const start = () => {
+        arm(firstChunkMs, "first chunk")
+        return streamText({
           model: m.model,
           abortSignal: ac.signal,
           // the failure reaches the caller as the stream's error part; ai-sdk's default here prints the whole error
@@ -719,7 +689,11 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
           onError: () => {},
           includeRawChunks: !!m.exchange,
           ...call,
+          onChunk: ({ chunk }) => {
+            if (isActivityChunk(chunk.type)) arm(chunkIdleMs, "chunk idle")
+          },
         })
+      }
       let request: ReturnType<typeof start> | undefined
       const decodedByCall = new Map<string, string>()
       let violationFinishReason: FinishReason | undefined
@@ -730,7 +704,13 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
             let partial = ""
             const decoders = new Map<string, (delta: string) => string>()
             const emit = (part: Part) => Queue.offerUnsafe(queue, part)
-            yield* Effect.addFinalizer(() => Effect.sync(() => (m.exchange?.finish(partial), ac.abort())))
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                watchdog.clear()
+                m.exchange?.finish(partial)
+                ac.abort()
+              }),
+            )
             yield* Effect.promise(async () => {
               try {
                 const r = (request ??= start())
@@ -740,7 +720,10 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                       violationFinishReason = error.finishReason
                       return false
                     }
-                    Queue.failCauseUnsafe(queue, Cause.fail(observedError(error, m.exchange, partial, raw)))
+                    Queue.failCauseUnsafe(
+                      queue,
+                      Cause.fail(observedError(timeoutFailure ?? error, m.exchange, partial, raw)),
+                    )
                     return true
                   },
                   part: (p) => {
@@ -787,7 +770,10 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                         return
                     }
                     if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
-                    if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
+                    if (p.type === "finish" || p.type === "abort") {
+                      watchdog.clear()
+                      m.exchange?.finish(partial)
+                    }
                     if (p.type === "finish" || p.type === "finish-step") {
                       emit({
                         ...p,
@@ -802,9 +788,13 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                     if (p.type !== "abort") emit(p)
                   },
                 })
-                if (!failed) Queue.endUnsafe(queue)
+                watchdog.clear()
+                if (timeoutFailure)
+                  Queue.failCauseUnsafe(queue, Cause.fail(observedError(timeoutFailure, m.exchange, partial)))
+                else if (!failed) Queue.endUnsafe(queue)
               } catch (e) {
-                Queue.failCauseUnsafe(queue, Cause.fail(observedError(e, m.exchange, partial)))
+                watchdog.clear()
+                Queue.failCauseUnsafe(queue, Cause.fail(observedError(timeoutFailure ?? e, m.exchange, partial)))
               }
             })
           }),

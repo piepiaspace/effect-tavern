@@ -1,4 +1,5 @@
-// A structured stage settles exactly once. Its terminal tool acknowledges the commit, never echoes the payload.
+// A structured stage settles exactly once through AgentCore (Exploration -> Finalize Reserve). Its terminal tool
+// acknowledges the commit, never echoes the payload.
 import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
@@ -16,12 +17,12 @@ import {
 export type CommitCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 
-const foreground = { stepTimeoutMs: 60_000, timeoutMs: 90_000, maxTotalOutputTokens: 8_192 }
+const foreground = { maxActiveComputeMs: 90_000, maxTotalOutputTokens: 8_192 }
 const stageBudget = (slot: ModelRouteSlot): ToolLoopBudget => ({
   maxStepInputTokens: 131_072,
   maxTotalInputTokens: 524_288,
   ...(slot === "direct"
-    ? { maxSteps: 8, stepTimeoutMs: 120_000, timeoutMs: 300_000, maxTotalOutputTokens: 24_576 }
+    ? { maxSteps: 8, maxActiveComputeMs: 300_000, maxTotalOutputTokens: 24_576 }
     : { ...foreground, maxSteps: slot === "record" ? 3 : 4 }),
 })
 
@@ -60,14 +61,21 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
     const stage = spec.stage ?? (spec.slot === "direct" ? "dream" : spec.slot)
     const external = (yield* ExternalStageToolsRef)[stage]
     const around = yield* CallCadenceRef
+    const budget = { ...stageBudget(spec.slot), ...spec.budget }
+    const explorationSteps = Math.max(0, (budget.maxSteps ?? 4) - 1)
     const outcome = yield* router
       .native(
         spec.slot,
         spec.messages,
         {
           tools: { ...spec.tools, ...external, commit },
-          completion: { tool: "commit", ...(spec.also && { also: spec.also }) },
-          budget: { ...stageBudget(spec.slot), ...spec.budget },
+          completion: {
+            kind: "tool",
+            tool: "commit",
+            explorationSteps,
+            ...(spec.also && { also: spec.also }),
+          },
+          budget,
           call: { name: spec.slot },
         },
         spec.about,

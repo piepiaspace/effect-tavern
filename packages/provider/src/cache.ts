@@ -117,6 +117,51 @@ export const uncompileCache = (messages: readonly ModelMessage[]): ModelMessage[
     return { ...message, providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined }
   })
 
+/** Mark the rolling prefix breakpoints for one multi-step request: the end of what the previous step sent (read back
+ *  now) and, unless this is the final step, the end of what this step sends (read by the next step). Existing caller
+ *  marks (`static` / `prefix`) stand intact. */
+export const markLoopBreakpoints = (
+  messages: readonly ModelMessage[],
+  sentEnd: number,
+  isLastStep: boolean,
+): ModelMessage[] =>
+  messages.map((m, i) =>
+    i === sentEnd || (!isLastStep && i === messages.length - 1) ? zoned(m, zoneOf(m) ?? "prefix") : m,
+  )
+
+/** Persisted zone indices so a cold-resumed run restores the original static/prefix cache boundaries on `last.msgs`. */
+export interface ZoneBounds {
+  readonly staticEnd?: number
+  readonly prefixEnd?: number
+  readonly sentEnd?: number
+}
+
+export const extractZoneBounds = (messages: readonly ModelMessage[], sentEnd?: number): ZoneBounds | undefined => {
+  let staticEnd: number | undefined
+  let prefixEnd: number | undefined
+  for (let i = 0; i < messages.length; i++) {
+    const zone = zoneOf(messages[i])
+    if (zone === "static") staticEnd = i
+    else if (zone === "prefix") prefixEnd = i
+  }
+  const hasSent = sentEnd !== undefined && sentEnd >= 0
+  if (staticEnd === undefined && prefixEnd === undefined && !hasSent) return undefined
+  return {
+    ...(staticEnd !== undefined && { staticEnd }),
+    ...(prefixEnd !== undefined && { prefixEnd }),
+    ...(hasSent && { sentEnd }),
+  }
+}
+
+export const applyZoneBounds = (messages: readonly ModelMessage[], bounds?: ZoneBounds): ModelMessage[] => {
+  if (!bounds) return [...messages]
+  return messages.map((m, i) => {
+    if (i === bounds.staticEnd) return zoned(m, "static")
+    if (i === bounds.prefixEnd) return zoned(m, "prefix")
+    return m
+  })
+}
+
 /** A call's cache under the cadence it runs in: every provider call compiles its document through here, and hands what
  *  it compiled to its caller's `onSend` (call.ts `CallOptions`), which is what the harness shows of the call.
  *  `model`: the bound connection. */

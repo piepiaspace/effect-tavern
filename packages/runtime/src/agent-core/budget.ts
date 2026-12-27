@@ -1,8 +1,12 @@
-import { asSchema, type ToolSet } from "ai"
-import type { Message } from "./call.ts"
-import { tokens, tokenUnits } from "./tokens.ts"
-import type { BudgetExhaustedReason, ToolLoopBudget } from "./tool-events.ts"
-import { toolResultOutput, type ToolResult } from "./tool-result.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { tokens, tokenUnits } from "@effect-tavern/provider/src/tokens.ts"
+import type { BudgetExhaustedReason, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
+import { toolJsonSchema, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import type { AgentTool } from "./types.ts"
+
+export const DEFAULT_TOOL_EXEC_MS = 30_000
+export const DEFAULT_EXTERNAL_TOOL_EXEC_MS = 180_000
+export const DEFAULT_EXTERNAL_TOOL_IDLE_MS = 120_000
 
 const messageTokenUnits = new WeakMap<Message, number>()
 
@@ -26,14 +30,25 @@ export const messagesTokens = (messages: readonly Message[]): number => {
   return Math.round(units / 20)
 }
 
-/** The schemas are stable across the run. Resolve and count them once, only for runs budgeting their input. */
-export const inputGuard = async (budget: ToolLoopBudget, tools?: ToolSet) => {
+/** Validate that every defined numeric budget cap is a positive safe integer. */
+export const validateBudget = (budget: ToolLoopBudget): void => {
+  for (const [key, value] of Object.entries(budget)) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
+      throw new Error(`${key} must be a positive safe integer`)
+  }
+}
+
+/** Tool schemas are frozen across the run. Resolve and count them once, only for runs budgeting their input. */
+export const inputGuard = async (
+  budget: ToolLoopBudget,
+  tools?: Readonly<Record<string, Pick<AgentTool, "description" | "inputSchema">>>,
+) => {
   const { maxStepInputTokens, maxTotalInputTokens } = budget
   const definitions = await Promise.all(
     Object.entries(tools ?? {}).map(async ([name, tool]) => ({
       name,
       description: tool.description,
-      inputSchema: await asSchema(tool.inputSchema).jsonSchema,
+      inputSchema: await toolJsonSchema(tool.inputSchema as LoopTool["inputSchema"]),
     })),
   )
   const overhead = definitions.length ? tokens(JSON.stringify(definitions)) : 0
@@ -44,9 +59,3 @@ export const inputGuard = async (budget: ToolLoopBudget, tools?: ToolSet) => {
     return undefined
   }
 }
-
-const encoder = new TextEncoder()
-export const checkedResult = (result: ToolResult, limit = 16_384): ToolResult =>
-  encoder.encode(toolResultOutput(result).value).byteLength > limit
-    ? { ok: false, code: "result_too_large", message: `Tool result exceeds ${limit} bytes. Request a smaller result.` }
-    : result

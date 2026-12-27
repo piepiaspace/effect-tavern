@@ -1,7 +1,12 @@
 import { it } from "@effect/vitest"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
-import { runTool } from "@effect-tavern/provider/src/tools.ts"
+import type { LoopTool, ToolContext } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Fiber, Schema } from "effect"
+
+const runTool = (tool: LoopTool, input: unknown, context: ToolContext) => {
+  const out = tool.execute(input, context)
+  return Effect.isEffect(out) ? out : Effect.promise(() => out)
+}
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import { ExternalStageToolsRef, ModelRouter } from "../src/capabilities/env.ts"

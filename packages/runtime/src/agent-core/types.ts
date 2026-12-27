@@ -1,9 +1,16 @@
+import type { ZoneBounds } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolCallRequest, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import type { StepEvent, StepToolCall, Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import type { ToolContext } from "@effect-tavern/provider/src/tools.ts"
+import type { ToolContext, ToolProgressUpdate } from "@effect-tavern/provider/src/tools.ts"
 import type { Effect } from "effect"
+import { Schema } from "effect"
+
+export class AgentProtocolError extends Schema.TaggedError<AgentProtocolError>()("tavern/AgentProtocolError", {
+  message: Schema.String,
+}) {}
 
 /** The keys that affect a multi-step provider prefix are frozen for one invocation. */
 export interface InvocationSnapshot {
@@ -78,6 +85,8 @@ export interface AgentCheckpoint {
   readonly slots: readonly AgentToolSlot[]
   readonly queuedSteering: readonly Message[]
   readonly queuedFollowUp: readonly Message[]
+  /** Original static/prefix/sentEnd zone indices so cold resume preserves prefix cache hits. */
+  readonly zoneBounds?: ZoneBounds
 }
 
 export type AgentResolution =
@@ -102,13 +111,7 @@ export interface AgentCheckpointStore {
   settle(checkpoint: AgentCheckpoint, outcome: AgentOutcome): Effect.Effect<void, unknown>
 }
 
-export interface ToolProgress {
-  readonly label?: string
-  readonly current?: number
-  readonly total?: number
-  readonly deltaText?: string
-  readonly parentToolCallId?: string
-}
+export type ToolProgress = ToolProgressUpdate
 
 export type CompletionContract =
   | { readonly kind: "text" }
@@ -119,6 +122,8 @@ export type CompletionContract =
       /** Number of ordinary exploration requests before the one reserve request. */
       readonly explorationSteps: number
       readonly isComplete?: (result: ToolResult) => result is Extract<ToolResult, { ok: true }>
+      /** Decode this field as the terminal tool streams, locking out all companion calls. */
+      readonly streamTextField?: string
     }
 
 export interface AgentStepRequest {
@@ -140,6 +145,7 @@ export interface BlobCasPort {
 export type AgentEvent =
   | { readonly kind: "step-start"; readonly step: number; readonly messages: readonly Message[] }
   | StepEvent
+  | { readonly kind: "deliver-text"; readonly step: number; readonly text: string }
   | { readonly kind: "step-end"; readonly step: number; readonly result: Streamed }
   | { readonly kind: "suspended"; readonly checkpoint: AgentCheckpoint }
   | { readonly kind: "tool-start"; readonly step: number; readonly toolCallId: string; readonly name: string }
@@ -155,25 +161,22 @@ export type AgentEvent =
       readonly toolCallId: string
       readonly name: string
       readonly result: ToolResult
+      readonly replayed?: boolean
+      readonly ms?: number
       readonly waitMs?: number
     }
 
-export type AgentOutcome<Out = unknown> =
-  | { readonly status: "completed"; readonly value: Out; readonly messages: readonly Message[]; readonly steps: number }
-  | { readonly status: "did_not_commit"; readonly messages: readonly Message[]; readonly steps: number }
-  | { readonly status: "stopped"; readonly messages: readonly Message[]; readonly steps: number }
-  | {
-      readonly status: "suspended"
-      readonly checkpoint: AgentCheckpoint
-      readonly messages: readonly Message[]
-      readonly steps: number
-    }
-  | {
-      readonly status: "budget_exhausted"
-      readonly reason: string
-      readonly messages: readonly Message[]
-      readonly steps: number
-    }
+export type AgentOutcome<Out = unknown> = {
+  readonly messages: readonly Message[]
+  readonly steps: number
+  readonly usage: Usage
+} & (
+  | { readonly status: "completed"; readonly value: Out }
+  | { readonly status: "did_not_commit" }
+  | { readonly status: "stopped" }
+  | { readonly status: "suspended"; readonly checkpoint: AgentCheckpoint }
+  | { readonly status: "budget_exhausted"; readonly reason: string }
+)
 
 export interface AgentRunnerOptions {
   readonly snapshot: InvocationSnapshot
@@ -183,16 +186,17 @@ export interface AgentRunnerOptions {
   readonly onEvent?: (event: AgentEvent) => void
   readonly llmFirstChunkMs?: number
   readonly llmChunkIdleMs?: number
+  /** Active compute ceiling (model + tool execution, strictly excluding human waitMs). */
+  readonly maxActiveComputeMs?: number
+  /** Default per-tool hard execution ceiling when a tool does not declare its own `execMs` / `timeoutMs`. */
+  readonly defaultToolExecMs?: number
+  /** Cumulative human wait clock for inline tools (subtracted from active compute and per-call ms). */
+  readonly waitMs?: () => number
   readonly signal?: AbortSignal
   readonly mailbox?: AgentMailbox
   readonly runId?: string
   readonly checkpointStore?: AgentCheckpointStore
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
-  /** Caller-specific persisted result shape, applied before the shared inline/CAS policy. */
-  readonly rewriteResult?: (
-    result: ToolResult,
-    call: { readonly step: number; readonly toolCallId: string; readonly name: string; readonly input: unknown },
-  ) => Effect.Effect<ToolResult, unknown>
   /** Revalidate latest permission scope before an approved suspended call runs. */
   readonly revalidate?: (slot: AgentToolSlot) => Effect.Effect<boolean, unknown>
 }

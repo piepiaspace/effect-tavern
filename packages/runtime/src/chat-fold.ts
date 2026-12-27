@@ -146,17 +146,35 @@ export interface BlobSink {
 const lone = /\p{Surrogate}/gu
 /** Text a content hash can name: an unpaired surrogate (no UTF-8 has one) as U+FFFD. */
 export const wellFormed = (s: string): string => s.replace(lone, "\uFFFD")
+/** The first `n` characters, aligned to a line boundary in the second half when present and never splitting a surrogate pair. */
+export const alignedHeadEnd = (text: string, limit: number): number => {
+  let end = Math.min(limit, text.length)
+  if (end < text.length) {
+    const lineEnd = text.lastIndexOf("\n", end)
+    if (lineEnd > Math.floor(end / 2)) end = lineEnd
+    if (end > 0 && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--
+  }
+  return end
+}
+
+/** The last `keep` characters, aligned to a line boundary in the first half when present and never splitting a surrogate pair. */
+export const alignedTailStart = (text: string, keep: number): number => {
+  let start = Math.max(0, text.length - keep)
+  if (start > 0) {
+    const lineStart = text.indexOf("\n", start)
+    if (lineStart >= 0 && lineStart < start + Math.floor(keep / 2)) start = lineStart + 1
+    if (start < text.length && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++
+  }
+  return start
+}
+
 /** The first `n` characters, a surrogate pair never split. */
 export const head = (s: string, n: number) =>
   /[\uD800-\uDBFF]/.test(s[n - 1] ?? "") ? s.slice(0, n - 1) : s.slice(0, n)
-/** The last `n` characters, a surrogate pair never split. */
-const tail = (s: string, n: number) => {
-  const from = Math.max(0, s.length - n)
-  return /[\uDC00-\uDFFF]/.test(s[from] ?? "") ? s.slice(from + 1) : s.slice(from)
-}
 
 /** A tool's output as it is kept: inline up to `INLINE_TOOL_RESULT_BYTES` of UTF-8 (a string as itself, any other value
- *  as indented JSON), else whole in the blob sink and, on the node, its head and tail with its size and hash. */
+ *  as indented JSON), else whole in the blob sink and, on the node, its line/code-point-aligned head and tail with its
+ *  size and hash. */
 export const trimToolOutput = (value: Schema.Json, sink: BlobSink): ToolOutputPayload => {
   const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2)
   const text = wellFormed(raw)
@@ -169,8 +187,8 @@ export const trimToolOutput = (value: Schema.Json, sink: BlobSink): ToolOutputPa
     hash,
     byteLength,
     totalLines: text.split("\n").length,
-    head: head(text, EXCERPT_HEAD_CHARS),
-    tail: tail(text, EXCERPT_TAIL_CHARS),
+    head: text.slice(0, alignedHeadEnd(text, EXCERPT_HEAD_CHARS)),
+    tail: text.slice(alignedTailStart(text, EXCERPT_TAIL_CHARS)),
   }
 }
 
