@@ -31,6 +31,24 @@ const leftOut = (o: Obj): string => {
   return `${[label, id].filter(Boolean).join(" ")} · ${str(at<OmittedItem>(o, "reason")) ?? "?"}`
 }
 
+const requestLines = (c: CallView): string[] => {
+  if (c.prefix) {
+    const p = c.prefix
+    if (p.diverged) {
+      return [
+        `    request (prefix diverged at #${p.shared + 1}; step ${p.ofStep} had ${p.prevCount})`,
+        ...(p.delta.text ? block(p.delta, "      ") : []),
+      ]
+    }
+    if (p.added === 0) return [`    request (same ${p.shared} messages as step ${p.ofStep})`]
+    return [
+      `    request (+${p.added} after ${p.shared} carried from step ${p.ofStep})`,
+      ...(p.delta.text ? block(p.delta, "      ") : []),
+    ]
+  }
+  return c.request.text ? ["    request", ...block(c.request, "      ")] : []
+}
+
 const callLines = (c: CallView, texts: boolean, clip: (s: string) => Cut): string[] => {
   const usage = usageLine(c.usage)
   const facts = [
@@ -40,11 +58,12 @@ const callLines = (c: CallView, texts: boolean, clip: (s: string) => Cut): strin
     ...(c.ms === null ? [] : [seconds(c.ms)]),
     ...(usage ? [usage] : []),
     ...(c.finish ? [flat(c.finish)] : []),
+    ...(c.prefix?.diverged ? [`prefix diverged at #${c.prefix.shared + 1}`] : []),
   ]
   return [
     `  ${facts.join(" · ")}`,
     ...c.troubles.flatMap((t) => troubleBlock(t, "    ", clip)),
-    ...(texts && c.request.text ? ["    request", ...block(c.request, "      ")] : []),
+    ...(texts ? requestLines(c) : []),
     ...(texts ? c.omitted.map((o) => `    left out ${flat(leftOut(o))}`) : []),
     ...(texts && c.reply.text ? ["    reply", ...block(c.reply, "      ")] : []),
   ]

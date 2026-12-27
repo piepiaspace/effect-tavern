@@ -311,6 +311,26 @@ runBrowserFixture(async ({ check, post }) => {
   keyed(t("chat.calls"), ".chat-turn")!.click()
   check(await until(() => all(".chat-calls .chat-call").length === 3), "each request is a line")
   await quiet()
+  const step2 = all(".chat-calls .chat-call")[1]
+  step2.querySelector<HTMLButtonElement>(".head")!.click()
+  await quiet()
+  const prefixBtn = step2.querySelector<HTMLButtonElement>(".chat-prefix-head")
+  check(
+    !!prefixBtn && prefixBtn.getAttribute("aria-expanded") === "false",
+    "step 2 folds the carried prefix by default",
+  )
+  const deltaIndices = [...step2.querySelectorAll(".rv-msg header > span:first-child")].map((el) => el.textContent)
+  check(
+    deltaIndices.length > 0 && !deltaIndices.includes("#1"),
+    `step 2 shows only added messages before expanding prefix: ${deltaIndices.join(", ")}`,
+  )
+  prefixBtn!.click()
+  await quiet()
+  const withPrefix = [...step2.querySelectorAll(".rv-msg header > span:first-child")].map((el) => el.textContent)
+  check(
+    prefixBtn!.getAttribute("aria-expanded") === "true" && withPrefix.includes("#1"),
+    `expanding carried prefix reveals #1: ${withPrefix.join(", ")}`,
+  )
   keyed(t("common.back"), ".chat-calls")!.click()
   await until(() => tab().page === "chat")
   await quiet()

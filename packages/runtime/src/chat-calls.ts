@@ -74,6 +74,17 @@ export const trackChatCalls = (
   }
 }
 
+const toolResultLabel = (message: Message): string => {
+  if (message.role !== "tool" || !Array.isArray(message.content)) return "Tool result"
+  const names: string[] = []
+  for (const part of message.content) {
+    if (part && typeof part === "object" && "toolName" in part && typeof part.toolName === "string" && part.toolName) {
+      if (!names.includes(part.toolName)) names.push(part.toolName)
+    }
+  }
+  return names.length ? names.join(", ") : "Tool result"
+}
+
 /** Keep the compiled document trace and attach exact `SourceRef` provenance for every message AgentCore appends. */
 export const traceChatMessages = (
   baseMessages: readonly Message[],
@@ -87,18 +98,18 @@ export const traceChatMessages = (
     const source: SourceRef =
       tagged ??
       (message.role === "tool"
-        ? { kind: "runtime", path: "agent.toolResult", label: "Tool result" }
+        ? { kind: "runtime", path: "agent.toolResult", label: toolResultLabel(message) }
         : message.role === "assistant"
           ? { kind: "runtime", path: "agent.assistant", label: "Assistant step" }
           : { kind: "runtime", path: "agent.step", label: "Agent step" })
     const chars = typeof message.content === "string" ? message.content.length : 0
-    const spanKind = message.role === "tool" ? "context" : tagged ? "turn" : "history"
+    const spanKind = message.role === "tool" ? "context" : "turn"
     const spans: readonly Span[] = chars > 0 ? [{ start: 0, end: chars, kind: spanKind, source }] : []
     return traceForMessage(
       {
         index,
-        zone: tagged ? "turn" : "history",
-        subzone: message.role === "tool" ? "context" : tagged ? "turn" : "history",
+        zone: "turn",
+        subzone: spanKind,
         role: message.role,
         contentKind: typeof message.content === "string" ? "text" : "parts",
         chars,

@@ -4,7 +4,7 @@ import { scrubPlayPreview } from "./play-preview.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PreviewNarrateResult, ResourceEntryView } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import type { OmittedReason, SourceRef } from "@effect-tavern/runtime/src/trace.ts"
+import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { hatEntryActive } from "@effect-tavern/runtime/src/fragment.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
@@ -22,6 +22,7 @@ import {
   diagnosticText,
   getPromptTreeMemory,
   moveCut,
+  omittedReasonLabel,
   omittedRows,
   reusePreviewOutline,
   setPromptTreeMemory,
@@ -37,20 +38,6 @@ import { PIPELINE_STAGES } from "@effect-tavern/runtime/src/plan.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 
-const OMITTED_REASON: Record<OmittedReason, Key> = {
-  when_false: "promptTree.reasonWhenFalse",
-  disabled: "promptTree.reasonDisabled",
-  empty_text: "promptTree.reasonEmptyText",
-  empty_slot: "promptTree.reasonEmptySlot",
-  outside_window: "promptTree.reasonOutsideWindow",
-  invalid: "promptTree.reasonInvalid",
-  not_wrapped: "promptTree.reasonNotWrapped",
-  earlier_passage: "promptTree.reasonEarlierPassage",
-  agent_protocol_incompatible: "promptTree.reasonAgentProtocolIncompatible",
-  attachment_spilled: "promptTree.reasonAttachmentSpilled",
-  cross_model_reasoning: "promptTree.reasonCrossModelReasoning",
-}
-
 const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {
   none: "promptTree.resNone",
   resident_in_window: "promptTree.resWindow",
@@ -58,7 +45,6 @@ const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {
   delivered_this_turn: "promptTree.resThisTurn",
 }
 
-const omittedReasonLabel = (r: OmittedReason) => t(OMITTED_REASON[r])
 /** Where an entry stands in this request: locked, left out, or how it is there. */
 const residencyLabel = (r: ResourceEntryView) =>
   t(r.unlockedLayer === 0 ? "promptTree.resLocked" : RESIDENCY_STATUS[r.residencyStatus])

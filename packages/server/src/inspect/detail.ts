@@ -44,6 +44,14 @@ export interface Step {
   hash: string | null
   error: Trouble | null
 }
+export interface CallPrefix {
+  ofStep: number
+  shared: number
+  prevCount: number
+  diverged: boolean
+  added: number
+  delta: Cut
+}
 export interface CallView {
   seq: number
   phase: string
@@ -55,6 +63,8 @@ export interface CallView {
   finish: string | null
   troubles: Trouble[]
   request: Cut
+  /** For consecutive chat tool-loop steps, how much of the previous step's wire prefix carried over unchanged. */
+  prefix: CallPrefix | null
   /** Where each message of the request came from (runtime trace.ts `MessageTrace`), and what was left out of it
    *  (`OmittedItem`), as filed. */
   trace: Obj[]
@@ -217,26 +227,71 @@ export const callTroubles = (call: Obj): Trouble[] => {
   return out
 }
 
-const callView = ({ seq, call, problem }: FiledCallRow, clip: Clip): CallView => {
-  const c: Obj = call ?? {}
-  const step = num(at<ChatCall>(c, "step"))
-  const tool = at<Call>(c, "tool")
-  const sent = tool === undefined ? at<Call>(c, "msgs") : { msgs: at<Call>(c, "msgs"), tool }
+const withoutCacheControl = (message: unknown): unknown => {
+  if (!isObj(message)) return message
+  const providerOptions = message["providerOptions"]
+  if (!isObj(providerOptions)) return message
+  const anthropic = providerOptions["anthropic"]
+  if (!isObj(anthropic) || !("cacheControl" in anthropic)) return message
+  const { cacheControl: _cacheControl, ...restAnthropic } = anthropic
+  const nextOptions: Obj = { ...providerOptions }
+  if (Object.keys(restAnthropic).length) nextOptions["anthropic"] = restAnthropic
+  else delete nextOptions["anthropic"]
+  const { providerOptions: _prev, ...rest } = message
+  return Object.keys(nextOptions).length ? { ...rest, providerOptions: nextOptions } : rest
+}
+
+const wireFingerprint = (message: unknown): string => json(withoutCacheControl(message))
+
+const callPrefix = (
+  prev: { readonly step: number; readonly msgs: readonly unknown[] } | undefined,
+  msgs: readonly unknown[],
+  clip: Clip,
+): CallPrefix | null => {
+  if (!prev || prev.msgs.length === 0) return null
+  const limit = Math.min(prev.msgs.length, msgs.length)
+  let shared = 0
+  while (shared < limit && wireFingerprint(prev.msgs[shared]) === wireFingerprint(msgs[shared])) shared++
+  const delta = msgs.slice(shared)
   return {
-    seq,
-    phase: `${str(at<Call>(c, "phase")) ?? "?"}${step === undefined ? "" : ` step ${step}`}`,
-    model: str(at<Call>(c, "model")) ?? null,
-    task: str(at<Call>(c, "task")) ?? str(at<Call>(c, "product")) ?? str(at<Call>(c, "via")) ?? null,
-    at: num(at<Call>(c, "at")) ?? null,
-    ms: num(at<Call>(c, "ms")) ?? null,
-    usage: at<Call>(c, "usage") ?? null,
-    finish: str(at<ChatCall>(c, "finishReason")) ?? null,
-    troubles: call ? callTroubles(c) : [{ where: "call", code: null, message: `unreadable: ${problem}`, detail: {} }],
-    request: clip(textOf(sent)),
-    trace: objs(at<Call>(c, "trace")),
-    omitted: objs(at<Call>(c, "omitted")),
-    reply: clip(textOf(at<Call>(c, "out"))),
+    ofStep: prev.step,
+    shared,
+    prevCount: prev.msgs.length,
+    diverged: shared < prev.msgs.length,
+    added: delta.length,
+    delta: clip(delta.length ? textOf(delta) : ""),
   }
+}
+
+const callViews = (rows: readonly FiledCallRow[], clip: Clip): CallView[] => {
+  let prevChat: { readonly step: number; readonly msgs: readonly unknown[] } | undefined
+  return rows.map(({ seq, call, problem }) => {
+    const c: Obj = call ?? {}
+    const phase = str(at<Call>(c, "phase"))
+    const step = num(at<ChatCall>(c, "step"))
+    const rawMsgs = at<Call>(c, "msgs")
+    const msgs = Array.isArray(rawMsgs) ? rawMsgs : undefined
+    const prefix = phase === "chat" && step !== undefined && msgs ? callPrefix(prevChat, msgs, clip) : null
+    if (phase === "chat" && step !== undefined && msgs) prevChat = { step, msgs }
+    const tool = at<Call>(c, "tool")
+    const sent = tool === undefined ? rawMsgs : { msgs: rawMsgs, tool }
+    return {
+      seq,
+      phase: `${phase ?? "?"}${step === undefined ? "" : ` step ${step}`}`,
+      model: str(at<Call>(c, "model")) ?? null,
+      task: str(at<Call>(c, "task")) ?? str(at<Call>(c, "product")) ?? str(at<Call>(c, "via")) ?? null,
+      at: num(at<Call>(c, "at")) ?? null,
+      ms: num(at<Call>(c, "ms")) ?? null,
+      usage: at<Call>(c, "usage") ?? null,
+      finish: str(at<ChatCall>(c, "finishReason")) ?? null,
+      troubles: call ? callTroubles(c) : [{ where: "call", code: null, message: `unreadable: ${problem}`, detail: {} }],
+      request: clip(textOf(sent)),
+      prefix,
+      trace: objs(at<Call>(c, "trace")),
+      omitted: objs(at<Call>(c, "omitted")),
+      reply: clip(textOf(at<Call>(c, "out"))),
+    }
+  })
 }
 
 export const detailOf = (source: TreeSource, tree: Tree, node: RawNode, facts: NodeFacts, clip: Clip): Detail => {
@@ -268,7 +323,7 @@ export const detailOf = (source: TreeSource, tree: Tree, node: RawNode, facts: N
     troubles: facts.troubles,
     systemPrompt: prompt ? namedText(source, clip, "system prompt", "", prompt, "") : null,
     notes: notesIn(source, raw, clip),
-    calls: source.calls(tree.conversation, node.id).map((row) => callView(row, clip)),
+    calls: callViews(source.calls(tree.conversation, node.id), clip),
     fields: Object.keys(raw)
       .filter((key) => !PLACED.has(key))
       .map((key) => {

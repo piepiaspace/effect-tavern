@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import * as L from "@effect-tavern/runtime/src/log.ts"
 import { open } from "../src/data.ts"
 import { withTempDir } from "./helpers.ts"
 import { asked, hashes, letter, longPrompt, noteBody, refusal, told, toolOutput, withFiles } from "./inspect-files.ts"
@@ -290,4 +291,76 @@ test("the thin entry gives the same answers and exit codes", () =>
     }
     assert.deepEqual([thin("gone.json").status, thin("story.json", "turn").status, thin().status], [1, 2, 2])
     assert.equal(JSON.parse(thin("--json", "gone.json").stderr).error.code, "no-file")
+  }))
+
+test("consecutive chat steps report carried prefix deltas and flag prefix divergence", () =>
+  withTempDir("tavern-inspect-prefix-", async (dir) => {
+    const file = join(dir, "tavern.db")
+    const data = open(file)
+    try {
+      const made = data.chats.create(
+        {},
+        {
+          input: { text: "check env" },
+          status: "generated",
+          steps: [{ parts: [{ type: "text", text: "done" }] }],
+        },
+      )
+      const h = L.hold(data.chatStore(made.chat.id))
+      const usage = { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 }
+      const step0Msgs = [
+        { role: "system" as const, content: "UNIQUE_SYSTEM_PROMPT_MARKER" },
+        { role: "user" as const, content: "check env" },
+      ]
+      const step1Msgs = [
+        {
+          role: "system" as const,
+          content: "UNIQUE_SYSTEM_PROMPT_MARKER",
+          providerOptions: { anthropic: { cacheControl: { type: "ephemeral" as const } } },
+        },
+        { role: "user" as const, content: "check env" },
+        { role: "assistant" as const, content: "STEP1_ASSISTANT_DELTA" },
+      ]
+      const step2Msgs = [
+        { role: "system" as const, content: "MUTATED_SYSTEM_PROMPT" },
+        { role: "user" as const, content: "check env" },
+        { role: "assistant" as const, content: "STEP1_ASSISTANT_DELTA" },
+        { role: "user" as const, content: "STEP2_USER_DELTA" },
+      ]
+      const n0 = NodeId.make(0)
+      h.commit(
+        L.replace(h.log, {
+          id: n0,
+          parent: null,
+          input: { text: "check env" },
+          status: "generated",
+          steps: [{ parts: [{ type: "text", text: "done" }] }],
+        }),
+        {
+          node: n0,
+          calls: [
+            { kind: "call", phase: "chat", step: 0, msgs: step0Msgs, out: [], usage, at: 1, ms: 10 },
+            { kind: "call", phase: "chat", step: 1, msgs: step1Msgs, out: [], usage, at: 2, ms: 10 },
+            { kind: "call", phase: "chat", step: 2, msgs: step2Msgs, out: [], usage, at: 3, ms: 10 },
+          ],
+        },
+      )
+      const json = (await asked(dir, file, "turn", "0", "--chat", String(made.chat.id), "--full")).result
+      assert.equal(json.calls[0].prefix, null)
+      assert.equal(json.calls[1].prefix.ofStep, 0)
+      assert.equal(json.calls[1].prefix.shared, 2)
+      assert.equal(json.calls[1].prefix.diverged, false)
+      assert.equal(json.calls[1].prefix.added, 1)
+      assert.match(json.calls[1].prefix.delta.text, /STEP1_ASSISTANT_DELTA/)
+      assert.equal(json.calls[2].prefix.ofStep, 1)
+      assert.equal(json.calls[2].prefix.shared, 0)
+      assert.equal(json.calls[2].prefix.diverged, true)
+
+      const text = await told(dir, file, "turn", "0", "--chat", String(made.chat.id), "--full")
+      assert.match(text, /request \(\+1 after 2 carried from step 0\)/)
+      assert.match(text, /prefix diverged at #1/)
+      assert.equal(text.split("UNIQUE_SYSTEM_PROMPT_MARKER").length - 1, 1)
+    } finally {
+      data.close()
+    }
   }))

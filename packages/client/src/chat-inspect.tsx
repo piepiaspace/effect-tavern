@@ -18,8 +18,10 @@ import { Digest, useNames } from "./chat-trace.tsx"
 import { elapsed, shown } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { Tip } from "./tooltip.tsx"
-import { Back, Caret, Next, Prev, Copy } from "./icons.tsx"
+import { Back, Caret, Next, Prev, Copy, Warning } from "./icons.tsx"
 import { close, open } from "./pages.ts"
+import { omittedReasonLabel, omittedRows } from "./prompt-tree-state.ts"
+import { splitStepPrefix } from "./chat-calls-diff.ts"
 import { RequestView } from "./request-view.tsx"
 import { t } from "./i18n.ts"
 
@@ -123,12 +125,18 @@ const callsIn = (out: unknown, turn: ChatTurn | undefined): ChatToolCallFact[] =
 const ENDED: ReadonlySet<string | undefined> = new Set([undefined, "stop", "tool-calls"])
 
 /** One model request on a line: the tools it asked for, its time, its tokens, and why it ended when that is not how a
- *  step ends. Opened, the request as it left and what came back; a turn of one request stands open. */
-const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolean }) => {
+ *  step ends. Opened, step 1 shows the full request; later steps fold the unchanged prefix carried from the previous
+ *  step so only this step's added messages stand open by default (prefix drift surfaces immediately). */
+const Step = (props: { call: ChatCall; prev?: ChatCall; turn: ChatTurn | undefined; alone: boolean }) => {
   const h = read(held)
   const c = () => props.call
   const tools = createMemo(() => callsIn(c().out, props.turn))
   const names = useNames()
+  const split = createMemo(() => splitStepPrefix(props.prev?.msgs, c().msgs))
+  const hasTrace = () => !!c().trace?.length
+  const prefixTraces = createMemo(() => c().trace?.filter((tr) => tr.index < split().shared) ?? [])
+  const deltaTraces = createMemo(() => c().trace?.filter((tr) => tr.index >= split().shared) ?? [])
+  const prefixRange = () => (split().shared === 1 ? "#1" : `#1–#${split().shared}`)
   /** The place on the line of the last turn the window left out. */
   const cut = () => {
     const nodes = h()?.log.nodes
@@ -163,6 +171,9 @@ const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolea
               {t("inspector.cacheWrite")} {fmt(c().usage.cacheWrite)}
             </span>
           </Show>
+          <Show when={split().diverged}>
+            <span class="amiss">{t("chat.prefixChanged")}</span>
+          </Show>
           <Show when={!ENDED.has(c().finishReason)}>
             <span class="amiss">{c().finishReason}</span>
           </Show>
@@ -185,7 +196,41 @@ const Step = (props: { call: ChatCall; turn: ChatTurn | undefined; alone: boolea
           </Tip>
         </div>
         <Show when={cut()}>{(n) => <p class="cut-line">{t("chat.cutLine", { n: n() })}</p>}</Show>
-        <RequestView messages={c().msgs} traces={c().trace} compact />
+        <Show when={split().prevCount > 0} fallback={<RequestView messages={c().msgs} traces={c().trace} compact />}>
+          <Show when={split().diverged}>
+            <div class="chat-prefix-warn" role="status">
+              <Warning class="ico" aria-hidden="true" />
+              <span>
+                {split().shared === c().msgs.length
+                  ? t("chat.prefixShortened", { n: split().shared, prev: split().prevCount })
+                  : t("chat.prefixDiverged", { n: split().shared + 1, prev: split().prevCount })}
+              </span>
+            </div>
+          </Show>
+          <Show when={split().shared > 0}>
+            <Collapsible class="chat-prefix">
+              <CollapsibleTrigger class="chat-prefix-head">
+                <Next class="chev" aria-hidden="true" />
+                <span class="label">{t("chat.carriedPrefix", { step: (props.prev?.step ?? c().step - 1) + 1 })}</span>
+                <span class="range">{prefixRange()}</span>
+                <Show when={!split().diverged && split().deltaCount === 0}>
+                  <span class="tag soft">{t("chat.identicalPrefix")}</span>
+                </Show>
+                <span class="chars">{fmt(split().sharedChars)}c</span>
+              </CollapsibleTrigger>
+              <CollapsiblePanel class="chat-prefix-body">
+                <Show when={hasTrace()} fallback={<RequestView messages={c().msgs.slice(0, split().shared)} compact />}>
+                  <RequestView messages={c().msgs} traces={prefixTraces()} compact />
+                </Show>
+              </CollapsiblePanel>
+            </Collapsible>
+          </Show>
+          <Show when={split().deltaCount > 0}>
+            <Show when={hasTrace()} fallback={<RequestView messages={c().msgs.slice(split().shared)} compact />}>
+              <RequestView messages={c().msgs} traces={deltaTraces()} compact />
+            </Show>
+          </Show>
+        </Show>
         <details class="chat-call-out">
           <summary>{t("chat.callOut")}</summary>
           <pre class="io">{shown(c().out)}</pre>
@@ -210,6 +255,7 @@ const Requests = (props: { id: StoryId; node: NodeId; turn: ChatTurn | undefined
     return records() ?? []
   }
   const total = createMemo(() => props.turn?.stats ?? (list().length ? chatStats(list()) : undefined))
+  const omitted = createMemo(() => omittedRows(list()[0]?.omitted ?? []))
   return (
     <div class="status-body" data-selectable aria-busy={!records() ? "true" : undefined}>
       <Show when={total()}>
@@ -229,6 +275,32 @@ const Requests = (props: { id: StoryId; node: NodeId; turn: ChatTurn | undefined
           <div>{props.turn?.run?.activeTools?.join("　")}</div>
         </details>
       </Show>
+      <Show when={omitted().length > 0}>
+        <Collapsible class="chat-omitted">
+          <CollapsibleTrigger class="chat-omitted-head">
+            <Next class="chev" aria-hidden="true" />
+            <span>{t("promptTree.omittedTitle")}</span>
+            <span class="tag">{omitted().length}</span>
+          </CollapsibleTrigger>
+          <CollapsiblePanel class="chat-omitted-body">
+            <For each={omitted()} keyed={(row) => row.key}>
+              {(row) => {
+                const item = () => row().item
+                return (
+                  <div class="chat-omitted-item">
+                    <div class="chat-omitted-row">
+                      <span class="tag">{item().category}</span>
+                      <span class="label">{item().label ?? item().id}</span>
+                      <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
+                    </div>
+                    <Show when={item().detail}>{(detail) => <p class="detail">{detail()}</p>}</Show>
+                  </div>
+                )
+              }}
+            </For>
+          </CollapsiblePanel>
+        </Collapsible>
+      </Show>
 
       <For
         each={list()}
@@ -238,7 +310,9 @@ const Requests = (props: { id: StoryId; node: NodeId; turn: ChatTurn | undefined
           </Show>
         }
       >
-        {(c) => <Step call={c} turn={props.turn} alone={list().length === 1} />}
+        {(c, i) => (
+          <Step call={c} prev={i() > 0 ? list()[i() - 1] : undefined} turn={props.turn} alone={list().length === 1} />
+        )}
       </For>
     </div>
   )

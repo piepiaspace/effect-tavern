@@ -5,6 +5,7 @@ import type {
   DeliveryToolTrace,
   MessageTrace,
   OmittedItem,
+  OmittedReason,
   SourceRef,
   Span,
   WrapTrace,
@@ -19,7 +20,23 @@ import { stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import { open, trade } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
-import { t } from "./i18n.ts"
+import { t, type Key } from "./i18n.ts"
+
+const OMITTED_REASON: Record<OmittedReason, Key> = {
+  when_false: "promptTree.reasonWhenFalse",
+  disabled: "promptTree.reasonDisabled",
+  empty_text: "promptTree.reasonEmptyText",
+  empty_slot: "promptTree.reasonEmptySlot",
+  outside_window: "promptTree.reasonOutsideWindow",
+  invalid: "promptTree.reasonInvalid",
+  not_wrapped: "promptTree.reasonNotWrapped",
+  earlier_passage: "promptTree.reasonEarlierPassage",
+  agent_protocol_incompatible: "promptTree.reasonAgentProtocolIncompatible",
+  attachment_spilled: "promptTree.reasonAttachmentSpilled",
+  cross_model_reasoning: "promptTree.reasonCrossModelReasoning",
+}
+
+export const omittedReasonLabel = (r: OmittedReason): string => t(OMITTED_REASON[r])
 
 /** Who the cut is made for, and so what it is made on: the Hat editor (the template alone, a card only when the author
  *  applies one as a sample), the Workshop (a card at an opening), or play (a story's node, for the player's eyes). */
@@ -464,7 +481,8 @@ export const breakpointChars = (
   let acc = 0
   for (let i = 0; i < traces.length; i++) {
     const tr = traces[i]
-    const len = messages[i] ? messageText(messages[i]).length || tr.chars : tr.chars
+    const msg = messages[tr.index]
+    const len = msg ? messageText(msg).length || tr.chars : tr.chars
     acc += len
     if (tr.breakpoint) {
       out.set(tr.index, acc)
