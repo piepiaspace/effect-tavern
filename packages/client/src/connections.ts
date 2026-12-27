@@ -1,8 +1,9 @@
 // The pure half of the providers cluster: what the settings page
 // computes over a Provider before a write, with no state and no wire. A provider's model list against the service's
 // listing (the format rule: a listed model on another endpoint takes the listing's format unless the player set one),
-// one entry's format and capabilities, the request drawer's draft and its way back, and the routing pairs as the menus
-// encode them. models.tsx, providers.tsx, routing-settings.tsx and settings.tsx draw and write; this file only answers.
+// one entry's format and capabilities, the request drawer's draft and its way back, a template against the model it is
+// worn on, and the models and templates as the menus offer them. models.tsx, providers.tsx, settings.tsx and the Agent
+// page (agents.ts) draw and write; this file only answers.
 import type { CacheMode } from "@effect-tavern/provider/src/cache.ts"
 import { DEFAULTS, type Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
@@ -15,21 +16,17 @@ import {
   hatWraps,
   type Hat,
 } from "@effect-tavern/runtime/src/fragment.ts"
-import { type Key, t } from "./i18n.ts"
+import { t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
-import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
 import { pairedModel, stalePair } from "./pairs.ts"
-import type { Pair, RouteStage, Routing } from "@effect-tavern/runtime/src/session.ts"
-import { BACKGROUND_STAGES, stageHat, stagePair, WRITING_STAGES } from "@effect-tavern/runtime/src/stage-route.ts"
+import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Listed } from "./wire.ts"
 
 export const FORMATS: Format[] = ["openai-compatible", "anthropic", "gemini"]
-/** Every routed stage, in the page's order: each has its own model and its own template. */
-export const STAGES: readonly RouteStage[] = [...WRITING_STAGES, ...BACKGROUND_STAGES]
 
 // ───────── The model list against the listing ─────────
 /** Listed models already in the list with no format of their own, which the listing puts on another endpoint. */
@@ -129,13 +126,15 @@ export const takesTools = (providers: readonly Provider[], pair: Pair | undefine
   const on = pairedModel(providers, pair)
   return !on || capOf(on.p, on.m, "tools")
 }
-/** Conflicts between the slots a stage uses and its paired model connection. */
+/** The part of a template a call sends: the narration's messages, or the one every other call reads. */
+type HatSlot = "narrate" | "review"
+/** Conflicts between the slots a call sends and the model it is worn on. */
 export const hatConflicts = (
   providers: readonly Provider[],
   hats: readonly Hat[],
   pair: Pair | undefined,
   hatId: string | undefined,
-  stage: RouteStage = "narrate",
+  slot: HatSlot = "narrate",
 ): HatConflict[] => {
   if (!hatId) return []
   const h = hats.find((x) => x.id === hatId)
@@ -143,8 +142,8 @@ export const hatConflicts = (
   const on = pairedModel(providers, pair)
   const noTools = !takesTools(providers, pair)
   const anthropic = on && formatOf(on.p, on.m) === "anthropic"
-  const unsigned = anthropic && hatHasReasoning(h, stage === "narrate" ? "narrate" : "review")
-  if (stage !== "narrate") {
+  const unsigned = anthropic && hatHasReasoning(h, slot)
+  if (slot !== "narrate") {
     const out: HatConflict[] = noTools && hatHasToolHandshake(h, "review") ? ["handshake_tools"] : []
     return unsigned ? [...out, "reasoning_unsigned"] : out
   }
@@ -164,63 +163,20 @@ export const hatConflicts = (
   if (unsigned) out.push("reasoning_unsigned")
   return out
 }
-/** Where `hatId` is currently mounted in `route` (`stageHats` only applies while `route.stages` is enabled). */
-export const hatMounts = (
-  route: Routing,
-  hatId: string,
-): { main: boolean; secondary: boolean; stages: RouteStage[] } => ({
-  main: route.hat === hatId,
-  secondary: route.secondaryHat === hatId,
-  stages: route.stages ? STAGES.filter((s) => route.stageHats?.[s] === hatId) : [],
-})
-export const toggleMainHat = (route: Routing, hatId: HatId): Routing =>
-  withMainHat(route.hat === hatId ? undefined : hatId)(route)
-export const toggleSecondaryHat = (route: Routing, hatId: HatId): Routing =>
-  withSecondaryHat(route.secondaryHat === hatId ? "" : hatId)(route)
-export const toggleStageHat = (route: Routing, stage: RouteStage, hatId: HatId): Routing => {
-  const active = !!route.stages && route.stageHats?.[stage] === hatId
-  const { [stage]: _, ...restHats } = route.stageHats ?? {}
-  const nextHats = active ? restHats : { ...restHats, [stage]: hatId }
-  const { stageHats: _sh, ...base } = route
-  const withStages = active ? base : { ...base, stages: base.stages ?? {} }
-  return Object.keys(nextHats).length ? { ...withStages, stageHats: nextHats } : withStages
-}
-/** Include intrinsic delivery conflicts while editing an unmounted template. */
-export const hatTemplateConflicts = (
-  providers: readonly Provider[],
-  route: Routing,
-  hat: Hat,
-  stages = STAGES,
-): HatConflict[] => {
-  const conflicts = new Set(hatConflicts([], [hat], undefined, hat.id))
-  for (const stage of stages) {
-    if (stageHat(route, stage) !== hat.id) continue
-    for (const conflict of hatConflicts(providers, [hat], stagePair(route, stage), hat.id, stage))
-      conflicts.add(conflict)
-  }
-  return [...conflicts]
-}
-/** A template's notes on one stage's connection: the wrap's facts wherever it wraps and, under tool delivery, a
- *  gemini-format connection's unstreamed reply. Only narrate delivers through the tool; the other stages have none. */
+/** A template's notes on the model it narrates on: the wrap's facts wherever it wraps and, under tool delivery, a
+ *  gemini-format connection's unstreamed reply. Only the narration is delivered through the tool. */
 export const hatNotes = (
   providers: readonly Provider[],
   hats: readonly Hat[],
   pair: Pair | undefined,
   hatId: string | undefined,
-  stage: RouteStage = "narrate",
 ): HatNote[] => {
   const h = hatId ? hats.find((x) => x.id === hatId) : undefined
-  if (!h || stage !== "narrate" || h.deliver !== "tool") return []
+  if (!h || h.deliver !== "tool") return []
   const on = pairedModel(providers, pair)
   const gemini = on && formatOf(on.p, on.m) === "gemini"
   return [...(hatWraps(h) ? (["wrap"] as const) : []), ...(gemini ? (["gemini_unstreamed"] as const) : [])]
 }
-/** The notes while editing a template: those of narrate's connection when it is mounted there, without the wrap's
- *  facts, which the editor already says once as its switch's explanation. */
-export const hatTemplateNotes = (providers: readonly Provider[], route: Routing, hat: Hat): HatNote[] =>
-  stageHat(route, "narrate") === hat.id
-    ? hatNotes(providers, [hat], stagePair(route, "narrate"), hat.id).filter((n) => n !== "wrap")
-    : []
 /** The entry with one key set, or removed when the value is undefined. */
 export const without = <K extends Exclude<keyof ModelEntry, "id">>(
   m: ModelEntry,
@@ -275,33 +231,11 @@ export const applied = (p: Provider, r: Request): Provider => {
   }
 }
 
-// ───────── Routing pairs ─────────
+// ───────── Models and templates in the menus ─────────
 /** Menu values round-trip opaque provider and model names, including control characters. */
 export const pairKey = (p: Pair) => JSON.stringify({ provider: p.provider, model: p.model })
 export const pairOf = (key: string): Pair => JSON.parse(key)
 
-// ───────── The routing section (默认模型) ─────────
-// What the settings page's 默认模型 section and the reader's play sheet (#223) both draw and write: the menus' options
-// and their stale markers, the edits as transforms of a Routing (handed to `putRouting`), what a stage resolves to, and
-// the conflicts shown under a card and their words. The stage tables hold keys; the caller draws them with `t()`.
-/** The routed stages in the page's two groups (runtime stage-route.ts), by what each follows. */
-export const STAGE_GROUPS = [
-  { title: "settings.stagesWriting", stages: WRITING_STAGES },
-  { title: "settings.stagesBackground", stages: BACKGROUND_STAGES },
-] as const satisfies readonly { title: Key; stages: readonly RouteStage[] }[]
-export const STAGE_KEYS = {
-  narrate: "settings.stageNarrate",
-  polish: "settings.stagePolish",
-  author: "settings.stageAuthor",
-  lookup: "settings.stageLookup",
-  record: "settings.stageRecord",
-  direct: "settings.stageDirect",
-} as const satisfies Record<RouteStage, Key>
-/** A following template menu's value for "no template" (`null` in the row); `""` is "follow". */
-export const HAT_NONE = "__none__"
-/** A template menu's value: `""` (no template, or following another), `HAT_NONE` (none), or the id. */
-export type HatMenuValue = HatId | "" | typeof HAT_NONE
-export const hatOf = (v: HatMenuValue): HatId | undefined => (v === "" || v === HAT_NONE ? undefined : v)
 /** One menu row (controls.tsx `Option`), and one a menu cannot offer, marked with why. */
 export interface RouteOption<T extends string = string> {
   value: T
@@ -334,105 +268,11 @@ export const staleModelOption = (ps: readonly Provider[], pair: Pair | undefined
 export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefined): StaleOption<HatId> | undefined =>
   id && !hats.some((h) => h.id === id) ? { value: id, label: id, reason: "removed" } : undefined
 
-/** A pair as the model menu names it (its row, or its stale marker's words); undefined when unset. What a "follow
- *  main" row says it follows (the play sheet, play-sheet.tsx). */
+/** A pair as the model menu names it (its row, or its stale marker's words); undefined when unset. */
 export const pairLabel = (ps: readonly Provider[], pair: Pair | undefined, names: Names = {}): string | undefined =>
   pair &&
   (modelOptions(ps, names).find((o) => o.value === pairKey(pair))?.label ?? staleModelOption(ps, pair, names)?.label)
-/** A template as the template menu names it (its id once it is gone); undefined for none. */
-export const hatLabel = (hats: readonly Hat[], id: string | null | undefined): string | undefined =>
-  id ? (hats.find((h) => h.id === id)?.name ?? id) : undefined
 
-/** A following template menu's value for what the row holds. */
-export const hatValue = (held: HatId | null | undefined): HatMenuValue => (held === null ? HAT_NONE : (held ?? ""))
-export const stageHatValue = (route: Routing, stage: RouteStage): HatMenuValue => hatValue(route.stageHats?.[stage])
-
-/** The main model. */
-export const withDefaultPair =
-  (pair: Pair) =>
-  (r: Routing): Routing => ({ ...r, default: pair })
-/** The secondary model, or (undefined) back to following the main one. */
-export const withSecondaryPair =
-  (pair: Pair | undefined) =>
-  (r: Routing): Routing => {
-    const { secondary: _, ...rest } = r
-    return pair ? { ...rest, secondary: pair } : rest
-  }
-/** The secondary template from its menu value: `""` follows the main one, `HAT_NONE` is none. */
-export const withSecondaryHat =
-  (value: HatMenuValue) =>
-  (r: Routing): Routing => {
-    const { secondaryHat: _, ...rest } = r
-    return value === "" ? rest : { ...rest, secondaryHat: hatOf(value) ?? null }
-  }
-/** A stage's own model, or (undefined) back to following its group's. */
-export const withStagePair =
-  (stage: RouteStage, pair: Pair | undefined) =>
-  (r: Routing): Routing => {
-    const { [stage]: _, ...rest } = r.stages ?? {}
-    return { ...r, stages: pair ? { ...rest, [stage]: pair } : rest }
-  }
-/** The main template, or (undefined) none. */
-export const withMainHat =
-  (id: HatId | undefined) =>
-  (r: Routing): Routing => {
-    const { hat: _, ...rest } = r
-    return id ? { ...rest, hat: id } : rest
-  }
-/** The recent transcript's ceiling a routing row holds (runtime budget.ts `WindowSetting`; none: the app's default), and
- *  the edit setting it for every story: the one the row holds leaves it as it is (wire.ts `putRouting` sends nothing). */
-export const recentCeiling = (budget?: WindowSetting) => (budget ? budget.ceiling : APP_DEFAULT_RECENT_TOKENS)
-export const withBudget =
-  (ceiling: number | null) =>
-  (r: Routing): Routing =>
-    recentCeiling(r.budget) === ceiling ? r : { ...r, budget: { ceiling } }
-/** A stage's template from its menu value (`stageHatValue`): `""` follows its group's, `HAT_NONE` is none; an empty
- *  `stageHats` is left out. */
-export const withStageHat =
-  (stage: RouteStage, value: HatMenuValue) =>
-  ({ stageHats, ...base }: Routing): Routing => {
-    const { [stage]: _, ...rest } = stageHats ?? {}
-    const next = value === "" ? rest : { ...rest, [stage]: value === HAT_NONE ? null : value }
-    return Object.keys(next).length ? { ...base, stageHats: next } : base
-  }
-/** By stage on (an empty `stages`) or off (`stages` and `stageHats` both dropped). */
-export const flipByStage = (r: Routing): Routing => {
-  const { stages, stageHats: _, ...rest } = r
-  return stages ? rest : { ...rest, stages: {} }
-}
-
-/** Whether the secondary card sets nothing of its own, so the main one speaks for both. */
-const secondaryFollows = (route: Routing) => !route.secondary && route.secondaryHat === undefined
-/** Under the main card while by stage is off: the main template against the stages that follow it. */
-export const mainConflicts = (providers: readonly Provider[], hats: readonly Hat[], route: Routing): HatConflict[] => {
-  const h = hats.find((item) => item.id === route.hat)
-  if (route.stages || !h) return []
-  return hatTemplateConflicts(providers, route, h, secondaryFollows(route) ? STAGES : WRITING_STAGES)
-}
-/** Under the secondary card while by stage is off: its template against its model, as record (and lookup and direct,
- *  which then run on the same two) meets them. */
-export const secondaryConflicts = (
-  providers: readonly Provider[],
-  hats: readonly Hat[],
-  route: Routing,
-): HatConflict[] => (route.stages || secondaryFollows(route) ? [] : stageConflicts(providers, hats, route, "record"))
-/** Under one stage's card: its template against its model. */
-export const stageConflicts = (
-  providers: readonly Provider[],
-  hats: readonly Hat[],
-  route: Routing,
-  stage: RouteStage,
-): HatConflict[] => hatConflicts(providers, hats, stagePair(route, stage), stageHat(route, stage), stage)
-/** Under the main card while by stage is off: the main template's notes on narrate's connection (the main model). */
-export const mainNotes = (providers: readonly Provider[], hats: readonly Hat[], route: Routing): HatNote[] =>
-  route.stages ? [] : hatNotes(providers, hats, route.default, route.hat)
-/** Under one stage's card: its template's notes on its model (narrate alone has any). */
-export const stageNotes = (
-  providers: readonly Provider[],
-  hats: readonly Hat[],
-  route: Routing,
-  stage: RouteStage,
-): HatNote[] => hatNotes(providers, hats, stagePair(route, stage), stageHat(route, stage), stage)
 /** A note in words, read where it is drawn. */
 export const noteText = (n: HatNote): string => {
   switch (n) {

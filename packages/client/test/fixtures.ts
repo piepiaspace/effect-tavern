@@ -1,6 +1,14 @@
-import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { CardId, ModelId, NodeId, ProviderId, ResourceId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Routing } from "@effect-tavern/runtime/src/session.ts"
+import { CardId, NodeId, ResourceId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  type AgentDefinition,
+  type AgentDelta,
+  type AgentDeltas,
+  BUILTIN_AGENTS,
+  projectInstructions,
+  type ResolvedAgent,
+  resolveAgents,
+} from "@effect-tavern/runtime/src/agents/index.ts"
+import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 
@@ -83,17 +91,39 @@ export const makeCardView = (
   }
 }
 
-/** An install whose every stage runs on a model without tools. */
-export const toolless: { readonly providers: readonly Provider[]; readonly routing: Routing } = {
-  providers: [
-    {
-      id: ProviderId.make("relay"),
-      name: "Relay",
-      enabled: true,
-      defaultFormat: "openai-compatible",
-      endpoints: { "openai-compatible": { url: "http://localhost:1" } },
-      models: [{ id: ModelId.make("plain"), capabilities: { tools: false } }],
+/** The built-in roles under these changes, as `GET /agents` answers. */
+export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] => Object.values(resolveAgents(deltas))
+/** The roles' routes over one table of changes: `answer` is undefined for a request that is not theirs, `puts` what was
+ *  written, in order; `pages` is the handbook a role may carry. */
+export const rolesHost = (
+  start: AgentDeltas = {},
+  definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
+  pages: readonly DocPage[] = [],
+) => {
+  let deltas = start
+  const puts: { readonly id: string; readonly delta: AgentDelta }[] = []
+  const list = () => Object.values(resolveAgents(deltas, definitions))
+  return {
+    puts,
+    list,
+    of: (id: string): AgentDelta => deltas[id] ?? {},
+    put: (id: string, delta: AgentDelta) => (deltas = { ...deltas, [id]: delta }),
+    answer: (method: string, path: string, body?: string): Response | undefined => {
+      const [route, query] = path.split("?")
+      if (route === "/agents") return Response.json(list())
+      const [, id, told] = /^\/agents\/([^/]+)(\/instructions)?$/.exec(decodeURIComponent(route)) ?? []
+      const role = list().find((r) => r.definition.id === id)
+      if (!id || !role) return undefined
+      if (told) {
+        const work = new URLSearchParams(query).get("work") ?? Object.keys(role.definition.works)[0]
+        return Response.json(projectInstructions(role, work, undefined, pages))
+      }
+      if (method !== "PUT") return Response.json(role)
+      const { delta, rev } = JSON.parse(body ?? "{}") as { delta: AgentDelta; rev?: string }
+      if (rev !== undefined && rev !== role.revision) return Response.json({ message: "stale" }, { status: 409 })
+      puts.push({ id, delta })
+      deltas = { ...deltas, [id]: delta }
+      return Response.json(list())
     },
-  ],
-  routing: { default: { provider: ProviderId.make("relay"), model: ModelId.make("plain") } },
+  }
 }

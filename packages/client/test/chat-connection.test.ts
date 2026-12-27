@@ -6,7 +6,9 @@ import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { IncidentEvidence } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import { test } from "vite-plus/test"
+import { AUTHOR, NARRATOR } from "../src/agents.ts"
 import { blockedBy } from "../src/chat-connection.ts"
+import { rolesOn } from "./fixtures.ts"
 
 const [relay, other] = [ProviderId.make("relay"), ProviderId.make("other")]
 const model = ModelId.make("m")
@@ -20,16 +22,19 @@ const entry = (id: ProviderId, over: Partial<Provider> = {}): Provider => ({
   models: [{ id: model }],
   ...over,
 })
-const main = { default: { provider: relay, model } }
+const main = rolesOn({ [NARRATOR]: { model: { provider: relay, model } } })
 const at = (provider: ProviderId, upstream?: object) =>
   ({ route: { provider }, request: { ...(upstream && { upstream }) } }) as unknown as IncidentEvidence
-const providers = { at: "providers", provider: relay }
+const providers = { at: "providers", id: relay }
 
-test("without a model that exists, the main model is what is missing", () => {
-  assert.deepEqual(blockedBy({}, {}, [entry(relay)]), { at: "routing" })
-  assert.deepEqual(blockedBy({}, { default: { provider: relay, model: ModelId.make("gone") } }, [entry(relay)]), {
-    at: "routing",
-  })
+test("without a model that exists, the role the chat speaks as is where one is chosen", () => {
+  assert.deepEqual(blockedBy({}, rolesOn(), [entry(relay)]), { at: "agents", id: NARRATOR })
+  assert.deepEqual(blockedBy({ mode: "agent" }, rolesOn(), [entry(relay)]), { at: "agents", id: AUTHOR })
+  const gone = rolesOn({ [NARRATOR]: { model: { provider: relay, model: ModelId.make("gone") } } })
+  assert.deepEqual(blockedBy({}, gone, [entry(relay)]), { at: "agents", id: NARRATOR })
+  // an Agent chat runs on the author's own model, whatever the narrator's is
+  const own = rolesOn({ [AUTHOR]: { model: { provider: relay, model } } })
+  assert.equal(blockedBy({ mode: "agent" }, own, [entry(relay)]), undefined)
 })
 
 test("a connection switched off, without a key or without an address is the provider's to mend", () => {

@@ -76,7 +76,7 @@ export const companionHost = () => {
     secret: lib.secrets.add({ name: "relay", value: "mock-relay-key" }).id,
     models: [{ id: relayed.model }],
   })
-  lib.routing.write({ default: relayed })
+  lib.agents.set("builtin:narrator", { model: relayed })
   return {
     api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
     media,

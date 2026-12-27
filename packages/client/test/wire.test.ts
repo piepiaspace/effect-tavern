@@ -1,5 +1,6 @@
 import { test } from "vite-plus/test"
-import { CardId, HatId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import assert from "node:assert/strict"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import {
@@ -12,16 +13,18 @@ import {
   putHat,
   putPack,
   putPersona,
-  putRouting,
   saveCard,
   send,
   toggleAsset,
   wholeCard,
 } from "../src/wire.ts"
+import { putAgent, putBudget } from "../src/agent-wire.ts"
+import { NARRATOR, withHat, withModel, WORLDKEEPER } from "../src/agents.ts"
 import { clear, dismiss } from "../src/story-events.ts"
 import { error, openStreams, stage, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
-import { stories } from "../src/library.ts"
+import { agents, budget, stories } from "../src/library.ts"
+import { rolesHost, rolesOn } from "./fixtures.ts"
 
 const encoder = new TextEncoder()
 const byteByByte = (bytes: Uint8Array) =>
@@ -387,7 +390,7 @@ test("A caller that hears a lost stream (`Ends`, #226): the transport failing is
 })
 
 // A preview waits for the writes already on their way (an editor left with Back saves as it goes, #219): a template,
-// a persona, a pack, the routing and a story's pack each held open; the preview is sent once every one has answered,
+// a persona, a pack, a role and a story's pack each held open; the preview is sent once every one has answered,
 // a refused one included
 test("A preview waits for the writes already on their way (an editor left with Back saves as it goes, #219)", async () => {
   const held = new Map<string, { resolve: (r: Response) => void }>()
@@ -400,11 +403,12 @@ test("A preview waits for the writes already on their way (an editor left with B
     held.set(path, gate)
     return gate.promise
   }
+  registry.set(agents, rolesOn())
   const writes = [
     putHat({ id: HatId.make("h"), name: "Hat" }),
     putPersona(PersonaId.make("p"), (p) => p),
     putPack(PackId.make("k"), (p) => p),
-    putRouting((r) => ({ ...r, hat: HatId.make("h") })),
+    putAgent(NARRATOR, withHat(HatId.make("h"))),
     pickStoryPack(StoryId.make(1), null),
   ].map((w) => w.catch(() => {}))
   const preview = fetchPreview({ facet: "hat" })
@@ -427,19 +431,44 @@ test("A preview waits for the writes already on their way (an editor left with B
   nextStream = undefined
 })
 
-test("a routing edit that leaves the acknowledged row as it is sends nothing, and holds no later edit back", async () => {
+test("a role's edits go one after another, each on what the last one left; one changing nothing is not sent", async () => {
+  const host = rolesHost()
   const sent: string[] = []
   nextStream = (url, init) => {
     sent.push(`${init?.method ?? "GET"} ${url}`)
-    return Response.json(JSON.parse(typeof init?.body === "string" ? init.body : "{}"))
+    return host.answer(init?.method ?? "GET", url.replace("/api", ""), init?.body as string)!
   }
-  await putRouting((r) => r)
+  registry.set(agents, host.list())
+  await putAgent(NARRATOR, (d) => d)
+  await putAgent(NARRATOR, withHat(undefined))
   assert.deepEqual(sent, [])
-  await Promise.all([putRouting((r) => r), putRouting((r) => ({ ...r, hat: HatId.make("h") }))])
+  const model = { provider: ProviderId.make("p"), model: ModelId.make("m") }
+  await Promise.all([putAgent(NARRATOR, withHat(HatId.make("h"))), putAgent(NARRATOR, withModel(model))])
   assert.deepEqual(
-    sent.filter((s) => s === "PUT /api/routing"),
-    ["PUT /api/routing"],
+    host.puts.map((p) => p.delta),
+    [{ hat: { kind: "use", id: "h" } }, { hat: { kind: "use", id: "h" }, model }],
   )
+  const keeper = registry.get(agents).find((r) => r.definition.id === WORLDKEEPER)!
+  assert.deepEqual([keeper.model, keeper.modelSource, keeper.hat], [model, NARRATOR, undefined], "a follower moves too")
+  nextStream = undefined
+})
+
+test("the recent transcript's ceiling is written under the revision it was read at, and not when it stands", async () => {
+  const sent: unknown[] = []
+  nextStream = (_url, init) => {
+    const body = JSON.parse(init?.body as string) as { budget: { ceiling: number | null } }
+    sent.push(body)
+    return Response.json({ ...body.budget, from: "install" })
+  }
+  registry.set(budget, { ceiling: 64_000, from: "app" } as never)
+  await putBudget(64_000)
+  assert.deepEqual(sent, [])
+  await Promise.all([putBudget(32_000), putBudget(null)])
+  assert.deepEqual(sent, [
+    { budget: { ceiling: 32_000 }, rev: revisionHash({}) },
+    { budget: { ceiling: null }, rev: revisionHash({ ceiling: 32_000 }) },
+  ])
+  assert.equal(registry.get(budget)?.ceiling, null)
   nextStream = undefined
 })
 

@@ -1,13 +1,15 @@
 // What a conversation's next request would run on, as far as the client can tell without sending one: the pair its
-// settings name or the main model, that pair's entry, and why a request on it could not get through. An incident asks
+// settings name or its role's model, that pair's entry, and why a request on it could not get through. An incident asks
 // before it starts its own analysis: the connection that just refused the story's call would refuse the analysis too.
+import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { IncidentEvidence, UpstreamError } from "@effect-tavern/runtime/src/catalog/evidence.ts"
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { ChatModelPair, ChatSettings } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { ProviderId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Routing } from "@effect-tavern/runtime/src/session.ts"
+import { AUTHOR, NARRATOR, roleOf } from "./agents.ts"
 
 export const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | undefined) => {
   if (!pair) return undefined
@@ -16,13 +18,23 @@ export const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | un
   return provider && model ? { provider, model } : undefined
 }
 
-/** The main model and its connection's own effort and output cap: what `{}` runs on (the server's ChatInherited). */
-export const inheritedHere = (route: Routing, ps: readonly Provider[]): ChatInherited => {
-  const pair = route.default ?? null
+/** Whose turn a chat's is: Agent is the author, Playground writes as the narrator does. */
+export const roleOfChat = (settings: Pick<ChatSettings, "mode">): string =>
+  settings.mode === "agent" ? AUTHOR : NARRATOR
+/** What a chat's unset settings run on (the server's ChatInherited): its role's model and effort, and that connection's
+ *  own effort and output cap. */
+export const inheritedHere = (
+  settings: Pick<ChatSettings, "mode">,
+  roles: readonly ResolvedAgent[],
+  ps: readonly Provider[],
+): ChatInherited => {
+  const role = roleOf(roles, roleOfChat(settings))
+  const pair = role?.model ?? null
   const m = entryOf(ps, pair)?.model
+  const effort = effortHere(settings, roles, m)
   return {
     model: pair,
-    ...(m?.effort && { effort: m.effort }),
+    ...(effort && { effort }),
     ...(m?.maxOutputTokens !== undefined &&
       Number.isInteger(m.maxOutputTokens) &&
       m.maxOutputTokens > 0 && {
@@ -31,8 +43,17 @@ export const inheritedHere = (route: Routing, ps: readonly Provider[]): ChatInhe
   }
 }
 
-/** The setting that has to change before a request can get through: the main model, or the provider's connection. */
-export type Blocked = { readonly at: "routing" } | { readonly at: "providers"; readonly provider: ProviderId }
+/** The effort a chat's request runs at while its settings name none: its role's, else its model's own. */
+export const effortHere = (
+  settings: Pick<ChatSettings, "mode">,
+  roles: readonly ResolvedAgent[],
+  model: { readonly effort?: Effort } | undefined,
+): Effort | undefined => roleOf(roles, roleOfChat(settings))?.effort ?? model?.effort
+
+/** The setting that has to change before a request can get through: a role's model, or the provider's connection. */
+export type Blocked =
+  | { readonly at: "agents"; readonly id: string }
+  | { readonly at: "providers"; readonly id: ProviderId }
 
 /** The connection itself refused or never answered: its key, its account, its address. A request the upstream read and
  *  turned down (a 400, a 429, a 500) says nothing against the next one. */
@@ -41,13 +62,14 @@ const refusesAll = (e: UpstreamError): boolean =>
   (e.code === "upstream" && (e.status === undefined ? e.body === undefined : [401, 402, 403, 407].includes(e.status)))
 
 export const blockedBy = (
-  settings: Pick<ChatSettings, "model">,
-  route: Routing,
+  settings: Pick<ChatSettings, "model" | "mode">,
+  roles: readonly ResolvedAgent[],
   ps: readonly Provider[],
   evidence?: IncidentEvidence,
 ): Blocked | undefined => {
-  const entry = entryOf(ps, settings.model ?? route.default)
-  if (!entry) return { at: "routing" }
+  const role = roleOfChat(settings)
+  const entry = entryOf(ps, settings.model ?? roleOf(roles, role)?.model)
+  if (!entry) return { at: "agents", id: role }
   const { provider, model } = entry
   const upstream = evidence?.route?.provider === provider.id ? evidence.request.upstream : undefined
   return provider.enabled &&
@@ -55,5 +77,5 @@ export const blockedBy = (
     provider.endpoints[model.format ?? provider.defaultFormat]?.url.trim() &&
     !(upstream && refusesAll(upstream))
     ? undefined
-    : { at: "providers", provider: provider.id }
+    : { at: "providers", id: provider.id }
 }

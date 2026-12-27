@@ -1,5 +1,5 @@
 import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
-export const revisionOf = (kind: "pack" | "hat" | "persona" | "provider" | "routing", current: unknown) =>
+const revisionOf = (kind: "pack" | "hat" | "persona" | "provider", current: unknown) =>
   current === undefined ? {} : { rev: revisionHash(kind === "provider" ? current : normalizedAsset(kind, current)) }
 export function versioned<T>(
   kind: "pack" | "hat" | "persona" | "provider",
@@ -38,5 +38,6 @@ export const writes = {
   persona: serialWrites(),
   hat: serialWrites(),
   story: serialWrites(),
-  routing: serialWrites(),
+  agent: serialWrites(),
+  budget: serialWrites(),
 }

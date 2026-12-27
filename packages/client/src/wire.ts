@@ -1,4 +1,4 @@
-import { revisionOf, versioned, writes, serialWrites } from "./asset-writes.ts"
+import { versioned, writes, serialWrites } from "./asset-writes.ts"
 import type {
   CardInstallResult,
   CheckpointStatus,
@@ -57,7 +57,7 @@ import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.
 export { fetchStories, sameLocal } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Routing } from "@effect-tavern/runtime/src/session.ts"
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type {
   CheckpointConflict,
   CheckpointKind,
@@ -71,6 +71,8 @@ import { apply, updateTimeline } from "./story-events.ts"
 import { emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
+  agents,
+  budget,
   keeping,
   preparing,
   cards,
@@ -81,7 +83,6 @@ import {
   packs,
   personas,
   providers,
-  routing,
   secrets,
   decision,
   defaultProxy,
@@ -148,7 +149,7 @@ export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise
 export type PreviewRequest = RoutePayload<"POST /preview">
 
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
- *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as
+ *  and the agent roles, so it is sent once the writes already on their way have landed: an editor left with Back saves as
  *  it goes, and the preview it returns to must not read what was there before. */
 export const fetchPreview = async (
   body: PreviewRequest,
@@ -348,7 +349,7 @@ export const putLocalMetadata = (
   )
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
-// The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
+// The settings (/providers, /secrets, /agents, /budget, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
 // the eye and copy read one value on purpose (secretValue).
 export const fetchCards = async (): Promise<void> => registry.set(cards, await req("GET /cards"))
@@ -454,7 +455,7 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
           payload: versioned("provider", registry.get(providers), id, body),
         }),
       )
-      await rerouted(req("GET /routing"))
+      await rerun(req("GET /agents"))
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
 export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
@@ -464,7 +465,7 @@ export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider)
   })
 export const deleteProvider = async (id: string): Promise<void> => (
   registry.set(providers, await req("DELETE /providers/:id", { params: { id } })),
-  await rerouted(req("GET /routing"))
+  await rerun(req("GET /agents"))
 )
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
@@ -499,16 +500,11 @@ export const testDecision = async (): Promise<DecisionProbe> => {
   await decisionWrites.settle()
   return req("POST /decision/test")
 }
-export const fetchRouting = async (): Promise<void> => registry.set(routing, await req("GET /routing"))
-/** The routing row after a write that may move a story's window: its view is read again (stage-sync.ts), plan and all. */
-const rerouted = async (row: Promise<Routing>): Promise<void> => registry.set(routing, await stage.wrote(row))
-/** Each edit runs on the route the write before it left, clicks at once too; an edit changing nothing sends nothing. */
-export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
-  writes.routing.run("routing", async () => {
-    const next = edit(registry.get(routing))
-    if (next !== registry.get(routing))
-      await rerouted(req("PUT /routing", { payload: { ...next, ...revisionOf("routing", registry.get(routing)) } }))
-  })
+export const fetchAgents = async (): Promise<void> => registry.set(agents, await req("GET /agents"))
+const fetchBudget = async (): Promise<void> => registry.set(budget, await req("GET /budget"))
+/** The roles after a write that may change what a story runs on: its view is read again (stage-sync.ts), plan and all. */
+export const rerun = async (list: Promise<readonly ResolvedAgent[]>): Promise<void> =>
+  registry.set(agents, await stage.wrote(list))
 export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () =>
@@ -524,7 +520,7 @@ export const putHat = ({ id, ...body }: Hat): Promise<void> =>
 const writesLanded = (): Promise<unknown> => Promise.all(Object.values(writes).map((w) => w.settle()))
 export const deleteHat = async (id: string): Promise<void> => {
   registry.set(hats, await req("DELETE /hats/:id", { params: { id } }))
-  await fetchRouting() // any routing slot naming it is cleared with it
+  await fetchAgents() // a role wearing it wears none now
 }
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
@@ -604,7 +600,7 @@ export async function reloadAsset(kind: CheckpointKind, id: string): Promise<voi
 }
 
 export const refreshChange = ({ kind, id }: LibraryChange) =>
-  kind === "routing" ? fetchRouting() : kind === "provider" ? fetchProviders() : reloadAsset(kind, id)
+  kind === "agent" ? fetchAgents() : kind === "provider" ? fetchProviders() : reloadAsset(kind, id)
 
 export const undoReceipt = async (id: string) => {
   const { receipt } = await req("POST /receipts/:id/undo", { params: { id } })
@@ -662,7 +658,8 @@ export const fetchSettings = (): Promise<unknown> =>
   Promise.all([
     fetchProviders(),
     fetchSecrets(),
-    fetchRouting(),
+    fetchAgents(),
+    fetchBudget(),
     fetchDecision(),
     req("GET /network/proxy").then((value) => registry.set(defaultProxy, value)),
     fetchHats(),

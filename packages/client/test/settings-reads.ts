@@ -2,6 +2,8 @@
 // already holds: a fixture on a stand-in server can open it and find nothing moved under it.
 import { registry } from "../src/atom.ts"
 import {
+  agents,
+  budget,
   cards,
   decision,
   defaultProxy,
@@ -11,7 +13,6 @@ import {
   nameTable,
   packs,
   providers,
-  routing,
   secrets,
 } from "../src/library.ts"
 import { externalMcp } from "../src/external-mcp.ts"
@@ -20,7 +21,8 @@ import { themes } from "../src/theme-engine.ts"
 const reads: Record<string, () => unknown> = {
   "/api/providers": () => registry.get(providers),
   "/api/secrets": () => registry.get(secrets),
-  "/api/routing": () => registry.get(routing),
+  "/api/agents": () => registry.get(agents),
+  "/api/budget": () => registry.get(budget),
   "/api/decision": () => registry.get(decision),
   "/api/network/proxy": () => registry.get(defaultProxy),
   "/api/hats": () => registry.get(hats),

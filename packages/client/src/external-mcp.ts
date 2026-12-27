@@ -1,13 +1,13 @@
 // The external MCP servers (#371) as the client holds them: every write to a server's row, one lane a server, and the
-// pure reads over it — a wire name said as a person knows it, the media a result left, what is mounted where. The panel
-// (external-mcp-settings.tsx), the mounts (external-mcp-mounts.tsx) and the trace draw from here.
+// pure reads over it — a wire name said as a person knows it, the media a result left. The panel
+// (external-mcp-settings.tsx), the roles' grants (agent-mcp.tsx) and the trace draw from here.
 import type { ExternalMcpId, ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { asksForTools } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
 import { isMediaExt, MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { agents } from "./library.ts"
 import { pendingTable } from "./pending.ts"
 import { req } from "./route.ts"
 
@@ -76,6 +76,9 @@ const inLane = (id: ExternalMcpId, run: () => Promise<void>): Promise<void> => {
 const put = async (id: ExternalMcpId, payload: ExternalMcpPayload) =>
   keep(await req("PUT /external-mcp/:id", { params: { id }, payload }))
 
+/** A server moved or removed takes back what the roles were granted of it. */
+const regrant = async () => registry.set(agents, await req("GET /agents"))
+
 /** The newest declaration asked of each server, until it has landed: a second edit in the same task builds on it before
  *  any signal shows it. */
 const asked = new Map<string, ExternalMcpPayload>()
@@ -95,6 +98,7 @@ export const editExternalMcp = (
       if (asked.get(id) !== next || !held) return
       if (!asksForTools(held, { id, ...next })) return put(id, next)
       if (!(await asking.ask(id, true, () => put(id, next)))) throw new Error("save")
+      await regrant()
     }).finally(() => {
       if (asked.get(id) === next) asked.delete(id)
     })
@@ -110,7 +114,10 @@ export const refreshExternalMcp = (id: ExternalMcpId): Promise<boolean> =>
     inLane(id, async () => keep(await req("POST /external-mcp/:id/refresh", { params: { id } }))),
   )
 export const removeExternalMcp = (id: ExternalMcpId): Promise<void> =>
-  inLane(id, async () => registry.set(externalMcp, await req("DELETE /external-mcp/:id", { params: { id } })))
+  inLane(id, async () => {
+    registry.set(externalMcp, await req("DELETE /external-mcp/:id", { params: { id } }))
+    await regrant()
+  })
 
 const ID_MAX = 24 // ids.ts ExternalMcpId
 /** The server's id, which its tools' wire names carry: from its name where that has Latin letters or digits. */
@@ -205,38 +212,4 @@ export const externalMedia = (wire: string, ...output: readonly unknown[]): read
   const into = new Map<string, ExternalMedia>()
   for (const value of output) found(value, into)
   return [...into.values()]
-}
-
-// ───────── Mounts ─────────
-
-/** A chat's mounts with one server put on or taken off; servers since removed leave the list. */
-export const withChatMount = (
-  mounts: readonly ExternalMcpId[] | undefined,
-  id: ExternalMcpId,
-  servers: readonly { readonly id: ExternalMcpId }[],
-): ExternalMcpId[] | null => {
-  const has = mounts?.includes(id)
-  const next = servers.flatMap((s) => ((s.id === id ? !has : mounts?.includes(s.id)) ? [s.id] : []))
-  return next.length ? next : null
-}
-
-/** The server ids currently mounted on a story policy. */
-export const storyMountedIds = (policy: PipelinePolicy | null | undefined): readonly ExternalMcpId[] =>
-  policy?.externalMcp?.map((m) => m.serverId) ?? []
-
-/** Toggles one server on or off for a story (mounted across all agent stages when on), dropping removed servers. */
-export const toggleStoryMount = (
-  policy: PipelinePolicy | null | undefined,
-  id: ExternalMcpId,
-  servers: readonly { readonly id: ExternalMcpId }[],
-): PipelinePolicy | null => {
-  const { externalMcp: mounts = [], ...rest } = policy ?? {}
-  const has = mounts.some((m) => m.serverId === id)
-  const next = servers.flatMap((s) => {
-    if (s.id === id) return has ? [] : [{ serverId: id }]
-    const kept = mounts.find((m) => m.serverId === s.id)
-    return kept ? [kept] : []
-  })
-  const out: PipelinePolicy = next.length ? { ...rest, externalMcp: next } : rest
-  return Object.keys(out).length ? out : null
 }

@@ -18,9 +18,6 @@ import {
   removeExternalMcp,
   requestTraces,
   shownServers,
-  storyMountedIds,
-  toggleStoryMount,
-  withChatMount,
   without,
   withTools,
 } from "../src/external-mcp.ts"
@@ -119,20 +116,6 @@ test("switching tools writes only what is off, and none off leaves no list", () 
   assert.equal("off" in withTools(off, ["paint.scene"], true), false)
 })
 
-test("mounts keep the other servers, drop removed ones, and empty out to nothing", () => {
-  const servers = [{ id: art }, { id: voice }]
-  assert.deepEqual(withChatMount([ExternalMcpId.make("gone"), voice], art, servers), [art, voice])
-  assert.equal(withChatMount([art], art, servers), null)
-
-  const one = toggleStoryMount({ narrate: "agent" }, art, servers)
-  assert.deepEqual(one, { narrate: "agent", externalMcp: [{ serverId: art }] })
-  assert.deepEqual(storyMountedIds(one), [art])
-  const two = toggleStoryMount(one, voice, servers)
-  assert.deepEqual(storyMountedIds(two), [art, voice])
-  assert.deepEqual(toggleStoryMount(two, art, servers)?.externalMcp, [{ serverId: voice }])
-  assert.equal(toggleStoryMount({ externalMcp: [{ serverId: art }] }, art, servers), null)
-})
-
 test("an external call's record is not taken for a message of the request", () => {
   const external = { external: { serverId: "art", tool: "paint", mediaHashes: [] }, index: 9 } as never
   const own = { index: 0 } as never
@@ -184,7 +167,7 @@ test("a refused edit shows what the server keeps, and a removed server is not wr
   const gone = removeExternalMcp(art)
   const late = editExternalMcp(art, (p) => ({ ...p, name: "late" }))
   await Promise.all([gone, late])
-  assert.deepEqual(calls, ["DELETE"])
+  assert.deepEqual(calls, ["DELETE", "GET"], "the roles that may use it are read again")
   assert.deepEqual(registry.get(externalMcp), [])
 })
 
