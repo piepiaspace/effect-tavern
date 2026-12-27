@@ -286,7 +286,7 @@ export const narrationFor = (
       )
       if (!prepared) return undefined
       const { deliveries, recalledNotes, recalledBodies, externalEvidence, disclosures } = prepared
-      const { recalledNotes: _was, ...rest } = turnOf(id)
+      const { recalledNotes: _notes, externalEvidence: _outside, ...rest } = turnOf(id)
       const landed = setStage(
         {
           ...rest,
