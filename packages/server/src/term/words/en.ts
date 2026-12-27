@@ -2,7 +2,7 @@
 // Places are the client's own words (client src/locales/en.ts: Settings, Providers, Default model, Cards, API URL,
 // API key, Network proxy, Context window).
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { gateLines, mb, type Facts, type Table, type Words } from "../codes.ts"
+import { gateLines, mb, said, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "In Settings, under Providers,"
 const ROUTING = "in Settings, under Default model"
@@ -183,6 +183,22 @@ export const en: Table = {
     what: "There is no such file",
     why: "The file's name or its directory may be mistyped.",
     next: "Check the name and the directory, then run it again.",
+  }),
+  "file-unreadable": (f) => ({
+    what: "This file cannot be read",
+    lines: said(f),
+    why: "It is not a tavern export, log or library, or it is damaged.",
+    next: "Check that it is the right file; if it is, ask for a new export.",
+  }),
+  "not-in-file": (f) => ({
+    what: "The file does not hold what was asked for",
+    lines: said(f),
+    next: "Run tavern inspect <file> first to see what is in it.",
+  }),
+  "inspect-usage": (f) => ({
+    what: "The command is incomplete or mistyped",
+    lines: said(f),
+    next: "See tavern inspect --help",
   }),
   "stop-timeout": (f) => ({
     what: "The tavern did not stop in time",

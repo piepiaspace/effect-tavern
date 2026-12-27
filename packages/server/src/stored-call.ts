@@ -2,9 +2,9 @@
 import { hashBytes, wellFormedText, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { Schema } from "effect"
 import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
+import { decodeStoredCall, setField } from "./inspect/stored-text.ts"
 
 const MIN_BLOB_BYTES = 128
-const OBJECT_ID_RE = /^[0-9a-f]{64}$/
 const utf8 = new TextEncoder()
 const hasBunCrypto = typeof Bun !== "undefined" && typeof Bun.CryptoHasher === "function"
 const hashUtf8Bytes = (bytes: Uint8Array): ObjectId =>
@@ -12,26 +12,6 @@ const hashUtf8Bytes = (bytes: Uint8Array): ObjectId =>
     ? ObjectId.make(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), { disableChecks: true })
     : hashBytes(bytes)
 const isRecord = (v: unknown): v is Schema.JsonObject => v !== null && typeof v === "object" && !Array.isArray(v)
-const hasExactKeys = (obj: Schema.JsonObject, count: number): boolean => {
-  let n = 0
-  for (const key in obj) if (Object.hasOwn(obj, key) && ++n > count) return false
-  return n === count
-}
-const isTextRef = (v: Schema.Json): v is { readonly $text: string } =>
-  isRecord(v) && typeof v.$text === "string" && OBJECT_ID_RE.test(v.$text) && hasExactKeys(v, 1)
-const isSlices = (v: Schema.Json): v is { readonly $slices: readonly Schema.Json[] } =>
-  isRecord(v) && Array.isArray(v.$slices) && hasExactKeys(v, 1)
-const isEscaped = (v: Schema.Json): v is { readonly $esc: Schema.JsonObject } =>
-  isRecord(v) && isRecord(v.$esc) && hasExactKeys(v, 1)
-const isStoredCall = (v: Schema.Json): v is { readonly $v: 1; readonly call: Schema.JsonObject } =>
-  isRecord(v) && v.$v === 1 && isRecord(v.call) && hasExactKeys(v, 2)
-
-function setField(obj: Record<string, Schema.Json>, key: string, value: Schema.Json) {
-  if (key === "__proto__")
-    Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true })
-  else obj[key] = value
-}
-
 function toJsonValue(v: unknown): unknown {
   if (v !== null && typeof v === "object" && typeof (v as { toJSON?: unknown }).toJSON === "function")
     return (v as { toJSON: () => unknown }).toJSON()
@@ -108,43 +88,9 @@ export function dehydrateCall(call: FiledCall) {
 }
 
 /** Both SQL read paths supply the dictionary fetched for the selected rows. */
-export function hydrateCall(row: Schema.Json, objects: ReadonlyMap<ObjectId, string>): Schema.JsonObject {
-  if (!isRecord(row)) throw new Error("Invalid stored call envelope")
-  if (!Object.hasOwn(row, "$v") && row.kind === "call") return row
-  if (!isStoredCall(row)) throw new Error("Invalid stored call envelope")
-  function resolve(ref: Schema.Json): string {
-    if (typeof ref === "string") return ref
-    if (!isTextRef(ref)) throw new Error("Invalid stored text reference")
-    const body = objects.get(ObjectId.make(ref.$text, { disableChecks: true }))
-    if (body === undefined) throw new Error(`Missing stored text ${ref.$text}`)
+export const hydrateCall = (row: Schema.Json, objects: ReadonlyMap<ObjectId, string>): Schema.JsonObject =>
+  decodeStoredCall(row, (hash) => {
+    const body = objects.get(ObjectId.make(hash, { disableChecks: true }))
+    if (body === undefined) throw new Error(`Missing stored text ${hash}`)
     return body
-  }
-  function decodeObject(obj: Schema.JsonObject): Schema.JsonObject {
-    const out: Record<string, Schema.Json> = {}
-    for (const key in obj) {
-      if (Object.hasOwn(obj, key)) setField(out, key, decode(obj[key]))
-    }
-    return out
-  }
-  function decode(value: Schema.Json): Schema.Json {
-    if (Array.isArray(value)) {
-      const out: Schema.Json[] = []
-      for (let i = 0; i < value.length; i++) out.push(decode(value[i]))
-      return out
-    }
-    if (!isRecord(value)) return value
-    if (Object.hasOwn(value, "$text")) return resolve(value)
-    if (Object.hasOwn(value, "$slices")) {
-      if (!isSlices(value)) throw new Error("Invalid stored text slices")
-      return value.$slices.map(resolve).join("")
-    }
-    if (Object.hasOwn(value, "$esc")) {
-      if (!isEscaped(value)) throw new Error("Invalid escaped object")
-      return decodeObject(value.$esc)
-    }
-    return decodeObject(value)
-  }
-  const call = decode(row.call)
-  if (!isRecord(call) || call.kind !== "call") throw new Error("Invalid stored call root")
-  return call
-}
+  }) as Schema.JsonObject

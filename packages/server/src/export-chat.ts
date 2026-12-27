@@ -33,6 +33,7 @@ export const chatBackup = (x: ExportedChat, at = new Date()) => ({
   snapshot: x.snapshot,
   blobs: Object.fromEntries(x.blobs),
 })
+export type ChatBackup = ReturnType<typeof chatBackup>
 
 const quoted = (text: string, mark = ""): string[] =>
   text

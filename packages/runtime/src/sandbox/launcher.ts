@@ -79,7 +79,7 @@ export const withPort = <A, E>(
                 },
                 { once: true },
               )
-              instance.onmessage = (e: MessageEvent<GuestEvent>) => {
+              instance.onmessage = (e: { readonly data: GuestEvent }) => {
                 if (!terminating) post(e.data)
               }
               instance.onerror = (e) => {

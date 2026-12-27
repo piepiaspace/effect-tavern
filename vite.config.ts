@@ -234,6 +234,35 @@ export default defineConfig({
           ],
         },
       },
+      // `tavern inspect` also compiles to a native program (bin/tavern-inspect.ts): types come from anywhere, code from
+      // its own directory and Node's built-ins alone. Bun's globals are left out by its tsconfig.
+      {
+        files: ["packages/server/src/inspect/**", "packages/server/bin/tavern-inspect.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "*",
+                    "!./*",
+                    "!../src/inspect/*",
+                    "!node:buffer",
+                    "!node:fs",
+                    "!node:path",
+                    "!node:process",
+                    "!node:sqlite",
+                  ],
+                  allowTypeImports: true,
+                  message:
+                    "inspect loads only its own modules and node:fs, path, sqlite, buffer and process; import types.",
+                },
+              ],
+            },
+          ],
+        },
+      },
       {
         files: ["packages/runtime/src/**", "packages/provider/src/**"],
         rules: {

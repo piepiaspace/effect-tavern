@@ -30,6 +30,9 @@ export const ServerCode = Schema.Literals([
   "link-unreadable",
   "too-large",
   "no-file",
+  "file-unreadable",
+  "not-in-file",
+  "inspect-usage",
   "stop-timeout",
   "stop-dev",
   "release-unreachable",
@@ -98,6 +101,9 @@ export const gateLines = (message: string): string[] => {
     return m ? `${m[1]}  ${m[2]}` : l
   })
 }
+
+/** The thrower's own sentence as a line under `what`. */
+export const said = (f: Facts): string[] => (f.message ? [f.message] : [])
 
 /** Bytes as whole megabytes, rounded up: what a person compares with their phone's storage page. */
 export const mb = (bytes: number) => `${Math.max(1, Math.ceil(bytes / 1024 / 1024))} MB`
