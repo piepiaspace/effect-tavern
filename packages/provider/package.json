@@ -22,7 +22,7 @@
     "effect": "4.2.2"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "1.48.0",
+    "@copilotkit/aimock": "1.62.0",
     "@effect/vitest": "catalog:",
     "@types/bun": "1.5.0",
     "typescript": "catalog:",

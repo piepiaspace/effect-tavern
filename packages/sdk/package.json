@@ -36,7 +36,7 @@
     "quickjs-wasi": "3.7.1"
   },
   "devDependencies": {
-    "@copilotkit/aimock": "1.48.0",
+    "@copilotkit/aimock": "1.62.0",
     "@effect/vitest": "catalog:",
     "@types/bun": "1.5.0",
     "@types/json-schema": "7.0.15",
