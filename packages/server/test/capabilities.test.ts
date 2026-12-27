@@ -134,7 +134,7 @@ const polishMessage = async () => {
 test("the same input through the SDK (in process and on a tavern), HTTP and the CLI gets the same answer", async () => {
   await withTempDir("tavern-capability-", async (dir) => {
     const inProcess = await polish({ ...polishInput, model: scripted })
-    assert.equal(inProcess.callsMade, 1) // a model call was made: the routing reaches the scripted model
+    assert.equal(inProcess.callsMade, 1)
     const { handler } = tavern({ data: open(":memory:"), model: () => scripted, pinned: true })
     const http = await (await post(handler, "polish", polishInput)).json()
     const file = join(dir, "in.json")
@@ -178,6 +178,9 @@ test("a story a tavern holds is the SDK's story session too: the same commands, 
     const advanced: StoryEvent[] = []
     for await (const e of session.execute({ kind: "advance", input: { text: "Knock." } })) advanced.push(e)
     assert.ok(!advanced.some((e) => e.kind === "error"), JSON.stringify(advanced.filter((e) => e.kind === "error")))
+    const plan = advanced.find((e) => e.kind === "plan")?.plan
+    assert.equal(plan?.stages.record, "agent")
+    assert.ok(advanced.some((e) => e.kind === "change" && e.node?.stages?.record?.status === "committed"))
     // a command the tavern refuses is the stream's one event, as a story run here words it
     const refused: StoryEvent[] = []
     for await (const e of session.execute({ kind: "swipe", node: 99 })) refused.push(e)

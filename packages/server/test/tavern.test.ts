@@ -22,7 +22,9 @@ test("a fresh library takes its secrets and providers from the environment", () 
     fresh.data.providers.list().flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)),
     ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"],
   )
-  assert.deepEqual(fresh.lib.routing.read(), { default: { provider: "anthropic", model: "claude-haiku-5-5" } })
+  assert.deepEqual(fresh.lib.agents.get("builtin:narrator").delta, {
+    model: { provider: "anthropic", model: "claude-haiku-5-5" },
+  })
   assert.deepEqual(fresh.lib.stories.list(), []) // and no story made for it
   assert.deepEqual(fresh.lib.cards.list(), []) // nor a card: the program comes with none
 })
@@ -39,5 +41,5 @@ test("a provider already there: nothing seeded", () => {
   }
   data.providers.put(own)
   tavern({ data, seed: { key: "sk-ant-api-x" } })
-  assert.deepEqual([data.providers.list(), data.secrets.list(), data.routing.read()], [[own], [], undefined])
+  assert.deepEqual([data.providers.list(), data.secrets.list(), data.agents.read("builtin:narrator")], [[own], [], {}])
 })

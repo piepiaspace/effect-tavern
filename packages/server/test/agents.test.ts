@@ -1,0 +1,165 @@
+import assert from "node:assert/strict"
+import { Effect } from "effect"
+import { test } from "vite-plus/test"
+import { fake, type FakeCall } from "@effect-tavern/provider"
+import type { InstructionProjection, ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
+import { run } from "../bin/tavern.ts"
+import { open } from "../src/data.ts"
+import { library } from "../src/library.ts"
+import { post, sse, turns } from "./chat-driver.ts"
+import { withServer, withTempDir } from "./helpers.ts"
+
+const author = "builtin:author"
+const roster = ["builtin:narrator", "builtin:worldkeeper", author, "builtin:sweep"]
+const ids = (roles: readonly ResolvedAgent[]) => roles.map((r) => r.definition.id)
+test("role edits and install budget use independent revisions and reject stale or invalid writes", async () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    await withServer(lib, async (base) => {
+      const roles = (await (await fetch(base + "/agents")).json()) as ResolvedAgent[]
+      assert.deepEqual(ids(roles), roster)
+      const url = base + "/agents/" + author
+      const rev = roles.find((a) => a.definition.id === author)!.revision
+      const change = (delta: unknown) => post(url, { delta, rev }, "PUT")
+      for (const bad of [
+        { extra: true },
+        { permission: "root" },
+        { packs: { absent: true } },
+        { knowledge: { missing: "off" } },
+        { externalMcp: [{ serverId: "missing", tools: ["read"] }] },
+      ]) {
+        assert.equal((await change(bad)).status, 400, JSON.stringify(bad))
+      }
+      assert.equal(
+        (await post(base + "/agents/builtin:narrator", { delta: { permission: "admin" } }, "PUT")).status,
+        400,
+      )
+      assert.equal((await post(base + "/agents/builtin:unknown", { delta: {} }, "PUT")).status, 400)
+      const budget = base + "/budget"
+      const budgetRev = revisionHash({})
+      assert.equal((await post(budget, { budget: { ceiling: 12000 }, rev: budgetRev }, "PUT")).status, 200)
+      assert.equal((await change({ permission: "readonly" })).status, 200)
+      assert.equal((await change({ permission: "admin" })).status, 409)
+      assert.equal((await post(budget, { rev: budgetRev }, "PUT")).status, 409)
+      assert.equal(lib.agents.get(author).permission, "readonly")
+      assert.equal(lib.budget().ceiling, 12000)
+      assert.equal((await post(budget, { rev: revisionHash({ ceiling: 12000 }) }, "PUT")).status, 200)
+      assert.equal(lib.budget().from, "default")
+      assert.equal((await fetch(url + "/instructions?work=narrate")).status, 400)
+      assert.equal(
+        (await post(base + "/chats", { input: { text: "ask" }, settings: { mode: "agent", externalMcp: ["lab"] } }))
+          .status,
+        400,
+      )
+    })
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("story instructions follow the execution available to the bound model", async () => {
+  for (const tools of [true, false]) {
+    const data = open(":memory:")
+    const lib = library({ data, model: () => ({ ...fake(turns(() => ({ text: "" }))), tools }) })
+    try {
+      const narrator = "builtin:narrator"
+      lib.agents.set(narrator, { packs: { narrate: true }, userAdditions: "Keep the wind." })
+      const preview = lib.agents.instructions(narrator, "narrate")
+      assert.equal(!!preview.builtin, tools)
+      assert.match(preview.system, /Keep the wind\./)
+      const keeper = "builtin:worldkeeper"
+      const record = lib.agents.instructions(keeper, "record")
+      lib.agents.set(keeper, { packs: { settlement: false } })
+      const direct = lib.agents.instructions(keeper, "record")
+      assert.equal(record.builtin !== direct.builtin, tools)
+    } finally {
+      await Effect.runPromise(lib.close)
+      data.close()
+    }
+  }
+})
+
+test("the Author projection is the actual system prompt, and resident knowledge changes signed thinking reuse", async () => {
+  const data = open(":memory:")
+  const sent: FakeCall[] = []
+  const model = {
+    ...fake(
+      turns((o) => {
+        sent.push(o)
+        return { text: "yes" }
+      }),
+      { format: "anthropic" },
+    ),
+    reasoningBack: true,
+  }
+  const lib = library({ data, model: () => model })
+  try {
+    await withServer(lib, async (base) => {
+      const page = "handbook/storage"
+      const view = async () =>
+        (await (await fetch(base + "/agents/" + author + "/instructions?work=chat")).json()) as InstructionProjection
+      const pointer = await view()
+      assert.match(pointer.knowledge, /handbook\/storage/)
+      const set = (mode: "always" | "off") =>
+        lib.agents.set(author, { knowledge: { [page]: mode }, userAdditions: "Keep the salt wind." })
+      set("always")
+      const full = await view()
+      assert.match(full.knowledge, /Branching play, deliberate checkpoints/)
+      assert.doesNotMatch(full.knowledge, /- handbook\/storage —/)
+      assert.match(full.system, /Keep the salt wind\./)
+      const s = sse(await post(base + "/chats", { input: { text: "read" }, settings: { mode: "agent" } }))
+      const { conversation } = await s.until("created")
+      await s.rest()
+      set("off")
+      const omitted = await view()
+      assert.doesNotMatch(omitted.knowledge, /Branching play, deliberate checkpoints|- handbook\/storage —/)
+      await sse(
+        await post(base + "/chats/" + conversation + "/commands", { kind: "send", input: { text: "again" } }),
+      ).rest()
+      assert.equal(sent[0].prompt[0].content, full.system)
+      assert.equal(sent[1].prompt[0].content, omitted.system)
+      const [first, second] = data.chatStore(conversation).read()!.nodes
+      assert.ok(first.run?.thinkingPrefix)
+      assert.ok(second.run?.thinkingPrefix)
+      assert.notEqual(first.run.thinkingPrefix, second.run.thinkingPrefix)
+      await sse(await post(base + "/chats", { input: { text: "fresh" }, settings: { mode: "playground" } })).rest()
+      assert.doesNotMatch(JSON.stringify(sent[2].prompt), /Keep the salt wind/)
+      assert.equal(sent[2].tools?.length ?? 0, 0)
+    })
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("tavern agent list, show and set share persisted role deltas, instruction previews and revision checks", () =>
+  withTempDir("roles-cli-", async (dir) => {
+    const cli = async (...args: string[]) => {
+      let out = "",
+        err = ""
+      const code = await run(["--json", "agent", ...args], {
+        env: { DATA: dir, MODEL: "fake" },
+        cwd: dir,
+        home: dir,
+        out: { write: (s) => void (out += s) },
+        err: { write: (s) => void (err += s) },
+      })
+      if (code) throw new Error(err)
+      return JSON.parse(out)
+    }
+    const listed: ResolvedAgent[] = await cli("list")
+    assert.deepEqual(ids(listed), roster)
+    const before: ResolvedAgent = await cli("show", author)
+    const delta = { userAdditions: "Prefer short titles." }
+    const changed: ResolvedAgent = await cli("set", author, JSON.stringify(delta), "--rev", before.revision)
+    assert.deepEqual(changed.delta, delta)
+    const shown: ResolvedAgent & { instructions: InstructionProjection } = await cli("show", author, "--work", "review")
+    assert.equal(shown.revision, changed.revision)
+    assert.match(shown.instructions.system, /Report consistency warnings/)
+    assert.match(shown.instructions.system, /Prefer short titles/)
+    await assert.rejects(cli("set", author, "{}", "--rev", before.revision), /asset-changed/)
+    assert.deepEqual((await cli("set", author, "{}")).delta, {})
+  }))

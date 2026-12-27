@@ -1,3 +1,4 @@
+import type { AgentDelta, ResolvedAgent, InstructionProjection } from "@effect-tavern/runtime/src/agents/index.ts"
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
@@ -35,6 +36,12 @@ export { Answered } from "./errors.ts"
 export type CliEvent = PublicEvent | Attach
 type Emit = (event: CliEvent) => void
 export interface CliHost {
+  agents: {
+    list(): Promise<readonly ResolvedAgent[]>
+    get(id: string): Promise<ResolvedAgent>
+    set(id: string, delta: AgentDelta, rev: string): Promise<readonly ResolvedAgent[]>
+    instructions(id: string, work?: string): Promise<InstructionProjection>
+  }
   externalMcp: {
     list(): Promise<readonly ExternalMcpServer[]>
     put(id: string, payload: ExternalMcpPayload): Promise<ExternalMcpServer>
@@ -78,7 +85,7 @@ export interface CliHost {
   setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
   budget(): Promise<WindowBudget>
-  /** The install's ceiling (`undefined`: the default), written into the routing row beside what it holds. */
+  /** The install's ceiling (`undefined`: the default). */
   setBudget(budget: WindowSetting | undefined): Promise<void>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
@@ -231,6 +238,12 @@ export const host = (wire: Wire): CliHost => {
         ? { zip: new Uint8Array(await response.arrayBuffer()) }
         : { text: await response.text() }
     },
+    agents: {
+      list: () => runApi(api.settings.agents()),
+      get: (id) => runApi(api.settings.agent({ params: { id } })),
+      set: (id, delta, rev) => runApi(api.settings.setAgent({ params: { id }, payload: { delta, rev } })),
+      instructions: (id, work) => runApi(api.settings.instructions({ params: { id }, query: work ? { work } : {} })),
+    },
     externalMcp: {
       list: () => runApi(api.externalMcp.list()),
       put: (id, payload) => runApi(api.externalMcp.put({ params: { id }, payload })),
@@ -279,8 +292,7 @@ export const host = (wire: Wire): CliHost => {
       ).story,
     budget: () => runApi(api.settings.budget()),
     setBudget: async (budget) => {
-      const { budget: _, ...rest } = await runApi(api.settings.routing())
-      await runApi(api.settings.setRouting({ payload: budget ? { ...rest, budget } : rest }))
+      await runApi(api.settings.setBudget({ payload: budget ? { budget } : {} }))
     },
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))

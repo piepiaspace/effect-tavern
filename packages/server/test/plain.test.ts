@@ -71,7 +71,7 @@ test("tavern start prints its exchanges in plain text", async () => {
         secret: secret.id,
         models: [{ id: model }],
       })
-      await api("/routing", "PUT", { default: { provider: "mock", model } })
+      await api("/agents/builtin:narrator", "PUT", { delta: { model: { provider: "mock", model } } })
       const blank = (await api("/cards/new", "POST", {})).card.id
       story = (await api("/stories", "POST", { card: blank })).current
       await api(`/stories/${story}`, "PATCH", { pack: null })

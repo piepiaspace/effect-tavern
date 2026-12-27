@@ -28,6 +28,7 @@ const HAT = {
   review: { head: [{ role: "system", text: "HAT_REVIEW" }] },
 } as const
 const PROSE = "她在观星台收了伞。"
+const keptHat = ["HAT_LEAD", "HAT_HEAD_ASK", "HAT_HEAD_ANSWER", "HAT_TAIL_KEPT", "CARD_SETTING"]
 const inspect = (id: string) => ({
   id,
   name: "code_run",
@@ -61,7 +62,12 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
     let story = ""
     await lab.boot(undefined, async (base, lib, data) => {
       data.hats.put(HAT)
-      lib.routing.write({ default: pair("anthropic"), hat: HAT.id })
+      lib.agents.set("builtin:narrator", {
+        model: pair("anthropic"),
+        hat: { kind: "use", id: HAT.id },
+        packs: { narrate: true },
+      })
+      lib.agents.set("builtin:worldkeeper", { hat: { kind: "use", id: HAT.id } })
       const { id } = lib.cards.create()
       lib.cards.save(id, {
         ...lib.cards.get(id),
@@ -73,8 +79,8 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
         },
         pipeline: {
           lookup: false,
-          narrate: "agent",
-          record: "agent",
+          narrate: true,
+          record: true,
           theater: false,
           polish: false,
           offstage: false,
@@ -82,7 +88,15 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
       })
       const s = lib.stories.create(id)
       story = String(s)
-      await Effect.runPromise(Stream.runDrain(lib.turn(s).start({ kind: "advance", input: { text: "上山" } })))
+      const input = { text: "上山" }
+      const preview = lib.preview({ facet: "story", storyId: s, input })
+      assert.equal(preview.connection.execution, "agent")
+      const projected = JSON.stringify(preview.messages)
+      for (const kept of keptHat) assert.ok(projected.includes(kept), kept)
+      assert.doesNotMatch(projected, /HAT_PREFILL|HAT_REVIEW/)
+      assert.ok(preview.omitted.some((o) => o.id === "narrate.tail[1]" && o.reason === "agent_protocol_incompatible"))
+      assert.equal(lab.turns().length, 0)
+      await Effect.runPromise(Stream.runDrain(lib.turn(s).start({ kind: "advance", input })))
       const res = await fetch(`${base}/stories/${story}/export.json`)
       assert.equal(res.status, 200)
       writeFileSync(join(lab.dir, "backup.json"), await res.text())
@@ -97,8 +111,7 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
     const [narrate, look, again, reserve] = sent.map((r) => r.body)
     // the hat keeps every message of its own but the prefill no tool loop could go on from
     const told = JSON.stringify(narrate)
-    for (const kept of ["HAT_LEAD", "HAT_HEAD_ASK", "HAT_HEAD_ANSWER", "HAT_TAIL_KEPT", "CARD_SETTING"])
-      assert.ok(told.includes(kept), kept)
+    for (const kept of keptHat) assert.ok(told.includes(kept), kept)
     assert.doesNotMatch(told, /HAT_PREFILL|HAT_REVIEW/)
     // every other stage wears its review
     for (const body of [look, again, reserve]) {

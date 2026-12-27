@@ -660,11 +660,12 @@ test("the preview's turns, through the real path, as a pipe gets them and on a t
     assert.ok(rows.some((r) => r.startsWith("→ 伴星 #1 · narrate · #1")))
     assert.ok(rows.some((r) => r.startsWith("→ 伴星 #1 · record · #2")))
     assert.ok(rows.some((r) => r.startsWith("→ 理 · 竹林夜谈 · record · #2")))
+    assert.ok(rows.some((r) => r.startsWith("→ 理 · 竹林夜谈 · record · #3")))
     // every summary names what ran, in pipeline order
     const said = summaries(rows)
     assert.equal(said.length, 4)
     assert.match(said[0], /✓ 伴星 #1 ─ narrate record · /)
-    assert.match(said[1], /✓ 理 · 竹林夜谈 ─ narrate record · /)
+    assert.match(said[1], /✓ 理 · 竹林夜谈 ─ narrate record ×2 · /)
     assert.match(said[2], /✗ 雾港 · 第一夜 ─ narrate 失败 · /)
     assert.match(said[3], /✗ 伴星 #1 ─ narrate 失败 · /)
     const tty = memoryScreen({ columns, color: true, live: true })

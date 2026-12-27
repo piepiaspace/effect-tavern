@@ -56,6 +56,7 @@ import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
+import { agentCommand } from "../src/cli/agents.ts"
 import { externalMcpCommand } from "../src/cli/external-mcp.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
 import { inspectCommand } from "../src/cli/inspect.ts"
@@ -533,10 +534,9 @@ const tree = (world: World) => {
     const stage = PIPELINE_STAGES.find((stage) => stage === name)
     if (!stage || extra !== undefined) return Option.none()
     if (mode === "card" || mode === "off") return Option.some([stage, mode === "off" ? false : undefined] as Setting)
-    if (stage === "offstage") return mode === "on" ? Option.some([stage, true] as const) : Option.none()
-    return mode === "direct" || mode === "agent" ? Option.some([stage, mode] as const) : Option.none()
+    return mode === "on" ? Option.some([stage, true] as const) : Option.none()
   }
-  const policyWord = (v: PipelinePolicy[PipelineStage] | "off") =>
+  const policyWord = (v: PipelinePolicy[PipelineStage] | "off" | "direct" | "agent") =>
     v === undefined ? "card" : typeof v === "string" ? v : v ? "on" : "off"
   /** A ceiling as typed: tokens, `none` (no ceiling of the player's), or `default` (the app's: undefined). */
   const ceilingOf = (s: string): Option.Option<WindowSetting | undefined> =>
@@ -630,11 +630,9 @@ const tree = (world: World) => {
         "policy",
         {
           id: storyId,
-          set: Argument.String("stage=direct|agent|off|card").pipe(
-            Argument.filterMap(stageSetting, (s) => `${s}: use stage=direct|agent|off|card or offstage=on|off|card`),
-            Argument.withDescription(
-              `a stage (${PIPELINE_STAGES.join(", ")}) direct, agent, off or card (offstage uses on/off/card)`,
-            ),
+          set: Argument.String("stage=on|off|card").pipe(
+            Argument.filterMap(stageSetting, (s) => `${s}: use stage=on|off|card`),
+            Argument.withDescription(`a stage (${PIPELINE_STAGES.join(", ")}) on, off or card`),
             Argument.variadic(),
           ),
         },
@@ -646,7 +644,6 @@ const tree = (world: World) => {
             const next: { -readonly [K in PipelineStage]?: PipelinePolicy[K] } = { ...row.policy }
             for (const [stage, v] of set) {
               if (v === undefined) delete next[stage]
-              else if (stage === "offstage") next.offstage = v
               else next[stage] = v
             }
             const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
@@ -667,7 +664,7 @@ const tree = (world: World) => {
           }),
       ).pipe(
         Command.withDescription(
-          "Show each stage’s policy, resolved mode and source at the story head. Set a mode or use card to clear the override.",
+          "Show each stage’s policy, resolved mode and source at the story head. Enable or disable a stage or use card to clear the override.",
         ),
       ),
       Command.make(
@@ -879,6 +876,7 @@ const tree = (world: World) => {
       budgeting,
       playing,
       capabilityCommand(world, hosted, at),
+      agentCommand(world, hosted),
       externalMcpCommand(world, hosted),
       receiptsCommand(world, hosted),
       draftsCommand(world, hosted),

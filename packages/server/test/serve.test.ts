@@ -44,6 +44,7 @@ import { memoryScreen } from "../src/term/index.ts"
 import { node } from "../src/wire.ts"
 import { parseSse, wired, withServer } from "./helpers.ts"
 import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
@@ -417,6 +418,7 @@ test("the HTTP API over a real listener", () =>
       [true, true, true],
     )
     assert.ok(calls.every((c) => c.ms >= 0))
+    assert.ok(calls.some((c) => c.phase === "record" && c.execution === "agent" && !c.fault))
     assert.equal((await fetch(`${base}/calls`)).status, 404)
     const detail = await (await fetch(`${base}/nodes/${node.id}/detail`)).json()
     assert.deepEqual(detail, wired(lib.session(story).detail(node.id)))
@@ -516,6 +518,10 @@ test("the HTTP API over a real listener", () =>
         assert.equal(res.status, 400)
         assert.equal((await res.json()).code, "rejected")
       }
+    }
+    for (const stages of [{ record: "agent" }, { lookup: "direct" }, { narrate: "off" }]) {
+      const res = await post({ kind: "advance", input: { text: "invalid policy" }, stages })
+      assert.equal(res.status, 400, JSON.stringify(stages))
     }
     assert.deepEqual(await (await fetch(base + "/nodes")).json(), before)
     for (const path of ["/cards/%20x%20/toggle", "/packs/%20x%20/toggle", "/checkpoints/persona/%20x%20"]) {
@@ -922,9 +928,40 @@ test("Settings on the wire (what the library does with them is test/library.test
     await call("PUT", "/providers/relay", { ...relay, secret: undefined })
     assert.equal((await call("POST", "/providers/relay/test")).status, 400) // the configuration's fault, not a finding
     const pair = { provider: "relay", model: "m" }
-    assert.deepEqual((await call("PUT", "/routing", { stages: { narrate: pair } })).body, { stages: { narrate: pair } })
-    assert.deepEqual((await call("GET", "/routing")).body, { stages: { narrate: pair } })
-    assert.equal((await call("PUT", "/routing", { default: "relay" })).status, 400)
+    const role = "/agents/builtin:narrator"
+    const saved = await call("PUT", role, { delta: { model: pair } })
+    assert.equal(saved.status, 200)
+    assert.deepEqual((await call("GET", "/agents")).body, saved.body)
+    const narrator = (await call("GET", role)).body
+    assert.equal(narrator.definition.id, "builtin:narrator")
+    assert.deepEqual(narrator.delta, { model: pair })
+    assert.deepEqual(narrator.model, pair)
+    assert.deepEqual(
+      saved.body.find((a: { definition: { id: string } }) => a.definition.id === "builtin:narrator"),
+      narrator,
+    )
+    const followed = (await call("GET", "/agents/builtin:worldkeeper")).body
+    assert.deepEqual(followed.delta, {})
+    assert.deepEqual(followed.model, pair)
+    assert.equal(followed.modelSource, narrator.definition.id)
+    assert.equal((await call("GET", "/agents/builtin:unknown")).status, 400)
+    assert.equal((await call("GET", role + "/instructions?work=narrate")).status, 200)
+    assert.equal((await call("GET", role + "/instructions?work=missing")).status, 400)
+    for (const invalid of [
+      { model: pair },
+      { delta: { model: "relay" } },
+      { delta: { hat: null } },
+      { delta: { packs: { narrate: "agent" } } },
+    ])
+      assert.equal((await call("PUT", role, invalid)).status, 400, JSON.stringify(invalid))
+    const initial = windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
+    assert.deepEqual((await call("GET", "/budget")).body, initial)
+    const budget = { ceiling: 12_000 }
+    assert.deepEqual((await call("PUT", "/budget", { budget })).body, windowBudget({ install: budget }))
+    assert.deepEqual((await call("GET", "/budget")).body, windowBudget({ install: budget }))
+    assert.equal((await call("PUT", "/budget", { budget: { ceiling: 0 } })).status, 400)
+    assert.deepEqual((await call("PUT", "/budget", {})).body, initial)
+    assert.deepEqual((await call("GET", role)).body, narrator)
     // the decision model's connection: its own row, tested through what was saved, a key only as a secret id
     assert.equal((await call("GET", "/decision")).body, null)
     assert.equal((await call("POST", "/decision/test")).status, 400) // nothing saved
@@ -1149,10 +1186,10 @@ test("The app on one port: /api is the session with the prefix stripped", async 
   }
 })
 
-// A tavern with no routing and no environment model still answers GET /nodes (the fold reads no model); the first line
+// A tavern with no assigned or environment model still answers GET /nodes (the fold reads no model); the first line
 // it is sent fails with the code the client links to Settings → 默认模型 by (issue #61); a pair on a disabled provider
 // with the code it links to Settings → 服务商 by (#189).
-test("A tavern with no routing and no environment model still answers GET /nodes (the fold reads no model)", async () => {
+test("A tavern with no assigned or environment model still answers GET /nodes (the fold reads no model)", async () => {
   const t = tavern({ data: stocked(open(":memory:"), chat) })
   const headers = { "x-tavern-story": String(t.lib.stories.create(chat.id)) }
   const bare = createServer(node(t.handler)).listen(0)
@@ -1174,7 +1211,9 @@ test("A tavern with no routing and no environment model still answers GET /nodes
       secret: SecretId.make("k"),
       models: [{ id: ModelId.make("m") }],
     })
-    t.lib.routing.write({ default: { provider: "relay", model: "m" } })
+    t.lib.agents.set("builtin:narrator", {
+      model: { provider: ProviderId.make("relay"), model: ModelId.make("m") },
+    })
     const off = sse(
       await (
         await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "advance", input: { text: "hi" } }) })
@@ -1248,7 +1287,9 @@ test("End to end, one failure on three surfaces: record's provider answers 401",
     secret: key.id,
     models: [{ id: ModelId.make("m") }],
   })
-  t.lib.routing.write({ stages: { record: { provider: "relay", model: "m" } } })
+  t.lib.agents.set("builtin:worldkeeper", {
+    model: { provider: ProviderId.make("relay"), model: ModelId.make("m") },
+  })
   const story = t.lib.stories.create(chat.id)
   const bare = createServer(node(t.handler)).listen(0)
   const base = `http://localhost:${(bare.address() as AddressInfo).port}`

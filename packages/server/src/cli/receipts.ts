@@ -1,6 +1,6 @@
 // `tavern receipts`: the writes the catalog left with a receipt (runtime catalog/writes.ts), newest first, on the tavern
 // the command reaches, the same as `GET /receipts`: a conversation's (`--chat`), a setting's (`--target kind/id`, or
-// `routing`), or every one. `tavern receipts undo <id>` puts the setting back as it was before that write, the same as
+// `agent/builtin:narrator`), or every one. `tavern receipts undo <id>` puts the setting back as it was before that write, the same as
 // `POST /receipts/:id/undo`: refused when the setting changed since, so a later hand edit is never overwritten. The
 // player's own undo, no model needed.
 import type { ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
@@ -12,8 +12,7 @@ import type { Config, World } from "./config.ts"
 type Hosted<R> = (f: (host: CliHost, c: Config) => Promise<void>) => Effect.Effect<void, unknown, R>
 
 const when = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16)
-const target = (v: ReceiptView) =>
-  v.receipt.targetKind === "routing" ? "routing" : `${v.receipt.targetKind}/${v.receipt.targetId}`
+const target = (v: ReceiptView) => `${v.receipt.targetKind}/${v.receipt.targetId}`
 /** One receipt as a person reads it: its id, when, what, its standing, then each change on its own line. */
 const receiptLines = (v: ReceiptView): string[] => [
   `${v.receipt.id}  ${when(v.receipt.createdAt)}  ${target(v)}  ${v.standing}  ${v.receipt.summary}`,
@@ -39,7 +38,7 @@ export const receiptsCommand = <R>(world: World, hosted: Hosted<R>) => {
     {
       chat: Flag.Int("chat").pipe(Flag.withDescription("a conversation's receipts"), Flag.optional),
       target: Flag.String("target").pipe(
-        Flag.withDescription("a setting's receipts: kind/id (provider, hat, pack, persona, card), or routing"),
+        Flag.withDescription("a setting's receipts: kind/id (agent, provider, hat, pack, persona, card)"),
         Flag.optional,
       ),
     },

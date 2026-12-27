@@ -76,7 +76,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(await done("help", "start"), await done("start", "-h"))
     assert.equal((await run(["serve"])).code, 2)
     assert.equal((await run(["--port", "7777"])).code, 2)
-    for (const word of ["start", "card", "depot", "story", "play", "--data", "--server", "--json"])
+    for (const word of ["start", "card", "depot", "story", "agent", "play", "--data", "--server", "--json"])
       assert.ok(help.includes(word), word)
     for (const absent of ["--wizard", "--log-level", "--completions"]) assert.ok(!help.includes(absent), absent)
     assert.match(await done("card", "--help"), /unroll/)
@@ -126,32 +126,60 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     }
     const fresh = await told()
     assert.deepEqual(fresh.policy, null)
-    assert.ok(
-      Object.entries(fresh.plan.stages).every(
-        ([stage, mode]) => mode === (stage === "offstage" ? true : stage === "lookup" ? "agent" : "direct"),
-      ) && Object.values(fresh.plan.from).every((s) => s === "default"),
-    )
-    const closed = await told("dream=off", "record=agent")
-    assert.deepEqual(closed.policy, { dream: false, record: "agent" })
+    assert.deepEqual(fresh.plan.stages, {
+      lookup: "agent",
+      narrate: "direct",
+      polish: "direct",
+      record: "agent",
+      theater: "direct",
+      offstage: true,
+      dream: "agent",
+    })
+    assert.ok(Object.values(fresh.plan.from).every((s) => s === "default"))
+    const closed = await told("dream=off", "record=on")
+    assert.deepEqual(closed.policy, { dream: false, record: true })
     assert.deepEqual(
       [closed.plan.stages.dream, closed.plan.from.dream, closed.plan.stages.record, closed.plan.from.record],
       ["off", "story", "agent", "story"],
     )
-    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: "agent" })
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: true })
     // one stage at a time: the rest stand; `card` hands a stage back to the card
-    assert.deepEqual(await policy("record=direct"), { id, policy: { dream: false, record: "direct" } })
-    assert.equal((await run(["story", "policy", String(id), "offstage=agent"])).code, 2)
+    assert.deepEqual(await policy("record=off"), { id, policy: { dream: false, record: false } })
+    for (const bad of ["record=direct", "record=agent", "offstage=agent", "lookup=true"])
+      assert.equal((await run(["story", "policy", String(id), bad])).code, 2, bad)
     assert.deepEqual(await policy("record=card", "offstage=off"), { id, policy: { dream: false, offstage: false } })
     assert.equal(
       await done("story", "policy", String(id)),
       `Story ${id}\n` +
         "lookup\tcard\tagent\tdefault\n" +
-        ["narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\tdirect\tdefault\n`).join("") +
+        "narrate\tcard\tdirect\tdefault\npolish\tcard\tdirect\tdefault\n" +
+        "record\tcard\tagent\tdefault\ntheater\tcard\tdirect\tdefault\n" +
         "offstage\toff\toff\tstory\ndream\toff\toff\tstory\n",
     )
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
     assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
     assert.ok((await done("story", "--help")).includes("policy"))
+    // The CLI edits one role at the revision it read. A stale reset cannot erase a newer edit.
+    const narrator = "builtin:narrator"
+    const agent = async (...args: string[]) => JSON.parse(await done("agent", ...args, "--json"))
+    const roles = await agent("list")
+    assert.deepEqual(roles.map((r: { definition: { id: string } }) => r.definition.id).sort(), [
+      "builtin:author",
+      "builtin:narrator",
+      "builtin:sweep",
+      "builtin:worldkeeper",
+    ])
+    const original = await agent("show", narrator, "--work", "narrate")
+    assert.equal(original.definition.id, narrator)
+    assert.deepEqual(original.delta, {})
+    assert.ok(original.instructions)
+    const delta = { packs: { narrate: true } }
+    const updated = await agent("set", narrator, JSON.stringify(delta), "--rev", original.revision)
+    assert.deepEqual(updated.delta, delta)
+    assert.notEqual(updated.revision, original.revision)
+    assert.equal((await run(["agent", "set", narrator, "{}", "--rev", original.revision])).code, 1)
+    assert.deepEqual((await agent("show", narrator)).delta, delta)
+    assert.deepEqual((await agent("set", narrator, "{}")).delta, {})
     // the recent transcript's budget: the install's ceiling; a story shows its window
     const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
     assert.deepEqual(await budget("budget"), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
@@ -316,6 +344,15 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(twice.out, "")
     // --server names the same one; before or after the command
     assert.deepEqual(JSON.parse(await ok("story", "show", String(story), "--json", "--server", url)), now)
+    const remoteAgent = async (...args: string[]) => JSON.parse(await ok("--server", url, "agent", ...args, "--json"))
+    const sweep = "builtin:sweep"
+    const custom = { userAdditions: "Use a short title." }
+    const changed = await remoteAgent("set", sweep, JSON.stringify(custom))
+    const shown = await remoteAgent("show", sweep, "--work", "title")
+    assert.deepEqual(shown.delta, custom)
+    assert.equal(shown.revision, changed.revision)
+    assert.ok(shown.instructions.system.includes(custom.userAdditions))
+    assert.deepEqual((await remoteAgent("set", sweep, "{}", "--rev", shown.revision)).delta, {})
     const doCommand = JSON.stringify({ kind: "advance", input: { text: "command" }, expectedRevision: now.revision })
     const commandEvents = (await ok("story", "do", String(story), doCommand, "--json"))
       .trim()

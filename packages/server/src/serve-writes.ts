@@ -9,7 +9,7 @@ import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
-import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import {
   receiptView,
   undoReceipt,
@@ -29,13 +29,13 @@ import type { Library } from "./library.ts"
 
 type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
 
-/** `kind/id`, or `routing` alone, as a query names a target. */
+/** `kind/id` as a query names a target. */
 const targetOf = (raw: string): TargetRef => {
   const at = raw.indexOf("/")
   const kind = at < 0 ? raw : raw.slice(0, at)
-  const id = at < 0 ? ROUTING_ID : raw.slice(at + 1)
-  if (!Schema.is(TargetKind)(kind) || (kind === "routing") !== (id === ROUTING_ID) || !id)
-    throw new InvalidRequest({ message: `target ${raw}: kind/id (${TargetKind.literals.join(", ")}), or routing` })
+  const id = at < 0 ? "" : raw.slice(at + 1)
+  if (!Schema.is(TargetKind)(kind) || !id)
+    throw new InvalidRequest({ message: `target ${raw}: kind/id (${TargetKind.literals.join(", ")})` })
   return { kind, id }
 }
 const conversationOf = (raw: string | undefined) => {

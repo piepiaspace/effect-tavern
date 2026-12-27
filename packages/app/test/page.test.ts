@@ -835,12 +835,18 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ ...provider, models: [{ id: "demo" }] }),
   })
   assert.equal(ready.status, 200, await ready.text())
+  const grant = await api("/agents/builtin:author", {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ delta: { externalMcp: [{ serverId: "art", tools: ["illustrate"] }] } }),
+  })
+  assert.equal(grant.status, 200, await grant.text())
   const turn = await api("/chats", {
     method: "POST",
     headers: json,
     body: JSON.stringify({
       input: { text: "draw" },
-      settings: { mode: "agent", model: { provider: "relay", model: "demo" }, externalMcp: ["art"] },
+      settings: { mode: "agent", model: { provider: "relay", model: "demo" } },
     }),
   })
   const frames = await turn.text()

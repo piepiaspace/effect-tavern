@@ -40,10 +40,25 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
     { truncateAfterChunks: 1 },
   )
   mock.on(
-    { predicate: (req) => isRecord(req) && has("竹林")(req) },
-    { content: JSON.stringify({ state: { place: "竹林" }, events: ["竹林起雾，远处有箫声。"] }) },
+    { toolCallId: "try_bamboo" },
+    {
+      toolCalls: [
+        {
+          id: "fix_bamboo",
+          name: "commit",
+          arguments: { state: { place: "竹林" }, events: ["竹林起雾，远处有箫声。"] },
+        },
+      ],
+    },
   )
-  mock.on({ predicate: isRecord }, { content: JSON.stringify({ state: { place: "观星台" } }) })
+  mock.on(
+    { predicate: (req) => isRecord(req) && has("竹林")(req) },
+    { toolCalls: [{ id: "try_bamboo", name: "commit", arguments: { state: { place: 42 } } }] },
+  )
+  mock.on(
+    { predicate: isRecord },
+    { toolCalls: [{ id: "stargaze", name: "commit", arguments: { state: { place: "观星台" } } }] },
+  )
   mock.on({ predicate: has("竹林") }, { content: "竹影摇动，远处传来箫声。" })
   mock.on({}, { content: "（她从星图上抬起头）\n\n伴星：「你好。今晚的星星很亮，要一起看吗？」" })
   await mock.start()
@@ -90,7 +105,9 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
       return s
     }
     const say = async (s: StoryId, provider: (typeof providers)[number], text: string) => {
-      lib.routing.write({ default: { provider: provider[0], model: provider[2] } })
+      lib.agents.set("builtin:narrator", {
+        model: { provider: ProviderId.make(provider[0]), model: ModelId.make(provider[2]) },
+      })
       await Effect.runPromise(Effect.exit(Stream.runDrain(lib.turn(s).start({ kind: "advance", input: { text } }))))
     }
     const star = story("伴星", { setting: shaped })

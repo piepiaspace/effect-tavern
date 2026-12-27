@@ -363,11 +363,12 @@ export const handle = (
       .handle("decision", () => reply(() => lib.decision.read() ?? null))
       .handle("setDecision", ({ payload }) => reply(() => (lib.decision.write(payload), lib.decision.read() ?? null)))
       .handle("testDecision", () => reply(() => lib.decision.test()))
-      .handle("routing", () => reply(() => lib.routing.read()))
+      .handle("agents", () => reply(() => lib.agents.list()))
+      .handle("agent", ({ params }) => reply(() => lib.agents.get(params.id)))
+      .handle("instructions", ({ params, query }) => reply(() => lib.agents.instructions(params.id, query.work)))
+      .handle("setAgent", ({ params, payload }) => reply(() => lib.agents.set(params.id, payload.delta, payload.rev)))
       .handle("budget", () => reply(() => lib.budget()))
-      .handle("setRouting", ({ payload: { rev, ...body } }) =>
-        reply(() => (lib.routing.write(body, rev), lib.routing.read())),
-      )
+      .handle("setBudget", ({ payload }) => reply(() => lib.setBudget(payload.budget, payload.rev)))
       .handle("outside", () => reply(() => lib.outside.settings.read()))
       .handle("setOutside", ({ payload }) => reply(() => lib.outside.settings.write(payload)))
       .handle("storage", () => reply(() => lib.storage.stats()))

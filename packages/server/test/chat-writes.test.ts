@@ -10,13 +10,17 @@ import assert from "node:assert/strict"
 import { Effect } from "effect"
 import { afterAll } from "vite-plus/test"
 import { normalizeChatSettings } from "@effect-tavern/runtime/src/chat.ts"
-import { ROUTING_ID, snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import type { CallContext } from "@effect-tavern/runtime/src/catalog/authorize.ts"
+import { configApplyOp } from "@effect-tavern/runtime/src/catalog/config.ts"
+import { execute } from "@effect-tavern/runtime/src/catalog/execute.ts"
+import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { applyWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { ExternalMcpId, ModelId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import {
   chatWriteScenarios,
   incidentGrant,
-  ROUTING,
+  NARRATOR,
+  NARRATOR_DELTA,
   TOOL_HAT,
   VENDOR,
 } from "@effect-tavern/runtime/support/chat-writes.ts"
@@ -45,7 +49,7 @@ const ports = catalogPorts(
 const seed = () => {
   data.providers.put(VENDOR)
   data.hats.put(TOOL_HAT)
-  data.routing.write(ROUTING)
+  data.agents.write(NARRATOR.id, NARRATOR_DELTA)
 }
 const chat = (grant: boolean) => {
   const { id } = raw
@@ -66,10 +70,7 @@ chatWriteScenarios("on SQLite", (settings, grant) => {
     store: data.chatStore(conversation),
     conversation,
     ports,
-    manual: (t, value) => {
-      if (t.kind !== "routing") throw new Error("the scenarios edit the routing by hand")
-      data.routing.write(value)
-    },
+    manual: (t, value) => data.agents.write(t.id, value),
     install: (card, draft, at) => Effect.sync(() => cards.install(card, { via: "workshop" }, { draft, at }).id),
   }
 })
@@ -80,7 +81,6 @@ const count = (sql: string, ...params: (string | number)[]) => (raw.query(sql).g
 it.effect("on SQLite: a receipt's values outlive GC, and go with the target and its receipts", () =>
   Effect.gen(function* () {
     seed()
-    data.routing.write(ROUTING)
     const before = yield* ports.targets.read({ kind: "hat", id: TOOL_HAT.id })
     const done = yield* applyWrite("config.apply", owner, {
       target: { kind: "hat", id: TOOL_HAT.id },
@@ -101,16 +101,18 @@ it.effect("on SQLite: a receipt's values outlive GC, and go with the target and 
 it.effect("on SQLite: a write that lost to another one in between lands nothing", () =>
   Effect.gen(function* () {
     seed()
-    const r = yield* ports.targets.read({ kind: "routing", id: ROUTING_ID })
+    const r = yield* ports.targets.read(NARRATOR)
     const write = {
-      target: { kind: "routing" as const, id: ROUTING_ID },
+      target: NARRATOR,
       revision: snapshotHash(r!.value),
-      changes: [{ path: "/hat", from: "relay-hat" }],
+      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat, to: { kind: "none" } }],
       summary: "Take the hat off",
     }
-    data.routing.write({ ...ROUTING, budget: { kind: "tokens", tokens: 4000 } })
+    const newer = { ...NARRATOR_DELTA, model: { provider: VENDOR.id, model: ModelId.make("spare") } }
+    data.agents.write(NARRATOR.id, newer)
     const refused = yield* Effect.flip(applyWrite("config.apply", owner, write))
     assert.equal(refused.code, "conflict")
+    assert.deepEqual(data.agents.read(NARRATOR.id), newer)
     assert.equal(
       count("select count(*) as n from mutation_receipt where op='config.apply' and summary=?", "Take the hat off"),
       0,
@@ -142,5 +144,34 @@ it.effect("on SQLite: a provider's key, headers and proxy are not on the face, a
     )
     assert.equal(touching.code, "denied")
     assert.match(touching.message, /credential material/)
+  }),
+)
+
+it.effect("on SQLite: admin cannot add an MCP tool alongside an allowed edit to its own role", () =>
+  Effect.gen(function* () {
+    const target = { kind: "agent", id: "builtin:author" } as const
+    const grants = {
+      permission: "admin",
+      externalMcp: [{ serverId: ExternalMcpId.make("archive"), tools: ["read"] }],
+    } as const
+    data.agents.write(target.id, grants)
+    const admin: CallContext = {
+      surface: "chat",
+      authority: { kind: "scope", scope: Effect.succeed("admin") },
+      ports: { writes: ports },
+    }
+    const write = { target, revision: snapshotHash(grants), summary: "Change author effort" }
+    const effort = { path: "/effort", to: "low" }
+    const refused = yield* Effect.flip(
+      execute(configApplyOp, { ...write, changes: [effort, { path: "/externalMcp/0/tools/-", to: "publish" }] }, admin),
+    )
+    assert.equal(refused.message, "config.apply: only the player may change externalMcp")
+    assert.deepEqual(data.agents.read(target.id), grants)
+    const receipts = yield* ports.receipts.list({ target })
+    assert.deepEqual(receipts, [])
+
+    const applied = yield* execute(configApplyOp, { ...write, changes: [effort] }, admin)
+    assert.deepEqual(applied.changes, [target])
+    assert.deepEqual(data.agents.read(target.id), { ...grants, effort: "low" })
   }),
 )

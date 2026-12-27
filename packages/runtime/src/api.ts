@@ -40,8 +40,10 @@ import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
 import { LogicTrigger } from "./session-command.ts"
-import { WindowBudget } from "./budget.ts"
-import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
+import { WindowBudget, WindowSetting } from "./budget.ts"
+import type { Call } from "./session.ts"
+import { AgentDelta } from "./agents/definition.ts"
+import type { ResolvedAgent, InstructionProjection } from "./agents/index.ts"
 import { type NamedAnchor, CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
@@ -324,6 +326,8 @@ const ProvidersGroup = HttpApiGroup.make("providers")
   .add(get("models", "/providers/:id/models", ok<ListedModel[]>()))
   .add(post("test", "/providers/:id/test", ok<Probe[]>(), { payload: TestProviderPayload }))
 
+const AgentPayload = strictStruct({ delta: strictStruct(AgentDelta.fields), rev })
+const BudgetPayload = strictStruct({ budget: Schema.optionalKey(WindowSetting), rev })
 const SettingsGroup = HttpApiGroup.make("settings")
   .add(get("modelNames", "/models/names", ok<NameTable>()))
   .add(post("pullModelNames", "/models/names", ok<NameTable>()))
@@ -332,10 +336,17 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(get("decision", "/decision", ok<DecisionConfigType | null>()))
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
-  .add(get("routing", "/routing", ok<RoutingType>()))
+  .add(get("agents", "/agents", ok<readonly ResolvedAgent[]>()))
+  .add(get("agent", "/agents/:id", ok<ResolvedAgent>()))
+  .add(
+    get("instructions", "/agents/:id/instructions", ok<InstructionProjection>(), {
+      query: { work: Schema.optionalKey(Schema.String) },
+    }),
+  )
+  .add(put("setAgent", "/agents/:id", ok<readonly ResolvedAgent[]>(), { payload: AgentPayload }))
   // the install's recent transcript budget as resolved (a story's window rides its view, library.ts `CardView.window`)
   .add(get("budget", "/budget", WindowBudget))
-  .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing.mapFields((f) => ({ ...f, rev })) }))
+  .add(put("setBudget", "/budget", WindowBudget, { payload: BudgetPayload }))
   // what outside agents (MCP) may do, read at each of their calls (outside.ts)
   .add(get("outside", "/outside", ok<OutsideSettings>()))
   .add(put("setOutside", "/outside", ok<OutsideSettings>(), { payload: OutsideSettings }))
@@ -410,7 +421,7 @@ const CapabilitiesGroup = HttpApiGroup.make("capabilities").add(
   ]),
 )
 
-/** The catalog's writes for the player's own hands (#352 M3): receipts (`target` as `kind/id`, `routing` alone) and
+/** The catalog's writes for the player's own hands (#352 M3): receipts (`target` as `kind/id`) and
  *  undo, card drafts and the workshop's "open". */
 const Conversation = { conversation: Schema.optionalKey(Schema.String) }
 const WritesGroup = HttpApiGroup.make("writes")
