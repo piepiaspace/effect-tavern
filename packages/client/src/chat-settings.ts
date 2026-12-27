@@ -8,7 +8,7 @@ import { inheritedHere } from "./chat-connection.ts"
 import { draftSettings, setDraftSettings } from "./chat-lines.ts"
 import { change, held, running } from "./chat-state.ts"
 import { t } from "./i18n.ts"
-import { providers, routing } from "./library.ts"
+import { agents, providers } from "./library.ts"
 import { activeOf, conversationOf, draftKeyOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
 
@@ -23,13 +23,14 @@ export const chatSettings = () => {
   const going = read(running)
   const drafts = read(draftSettings)
   const ps = read(providers)
-  const route = read(routing)
+  const roles = read(agents)
   const tab = () => activeOf(strip())
   const on = () => conversationOf(tab())
   const key = () => draftKeyOf(tab())
   const isDraft = () => typeof on() !== "number"
   const settings = (): ChatSettings => (isDraft() ? (drafts()[key()] ?? NONE) : (h()?.settings ?? NONE))
-  const inherited = (): ChatInherited => (isDraft() ? undefined : h()?.inherited) ?? inheritedHere(route(), ps())
+  const inherited = (): ChatInherited =>
+    (isDraft() ? undefined : h()?.inherited) ?? inheritedHere(settings(), roles(), ps())
   const save = async (p: ChatSettingsPatch) => {
     const open = h()
     if (isDraft()) {

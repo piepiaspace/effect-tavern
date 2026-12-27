@@ -24,17 +24,18 @@ import {
 import { SelectTrigger } from "@ui-sdk/solid/select"
 import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { createMemo, For, Show } from "solid-js"
+import { followOn, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
+import { roleOfChat } from "./chat-connection.ts"
 import { modelOptions, pairKey, pairLabel, pairOf } from "./connections.ts"
 import { Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
-import { countText, fetchExternalMcp, shownServers, withChatMount } from "./external-mcp.ts"
 import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
-import { Attach, Bot, Caret, Check, Close, Model, Next, Plugs, Plus, Warning, Write } from "./icons.tsx"
+import { Attach, Bot, Caret, Check, Close, Model, Next, Plus, Write } from "./icons.tsx"
 import { KeepTail } from "./keep-tail.tsx"
 import { keepFocus } from "./ime.ts"
-import { nameTable, providers } from "./library.ts"
+import { agents, nameTable, providers } from "./library.ts"
 import { Menu, type MenuController, type Option } from "./menu.tsx"
 
 const FOLLOW = "follow"
@@ -79,13 +80,16 @@ export const ChatTools = (props: {
 }) => {
   const ps = read(providers)
   const names = read(nameTable)
-  const servers = read(shownServers)
+  const roles = read(agents)
   const agent = () => props.settings.mode === "agent"
   const nameOf = (pair: ChatModelPair | null | undefined) =>
     pairLabel(ps(), pair ?? undefined, names().names) ?? t("settings.unset")
   const activeModel = () => props.settings.model ?? props.inherited.model
   const modelRows = createMemo<Option<string>[]>(() => [
-    { value: FOLLOW, label: t("chat.set.follow", { model: nameOf(props.inherited.model) }) },
+    {
+      value: FOLLOW,
+      label: followOn(roleOf(roles(), roleOfChat(props.settings)), ps(), names().names, props.inherited.model),
+    },
     ...modelOptions(ps(), names().names),
   ])
   const effortName = () => {
@@ -94,12 +98,7 @@ export const ChatTools = (props: {
   }
   return (
     <>
-      <ActionMenu
-        presentation="auto"
-        onOpenChange={(open) => {
-          if (open && agent()) void fetchExternalMcp().catch(() => {})
-        }}
-      >
+      <ActionMenu presentation="auto">
         <ToolbarButton
           class="icon"
           aria-label={t("composer.more")}
@@ -124,47 +123,6 @@ export const ChatTools = (props: {
               <EffortRows value={props.settings.effort} pick={(effort) => props.patch({ effort })} />
             </MenuSubContent>
           </MenuSub>
-          <Show when={agent() && servers().length}>
-            <MenuSub>
-              <MenuSubTrigger class="item">
-                <span class="name">
-                  <Plugs aria-hidden="true" />
-                  {t("settings.mcp")}
-                </span>
-                <Next class="chevron" aria-hidden="true" />
-              </MenuSubTrigger>
-              <MenuSubContent class="popup-list">
-                <For each={servers()} keyed={(s) => s.id}>
-                  {(s) => (
-                    <MenuCheckboxItem
-                      class="item"
-                      value={s().id}
-                      checked={!!props.settings.externalMcp?.includes(s().id)}
-                      onCheckedChange={() =>
-                        props.patch({
-                          externalMcp: withChatMount(props.settings.externalMcp, s().id, servers()),
-                        })
-                      }
-                    >
-                      <span class="name">
-                        {s().name}
-                        <Show when={countText(s())}>{(n) => <span class="hint tabular-nums">{n()}</span>}</Show>
-                        <Show when={s().problem}>
-                          {(p) => (
-                            <Warning
-                              class="size-[14px] shrink-0 text-warn"
-                              aria-label={t(`externalMcp.problem.${p().code}`)}
-                            />
-                          )}
-                        </Show>
-                      </span>
-                      <Ticked />
-                    </MenuCheckboxItem>
-                  )}
-                </For>
-              </MenuSubContent>
-            </MenuSub>
-          </Show>
           <Show when={agent()}>
             <MenuCheckboxItem
               class="item"
@@ -215,12 +173,7 @@ export const ChatTools = (props: {
       />
       <Show when={effortName()}>
         {(name) => (
-          <ActionMenu
-            presentation="auto"
-            onOpenChange={(open) => {
-              if (open && agent()) void fetchExternalMcp().catch(() => {})
-            }}
-          >
+          <ActionMenu presentation="auto">
             <ToolbarButton
               class="tool-face set"
               aria-label={t("composer.effortIs", { level: name() })}

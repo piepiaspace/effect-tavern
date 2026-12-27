@@ -98,7 +98,7 @@ const Trouble = () => {
 }
 
 export const ChatPage = () => {
-  onSettled(() => void ensureExternalMcp()) // Run settings mounts them, the trace names their tools
+  onSettled(() => void ensureExternalMcp()) // the trace names their tools
   const strip = read(tabs)
   const target = () => conversationOf(activeOf(strip()))
   const failed = read(failure)

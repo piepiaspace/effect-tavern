@@ -4,13 +4,14 @@ import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Failure, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { NARRATOR } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { failureBrief, failureText } from "./failure.ts"
 import type { Call } from "./inspect.ts"
 import { t } from "./i18n.ts"
 import { Warning } from "./icons.tsx"
 import { childrenByParent } from "./reading-line.ts"
-import { openSettings, type Section } from "./settings-navigation.ts"
+import { openSettings } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
 import { isSettlingNode, stageNames, working } from "./turn-state.ts"
 import { AnalyzeKey } from "./chat-fault.tsx"
@@ -21,10 +22,10 @@ import { registry } from "./atom.ts"
 import { req } from "./route.ts"
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 
-/** The button into the Settings section a failure's next step is in. */
-const Go = (props: { to: Section }) => (
-  <button type="button" class="go" onClick={() => openSettings(props.to)}>
-    {t(props.to === "routing" ? "app.goDefaultModel" : "app.goProviders")}
+/** The button into the setting a failure's next step is in; with no model anywhere, it is the one every role follows. */
+const Go = (props: { to: "agents" | "providers" }) => (
+  <button type="button" class="go" onClick={() => openSettings(props.to, props.to === "agents" ? NARRATOR : undefined)}>
+    {t(props.to === "agents" ? "app.chooseModel" : "app.goProviders")}
   </button>
 )
 /** The way to have a story's failed node looked into. */
@@ -45,7 +46,7 @@ export const Failed = (props: { error: Failure }) => (
     }
   >
     <Match when={props.error.code === "no-model"}>
-      <Go to="routing" />
+      <Go to="agents" />
     </Match>
     <Match when={props.error.code !== undefined && Object.hasOwn(connectionCodes, props.error.code)}>
       <Go to="providers" />

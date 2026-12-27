@@ -7,27 +7,20 @@ import {
 } from "@effect-tavern/provider/src/protocol.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { effectiveChatSettings, type ChatSettings, type ChatMode as Mode } from "@effect-tavern/runtime/src/chat.ts"
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { entryOf } from "./chat-connection.ts"
+import { followOn, roleOf } from "./agents.ts"
+import { effortHere, entryOf, roleOfChat } from "./chat-connection.ts"
 import { chatSettings } from "./chat-settings.ts"
-import {
-  modelOptions,
-  pairKey,
-  pairLabel,
-  pairOf,
-  hatOptions,
-  staleHatOption,
-  staleModelOption,
-} from "./connections.ts"
+import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
 import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
-import { ChatMounts } from "./external-mcp-mounts.tsx"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
-import { hats, nameTable, packs, providers } from "./library.ts"
+import { agents, hats, nameTable, packs, providers } from "./library.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
 
@@ -36,20 +29,22 @@ const chatConflicts = (
   inherited: ChatInherited,
   ps: readonly Provider[],
   hatList: readonly Hat[],
+  roles: readonly ResolvedAgent[],
 ): ProtocolConflictItem[] => {
   const s = effectiveChatSettings(settings)
   const e = entryOf(ps, s.model ?? inherited.model)
   if (!e) return []
   const format = e.model.format ?? e.provider.defaultFormat
+  const effort = effortHere(s, roles, e.model)
   const caps = capabilities({ format, ...(e.model.capabilities && { capabilities: e.model.capabilities }) })
   return checkProtocolCompatibility(
-    { format, tools: caps.tools, prefill: caps.prefill, ...(e.model.effort && { effort: e.model.effort }) },
+    { format, tools: caps.tools, prefill: caps.prefill, ...(effort && { effort }) },
     hatProtocol(s.hat ? hatList.find((h) => h.id === s.hat) : undefined),
     s.mode === "agent" ? ["agent"] : [],
     {
       effort: s.effort,
       sampling: {
-        ...(s.mode !== "agent" && chatSamplingDefaults(format, s.effort ?? e.model.effort, e.model.chatSampling)),
+        ...(s.mode !== "agent" && chatSamplingDefaults(format, s.effort ?? effort, e.model.chatSampling)),
         ...s.sampling,
       },
     },
@@ -170,12 +165,10 @@ const Body = (props: { retry: (() => void) | undefined }) => {
   const ps = read(providers)
   const names = read(nameTable)
   const hatList = read(hats)
-  const followLabel = () =>
-    t("chat.set.follow", {
-      model: pairLabel(ps(), inherited().model ?? undefined, names().names) ?? t("settings.unset"),
-    })
+  const roles = read(agents)
+  const followLabel = () => followOn(roleOf(roles(), roleOfChat(settings())), ps(), names().names, inherited().model)
   const effortLabel = () => {
-    const level = entryOf(ps(), settings().model ?? inherited().model)?.model.effort
+    const level = effortHere(settings(), roles(), entryOf(ps(), settings().model ?? inherited().model)?.model)
     const match = EFFORTS.find(([v]) => v === level)
     return match ? t("chat.effectiveEffort", { level: t(match[1]) }) : t("chat.inheritEffort")
   }
@@ -184,9 +177,12 @@ const Body = (props: { retry: (() => void) | undefined }) => {
     return id ? { value: id, label: id, reason: "removed" as const } : undefined
   }
   const pairs = createMemo(() => modelOptions(ps(), names().names))
-  const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList()).map((c) => c.code), {
-    equals: (a, b) => a.length === b.length && a.every((code, i) => code === b[i]),
-  })
+  const conflicts = createMemo(
+    () => chatConflicts(settings(), inherited(), ps(), hatList(), roles()).map((c) => c.code),
+    {
+      equals: (a, b) => a.length === b.length && a.every((code, i) => code === b[i]),
+    },
+  )
   return (
     <>
       <div inert={saving() || draftBusy()} class="drawer-body scroller chat-settings-body">
@@ -278,7 +274,6 @@ const Body = (props: { retry: (() => void) | undefined }) => {
               onFlip={() => patch({ autoApply: !settings().autoApply })}
             />
           </div>
-          <ChatMounts mounts={settings().externalMcp} onPick={(externalMcp) => patch({ externalMcp })} />
         </Show>
       </div>
       <Show when={props.retry}>

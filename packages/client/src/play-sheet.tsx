@@ -1,33 +1,17 @@
 // The reader's play sheet on a phone (#223): the strip's `card › story ▾` opens it over the story, a short sheet at
-// the thumb. Its head names the card and story in full. The upper block is the install's routing as the settings
-// page's 默认模型 words it (connections.ts): by stage off, the main model and the default template; by stage on, the
-// narrate stage's model and template, each able to follow the main one, which the row then names. The lower block is
+// the thumb. Its head names the card and story in full. The upper block is the narrator's model and template, as the
+// settings' Agent page has them (agents.ts); the other roles are set there. The lower block is
 // this story's persona and writing pack (the drawer's workspace rows, stories.ts `personaLine` and pack.ts
 // `writingLine`), and a light foot leads to the prompt tree, the Inspector on the line's last node and the settings.
 // A pick on a menu is written at once and the sheet stays; the persona picker rises over it and returns to it; a row
-// that opens a page closes it. While a turn runs the menus and the persona are held (the server reads the routing at
+// that opens a page closes it. While a turn runs the menus and the persona are held (the server reads the roles at
 // every stage call, so a change mid-turn would split it); the rest stays open to read. It is the phone's alone: the
 // shell mounts it only under 72rem, and nothing it imports is a page the app loads lazily.
 import { createMemo, For, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import {
-  HAT_NONE,
-  hatLabel,
-  hatOptions,
-  modelOptions,
-  pairKey,
-  pairLabel,
-  pairOf,
-  stageHatValue,
-  staleHatOption,
-  staleModelOption,
-  withDefaultPair,
-  withMainHat,
-  hatOf,
-  withStageHat,
-  withStagePair,
-} from "./connections.ts"
-import { dialogHandle, type DialogHandle, Menu, Segment } from "./controls.tsx"
+import { NARRATOR, roleOf, withHat, withModel } from "./agents.ts"
+import { hatOptions, modelOptions, pairKey, pairOf, staleHatOption, staleModelOption } from "./connections.ts"
+import { dialogHandle, type DialogHandle, Menu } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
 import { Jump, Probe, Settings, Stack, User, Write } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
@@ -38,14 +22,14 @@ import { Sheet } from "./sheet.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { canPickPersona, personaLine } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
-import { hats, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
+import { agents, hats, nameTable, packs, personas, providers, stories } from "./library.ts"
 import { focusCard } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
 import { writingLine } from "./pack.ts"
 import { notify } from "./toast.ts"
-import { executionOptions, narrationMode, policyWith, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
-import { putRouting } from "./wire.ts"
+import { narrates, storyPolicy } from "./policy-fields.tsx"
+import { putAgent } from "./agent-wire.ts"
 import { t } from "./i18n.ts"
 
 // the mounted sheet's handle: one per mount, so a sheet the viewport took away (wide again) is not reopened by it
@@ -68,7 +52,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
     if (current === sheet) current = undefined
   })
   const list = read(providers)
-  const route = read(routing)
+  const roles = read(agents)
   const hatList = read(hats)
   const busy = read(working)
   const line = read(path)
@@ -86,19 +70,14 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
       a.length === b.length &&
       a.every((o, i) => o.value === b[i]?.value && o.label === b[i]?.label && o.wrap === b[i]?.wrap),
   })
-  const byStage = () => !!route().stages
-  // what following the main model or template resolves to, named in the follow row and so on its trigger
-  const mainModel = () => pairLabel(list(), route().default, read(nameTable)().names) ?? t("settings.unset")
-  const mainHat = () => hatLabel(hatList(), route().hat) ?? t("settings.noHat")
-  const narrateLabel = () => t("settings.stageNarrate")
+  const narrator = () => roleOf(roles(), NARRATOR)
   const story = () => lib()?.stories.find((s) => s.id === lib()?.current && s.card === at())
-  const policy = () => {
+  const narrating = () => {
     const row = story()
-    return row && storyPolicy(row.id, row.policy)
+    return narrates(view()?.pipeline, row && storyPolicy(row.id, row.policy))
   }
-  const narration = () => narrationMode(view()?.pipeline, policy())
-  const failed = () => notify.error(t("common.saveFailed"))
-  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
+  const save = (edit: Parameters<typeof putAgent>[1]) =>
+    void putAgent(NARRATOR, edit).catch(() => notify.error(t("common.saveFailed")))
   /** A way to a page: the sheet goes first, so the page is not opened under it. */
   const leave = (go: () => void) => {
     sheet.close()
@@ -188,74 +167,29 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
         </Show>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-1">
-            <span class={playLbl}>{byStage() ? t("play.narrateModel") : t("settings.mainModel")}</span>
+            <span class={playLbl}>{t("play.model")}</span>
             <Menu
-              label={byStage() ? t("play.narrateModel") : t("settings.mainModel")}
+              label={t("play.model")}
               placeholder={t("settings.unset")}
               disabled={busy()}
-              value={
-                byStage()
-                  ? route().stages?.narrate
-                    ? pairKey(route().stages!.narrate!)
-                    : ""
-                  : route().default && pairKey(route().default!)
-              }
-              options={
-                byStage()
-                  ? [{ value: "", label: t("play.followMainModel", { model: mainModel() }) }, ...pairs()]
-                  : pairs()
-              }
-              stale={staleModelOption(
-                list(),
-                byStage() ? route().stages?.narrate : route().default,
-                read(nameTable)().names,
-              )}
-              home={((byStage() && route().stages?.narrate) || route().default)?.provider}
-              onPick={(k) =>
-                applyRoute(byStage() ? withStagePair("narrate", k ? pairOf(k) : undefined) : withDefaultPair(pairOf(k)))
-              }
+              value={narrator()?.model && pairKey(narrator()!.model!)}
+              options={pairs()}
+              stale={staleModelOption(list(), narrator()?.model, read(nameTable)().names)}
+              home={narrator()?.model?.provider}
+              onPick={(k) => save(withModel(pairOf(k)))}
             />
           </div>
           <div class="flex flex-col gap-1">
-            <span class={playLbl}>
-              {byStage() ? t("settings.stageHat", { stage: narrateLabel() }) : t("settings.mainHat")}
-            </span>
+            <span class={playLbl}>{t("play.hat")}</span>
             <Menu
-              label={byStage() ? t("settings.stageHat", { stage: narrateLabel() }) : t("settings.mainHat")}
-              disabled={busy() || narration() !== "direct"}
-              value={byStage() ? stageHatValue(route(), "narrate") : (route().hat ?? "")}
-              options={
-                byStage()
-                  ? [
-                      { value: "", label: t("play.followMainHat", { hat: mainHat() }) },
-                      { value: HAT_NONE, label: t("settings.noHat") },
-                      ...hatChoices(),
-                    ]
-                  : [{ value: "", label: t("settings.noHat") }, ...hatChoices()]
-              }
-              stale={staleHatOption(hatList(), byStage() ? route().stageHats?.narrate : route().hat)}
-              onPick={(v) => applyRoute(byStage() ? withStageHat("narrate", v) : withMainHat(hatOf(v)))}
+              label={t("play.hat")}
+              disabled={busy() || !narrating()}
+              value={narrator()?.hat ?? ""}
+              options={[{ value: "", label: t("settings.noHat") }, ...hatChoices()]}
+              stale={staleHatOption(hatList(), narrator()?.hat)}
+              onPick={(v) => save(withHat(v || undefined))}
             />
           </div>
-          <Show when={story()}>
-            {(row) => (
-              <div class="flex items-center justify-between gap-2">
-                <span class={playLbl}>{t("policy.narrate")}</span>
-                <Segment
-                  label={t("policy.narrate")}
-                  value={narration()}
-                  options={executionOptions(busy())}
-                  onPick={(mode) => {
-                    if (mode === "off") return
-                    const next = policyWith(policy(), "narrate", mode, view()?.pipeline)
-                    void saveStoryPolicy(row().id, next ?? null).then((ok) => {
-                      if (!ok) failed()
-                    })
-                  }}
-                />
-              </div>
-            )}
-          </Show>
         </div>
         <div class="play-story flex flex-col gap-2 pt-3">
           <button type="button" class={playRow} disabled={busy() || !canPickPersona(view(), at())} onClick={openPicker}>

@@ -307,7 +307,7 @@ test("a card with no open story is its default opening, for the player's eyes", 
   assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "another-card" })
 })
 
-test("Returning to a preview after deleting its Hat uses the route's current Hat on every affected tab", () => {
+test("Returning to a preview after deleting its Hat uses the role's current Hat on every affected tab", () => {
   patchPromptTreeMemory(10, { hatId: draftHat.id })
   patchPromptTreeMemory(11, { hatId: draftHat.id })
   patchPromptTreeMemory(12, { hatId: HatId.make("other") })
@@ -413,14 +413,15 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   })
   const agent = previewNarrate({
     facet: "card",
-    card: { id: CardId.make("agent"), fiction: [], greetings: [], guard: [], lore: [], pipeline: { narrate: "agent" } },
+    card: { id: CardId.make("agent"), fiction: [], greetings: [], guard: [], lore: [] },
+    execution: { narrate: "agent" },
     hat: toolCandidate,
     connection: { prefill: false, reasoningBack: false, tools: false, hatId: toolCandidate.id, deliver: "tool" },
     rows: {},
   })
   assert.equal(agent.connection.execution, "agent")
   assert.equal(agent.connection.deliver, undefined)
-  assert.equal(agent.connection.hatId, undefined)
+  assert.equal(agent.connection.hatId, toolCandidate.id, "the template stays, without its delivery")
   assert.equal(agent.connection.toolChoice, undefined)
   assert.deepEqual(
     agent.diagnostics.filter((d) => d.level === "error").map((d) => d.code),

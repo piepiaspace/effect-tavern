@@ -271,7 +271,7 @@
   gap: var(--space-2);
   min-inline-size: 0;
   min-block-size: var(--control-lg);
-  padding: var(--space-1) calc(var(--space-1) + var(--space-half)) var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   border-radius: var(--smooth-card);
   corner-shape: var(--corner);
   background: var(--surface-2);
@@ -282,21 +282,6 @@
     opacity: 0.52;
     &:focus-within {
       opacity: 0.9;
-    }
-  }
-  &:has(.switch) {
-    padding-inline-end: var(--space-2);
-  }
-  .seg-pill.sm .seg-pill-item.glyph {
-    width: 26px;
-    height: 24px;
-    color: var(--ink-3);
-    &[data-checked] {
-      color: var(--ink);
-    }
-    svg {
-      width: 14px;
-      height: 14px;
     }
   }
   .switch {
@@ -362,12 +347,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(
-    .wtabs button,
-    .sw-rail-item:not(:disabled),
-    .sw-preview-btn,
-    .policy-stage .seg-pill-item.glyph:not(:disabled)
-  ):hover {
+  :is(.wtabs button, .sw-rail-item:not(:disabled), .sw-preview-btn):hover {
     color: var(--ink);
   }
   .policy-stage:is([data-from="unmet"], [data-from="unasked"]):hover {

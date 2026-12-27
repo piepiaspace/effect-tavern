@@ -33,7 +33,7 @@ type Rec = Readonly<Record<string, unknown>>
 const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {})
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined)
 const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : [])
-const KINDS = new Set<string>(["routing", "provider", "persona", "hat", "pack", "card"])
+const KINDS = new Set<string>(["agent", "routing", "provider", "persona", "hat", "pack", "card"])
 const isKind = (v: unknown): v is TargetKind => typeof v === "string" && KINDS.has(v)
 
 /** Operations safe to visually fold when called consecutively 2+ times in a chain. */

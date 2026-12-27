@@ -2,6 +2,7 @@ import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.t
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Show } from "solid-js"
+import { NARRATOR } from "./agents.ts"
 import { chatFailure } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -45,9 +46,9 @@ export const AnalyzeKey = (props: { onClick: () => void }) => (
 /** `onAnalyze`: opens the analysis of the turn that failed; none where no turn holds the failure, or it is under
  *  analysis already. */
 export const ChatFault = (props: { fault: Fault | ChatFailure; onAnalyze?: (() => void) | undefined }) => {
-  const target = (): "routing" | "providers" | undefined => {
+  const target = (): "agents" | "providers" | undefined => {
     const code = props.fault.code
-    if (code === "no-model") return "routing"
+    if (code === "no-model") return "agents"
     if (code && Object.hasOwn(connectionCodes, code)) return "providers"
   }
   const message = () => chatFailure(props.fault)
@@ -56,8 +57,12 @@ export const ChatFault = (props: { fault: Fault | ChatFailure; onAnalyze?: (() =
       <span>{message()}</span>
       <Show when={target()}>
         {(to) => (
-          <button class="btn sm" type="button" onClick={() => openSettings(to())}>
-            {t(to() === "routing" ? "app.goDefaultModel" : "app.goProviders")}
+          <button
+            class="btn sm"
+            type="button"
+            onClick={() => openSettings(to(), to() === "agents" ? NARRATOR : undefined)}
+          >
+            {t(to() === "agents" ? "app.chooseModel" : "app.goProviders")}
           </button>
         )}
       </Show>

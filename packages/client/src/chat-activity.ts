@@ -18,7 +18,8 @@ export {
   type TraceEntry,
 } from "./chat-index.ts"
 
-export type TargetKind = "routing" | "provider" | "persona" | "hat" | "pack" | "card"
+/** What a write changed. `routing` is the row the agent roles took over from: conversations before them still name it. */
+export type TargetKind = "agent" | "routing" | "provider" | "persona" | "hat" | "pack" | "card"
 export type NameKind = TargetKind | "setting" | "draft" | "receipt" | "external"
 /** A row's name by its kind and id (library assets, settings without a known kind, conversation drafts/receipts, or an
  *  external MCP server by its id or tool by its wire name). */
@@ -55,7 +56,8 @@ const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : [])
 const count = (key: Key, n: number): Phrase => ({ key, params: { n } })
 
 const KIND: Record<TargetKind, Key> = {
-  routing: "settings.routing",
+  agent: "settings.agents",
+  routing: "settings.agents",
   provider: "settings.providers",
   persona: "settings.personas",
   hat: "settings.templates",
@@ -124,7 +126,7 @@ export const opVerb = (raw: string): Key | undefined => {
   return VERB_OF_OP[bare] ?? VERB_OF_OP[bare.replaceAll("_", ".")]
 }
 
-/** A write's target as the reader knows it: the row's name, else its id; the routing is the one row of its kind. */
+/** A write's target as the reader knows it: the row's name, else its id; the old routing was the one row of its kind. */
 const target = (v: unknown, names: Names): { object?: string; kinds?: readonly Key[] } => {
   const { kind, id } = rec(v)
   if (!isKind(kind)) return {}
@@ -413,7 +415,8 @@ const DONE: Readonly<Record<string, Key>> = {
   diagnostics_messages: "digest.diagnostics",
 }
 const CHANGED: Record<TargetKind, Key> = {
-  routing: "digest.changedRouting",
+  agent: "digest.changedAgent",
+  routing: "digest.changedAgent",
   provider: "digest.changedProvider",
   persona: "digest.changedPersona",
   hat: "digest.changedHat",

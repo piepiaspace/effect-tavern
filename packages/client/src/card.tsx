@@ -13,6 +13,7 @@ import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { NARRATOR, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { Segment, Switch } from "./controls.tsx"
@@ -38,7 +39,7 @@ import {
 } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { activeStoryMatchesCard, card } from "./card-view.ts"
-import { routing, stories } from "./library.ts"
+import { agents, stories } from "./library.ts"
 import { log, working } from "./turn-state.ts"
 import { path } from "./reading-line.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
@@ -97,7 +98,7 @@ export const CardPage = () => {
   const all = read(log)
   const line = read(path)
   const busy = read(working) // no new root under a turn in flight
-  const route = read(routing)
+  const roles = read(agents)
   const lib = read(stories)
   const strip = read(tabs)
   const back = () => backOf(activeOf(strip()))
@@ -374,13 +375,13 @@ export const CardPage = () => {
                 </For>
               </ul>
               {/* said up front: Begin works without one (an opening calls no model), the first line sent does not */}
-              <Show when={!route().default}>
+              <Show when={!roleOf(roles(), NARRATOR)?.model}>
                 <button
                   type="button"
                   class="self-start py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
-                  onClick={() => openSettings("routing")}
+                  onClick={() => openSettings("agents", NARRATOR)}
                 >
-                  {t("app.goDefaultModel")}
+                  {t("app.chooseModel")}
                 </button>
               </Show>
               <Size label={t("card.prompt")} value={`~${compact.format(c().tokens.head)} ${t("card.tokens")}`} full />

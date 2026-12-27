@@ -17,7 +17,7 @@ import { held, run, running } from "./chat-state.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { t } from "./i18n.ts"
 import { Caret } from "./icons.tsx"
-import { cards, cardTitle, providers, routing, stories } from "./library.ts"
+import { agents, cards, cardTitle, providers, stories } from "./library.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { called } from "./stories.ts"
 import { page } from "./tab-state.ts"
@@ -25,7 +25,7 @@ import { stageNames } from "./turn-state.ts"
 import { wireErrorText } from "./request-view.tsx"
 
 const start = () => void run({ kind: "send", input: { text: t("chat.analyzeLine") } })
-const mend = (b: Blocked) => openSettings(b.at, b.at === "providers" ? b.provider : undefined)
+const mend = (b: Blocked) => openSettings(b.at, b.id)
 /** The conversations this page has started once: one that was refused is not asked again behind the player's back. */
 const started = new Set<StoryId>()
 
@@ -71,7 +71,7 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
   const going = read(running)
   const typed = read(lines)
   const at = read(page)
-  const route = read(routing)
+  const roles = read(agents)
   const ps = read(providers)
   const storyList = read(stories)
   const shelf = read(cards)
@@ -99,7 +99,7 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
     const c = h()
     return !!c && !c.log.nodes.size && !going() && !rows().find((r) => r.id === c.id)?.busy
   }
-  const blocked = createMemo(() => blockedBy(h()?.settings ?? {}, route(), ps(), props.grant.frozenEvidence))
+  const blocked = createMemo(() => blockedBy(h()?.settings ?? {}, roles(), ps(), props.grant.frozenEvidence))
   createEffect(
     () => (unasked() && !blocked() && at() === "chat" && !typed()[h()!.id] ? h()!.id : undefined),
     (id) => {
@@ -129,7 +129,7 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
             <Show when={blocked()}>
               {(b) => (
                 <button type="button" class="btn sm primary" onClick={() => mend(b())}>
-                  {t(b().at === "routing" ? "app.goDefaultModel" : "app.goProviders")}
+                  {t(b().at === "agents" ? "app.chooseModel" : "app.goProviders")}
                 </button>
               )}
             </Show>

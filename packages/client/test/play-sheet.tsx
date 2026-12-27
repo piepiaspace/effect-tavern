@@ -1,8 +1,8 @@
 import { CardId, HatId, ModelId, NodeId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The reader's play sheet on a phone (#223) in a real browser (test/ui.ts), over a stand-in server: the strip's names
 // are a key with a name of its own and the Inspector is off the strip; the sheet's head names card and story in full;
-// by stage off a model pick writes `default`, by stage on `stages.narrate`, and following main clears it and names what
-// it follows; Agent preserves the installed template but disables its selector; a running turn holds the menus and the persona only;
+// a model and a template pick write the narrator's role (#380), each keeping the other; a story that narrates nothing
+// disables the template and keeps it; a running turn holds the menus and the persona only;
 // the persona picker rises over the sheet and leaves it open after a pick, and a system back closes the picker alone;
 // every way to a page closes the sheet. The headless window is 800px wide: a phone to the shell (under 72rem), though
 // its fine pointer keeps the menus' lists as popovers rather than bottom sheets.
@@ -12,18 +12,19 @@ import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
-import { cardView, type Routing } from "@effect-tavern/runtime/src/session.ts"
+import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { mountBack } from "../src/back.ts"
 import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
 import { activeOf, page, tabs, type Tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
-import { cards, hats, personas, providers, routing, stories } from "../src/library.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { agents, cards, hats, personas, providers, stories } from "../src/library.ts"
 import { log, openStreams } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesHost, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -93,9 +94,10 @@ registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }) as never)
 registry.set(tabs, readerTabs())
-registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+const host = rolesHost({ [NARRATOR]: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } } })
+registry.set(agents, host.list())
 
-const writes: Routing[] = []
+const wrote = () => host.puts.at(-1)
 const requests: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -103,11 +105,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const path = url.replace(/^.*\/api/, "")
   const body = typeof init?.body === "string" ? init.body : ""
   requests.push(`${method} ${path}`)
-  if (method === "PUT" && path === "/routing") {
-    const next = JSON.parse(body) as Routing
-    writes.push(next)
-    return Response.json(next)
-  }
+  const role = host.answer(method, path, body)
+  if (role) return role
   if (method === "PATCH" && path === "/stories/10") {
     const update = JSON.parse(body) as Pick<StoryRow, "policy"> | { follow?: true; persona?: string | null }
     if ("policy" in update) {
@@ -121,7 +120,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   }
   if (method === "GET" && path === "/card") return Response.json(viewOf())
   // the settings page's own reads when 全部设置 opens it: what the sheet was showing
-  if (method === "GET" && path === "/routing") return Response.json(registry.get(routing))
   if (method === "GET" && path === "/providers") return Response.json([provider])
   if (method === "GET" && path === "/hats") return Response.json(hatList)
   if (method === "GET" && path === "/nodes") return Response.json({ nodes: [timelineNode(1, null, "正文")], head: 1 })
@@ -202,110 +200,57 @@ const run = async () => {
   check(head.includes(CARD_TITLE) && head.includes(STORY_TITLE), `the sheet's head carries both names: ${head}`)
   for (const e of agent.snapshot().filter((x) => !x.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
 
-  // by stage off: 主模型 writes `default`, through the agent bridge; the sheet stays
-  const viaAgent = await agent.act({
-    steps: [{ ref: t("settings.mainModel"), action: "setValue", args: ["m-narrate"] }],
-  })
+  // the narrator's model, through the agent bridge and by a click; the sheet stays
+  const model = t("play.model")
+  const hat = t("play.hat")
+  const viaAgent = await agent.act({ steps: [{ ref: model, action: "setValue", args: ["m-narrate"] }] })
   await quiet()
-  check(viaAgent.ok, `the main model through the agent bridge: ${viaAgent.error?.message}`)
-  check(writes.at(-1)?.default?.model === "m-narrate", `主模型 writes default: ${JSON.stringify(writes.at(-1))}`)
-  await pick(t("settings.mainModel"), "m-main")
-  check(
-    writes.at(-1)?.default?.model === "m-main",
-    `a click on 主模型 writes default: ${JSON.stringify(writes.at(-1))}`,
-  )
+  check(viaAgent.ok, `the narrator's model through the agent bridge: ${viaAgent.error?.message}`)
+  const says = () => JSON.stringify(wrote())
+  check(wrote()?.id === NARRATOR && wrote()?.delta.model?.model === "m-narrate", `主笔模型 writes the role: ${says()}`)
+  await pick(model, "m-main")
+  check(wrote()?.delta.model?.model === "m-main", `a click on 主笔模型 writes it: ${says()}`)
   check(sheet()?.hasAttribute("data-open"), "a pick leaves the sheet open")
-  await pick(t("settings.mainHat"), "Claude 续写")
-  check(writes.at(-1)?.hat === "hat-claude", `默认提示词模板 writes hat: ${JSON.stringify(writes.at(-1))}`)
+  await pick(hat, "Claude 续写")
+  check(
+    JSON.stringify(wrote()?.delta.hat) === '{"kind":"use","id":"hat-claude"}' &&
+      wrote()?.delta.model?.model === "m-main",
+    `主笔模板 writes the role's template beside its model: ${says()}`,
+  )
 
-  const switchMode = async (mode: "agent" | "direct") => {
-    const result = await agent.act({
-      steps: [{ ref: t("policy.narrate"), action: "setValue", args: [t(`policy.${mode}`)] }],
-    })
-    check(result.ok, `narration pick: ${result.error?.message}`)
+  const narrates = async (policy: StoryRow["policy"]) => {
+    storyRow = { ...storyRow, policy }
+    registry.set(stories, { current: storyRow.id, stories: [storyRow] })
     await quiet()
   }
-  storyRow = { ...storyRow, policy: { narrate: false } }
-  registry.set(stories, { current: storyRow.id, stories: [storyRow] })
-  await quiet()
-  check(triggerOf(t("settings.mainHat"))?.disabled, "off disables templates even before the card view refreshes")
-  await switchMode("direct")
-  check(!triggerOf(t("settings.mainHat"))?.disabled, "Direct wakes narration from off")
-  storyRow = { ...storyRow, policy: { narrate: false } }
-  registry.set(stories, { current: storyRow.id, stories: [storyRow] })
-  await quiet()
-  await switchMode("agent")
+  await narrates({ narrate: false })
+  check(triggerOf(hat)?.disabled, "a story that narrates nothing disables the template before the card view refreshes")
   check(
-    storyRow.policy?.narrate === "agent" && triggerOf(t("settings.mainHat"))?.disabled,
-    "Agent disables the template",
+    !triggerOf(model)?.disabled && triggerText(hat) === "Claude 续写",
+    "and keeps it, with the model still on offer",
   )
-  await switchMode("direct")
-  check(
-    storyRow.policy === null &&
-      !triggerOf(t("settings.mainHat"))?.disabled &&
-      triggerText(t("settings.mainHat")) === "Claude 续写",
-    "Direct restores the original template and clears the override",
-  )
+  await narrates(null)
+  check(!triggerOf(hat)?.disabled, "narration back on wakes the template")
+  await pick(hat, t("settings.noHat"))
+  check(wrote()?.delta.model?.model === "m-main" && !wrote()?.delta.hat, `无模板 takes it off the role: ${says()}`)
 
-  // by stage on: the narrate stage's own rows, each naming what following main resolves to
-  registry.set(routing, {
-    default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
-    hat: HatId.make("hat-claude"),
-    stages: {},
-  })
+  registry.set(agents, rolesHost().list())
   await quiet()
-  const narrate = t("play.narrateModel")
-  const narrateHat = t("settings.stageHat", { stage: t("settings.stageNarrate") })
-  check(!triggerOf(t("settings.mainModel")), "by stage on there is no 主模型 row")
-  check(
-    triggerText(narrate) === t("play.followMainModel", { model: "m-main" }),
-    `叙事模型 names the main model it follows: ${triggerText(narrate)}`,
-  )
-  check(
-    triggerText(narrateHat) === t("play.followMainHat", { hat: "Claude 续写" }),
-    `叙事提示词模板 names the main template it follows: ${triggerText(narrateHat)}`,
-  )
-  await switchMode("agent")
-  check(triggerOf(narrateHat)?.disabled && !triggerOf(narrate)?.disabled, "Agent keeps model selection available")
-  await switchMode("direct")
-  await pick(narrate, "m-narrate")
-  check(
-    writes.at(-1)?.stages?.narrate?.model === "m-narrate" && writes.at(-1)?.default?.model === "m-main",
-    `叙事模型 writes stages.narrate, not default: ${JSON.stringify(writes.at(-1))}`,
-  )
-  check(triggerText(narrate) === "m-narrate", `the trigger shows the narrate pick: ${triggerText(narrate)}`)
-  await pick(narrate, t("play.followMainModel", { model: "m-main" }))
-  check(
-    writes.at(-1)?.stages !== undefined && !("narrate" in writes.at(-1)!.stages!),
-    `following main clears stages.narrate: ${JSON.stringify(writes.at(-1))}`,
-  )
-  check(
-    triggerText(narrate) === t("play.followMainModel", { model: "m-main" }),
-    `after following main the trigger names it: ${triggerText(narrate)}`,
-  )
-  await pick(narrateHat, t("settings.noHat"))
-  check(writes.at(-1)?.stageHats?.narrate === null, `叙事提示词模板 writes none: ${JSON.stringify(writes.at(-1))}`)
-  registry.set(routing, { stages: {} })
-  await quiet()
-  check(
-    triggerText(narrate) === t("play.followMainModel", { model: t("settings.unset") }) &&
-      triggerText(narrateHat) === t("play.followMainHat", { hat: t("settings.noHat") }),
-    `with nothing main the follow rows say so: ${triggerText(narrate)} / ${triggerText(narrateHat)}`,
-  )
-  registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+  check(triggerText(model) === t("settings.unset"), `with no model the menu says so: ${triggerText(model)}`)
+  registry.set(agents, host.list())
   await quiet()
 
   // a turn in flight: the menus and the persona are held, the rest is not
   registry.set(openStreams, 1)
   await quiet()
-  check(triggerOf(t("settings.mainModel"))?.disabled, "running: the model menu is held")
-  check(triggerOf(t("settings.mainHat"))?.disabled, "running: the template menu is held")
+  check(triggerOf(model)?.disabled, "running: the model menu is held")
+  check(triggerOf(hat)?.disabled, "running: the template menu is held")
   check(personaRow()?.disabled, "running: the persona row is held")
   check(rows()[1]?.disabled === false, "running: 写作 stays")
   for (const k of [t("side.promptTree"), t("side.inspector"), t("play.allSettings")])
     check(button(k)?.disabled === false, `running: ${k} stays`)
   check(crumb()?.disabled === false, "running: the names key stays")
-  const held = agent.snapshot().find((e) => e.label === t("settings.mainModel"))
+  const held = agent.snapshot().find((e) => e.label === model)
   check(
     held?.disabled && held.actions.length === 0,
     `running: the agent sees the model menu held: ${JSON.stringify(held)}`,
@@ -437,4 +382,4 @@ const run = async () => {
   check(activeOf(registry.get(tabs)).page === "reader", "back in the reader")
 }
 
-fixture.run(run, { endpoint: "/", snapshot: () => writes })
+fixture.run(run, { endpoint: "/", snapshot: () => host.puts })

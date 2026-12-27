@@ -333,7 +333,7 @@ runBrowserFixture(async ({ check }) => {
     "the story failure stays in view before analysis",
   )
   check(
-    firstLine === undefined && element(".chat-incident .primary").textContent === t("app.goDefaultModel"),
+    firstLine === undefined && element(".chat-incident .primary").textContent === t("app.chooseModel"),
     "without a model nothing is sent, and the evidence offers the setting",
   )
   check(
@@ -352,7 +352,7 @@ runBrowserFixture(async ({ check }) => {
   await until(() => !document.querySelector(".side-drawer"))
   element(".chat-incident .analyze").click()
   check(
-    await until(() => element(".chat-failure button")?.textContent === t("app.goDefaultModel")),
+    await until(() => element(".chat-failure button")?.textContent === t("app.chooseModel")),
     "a refused incident offers model settings",
   )
   check(firstLine === t("chat.analyzeLine"), "one click starts the incident investigation")

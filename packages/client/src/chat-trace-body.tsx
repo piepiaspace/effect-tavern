@@ -352,7 +352,7 @@ const Drawing = (props: { call: ChatLiveToolCall; conv: StoryId; out: unknown; r
               {(row) => (
                 <li>
                   <strong>
-                    {str(row["name"]) || (row["kind"] === "routing" ? t("settings.routing") : str(row["id"]))}
+                    {str(row["name"]) || (row["kind"] === "routing" ? t("settings.agents") : str(row["id"]))}
                   </strong>
                 </li>
               )}

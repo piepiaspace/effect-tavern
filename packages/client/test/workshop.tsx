@@ -18,8 +18,6 @@ import { AppToasts } from "../src/toast.tsx"
 import { flushDesk } from "../src/workshop-desk.ts"
 import { close, editCard, onKey, open } from "../src/pages.ts"
 import { registry } from "../src/atom.ts"
-import { providers, routing } from "../src/library.ts"
-import { toolless } from "./fixtures.ts"
 import { draftSettings } from "../src/chat-lines.ts"
 import { activeOf, draftKeyOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { DELAY } from "../src/card-desk.ts"
@@ -805,7 +803,7 @@ const run = async () => {
           id: "s",
           kind: "start",
           title: "盐道启程",
-          pipeline: { narrate: "agent" },
+          pipeline: { narrate: false },
           brief: "开局",
           diverts: [{ to: "e", when: { path: "/warmth", op: "gte", value: 5 } }],
         },
@@ -820,46 +818,25 @@ const run = async () => {
     ),
     "workshop mounts valid storybook and displays summary in WorkshopRow",
   )
-  const setNarration = async (mode: "agent" | "direct" | "off") => {
-    const result = await agent.act({
-      steps: [
-        { ref: `${t("policy.title")} · ${t("policy.narrate")}`, action: "setValue", args: [t(`policy.${mode}`)] },
-      ],
-    })
-    check(result.ok, `set card narration: ${result.error?.message}`)
+  const setStage = async (stage: "narrate" | "lookup", on: boolean) => {
+    const ref = `${t("policy.title")} · ${t(`policy.${stage}`)}`
+    const result = await agent.act({ steps: [{ ref, action: "setChecked", args: [on] }] })
+    check(result.ok, `set the card's ${stage}: ${result.error?.message}`)
   }
-  await setNarration("agent")
-  check(await until(() => held.get("made")?.pipeline?.narrate === "agent"), "workshop persists an explicit Agent mode")
-  await setNarration("direct")
-  check(
-    await until(
-      () => !held.get("made")?.pipeline && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === "agent",
-    ),
-    "Direct omits the card default while preserving independent storybook knot overrides",
-  )
+  const pipeline = () => held.get("made")?.pipeline
   const lookup = document.querySelector(`[aria-label="${t("policy.title")} · ${t("policy.lookup")}"]`)
-  const pickLookup = (n: 1 | 2) => lookup!.querySelectorAll<HTMLElement>(".glyph")[n].click()
-  registry.set(providers, toolless.providers)
-  registry.set(routing, toolless.routing)
-  await quiet()
+  await setStage("lookup", false)
+  check(await until(() => pipeline()?.lookup === false), "a stage turned off is written into the card")
+  await setStage("lookup", true)
   check(
-    lookup?.querySelector("[data-checked] .sr-only")?.textContent === t("policy.agent"),
-    "a card's default is the same whatever model this install has",
+    await until(() => !pipeline() && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === false),
+    "back on, the default, it leaves the card, and a knot keeps its own",
   )
-  pickLookup(1)
-  check(await until(() => held.get("made")?.pipeline?.lookup === "direct"), "Direct is written into the card there too")
-  pickLookup(2)
-  check(await until(() => !held.get("made")?.pipeline), "Agent, the default, is left out of the card")
-  registry.set(providers, [])
-  registry.set(routing, {})
-  await setNarration("off")
-  check(await until(() => held.get("made")?.pipeline?.narrate === false), "workshop closes narration")
+  await setStage("narrate", false)
+  check(await until(() => pipeline()?.narrate === false), "workshop closes narration")
   check(lookup?.closest("li")?.dataset.from === "unasked", "undeclared lookup idles")
-  pickLookup(1)
-  check(
-    await until(() => held.get("made")?.pipeline?.lookup === "direct"),
-    "clicking Direct explicitly requests idle lookup",
-  )
+  await setStage("lookup", true)
+  check(await until(() => pipeline()?.lookup === true), "turned on there it is asked for explicitly")
   await press("管理外挂剧本")
   check(
     await until(

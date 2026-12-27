@@ -100,7 +100,7 @@ const storyFor = (nodeId?: number | null) =>
   previewNarrate({
     ...options,
     facet: "story",
-    policy: { lookup: "agent" },
+    policy: { lookup: true },
     storyId: StoryId.make(3),
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),

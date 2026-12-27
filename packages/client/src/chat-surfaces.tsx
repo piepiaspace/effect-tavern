@@ -27,7 +27,8 @@ import { outline } from "./outline.ts"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close } from "./icons.tsx"
-import { cards, cardTitle, hats, packs, personas, providers, routing } from "./library.ts"
+import { roleOf } from "./agents.ts"
+import { agents, cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
 
 import { notify } from "./toast.ts"
 
@@ -207,13 +208,23 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
 }
 
 type Artifact = { id: string; call: ChatLiveToolCall }
-const targets = { routing, provider: providers, persona: personas, hat: hats, pack: packs, card: cards }
+const targets = {
+  agent: agents,
+  routing: agents,
+  provider: providers,
+  persona: personas,
+  hat: hats,
+  pack: packs,
+  card: cards,
+}
 const sections = { provider: "providers", persona: "personas", hat: "templates", pack: "packs" } as const
 /** The way to what a receipt changed: its settings, or the card in the workshop. None once it is gone. */
 const wayTo = (at: { kind: keyof typeof targets; id: string } | undefined): (() => void) | undefined => {
   if (!at) return undefined
   const { kind, id } = at
-  if (kind === "routing") return () => openSettings("routing")
+  // a line written before the roles took over from the routing row
+  if (kind === "routing") return () => openSettings("agents")
+  if (kind === "agent") return roleOf(agents(), id) && (() => openSettings("agents", id))
   if (kind === "card") {
     const card = cards().find((c) => c.id === id)
     return card && (() => void editCard(card.id))

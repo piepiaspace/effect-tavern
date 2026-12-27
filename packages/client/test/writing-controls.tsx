@@ -3,19 +3,14 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import {
-  DEFAULT_FROZEN_PLAN,
-  PIPELINE_STAGES,
-  type PipelineStage,
-  standingLayers,
-} from "@effect-tavern/runtime/src/plan.ts"
+import { PIPELINE_STAGES, type PipelineStage, standingLayers } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { activeOf, tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
-import { cards, locals, packs, providers, routing, stories, type Pack } from "../src/library.ts"
+import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
 import { log, runPlan } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -26,7 +21,7 @@ import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { outputLabel } from "../src/writing-outputs.tsx"
-import { makeStoryRow, toolless } from "./fixtures.ts"
+import { makeStoryRow } from "./fixtures.ts"
 import { quiet, tracked, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
@@ -81,7 +76,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   let asset: Card = {
     id: CardId.make("blank"),
     title: "渡口",
-    pipeline: { lookup: "agent" },
+    pipeline: { lookup: false },
     fiction: [{ id: "secret-scene", text: "Hidden card fiction." }],
     greetings: [],
     guard: [],
@@ -570,74 +565,47 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
     const row = (stage: PipelineStage) => segment(stage)!.closest("li")!
     const reset = () => host.querySelector("#writing-policy")?.parentElement?.querySelector("button")
-    const selected = (stage: PipelineStage) => segment(stage)?.querySelector("[data-checked] .sr-only")?.textContent
+    const on = (stage: PipelineStage) => segment(stage)?.getAttribute("aria-checked") === "true"
+    const policy = () => JSON.stringify(storyRow.policy)
     check(
-      PIPELINE_STAGES.every(
-        (stage) => stage === "offstage" || segment(stage)?.querySelectorAll(".glyph[data-tip] .sr-only").length === 3,
-      ) &&
-        selected("lookup") === t("policy.agent") &&
-        selected("record") === t("policy.direct") &&
+      PIPELINE_STAGES.every((stage) => segment(stage)?.getAttribute("role") === "switch") &&
+        !on("lookup") &&
+        on("record") &&
         !reset(),
-      "three named icon choices show the effective modes without redundant story overrides",
+      "one switch a stage shows what is in force without redundant story overrides",
     )
-    await act(stageRow("lookup"), "setValue", t("policy.direct"))
-    check(JSON.stringify(storyRow.policy) === '{"lookup":"direct"}' && reset(), "Direct overrides an Agent card")
-    const oldPlan = standingLayers({ card: DEFAULT_FROZEN_PLAN }).plan
+    await act(stageRow("lookup"), "setChecked", true)
+    check(policy() === '{"lookup":true}' && reset(), `the story turns on what the card turned off: ${policy()}`)
+    const oldPlan = standingLayers({}).plan
     if ("stages" in oldPlan) registry.set(runPlan, oldPlan)
     const reply = Promise.withResolvers<void>()
     policyWrite = reply.promise
     try {
-      await act(stageRow("record"), "setValue", t("policy.agent"))
-      check(
-        selected("record") === t("policy.agent") && !storyRow.policy?.record,
-        "pending picks override the running plan immediately",
-      )
+      await act(stageRow("record"), "setChecked", false)
+      check(!on("record") && storyRow.policy?.record === undefined, "a pick shows at once, over the running plan")
     } finally {
       reply.resolve()
       policyWrite = undefined
       await quiet()
     }
-    check(selected("record") === t("policy.agent"), "a frozen turn cannot revert a saved pick")
+    check(!on("record"), "a frozen turn cannot revert a saved pick")
     registry.set(runPlan, null)
-    await act(stageRow("lookup"), "setValue", t("policy.agent"))
-    check(JSON.stringify(storyRow.policy) === '{"record":"agent"}', "matching the card releases just that stage")
-    await act(stageRow("dream"), "setValue", t("policy.agent"))
+    await act(stageRow("lookup"), "setChecked", false)
+    check(policy() === '{"record":false}', `matching the card releases just that stage: ${policy()}`)
     await act(stageRow("offstage"), "setChecked", false)
     check(
-      row("offstage").dataset.from === "story" &&
-        row("dream").dataset.from === "unmet" &&
-        selected("dream") === t("policy.agent"),
-      "a closed offstage preserves the declared dream mode",
+      row("offstage").dataset.from === "story" && row("dream").dataset.from === "unmet" && on("dream"),
+      "a closed offstage keeps what dream is set to",
     )
-    check(
-      JSON.stringify(storyRow.policy) === '{"record":"agent","dream":"agent","offstage":false}' &&
-        segment("dream")?.querySelectorAll(".glyph:disabled").length === 0,
-      "the dream choice remains editable",
-    )
-    await act(stageRow("dream"), "setValue", t("policy.direct"))
+    await act(stageRow("dream"), "setChecked", false)
     await act(stageRow("offstage"), "setChecked", true)
-    check(selected("dream") === t("policy.direct"), "opening offstage keeps the edit")
-    await act(stageRow("narrate"), "setValue", t("policy.off"))
-    check(selected("record") === t("policy.agent"), "a scene prerequisite cannot mask the saved record mode")
-    await act(stageRow("record"), "setValue", t("policy.direct"))
-    check(selected("record") === t("policy.direct") && !storyRow.policy?.record, "unmet stages remain editable")
+    check(!on("dream") && policy() === '{"record":false,"dream":false}', `and dream could be set there: ${policy()}`)
+    await act(stageRow("narrate"), "setChecked", false)
+    check(!on("record"), "a stage without its ground still shows what it is set to")
+    await act(stageRow("record"), "setChecked", true)
+    check(on("record") && storyRow.policy?.record === undefined, "and can be set")
     await act(t("policy.reset"), "press")
-    check(
-      storyRow.policy === null && !reset() && selected("lookup") === t("policy.agent"),
-      "one reset releases the full policy",
-    )
-    const declared = asset
-    asset = { ...asset, pipeline: undefined }
-    registry.set(providers, toolless.providers)
-    registry.set(routing, toolless.routing)
-    registry.set(card, view(true))
-    await quiet()
-    check(selected("lookup") === t("policy.direct"), "an undeclared lookup shows direct on a model without tools")
-    asset = declared
-    registry.set(providers, [])
-    registry.set(routing, {})
-    registry.set(card, view(true))
-    await quiet()
+    check(storyRow.policy === null && !reset() && !on("lookup"), "one reset releases the full policy")
     const items = await openPicker()
     check(items.length === 3, "a story offers only the library packs and bare play")
     await act(t("writing.packChoices"), "setValue", "备选包")

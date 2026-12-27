@@ -138,7 +138,7 @@ test("a call names what it touches by the library's name, and what came of it", 
     ),
     names,
   )
-  assert.deepEqual([read.kinds, read.items, read.itemsMore], [["settings.routing"], undefined, 2])
+  assert.deepEqual([read.kinds, read.items, read.itemsMore], [["settings.agents"], undefined, 2])
   const applied = describe(
     call("config_apply", { target: { kind: "pack", id: "pack-1" }, changes: [{ path: "/a", from: 1, to: 2 }] }),
     names,

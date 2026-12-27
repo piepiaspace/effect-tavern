@@ -16,12 +16,13 @@ import { composition, emptyDraft, queued, updateComposition } from "../src/compo
 import { AppToasts } from "../src/toast.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
-import { cards, providers, routing, stories } from "../src/library.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { agents, cards, providers, stories } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { page } from "../src/tab-state.ts"
 import { log, stage } from "../src/turn-state.ts"
 import { carrying, middleOf } from "./drag.ts"
-import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeCardView, makeStoryRow, rolesOn, timelineNode } from "./fixtures.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { cardText, pngOf, tEXt } from "./png.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -99,7 +100,10 @@ runBrowserFixture(async ({ check, post }) => {
       models: [{ id: ModelId.make("tide-large") }, { id: ModelId.make("tide-small") }],
     },
   ])
-  registry.set(routing, { default: { provider: ProviderId.make("harbor"), model: ModelId.make("tide-large") } })
+  registry.set(
+    agents,
+    rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("harbor"), model: ModelId.make("tide-large") } } }),
+  )
   registry.set(cards, [
     makeCardView({ id: CardId.make("ferry"), title: "雨夜渡口" }),
     makeCardView({ id: CardId.make("tower"), title: "雨中灯塔" }),

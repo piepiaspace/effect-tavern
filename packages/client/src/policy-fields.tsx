@@ -10,8 +10,7 @@ import { createMemo, For } from "solid-js"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { pendingTable } from "./pending.ts"
 import { setStoryPolicy } from "./wire.ts"
-import { Segment, Switch } from "./controls.tsx"
-import { Ban, Bot, Write } from "./icons.tsx"
+import { Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 
 /** All policy controls edit the same whole declaration, including picks still in flight. */
@@ -27,44 +26,36 @@ const POLICY_GROUPS: readonly { readonly label: Key; readonly stages: readonly P
   { label: "policy.background", stages: ["offstage", "dream"] },
 ]
 
+/** Whether a stage as resolved runs. */
+const runs = (state: boolean | FrozenStageState): boolean => state !== false && state !== "off"
+/** Whether the story narrates: the narrator's template has nothing to say while it does not. */
+export const narrates = (baseline?: PipelinePolicy, policy?: PipelinePolicy | null): boolean =>
+  runs(resolvePolicy({ card: baseline, story: policy }).stages.narrate)
+
 /** Picking the underlying card and active knot value (or the default in the workshop) releases just that stage. */
-export const policyWith = <S extends PipelineStage>(
+const policyWith = (
   policy: PipelinePolicy | null | undefined,
-  stage: S,
-  value: Required<PipelinePolicy>[S],
+  stage: PipelineStage,
+  value: boolean,
   baseline?: PipelinePolicy,
-  lookupTools?: boolean,
 ): PipelinePolicy | undefined => {
   const next = { ...policy }
   delete next[stage]
-  const inherited = resolvePolicy({ card: baseline, story: next, lookupTools })
-  const target = stage !== "offstage" && value === false ? "off" : value
-  // An undeclared lookup idles without narration. Picking a mode there explicitly requests recall.
-  const explicit = stage === "lookup" && inherited.from.lookup === "default" && inherited.stages.narrate === "off"
-  if (explicit || inherited.stages[stage] !== target) return { ...next, [stage]: value }
+  const inherited = resolvePolicy({ card: baseline, story: next })
+  // An undeclared lookup idles without narration. Turning it on there explicitly requests recall.
+  const explicit = stage === "lookup" && inherited.from.lookup === "default" && !runs(inherited.stages.narrate)
+  if (explicit || runs(inherited.stages[stage]) !== value) return { ...next, [stage]: value }
   return Object.keys(next).length ? next : undefined
 }
-
-export const executionOptions = (disabled = false) =>
-  [
-    { value: "direct", label: t("policy.direct"), tip: t("policy.direct"), icon: Write, disabled },
-    { value: "agent", label: t("policy.agent"), tip: t("policy.agent"), icon: Bot, disabled },
-  ] as const
-
-export const narrationMode = (baseline?: PipelinePolicy, policy?: PipelinePolicy | null) =>
-  resolvePolicy({ card: baseline, story: policy }).stages.narrate
 
 export const PolicyRows = (props: {
   label: string
   policy: PipelinePolicy | null | undefined
   baseline?: PipelinePolicy
   plan?: StandingPlan
-  /** Whether this install's lookup model can call tools (plan.ts `PlanInput`): a story's to say. A card is written for
-   *  every install, so the workshop leaves it out. */
-  lookupTools?: boolean
   onPick: (next: PipelinePolicy | undefined) => void
 }) => {
-  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined, lookupTools: props.lookupTools })
+  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined })
   const policy = createMemo(() => resolvePolicy(layers()))
   const prediction = createMemo(() => standingPlan(layers()))
   const conflict = () => (props.plan && "conflict" in props.plan ? props.plan.conflict : undefined)
@@ -75,36 +66,18 @@ export const PolicyRows = (props: {
       const turn = prediction()
       return at() ? "conflict" : "stages" in turn ? turn.from[stage] : undefined
     }
-    const state = () => policy().stages[stage]
-    const mode = (): FrozenStageState => {
-      const current = state()
-      return current === false ? "off" : current === true ? "direct" : current
-    }
+    // idling by default reads as off, so one press asks for it; wanted without what it works on, a stage stays on
+    const on = () => runs(policy().stages[stage]) && from() !== "unasked"
     return (
-      <li class="policy-stage" data-from={from()} data-runs={String(state())}>
-        <span class={["policy-stage-label", at() ? "text-warn" : mode() === "off" ? "text-ink-2" : "text-ink"]}>
+      <li class="policy-stage" data-from={from()} data-runs={String(on())}>
+        <span class={["policy-stage-label", at() ? "text-warn" : on() ? "text-ink" : "text-ink-2"]}>
           {t(`policy.${stage}`)}
         </span>
-        {stage === "offstage" ? (
-          <Switch
-            label={label()}
-            on={state() === true}
-            onFlip={() => props.onPick(policyWith(props.policy, stage, !state(), props.baseline))}
-          />
-        ) : (
-          <Segment<FrozenStageState>
-            small
-            reselect={from() === "unasked"}
-            label={label()}
-            value={mode()}
-            options={[{ value: "off", label: t("policy.off"), tip: t("policy.off"), icon: Ban }, ...executionOptions()]}
-            onPick={(value) =>
-              props.onPick(
-                policyWith(props.policy, stage, value === "off" ? false : value, props.baseline, props.lookupTools),
-              )
-            }
-          />
-        )}
+        <Switch
+          label={label()}
+          on={on()}
+          onFlip={() => props.onPick(policyWith(props.policy, stage, !on(), props.baseline))}
+        />
       </li>
     )
   }

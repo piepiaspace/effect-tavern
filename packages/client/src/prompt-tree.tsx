@@ -8,6 +8,7 @@ import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { hatEntryActive } from "@effect-tavern/runtime/src/fragment.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { NARRATOR } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, WrapMark, Segment } from "./controls.tsx"
@@ -373,7 +374,7 @@ export const PromptTreePage = () => {
     if (!cid) return ""
     return cardTitle(shelf().find((c) => c.id === cid) ?? cid)
   }
-  /** The Hat editor's subject: the template it opened on, or the routed one it wears. */
+  /** The Hat editor's subject: the template it opened on, or the one the narrator wears. */
   const hatTitle = () => {
     const m = mem()
     if (m.owner !== "hat") return ""
@@ -524,7 +525,7 @@ export const PromptTreePage = () => {
                 <button
                   type="button"
                   class={{ "pt-conn": true, warn: isNone() }}
-                  onClick={() => openSettings("routing")}
+                  onClick={() => openSettings("agents", NARRATOR)}
                 >
                   <Show
                     when={!isNone()}
@@ -628,8 +629,8 @@ export const PromptTreePage = () => {
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
-                    <button type="button" class="btn sm" onClick={() => openSettings("routing")}>
-                      {t("app.goDefaultModel")}
+                    <button type="button" class="btn sm" onClick={() => openSettings("agents", NARRATOR)}>
+                      {t("app.chooseModel")}
                     </button>
                   </div>
                 </Show>

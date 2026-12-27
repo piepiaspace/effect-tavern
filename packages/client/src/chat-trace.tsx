@@ -8,6 +8,7 @@ import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { createContext, createMemo, createSignal, For, Match, Show, Switch, useContext } from "solid-js"
+import { roleName, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
 import {
   describe,
@@ -45,7 +46,7 @@ import {
   Trash,
   Write,
 } from "./icons.tsx"
-import { cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
+import { agents, cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
 import { plain, Prose } from "./prose.tsx"
 import { Orb } from "./turn-status.tsx"
 
@@ -58,8 +59,15 @@ export const ChatHistory = createContext<() => ChatIndex>(() => EMPTY_INDEX)
 export const useNames = (): Names => {
   const shelf = read(cards)
   const history = useContext(ChatHistory)
+  const roles = read(agents)
   const tables = { provider: read(providers), persona: read(personas), hat: read(hats), pack: read(packs) }
+  const agentName = (id: string): string | undefined => {
+    const role = roleOf(roles(), id)
+    return role && roleName(role)
+  }
   const settingName = (id: string): string | undefined => {
+    const role = agentName(id)
+    if (role) return role
     for (const table of Object.values(tables)) {
       const hit = table().find((row) => row.id === id)?.name
       if (hit) return hit
@@ -72,6 +80,7 @@ export const useNames = (): Names => {
   }
   return (kind, id) => {
     if (kind === "routing") return undefined
+    if (kind === "agent") return agentName(id)
     if (kind === "external") return externalToolName(id) ?? externalMcp().find((s) => s.id === id)?.name
     if (kind === "card") return cardName(id)
     if (kind === "setting") return settingName(id)
@@ -83,7 +92,8 @@ export const useNames = (): Names => {
     if (kind === "receipt") {
       const target = history().receipts.get(id)
       if (!target) return undefined
-      if (target.kind === "routing") return t("settings.routing")
+      if (target.kind === "routing") return t("settings.agents")
+      if (target.kind === "agent") return agentName(target.id)
       if (target.kind === "card") return cardName(target.id)
       return tables[target.kind]().find((row) => row.id === target.id)?.name || undefined
     }
