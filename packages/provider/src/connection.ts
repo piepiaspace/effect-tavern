@@ -5,7 +5,7 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import type { LanguageModel } from "ai"
-import { geminiCacheFetch, type CacheMode } from "./cache.ts"
+import { geminiFetch, type CacheMode } from "./cache.ts"
 import type { Effort, Model } from "./call.ts"
 import { capabilities, type Capabilities } from "./capabilities.ts"
 import { formatsOf, plan, type Endpoint, type Format } from "./url.ts"
@@ -140,7 +140,7 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
 export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => {
   const { base } = plan(c.format, c.endpoint, c.model)
   const baseFetch = providerFetch(c, o)
-  const fetch = c.format === "gemini" ? geminiCacheFetch(baseFetch) : baseFetch
+  const fetch = c.format === "gemini" ? geminiFetch(baseFetch) : baseFetch
   const common = { baseURL: base, headers: c.headers, fetch }
   const cred = c.credential
   switch (c.format) {

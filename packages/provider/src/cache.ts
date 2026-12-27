@@ -1,7 +1,7 @@
 // Provider-layer prompt caching (#334, #348). The runtime marks where a prompt's cacheable parts end (`zoned`) and the
 // call site says how its calls come (`CallCadenceRef`); `compileCache` turns the marks, the cadence, the connection's
 // setting and a hat's wrap into what each vendor reads: Anthropic breakpoints and their TTL, Gemini's
-// `cache_control: { mode: "off" }` (put in the body by `geminiCacheFetch`, until @ai-sdk/google forwards it), nothing
+// `cache_control: { mode: "off" }` (put in the body by `geminiFetch`, until @ai-sdk/google forwards it), nothing
 // for a vendor that caches on its own. The marks never reach the wire.
 import type { ModelMessage } from "ai"
 import { Context, Effect } from "effect"
@@ -203,23 +203,40 @@ export interface SendOptions {
  *  reaches the exchange observer or network). */
 export const GEMINI_CACHE_OFF_HEADER = "x-tavern-cache-control"
 
-/** Injects `cache_control: { mode: "off" }` into Gemini JSON request bodies when the call writes no cache. Wraps outside
- *  `exchange.wrap` / `traced` so the Inspector sees the exact body sent upstream, and strips the internal signal header
- *  before it leaves. */
-export const geminiCacheFetch = <F extends (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+type Content = { readonly role?: unknown; readonly parts?: unknown }
+/** Neighbours of one role as one content: Gemini's turns alternate, and @ai-sdk/google writes each message as its own
+ *  (a tool's result, then the player's word sent while it ran). */
+const alternating = (contents: readonly Content[]): Content[] => {
+  const out: Content[] = []
+  for (const c of contents) {
+    const last = out.at(-1)
+    if (last && last.role === c.role && Array.isArray(last.parts) && Array.isArray(c.parts))
+      out[out.length - 1] = { ...last, parts: [...last.parts, ...c.parts] }
+    else out.push(c)
+  }
+  return out
+}
+
+/** What @ai-sdk/google leaves out of a Gemini body: `cache_control: { mode: "off" }` when the call writes no cache, and
+ *  turns that alternate (`alternating`). Wraps outside `exchange.wrap` / `traced` so the Inspector sees the exact body
+ *  sent upstream, and strips the internal signal header before it leaves. */
+export const geminiFetch = <F extends (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
   inner: F,
 ): F =>
   ((input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     const off = headers.get(GEMINI_CACHE_OFF_HEADER) === "off"
-    if (headers.has(GEMINI_CACHE_OFF_HEADER)) headers.delete(GEMINI_CACHE_OFF_HEADER)
+    headers.delete(GEMINI_CACHE_OFF_HEADER)
     let body = init?.body
-    if (off && typeof body === "string") {
+    if (typeof body === "string") {
       try {
-        const parsed = JSON.parse(body) as unknown
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !("cache_control" in parsed)) {
-          body = JSON.stringify({ ...parsed, cache_control: { mode: "off" } })
-        }
+        const parsed = JSON.parse(body) as { readonly contents?: readonly Content[] } | null
+        if (parsed && Array.isArray(parsed.contents))
+          body = JSON.stringify({
+            ...parsed,
+            contents: alternating(parsed.contents),
+            ...(off && !("cache_control" in parsed) && { cache_control: { mode: "off" } }),
+          })
       } catch {
         /* non-JSON body: pass through untouched */
       }
