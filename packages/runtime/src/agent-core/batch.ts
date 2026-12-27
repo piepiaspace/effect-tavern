@@ -60,6 +60,11 @@ const isCasSpilled = (result: ToolResult): boolean =>
   result.detail !== null &&
   (result.detail as { storage?: unknown }).storage === "cas"
 
+/** A call that went wrong holds back the completion in the same reply. One refused only for coming on the last step does
+ *  not, whether refused here or by the tool itself (`code_run` inspecting), nor one the run closed. */
+const NO_FAILURE = new Set(["last_step", "finalize_only", "aborted"])
+const failed = (result: ToolResult): boolean => !result.ok && !NO_FAILURE.has(result.code)
+
 /** Run a tool batch in model order, enforcing cross-step idempotency, doom-loop, completion guards, and 4D clocks. */
 export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, unknown> => {
   const slots = options.resumeSlots
@@ -82,14 +87,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
         }),
         state: "queued",
       }))
-  let failedThisStep = slots.some(
-    (s) =>
-      s.state === "completed" &&
-      !s.result.ok &&
-      s.result.code !== "last_step" &&
-      s.result.code !== "finalize_only" &&
-      s.result.code !== "aborted",
-  )
+  let failedThisStep = slots.some((s) => s.state === "completed" && failed(s.result))
   let totalWaitMs = 0
 
   const closeRemaining = (fromIndex: number, code: string, message: string) => {
@@ -137,7 +135,6 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
           ms?: number
           stop?: boolean
           replayed?: boolean
-          refusedProbe?: boolean
           skipCache?: boolean
         } = {},
       ): Effect.Effect<BatchResult, unknown, never> => {
@@ -150,7 +147,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
           options.seenCalls?.set(slot.toolCallId, { fingerprint: slot.argsFingerprint, result: clone(detached) })
         }
         if (opts.waitMs && opts.waitMs > 0) totalWaitMs += opts.waitMs
-        failedThisStep ||= !detached.ok && !opts.refusedProbe && detached.code !== "aborted"
+        failedThisStep ||= failed(detached)
         slots[index] = { ...slot, state: "completed", result: detached }
         options.onEvent?.({
           kind: "tool-end",
@@ -293,7 +290,7 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
               ? `${slot.name} does not run on the last step: nothing reads its result.`
               : "Only the completion tool may run in the Finalize Reserve step.",
           ),
-          { ms: 0, refusedProbe: true },
+          { ms: 0 },
         )
       }
       if (options.lastStep && !options.reserve && tool?.probe) {
@@ -301,7 +298,6 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
           error("last_step", `${slot.name} does not run on the last step: nothing reads its result.`),
           {
             ms: 0,
-            refusedProbe: true,
           },
         )
       }
