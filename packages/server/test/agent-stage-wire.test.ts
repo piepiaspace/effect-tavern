@@ -52,7 +52,7 @@ test("AgentCore staged tools round-trip in every wire format", async () => {
       const out = await Effect.runPromise(
         runAgent({
           snapshot: {
-            role: "test-stage",
+            task: "test-stage",
             model,
             messages: [
               { role: "system", content: "Use read, then finish. Tools return structured errors for invalid keys." },

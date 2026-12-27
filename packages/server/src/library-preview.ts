@@ -1,5 +1,5 @@
 // The Prompt Tree's preview: one facet (a hat, a card, or a story at a node) as the narrate stage would read it next,
-// under the routing's narrate pair and the hat it wears (or one the player tries on), with no write and no model call.
+// under the Narrator model and the hat it wears (or one the player tries on), with no write and no model call.
 // A connection that would refuse a send is a diagnostic beside the tree, never a failure of it.
 import { connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
@@ -18,7 +18,6 @@ import {
 import { PreviewAssumed, PreviewRequest } from "@effect-tavern/runtime/src/preview-request.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import type { Session } from "@effect-tavern/runtime/src/session.ts"
-import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Schema } from "effect"
 import { InvalidRequest, PreviewError, Refused } from "./errors.ts"
 import { decodeHat, type connections, type EnvModel } from "./library-connections.ts"
@@ -55,7 +54,7 @@ export const previewer =
     bodies: (id: StoryId) => ReadBodies
   }) =>
   (raw: unknown): PreviewNarrateResult => {
-    const { routedEntry, capabilitiesOf, secretOf, hat, budgetIn, pinned } = conn
+    const { routedEntry, capabilitiesOf, secretOf, hat, pinned } = conn
     const req = readInput(decodePreviewRequest, raw)
 
     const readCard = (id: CardId): PreparedCard => {
@@ -134,9 +133,9 @@ export const previewer =
               }
             })()
 
-    const rawRouting = conn.routing.read()
-    const r = pinned ? {} : rawRouting
-    const pair = r.stages?.narrate ?? r.default
+    const agents = conn.agents()
+    const narrator = agents["builtin:narrator"]
+    const pair = pinned ? undefined : narrator.model
     let entry: ReturnType<typeof routedEntry> | undefined
     let routeError: ConnectionError | undefined
     if (pair) {
@@ -171,7 +170,7 @@ export const previewer =
       wornHat = hat(req.hatId)
       if (!wornHat) throw new PreviewError({ status: 404, message: `no hat ${req.hatId}` })
     } else {
-      const routedHatId = pair ? stageHat(r, "narrate") : envModel?.hat
+      const routedHatId = narrator.delta.hat?.kind === "none" ? undefined : (narrator.hat ?? envModel?.hat)
       wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
     }
 
@@ -191,7 +190,7 @@ export const previewer =
             providerId: p.id,
             providerName: p.name,
             modelId: m.id,
-            routingSource: r.stages?.narrate ? "stage" : "default",
+            routingSource: "default",
           }
         })()
       : envModel
@@ -207,9 +206,9 @@ export const previewer =
         : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
     const preview = previewNarrate({
       ...at,
-      // the routing row already fetched, not read again
-      budget: budgetIn(rawRouting),
-      lookupTools: conn.lookupTools(),
+      agents,
+      budget: conn.budget(),
+      execution: conn.execution(),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(input !== undefined && { input }),

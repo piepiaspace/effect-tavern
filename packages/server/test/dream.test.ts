@@ -1,12 +1,12 @@
 import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
-import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { DREAM, DREAM_AGENT } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
-import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { defaultAnswer, readStage, submit } from "@effect-tavern/runtime/support/script.ts"
 import { Effect } from "effect"
 import { test, vi } from "vite-plus/test"
 import assert from "node:assert/strict"
@@ -21,7 +21,10 @@ import { Busy } from "@effect-tavern/runtime/src/run-gate.ts"
 
 // one scene past a dream's 16000 fresh tokens on its own (about 21000)
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
-const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
+const isDream = (call: FakeCall) => {
+  const last = fakeText(call.prompt.at(-1)!)
+  return last.endsWith(DREAM) || last.endsWith(DREAM_AGENT)
+}
 type StoryPatch = typeof StoryPatchPayload.Type
 
 /** A story whose first long turn has started a dream, held at its request. `policy`: the story's own, set before its
@@ -50,6 +53,8 @@ const dreaming = async ({ card = chat, policy }: { card?: Card; policy?: Pipelin
     return generate(call)
   }
   const data = open(":memory:")
+  // Hold the single-response dream at doGenerate so cancellation can be observed on the original request.
+  data.agents.write("builtin:worldkeeper", { packs: { memory: false } })
   const lib = library({ data, model: () => model })
   lib.cards.install(card, { via: "file" })
   const story = lib.stories.create(card.id)
@@ -199,7 +204,7 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
       endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
       models: [{ id: ModelId.make("m1") }],
     })
-    data.routing.write({ default: { provider: "p1", model: "m1" } })
+    data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("p1"), model: ModelId.make("m1") } })
     const disabled = await postDream(root)
     assert.equal(disabled.status, 400)
     assert.equal((await disabled.json()).code, "provider-disabled")
@@ -210,10 +215,10 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
 
   const data2 = open(":memory:")
   const model = fake((call) => {
-    if (fakeText(call.prompt.at(-1)!).endsWith(DREAM))
-      return {
-        text: JSON.stringify({ notes: [{ key: "地点/雾港", summary: "a port", body: "Foggy.", turnRefs: [1] }] }),
-      }
+    if (isDream(call))
+      return submit(readStage(call), {
+        notes: [{ key: "地点/雾港", summary: "a port", body: "Foggy.", turnRefs: [1] }],
+      })
     return defaultAnswer(readStage(call), { options: [] })
   })
   const lib2 = library({ data: data2, model: () => model })
@@ -243,7 +248,7 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
     // 1. Mid-flight dream failure in /dream
     const data = open(":memory:")
     const failing = fake((call) => {
-      if (fakeText(call.prompt.at(-1)!).endsWith(DREAM)) throw new Error("dream upstream boom")
+      if (isDream(call)) throw new Error("dream upstream boom")
       return defaultAnswer(readStage(call), { options: [] })
     })
     const lib = library({ data, model: () => failing })
@@ -304,15 +309,15 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
     [
       chat,
       undefined,
-      [{ policy: { dream: "direct" } }, { policy: null }, { policy: { lookup: false } }, { title: "雾港" }],
+      [{ policy: { dream: true } }, { policy: null }, { policy: { lookup: false } }, { title: "雾港" }],
       false,
     ],
     [chat, undefined, [{ policy: { dream: false } }], true],
     // a closed offstage closes dream with it (plan.ts)
     [chat, undefined, [{ policy: { offstage: false } }], true],
     // the story dreams over its card's no; handed back to the card, it stops
-    [off, { dream: "direct" }, [{ policy: { dream: "direct", record: false } }], false],
-    [off, { dream: "direct" }, [{ policy: null }], true],
+    [off, { dream: true }, [{ policy: { dream: true, record: false } }], false],
+    [off, { dream: true }, [{ policy: null }], true],
   ]
   for (const [card, own, patches, ends] of cases) {
     const d = await dreaming({ card, ...(own && { policy: own }) })
@@ -338,18 +343,15 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
 })
 
 test("a window cut past its ceiling asks nothing in the background: a story that does not dream asks nothing at all", async () => {
-  for (const own of [false, "direct"] as const) {
+  for (const own of [false, true] as const) {
     const asked: string[] = []
     const model = fake((call) => {
-      if (isDream(call))
-        return (
-          asked.push("dream"),
-          {
-            text: JSON.stringify({
-              notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }],
-            }),
-          }
-        )
+      if (isDream(call)) {
+        asked.push("dream")
+        return submit(readStage(call), {
+          notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }],
+        })
+      }
       const doc = readStage(call)
       return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
     })
@@ -357,7 +359,7 @@ test("a window cut past its ceiling asks nothing in the background: a story that
     const lib = library({ data, model: () => model })
     try {
       // a ceiling of 9600 tokens, which the first long scene alone is past
-      data.routing.write({ budget: { ceiling: 9600 } })
+      data.budget.write({ ceiling: 9600 })
       lib.cards.install(chat, { via: "file" })
       const story = lib.stories.create(chat.id)
       lib.stories.patch(story, { policy: { dream: own } })
@@ -379,9 +381,9 @@ test("a window cut past its ceiling asks nothing in the background: a story that
 test("saving a card whose pipeline closes dream stops an active dream on stories that do not open it themselves", async () => {
   for (const [pipeline, own, stops] of [
     [{ dream: false }, undefined, true],
-    [{ dream: false }, { dream: "direct" }, false],
+    [{ dream: false }, { dream: true }, false],
     [{ offstage: false }, undefined, true],
-    [{ offstage: false }, { dream: "direct" }, true], // the story's dream needs an open offstage
+    [{ offstage: false }, { dream: true }, true], // the story's dream needs an open offstage
     [{ record: false }, undefined, false],
   ] as const) {
     const d = await dreaming({ card: chat, ...(own && { policy: own }) })
@@ -409,11 +411,9 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
       const prompt = call.prompt.map(fakeText).join("\n")
       asked.push(prompt)
       const turnId = Number(/<turn id="(\d+)">/.exec(prompt)![1])
-      return {
-        text: JSON.stringify({
-          notes: [{ key: `scene/${turnId}`, summary: "s", body: `body ${turnId}`, turnRefs: [turnId] }],
-        }),
-      }
+      return submit(readStage(call), {
+        notes: [{ key: `scene/${turnId}`, summary: "s", body: `body ${turnId}`, turnRefs: [turnId] }],
+      })
     }
     const doc = readStage(call)
     return doc.phase === "narrate" ? { text: "尾声" } : defaultAnswer(doc, { options: [] })
@@ -471,6 +471,8 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
 
 test("automatic failure suppresses the next short turn and a manual dream runs immediately", async () => {
   const data = open(":memory:")
+  // The malformed first answer ends a direct invocation immediately, before the retry cooldown is measured.
+  data.agents.write("builtin:worldkeeper", { packs: { memory: false } })
   let attempts = 0
   let long = true
   const model = fake((call) => {

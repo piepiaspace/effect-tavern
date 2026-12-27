@@ -20,7 +20,6 @@ import {
   cardView,
   makeSession,
   type Phase,
-  type Routing,
   type Session,
   type Turn as Logged,
 } from "@effect-tavern/runtime/src/session.ts"
@@ -88,7 +87,7 @@ export const library = ({
   const pool = leasedMediaCas(media)
   // bytes go after the pointers: a write's GC hands what it released to the leased pool once committed
   data.media.onRelease((hashes) => void pool.deleteMany(hashes.map((h) => ObjectId.make(h))).catch(() => {}))
-  const conn = connections({ data, env, pinned })
+  const conn = connections({ data, env, pinned, sandbox: !!runCodeModeEffect })
   data.media.sweep()
   const externalMcp = externalMcpRegistry(data, pool, conn.network)
   const fetch = cardFetch ?? conn.network({})
@@ -181,13 +180,9 @@ export const library = ({
       return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
   }
-  /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row. */
+  /** A story's plan and window at its head (session.ts `standing`), its budget from the same view. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window" | "pipeline"> =>
-    session(story.id, story).standing(
-      rows,
-      story.policy ?? undefined,
-      conn.budgetIn((r.routing as Routing | undefined) ?? {}),
-    )
+    session(story.id, story).standing(rows, story.policy ?? undefined, conn.budgetIn(r.budget))
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
     const c = prepared.card
@@ -225,19 +220,23 @@ export const library = ({
     const store = data.store<Logged>(id, logbook.traceLost)
     const upstream = `${epoch}-${id}`
     const readStory = storyRows(cardId, id)
+    const agents = () => conn.forCard(cards.prepared(cardId).card)
     const session = makeSession({
       // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
       rows: () => readStory().rows,
-      model: (phase, onExchange) => conn.model(phase, onExchange, upstream),
+      cardId,
+      model: (phase, onExchange, task, agentRef) =>
+        conn.model(phase, onExchange, upstream, task, agentRef ? agents()[agentRef] : undefined),
+      agents,
       decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
       hat: conn.hat,
       budget: conn.budget,
       evidence: data.evidence(id),
-      external: externalMcp.forStory(() => id),
+      external: externalMcp.forRole(() => conn.externalGrants("builtin:worldkeeper", "lookup"), { story: () => id }),
       storyPolicy: () => readStory().policy,
-      lookupTools: conn.lookupTools,
+      execution: conn.execution,
       revision: clocks.of(id),
       sessionId: upstream,
       ...(runCodeModeEffect && { runCodeModeEffect }),
@@ -301,7 +300,12 @@ export const library = ({
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,
-    author: author(() => conn.model("author"), conn.hat, pureOpt),
+    author: author(
+      () => conn.model("author"),
+      conn.hat,
+      pureOpt,
+      () => conn.agents()["builtin:author"],
+    ),
     checkpoints: checkpointsWire({ data, cards, checkedHat: conn.checkedHat }),
     session,
     abort: () => {
@@ -449,8 +453,8 @@ export const library = ({
     secrets: conn.secrets,
     providers: conn.providers,
     network: data.network,
-    routing: conn.routing,
-    /** The install's recent transcript budget as resolved; a story's window rides its view (`CardView.window`). */
+    agents: conn.roles,
+    setBudget: conn.setBudget,
     budget: conn.budget,
     decision: conn.decision,
     /** The model-name table in force (names.ts), cached per configVersion. */

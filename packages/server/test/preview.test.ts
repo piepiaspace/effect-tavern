@@ -94,7 +94,8 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       cache: "1h",
       models: [{ id: ModelId.make("claude-test") }],
     })
-    lib.routing.write({ stages: { narrate: { provider: "anthropic-nosecret", model: "claude-test" } } })
+    const model = { provider: ProviderId.make("anthropic-nosecret"), model: ModelId.make("claude-test") }
+    lib.agents.set("builtin:narrator", { model })
 
     const hatRes = await postPreview({
       facet: "card",
@@ -109,7 +110,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(hatRes.status, 200)
     const hatBody = (await hatRes.json()) as PreviewNarrateResult
     assert.equal(hatBody.connection.format, "anthropic")
-    assert.equal(hatBody.connection.routingSource, "stage")
+    assert.equal(hatBody.connection.routingSource, "default")
     assert.equal(hatBody.connection.hatId, "unsaved-hat")
     assert.equal(hatBody.wireError?.code, "prefill_disallowed")
     assert.equal(lib.hats.list().length, 0)
@@ -120,7 +121,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       name: "Saved Hat",
       narrate: { tail: [{ role: "user", text: "SAVED-HAT-TAIL" }] },
     })
-    lib.routing.write({ default: { provider: "anthropic-nosecret", model: "claude-test" }, hat: "saved-hat" })
+    lib.agents.set("builtin:narrator", { model, hat: { kind: "use", id: HatId.make("saved-hat") } })
     lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。" })
     lib.packs.put({
       id: "tone-pack",
@@ -152,7 +153,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(JSON.stringify(forcedNoHat.messages).includes("SAVED-HAT-TAIL"), false)
 
     // Stale model route still returns 200 with connection_unavailable diagnostic
-    lib.routing.write({ default: { provider: "anthropic-nosecret", model: "removed" } })
+    data.agents.write("builtin:narrator", { model: { ...model, model: ModelId.make("removed") } })
     const stale = (await (await postPreview({ facet: "card", cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
     assert.ok(stale.diagnostics.some((d) => d.code === "connection_unavailable" && d.message.includes("removed")))
 
@@ -179,31 +180,28 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
   const data = open(":memory:")
   shelf(data).install({ ...chat, greetings: [{ text: "Opening line" }] }, { via: "file" })
   let narrateSeq = 0
-  const scripted = {
-    ...fake((o) => {
-      const doc = readStage(o)
-      if (doc.phase === "narrate") {
-        const txt = o.prompt.map(fakeText).join("\n")
-        narrateSeq++
-        return {
-          text: txt.includes("Branch A")
-            ? `Reply A #${narrateSeq}`
-            : txt.includes("Branch B")
-              ? `Reply B #${narrateSeq}`
-              : `Reply Base #${narrateSeq}`,
-        }
+  const scripted = fake((o) => {
+    const doc = readStage(o)
+    if (doc.phase === "narrate") {
+      const txt = o.prompt.map(fakeText).join("\n")
+      narrateSeq++
+      return {
+        text: txt.includes("Branch A")
+          ? `Reply A #${narrateSeq}`
+          : txt.includes("Branch B")
+            ? `Reply B #${narrateSeq}`
+            : `Reply Base #${narrateSeq}`,
       }
-      return defaultAnswer(doc, canned)
-    }),
-    hat: "story-hat",
-  }
+    }
+    return defaultAnswer(doc, canned)
+  })
   const lib = library({ data, model: () => scripted })
   lib.hats.put({
     id: HatId.make("story-hat"),
     name: "Story Hat",
     narrate: { tail: [{ role: "user", text: "HAT-V1" }] },
   })
-  lib.routing.write({ hat: "story-hat" })
+  lib.agents.set("builtin:narrator", { hat: { kind: "use", id: HatId.make("story-hat") } })
   const storyId = lib.stories.create(chat.id)
   await withServer(lib, async (base) => {
     const act = async (body: unknown) => {
@@ -299,7 +297,9 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
     }),
   })
   const envLib = library({ data })
-  envLib.routing.write({ default: { provider: "missing", model: "missing" } })
+  data.agents.write("builtin:narrator", {
+    model: { provider: ProviderId.make("missing"), model: ModelId.make("missing") },
+  })
   const stale = envLib.preview({ facet: "hat" })
   assert.equal(stale.connection.routingSource, "none")
   assert.ok(
@@ -335,7 +335,9 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
     endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
     models: [{ id: ModelId.make("plain-chat"), capabilities: { tools: false, prefill: true } }],
   })
-  lib.routing.write({ default: { provider: "no-tools", model: "plain-chat" } })
+  lib.agents.set("builtin:narrator", {
+    model: { provider: ProviderId.make("no-tools"), model: ModelId.make("plain-chat") },
+  })
   await withServer(lib, async (base) => {
     const wrapHat = {
       name: "Wrap Hat",

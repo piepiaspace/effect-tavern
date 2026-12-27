@@ -11,6 +11,7 @@ import { HatId, ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/
 import type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect, Stream } from "effect"
+import { chat as storyCard } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { call, post, sse, titling } from "./chat-driver.ts"
@@ -33,6 +34,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       ),
   })
   try {
+    const target = { kind: "agent", id: "builtin:worldkeeper" }
     let chatting = false
     const asked: FakeCall[] = []
     const env = fake((o): FakeReply => {
@@ -40,14 +42,14 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       if (!chatting) return defaultAnswer(readStage(o), { notes: "", options: [] })
       asked.push(o)
       if (asked.length === 1) return call("diagnostics_incident", {}, "incident")
-      if (asked.length === 2) return call("config_read", { ids: ["routing"] }, "read")
+      if (asked.length === 2) return call("config_read", { ids: [target.id] }, "read")
       if (asked.length === 3)
         return call(
           "config_propose",
           {
-            target: { kind: "routing", id: "routing" },
-            set: [{ path: "/stages/narrate" }],
-            summary: "让叙述阶段恢复默认连接",
+            target,
+            set: [{ path: "/model" }],
+            summary: "让世界维护者恢复默认连接",
           },
           "propose",
         )
@@ -70,9 +72,11 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       secret: secret.id,
       models: [{ id: ModelId.make("some-model") }],
     })
-    lib.routing.write({ stages: { narrate: { provider: "relay", model: "some-model" } } })
-    const { id: card } = lib.cards.create()
-    const story = lib.stories.create(card)
+    // Only Record uses the failing relay. The Author can diagnose it through the environment model.
+    const before = { model: { provider: ProviderId.make("relay"), model: ModelId.make("some-model") } }
+    lib.agents.set(target.id, before)
+    lib.cards.install({ ...storyCard, pipeline: { theater: false } }, { via: "file" })
+    const story = lib.stories.create(storyCard.id)
     await Effect.runPromise(
       Stream.runCollect(lib.turn(StoryId.make(story)).start({ kind: "advance", input: { text: SECRET_LINE } })),
     )
@@ -105,11 +109,10 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       const run = sse(
         await post(`${base}/chats/${chat.id}/commands?answers=1`, { kind: "send", input: { text: "为什么失败？" } }),
       )
-      const before = lib.routing.read()
       const { ask, runId, question } = await run.until("ask")
       assert.equal(question.kind, "approval")
       assert.equal(question.op, "config.apply")
-      assert.deepEqual(lib.routing.read(), before)
+      assert.deepEqual(lib.agents.get(target.id).delta, before)
       const yes = { ask, runId, kind: "approval", approve: true }
       assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, yes)).json(), { answered: true })
       const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
@@ -118,18 +121,19 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
         ["diagnostics_incident", "config_read", "config_propose", "config_apply"],
       )
       assert.ok(facts.every((f) => f.status === "completed"))
-      assert.notDeepEqual(lib.routing.read(), before)
+      assert.deepEqual(lib.agents.get(target.id).delta, {})
       const receipt = `${base}/receipts/${facts[3].receiptId}`
       const standing = async () => await (await fetch(receipt)).json()
       const issued = await standing()
       assert.equal(issued.receipt.conversation, chat.id)
+      assert.deepEqual([issued.receipt.targetKind, issued.receipt.targetId], [target.kind, target.id])
       assert.equal(issued.standing, "undoable")
       assert.equal((await post(`${receipt}/undo`, {})).status, 200)
       assert.equal((await standing()).standing, "undone")
       unwatch()
-      const changed = { kind: "changed", changes: [{ kind: "routing", id: "routing" }] }
+      const changed = { kind: "changed", changes: [target] }
       assert.deepEqual(changes, [changed, changed])
-      assert.deepEqual(lib.routing.read(), before)
+      assert.deepEqual(lib.agents.get(target.id).delta, before)
       assert.equal(asked.length, 5)
       const read = readable(asked[1])
       assert.ok(read.includes("bad_turn") || read.includes("alternate"), "the upstream's error reaches the model")

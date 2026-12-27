@@ -35,7 +35,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
     // turns on the environment's model, pinned over the row, under the player's 6000
     const data = open(file)
     const lib = library({ data, model: () => model, pinned: true })
-    data.routing.write({ budget: { ceiling: 6000 } })
+    data.budget.write({ ceiling: 6000 })
     lib.cards.install(chat, { via: "file" })
     const story = lib.stories.create(chat.id)
     await collect(lib.submit(story, { kind: "greet" }))
@@ -79,9 +79,8 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
           cache,
           models: [{ id: ModelId.make("m") }],
         })
-        reopened.routing.write({
-          default: { provider: ProviderId.make("p"), model: ModelId.make("m") },
-          budget: { ceiling: 6000 },
+        again.agents.write("builtin:narrator", {
+          model: { provider: ProviderId.make("p"), model: ModelId.make("m") },
         })
         assert.deepEqual(reopened.storyView(story).window, after, cache)
         const shown = reopened.preview({ facet: "story", storyId: story })

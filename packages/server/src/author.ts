@@ -1,3 +1,5 @@
+import { openHandle, resolveAgents, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { readInput } from "./request-input.ts"
 import { InvalidRequest } from "./errors.ts"
 // Stateless host operations: candidates are returned to the author, never installed here.
@@ -21,36 +23,41 @@ import { selectedText, cardPaths } from "@effect-tavern/runtime/src/paths.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { Effect, Schema } from "effect"
 
-const prompts = {
-  compile:
-    "Compile the card's state (a JSON Schema and its initial value), its ending condition, its theaters' wiring and its bindings from selected prose and intent; a theater's text is the author's and stays empty, and slots are created only when explicitly requested. `views` names the theaters each view consumes: renaming or dropping one leaves that view empty.",
-  sort: "Place whole paragraph indices at lore.<new-id>.text, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",
-  review: "Report consistency warnings at existing card paths.",
-}
 /** `model`: what the author stage runs on, read at each request; `hatOf`: the hat it names, whose `review.head` stands
  *  after the operation's own instruction, filled from the card's names. */
 export const author = (
   model: () => Model,
   hatOf: (id: string) => Hat | undefined,
   options?: { readonly preparePure?: (source: string) => PureInvoker },
+  role: () => ResolvedAgent = () => resolveAgents({})["builtin:author"],
 ) => {
   const ask = async <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
     schema: S,
-    operation: keyof typeof prompts,
+    operation: "compile" | "sort" | "review",
     card: Card,
     input: unknown,
   ) => {
     const M = model()
     const hat = M.hat === undefined ? undefined : hatOf(M.hat)
+    const invocation = openHandle(role()).prepare(operation, { model: M, hat, pages: PAGES })
     const result = await Effect.runPromise(
-      object(M, schema, [
-        {
-          role: "system",
-          content: prompts[operation],
-        },
-        ...(hat ? hatSlotMessages(prepareHat(hat, resolve(card, {}).names).hat.review?.head, "head") : []),
-        { role: "user", content: JSON.stringify(input) },
-      ]),
+      invocation.run(
+        object(
+          M,
+          schema,
+          [
+            {
+              role: "system",
+              content: invocation.instructions.system,
+            },
+            ...(invocation.hat
+              ? hatSlotMessages(prepareHat(invocation.hat, resolve(card, {}).names).hat.review?.head, "head")
+              : []),
+            { role: "user", content: JSON.stringify(input) },
+          ],
+          { name: operation },
+        ),
+      ),
     )
     return Schema.decodeUnknownSync(schema)(result.value)
   }

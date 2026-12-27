@@ -57,7 +57,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     // whole, not merged: the stages it leaves out follow the card again
     [
       { policy: { record: false, lookup: true } },
-      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":"direct","record":false}',
+      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":true,"record":false}',
     ],
     [{ policy: {} }, (s: StoryRow) => s.policy === null], // a policy that declares nothing is none
     [{ policy: { offstage: false } }, (s: StoryRow) => s.policy?.offstage === false],
@@ -82,6 +82,9 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     { budget: { ceiling: 6000 } }, // nor a window ceiling of the story's own: the install's is every story's
     { policy: "off" },
     { policy: { dream: "off" } },
+    { policy: { lookup: "direct" } },
+    { policy: { record: "agent" } },
+    { policy: { externalMcp: [] } },
     { policy: { dreaming: false } }, // a stage the policy does not name
   ])
     assert.equal((await send("PATCH", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
@@ -101,7 +104,7 @@ test("a story's policy survives a restart and clamps its turns over the card and
   try {
     const before = open(file)
     const lib = library({ data: before })
-    lib.cards.install({ ...chat, pipeline: { record: "direct" } }, { via: "file" })
+    lib.cards.install({ ...chat, pipeline: { record: true } }, { via: "file" })
     const story = lib.stories.create(chat.id)
     lib.stories.patch(story, { policy: { record: false, theater: false } })
     await Effect.runPromise(lib.close)
@@ -121,7 +124,7 @@ test("a story's policy survives a restart and clamps its turns over the card and
       assert.equal(again.view(chat.id).plan, undefined, "a card's view with no story has none")
       await collect(again.submit(story, { kind: "greet" }))
       const events = await collect(
-        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: "direct" } }),
+        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: true } }),
       )
       const plan = events.find((e) => e.kind === "plan")
       assert.ok(plan && plan.kind === "plan")

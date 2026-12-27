@@ -158,32 +158,45 @@ it("the shelf observes trace-only commits and orders stories even within the sam
   }
 })
 
-it.effect("a record that fails after its node landed files the failed call under that node", () =>
-  Effect.gen(function* () {
-    const data = open(":memory:")
-    shelf(data).install(chat, { via: "file" }, { replace: true })
-    data.packs.put(player.pack!)
-    const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
-    const M = fake((o) => {
-      const doc = readStage(o)
-      if (doc.phase === "record" && o.prompt.some((m) => fakeText(m).includes("lost"))) return { text: "not json" }
-      return defaultAnswer(doc, canned)
-    })
-    const lib = library({ data, model: () => M })
-    const story = lib.stories.create(chat.id)
-    const events = yield* Stream.runCollect(
-      lib.turn(story).start({ kind: "advance", parent: null, input: { text: "lost" } }),
-    )
-    assert.ok([...events].every((e) => e.kind !== "error")) // a failed record is the node's outcome, not the turn's
-    const node = lib.session(story).log.head!
-    assert.equal(lib.session(story).log.nodes.get(node)!.stages?.record?.status, "failed")
-    const calls = lib.calls(story).get(node)
-    assert.ok(calls.some((c) => c.phase === "narrate" && !c.fault)) // the calls before the node, filed as it landed
-    assert.ok(calls.some((c) => c.phase === "record" && c.fault)) // the failed one, filed with the outcome it wrote
-    assert.deepEqual(Object.keys(lib.calls(story).list()), [String(node)])
-    data.close()
-  }),
-)
+for (const mode of ["agent", "direct"] as const)
+  it.effect(`a record in ${mode} mode that fails after its node landed files the failed call under that node`, () =>
+    Effect.gen(function* () {
+      const data = open(":memory:")
+      try {
+        shelf(data).install(chat, { via: "file" }, { replace: true })
+        data.packs.put(player.pack!)
+        const model = fake((o) => {
+          const doc = readStage(o)
+          if (Object.hasOwn(doc.schemas ?? {}, "state") && o.prompt.some((m) => fakeText(m).includes("lost"))) {
+            if (doc.tools.includes("commit")) throw new Error("settlement unavailable")
+            return { text: "not json" }
+          }
+          return defaultAnswer(doc, { options: ["A", "B"] })
+        })
+        const lib = library({ data, model: () => model })
+        if (mode === "direct") lib.agents.set("builtin:worldkeeper", { packs: { settlement: false } })
+        const story = lib.stories.create(chat.id)
+        const events = yield* Stream.runCollect(
+          lib.turn(story).start({ kind: "advance", parent: null, input: { text: "lost" } }),
+        )
+        assert.ok([...events].every((e) => e.kind !== "error"))
+        const node = lib.session(story).log.head!
+        const turn = lib.session(story).log.nodes.get(node)!
+        assert.equal(turn.stages?.record?.status, "failed")
+        assert.deepEqual(turn.theaters.options, ["A", "B"])
+        const calls = lib.calls(story).get(node)
+        assert.ok(calls.some((c) => c.phase === "narrate" && !c.fault))
+        const settlement = calls.filter((c) => c.phase === "record" && !c.product)
+        assert.equal(settlement.length, 1)
+        assert.equal(settlement[0].execution ?? "direct", mode)
+        assert.ok(settlement[0].fault)
+        assert.ok(calls.some((c) => c.product === "options" && !c.fault))
+        assert.deepEqual(Object.keys(lib.calls(story).list()), [String(node)])
+      } finally {
+        data.close()
+      }
+    }),
+  )
 
 it("a commit sharing a new blob hash between a note body and a call trace preserves both without traceLost", () => {
   const data = open(":memory:")

@@ -6,7 +6,6 @@ import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { Routing } from "@effect-tavern/runtime/src/session.ts"
 import { handle } from "../src/serve.ts"
 import { app } from "../src/listener.ts"
 import { node } from "../src/wire.ts"
@@ -15,7 +14,6 @@ import type { AddressInfo } from "node:net"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Schema } from "effect"
 
 const card = decodeCard(Bun.YAML.parse(scaffold("workshop")))
 
@@ -34,6 +32,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
   const mock = new LLMock({ port: 0 })
   await mock.start()
   const data = open(":memory:")
+  const model = { provider: ProviderId.make("p"), model: ModelId.make("author-model") }
   const configure = (db: typeof data) => {
     db.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "test-key" })
     db.providers.put({
@@ -45,9 +44,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       endpoints: { "openai-compatible": { url: mock.url } },
       models: [{ id: ModelId.make("author-model") }],
     })
-    db.routing.write(
-      Schema.decodeUnknownSync(Routing)({ stages: { author: { provider: "p", model: "author-model" } } }),
-    )
+    db.agents.write("builtin:author", { model })
   }
   configure(data)
   const lib = library({ data })
@@ -97,7 +94,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       "private question",
     ])
       assert.ok(!sent.includes(text))
-    // the author stage's hat opens each operation after its instruction, filled from the card's names; none, bare
+    // The Author's review hat works with both its own and the narrator's model.
     const rolesSent = () =>
       (mock.getRequests().at(-1)!.body as { messages: { role: string }[] }).messages.map((m) => m.role)
     const bareRoles = rolesSent()
@@ -106,23 +103,23 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       name: "H",
       review: { head: [{ role: "assistant", text: "Ready for {{char}}." }] },
     })
-    const wearing = (hats: object) =>
-      data.routing.write(
-        Schema.decodeUnknownSync(Routing)({ stages: { author: { provider: "p", model: "author-model" } }, ...hats }),
-      )
+    const hat = { kind: "use", id: HatId.make("h") } as const
     const named = { ...card, names: { char: "Lin" } }
-    for (const hats of [{ hat: "h" }, { stageHats: { author: "h" } }]) {
-      wearing(hats)
+    lib.agents.set("builtin:narrator", { model })
+    for (const delta of [{ model, hat }, { hat }]) {
+      lib.agents.set("builtin:author", delta)
       fixture(good)
       await lib.author.compile({ ...input, card: named })
       assert.deepEqual(rolesSent(), ["system", "assistant", "user"])
       assert.ok(JSON.stringify(mock.getRequests()).includes("Ready for Lin."))
     }
-    wearing({ hat: "h", stageHats: { author: null } })
+    lib.agents.set("builtin:narrator", { model, hat })
+    lib.agents.set("builtin:author", { hat: { kind: "none" } })
     fixture(good)
     await lib.author.compile({ ...input, card: named })
     assert.deepEqual(rolesSent(), bareRoles)
-    configure(data)
+    lib.agents.set("builtin:narrator", {})
+    lib.agents.set("builtin:author", { model })
     // the model never writes a theater's text
     fixture({ ...good, theaters: [{ id: "close", text: "model prose" }] })
     assert.equal(blank((await lib.author.compile(input)).candidate), "")
@@ -162,9 +159,11 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     const warning = { rule: "review:consistency", level: "warn", path: "fiction.setting.text", message: "Check intent" }
     fixture([warning])
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [warning])
-    data.routing.write({ default: { provider: "p", model: "author-model" } })
+    lib.agents.set("builtin:narrator", { model })
+    lib.agents.set("builtin:author", {})
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [warning])
-    configure(data)
+    lib.agents.set("builtin:narrator", {})
+    lib.agents.set("builtin:author", { model })
     fixture([{ ...warning, path: "fiction.missing" }])
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [])
     fixture([{ ...warning, level: "error" }])
@@ -223,7 +222,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     })
     assert.deepEqual(((await (await request(wholeUrl)).json()) as { card: unknown }).card, retitled)
     await install(card)
-    // CLI runs the same fixtures through both local SQLite routing and --server HTTP.
+    // CLI runs the same fixtures through both local SQLite and --server HTTP.
     const local = open(join(dir, "tavern.db"))
     configure(local)
     local.close() // and with it the lock: the spawned commands open the library themselves

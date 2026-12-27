@@ -26,7 +26,9 @@ const seed = (data: Data, key: string) => {
       { id: ModelId.make("claude-sonnet-5-5"), effort: "low" },
     ],
   })
-  data.routing.write({ default: { provider: "anthropic", model: "claude-haiku-5-5" } })
+  data.agents.write("builtin:narrator", {
+    model: { provider: ProviderId.make("anthropic"), model: ModelId.make("claude-haiku-5-5") },
+  })
 }
 
 /** The tavern; its `handler` is the session's Wire (wire.ts), what a listener mounts through `node`. */

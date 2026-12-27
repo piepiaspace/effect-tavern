@@ -1,5 +1,5 @@
 // The shelf through the catalog on a real library: listed with what an agent chooses a card by, a card's world read
-// by its id, a first request previewed as the routing's narrate model, hat and wire would send it (the Prompt Tree's
+// by its id, a first request previewed as the narrator's model, hat and wire would send it (the Prompt Tree's
 // own cut), and an edit drafted as changes at pointers into the card as read, opened and undone.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
@@ -103,7 +103,7 @@ test("the shelf is listed by what an agent picks a card by, and a world is read 
   })
 })
 
-test("prompt.preview compiles under the routing's narrate model, the hat it wears and that model's wire", async () => {
+test("prompt.preview compiles under the narrator's model, the hat it wears and that model's wire", async () => {
   const lib = await opened()
   lib.providers.put({
     id: ProviderId.make("relay"),
@@ -114,16 +114,16 @@ test("prompt.preview compiles under the routing's narrate model, the hat it wear
     models: [{ id: ModelId.make("claude-test") }],
   })
   lib.hats.put({ id: HatId.make("tool-hat"), name: "Tool hat", deliver: "tool", toolChoice: "force", wrap: true })
-  lib.routing.write({
-    stages: { narrate: { provider: "relay", model: "claude-test" } },
-    stageHats: { narrate: "tool-hat" },
+  lib.agents.set("builtin:narrator", {
+    model: { provider: ProviderId.make("relay"), model: ModelId.make("claude-test") },
+    hat: { kind: "use", id: HatId.make("tool-hat") },
   })
   await withServer(lib, async (base) => {
     const call = caller(base)
     const preview = await call("prompt.preview", { card: lifeOfPi.id, input: "早安小派" })
     assert.equal(preview.status, 200, JSON.stringify(preview.body))
     assert.deepEqual(preview.body.narrator, {
-      routing: "stage",
+      routing: "default",
       provider: "relay",
       model: "claude-test",
       format: "anthropic",

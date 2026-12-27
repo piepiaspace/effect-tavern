@@ -1,4 +1,5 @@
-// The free chats' titles (library-chats.ts), asked of the secondary model (runtime chat-title.ts): a chat with none gets
+import { openHandle } from "@effect-tavern/runtime/src/agents/index.ts"
+// The free chats' titles (library-chats.ts), asked of Sweep (runtime chat-title.ts): a chat with none gets
 // one by itself once a run of it lands, and any chat one again when the player asks. Beside the run gate, so the next
 // line never waits for a title, and off the trace, so the turn's requests stay the turn's. One request at a time for a
 // chat, whoever asks: the rest join it. A title lands only over the one it was asked over, so a name the player gives
@@ -48,9 +49,12 @@ export const chatTitles = ({
     const task: Asking = { over }
     asking.set(id, task)
     task.fiber = Effect.runFork(
-      Effect.suspend(() =>
-        askTitle(conn.chatModel(conn.activeRouting().secondary, undefined, `${epoch}-${id}`).model, turns),
-      ).pipe(
+      Effect.suspend(() => {
+        const role = conn.agents()["builtin:sweep"]
+        const { model } = conn.chatModel(role.model, undefined, `${epoch}-${id}`)
+        const invocation = openHandle(role).prepare("title", { model })
+        return invocation.run(askTitle(model, turns, invocation.instructions.system, invocation.effort))
+      }).pipe(
         Effect.map((made) => {
           if (made === null) return null
           const title = data.chats.entitle(id, made, task.over)

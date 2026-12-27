@@ -102,7 +102,7 @@ const labOf = (dir: string, mock: LLMock, mcp: MCPMock) => {
             // every vendor is sent its own past reasoning: Claude's is off until a player turns it on
             models: [{ id: ModelId.make(model), capabilities: { reasoningBack: true } }],
           })
-        lib.routing.write({ default: pair("anthropic") })
+        lib.agents.set("builtin:narrator", { model: pair("anthropic") })
       }
       await withServer(lib, (base) => use(base, lib, data))
     } finally {

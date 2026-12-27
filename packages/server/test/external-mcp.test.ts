@@ -21,6 +21,8 @@ import { withTempDir, withServer } from "./helpers.ts"
 import { call, post, sse, turns } from "./chat-driver.ts"
 
 const id = ExternalMcpId.make("lab")
+const mount = (...tools: string[]) => [{ serverId: id, tools }]
+const owner = { story: () => StoryId.make(1) }
 const echo = { name: "echo", call: () => ({ content: [{ type: "text", text: "hello" }] }) }
 
 test("startup sweeps expired leases and a node adopts only its own run's staged hash", () =>
@@ -74,9 +76,9 @@ for (const era of ["modern", "legacy"] as const)
         era === "modern" ? "2026-07-28" : "2025-11-25",
         JSON.stringify([entry, remote.requests]),
       )
-      const port = reg.forStory(() => StoryId.make(1))
+      const port = reg.forRole(() => mount("echo", "off"), owner)
       const n = remote.requests.length
-      const tools = port.offer([id, id])
+      const tools = port.offer()
       assert.deepEqual(
         tools.map((t) => t.wire),
         ["mcp__lab__echo"],
@@ -93,7 +95,7 @@ for (const era of ["modern", "legacy"] as const)
       assert.deepEqual(failed.listing, entry.listing)
       await remote.kill()
       assert.equal((await reg.refresh(id)).problem?.code, "unreachable")
-      assert.equal(port.offer([id]).length, 1)
+      assert.equal(port.offer().length, 1)
     } finally {
       await Effect.runPromise(lib.close)
       data.close()
@@ -105,16 +107,19 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
   const data = open(":memory:")
   const lib = library({ data })
   const reg = lib.externalMcp
-  const port = reg.forStory(() => StoryId.make(1))
   const other = ExternalMcpId.make("alpha")
+  const port = reg.forRole(
+    () => [...mount("echo", "next"), { serverId: other, tools: ["echo", "next"] }, ...mount("echo")],
+    owner,
+  )
   try {
     const config = { url: remote.url, name: "Lab" }
     assert.equal((await reg.put(id, config)).problem?.code, "not-mcp")
-    assert.deepEqual(port.offer([id]), [])
+    assert.deepEqual(port.offer(), [])
     remote.setTools([echo, { name: "next" }])
     await reg.refresh(id)
     await reg.put(other, { ...config, off: ["next"] })
-    const offered = port.offer([id, other, id])
+    const offered = port.offer()
     assert.deepEqual(
       offered.map((f) => f.wire),
       ["mcp__lab__echo", "mcp__lab__next", "mcp__alpha__echo"],
@@ -159,10 +164,11 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
       await withServer(lib, async (base) => {
         const saved = await post(base + "/external-mcp/lab", { url: remote.url, name: "Lab" }, "PUT")
         assert.ok(saved.ok, await saved.text())
+        lib.agents.set("builtin:author", { externalMcp: mount("draw") })
         const s = sse(
           await post(base + "/chats?answers=1", {
             input: { text: "draw" },
-            settings: { mode: "agent", autoApply: true, externalMcp: [id] },
+            settings: { mode: "agent", autoApply: true },
           }),
         )
         const { runId } = await s.until("run")
@@ -217,7 +223,7 @@ test("external-mcp CLI add, list, refresh and remove", () =>
     assert.deepEqual(await cli("remove", id), [])
   }))
 
-test("story mounts freeze before narration, protect pending media, persist trace and release on branch deletion", async () => {
+test("Worldkeeper grants freeze on lookup only, protect pending media, persist trace and release on branch deletion", async () => {
   using remote = mcpDouble({
     tools: [{ name: "draw", call: () => ({ content: [{ type: "image", mimeType: "image/png", data: "YWJj" }] }) }],
   })
@@ -230,7 +236,8 @@ test("story mounts freeze before narration, protect pending media, persist trace
     if (requests.push(o) === 1) return call("mcp__lab__draw", {}, "image")
     data.media.sweep()
     assert.equal(data.media.blobs()[0]?.hash, hash)
-    return call("deliver", { text: uri }, "done")
+    if (requests.length === 2) return call("commit", { deliver: [] }, "found")
+    return { text: uri }
   })
   const lib = library({ data, media, model: () => model })
   try {
@@ -239,21 +246,25 @@ test("story mounts freeze before narration, protect pending media, persist trace
     await h.install(
       printCard({
         ...chat,
-        pipeline: { lookup: false, narrate: "agent", polish: false, theater: false, record: false, offstage: false },
+        lore: [{ id: "illustration", title: "Illustration", summary: "Drawing", text: "A drawing" }],
+        pipeline: { lookup: true, narrate: true, polish: false, theater: false, record: false, offstage: false },
       }),
     )
     const story = await h.create(chat.id)
-    await h.setPolicy(story, { externalMcp: [{ serverId: id }] })
+    lib.agents.set("builtin:worldkeeper", { externalMcp: mount("draw") })
     await h.submit(story, { kind: "advance", input: { text: "draw" } }, () => {})
     const { head } = await h.timeline(story)
     const node = lib.session(story).log.nodes.get(head!)!
-    assert.deepEqual(node.frozenPlan?.externalMcp?.[0].stages, ["narrate"])
+    assert.deepEqual(node.frozenPlan?.externalMcp?.[0].stages, ["lookup"])
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].tools, ["mcp__lab__draw"])
     assert.ok(!JSON.stringify(node).includes(remote.url))
-    for (const request of requests) {
+    assert.equal(requests.length, 3)
+    assert.equal(node.proseStatus, "generated")
+    assert.ok(!requests[2].tools?.some((t) => t.name === "mcp__lab__draw"))
+    for (const request of requests.slice(0, 2)) {
       const tools = request.tools?.map((tool) => tool.name) ?? []
       assert.ok(tools.includes("mcp__lab__draw"), tools.join(", "))
-      assert.ok(tools.includes("deliver"), tools.join(", "))
+      assert.ok(tools.includes("commit"), tools.join(", "))
     }
     const trace = data
       .calls(story)
@@ -287,7 +298,7 @@ test("custom header reads rotated secrets on a live session, redacts echoes, nev
     const s = await lib.externalMcp.put(id, { url: remote.url, name: "Lab", secret, header: "x-key" })
     assert.ok(s.listing)
     set("second-secret")
-    const tool = lib.externalMcp.forStory(() => StoryId.make(1)).offer([id])[0]
+    const tool = lib.externalMcp.forRole(() => mount("echo"), owner).offer()[0]
     const error = await Effect.runPromise(Effect.flip(tool.call({}, "run")))
     assert.equal(error.code, "tool_error")
     assert.ok(!error.message.includes("second-secret"))
@@ -325,7 +336,7 @@ test("CAS refresh cannot overwrite another URL, auth failure does not negotiate"
     proceed.resolve()
     await stale
     assert.deepEqual(reg.list(), [next])
-    assert.deepEqual(reg.forStory(() => undefined).offer([id]), [])
+    assert.deepEqual(reg.forRole(() => mount("echo")).offer(), [])
   } finally {
     proceed.resolve()
     await Effect.runPromise(lib.close)
@@ -353,10 +364,9 @@ test("Stop interrupts an unfinished HTTP tool without replaying it", async () =>
   try {
     const entry = await lib.externalMcp.put(id, { name: "lab", url: remote.url, trusted: true })
     assert.ok(entry.listing)
+    lib.agents.set("builtin:author", { externalMcp: mount("hold") })
     await withServer(lib, async (base) => {
-      const s = sse(
-        await post(base + "/chats", { input: { text: "hold" }, settings: { mode: "agent", externalMcp: [id] } }),
-      )
+      const s = sse(await post(base + "/chats", { input: { text: "hold" }, settings: { mode: "agent" } }))
       const { conversation } = await s.until("created")
       await started.promise
       lib.chats.stop(conversation)
@@ -388,12 +398,114 @@ test("a lost response after dispatch is never retried", async () => {
   const lib = library({ data })
   try {
     await lib.externalMcp.put(id, { name: "lab", url: remote.url })
-    const [tool] = lib.externalMcp.forStory(() => StoryId.make(1)).offer([id])
+    const [tool] = lib.externalMcp.forRole(() => mount("lose"), owner).offer()
     const result = Effect.runPromise(Effect.flip(tool.call({}, "lost")))
     await dispatched.promise
     await remote.kill()
     assert.equal((await result).code, "unreachable")
     assert.equal(remote.of("tools/call").length, 1)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("a refresh cannot broaden a role grant, and a call without an owner keeps text and declines media", async () => {
+  using remote = mcpDouble({ tools: [echo] })
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    await lib.externalMcp.put(id, { name: "Lab", url: remote.url })
+    const grants = () => lib.agents.get("builtin:author").externalMcp
+    const port = lib.externalMcp.forRole(grants)
+    assert.deepEqual(port.offer(), [])
+    lib.agents.set("builtin:author", { externalMcp: mount("echo") })
+    const read = data.externalMcp.list
+    let reads = 0
+    data.externalMcp.list = () => {
+      reads++
+      return read()
+    }
+    assert.equal(port.offer().length, 1)
+    assert.equal(port.offer().length, 1)
+    assert.equal(reads, 1)
+    remote.setTools([
+      echo,
+      {
+        name: "photo",
+        call: () => ({
+          content: [
+            { type: "text", text: "photo" },
+            { type: "image", mimeType: "image/png", data: "YWJj" },
+          ],
+        }),
+      },
+    ])
+    await lib.externalMcp.refresh(id)
+    assert.deepEqual(
+      port.offer().map((f) => f.tool.name),
+      ["echo"],
+    )
+    lib.agents.set("builtin:author", { externalMcp: mount("photo") })
+    const photo = port.offer()[0]
+    const result = await Effect.runPromise(photo.call({}, "no-owner"))
+    assert.deepEqual(result, {
+      mediaHashes: [],
+      value: { media: [{ unsupported: "image", bytes: 3 }], value: "photo" },
+    })
+    assert.deepEqual(data.media.blobs(), [])
+
+    remote.setTools([echo])
+    await lib.externalMcp.refresh(id)
+    const role = lib.agents.get("builtin:author")
+    lib.agents.set("builtin:author", { ...role.delta, effort: "low" }, role.revision)
+    assert.deepEqual(grants(), mount("photo"))
+    assert.deepEqual(port.offer(), [])
+    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo", "unknown") }), /Unknown tool/)
+    lib.agents.set("builtin:author", {})
+    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo") }), /Unknown tool/)
+    assert.equal((await Effect.runPromise(Effect.flip(photo.call({}, "revoked")))).code, "unavailable")
+    assert.equal(remote.of("tools/call").length, 1)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("removing a role grant while approval is pending closes only that call and keeps the frozen tool surface", async () => {
+  using remote = mcpDouble({ tools: [echo, { name: "later" }] })
+  const data = open(":memory:")
+  const requests: FakeCall[] = []
+  const model = fake(
+    turns((o) => (requests.push(o) === 1 ? call("mcp__lab__echo", {}, "approved") : { text: "finished" })),
+  )
+  const lib = library({ data, model: () => model })
+  try {
+    await lib.externalMcp.put(id, { name: "Lab", url: remote.url })
+    lib.agents.set("builtin:author", { externalMcp: mount("echo") })
+    await withServer(lib, async (base) => {
+      const s = sse(await post(base + "/chats?answers=1", { input: { text: "echo" }, settings: { mode: "agent" } }))
+      const { runId } = await s.until("run")
+      const { conversation } = await s.until("created")
+      const ask = await s.until("ask")
+      lib.agents.set("builtin:author", { externalMcp: mount("later") })
+      const answer = await post(base + "/chats/" + conversation + "/answers", {
+        runId,
+        ask: ask.ask,
+        kind: "approval",
+        approve: true,
+      })
+      assert.equal(answer.ok, true)
+      await s.rest()
+      assert.equal(remote.of("tools/call").length, 0)
+      assert.equal(requests.length, 2)
+      assert.match(JSON.stringify(requests[1].prompt), /unavailable/)
+      assert.ok(!requests[1].tools?.some((t) => t.name === "mcp__lab__later"))
+      const node = data.chatStore(conversation).read()!.nodes[0]
+      assert.deepEqual(node.run?.externalMcp, [id])
+      assert.ok(node.run?.activeTools?.includes("mcp__lab__echo"))
+      assert.equal(node.status, "generated")
+    })
   } finally {
     await Effect.runPromise(lib.close)
     data.close()

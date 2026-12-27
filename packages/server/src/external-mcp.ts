@@ -56,6 +56,9 @@ const redact = (value: Schema.Json, secret: string | undefined): Schema.Json => 
   return value
 }
 
+export type MediaOwner = { readonly story: () => StoryId | undefined }
+type Mount = { readonly serverId: ExternalMcpId; readonly tools: readonly string[] }
+
 export const externalMcpRegistry = (
   data: Data,
   media: LeasedMediaCas,
@@ -186,7 +189,12 @@ export const externalMcpRegistry = (
     return next
   }
   const active = new Set<string>()
-  const content = (result: McpSchema.CallToolResult, lease: string, story: StoryId, secret: string | undefined) =>
+  const content = (
+    result: McpSchema.CallToolResult,
+    lease: string,
+    story: StoryId | undefined,
+    secret: string | undefined,
+  ) =>
     Effect.gen(function* () {
       const text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n")
       if (result.isError)
@@ -199,7 +207,7 @@ export const externalMcpRegistry = (
           Effect.gen(function* () {
             if (c.type !== "image" && c.type !== "audio") return
             const ext = Object.entries(MEDIA_FORMATS).find(([, v]) => v.kind === c.type && v.mime === c.mimeType)?.[0]
-            if (!ext) {
+            if (!ext || story === undefined) {
               refs.push({ unsupported: c.type, bytes: c.data.byteLength })
               return
             }
@@ -225,57 +233,89 @@ export const externalMcpRegistry = (
       const value = redact((result.structuredContent ?? text) as Schema.Json, secret)
       return { value: refs.length ? { media: refs, ...(value !== "" && { value }) } : value, mediaHashes }
     })
-  const forStory = (story: () => StoryId | undefined): ExternalTools => ({
-    release: (lease) => {
-      if (active.delete(lease)) data.media.finish(lease)
-    },
-    offer: (ids) =>
-      (() => {
-        const all = new Map(store.list().map((s) => [s.id, s]))
-        return [...new Set(ids)].flatMap((id) => {
-          const s = all.get(id)
-          if (!s?.listing) return []
-          const configRevision = revision(s)
-          const taken = new Set<string>()
-          return s.listing.tools.flatMap((tool) => {
-            const wire = foreignToolName(id, tool.name, taken)
-            taken.add(wire)
-            if (s.off?.includes(tool.name)) return []
-            const descriptor = Schema.decodeUnknownSync(McpSchema.Tool)(tool)
-            return [
-              {
-                server: { id, name: s.name, ...(s.trusted && { trusted: s.trusted }) },
-                tool,
-                wire,
-                configRevision,
-                call: (input: unknown, lease: string, onUpdate?: (progress: { readonly label?: string }) => void) =>
-                  Effect.suspend(() => {
-                    const owner = story()
-                    const current = store.get(id)
-                    if (!owner || !current || revision(current) !== configRevision)
-                      return Effect.fail(failure("unavailable", "External tool configuration changed"))
-                    const secret = secretOf(s)
-                    onUpdate?.({ label: s.name })
-                    return use(s, (m) =>
-                      m.callTool(
-                        { tool: descriptor, arguments: input as Record<string, unknown> },
-                        { timeout: "120 seconds" },
-                      ),
-                    ).pipe(
-                      Effect.mapError((e) => failure(problem(e))),
-                      Effect.flatMap((r) => content(r, lease, owner, secret)),
-                    )
-                  }),
-              },
-            ]
-          })
+  // Descriptor decoding is shared across all stories and chats. Nothing opens a network connection until call().
+  const descriptors = () =>
+    new Map(
+      store.list().map((s) => {
+        const taken = new Set<string>()
+        const configRevision = revision(s)
+        const entries = (s.listing?.tools ?? []).flatMap((tool) => {
+          const wire = foreignToolName(s.id, tool.name, taken)
+          taken.add(wire)
+          if (s.off?.includes(tool.name)) return []
+          return [{ tool, wire, descriptor: Schema.decodeUnknownSync(McpSchema.Tool)(tool) }]
         })
-      })(),
-  })
+        return [s.id, { s, configRevision, entries }] as const
+      }),
+    )
+  let cache: { version: number; servers: ReturnType<typeof descriptors> } | undefined
+  const servers = () => {
+    const version = data.configVersion()
+    if (!cache || cache.version !== version) cache = { version, servers: descriptors() }
+    return cache.servers
+  }
+  const forRole = (grants: () => readonly Mount[], owner?: MediaOwner): ExternalTools => {
+    const allowed = (id: ExternalMcpId, name: string) =>
+      grants().some((m) => m.serverId === id && m.tools.includes(name))
+    const select = (ids: readonly ExternalMcpId[], frozen?: readonly string[]) =>
+      [...new Set(ids)].flatMap((id) => {
+        const entry = servers().get(id)
+        if (!entry) return []
+        const { s, configRevision, entries } = entry
+        return entries.flatMap(({ tool, wire, descriptor }) => {
+          if (frozen ? !frozen.includes(wire) : !allowed(id, tool.name)) return []
+          const available = () => allowed(id, tool.name) && servers().get(id)?.configRevision === configRevision
+          return [
+            {
+              server: { id, name: s.name, ...(s.trusted && { trusted: s.trusted }) },
+              tool,
+              wire,
+              configRevision,
+              available,
+              call: (input: unknown, lease: string, onUpdate?: (progress: { readonly label?: string }) => void) =>
+                Effect.suspend(() => {
+                  if (!available())
+                    return Effect.fail(failure("unavailable", "External tool configuration or permission changed"))
+                  const secret = secretOf(s)
+                  onUpdate?.({ label: s.name })
+                  return use<McpSchema.CallToolResult | undefined>(s, (m) =>
+                    available()
+                      ? m.callTool(
+                          { tool: descriptor, arguments: input as Record<string, unknown> },
+                          { timeout: "120 seconds" },
+                        )
+                      : Effect.succeed(undefined),
+                  ).pipe(
+                    Effect.mapError((e) => failure(problem(e))),
+                    Effect.flatMap((r) =>
+                      r ? content(r, lease, owner?.story(), secret) : Effect.fail(failure("unavailable")),
+                    ),
+                  )
+                }),
+            },
+          ]
+        })
+      })
+    return {
+      release: (lease) => {
+        if (active.delete(lease)) data.media.finish(lease)
+      },
+      offer: () => select(grants().map((m) => m.serverId)),
+      restore: select,
+    }
+  }
+  const revoke = (id: ExternalMcpId) => {
+    for (const [role, delta] of Object.entries(data.agents.list())) {
+      const { externalMcp, ...rest } = delta
+      if (!externalMcp?.some((m) => m.serverId === id)) continue
+      const kept = externalMcp.filter((m) => m.serverId !== id)
+      data.agents.write(role, kept.length ? { ...rest, externalMcp: kept } : rest)
+    }
+  }
   return {
     list: store.list,
     refresh,
-    forStory,
+    forRole,
     close: Scope.close(scope, Exit.void),
     put: async (raw: string, payload: ExternalMcpPayload) => {
       if (!Schema.is(ExternalMcpId)(raw)) throw new InvalidRequest({ message: "Invalid external MCP id" })
@@ -283,7 +323,10 @@ export const externalMcpRegistry = (
         throw new InvalidRequest({ message: "Unknown vault secret" })
       const old = store.get(raw)
       const next = { ...payload, id: raw }
-      if (old && endpointKey(old) !== endpointKey(next)) versions.delete(endpointKey(old))
+      if (old && endpointKey(old) !== endpointKey(next)) {
+        versions.delete(endpointKey(old))
+        revoke(raw)
+      }
       if (old && !asksForTools(old, next)) {
         store.put({
           ...next,
@@ -298,6 +341,7 @@ export const externalMcpRegistry = (
     remove: (id: string) => {
       const endpoint = known(id)
       versions.delete(endpointKey(endpoint))
+      revoke(endpoint.id)
       store.del(endpoint.id)
       return store.list()
     },

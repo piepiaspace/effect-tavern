@@ -224,11 +224,14 @@ const scenario = async (
   }
   const data = open(":memory:")
   shelf(data).install(
-    { ...full, pipeline: { ...full.pipeline, ...(variant === "sandbox" ? { dream: "agent" } : { lookup: "direct" }) } },
+    { ...full, pipeline: { ...full.pipeline, dream: true, lookup: true, record: true } },
     { via: "file" },
     { replace: true },
   )
   data.packs.put(player.pack!)
+  data.agents.write("builtin:worldkeeper", {
+    packs: { memory: variant === "sandbox", recall: variant === "sandbox" },
+  })
   for (const h of hats) data.hats.put(h)
   const sandbox = variant === "sandbox" ? await prepareBunSandbox() : undefined
   const lib = library({ data, model: model as any, ...(sandbox && { runCodeModeEffect: sandbox.runCodeModeEffect }) })
@@ -257,6 +260,8 @@ const cacheIn = (body: string) => {
 const laterStep = (body: string) => /"tool_result"|"functionResponse"|"role":"tool"/.test(body)
 /** Which call a body is, by its phase and what it asks. */
 const kindOf = (c: { phase: string; body: string }) => {
+  // The starter pack's options product shares the record phase but has its own one-shot contract.
+  if (c.phase === "record" && c.body.includes('"options"')) return "product"
   if (c.phase !== "direct") return c.phase
   if (c.body.includes("code_run")) return "dream-loop"
   if (c.body.includes('"motifs"')) return "motifs"
@@ -264,7 +269,7 @@ const kindOf = (c: { phase: string; body: string }) => {
 }
 
 // What each call sends, per vendor and the connection's setting: the turn's stages are a session (the head takes the
-// connection's TTL, the history the short one), a dream's tool loop a burst, the background one-shots write nothing; a
+// connection's TTL, the history the short one), dreams use a burst, products and motifs write nothing; a
 // wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own. A tool
 // loop's step marks its own end, and after the first the end of the step before (provider tool-loop.ts).
 const expected = (
@@ -274,12 +279,13 @@ const expected = (
   c: { phase: string; body: string },
 ): string => {
   const kind = kindOf(c)
-  const none = kind === "motifs" || kind === "dream" || (variant === "hats" && kind === "narrate")
+  const none = kind === "motifs" || kind === "product" || (variant === "hats" && kind === "narrate")
   if (format === "openai-compatible") return "-"
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
-  const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
-  if (c.body.includes("code_run")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
+  const head = setting === "1h" && kind !== "dream-loop" && kind !== "dream" ? "1h" : "5m"
+  if (c.body.includes("code_run") || c.body.includes("state_validate"))
+    return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 
@@ -299,6 +305,7 @@ test(
             "narrate",
             "polish",
             "record",
+            "product",
             "motifs",
             variant === "sandbox" ? "dream-loop" : "dream",
           ])
@@ -310,13 +317,18 @@ test(
           assert.ok(!captured.some((c) => c.body.includes("invalid_commit")), `${label}: a commit refused`)
           for (const c of captured)
             assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
-          // each off-stage call retains its hat's review head across direct and Agent execution
+          // Analysis keeps the review head in direct and Agent execution. The product has no review slot.
           const ran = calls.filter((x) => x.phase !== "narrate")
           const agents = new Set(ran.filter((x) => x.execution === "agent").map((x) => x.task ?? x.phase))
-          assert.deepEqual([...agents].toSorted(), variant === "sandbox" ? ["dream", "lookup"] : [], label)
+          assert.deepEqual(
+            [...agents].toSorted(),
+            variant === "sandbox" ? ["dream", "lookup", "record"] : ["record"],
+            label,
+          )
           for (const c of ran)
-            assert.ok(
+            assert.equal(
               JSON.stringify(c.msgs).includes("Review head."),
+              c.product === undefined,
               `${label} ${c.phase} ${c.task ?? ""} ${c.execution ?? "direct"}`,
             )
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none
@@ -342,7 +354,7 @@ test(
             const wrote = firsts
               .map((c) => {
                 const sentAs = cacheIn(c.body)
-                const off = setting === "off" || ["motifs", "dream"].includes(kindOf(c))
+                const off = setting === "off" || ["motifs", "product"].includes(kindOf(c))
                 return `${sentAs === "off" ? "-" : sentAs}${off ? " (off)" : ""}`
               })
               .sort()

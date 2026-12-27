@@ -72,12 +72,16 @@ const story = (
   assert.ok(typeof sdk === "object" && sdk.specificationVersion === "v4")
   const generate = sdk.doGenerate.bind(sdk)
   const stream = sdk.doStream.bind(sdk)
-  sdk.doGenerate = async (o) => {
+  // Record streams as an agent. Both transports must mark the boundary before a passage starts.
+  const entering = (o: FakeCall) => {
     asked++
     const pt = pointOf(o, settled)
     if (pt === "record") settled = true
     log.push(pt)
-    const g = gates[pt]
+    return gates[pt]
+  }
+  sdk.doGenerate = async (o) => {
+    const g = entering(o)
     if (g) {
       g.enter()
       await g.wait
@@ -85,10 +89,7 @@ const story = (
     return generate(o)
   }
   sdk.doStream = async (o) => {
-    asked++
-    const pt = pointOf(o, settled)
-    log.push(pt)
-    const g = gates[pt]
+    const g = entering(o)
     if (g && !g.after) {
       g.enter()
       await g.wait
@@ -150,7 +151,8 @@ test("a Stop at every point of a run halts it on the node written before any cal
           ),
         ),
       )
-      await g.entered
+      const reached = await Promise.race([g.entered.then(() => true), run.then(() => false)])
+      assert.ok(reached, `${label}: run ended before the gate, asked ${log.join()}`)
       if (after) await heard.promise
       const before = new Set(s.log.nodes.keys())
       const at0 = asked()
@@ -209,7 +211,13 @@ test("a Stop at every point of a run halts it on the node written before any cal
       const phase = ["record", "theater"].includes(at) ? "record" : at === "passage" ? "lookup" : at
       if (!after)
         assert.ok(
-          filed.some((c) => c.phase === phase && (c.out as { status?: string } | undefined)?.status === "cancelled"),
+          filed.some(
+            (c) =>
+              c.phase === phase &&
+              (at !== "record" || (!c.product && c.execution === "agent")) &&
+              (at !== "theater" || c.product === "options") &&
+              (c.out as { status?: string } | undefined)?.status === "cancelled",
+          ),
           `${label}: ${JSON.stringify(filed.map((c) => [c.phase, c.out]))}`,
         )
     } finally {
@@ -279,11 +287,11 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     assert.deepEqual(done.stages?.theater, { status: "committed" })
     // a record skipped opens no passage
     assert.ok(![...s.log.nodes.values()].some((t) => t.passage))
-    assert.ok(
-      Object.values(lib.calls(id).list())
-        .flat()
-        .some((c) => c.phase === "record"),
-    )
+    const calls = lib.calls(id).get(turn.id)
+    const settlement = calls.find((c) => c.phase === "record" && !c.product)
+    assert.equal(settlement?.execution, "agent")
+    assert.equal((settlement?.out as { status?: string } | undefined)?.status, "cancelled")
+    assert.ok(calls.some((c) => c.product === "options" && !c.fault))
   } finally {
     record.open()
     theater.open()

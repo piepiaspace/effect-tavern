@@ -13,7 +13,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/library.ts) through its own interface, over an in-memory store: stories and their sessions on the
-// cards their rows name, the turn in flight (runtime story-turn.ts), the persona cascade, the vault, routing and its pruning, the
+// cards their rows name, the turn in flight (runtime story-turn.ts), the persona cascade, the vault, model and hat bindings, the
 // fold policy, model listings and probes against local fake upstreams, the card shelf. What the wire makes of it
 // (status codes, SSE, headers) is test/serve.test.ts's.
 import { LLMock } from "@copilotkit/aimock"
@@ -506,15 +506,17 @@ test("The vault: a value goes in once and comes back only as a hint (first six, 
   assert.equal(lib.secrets.value(untyped.id), undefined)
 })
 
-test("a lookup route without tools plans an undeclared lookup direct, until the route changes (#366)", () => {
+test("Worldkeeper plans both lookup and record from the bound model's tool support (#366)", () => {
   const data = open(":memory:")
   const lib = library({ data: stocked(data, chat), model })
   const story = lib.stories.create(chat.id)
-  const lookup = () => {
+  const planned = () => {
     const { plan } = lib.storyView(story)
-    return plan && "stages" in plan ? [plan.stages.lookup, plan.from.lookup] : undefined
+    assert.ok(plan && "stages" in plan)
+    return [plan.stages.lookup, plan.from.lookup, plan.stages.record, plan.from.record]
   }
-  assert.deepEqual(lookup(), ["agent", "default"])
+  const automatic = ["agent", "default", "agent", "default"]
+  assert.deepEqual(planned(), automatic)
   lib.providers.put({
     id: ProviderId.make("relay"),
     name: "Relay",
@@ -524,18 +526,18 @@ test("a lookup route without tools plans an undeclared lookup direct, until the 
     models: [{ id: ModelId.make("m") }, { id: ModelId.make("plain"), capabilities: { tools: false } }],
   })
   const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
-  lib.routing.write({ default: pair("m"), stages: { lookup: pair("plain") } })
-  assert.deepEqual(lookup(), ["direct", "default"])
-  lib.routing.write({ default: pair("m") })
-  assert.deepEqual(lookup(), ["agent", "default"])
+  lib.agents.set("builtin:narrator", { model: pair("m") })
+  lib.agents.set("builtin:worldkeeper", { model: pair("plain") })
+  assert.deepEqual(planned(), ["direct", "default", "direct", "default"])
+  lib.stories.patch(story, { policy: { lookup: true, record: true } })
+  assert.deepEqual(planned(), ["direct", "story", "direct", "story"])
+  lib.agents.set("builtin:worldkeeper", {})
+  assert.deepEqual(planned(), ["agent", "story", "agent", "story"])
+  lib.stories.patch(story, { policy: null })
+  assert.deepEqual(planned(), automatic)
 })
 
-// Routing: a stage runs on its own pair, else the default's, else the environment's model, else NoModel; `pinned` puts
-// the environment's over the row. A pair that does not resolve fails naming the provider. A disabled provider keeps its
-// pairs (it can be switched back on); a model dropped from its list takes its pairs; a deleted provider takes all.
-// The window's budget follows the narrate pair's model entry and the player's ceiling, never throwing: no pair, or
-// pinned, holds the default ceiling.
-test("Routing: a stage runs on its own pair, else the default's, else the environment's model, else NoModel", () => {
+test("model assignments follow the narrator, then the environment, and leave the install budget independent", () => {
   const data = open(":memory:")
   data.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "v" })
   const relay = {
@@ -548,99 +550,88 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
     models: [{ id: ModelId.make("m") }, { id: ModelId.make("n") }],
   }
   const lib = library({ data: stocked(data, chat), model })
-  const on = (m: Model) => (m === env ? "env" : (m.model as { modelId: string }).modelId)
-  const pair = (model: string) => ({ provider: "relay", model })
+  const on = (m: Model) => (m.model === env.model ? "env" : (m.model as { modelId: string }).modelId)
+  const pair = (id: string) => ({ provider: relay.id, model: ModelId.make(id) })
+  const narrator = "builtin:narrator"
+  const keeper = "builtin:worldkeeper"
+  const assignments = () => [lib.agents.get(narrator).delta, lib.agents.get(keeper).delta]
   assert.equal(on(lib.model("narrate")), "env")
-  // the app's default ceiling, whatever model narrate runs on
   assert.deepEqual(lib.budget(), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
   assert.equal(lib.budget().ceiling, 64_000)
   lib.providers.put(relay)
-  lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
+  lib.agents.set(narrator, { model: pair("m") })
+  lib.agents.set(keeper, { model: pair("n") })
   assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
-  assert.deepEqual(lib.budget(), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }), "routed, the same")
-  lib.routing.write({ default: pair("m"), budget: { ceiling: 6000 }, stages: { lookup: pair("n") } })
+  assert.deepEqual(lib.budget(), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
+  lib.setBudget({ ceiling: 6000 })
   assert.deepEqual([lib.budget().ceiling, lib.budget().from], [6000, "install"])
-  lib.routing.write({ default: pair("m"), budget: { ceiling: null }, stages: { lookup: pair("n") } })
+  lib.setBudget({ ceiling: null })
   assert.deepEqual([lib.budget().ceiling, lib.budget().from], [null, "install"])
-  lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
+  lib.setBudget(undefined)
   assert.equal(lib.budget().ceiling, 64_000)
+  assert.deepEqual(assignments(), [{ model: pair("m") }, { model: pair("n") }])
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
-  lib.storyView(story) // the plan's one read of the lookup route, kept until the configuration changes
-  const read = data.routing.read,
+  lib.storyView(story) // the execution plan reads role capabilities once per configuration
+  const agents = data.agents.list,
+    budget = data.budget.read,
     getProvider = data.providers.get,
     stories = data.stories.list
-  let routes = 0,
-    providers = 0
-  data.routing.read = () => {
-    routes++
-    return read()
-  }
-  data.providers.get = (id) => {
-    providers++
-    return getProvider(id)
-  }
-  data.stories.list = () => {
-    throw new Error("recursive listing not needed")
-  }
+  const unexpected = (): never => assert.fail("a warm view or a snapshot must not reload settings or list stories")
+  data.agents.list = unexpected
+  data.budget.read = unexpected
+  data.providers.get = unexpected
+  data.stories.list = unexpected
   assert.equal(lib.exists(story), true)
   assert.equal(lib.exists(StoryId.make(999)), false)
   assert.equal(lib.storyView(story).id, chat.id)
   assert.equal(session.snapshot().nodes.length, 100)
-  // the view's window off its one batch; a snapshot cuts no window, so reads neither table
-  assert.deepEqual([routes, providers], [0, 0])
-  data.routing.write({})
-  session.snapshot()
-  assert.deepEqual([routes, providers], [0, 0])
-  data.routing.read = read
+  // The view's window comes from its one batch. A snapshot needs no plan, even after an unrelated write.
+  data.agents.write(keeper, {})
+  assert.equal(session.snapshot().nodes.length, 100)
+  data.agents.list = agents
+  data.budget.read = budget
   data.providers.get = getProvider
   data.stories.list = stories
-  lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
+  assert.equal(on(lib.model("lookup")), "m")
+  lib.agents.set(keeper, { model: pair("n") })
   const pinned = library({ data: stocked(data, chat), model, pinned: true })
   assert.deepEqual([on(pinned.model("lookup")), pinned.budget().ceiling], ["env", 64_000])
   assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model("narrate"), NoModel)
 
   lib.providers.put({ ...relay, enabled: false })
   assert.throws(() => lib.model("narrate"), /provider "Relay": disabled/)
-  assert.deepEqual(lib.routing.read(), { default: pair("m"), stages: { lookup: pair("n") } })
+  assert.deepEqual(assignments(), [{ model: pair("m") }, { model: pair("n") }])
   lib.providers.put({ ...relay, enabled: false, models: [{ id: ModelId.make("n") }] })
-  assert.deepEqual(lib.routing.read(), { stages: { lookup: pair("n") } })
-  lib.routing.write({ default: pair("n") })
-  lib.providers.del(ProviderId.make("relay"))
-  assert.deepEqual(lib.routing.read(), {})
-  assert.equal(on(lib.model("narrate")), "env") // the stage follows the environment's model again
+  assert.deepEqual(assignments(), [{}, { model: pair("n") }])
+  lib.agents.set(narrator, { model: pair("n") })
+  lib.providers.del(relay.id)
+  assert.deepEqual(assignments(), [{}, {}])
+  assert.equal(on(lib.model("narrate")), "env")
 
-  // Routing hats: the default hat applies to every stage; stageHats overrides or opts out with null;
-  // deleting a hat prunes routing; deleting a provider preserves routing hats; a stored model entry's stray `hat` is ignored.
-  const legacy = { id: ModelId.make("m"), hat: "legacy" } // a stored entry from before the routing wore hats
-  lib.providers.put({ ...relay, enabled: true, models: [legacy, { id: ModelId.make("n") }] })
-  lib.hats.put({ id: HatId.make("h-main"), name: "Main" })
-  lib.hats.put({ id: HatId.make("h-narrate"), name: "Narrate" })
-  lib.routing.write({
-    default: pair("m"),
-    hat: "h-main",
-    stages: { narrate: pair("n") },
-    stageHats: { narrate: "h-narrate", record: null },
-  })
+  // A stray legacy model hat is ignored. Removing a provider leaves each role's hat selection intact.
+  const legacy = { id: ModelId.make("m"), hat: "legacy" }
+  lib.providers.put({ ...relay, models: [legacy, { id: ModelId.make("n") }] })
+  const main = { kind: "use", id: HatId.make("h-main") } as const
+  const own = { kind: "use", id: HatId.make("h-own") } as const
+  lib.hats.put({ id: main.id, name: "Main" })
+  lib.hats.put({ id: own.id, name: "Own" })
+  lib.agents.set(narrator, { model: pair("m"), hat: main })
+  lib.agents.set(keeper, { model: pair("n"), hat: own })
+  lib.agents.set("builtin:author", { hat: { kind: "none" } })
   assert.deepEqual(
     (["narrate", "polish", "record", "lookup", "direct", "author"] as const).map((p) => lib.model(p).hat),
-    ["h-narrate", "h-main", undefined, "h-main", "h-main", "h-main"],
+    [main.id, main.id, own.id, own.id, own.id, undefined],
   )
-  lib.hats.del("h-narrate")
-  assert.deepEqual(lib.routing.read(), {
-    default: pair("m"),
-    hat: "h-main",
-    stages: { narrate: pair("n") },
-    stageHats: { record: null },
-  })
-  lib.providers.del(ProviderId.make("relay"))
-  assert.deepEqual(lib.routing.read(), { hat: "h-main", stages: {}, stageHats: { record: null } })
+  lib.hats.del(own.id)
+  assert.deepEqual(assignments(), [{ model: pair("m"), hat: main }, { model: pair("n") }])
+  lib.providers.del(relay.id)
+  assert.deepEqual(assignments(), [{ hat: main }, {}])
+  assert.deepEqual(lib.agents.get("builtin:author").delta, { hat: { kind: "none" } })
 })
 
-// Two tiers: retrieval and background run on the secondary pair, writing on the main one, by stage on or off; a stage's
-// own pair stands over either, and the templates go the same way. What is gone takes its pair and its template with it.
-test("Routing: lookup, record and direct follow the secondary model and its template, else the main ones", () => {
+test("Worldkeeper, Author and Sweep override their models independently and follow again after pruning", () => {
   const lib = library({ data: stocked(open(":memory:"), chat), model })
   const relay = {
     id: ProviderId.make("relay"),
@@ -651,35 +642,39 @@ test("Routing: lookup, record and direct follow the secondary model and its temp
     secret: lib.secrets.add({ name: "K", type: "api_key", value: "v" }).id,
     models: ["m", "s", "own"].map((id) => ({ id: ModelId.make(id) })),
   }
-  const pair = (id: string) => ({ provider: "relay", model: id })
+  const pair = (id: string) => ({ provider: relay.id, model: ModelId.make(id) })
   const stages = ["narrate", "polish", "author", "lookup", "record", "direct"] as const
   const runs = () => stages.map((p) => (lib.model(p).model as { modelId: string }).modelId)
   const wears = () => stages.map((p) => lib.model(p).hat)
-  const [M, S] = ["h-main", "h-second"]
+  const main = { kind: "use", id: HatId.make("h-main") } as const
+  const second = { kind: "use", id: HatId.make("h-second") } as const
   lib.providers.put(relay)
-  for (const id of ["h-main", "h-second"]) lib.hats.put({ id: HatId.make(id), name: id })
-  const main = { default: pair("m"), hat: "h-main" }
-  lib.routing.write(main)
+  for (const { id } of [main, second]) lib.hats.put({ id, name: id })
+  lib.agents.set("builtin:narrator", { model: pair("m"), hat: main, effort: "high" })
   assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
-  assert.deepEqual(wears(), [M, M, M, M, M, M])
-  const tiered = { ...main, secondary: pair("s"), secondaryHat: "h-second" }
-  for (const r of [tiered, { ...tiered, stages: {} }]) {
-    lib.routing.write(r)
-    assert.deepEqual(runs(), ["m", "m", "m", "s", "s", "s"])
-    assert.deepEqual(wears(), [M, M, M, S, S, S])
-  }
-  lib.routing.write({ ...tiered, stages: { record: pair("own") }, stageHats: { record: M, author: S, direct: null } })
-  assert.deepEqual(runs(), ["m", "m", "m", "s", "own", "s"])
-  assert.deepEqual(wears(), [M, M, S, S, M, undefined])
-  lib.routing.write({ ...main, secondaryHat: null })
-  assert.deepEqual(lib.routing.read(), { ...main, secondaryHat: null })
-  assert.deepEqual(wears(), [M, M, M, undefined, undefined, undefined])
-
-  lib.routing.write(tiered)
-  lib.hats.del("h-second")
-  assert.deepEqual(lib.routing.read(), { ...main, secondary: pair("s") })
+  assert.deepEqual(wears(), [main.id, main.id, undefined, undefined, undefined, undefined])
+  assert.equal(lib.model("narrate").effort, "high")
+  assert.equal(lib.model("lookup").effort, undefined)
+  const sweep = lib.agents.get("builtin:sweep")
+  assert.equal(sweep.modelSource, "builtin:narrator")
+  lib.agents.set("builtin:worldkeeper", { model: pair("s"), hat: second })
+  assert.deepEqual(runs(), ["m", "m", "m", "s", "s", "s"])
+  const followed = lib.agents.get("builtin:sweep")
+  assert.deepEqual(followed.model, pair("s"))
+  assert.equal(followed.modelSource, "builtin:worldkeeper")
+  assert.equal(followed.revision, sweep.revision)
+  assert.equal(followed.hat, undefined)
+  lib.agents.set("builtin:sweep", { model: pair("own") })
+  lib.agents.set("builtin:author", { model: pair("own"), hat: { kind: "none" } })
+  assert.deepEqual(runs(), ["m", "m", "own", "s", "s", "s"])
+  assert.deepEqual(wears(), [main.id, main.id, undefined, second.id, second.id, second.id])
+  assert.deepEqual(lib.agents.get("builtin:sweep").model, pair("own"))
+  lib.hats.del(second.id)
+  assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, { model: pair("s") })
   lib.providers.put({ ...relay, models: [{ id: ModelId.make("m") }] })
-  assert.deepEqual(lib.routing.read(), main)
+  assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, {})
+  assert.deepEqual(lib.agents.get("builtin:sweep").delta, {})
+  assert.deepEqual(lib.agents.get("builtin:sweep").model, pair("m"))
   assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
 })
 

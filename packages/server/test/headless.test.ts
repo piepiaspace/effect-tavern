@@ -34,13 +34,18 @@ const card: Card = {
   state: stateOf(1),
 }
 
-const model = fake((call) => {
-  const doc = readStage(call)
-  return { ...defaultAnswer(doc, { notes: "N" }), ...(doc.phase === "record" && { delay: 100 }) }
-})
-
 const sse = (text: string) => parseSse(text).map((e) => e.data)
 test("a host without a page serves the API alone", async () => {
+  const ready = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const model = fake(async (call) => {
+    const doc = readStage(call)
+    if (doc.phase === "record" && Object.hasOwn(doc.schemas ?? {}, "state")) {
+      ready.resolve()
+      await release.promise
+    }
+    return defaultAnswer(doc, { notes: "N" })
+  })
   const data = open(":memory:")
   const lib = library({ data, model: () => model })
   lib.cards.install(card, { via: "file" })
@@ -94,20 +99,8 @@ test("a host without a page serves the API alone", async () => {
       assert.deepEqual(context, wired(installed.activeContext(NodeId.make(0))))
       assert.equal(lib.cards.list().filter((c) => c.id === card.id).length, 1)
 
-      let record!: () => void
-      const ready = new Promise<void>((resolve) => {
-        record = resolve
-      })
-      const done = collect(
-        lib.submit(direct, { kind: "advance", input: { text: "go" } }).pipe(
-          Stream.tap((event) =>
-            Effect.sync(() => {
-              if (event.kind === "stage" && event.phase === "record") record()
-            }),
-          ),
-        ),
-      )
-      await ready
+      const done = collect(lib.submit(direct, { kind: "advance", input: { text: "go" } }))
+      await ready.promise
       const node = installed.log.head!
       assert.throws(() => lib.submit(direct, greeting), Busy)
       assert.throws(() => lib.submit(direct, { kind: "drop", node }), Busy)
@@ -126,7 +119,9 @@ test("a host without a page serves the API alone", async () => {
       assert.equal(lib.session(remote).meta.title, "Next")
       const skipped = await collect(lib.submit(direct, { kind: "skipStage", node, stage: "record" }))
       assert.equal(skipped[0]?.kind, "change")
+      release.resolve()
       const finished = await done
+      assert.ok(finished.some((e) => e.kind === "stage" && e.phase === "record"))
       assert.ok((await attached).some((e) => e.kind === "change" && e.node?.stages?.record?.status === "skipped"))
       assert.ok(finished.every((e) => e.kind !== "change" || !e.node || !("turn" in e.node)))
       assert.equal((lib.session(direct).node(node).state as { score: number }).score, 9) // a projection folds on the card as it stands
@@ -138,6 +133,8 @@ test("a host without a page serves the API alone", async () => {
       assert.deepEqual(await (await http(direct, `/nodes/${node}/trace`)).json(), wired(trace))
     })
   } finally {
+    release.resolve()
+    await Effect.runPromise(lib.close)
     data.close()
   }
 })
@@ -148,29 +145,20 @@ test("Hold one model response until the other branch has published its change on
     const release = Promise.withResolvers<void>()
     const requests: string[] = []
     let fail = true
-    const scripted = fake((o) => {
+    // Hold the request in the fake itself so the streamed settlement and the direct products share the gate.
+    const scripted = fake(async (o) => {
       const d = readStage(o)
       if (d.phase !== "record") return defaultAnswer(d)
       const settlement = Object.hasOwn(d.schemas ?? {}, "state")
       requests.push(settlement ? "settlement" : d.asked.join(","))
       if (settlement) assert.ok(!d.asked.includes("options"))
+      const holdSettlement = slow === "settlement" || slow === "skip"
+      if ((holdSettlement && settlement) || (slow !== "settlement" && d.asked.includes("options")))
+        await release.promise
       if (fail && ((slow === "failure" && d.asked.includes("forum")) || (slow === "retry" && settlement)))
         throw Error("scripted failure")
       return defaultAnswer(d, { options: ["A"], forum: "F" })
     })
-    const sdk = scripted.model
-    assert.ok(typeof sdk === "object" && sdk.specificationVersion === "v4")
-    const generate = sdk.doGenerate.bind(sdk)
-    sdk.doGenerate = async (o) => {
-      const d = readStage(o)
-      if (
-        d.phase === "record" &&
-        (((slow === "settlement" || slow === "skip") && Object.hasOwn(d.schemas ?? {}, "state")) ||
-          (slow !== "settlement" && d.asked.includes("options")))
-      )
-        await release.promise
-      return generate(o)
-    }
     const data = open(":memory:")
     await withTempDir("theater-run-", async (dir) => {
       try {
@@ -217,8 +205,8 @@ test("Hold one model response until the other branch has published its change on
         assert.throws(() => lib.submit(id, act), Busy)
         const node = s.log.head!
         const before = s.log.nodes.get(node)!
-        if (slow === "settlement") assert.equal(before.stages?.record, undefined)
-        else assert.equal(before.theaters.options, undefined)
+        if (slow === "settlement" || slow === "skip") assert.equal(before.stages?.record, undefined)
+        if (slow !== "settlement") assert.equal(before.theaters.options, undefined)
         if (slow === "skip") {
           // the skip cuts the record alone: the theaters beside it go on to their answers
           await collect(lib.submit(id, { kind: "skipStage", node, stage: "record" }))

@@ -39,7 +39,6 @@ import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { ChatCall, FiledCall } from "@effect-tavern/runtime/src/session.ts"
-import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Data } from "./data.ts"
 import { NoChat, NoStory } from "./errors.ts"
@@ -53,10 +52,7 @@ import { SESSIONS, sessionCache } from "./session-cache.ts"
 
 /** How long a `requestId` names the open it began, once that open's run is over. */
 const OPEN_REMEMBERED_MS = 10 * 60_000
-/** Start with evidence and the manual. A repair may be proposed immediately, then applied with approval. */
-const INCIDENT_SETTINGS: ChatSettings = { mode: "agent" }
-
-const decodeOpen = Schema.decodeUnknownSync(ChatOpen)
+const decodeOpen = Schema.decodeUnknownSync(ChatOpen, { onExcessProperty: "error" })
 const decodeAnswer = Schema.decodeUnknownSync(ChatWireAnswer)
 /** A frame of the host's beside the session's events: the conversation exists now. */
 type Created = Extract<ChatFrame, { kind: "created" }>
@@ -129,7 +125,8 @@ export const chatLibrary = ({
     // A chat opened by its first line acquires its id when the pending node lands, before its tools are bound.
     return {
       ops,
-      external: externalMcp.forStory(chat),
+      author: () => conn.agents()["builtin:author"],
+      external: externalMcp.forRole(() => conn.externalGrants("builtin:author", "chat"), { story: chat }),
       ports,
       services: services as Context.Context<unknown>,
       get conversation() {
@@ -315,7 +312,7 @@ export const chatLibrary = ({
     const hat = agentHat ? projectHatForAgent(rawHat).hat : rawHat
     const frozenEvidence = freezeIncident({ call, ...(route && { route }), ...(hat && { hat }) })
     const grant = { ...about, callSeq: seq, phase: call.phase, boundAt: Date.now(), frozenEvidence }
-    return { chat: row(data.chats.bound(INCIDENT_SETTINGS, grant)) }
+    return { chat: row(data.chats.bound({ mode: "agent" }, grant)) }
   }
   const forget = () => {
     const now = Date.now()
@@ -464,7 +461,7 @@ export const chatLibrary = ({
       const failed = data.calls(story).failed(node)
       if (!failed) throw untraced(node)
       const { phase, execution, via } = failed.call
-      const hat = via === "decision" ? undefined : stageHat(conn.activeRouting(), phase)
+      const hat = via === "decision" ? undefined : conn.roleFor(phase).hat
       return bound(
         { source: "story", conversationId: story, nodeId: node },
         failed,
@@ -478,7 +475,7 @@ export const chatLibrary = ({
       const failed = data.chatCalls(id).failed(node)
       if (!failed) throw untraced(node)
       const run = session.log.nodes.get(node)?.run
-      const pair = run ?? session.settings.model ?? conn.activeRouting().default
+      const pair = run ?? session.settings.model ?? session.inherited().model ?? undefined
       return bound(
         { source: "chat", conversationId: id, nodeId: node },
         failed,

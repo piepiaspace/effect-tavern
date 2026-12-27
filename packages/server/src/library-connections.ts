@@ -1,12 +1,6 @@
-// The install's connections: the providers and the vault's keys, the routing row that pairs each stage with a
-// (provider, model) and the hat it wears, and the decision model; and what they resolve to, read from the tables on
-// every call so an edit is in force from the next request: the model a stage runs on (the routing row's pair, the
-// stage's own, the secondary or the default, runtime stage-route.ts; a stage the row does not name runs on the
-// environment's model, dev.ts, and `pinned` puts that over the row, MODEL=fake), the recent transcript's budget the
-// player's ceiling makes, and the probes a settings page sends. A pair that does not resolve (provider gone, disabled,
-// no key, no endpoint) fails that request naming the provider. A hat is the player's, worn where the routing puts it
-// (`Routing.hat`, `secondaryHat`, `stageHats`): deleting one takes it off the routing (`pruneHat`), and a provider's
-// delete or a model it no longer lists takes its pairs off.
+// Roles resolve their own model, effort and Hat. The host binds a connection only when the task runs.
+import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { agentLibrary } from "./library-agents.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   bind,
@@ -34,17 +28,15 @@ import {
 } from "@effect-tavern/provider"
 import { mask, modelError, ModelError } from "@effect-tavern/provider"
 /** No pair for the stage and no environment model. Its `code` rides the stream's `error` event (serve.ts), so the client
- *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
+ *  offers its way into Settings → Agent without reading the message; a pair with no connection (providers.ts
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { APP_DEFAULT_RECENT_TOKENS, windowBudget, type WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import { HatId, ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
-import type { Pair, Phase, RouteStage, Routing } from "@effect-tavern/runtime/src/session.ts"
-import { stageHat, stagePair } from "@effect-tavern/runtime/src/stage-route.ts"
+import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema } from "effect"
 import { decodeStoredHat } from "./checkpoint.ts"
 import { decisionConnection, modelEntry } from "./connections.ts"
@@ -54,14 +46,20 @@ import { outbound } from "./proxy-host.ts"
 import { readInput } from "./request-input.ts"
 
 export const decodeHat = Schema.decodeUnknownSync(Hat)
-/** The environment's model for a stage the routing row does not name (dev.ts). */
+/** The environment's model for a stage the role does not name (dev.ts). */
 export type EnvModel = (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
 
-export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel | undefined; pinned: boolean }) => {
-  /** The recent transcript's budget (runtime budget.ts) off the routing row's ceiling, the app's default when it keeps
-   *  none: the player's alone, whatever model narrate runs on. The routing row as the caller read it. */
-  const budgetIn = (r: Routing): WindowBudget =>
-    windowBudget({ install: r.budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
+export const connections = ({
+  data,
+  env,
+  pinned,
+  sandbox,
+}: {
+  data: Data
+  env: EnvModel | undefined
+  pinned: boolean
+  sandbox: boolean
+}) => {
   let networkCache: { version: number; value: string | false | undefined } | undefined
   const installProxy = () => {
     const version = data.configVersion()
@@ -75,15 +73,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
       outbound(input, init, c.proxy ?? installProxy())
-  let routingCache: { version: number; value: Routing; budget: WindowBudget; lookupTools?: boolean } | undefined
-  const routingEntry = () => {
-    const version = data.configVersion()
-    if (routingCache && routingCache.version === version) return routingCache
-    const value = (data.routing.read() as Routing | undefined) ?? {}
-    routingCache = { version, value, budget: budgetIn(value) }
-    return routingCache
-  }
-  const routing = (): Routing => routingEntry().value
   const providerOf = (id: string): Provider => {
     const p = data.providers.get(id)
     if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
@@ -99,9 +88,8 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   const capabilitiesOf = ({ p, m }: ReturnType<typeof routedEntry>) =>
     capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities })
   /** Whether a stage's model can call tools; one that cannot be found counts as able, and its call says what is missing. */
-  const takesTools = (phase: Phase): boolean => {
-    const pair = stagePair(activeRouting(), phase)
-    if (!pair) return env?.(phase).tools !== false
+  const takesTools = (phase: Phase, pair?: Pair): boolean => {
+    if (pinned || !pair) return env?.(phase).tools !== false
     try {
       return capabilitiesOf(routedEntry(pair)).tools
     } catch (e) {
@@ -109,9 +97,11 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       return true
     }
   }
+  const roles = agentLibrary(data, sandbox, takesTools)
+  const { agents, roleFor } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
-  /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. `session`: the
+  /** A pair as the session runs it: the flattened connection, bound, wearing the role's hat. `session`: the
    *  conversation a story's calls name upstream (provider connection.ts `SESSION_HEADER`). */
   const resolve = (
     pair: Pair,
@@ -127,7 +117,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       ...(session !== undefined && { session }),
     })
   }
-  const activeRouting = () => (pinned ? {} : routing())
   /** The decision model as a run binds it, when the setting is on. */
   const boundDecision = (onExchange?: CompileOptions["onExchange"], session?: string): BoundDecision | undefined => {
     const c = decision()
@@ -153,26 +142,22 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   /** The models a capability called alone runs on: each call on its stage's route, as a story's would be; every call
    *  on the route of the stage `route` names; or every call on `pair`, a model a provider here lists (wearing the
-   *  routing's hat for the stage). The keys stay here: a caller names, it never hands in. */
+   *  role's hat for the stage). The keys stay here: a caller names, it never hands in. */
   const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
-      model: (phase) => (pair ? resolve(pair, stageHat(activeRouting(), route ?? phase)) : model(route ?? phase)),
+      model: (phase) => (pair ? resolve(pair, roleFor(route ?? phase).hat) : model(route ?? phase)),
       ...(decided && { decision: decided }),
       hat,
     }
   }
-  /** The model a free chat runs on (runtime chat-session.ts `ChatModels`): the pair the conversation names, else the
-   *  main model (the routing's default, never a stage's); the environment's model where nothing is routed, and over
-   *  everything under MODEL=fake (`pinned`), named `env` and its own id. A chat wears no routing hat. Its title is asked
-   *  of the secondary model the same way. `session`: the conversation its calls name upstream. Throws `NoModel`, or
-   *  `ConnectionError` naming a pair that does not resolve. */
+  /** A session override or role model. Playground follows Narrator without its Hat. */
   const chatModel = (
     asked: Pair | undefined,
     onExchange?: CompileOptions["onExchange"],
     session?: string,
   ): { pair: Pair; model: Model } => {
-    const pair = pinned ? undefined : (asked ?? routing().default)
+    const pair = pinned ? undefined : (asked ?? agents()["builtin:narrator"].model)
     if (pair?.provider === ProviderId.make("env")) {
       if (!env) throw new NoModel()
       const model = env("direct", onExchange)
@@ -214,43 +199,37 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       return { provider: pair.provider, model: pair.model, ...ran } // the connection is broken: what the pair names
     }
   }
-  /** The route a stage runs on, as the routing has it now. */
-  const routeFacts = (phase: Phase): RouteFacts | undefined => pairFacts(stagePair(activeRouting(), phase))
-  const model = (phase: RouteStage, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
-    const r = activeRouting()
-    const pair = stagePair(r, phase)
-    if (pair) return resolve(pair, stageHat(r, phase), onExchange, session)
-    if (!env) throw new NoModel()
-    return env(phase === "author" ? "record" : phase, onExchange)
+  const routeFacts = (phase: Phase): RouteFacts | undefined => {
+    const role = roleFor(phase)
+    return pinned ? undefined : pairFacts(role.model, role.effort)
   }
-  /** The routing row without the pairs `keep` refuses; written only when something went. */
+  const model = (
+    phase: RouteStage,
+    onExchange?: CompileOptions["onExchange"],
+    session?: string,
+    task?: string,
+    override?: ResolvedAgent,
+  ): Model => {
+    const role = override ?? roleFor(phase, task)
+    const pair = pinned ? undefined : role.model
+    if (!pair && !env) throw new NoModel()
+    const bound = pair
+      ? resolve(pair, role.hat, onExchange, session)
+      : env!(phase === "author" ? "record" : phase, onExchange)
+    if (!role.effort && (pinned || pair || !role.hat)) return bound
+    return {
+      ...bound,
+      ...(!pinned && !pair && role.hat && { hat: role.hat }),
+      ...(role.effort && { effort: role.effort }),
+    }
+  }
   const prune = (keep: (pair: Pair) => boolean) => {
-    const r = routing()
-    const stages = Object.entries(r.stages ?? {}).filter(([, v]) => v && keep(v))
-    const { default: main, secondary, stages: _, ...rest } = r
-    const lost =
-      (main && !keep(main)) || (secondary && !keep(secondary)) || stages.length !== Object.keys(r.stages ?? {}).length
-    if (!lost) return
-    data.routing.write({
-      ...rest,
-      ...(main && keep(main) && { default: main }),
-      ...(secondary && keep(secondary) && { secondary }),
-      ...(r.stages && { stages: Object.fromEntries(stages) }),
-    })
+    for (const [id, { model, ...rest }] of Object.entries(data.agents.list()))
+      if (model && !keep(model)) data.agents.write(id, rest)
   }
-  /** Clear a deleted hat id from the routing row; written only when it was referenced. */
   const pruneHat = (id: string) => {
-    const r = routing()
-    const stageHats = Object.entries(r.stageHats ?? {}).filter(([, v]) => v !== id)
-    const { hat, secondaryHat, stageHats: _, ...rest } = r
-    const lost = hat === id || secondaryHat === id || stageHats.length !== Object.keys(r.stageHats ?? {}).length
-    if (!lost) return
-    data.routing.write({
-      ...rest,
-      ...(hat !== undefined && hat !== id && { hat }),
-      ...(secondaryHat !== undefined && secondaryHat !== id && { secondaryHat }),
-      ...(stageHats.length > 0 && { stageHats: Object.fromEntries(stageHats) }),
-    })
+    for (const [key, { hat, ...rest }] of Object.entries(data.agents.list()))
+      if (hat?.kind === "use" && hat.id === id) data.agents.write(key, rest)
   }
   /** A provider probed whether or not it is enabled (the player tests before switching it on), on a model entry of its
    *  own or a bare id, with the one fetch traced. */
@@ -329,7 +308,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   return {
     pinned,
     network,
-    activeRouting,
+    ...roles,
     routedEntry,
     secretOf,
     hat,
@@ -340,17 +319,9 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     routeFacts,
     boundDecision,
     capabilityModels,
-    budgetIn,
-    /** The budget as the routing row holds it now, cached per configVersion. */
-    budget: (): WindowBudget => routingEntry().budget,
-    /** Whether lookup's model can call tools, cached with the routing. */
-    lookupTools: (): boolean => (routingEntry().lookupTools ??= takesTools("lookup")),
     capabilitiesOf,
-    /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
-     *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
     defaultModel: (): string | undefined => {
-      const r = routing()
-      const pair = r.default ?? r.stages?.narrate
+      const pair = agents()["builtin:narrator"].model
       if (!pair) return undefined
       const p = data.providers.get(pair.provider)
       return `${p?.name || pair.provider} / ${pair.model}`
@@ -398,13 +369,13 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     providers: {
       list: data.providers.list,
       get: data.providers.get,
-      /** Written; a routing pair on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
+      /** Written; a model binding on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
        *  switched back on). */
       put: (p: Provider, rev?: string) => {
         data.providers.put(p, rev)
         prune((pair) => pair.provider !== p.id || p.models.some((m) => m.id === pair.model))
       },
-      /** Gone, and from the routing: a stage that ran on it follows the default again, or the environment's model. */
+      /** Gone from all roles: a role that ran on it follows the default again, or the environment's model. */
       del: (id: ProviderId) => {
         data.providers.del(id)
         prune((pair) => pair.provider !== id)
@@ -467,7 +438,6 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
         )
       },
     },
-    routing: { read: routing, write: data.routing.write },
     decision: {
       read: decision,
       write: (c: DecisionConfig) => data.decision.write(c),

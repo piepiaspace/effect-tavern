@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-// The free chats' titles (library-chat-titles.ts) over a real listener: asked of the secondary model beside the first
+// The free chats' titles (library-chat-titles.ts) over a real listener: asked of the Sweep model beside the first
 // turn that lands, off the trace and without moving the conversation in its list; one request whoever asks; a name the
 // player gives while it runs stands; made again on asking; none is a silent null.
 import assert from "node:assert/strict"
@@ -35,7 +35,7 @@ const ask = async (base: string, id: StoryId, body: { auto?: boolean }) => {
   return ((await res.json()) as ChatTitled).title
 }
 
-test("the secondary model titles a conversation after its first turn, untraced, its place in the list unmoved", async () => {
+test("the Sweep model titles a conversation after its first turn, untraced, its place in the list unmoved", async () => {
   const bodies: Record<string, unknown>[] = []
   const relay = Bun.serve({
     port: 0,
@@ -70,10 +70,9 @@ test("the secondary model titles a conversation after its first turn, untraced, 
       endpoints: { "openai-compatible": { url: relay.url.origin } },
       models: [{ id: ModelId.make("big") }, { id: ModelId.make("small") }],
     })
-    lib.routing.write({
-      default: { provider: "relay", model: "big" },
-      secondary: { provider: "relay", model: "small" },
-    })
+    const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
+    lib.agents.set("builtin:narrator", { model: pair("big") })
+    lib.agents.set("builtin:sweep", { model: pair("small") })
     await withServer(lib, async (base) => {
       const run = sse(await post(`${base}/chats`, { input: { text: "帮我写一座灯塔" } }))
       const { conversation: id } = await run.until("created")
@@ -91,6 +90,19 @@ test("the secondary model titles a conversation after its first turn, untraced, 
       // it has one now: asking again asks no model
       assert.equal(await ask(base, id, { auto: true }), "灯塔的写法")
       assert.equal(bodies.length, 2)
+
+      const sweep = { model: pair("small") }
+      lib.agents.set("builtin:sweep", { ...sweep, effort: "high" })
+      assert.equal(await ask(base, id, {}), "灯塔的写法")
+      lib.agents.set("builtin:sweep", sweep)
+      assert.equal(await ask(base, id, {}), "灯塔的写法")
+      assert.deepEqual(
+        bodies.slice(2).map((body) => [body.model, body.reasoning_effort]),
+        [
+          ["small", "high"],
+          ["small", undefined],
+        ],
+      )
     })
   } finally {
     await relay.stop(true)

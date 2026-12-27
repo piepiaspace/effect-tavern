@@ -78,8 +78,12 @@ test("model exchanges are kept for the logbook and the trace", async () => {
       secret: secret.id,
       models: [{ id: ModelId.make("some-model") }],
     })
-    lib.routing.write({ stages: { narrate: { provider: "relay", model: "some-model" } } })
+    lib.agents.set("builtin:narrator", {
+      model: { provider: ProviderId.make("relay"), model: ModelId.make("some-model") },
+    })
     const { id } = lib.cards.create()
+    // Worldkeeper follows this same relay. Isolate the two prose requests from the starter pack's theater.
+    lib.cards.save(id, { ...lib.cards.get(id), pipeline: { theater: false } })
     const slow = lib.stories.create(id)
     const fast = lib.stories.create(id)
     const act = (story: number, text: string) =>
@@ -126,7 +130,8 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     assert.match(output[at(head(slow, 2, "←"))], /HTTP 403/)
     assert.ok(under(denied, head(slow, 2, "←")))
 
-    // A failed decision pre-check falls back to the language model and still lands.
+    // A failed decision pre-check falls back to the scripted language model and still lands.
+    lib.agents.set("builtin:narrator", {})
     lib.cards.save(id, {
       ...lib.cards.get(id),
       lore: [{ id: "setting", text: "Retain the setting.", activation: "on_demand" }],
@@ -140,6 +145,12 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     })
     const fallback = lib.stories.create(id)
     await act(fallback, "another-story")
+    const lookup = lib.trace(fallback, lib.session(fallback).log.head!).filter((call) => call.phase === "lookup")
+    assert.deepEqual(
+      lookup.map((call) => call.via),
+      ["decision", undefined],
+    )
+    assert.equal(lookup[1].fault, undefined)
     const entries = readFileSync(join(dir, "turns.jsonl"), "utf8")
       .trim()
       .split("\n")
