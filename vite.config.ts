@@ -70,6 +70,8 @@ const suite = (name: string, testTimeout = 5000) => ({
     include: ["test/**/*.test.ts"],
     testTimeout,
     hookTimeout: Math.max(testTimeout, 10_000),
+    // what a command prints is read as text: no colour, though the shell that runs the tests asks for it (an agent's does)
+    env: { FORCE_COLOR: "0" },
   },
 })
 /** Checks of the repository rather than of a package: `test/<name>`. */
@@ -226,6 +228,35 @@ export default defineConfig({
                   ],
                   message:
                     "server/src must not import client, app, or test modules, nor the SDK but by its public subpaths.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      // `tavern inspect` also compiles to a native program (bin/tavern-inspect.ts): types come from anywhere, code from
+      // its own directory and Node's built-ins alone. Bun's globals are left out by its tsconfig.
+      {
+        files: ["packages/server/src/inspect/**", "packages/server/bin/tavern-inspect.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "*",
+                    "!./*",
+                    "!../src/inspect/*",
+                    "!node:buffer",
+                    "!node:fs",
+                    "!node:path",
+                    "!node:process",
+                    "!node:sqlite",
+                  ],
+                  allowTypeImports: true,
+                  message:
+                    "inspect loads only its own modules and node:fs, path, sqlite, buffer and process; import types.",
                 },
               ],
             },

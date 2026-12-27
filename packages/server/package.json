@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "bin": {
-    "tavern": "bin/tavern.ts"
+    "tavern": "bin/tavern.ts",
+    "tavern-inspect": "bin/tavern-inspect.ts"
   },
   "type": "module",
   "scripts": {
@@ -30,6 +31,7 @@
     "@effect/vitest": "catalog:",
     "@modelcontextprotocol/client": "2.5.0",
     "@types/bun": "1.5.0",
+    "@types/node": "26.6.6",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

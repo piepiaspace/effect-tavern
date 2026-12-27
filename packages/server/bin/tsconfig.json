@@ -1,0 +1,6 @@
+{
+  // tavern-inspect.ts is its own project: scriptc compiles it, and has no Bun
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["tavern-inspect.ts"]
+}

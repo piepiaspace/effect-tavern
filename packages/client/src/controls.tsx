@@ -323,7 +323,9 @@ export const Drawer = (props: { open: boolean; label: string; onClose: () => voi
     </DrawerContent>
   </SdkDrawer>
 )
-/** Opens a dialog component from its parent: the dialog hands its open function up through `opener`. */
+/** Opens a dialog component from its parent: the dialog hands its open function up through `opener`, in a block of its
+ *  own (`onSettled(() => { props.opener(open) })`). A parent's `(f) => (open = f)` gives the function back, whatever
+ *  this type says, and `onSettled` would run it as a cleanup. */
 export type Opener<A> = (open: (a: A) => void) => void
 /** What an opener keeps of a dialog, in place of its element: `open()` and `close()`. The owner makes one and passes
  *  it to the shell (`Modal`, readings.tsx `Sheet`) as `controller`. */

@@ -2,7 +2,7 @@
 // name the client's own places by its own words (client src/locales/zh-CN.ts: 设置, 模型服务, 默认模型, 卡片,
 // API 地址, API 密钥, 网络代理, 上下文上限).
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { gateLines, mb, type Facts, type Table, type Words } from "../codes.ts"
+import { gateLines, mb, said, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "「设置」的「模型服务」"
 const ROUTING = "「设置」的「默认模型」"
@@ -154,6 +154,22 @@ export const zh: Table = {
     what: "找不到这个文件",
     why: "文件名或所在的目录可能写错了。",
     next: "核对文件名和目录，再运行一次。",
+  }),
+  "file-unreadable": (f) => ({
+    what: "这个文件读不出来",
+    lines: said(f),
+    why: "它不是酒馆的导出、日志或故事库，或者已经损坏。",
+    next: "核对是不是这个文件；是的话，请对方重新导出一份。",
+  }),
+  "not-in-file": (f) => ({
+    what: "文件里没有要找的内容",
+    lines: said(f),
+    next: "先运行 tavern inspect <文件>，看看里面有什么。",
+  }),
+  "inspect-usage": (f) => ({
+    what: "这条命令还不完整，或者写错了",
+    lines: said(f),
+    next: "用法：tavern inspect --help",
   }),
   "stop-timeout": (f) => ({
     what: "酒馆没有按时停下",

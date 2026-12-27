@@ -37,6 +37,7 @@ export const backup = (x: Exported, at = new Date()) => ({
   notes: Object.fromEntries(x.notes),
   attachments: Object.fromEntries(x.attachments),
 })
+export type StoryBackup = ReturnType<typeof backup>
 
 /** What a turn asked for, as a quote: the line, and under it the note to the narrator, marked. */
 const asked = (i: Pick<Input, "text" | "note">): string[] => {

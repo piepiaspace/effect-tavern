@@ -100,15 +100,21 @@ export const pieces = (text: string, q: string | readonly string[]): { text: str
   if (!words.length) return [{ text, hit: false }]
   const out: { text: string; hit: boolean }[] = []
   const lower = fold(text)
+  // where each word is next, looked for again only once the cut has passed it; Infinity: nowhere further on
+  const next = words.map(() => -1)
   let at = 0
   for (;;) {
-    let i = -1
+    let i = Infinity
     let n = 0
-    for (const w of words) {
-      const j = lower.indexOf(w, at)
-      if (j >= 0 && (i < 0 || j < i || (j === i && w.length > n))) [i, n] = [j, w.length]
+    for (let k = 0; k < words.length; k++) {
+      const w = words[k]
+      if (next[k] < at) {
+        const j = lower.indexOf(w, at)
+        next[k] = j < 0 ? Infinity : j
+      }
+      if (next[k] < i || (next[k] === i && w.length > n)) [i, n] = [next[k], w.length]
     }
-    if (i < 0) break
+    if (i === Infinity) break
     if (i > at) out.push({ text: text.slice(at, i), hit: false })
     out.push({ text: text.slice(i, i + n), hit: true })
     at = i + n

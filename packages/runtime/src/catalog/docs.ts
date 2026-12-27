@@ -22,10 +22,22 @@ const fold = (word: string) => {
   return /^[a-z]{3,}s$/.test(w) && !w.endsWith("ss") ? w.slice(0, -1) : w
 }
 
-/** Keep complete identifiers for precise matches and their parts for natural-language queries. */
+// ー is written between kana but belongs to no script of its own.
+const TERM =
+  /[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]+/gu
+/** Of a term `tokens` gave: whether it is of the CJK kind (its characters are all past ASCII). */
+const isCjk = (term: string) => term.charCodeAt(0) > 127
+
+/** Keep complete identifiers for precise matches and their parts for natural-language queries. A run of Chinese,
+ *  Japanese or Korean has no spaces to cut at: it is its characters and its pairs of neighbours. */
 export const tokens = (text: string): string[] => {
   const out: string[] = []
-  for (const word of text.normalize("NFKC").match(/[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*/g) ?? []) {
+  for (const word of text.normalize("NFKC").match(TERM) ?? []) {
+    if (isCjk(word)) {
+      const chars = Array.from(word)
+      out.push(...chars, ...chars.slice(1).map((c, i) => chars[i] + c))
+      continue
+    }
     out.push(fold(word))
     const parts = word.split(/[._-]|(?<=[a-z])(?=[A-Z])/)
     if (parts.length > 1) out.push(...parts.map(fold))
@@ -33,17 +45,23 @@ export const tokens = (text: string): string[] => {
   return out
 }
 
+/** How many terms of each kind. Each kind is weighed against its own average: the characters and pairs of a Chinese
+ *  example do not make the section around it longer to an English query. */
+interface Length {
+  readonly words: number
+  readonly cjk: number
+}
 interface Entry {
   readonly id: string
   readonly page: DocPage
   readonly section: DocSection
   readonly tf: ReadonlyMap<string, number>
-  readonly length: number
+  readonly length: Length
 }
 interface Index {
   readonly entries: readonly Entry[]
   readonly df: ReadonlyMap<string, number>
-  readonly avgLength: number
+  readonly average: Length
 }
 
 const K1 = 1.2
@@ -51,7 +69,7 @@ const B = 0.75
 
 /** The index over the corpus: a section is its page's title and its heading (each counted twice: a heading is the
  *  section's own summary) and its text. */
-const indexOf = (pages: readonly DocPage[]): Index => {
+export const indexOf = (pages: readonly DocPage[]): Index => {
   const entries: Entry[] = []
   const df = new Map<string, number>()
   for (const page of pages)
@@ -66,14 +84,15 @@ const indexOf = (pages: readonly DocPage[]): Index => {
       for (const w of words) tf.set(w, (tf.get(w) ?? 0) + 1)
       for (const w of tf.keys()) df.set(w, (df.get(w) ?? 0) + 1)
       const id = section.anchor ? `${page.id}#${section.anchor}` : page.id
-      entries.push({ id, page, section, tf, length: words.length })
+      const cjk = words.filter(isCjk).length
+      entries.push({ id, page, section, tf, length: { words: words.length - cjk, cjk } })
     }
-  const avgLength = entries.reduce((n, e) => n + e.length, 0) / Math.max(1, entries.length)
-  return { entries, df, avgLength }
+  const mean = (kind: keyof Length) => entries.reduce((n, e) => n + e.length[kind], 0) / Math.max(1, entries.length)
+  return { entries, df, average: { words: mean("words"), cjk: mean("cjk") } }
 }
 
 /** The ranked sections for a query, best first. */
-const rank = (index: Index, query: string) => {
+export const rank = (index: Index, query: string) => {
   const words = [...new Set(tokens(query))]
   const n = index.entries.length
   return index.entries
@@ -84,7 +103,8 @@ const rank = (index: Index, query: string) => {
         if (!f) continue
         const df = index.df.get(w) ?? 0
         const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5))
-        score += (idf * f * (K1 + 1)) / (f + K1 * (1 - B + (B * e.length) / index.avgLength))
+        const kind = isCjk(w) ? "cjk" : "words"
+        score += (idf * f * (K1 + 1)) / (f + K1 * (1 - B + (B * e.length[kind]) / index.average[kind]))
       }
       return { entry: e, score }
     })
@@ -92,17 +112,20 @@ const rank = (index: Index, query: string) => {
     .sort((a, b) => b.score - a.score)
 }
 
-/** A window of the text around the query's first word found in it. */
-const snippet = (text: string, query: string, width = 160): string => {
+/** A window of the text around the query's first word found in it. In a query with CJK text a pair is looked for first,
+ *  the most particular thing it names, and a lone character last: 色 is in 角色 and in 颜色 alike. */
+export const snippet = (text: string, query: string, width = 160): string => {
   const flat = text.replace(/\s+/g, " ")
   const lower = foldAscii(flat)
-  const at = Math.min(
-    ...tokens(query)
-      .map((w) => lower.indexOf(w))
-      .filter((i) => i >= 0),
-    flat.length,
-  )
-  const match = at < flat.length ? at : 0
+  const terms = tokens(query)
+  const first = (kind: "pair" | "word" | "character") =>
+    Math.min(
+      ...terms
+        .filter((w) => kind === (!isCjk(w) ? "word" : Array.from(w).length > 1 ? "pair" : "character"))
+        .map((w) => lower.indexOf(w))
+        .filter((i) => i >= 0),
+    )
+  const match = [first("pair"), first("word"), first("character")].find(Number.isFinite) ?? 0
   const before = Math.min(match, Math.floor(width / 3))
   return snippetAt(flat, match, match, before, width - before)
 }

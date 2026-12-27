@@ -6,6 +6,43 @@ import { join } from "node:path"
 
 const LIMIT = 2 * 1024 * 1024
 
+/** A line of the file: one finished action. `tavern inspect` reads it back (inspect/log.ts). */
+export interface TurnRecord {
+  readonly at: string
+  readonly story: number
+  readonly action: string
+  readonly end: string
+  readonly ms: number
+  readonly node?: number
+  readonly phase?: string
+  readonly usage: object
+  readonly calls: readonly TurnRecordCall[]
+  /** What failed: its facts, or the failed attempt that holds them (`attempt`, its number). */
+  readonly fault?: object
+  readonly failedAttempts?: readonly TurnRecordAttempt[]
+}
+export interface TurnRecordCall {
+  readonly phase: string
+  readonly product?: string
+  readonly via?: string
+  readonly model?: string
+  readonly ms: number
+  readonly usage: object
+  readonly fault?: object
+}
+export interface TurnRecordAttempt {
+  readonly phase: string
+  readonly model: string
+  readonly attempt: number
+  readonly url: string
+  readonly requestBody?: string
+  readonly status?: number
+  readonly ms: number
+  readonly requestId?: string
+  readonly body?: string
+  readonly error: string
+}
+
 export const turnsFile = (dir: string, broken: (error: unknown) => void, limit = LIMIT) => {
   const file = join(dir, "turns.jsonl")
   let size = 0
@@ -25,7 +62,7 @@ export const turnsFile = (dir: string, broken: (error: unknown) => void, limit =
     fail(e)
   }
   return {
-    add: (value: unknown) => {
+    add: (value: TurnRecord) => {
       if (off) return
       try {
         const line = `${JSON.stringify(value)}\n`

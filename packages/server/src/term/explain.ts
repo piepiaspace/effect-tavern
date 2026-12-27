@@ -84,6 +84,9 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "update-from-source":
     case "update-needs-yes":
     case "card-invalid": // its lines are the gate's own, under `what`
+    case "file-unreadable": // the same: what the file lacks is said there
+    case "not-in-file":
+    case "inspect-usage":
       break
     case "depot-unreadable":
     case "link-unreadable":

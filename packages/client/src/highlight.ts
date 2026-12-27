@@ -1,45 +1,47 @@
-// Fenced code as tokens, synchronously: a reply's code re-highlights every frame while it streams, inside a WebView
-// that should not carry a highlighter's weight. The data formats this app writes itself are read by lexers of its own
-// (JSON, YAML, a diff): one pass, each character once, and the half-written text a stream leaves colours no further
-// than it will once closed. Programming languages are @speed-highlight/core's rule tables, one import per language,
-// read through its tokenizer. Either way the tokens' text, joined, is the input; a language outside both is one plain
-// token.
-import js from "@speed-highlight/core/languages/js.js"
-import ts from "@speed-highlight/core/languages/ts.js"
-import py from "@speed-highlight/core/languages/py.js"
-import bash from "@speed-highlight/core/languages/bash.js"
-import go from "@speed-highlight/core/languages/go.js"
-import rs from "@speed-highlight/core/languages/rs.js"
-import c from "@speed-highlight/core/languages/c.js"
-import html from "@speed-highlight/core/languages/html.js"
-import ini from "@speed-highlight/core/languages/ini.js"
-import java from "@speed-highlight/core/languages/java.js"
-import css from "@speed-highlight/core/languages/css.js"
-import xml from "@speed-highlight/core/languages/xml.js"
-import sql from "@speed-highlight/core/languages/sql.js"
-import toml from "@speed-highlight/core/languages/toml.js"
-import md from "@speed-highlight/core/languages/md.js"
-import docker from "@speed-highlight/core/languages/docker.js"
-import lua from "@speed-highlight/core/languages/lua.js"
-import make from "@speed-highlight/core/languages/make.js"
-import todo from "@speed-highlight/core/languages/todo.js"
-import regex from "@speed-highlight/core/languages/regex.js"
-import jsdoc from "@speed-highlight/core/languages/jsdoc.js"
-import asm from "@speed-highlight/core/languages/asm.js"
-import { tokenizeWith, type ShjLanguageData } from "@speed-highlight/core/tokenize"
+// Fenced code as tokens, synchronously, inside a WebView that should not carry a highlighter's weight. The data formats
+// this app writes itself are read by lexers of its own (JSON, YAML, a diff): one pass, each character once, and the
+// half-written text a stream leaves colours no further than it will once closed. Programming languages are
+// @speed-highlight/core's rule tables (highlight-tables.ts). Either way the tokens' text, joined, is the input; a
+// language outside both is one plain token.
+//
+// A reply's code is read again every frame while it streams, so a reading leaves marks: a place everything before which
+// is final, whatever is written next, or whatever is but for one character. `highlighter` keeps the last and reads on
+// from there: the same tokens as the whole text read at once, at the cost of the lines still being written.
+import { LIBRARY } from "./highlight-tables.ts"
 
 export type TokenKind = "plain" | "key" | "string" | "number" | "keyword" | "comment" | "punct" | "add" | "del" | "meta"
 export type Token = { readonly kind: TokenKind; readonly text: string }
 
-/** The tokens being written: `emit` covers the text from where the last one stopped, joining a run of one kind. */
-type Out = { readonly emit: (kind: TokenKind, to: number) => number; readonly done: () => Token[] }
-type Lexer = (s: string, out: Out) => void
+/** Where a text is read from: the offset, what its lexer carries there, and the tokens and the open run before it. */
+interface Mark {
+  readonly at: number
+  readonly state: number
+  readonly count: number
+  readonly kind: TokenKind
+  readonly from: number
+  readonly unless: string
+}
+const START: Mark = { at: 0, state: 0, count: 0, kind: "plain", from: 0, unless: "" }
 
-const sink = (s: string): Out => {
-  const tokens: Token[] = []
-  let pos = 0
-  let from = 0
-  let kind: TokenKind = "plain"
+/** The tokens being written: `emit` covers the text from where the last one stopped, joining a run of one kind; `mark`
+ *  says that what is covered so far is final, unless one of the characters in `unless` is written next, and `state`
+ *  is what the lexer needs to go on from here. */
+export type Out = {
+  readonly emit: (kind: TokenKind, to: number) => number
+  readonly mark: (state?: number, unless?: string) => void
+}
+export type Lexer = (s: string, out: Out, from: number, state: number) => void
+
+/** The last mark of all, and the last that holds whatever is written. */
+interface Marks {
+  readonly last: Mark
+  readonly sure: Mark
+}
+const NONE: Marks = { last: START, sure: START }
+
+const sink = (s: string, tokens: Token[], marks: Marks): Out & { readonly done: () => Marks } => {
+  let { last, sure } = marks
+  let { at: pos, from, kind } = last
   const flush = () => {
     if (pos > from) tokens.push({ kind, text: s.slice(from, pos) })
     from = pos
@@ -55,9 +57,13 @@ const sink = (s: string): Out => {
       pos = end
       return pos
     },
+    mark: (state = 0, unless = "") => {
+      last = { at: pos, state, count: tokens.length, kind, from, unless }
+      if (!unless) sure = last
+    },
     done: () => {
       flush()
-      return tokens
+      return { last, sure }
     },
   }
 }
@@ -72,6 +78,8 @@ const eol = (s: string, i: number) => {
   const e = s.indexOf("\n", i)
   return e < 0 ? s.length : e
 }
+/** Whether a line starts at `i`: every line before it is written, and so is all that its tokens look ahead at. */
+const atLine = (s: string, i: number) => i === 0 || s.charCodeAt(i - 1) === 10
 /** Past the blanks on this line: where the next character is. */
 const skipBlank = (s: string, i: number) => {
   while (i < s.length && isBlank(s.charCodeAt(i))) i++
@@ -109,10 +117,11 @@ const ident = (s: string, i: number, dash = false) => {
 
 // ── JSON ──
 const JSON_WORDS = words("true false null NaN Infinity")
-const json: Lexer = (s, out) => {
+const json: Lexer = (s, out, from) => {
   const n = s.length
-  let i = 0
+  let i = from
   while (i < n) {
+    if (atLine(s, i)) out.mark()
     const c = s.charCodeAt(i)
     const next = s.charCodeAt(i + 1)
     if (c === 34 || c === 39) {
@@ -136,11 +145,12 @@ const YAML_NUMBER =
 const YAML_WORD = /^(?:true|True|TRUE|false|False|FALSE|null|Null|NULL|~)$/
 const YAML_INDICATOR = /^[|>][-+0-9]*$/
 
-const yaml: Lexer = (s, out) => {
+const yaml: Lexer = (s, out, from, state) => {
   const n = s.length
-  let block = -1 // the indent a block scalar's lines must pass; -1: none open
-  let i = 0
+  let block = from === 0 ? -1 : state // the indent a block scalar's lines must pass; -1: none open
+  let i = from
   while (i < n) {
+    if (atLine(s, i)) out.mark(block)
     const end = eol(s, i)
     let indent = 0
     while (i + indent < end && s.charCodeAt(i + indent) === 32) indent++
@@ -229,10 +239,11 @@ const yamlKey = (s: string, i: number, end: number): number => {
 
 // ── A diff, a line at a time: file headers until the first hunk, then +/- lines ──
 const HEADER = /^(?:diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode|Binary files)/
-const diff: Lexer = (s, out) => {
-  let i = 0
-  let hunk = false
+const diff: Lexer = (s, out, from, state) => {
+  let i = from
+  let hunk = state === 1
   while (i < s.length) {
+    out.mark(hunk ? 1 : 0)
     const end = eol(s, i)
     const c = s[i]
     const line = s.slice(i, Math.min(end, i + 16))
@@ -253,62 +264,6 @@ const diff: Lexer = (s, out) => {
   }
 }
 
-// ── Programming languages: @speed-highlight/core's rule tables, read through its tokenizer ──
-/** The library's token types as this file's kinds: what a language names takes the name hue, its own words the word hue. */
-const KIND: Readonly<Record<string, TokenKind>> = {
-  kwd: "keyword",
-  bool: "keyword",
-  num: "number",
-  str: "string",
-  cmnt: "comment",
-  oper: "punct",
-  var: "key",
-  func: "key",
-  type: "meta",
-  class: "meta",
-  section: "meta",
-  esc: "meta",
-}
-/** Every table a fence can name, and the ones those embed (a comment's TODO, a regex's inside, a doc comment, assembly in C). */
-const TABLES: Readonly<Record<string, ShjLanguageData>> = {
-  js,
-  ts,
-  py,
-  bash,
-  go,
-  rs,
-  c,
-  java,
-  html,
-  ini,
-  css,
-  xml,
-  sql,
-  toml,
-  md,
-  docker,
-  lua,
-  make,
-  todo,
-  regex,
-  jsdoc,
-  asm,
-}
-const library =
-  (table: ShjLanguageData): Lexer =>
-  (s, out) => {
-    let at = 0
-    tokenizeWith(
-      s,
-      table,
-      (text, type) => {
-        at += text.length
-        if (text) out.emit((type && KIND[type]) || "plain", at)
-      },
-      { languages: TABLES },
-    )
-  }
-
 const LEXERS = new Map<string, Lexer>()
 const family = (names: string, lexer: Lexer) => {
   for (const name of names.split(" ")) LEXERS.set(name, lexer)
@@ -316,37 +271,38 @@ const family = (names: string, lexer: Lexer) => {
 family("json jsonc json5 jsonl ndjson", json)
 family("yaml yml", yaml)
 family("diff patch", diff)
-family("js javascript jsx mjs cjs", library(js))
-family("ts typescript tsx mts cts", library(ts))
-family("python py", library(py))
-family("bash sh shell zsh", library(bash))
-family("go golang", library(go))
-family("rust rs", library(rs))
-family("c h cpp c++ cc cxx hpp", library(c))
-family("java kotlin kt", library(java))
-family("css scss less", library(css))
-family("html htm vue svelte", library(html))
-family("xml svg", library(xml))
-family("ini conf", library(ini))
-family("sql", library(sql))
-family("toml", library(toml))
-family("md markdown", library(md))
-family("docker dockerfile", library(docker))
-family("lua", library(lua))
-family("make makefile", library(make))
+for (const [names, lexer] of LIBRARY) family(names, lexer)
 
-/** The tokens of `text` in the language its fence names (as written: "TS" is ts); plain text for any other, and for
- *  a text a table could not be read through. */
-export const highlight = (text: string, lang: string | undefined): readonly Token[] => {
-  if (!text) return []
-  const lexer = lang ? LEXERS.get(lang.trim().toLowerCase()) : undefined
-  if (!lexer) return [{ kind: "plain", text }]
-  const out = sink(text)
-  try {
-    lexer(text, out)
-  } catch {
-    return [{ kind: "plain", text }]
+/** Reads one text as it is written: each call takes the whole of it so far and gives its tokens, in the language its
+ *  fence names (as written: "TS" is ts), plain text for any other. A text that does not carry on from the last, or in
+ *  another language, is read from its start. */
+export const highlighter = (): ((text: string, lang: string | undefined) => readonly Token[]) => {
+  let last = ""
+  let read: Lexer | undefined
+  let tokens: Token[] = []
+  let marks = NONE
+  return (text, lang) => {
+    const lexer = lang ? LEXERS.get(lang.trim().toLowerCase()) : undefined
+    if (lexer !== read || !text.startsWith(last)) marks = NONE
+    if (Array.from(marks.last.unless).some((ch) => text.includes(ch, last.length)))
+      marks = { last: marks.sure, sure: marks.sure }
+    read = lexer
+    last = text
+    if (!text) return []
+    if (!lexer) return [{ kind: "plain", text }]
+    const { at, state, count } = marks.last
+    tokens = tokens.slice(0, count)
+    const out = sink(text, tokens, marks)
+    try {
+      lexer(text, out, at, state)
+    } catch {
+      // an engine that gave up on a pattern: what is left is plain
+    }
+    out.emit("plain", text.length)
+    marks = out.done()
+    return tokens
   }
-  out.emit("plain", text.length)
-  return out.done()
 }
+
+/** The tokens of a text that is whole. */
+export const highlight = (text: string, lang: string | undefined): readonly Token[] => highlighter()(text, lang)

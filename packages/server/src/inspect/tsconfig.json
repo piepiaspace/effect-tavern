@@ -1,0 +1,6 @@
+{
+  // compiled natively too (tavern-inspect.ts), where there is no Bun: only what Node has too
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["./*.ts"]
+}

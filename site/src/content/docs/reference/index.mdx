@@ -21,6 +21,7 @@ When running from source, replace `tavern` with `bun run tavern` at the reposito
 | `tavern stop` | Stops the server for the current library |
 | `tavern update` | Shows and installs a new version. `--check` only looks |
 | `tavern doctor` | Checks for common problems and suggests next steps |
+| `tavern inspect <file>` | Reads a story or chat backup, `turns.jsonl` or `tavern.db` offline: branches, failures, search and saved texts. It never changes the file |
 
 By default, the terminal shows every model request and reply. `--log turn` shows one line per turn, and `--log quiet` shows only errors. Failed requests are also saved to `log/turns.jsonl` in the data directory.
 

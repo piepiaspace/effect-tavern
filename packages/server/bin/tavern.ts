@@ -6,11 +6,13 @@ import { PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // the data directory, else the library opened here. `run(argv, world)` is the whole of it, for tests.
 //
 // The player's commands are a tavern's life: `tavern start` holds the wake lock and opens the page on a
-// terminal, `stop`, `status`, `update`, `doctor` (src/cli/). Every failure a person reads is worded by the terminal's
-// tables (src/term/: `explain`, then `failure`), or is one `{"error":{code,message,next}}` line under --json.
+// terminal, `stop`, `status`, `update`, `doctor` (src/cli/); `inspect` reads a file someone sent. Every failure a person
+// reads is worded by the terminal's tables (src/term/: `explain`, then `failure`), or is one
+// `{"error":{code,message,next}}` line under --json.
 //
 // Exit codes: 0 done; 1 refused or failed; 2 the command line was wrong (and `update` with nobody to ask and no
-// --yes); 3 the library cannot be reached (and `status` when no tavern runs).
+// --yes, and an `inspect` that has to be told which conversation); 3 the library cannot be reached (and `status` when no
+// tavern runs).
 import { BunServices } from "@effect/platform-bun"
 import { authorCommands, CardSource } from "@effect-tavern/runtime/bin/card.ts"
 import { Here, Json } from "@effect-tavern/runtime/bin/cli.ts"
@@ -56,6 +58,7 @@ import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { externalMcpCommand } from "../src/cli/external-mcp.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
+import { inspectCommand } from "../src/cli/inspect.ts"
 import { draftsCommand, receiptsCommand } from "../src/cli/receipts.ts"
 import { openHost } from "../src/host.ts"
 import { mcpOf } from "../src/outside-door.ts"
@@ -849,6 +852,7 @@ const tree = (world: World) => {
       statusing,
       updating,
       doctoring,
+      inspectCommand(world, task, at),
       card,
       pack,
       depot,
@@ -931,7 +935,7 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
   // else is said here, in the same words: what happened, why, the next step, the raw facts
   if (!told.has(error as object)) fail(world, error, { lang, json })
   if (unreachable(error)) return 3
-  return (error as { code?: unknown } | null)?.code === "update-needs-yes" ? 2 : 1
+  return ["update-needs-yes", "inspect-usage"].includes(String((error as { code?: unknown } | null)?.code)) ? 2 : 1
 }
 
 if (import.meta.main) {
