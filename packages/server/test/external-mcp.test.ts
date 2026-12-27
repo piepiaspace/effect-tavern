@@ -284,6 +284,36 @@ test("Worldkeeper grants freeze on lookup only, protect pending media, persist t
   }
 })
 
+test("role grants outlive a server's proxy, header and secret, and end with its URL", async () => {
+  using remote = mcpDouble({ tools: [echo] })
+  using moved = mcpDouble({ tools: [echo] })
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    const secret = SecretId.make("key")
+    data.secrets.put({ name: "test", id: secret, type: "api_key", value: "first-secret" })
+    const held = () =>
+      lib.externalMcp.forRole(() => data.agents.list()["builtin:worldkeeper"]?.externalMcp ?? [], owner)
+    let config: Parameters<typeof lib.externalMcp.put>[1] = { url: remote.url, name: "Lab" }
+    await lib.externalMcp.put(id, config)
+    lib.agents.set("builtin:worldkeeper", { externalMcp: mount("echo") })
+    for (const change of [{ secret }, { header: "x-key" }, { proxy: false as const }]) {
+      config = { ...config, ...change }
+      await lib.externalMcp.put(id, config)
+      const [tool] = held().offer()
+      assert.ok(tool, JSON.stringify(change))
+      assert.equal((await Effect.runPromise(tool.call({}, "run"))).value, "hello")
+    }
+    assert.equal(remote.of("tools/call").at(-1)!.headers["x-key"], "first-secret")
+    await lib.externalMcp.put(id, { ...config, url: moved.url })
+    assert.deepEqual(held().offer(), [])
+    assert.equal(data.agents.list()["builtin:worldkeeper"]?.externalMcp, undefined)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
 test("custom header reads rotated secrets on a live session, redacts echoes, never retries failed calls", async () => {
   const secret = SecretId.make("key")
   using remote = mcpDouble({

@@ -323,10 +323,9 @@ export const externalMcpRegistry = (
         throw new InvalidRequest({ message: "Unknown vault secret" })
       const old = store.get(raw)
       const next = { ...payload, id: raw }
-      if (old && endpointKey(old) !== endpointKey(next)) {
-        versions.delete(endpointKey(old))
-        revoke(raw)
-      }
+      if (old && endpointKey(old) !== endpointKey(next)) versions.delete(endpointKey(old))
+      // a grant trusts the server at its address; how it is reached or signed into changes nothing the player granted
+      if (old && old.url !== next.url) revoke(raw)
       if (old && !asksForTools(old, next)) {
         store.put({
           ...next,
