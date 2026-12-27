@@ -1,0 +1,211 @@
+// What each upstream takes, checked on the JSON a request really carried (wire-lab.ts runs it over every request its mock
+// received). aimock's strict mode already refuses what its vendors refuse of thinking (a signature it never issued, a
+// changed block, a prefix that moved); this holds the rest: roles, breakpoints, ids, pairing, and nothing of one vendor's
+// in another's body.
+import type { Format } from "@effect-tavern/provider/src/url.ts"
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v)
+const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
+const text = (v: unknown): string => (typeof v === "string" ? v : "")
+
+export interface Sent {
+  readonly format: Format
+  readonly body: unknown
+  /** The request is one of a conversation's own (not a title's, or another one-shot's). */
+  readonly session: boolean
+}
+
+/** Keys only the harness or another vendor's wire knows. A tool's schema and arguments are the tool's own, not read. */
+const FOREIGN: Record<Format, readonly string[]> = {
+  anthropic: ["thoughtSignature", "thought_signature", "reasoning_content", "prompt_cache_key"],
+  "openai-compatible": [
+    "signature",
+    "thoughtSignature",
+    "thinking",
+    "redacted_thinking",
+    "cache_control",
+    "cacheControl",
+  ],
+  gemini: ["signature", "thinking", "redacted_thinking", "reasoning_content", "prompt_cache_key"],
+}
+const INTERNAL = ["tavern", "zone", "providerOptions", "providerMetadata", "promptCacheKey", "origin", "sourceContent"]
+const OWN = new Set(["input", "input_schema", "parameters", "parametersJsonSchema", "args", "response", "json_schema"])
+
+const foreignKeys = (format: Format, body: Obj): string[] => {
+  const banned = new Set([...FOREIGN[format], ...INTERNAL])
+  const found: string[] = []
+  const walk = (v: unknown, path: string): void => {
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${path}[${i}]`))
+    if (!isObj(v)) return
+    for (const [key, x] of Object.entries(v)) {
+      const at = path ? `${path}.${key}` : key
+      if (banned.has(key)) found.push(`${at} does not belong on the ${format} wire`)
+      else if (!OWN.has(key)) walk(x, at)
+    }
+  }
+  walk(body, "")
+  return found
+}
+
+const alternate = (roles: readonly string[], allowed: readonly string[], at: string): string[] =>
+  roles.flatMap((role, i) => [
+    ...(allowed.includes(role) ? [] : [`${at}[${i}] has role ${role}`]),
+    ...(i > 0 && roles[i - 1] === role ? [`${at}[${i - 1}] and [${i}] are both ${role}`] : []),
+  ])
+
+/** Every call answered by what follows it at once, once each, and nothing answered that was not asked. */
+const paired = (calls: readonly string[], results: readonly string[], at: string): string[] =>
+  JSON.stringify([...calls].sort()) === JSON.stringify([...results].sort())
+    ? []
+    : [`${at}: calls [${calls.join(" ")}] are answered by [${results.join(" ")}]`]
+
+const ids = (all: readonly string[], shape: RegExp): string[] => [
+  ...all.filter((id) => !shape.test(id)).map((id) => `tool call id ${JSON.stringify(id)} does not match ${shape}`),
+  ...all.filter((id, i) => all.indexOf(id) !== i).map((id) => `tool call id ${id} is used twice`),
+]
+
+const countKey = (v: unknown, key: string): number => {
+  if (Array.isArray(v)) return v.reduce((n: number, x) => n + countKey(x, key), 0)
+  if (!isObj(v)) return 0
+  return Object.entries(v).reduce((n, [k, x]) => n + (k === key ? 1 : OWN.has(k) ? 0 : countKey(x, key)), 0)
+}
+export const breakpoints = (body: unknown): number => countKey(body, "cache_control")
+
+const anthropic = (body: Obj): string[] => {
+  const messages = objs(body["messages"])
+  const blocks = messages.map((m) =>
+    typeof m["content"] === "string" ? [{ type: "text", text: m["content"] }] : objs(m["content"]),
+  )
+  const of = (i: number, type: string, key: string) =>
+    (blocks[i] ?? []).filter((b) => b["type"] === type).map((b) => text(b[key]))
+  const marks = breakpoints(body)
+  return [
+    ...(marks > 4 ? [`${marks} cache_control breakpoints: Anthropic takes 4`] : []),
+    ...alternate(
+      messages.map((m) => text(m["role"])),
+      ["user", "assistant"],
+      "messages",
+    ),
+    ...ids(
+      messages.flatMap((_, i) => of(i, "tool_use", "id")),
+      /^[a-zA-Z0-9_-]{1,64}$/,
+    ),
+    ...messages.flatMap((m, i) => [
+      ...(blocks[i].length ? [] : [`messages[${i}] is empty`]),
+      ...(m["role"] === "assistant"
+        ? paired(of(i, "tool_use", "id"), of(i + 1, "tool_result", "tool_use_id"), `messages[${i}]`)
+        : []),
+      ...(i === 0 && of(0, "tool_result", "tool_use_id").length ? ["messages[0] answers a call nobody made"] : []),
+      ...blocks[i].flatMap((b, j) => {
+        const at = `messages[${i}].content[${j}]`
+        if (b["type"] === "text" && !text(b["text"])) return [`${at} is an empty text block`]
+        if (b["type"] === "tool_result" && blocks[i].slice(0, j).some((x) => x["type"] !== "tool_result"))
+          return [`${at}: a tool_result stands after other content`]
+        if (b["type"] !== "thinking") return []
+        const extra = Object.keys(b).filter((k) => !["type", "thinking", "signature"].includes(k))
+        return [
+          ...(text(b["signature"]) ? [] : [`${at} is a thinking block with no signature`]),
+          ...(extra.length ? [`${at} is a thinking block with ${extra.join(", ")}`] : []),
+        ]
+      }),
+    ]),
+  ]
+}
+
+const openai = (body: Obj, session: boolean): string[] => {
+  const messages = objs(body["messages"])
+  const calls = (m: Obj | undefined) => objs(m?.["tool_calls"]).map((c) => text(c["id"]))
+  const answers = (from: number): string[] => {
+    const out: string[] = []
+    for (let i = from; messages[i]?.["role"] === "tool"; i++) out.push(text(messages[i]["tool_call_id"]))
+    return out
+  }
+  const plain = (m: Obj | undefined) => m?.["role"] === "assistant" && !calls(m).length
+  return [
+    ...(session && !text(body["prompt_cache_key"]) ? ["a conversation's request carries no prompt_cache_key"] : []),
+    ...ids(messages.flatMap(calls), /^[a-zA-Z0-9_-]{1,40}$/),
+    ...messages.flatMap((m, i) => [
+      ...(m["role"] === "assistant" ? paired(calls(m), answers(i + 1), `messages[${i}]`) : []),
+      ...(m["role"] === "tool" && !["assistant", "tool"].includes(text(messages[i - 1]?.["role"]))
+        ? [`messages[${i}] answers a call nobody made`]
+        : []),
+      ...(plain(m) && plain(messages[i + 1]) ? [`messages[${i}] and [${i + 1}] are both the assistant's`] : []),
+    ]),
+  ]
+}
+
+const gemini = (body: Obj, session: boolean): string[] => {
+  const contents = objs(body["contents"])
+  // A Gemini 2.x call has no id on the wire: its name says which it is.
+  const of = (i: number, key: string) =>
+    objs(contents[i]?.["parts"]).flatMap((p) => {
+      const call = p[key]
+      return isObj(call) ? [`${text(call["name"])}#${text(call["id"])}`] : []
+    })
+  const known = contents
+    .flatMap((_, i) => of(i, "functionCall").map((c) => c.slice(c.indexOf("#") + 1)))
+    .filter(Boolean)
+  return [
+    ...(session && isObj(body["cache_control"]) ? ["a conversation's request turns Gemini's own cache off"] : []),
+    ...alternate(
+      contents.map((c) => text(c["role"])),
+      ["user", "model"],
+      "contents",
+    ),
+    ...ids(known, /^[a-zA-Z0-9_-]{1,64}$/),
+    ...contents.flatMap((c, i) => [
+      ...(objs(c["parts"]).length ? [] : [`contents[${i}] is empty`]),
+      ...(c["role"] === "model" ? paired(of(i, "functionCall"), of(i + 1, "functionResponse"), `contents[${i}]`) : []),
+      ...(i === 0 && of(0, "functionResponse").length ? ["contents[0] answers a call nobody made"] : []),
+    ]),
+  ]
+}
+
+/** Every way `sent` breaks its wire's rules; none: the upstream would take it. */
+export const violations = ({ format, body, session }: Sent): string[] => {
+  if (!isObj(body)) return ["the body is not a JSON object"]
+  const foreign = foreignKeys(format, body)
+  if (format === "anthropic") return [...foreign, ...anthropic(body)]
+  return [...foreign, ...(format === "gemini" ? gemini(body, session) : openai(body, session))]
+}
+
+/** The signatures a body carries, thinking's and a Gemini part's: none may show up on another vendor's wire. */
+export const signatures = (body: unknown): string[] => {
+  const out: string[] = []
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!isObj(v)) return
+    for (const [key, x] of Object.entries(v))
+      if ((key === "signature" || key === "thoughtSignature") && typeof x === "string") out.push(x)
+      else if (!OWN.has(key)) walk(x)
+  }
+  walk(body)
+  return out
+}
+
+/** A request's shape, one line a message: its role and its parts, a run of one kind counted. For a test to compare. */
+export const outline = (format: Format, body: unknown): string[] => {
+  const b = isObj(body) ? body : {}
+  const kinds = (m: Obj): string[] => {
+    if (format === "gemini")
+      return objs(m["parts"]).map((p) => (p["functionCall"] ? "call" : p["functionResponse"] ? "result" : "text"))
+    if (format === "openai-compatible")
+      return m["role"] === "tool"
+        ? ["result"]
+        : [...(m["content"] ? ["text"] : []), ...objs(m["tool_calls"]).map(() => "call")]
+    const names: Record<string, string> = { tool_use: "call", tool_result: "result" }
+    return typeof m["content"] === "string"
+      ? ["text"]
+      : objs(m["content"]).map((p) => names[text(p["type"])] ?? text(p["type"]))
+  }
+  return objs(b[format === "gemini" ? "contents" : "messages"]).map((m) => {
+    const runs: [string, number][] = []
+    for (const k of kinds(m)) {
+      const last = runs.at(-1)
+      if (last?.[0] === k) last[1]++
+      else runs.push([k, 1])
+    }
+    return `${text(m["role"])}: ${runs.map(([k, n]) => (n > 1 ? `${k}×${n}` : k)).join(" ")}`
+  })
+}
