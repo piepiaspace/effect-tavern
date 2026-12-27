@@ -24,7 +24,9 @@ const hash = (value: string): string => {
   return (out >>> 0).toString(16).padStart(8, "0")
 }
 
-const safeId = (id: string, target: Format): string => {
+/** `id` as `target` takes it, one id for one id: a legal one is itself. A step's calls are named so as they arrive
+ *  (tool-step.ts), and a past call when another vendor reads it. */
+export const safeId = (id: string, target: Format): string => {
   if (target === "anthropic" || target === "gemini") {
     const normalized = id.replace(/[^a-zA-Z0-9_-]/g, "_")
     const changed = normalized !== id

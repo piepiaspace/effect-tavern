@@ -20,7 +20,7 @@ import { drain } from "./drain.ts"
 import { modelError, type ModelError, type Usage, readFault } from "./fault.ts"
 import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs, makeClockWatchdog, type StreamTimeout } from "./stream-timeout.ts"
 import type { LoopTool } from "./tools.ts"
-import { promptCacheKey } from "./transform.ts"
+import { promptCacheKey, safeId } from "./transform.ts"
 
 export type ProviderOptions = Record<string, Record<string, unknown>>
 /** What a step tells while it streams. `part`: the part's place in the step's reply, counted over text, reasoning and
@@ -158,6 +158,14 @@ interface PreparedStepRequest {
   readonly timeout?: StepRequest["timeout"]
 }
 
+/** A reply's calls under the ids the harness knows them by: a relay's may be none its own vendor would take back. */
+const renamed = (messages: readonly Message[], idOf: (id: string) => string): Message[] =>
+  messages.map((m) =>
+    m.role !== "assistant" || typeof m.content === "string"
+      ? m
+      : { ...m, content: m.content.map((p) => ("toolCallId" in p ? { ...p, toolCallId: idOf(p.toolCallId) } : p)) },
+  )
+
 const streamStepOnce = (
   request: PreparedStepRequest,
   emit: (event: StepEvent) => void,
@@ -174,6 +182,7 @@ const streamStepOnce = (
         if (halt.aborted) ac.abort()
         const parts: Live[] = []
         const at = new Map<string, number>() // stream block id → part
+        const idOf = (id: string) => (model.format ? safeId(id, model.format) : id)
         let partial = ""
         let aborted = false
         let timeoutFailure: Error | undefined
@@ -248,29 +257,22 @@ const streamStepOnce = (
                 case "reasoning-delta":
                   return reasoning(p.id, p.text, p.providerMetadata)
                 case "tool-input-start": {
-                  const i = open(p.id, { type: "tool-call", toolCallId: p.id, toolName: p.toolName })
-                  return emit({ kind: "tool-input", step, part: i, toolCallId: p.id, name: p.toolName })
+                  const toolCallId = idOf(p.id)
+                  const i = open(p.id, { type: "tool-call", toolCallId, toolName: p.toolName })
+                  return emit({ kind: "tool-input", step, part: i, toolCallId, name: p.toolName })
                 }
                 case "tool-input-delta": {
                   const part = at.get(p.id)
                   if (part === undefined) return
-                  return emit({ kind: "tool-input-delta", step, part, toolCallId: p.id, delta: p.delta })
+                  return emit({ kind: "tool-input-delta", step, part, toolCallId: idOf(p.id), delta: p.delta })
                 }
                 case "tool-call": {
                   const known = at.get(p.toolCallId)
-                  const i =
-                    known ?? open(p.toolCallId, { type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName })
-                  if (known === undefined)
-                    emit({ kind: "tool-input", step, part: i, toolCallId: p.toolCallId, name: p.toolName })
+                  const toolCallId = idOf(p.toolCallId)
+                  const i = known ?? open(p.toolCallId, { type: "tool-call", toolCallId, toolName: p.toolName })
+                  if (known === undefined) emit({ kind: "tool-input", step, part: i, toolCallId, name: p.toolName })
                   ;(parts[i] as Extract<Live, { type: "tool-call" }>).input = p.input
-                  return emit({
-                    kind: "tool-call",
-                    step,
-                    part: i,
-                    toolCallId: p.toolCallId,
-                    name: p.toolName,
-                    input: p.input,
-                  })
+                  return emit({ kind: "tool-call", step, part: i, toolCallId, name: p.toolName, input: p.input })
                 }
                 case "abort":
                   aborted = true
@@ -294,8 +296,8 @@ const streamStepOnce = (
           model.exchange?.finish(replyText(messages))
           return {
             stopped: false,
-            response: messages,
-            toolCalls,
+            response: renamed(messages, idOf),
+            toolCalls: toolCalls.map((c) => ({ ...c, toolCallId: idOf(c.toolCallId) })),
             finishReason,
             rawFinishReason,
             usage: usage(used),
