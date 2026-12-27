@@ -1,3 +1,4 @@
+import type { ResolvedAgents } from "../story-agents.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import {
@@ -146,7 +147,9 @@ const sendingOf = (baseTrace?: readonly MessageTrace[], omitted?: readonly Omitt
 }
 
 export interface ModelServices {
-  model: (phase: Phase, onExchange?: OnExchange) => Model
+  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  agents?: () => ResolvedAgents
+  cardId?: string
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
   sessionId?: string | undefined
@@ -163,7 +166,7 @@ export interface FullText {
 }
 /** The calls of a story or of a capability run alone, on the models `ModelServices` binds. */
 export const callsFor = (
-  { model: modelFor, decision: decisionFor, hat, sessionId }: ModelServices,
+  { model: modelFor, decision: decisionFor, hat, sessionId, agents, cardId }: ModelServices,
   backoff: BlockedBackoff,
 ) => {
   const configured = <A>(read: () => A) =>
@@ -176,8 +179,8 @@ export const callsFor = (
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout) =>
-    configured(() => modelFor(phase, emit.observe(phase))).pipe(
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout, task?: string, agentRef?: string) =>
+    configured(() => modelFor(phase, emit.observe(phase), task ?? about?.task ?? phase, agentRef)).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
@@ -490,5 +493,5 @@ export const callsFor = (
     })
   /** A connection's hat by id, as the request that wears it reads it. */
   const hatOf = (id: string): Hat | undefined => hat?.(id)
-  return { resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
+  return { agents, cardId, resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
 }

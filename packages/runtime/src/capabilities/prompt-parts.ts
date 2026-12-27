@@ -1,5 +1,6 @@
 // The parts of a compiled prompt: condition explanations, trace sources and breakpoints, and a hat prepared for the names
 // it fills.
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import type { Cond, State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
@@ -17,6 +18,38 @@ export const traceSource = (source: SourceRef): SourceRef => {
   delete compact.rawText
   return compact
 }
+
+export const plainText = (m: Message | undefined): string => {
+  if (!m) return ""
+  if (typeof m.content === "string") return m.content
+  return m.content
+    .map((p) => {
+      if ("text" in p && typeof p.text === "string") return p.text
+      if (p.type === "tool-result" && "value" in p.output && typeof p.output.value === "string") return p.output.value
+      return ""
+    })
+    .filter(Boolean)
+    .join("\n")
+}
+const unlessShown = (source: SourceRef, shown: string | undefined) =>
+  source.rawText === shown ? traceSource(source) : source
+/** The preview's body sends a text once: a raw template equal to the text it is shown as (the span's slice, the
+ *  omitted item's preview) is the same characters again, and the client offers the raw view only when they differ. */
+export const shownOnce = (
+  traces: readonly MessageTrace[],
+  messages: readonly Message[],
+  omitted: readonly OmittedItem[],
+) => ({
+  traces: traces.map((tr) => {
+    const text = plainText(messages[tr.index])
+    return {
+      ...tr,
+      ...(tr.source && { source: unlessShown(tr.source, text) }),
+      spans: tr.spans.map((sp) => ({ ...sp, source: unlessShown(sp.source, text.slice(sp.start, sp.end)) })),
+    }
+  }),
+  omitted: omitted.map((o) => ({ ...o, source: unlessShown(o.source, o.preview) })),
+})
 
 /** Strip raw template text from traces before persisting to call logs (bodies live in `msgs`). */
 export const stripTraceRawText = (traces: readonly MessageTrace[]): MessageTrace[] => {

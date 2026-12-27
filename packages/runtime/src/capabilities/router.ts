@@ -57,10 +57,12 @@ export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {
   host.closed ? closedRouter(host.closed) : openRouter(calls, host)
 
 const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
-  modelFor: (slot, about) =>
+  agents: calls.agents,
+  cardId: calls.cardId,
+  modelFor: (slot, about, task, agentRef) =>
     host.resolved?.[slot]
       ? Effect.succeed(host.resolved[slot])
-      : Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about)),
+      : Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about, task, agentRef)),
   decision: (slot) => Effect.flatMap(runEmit, (emit) => calls.resolveDecision(slot, emit)),
   hasDecision: calls.hasDecision,
   hat: calls.hatOf,
@@ -89,7 +91,9 @@ const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelR
 /** The models an outside caller hands in: one for every slot, or one per slot; a decision model and hats optional.
  *  Their wire exchanges are the caller's own to watch (a connection binds its observer, provider connection.ts). */
 export interface RouteModels {
-  readonly model: Model | ((slot: Phase) => Model)
+  readonly model: Model | ((slot: Phase, task?: string, agentRef?: string) => Model)
+  readonly agents?: ModelRouter["Service"]["agents"]
+  readonly cardId?: string
   readonly decision?: BoundDecision
   readonly hat?: (id: string) => Hat | undefined
   /** How the calls run, for the prompt cache (provider cache.ts): alone by default; `session` inside an app's own
@@ -98,11 +102,13 @@ export interface RouteModels {
 }
 
 /** A router over models handed in, with no story around it. */
-export const routeModels = ({ model, decision, hat }: RouteModels): ModelRouter["Service"] =>
+export const routeModels = ({ model, decision, hat, agents, cardId }: RouteModels): ModelRouter["Service"] =>
   routerOf(
     callsFor(
       {
-        model: (phase) => (typeof model === "function" ? model(phase) : model),
+        agents,
+        cardId,
+        model: (phase, _, task, agentRef) => (typeof model === "function" ? model(phase, task, agentRef) : model),
         decision: () => decision,
         hat,
       },

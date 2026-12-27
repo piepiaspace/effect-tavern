@@ -463,7 +463,7 @@ test("Seam 5: closing the live card's pipeline.dream while prepareDream is in fl
     id: CardId.make("live-dream"),
     lore: [],
     state: undefined,
-    pipeline: { dream: "direct" },
+    pipeline: { dream: true },
   }
   let prepared = prepareCard(cardDoc, 1)
   let flipCard: (() => void) | undefined

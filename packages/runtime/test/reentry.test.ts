@@ -13,7 +13,7 @@ import { prose, textOf } from "../src/journal.ts"
 import { historyOf } from "../src/history.ts"
 import { turnTranscript } from "../src/projection.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import * as Log from "../src/log.ts"
 import { chat } from "./cards/index.ts"
 
@@ -40,7 +40,7 @@ it.effect(
       }
       const model = fake((o) => {
         const d = readStage(o)
-        if (d.phase === "record") return { text: JSON.stringify(place ? { state: { scene: { place } } } : {}) }
+        if (d.phase === "record") return submit(d, place ? { state: { scene: { place } } } : {})
         return defaultAnswer(d)
       })
       const create = () => makeSession({ card, rows: () => ({}), model: () => model, store })
@@ -87,6 +87,7 @@ it.effect("failed and stopped reruns keep the committed journal byte-for-byte an
     const s = makeSession({
       card: { ...chat, theaters: [notes] },
       rows: () => ({}),
+      execution: () => ({ record: "agent" }),
       model: (phase) => {
         if (phase === "record" && mode !== "normal") {
           if (mode === "stop") stop.send({ kind: "stop" })
@@ -184,7 +185,7 @@ it.effect("a passage's own record can close and reopen the leaf while preserving
     let draft = {}
     const model = fake((o) => {
       const d = readStage(o)
-      return d.phase === "record" ? { text: JSON.stringify(draft) } : defaultAnswer(d)
+      return d.phase === "record" ? submit(d, draft) : defaultAnswer(d)
     })
     const s = makeSession({ card, rows: () => ({}), model: () => model })
     const t = yield* act(s)
@@ -210,8 +211,8 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
     const s = makeSession({
       card: () => prepareCard({ ...chat, theaters: products }, 0),
       rows: () => ({}),
-      model: (phase) => {
-        if (phase === "record" && ++attempts === 3) throw new NoModel()
+      model: (phase, _, task) => {
+        if (phase === "record" && task === "product" && ++attempts === 2) throw new NoModel()
         return model
       },
     })
@@ -312,11 +313,11 @@ it.effect(
       const opening = laid(s, { text: "Opening" }).node!.id
       const told = yield* outcome(s.perform({ kind: "advance", prose: "They walk on." }))
       const recorded = records.length
-      assert.deepEqual([told.frozenPlan?.record, recorded, told.input.text], ["direct", 1, ""])
+      assert.deepEqual([told.frozenPlan?.record, recorded, told.input.text], ["agent", 1, ""])
       const edited = yield* outcome(s.perform({ kind: "edit", node: told.id, text: "They stay." }))
       assert.deepEqual([records.length, prose(edited), edited.sibling], [recorded + 1, "They stay.", "edit"])
       assert.deepEqual(edited.record?.patches, [{ op: "replace", path: "/scene/place", value: "harbor" }])
-      assert.deepEqual([s.timelineNode(told.id).plan?.record, s.timelineNode(opening).plan], ["direct", undefined])
+      assert.deepEqual([s.timelineNode(told.id).plan?.record, s.timelineNode(opening).plan], ["agent", undefined])
       const greeting = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
       assert.deepEqual(
         [records.length, prose(greeting), greeting.record, greeting.parent],

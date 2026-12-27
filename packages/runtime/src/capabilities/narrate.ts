@@ -1,10 +1,8 @@
-import { ExternalStageToolsRef } from "./env.ts"
+import { storyInvocation } from "../story-agents.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
 import { loopTool } from "@effect-tavern/provider/src/tools.ts"
-import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
-import { agentCadence } from "../stage-execution.ts"
 import { Disclosures } from "./transcript.ts"
 import { disclosuresOf } from "../lore-delivery.ts"
 import { contextLookup, resourcesAt } from "../context.ts"
@@ -111,10 +109,16 @@ export const executeNarrate = (
     const { emit } = yield* TraceSinkRef
     const signal = yield* TurnSignalRef
     yield* emit({ kind: "stage", phase: "narrate", ...(target && { draft: target }) })
-    // the output cap and the effort are the model entry's own (provider call.ts `effectiveOptions`)
-    const M = yield* router.modelFor("narrate")
-    if (input.execution === "agent") {
-      const external = (yield* ExternalStageToolsRef).narrate
+    const modelForWork = yield* router.modelFor("narrate")
+    const { invocation, resolved: M } = storyInvocation(router, "narrate", modelForWork, { execution: input.execution })
+    const prep = assembleNarrate(
+      {
+        ...prompt,
+        wire: { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack },
+      },
+      invocation,
+    )
+    if (invocation.execution === "agent") {
       const history = "resolvedTrace" in input ? undefined : input
       const view =
         input.view ??
@@ -136,41 +140,36 @@ export const executeNarrate = (
             ),
           }),
         })
-      const worn = M.hat === undefined ? undefined : router.hat(M.hat)
-      const document = assembleNarrate({
-        ...prompt,
-        hat: worn,
-        execution: "agent",
-        wire: { format: M.format, reasoningBack: M.reasoningBack },
-      })
+      const { completion, budget } = invocation.contract
+      if (completion.kind !== "prose") return yield* new Rejected({ message: "Narration requires a prose contract" })
+      const maxSteps = completion.delivery.maxSteps
       let text = ""
       const deliver = loopTool(
         DeliverProseInput,
         "Deliver the complete final scene in text. Only this tool writes prose to the reader.",
         async () => ({ ok: true, value: { delivered: true } }),
       )
-      const cadence = yield* CallCadenceRef
       const run = yield* Effect.result(
-        router
-          .native(
+        invocation.run(
+          router.native(
             "narrate",
-            () => document.messages,
+            () => prep.messages,
             {
-              tools: { ...stageTools("narrate", view), ...external, deliver },
-              completion: { kind: "tool", tool: "deliver", explorationSteps: 7, streamTextField: "text" },
+              tools: { ...stageTools("narrate", view, invocation.capabilities), deliver },
+              completion: { kind: "tool", tool: "deliver", explorationSteps: maxSteps - 1, streamTextField: "text" },
               budget: {
-                maxSteps: 8,
+                maxSteps,
                 maxStepInputTokens: 131072,
-                maxTotalInputTokens: 524288,
-                maxActiveComputeMs: 300_000,
+                maxTotalInputTokens: budget.inputTokens,
+                maxActiveComputeMs: budget.activeMs,
               },
-              call: { name: "narrate" },
+              call: { name: "narrate", effort: invocation.effort },
             },
             {
               resolved: M,
               narration: {
-                trace: stripTraceRawText(document.traces),
-                omitted: document.omitted,
+                trace: stripTraceRawText(prep.traces),
+                omitted: prep.omitted,
                 window: input.window,
                 deliveredText: () => text,
                 onText: (chunk) => {
@@ -179,8 +178,8 @@ export const executeNarrate = (
                 },
               },
             },
-          )
-          .pipe(Effect.provideService(CallCadenceRef, agentCadence("narrate", cadence))),
+          ),
+        ),
       )
       const parts: Turn["reply"] = [{ type: "text", text }]
       if (run._tag === "Failure") {
@@ -238,12 +237,14 @@ export const executeNarrate = (
             ...(model && { model }),
           })
         const streaming = Effect.gen(function* () {
-          const { parts, reply } = yield* streamed(M, msgs, {
-            ...opts,
-            ...delivery,
-            ...(req.wrap && { wrapped: true }),
-            onSend: (s) => void (sent ??= s),
-          })
+          const { parts, reply } = yield* invocation.run(
+            streamed(M, msgs, {
+              ...opts,
+              ...delivery,
+              ...(req.wrap && { wrapped: true }),
+              onSend: (s) => void (sent ??= s),
+            }),
+          )
           yield* Stream.runForEach(parts, (part) => {
             if (part.type === "text-delta") text += part.text
             if (part.type === "finish") finished = true
@@ -297,17 +298,7 @@ export const executeNarrate = (
         yield* landed(done.text, done.usage)
         return { parts: done.parts, text: done.text, finishReason: done.finishReason }
       })
-    const worn = M.hat === undefined ? undefined : router.hat(M.hat)
-    const prep = assembleNarrate({
-      ...prompt,
-      hat: worn,
-      wire: {
-        format: M.format,
-        prefill: M.prefill,
-        reasoningBack: M.reasoningBack,
-      },
-    })
-    const delivery = narrativeDelivery(worn, prep)
+    const delivery = narrativeDelivery(invocation.hat, prep)
     const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
     const first = yield* segment(prep.messages, delivery, prep, {

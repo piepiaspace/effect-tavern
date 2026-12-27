@@ -1,6 +1,6 @@
 // The turn's plan (#348 FR-4 / DP-4): which stages one turn runs, resolved once and frozen before any model is called.
 // Pure: it reads declared intents and what the turn itself establishes, never a model, a store or the clock.
-import { Result, Schema, SchemaGetter } from "effect"
+import { Result, Schema } from "effect"
 import { ExternalMcpId } from "./external-mcp-id.ts"
 import { Rejected } from "./rejected.ts"
 import type { KnotId } from "./storybook.ts"
@@ -8,23 +8,11 @@ import type { KnotId } from "./storybook.ts"
 export const ExecutionMode = Schema.Literals(["direct", "agent"])
 export type ExecutionMode = typeof ExecutionMode.Type
 
-export const StagePolicyValue = Schema.Union([Schema.Literal(false), ExecutionMode])
-export type StagePolicyValue = typeof StagePolicyValue.Type
-
-export const StageSwitch = Schema.Union([Schema.Boolean, ExecutionMode]).pipe(
-  Schema.decodeTo(StagePolicyValue, {
-    decode: SchemaGetter.transform((v) => (v === true ? ("direct" as const) : v)),
-    encode: SchemaGetter.transform((v) => v),
-  }),
-)
-
 export const EXECUTABLE_STAGES = ["lookup", "narrate", "polish", "record", "theater", "dream"] as const
 export type ExecutableStage = (typeof EXECUTABLE_STAGES)[number]
 
-export const ExternalMcpMount = Schema.Struct({
-  serverId: ExternalMcpId,
-  stages: Schema.optionalKey(Schema.Array(Schema.Literals(EXECUTABLE_STAGES))),
-})
+export type StageExecution = Readonly<Partial<Record<ExecutableStage, ExecutionMode>>>
+
 export const FrozenExternalMcpMount = /* @__PURE__ */ (() =>
   Schema.Struct({
     serverId: ExternalMcpId,
@@ -32,9 +20,8 @@ export const FrozenExternalMcpMount = /* @__PURE__ */ (() =>
     tools: Schema.Array(Schema.String),
     configRevision: Schema.String,
   }))()
-const optionalStage = Schema.optionalKey(StageSwitch)
+const optionalStage = Schema.optionalKey(Schema.Boolean)
 export const PipelinePolicy = Schema.Struct({
-  externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpMount)),
   lookup: optionalStage,
   narrate: optionalStage,
   polish: optionalStage,
@@ -45,7 +32,7 @@ export const PipelinePolicy = Schema.Struct({
   dream: optionalStage,
 })
 export type PipelinePolicy = typeof PipelinePolicy.Type
-export type PipelineStage = Exclude<keyof PipelinePolicy, "externalMcp">
+export type PipelineStage = keyof PipelinePolicy
 
 export const FrozenStageState = /* @__PURE__ */ Schema.Literals(["off", "direct", "agent"])
 export type FrozenStageState = typeof FrozenStageState.Type
@@ -63,13 +50,12 @@ export const FrozenPlan = /* @__PURE__ */ (() =>
   }))()
 export type FrozenPlan = typeof FrozenPlan.Type
 
-/** Lookup is an agent by default: what a turn needs is often named only in another entry's body, which a direct lookup
- *  never reads (#366). */
+/** Builtin shapes with a tool-capable connection. The host supplies resolved shapes in an actual story. */
 export const DEFAULT_FROZEN_PLAN = {
   lookup: "agent",
   narrate: "direct",
   polish: "direct",
-  record: "direct",
+  record: "agent",
   theater: "direct",
   offstage: true,
   dream: "direct",
@@ -116,9 +102,8 @@ const conflictMessage = (c: PolicyConflict) =>
   `storybook knots ${c.left} and ${c.right} are active together and disagree on ${c.stage}`
 
 export interface PlanInput {
-  /** Whether the model lookup runs on can call tools (absent: it can). Without them an undeclared lookup is direct; a
-   *  declared mode stands. */
-  readonly lookupTools?: boolean
+  /** Execution shapes selected by the host for this turn. A layer can only open or close work. */
+  readonly execution?: StageExecution
   /** The command's own `stages`: an explicit request, refused when the turn cannot honour it. */
   readonly command?: PipelinePolicy
   /** The knots active once pre-logic and pure diverts have settled. */
@@ -138,24 +123,22 @@ export const resolvePolicy = (input: {
   readonly command?: PipelinePolicy
   readonly knot?: PipelinePolicy
   readonly card?: PipelinePolicy
-  readonly lookupTools?: boolean
+  readonly execution?: StageExecution
 }) => {
   const sources = ["story", "command", "knot", "card"] as const
   const stages: { -readonly [K in PipelineStage]: FrozenPlan[K] } = { ...DEFAULT_FROZEN_PLAN }
-  if (input.lookupTools === false) stages.lookup = "direct"
   const from = {} as Record<PipelineStage, (typeof sources)[number] | "default">
   for (const stage of PIPELINE_STAGES) {
     const source = sources.find((key) => input[key]?.[stage] !== undefined)
     from[stage] = source ?? "default"
-    if (!source) continue
-    const policy = input[source]!
-    if (stage === "offstage") stages.offstage = policy.offstage!
-    else stages[stage] = policy[stage]! || "off"
+    const enabled = !source || input[source]?.[stage] === true
+    if (stage === "offstage") stages.offstage = enabled
+    else stages[stage] = enabled ? (input.execution?.[stage] ?? DEFAULT_FROZEN_PLAN[stage]) : "off"
   }
   return { stages, from } as const
 }
 
-/** Resolves the frozen plan in two passes. The first is intent: per stage the first declared of the story’s explicit mode
+/** Resolves the frozen plan in two passes. The first is intent: per stage the first declared of the story’s explicit true
  *  (the player forcing a stage on), the command, the merged knots, the card and the default, each stage on only where
  *  what it works on holds:
  *  - narrate: no prose supplied by the command (a turn has one prose);
@@ -166,7 +149,7 @@ export const resolvePolicy = (input: {
  *  - lookup, offstage: nothing.
  *  Wanted without it, a stage is off (`unmet`), and `Rejected` when the command itself asked for it, unless the story
  *  closes that stage anyway. The default asks lookup and polish only of a narrated turn: recall nothing will read, or a
- *  rewrite of prose the caller supplied, is not what an undeclared stage should do; any declared mode is honoured.
+ *  rewrite of prose the caller supplied, is not what an undeclared stage should do; any explicit request is honoured.
  *  The second pass is the story's `false` (`closedBy`): it only closes, and never refuses. Stages are otherwise
  *  independent: closing record leaves theater as it is. Conflicting active knots are `Rejected` before anything else. */
 export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Rejected> => {
@@ -241,8 +224,8 @@ export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined,
  *  whatever the story says. */
 const resolved = (input: PlanInput, knots: PipelinePolicy): { plan: ExecutionPlan; refused?: Rejected } => {
   const opened = input.story && Object.fromEntries(Object.entries(input.story).filter(([, v]) => v !== false))
-  const { command, card, lookupTools } = input
-  const policy = resolvePolicy({ story: opened, command, knot: knots, card, lookupTools })
+  const { command, card, execution } = input
+  const policy = resolvePolicy({ story: opened, command, knot: knots, card, execution })
   const supplied = input.supplied ?? {}
   const intent = settle((s) => [policy.from[s], policy.stages[s]], supplied)
   const asked = PIPELINE_STAGES.find(

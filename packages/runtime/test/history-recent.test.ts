@@ -30,6 +30,7 @@ test("ten steps with no prose and a failed turn leave the dialogue in host.histo
     node(12, { text: "Climb down" }, "", { proseStatus: "failed" }),
   ]
   const { tools } = createOffstageHost({
+    capabilities: new Set(["history"]),
     view: stageView({
       anchorNodeId: NodeId.make(12),
       anchorPath: path,

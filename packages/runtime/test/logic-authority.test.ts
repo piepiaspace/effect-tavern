@@ -57,7 +57,7 @@ test("record in Code Mode is refused a commit that writes a field card.logic own
       },
       initial: { gold: 10, rolls: [] },
     },
-    pipeline: { record: "agent" },
+    pipeline: { record: true },
     logic: "export function normalize(next) { return next }",
   }
   const commits: string[] = []

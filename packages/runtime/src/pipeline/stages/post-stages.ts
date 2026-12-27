@@ -56,8 +56,8 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const text = textOf(t.reply)
       const resolved = layer
       const input: PolishInput = {
+        execution: execution === "agent" ? "agent" : "direct",
         ...(execution === "agent" && {
-          execution,
           view: scene.observation(chain(t.parent), reading.pre.state as Schema.Json, t),
         }),
         prose: text,

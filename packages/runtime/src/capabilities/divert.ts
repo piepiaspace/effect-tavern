@@ -1,3 +1,5 @@
+import { openHandle } from "../agents/index.ts"
+import { roleForWork } from "../story-agents.ts"
 // Divert: where a storybook goes after a scene. Pure `when` diverts settle with no model (the world engine's
 // `story`); a `cue` divert fires only when the decision model reads a clear yes over the established scene. A knot
 // whose diverts do not fire stays where it is.
@@ -54,11 +56,14 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
         cue: expandStorybookText(p.cue, names, scope),
       }))
       const q = divertQuestions({ scene: prose, input: line, probes })
+      const invocation = openHandle(roleForWork("cue", router.agents?.())).prepare("cue")
       fired =
-        (yield* router.decide("record", q.state, q.questions, (answers) => divertSelect(answers, probes), {
-          onUnsettled: "skip",
-          ...(prose && { exposure: "full" as const }),
-        })) ?? []
+        (yield* invocation.run(
+          router.decide("record", q.state, q.questions, (answers) => divertSelect(answers, probes), {
+            onUnsettled: "skip",
+            ...(prose && { exposure: "full" as const }),
+          }),
+        )) ?? []
     }
     const activeKnots = settlePureDiverts(
       book,

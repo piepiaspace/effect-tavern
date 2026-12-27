@@ -217,6 +217,7 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
   }
   const log = Log.of({ nodes: [t0, t1], head: t1.id })
   const host = createOffstageHost({
+    capabilities: new Set(["state"]),
     view: stageView({
       anchorNodeId: t1.id,
       anchorPath: [t0, t1],

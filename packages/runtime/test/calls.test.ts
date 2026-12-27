@@ -632,6 +632,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
   // 4. Structured `obj()` stage (`direct`) with live `emit.observe` preserves `PROHIBITED_CONTENT` & `usage` on HTTP 200
   {
     const recordSession = makeSession({
+      execution: () => ({ record: "direct" }),
       card: chat,
       rows: () => theatersOff,
       model: (phase, onExchange) =>

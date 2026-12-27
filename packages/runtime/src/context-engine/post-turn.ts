@@ -1,3 +1,5 @@
+import { makeEvidenceLedger, type CapabilityPack } from "../agents/index.ts"
+import { storyInvocation } from "../story-agents.ts"
 // Post-turn & sleep off-stage work: the motifs of the recent scenes, and a dream's answer.
 import { Effect, Schema } from "effect"
 import { epoch } from "../projection.ts"
@@ -56,12 +58,12 @@ const dreamDocuments =
     const shown = (opened: ReturnType<typeof noteBodies>) =>
       ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: opened.block }), DREAM)
     return {
-      agent: (codeMode: boolean) =>
+      agent: (codeMode: boolean, capabilities?: ReadonlySet<CapabilityPack>) =>
         ask(
           dreamReference(fresh, notes, {
             state: stateText,
             derived,
-            hostApi: codeMode ? hostApi("dream", sources) : undefined,
+            hostApi: codeMode ? hostApi("dream", sources, capabilities) : undefined,
           }),
           DREAM_AGENT,
           true,
@@ -96,10 +98,11 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const { path, node, pre } = args
       const router = yield* ModelRouter
       const history = recentScenes(epoch(path))
-      const out = yield* router.object(
-        "direct",
-        MotifsOutput,
-        askAt(pre, node.input, { stage: "direct", sleep: "motifs", history }),
+      const bound = yield* router.modelFor("direct", undefined, "motifs")
+      const { invocation, resolved } = storyInvocation(router, "motifs", bound)
+      const document = askAt(pre, node.input, { stage: "direct", sleep: "motifs", history })
+      const out = yield* invocation.run(
+        router.object("direct", MotifsOutput, (m) => document(m, invocation), { resolved }),
       )
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
@@ -116,21 +119,24 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const node = path.at(-1)!
       const d = dreamDocuments(deps)(args)
       const model = yield* router.modelFor("direct", { task: "dream" })
-      const read = new Set<string>()
+      const ledger = makeEvidenceLedger()
       const direct = () =>
         Effect.gen(function* () {
           let opened = d.whole()
           if (!opened) {
-            const pick = yield* router.object("direct", DreamPick, d.pick, { task: "dream", resolved: model })
+            const { invocation, resolved } = storyInvocation(router, "dreamPick", model)
+            const pick = yield* invocation.run(
+              router.object("direct", DreamPick, (m) => d.pick(m, invocation), { task: "dream", resolved }),
+            )
             opened = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
           }
-          for (const key of opened.shown) read.add(key)
+          for (const key of opened.shown) ledger.acceptNote(key)
           return d.shown(opened)
         })
       const out = yield* runStage({
         execution: args.execution,
         phase: "direct",
-        messages: d.agent(!!deps.runCodeModeEffect),
+        messages: (caps) => d.agent(caps.has("sandbox"), caps),
         model,
         seed: node.seed ?? node.id,
         host: {
@@ -142,13 +148,13 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           ...(deps.settleTurn && { settleTurn: deps.settleTurn }),
           derived,
         },
-        readNotes: read,
+        ledger,
         decided: "off",
         schema: DreamOutput,
-        validateCommit: (value) => validateDreamCommit(path, notes, read, value),
+        validateCommit: (value, evidence) => validateDreamCommit(path, notes, evidence.fullyReadNotes, value),
         direct,
       })
-      return { out, read }
+      return { out, read: ledger.snapshot().fullyReadNotes }
     })
 
   return { prepareMotifs, runDream }

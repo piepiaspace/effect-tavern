@@ -1,3 +1,5 @@
+import { openHandle } from "../agents/index.ts"
+import { roleForWork, storyGrants, type ResolvedAgents } from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
@@ -7,6 +9,9 @@ import type { NodeId } from "../ids.ts"
 import { suppliedBy } from "../journal.ts"
 import {
   closedBy,
+  EXECUTABLE_STAGES,
+  type ExecutableStage,
+  type StageExecution,
   PIPELINE_STAGES,
   resolvePlan,
   standingLayers,
@@ -20,14 +25,47 @@ import type { Scene } from "./scene.ts"
 import type { ModelServices } from "./calls.ts"
 import type { StoryLog } from "./story.ts"
 
-/** Whether lookup's model can call tools (plan.ts `PlanInput`). With no model to ask, the plan keeps its default and the
- *  call reports what is missing. */
-export const lookupToolsOf = (model: ModelServices["model"]): boolean => {
-  try {
-    return model("lookup").tools !== false
-  } catch {
-    return true
+/** Freeze the work's actual protocol separately from the five policy layers. */
+export const storyExecution = ({
+  tools,
+  sandbox,
+  agents,
+}: {
+  readonly tools: Partial<Record<ExecutableStage, boolean>>
+  readonly sandbox: boolean
+  readonly agents?: ResolvedAgents
+}): StageExecution =>
+  Object.fromEntries(
+    EXECUTABLE_STAGES.map((stage) => {
+      const work = stage === "theater" ? "product" : stage
+      const handle = openHandle(roleForWork(work, agents), storyGrants(work, sandbox))
+      const { execution } = handle.prepare(work, {
+        execution: tools[stage] === false || (work === "dream" && !sandbox) ? "direct" : undefined,
+      })
+      return [stage, execution]
+    }),
+  )
+
+/** In-process hosts without cached connection metadata only need to inspect models that might use tools.
+ * A missing binding is reported on the actual call, never while reading a plan. */
+export const executionOf = (
+  model: ModelServices["model"],
+  sandbox: boolean,
+  agents: ResolvedAgents,
+  hasState: boolean,
+): StageExecution => {
+  const modes = storyExecution({ tools: {}, sandbox, agents })
+  const selected = { ...modes }
+  for (const stage of EXECUTABLE_STAGES) {
+    if (modes[stage] !== "agent" || (stage === "record" && !hasState)) continue
+    const slot = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
+    try {
+      if (model(slot, undefined, stage === "theater" ? "product" : stage).tools === false) selected[stage] = "direct"
+    } catch {
+      // The call reports the missing model only if this stage actually runs.
+    }
   }
+  return selected
 }
 
 const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
@@ -51,8 +89,7 @@ export const plansFor = (
     /** The card as it stands now (its latest version): work outside a turn reads an edit made since it began. */
     readonly card: () => Card
     readonly freeze: (plan: ExecutionPlan) => ExecutionPlan
-    /** Whether the model lookup runs on now can call tools. */
-    readonly lookupTools: () => boolean
+    readonly execution: () => StageExecution
   },
 ) => {
   /** The card's layer as it stands now under the story's policy `story`. */
@@ -77,7 +114,7 @@ export const plansFor = (
       ...(command && { command }),
       knots: knotsOf(knots),
       ...layers(),
-      lookupTools: runtime.lookupTools(),
+      execution: runtime.execution(),
       supplied,
     }).pipe(Result.map(runtime.freeze))
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
@@ -110,7 +147,7 @@ export const plansFor = (
     standingLayers({
       knots: knotsOf(derived.at(story.chain(id)).activeKnots()),
       ...layersOf(policy),
-      lookupTools: runtime.lookupTools(),
+      execution: runtime.execution(),
     })
   return { planOf, planAt, clamped, standing, ahead }
 }

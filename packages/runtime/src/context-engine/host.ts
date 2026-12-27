@@ -15,7 +15,8 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import type { StageView } from "./stage-view.ts"
+import type { CapabilityPack, EvidenceLedger } from "../agents/index.ts"
+import { grantedView, type StageView } from "./stage-view.ts"
 import { isRecord, type DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
@@ -85,6 +86,7 @@ const validateQuestions = (raw: unknown): Record<string, Question> => {
 
 export interface OffstageHostOptions {
   readonly view: StageView
+  readonly capabilities: ReadonlySet<CapabilityPack>
   readonly decision?: BoundDecision
   readonly decideUsage?: DecideUsageAccumulator
   /** Filled with the keys of the notes `host.notes.read` gave back whole. */
@@ -98,12 +100,8 @@ export interface OffstageHost {
 
 /** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, notes, decide}`). */
 export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
-  const {
-    view: { state, history, lore: lookup, notes },
-    decision,
-    decideUsage,
-    readNotes,
-  } = opts
+  const { view, capabilities, decision, decideUsage, readNotes } = opts
+  const { state, history, lore: lookup, notes } = grantedView(view, capabilities)
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
   const snapshot: SandboxSnapshot = {
     state: asJson(state?.current() ?? {}),
@@ -164,7 +162,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       },
     }),
 
-    ...(lookup && {
+    ...(capabilities.has("decide") && {
       decide: {
         quota: "decision",
         run: async ([rawQuestions, rawContext], abortSignal) => {
@@ -241,7 +239,7 @@ export const createRunCodeTool = <T>({
   seed,
   validateCommit,
   decideUsage,
-  readNotes,
+  ledger,
 }: {
   readonly runCodeModeEffect: RunCodeModeEffect
   readonly host: (read: Set<string>) => OffstageHost
@@ -250,7 +248,7 @@ export const createRunCodeTool = <T>({
   readonly validateCommit?: (
     value: unknown,
   ) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
-  readonly readNotes?: Set<string>
+  readonly ledger?: EvidenceLedger
   readonly decideUsage: DecideUsageAccumulator
 }): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
@@ -302,9 +300,9 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
-      if (readNotes)
+      if (ledger)
         ctx.onAccepted?.(() => {
-          for (const key of pending) readNotes.add(key)
+          for (const key of pending) ledger.acceptNote(key)
         })
       if (!validateCommit) return { ok: true, value: unwrapInspect(raw), detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {

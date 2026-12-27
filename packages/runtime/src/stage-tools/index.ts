@@ -1,7 +1,8 @@
 // Each stage presents a fixed subset of the same startup readers. No empty probes for absent SDK inputs.
 import { loopTool, type LoopTool, type ToolContext } from "@effect-tavern/provider/src/tools.ts"
 import { Schema } from "effect"
-import type { StageView } from "../context-engine/stage-view.ts"
+import type { CapabilityPack, EvidenceLedger } from "../agents/index.ts"
+import { grantedView, type StageView } from "../context-engine/stage-view.ts"
 import { loreSearchLimit } from "../context-search.ts"
 import { NodeId } from "../ids.ts"
 import type { ExecutableStage } from "../plan.ts"
@@ -47,9 +48,11 @@ const getSchemas = () => (cachedSchemas ??= makeSchemas())
 const page = 15_000
 export const stageTools = (
   stage: ExecutableStage,
-  { lore, history, notes, state }: StageView,
-  readNotes?: Set<string>,
+  view: StageView,
+  capabilities: ReadonlySet<CapabilityPack>,
+  ledger?: EvidenceLedger,
 ) => {
+  const { lore, history, notes, state } = grantedView(view, capabilities)
   const S = getSchemas()
   const tools: Record<string, LoopTool> = {}
   const on = (...stages: ExecutableStage[]) => stages.includes(stage)
@@ -99,9 +102,9 @@ export const stageTools = (
     if (!on("polish"))
       tools.notes_read = probe(S.notesRead, "Read notes by key. Request fewer keys if truncated.", ({ keys }, ctx) => {
         const result = notes.read(keys, page)
-        if (readNotes)
+        if (ledger)
           ctx.onAccepted?.(() => {
-            for (const n of result) if (!n.truncated) readNotes.add(n.key)
+            for (const n of result) if (!n.truncated) ledger.acceptNote(n.key)
           })
         return result
       })

@@ -1,3 +1,4 @@
+import { resolveAgents } from "../src/agents/index.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeText } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
@@ -14,7 +15,7 @@ import { chat } from "./cards/index.ts"
 const hat: Hat = {
   id: HatId.make("prefill"),
   name: "Prefill",
-  narrate: { tail: [{ role: "assistant", text: "HAT_START" }] },
+  narrate: { head: [{ role: "system", text: "HAT_HEAD" }], tail: [{ role: "assistant", text: "HAT_START" }] },
 }
 const rows: Rows = {
   pack: {
@@ -29,19 +30,21 @@ const rows: Rows = {
 const card = {
   ...chat,
   fiction: [{ id: "place", text: "CARD_FICTION" }],
-  pipeline: { lookup: false, narrate: "agent", record: false, theater: false, polish: false, offstage: false },
+  pipeline: { lookup: false, narrate: true, record: false, theater: false, polish: false, offstage: false },
 } as const
+const agents = resolveAgents({ "builtin:narrator": { packs: { narrate: true }, userAdditions: "AUTHOR_MARK" } })
 const connection = { prefill: false, tools: true, reasoningBack: false, hatId: hat.id }
 it.effect("a prefill hat stays out of Agent preview and play while fiction and the writing pack stay in", () =>
   Effect.gen(function* () {
-    const preview = previewNarrate({ facet: "card", card, rows, hat, connection, input: { text: "Look." } })
-    assert.equal(preview.connection.hatId, undefined)
+    const preview = previewNarrate({ facet: "card", card, rows, hat, agents, connection, input: { text: "Look." } })
+    assert.equal(preview.connection.hatId, hat.id)
     assert.equal(preview.connection.execution, "agent")
     assert.equal(preview.connection.deliver, undefined)
     assert.ok(preview.traces.some((t) => t.spans.some((s) => s.source.path === "harness.narrate.agent")))
     assert.equal(preview.wireError, undefined)
     let sent = ""
     const s = makeSession({
+      agents: () => agents,
       card,
       rows: () => rows,
       hat: () => hat,
@@ -58,7 +61,7 @@ it.effect("a prefill hat stays out of Agent preview and play while fiction and t
     assert.equal(prose(t), "Rain.")
     for (const text of [sent, JSON.stringify(preview.messages)]) {
       assert.doesNotMatch(text, /HAT_START/)
-      for (const mark of ["PACK_FRAME", "CARD_FICTION", "PACK_TAIL", "deliver tool"])
+      for (const mark of ["HAT_HEAD", "AUTHOR_MARK", "PACK_FRAME", "CARD_FICTION", "PACK_TAIL", "deliver tool"])
         assert.ok(text.includes(mark), text)
     }
   }),
@@ -67,6 +70,7 @@ it.effect("stopping mid-delivery saves exactly the reader's prefix", () =>
   Effect.gen(function* () {
     const { signal, send } = makeSignal()
     const s = makeSession({
+      agents: () => agents,
       card,
       rows: () => ({}),
       model: () =>
@@ -102,6 +106,7 @@ it.effect("a literary probe sees this turn's offer without opening another layer
     let result = ""
     let step = 0
     const s = makeSession({
+      agents: () => agents,
       card: {
         ...card,
         lore: [

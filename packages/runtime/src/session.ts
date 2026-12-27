@@ -1,11 +1,11 @@
 // One story's log, public projections and action protocol. Each action captures a fresh assembly.
 // The turn and its single-stage actions share the pipeline in pipeline/run.ts.
-import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
+import { ModelId, type NodeId, ProviderId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
-import { windowBudget, WindowSetting, type WindowBudget, type WindowView } from "./budget.ts"
+import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -36,42 +36,18 @@ import { sameFlags, sameValue } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
-import { lookupToolsOf } from "./pipeline/plans.ts"
+import { executionOf } from "./pipeline/plans.ts"
+import { BUILTIN_AGENTS, cardAgents, resolveAgents } from "./agents/index.ts"
+import { defaultAgents, type ResolvedAgents } from "./story-agents.ts"
+import type { StageExecution } from "./plan.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
 export type Phase = (typeof phases)[number]
-/** What the routing gives a model and a hat of its own: every stage of a turn, and card authoring. */
-const routeStages = [...phases, "author"] as const
-export type RouteStage = (typeof routeStages)[number]
+export type RouteStage = Phase | "author"
 export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
-export const Routing = Schema.Struct({
-  default: Schema.optionalKey(Pair),
-  /** What the lookup, record and direct stages follow (stage-route.ts), and a chat's titles; none: the default. */
-  secondary: Schema.optionalKey(Pair),
-  hat: Schema.optionalKey(StoredHatId),
-  /** The secondary model's hat; null: bare, none: `hat`. */
-  secondaryHat: Schema.optionalKey(Schema.NullOr(StoredHatId)),
-  /** The player's ceiling on the recent transcript, for every story (budget.ts `windowBudget`); none: the app's default. */
-  budget: Schema.optionalKey(WindowSetting),
-  stages: Schema.optionalKey(Schema.Struct(Object.fromEntries(routeStages.map((p) => [p, Schema.optionalKey(Pair)])))),
-  stageHats: Schema.optionalKey(
-    Schema.Struct(
-      Object.fromEntries(routeStages.map((p) => [p, Schema.optionalKey(Schema.Union([StoredHatId, Schema.Null]))])),
-    ),
-  ),
-})
-export type Routing = {
-  default?: typeof Pair.Type
-  secondary?: typeof Pair.Type
-  hat?: HatId
-  secondaryHat?: HatId | null
-  budget?: WindowSetting
-  stages?: Partial<Record<RouteStage, typeof Pair.Type>>
-  stageHats?: Partial<Record<RouteStage, HatId | null>>
-}
 export type Pair = typeof Pair.Type
 
 export type { Node } from "./derived.ts" // internal complete projection; clients use projection.ts
@@ -200,7 +176,9 @@ export const makeSession = ({
   evidence,
   external,
   storyPolicy,
-  lookupTools = () => lookupToolsOf(modelFor),
+  agents,
+  cardId,
+  execution,
   revision,
   sessionId,
 }: {
@@ -208,10 +186,10 @@ export const makeSession = ({
    *  card edit reaches an open story with no new session. */
   card: Card | (() => PreparedCard)
   rows: () => Rows // the player's rows on this card, read on every request (library.ts)
-  /** The model each stage runs on (provider `bind`), asked on every call like `hat`: the library's routing, in force
-   *  from the next request. lookup and direct can take a light model; record answers readouts (state judgement), not
-   *  pure extraction: never route it down by default. */
-  model: (phase: Phase, onExchange?: OnExchange) => Model
+  /** The task selects the role while the phase keeps the existing call and trace name. */
+  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  agents?: () => ResolvedAgents
+  cardId?: string
   /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
@@ -229,8 +207,7 @@ export const makeSession = ({
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
-  /** Whether lookup's model can call tools, for a host that keeps the answer; none: asked of `model` at every plan. */
-  lookupTools?: () => boolean
+  execution?: () => StageExecution
   revision?: RevisionClock
   sessionId?: string
 }) => {
@@ -246,18 +223,27 @@ export const makeSession = ({
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
   const scope = (A: Assembly, budget: () => WindowBudget = budgetOf) => {
     const derived = derivedFor(core, A, budget)
+    const source = A.prepared.card
+    const id = cardId ?? source.id
+    const companions = source.agents
+    let localRoles: ResolvedAgents | undefined
+    const roles =
+      agents ??
+      (companions?.length
+        ? () => (localRoles ??= resolveAgents({}, [...BUILTIN_AGENTS, ...cardAgents(id, companions)]))
+        : defaultAgents)
     const pipeline = pipelineFor(
       A,
       story,
       derived,
-      { model: modelFor, decision: decisionFor, hat, ...(sessionId && { sessionId }) },
+      { model: modelFor, decision: decisionFor, hat, agents: roles, cardId: id, ...(sessionId && { sessionId }) },
       {
         external,
         evidence: contextPort,
         runCodeModeEffect,
         story: storyPolicy,
         card: () => getPrepared().card,
-        lookupTools,
+        execution: execution ?? (() => executionOf(modelFor, !!runCodeModeEffect, roles(), !A.prepared.state.isEmpty)),
       },
     )
     const { change } = pipeline.scene

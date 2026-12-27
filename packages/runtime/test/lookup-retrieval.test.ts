@@ -36,8 +36,9 @@ const fixture = (
       ...chat,
       lore: patch.lore ?? entries,
       theaters: [],
-      ...(patch.mode !== "undeclared" && { pipeline: { lookup: patch.mode ?? "direct" } }),
+      ...(patch.mode !== "undeclared" && { pipeline: { lookup: true } }),
     },
+    ...(patch.mode !== "undeclared" && { execution: () => ({ lookup: (patch.mode as ExecutionMode) ?? "direct" }) }),
     rows: () => ({}),
     model: (phase) => (phase === "lookup" ? { ...lookup, tools: patch.tools ?? true } : other),
     decision: probabilities
@@ -187,19 +188,20 @@ test("the catalog's length follows the mode, with or without a sandbox (#366)", 
   assert.match(await first("direct"), /Available \(240, complete\)/)
   assert.match(await first("agent"), /240 entries available, too many to list/)
 
-  const complete = (pipeline: Card["pipeline"]) => {
-    const card = { ...chat, lore, theaters: [], pipeline }
+  const complete = (lookup?: ExecutionMode) => {
+    const card = { ...chat, lore, theaters: [] }
     const seen = previewNarrate({
       facet: "card",
       card,
       cardId: card.id,
+      ...(lookup && { execution: { lookup } }),
       rows: {},
       input: { text: "Ask." },
       connection: { prefill: true, tools: true, reasoningBack: true },
     })
     return "upstream" in seen && seen.upstream.lookup.complete
   }
-  assert.equal(complete({ lookup: "direct" }), true)
+  assert.equal(complete("direct"), true)
   assert.equal(complete(undefined), false)
 })
 

@@ -1,3 +1,6 @@
+import { openHandle } from "../agents/index.ts"
+import { roleForWork, storyInvocation } from "../story-agents.ts"
+import { Rejected, toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -68,18 +71,20 @@ export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | un
   const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
   if (!compiled) return { skipped: `Theater ${t.id}: a required catalog field has no open item.` }
   const { prose, input: line } = sceneOf(input.scene)
-  return {
-    schema: wrapTheaterSchema(t.id, compiled),
-    document: offstageFor(
+  const document = (agent: boolean) =>
+    offstageFor(
       { ...input.standingContext, input: line },
       hatOf,
     )({
       stage: "record",
-      agent: input.execution === "agent",
+      agent,
       state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
       asks: [`${t.id}: ${theaterAsk(t, context)}`],
       prose,
-    }),
+    })
+  return {
+    schema: wrapTheaterSchema(t.id, compiled),
+    document,
   }
 }
 
@@ -94,18 +99,34 @@ export const executeTheater = (input: TheaterInput) =>
       ...(input.asks && { asks: input.asks }),
       mode,
     }
+    const ref = t.agentRef
+    const id = ref && !ref.includes(":") && router.cardId ? `card:${router.cardId}:${ref}` : ref
+    const role = id
+      ? yield* Effect.try({ try: () => roleForWork("product", router.agents?.(), id), catch: toRejected })
+      : undefined
+    if (role && role.definition.works.product.completion.kind !== "json")
+      return yield* new Rejected({ message: `Product work on ${id} must accept JSON` })
+    const model = yield* router.modelFor("record", about, "product", id)
+    const { invocation, resolved } = storyInvocation(router, "product", model, { execution: input.execution, role })
+    const messages = call.document(invocation.execution === "agent")
     const out =
-      input.execution === "agent"
+      invocation.execution === "agent"
         ? yield* runCommittedAgentStage({
             slot: "record",
-            stage: "theater",
-            messages: call.document,
-            about,
+            invocation,
+            messages,
+            about: { ...about, resolved },
             commitSchema: call.schema,
-            tools: stageTools("theater", input.view ?? observeInput(input, { state: input.visibleState })),
+            tools: stageTools(
+              "theater",
+              input.view ?? observeInput(input, { state: input.visibleState }),
+              invocation.capabilities,
+            ),
             validateCommit: (value) => ({ ok: true, value }),
           })
-        : yield* router.object("record", call.schema, call.document, about)
+        : yield* invocation.run(
+            router.object("record", call.schema, (m) => messages(m, invocation), { ...about, resolved }),
+          )
     return { [t.id]: out[t.id] }
   })
 
@@ -128,15 +149,18 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
     const router = yield* ModelRouter
     const { prose, input: line } = sceneOf(input.scene)
     const q = theaterQuestions({ scene: prose, input: line, products: judged })
-    const skip = yield* router.decide(
-      "record",
-      q.state,
-      q.questions,
-      (answers) => {
-        const r = theaterSkips(answers, judged)
-        return { lines: r.lines, value: r.skip }
-      },
-      { exposure: "full" },
+    const invocation = openHandle(roleForWork("judge", router.agents?.())).prepare("judge")
+    const skip = yield* invocation.run(
+      router.decide(
+        "record",
+        q.state,
+        q.questions,
+        (answers) => {
+          const r = theaterSkips(answers, judged)
+          return { lines: r.lines, value: r.skip }
+        },
+        { exposure: "full" },
+      ),
     )
     return { skip: skip ?? [] }
   })

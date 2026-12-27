@@ -1,6 +1,6 @@
 // A structured stage settles exactly once through AgentCore (Exploration -> Finalize Reserve). Its terminal tool
 // acknowledges the commit, never echoes the payload.
-import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import type { PreparedInvocation, Check } from "./agents/index.ts"
 import { modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
@@ -13,28 +13,25 @@ import {
   type ModelRouteSlot,
   type CallAbout,
 } from "./capabilities/env.ts"
-import type { PromptDocument } from "./capabilities/prompt.ts"
+import type { PromptDocument, DocumentProjection } from "./capabilities/prompt.ts"
 
-export type CommitCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
+export type CommitCheck<T> = Check<T>
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 
-const foreground = { maxActiveComputeMs: 90_000, maxTotalOutputTokens: 8_192 }
-const stageBudget = (slot: ModelRouteSlot): ToolLoopBudget => ({
-  maxStepInputTokens: 131_072,
-  maxTotalInputTokens: 524_288,
-  ...(slot === "direct"
-    ? { maxSteps: 8, maxActiveComputeMs: 300_000, maxTotalOutputTokens: 24_576 }
-    : { ...foreground, maxSteps: slot === "record" ? 3 : 4 }),
-})
+type StageInvocation = Pick<PreparedInvocation, "run" | "contract" | "capabilities" | "effort" | "hat" | "document">
 
-// A story's calls share the session head. An isolated invocation or a background dream reads only its own burst.
-export const agentCadence = (slot: ModelRouteSlot, around: CallCadence): CallCadence =>
-  slot === "direct" || around === "oneshot" ? "burst" : around
+const stageBudget = ({ contract: { completion, budget } }: StageInvocation): ToolLoopBudget => ({
+  maxStepInputTokens: 131_072,
+  maxTotalInputTokens: budget.inputTokens ?? 524_288,
+  maxSteps: completion.kind === "json" ? (completion.exploration?.maxSteps ?? 4) : 4,
+  maxActiveComputeMs: budget.activeMs ?? 90_000,
+  maxTotalOutputTokens: budget.outputTokens ?? 8_192,
+})
 
 export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
   readonly slot: ModelRouteSlot
-  readonly stage?: "theater"
-  readonly messages: (model: Model) => PromptDocument
+  readonly invocation: StageInvocation
+  readonly messages: (model: Model, invocation?: DocumentProjection) => PromptDocument
   readonly tools: Readonly<Record<string, LoopTool>>
   readonly commitSchema: S
   readonly validateCommit: (decoded: S["Type"]) => CommitCheck<Out>
@@ -59,15 +56,17 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
       },
       { parseOptions: { onExcessProperty: "error" } },
     )
-    const stage = spec.stage ?? (spec.slot === "direct" ? "dream" : spec.slot)
-    const external = (yield* ExternalStageToolsRef)[stage]
-    const around = yield* CallCadenceRef
-    const budget = { ...stageBudget(spec.slot), ...spec.budget }
+    const { invocation } = spec
+    const external =
+      spec.slot === "lookup" && invocation.capabilities.has("external")
+        ? (yield* ExternalStageToolsRef).lookup
+        : undefined
+    const budget = { ...stageBudget(invocation), ...spec.budget }
     const explorationSteps = Math.max(0, (budget.maxSteps ?? 4) - 1)
-    const outcome = yield* router
-      .native(
+    const outcome = yield* invocation.run(
+      router.native(
         spec.slot,
-        spec.messages,
+        (model) => spec.messages(model, invocation),
         {
           tools: { ...spec.tools, ...external, commit },
           completion: {
@@ -77,11 +76,11 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
             ...(spec.also && { also: spec.also }),
           },
           budget,
-          call: { name: spec.slot },
+          call: { name: spec.slot, effort: invocation.effort },
         },
         spec.about,
-      )
-      .pipe(Effect.provideService(CallCadenceRef, agentCadence(spec.slot, around)))
+      ),
+    )
     const final = getCommitted()
     if (outcome.status === "completed" && final) return final.value
     const why = outcome.status === "budget_exhausted" ? `${outcome.status}: ${outcome.reason}` : outcome.status

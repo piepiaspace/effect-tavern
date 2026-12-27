@@ -7,7 +7,7 @@ summary: |-
 version: "1.0"
 source: v3
 pipeline:
-  record: agent
+  record: true
 names:
   char: 小派
 fiction:

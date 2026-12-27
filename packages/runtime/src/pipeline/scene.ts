@@ -187,7 +187,8 @@ export const sceneFor = (
     execution: FrozenStageState,
   ) =>
     executeTheater({
-      ...(execution === "agent" && { execution, view: observation(view, context.state as Schema.Json, node) }),
+      execution: t.agentRef ? undefined : execution === "agent" ? "agent" : "direct",
+      ...((execution === "agent" || t.agentRef) && { view: observation(view, context.state as Schema.Json, node) }),
       theater: t,
       scene,
       mode,
@@ -198,6 +199,7 @@ export const sceneFor = (
       asks: askedOf([t]),
     }).pipe(
       bound(calls, emit, signal),
+      Effect.mapError((e) => (e instanceof Rejected ? modelError(e) : e)),
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
         return emit({

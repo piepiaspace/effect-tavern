@@ -1,3 +1,6 @@
+import { AgentDefinition } from "./agents/definition.ts"
+import { BUILTIN_AGENTS } from "./agents/builtin.ts"
+import { cardAgents, resolveAgents } from "./agents/resolve.ts"
 import { Schema } from "effect"
 import { Cond, isNever } from "./cond.ts"
 import { conditionNotes, Fragment } from "./fragment.ts"
@@ -186,6 +189,7 @@ export const Card = Schema.Struct({
   /** Stage switches over the default RP turn; active storybook knots and the command stand over them, and the story's
    *  policy clamps the result (plan.ts). */
   pipeline: Schema.optionalKey(PipelinePolicy),
+  agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   storybook: Schema.optionalKey(StorybookSpec),
   views: Schema.optionalKey(Schema.Array(ViewSpec)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
@@ -203,5 +207,14 @@ export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)
   for (const field of ["fiction", "lore", "lexicon", "theaters"] as const) checkAssetIds(field, card[field])
+  if (card.agents?.length || card.theaters?.some((t) => t.agentRef !== undefined)) {
+    const roles = resolveAgents({}, [...BUILTIN_AGENTS, ...cardAgents(card.id, card.agents ?? [])])
+    for (const t of card.theaters ?? []) {
+      if (!t.agentRef) continue
+      const id = t.agentRef.includes(":") ? t.agentRef : `card:${card.id}:${t.agentRef}`
+      if (roles[id]?.definition.works.product?.completion.kind !== "json")
+        throw new Error(`Theater ${t.id}: no product work on agent ${t.agentRef}`)
+    }
+  }
   return card
 }

@@ -15,6 +15,8 @@ import * as Log from "../src/log.ts"
 import { chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
+// These scripted responses exercise the single-call JSON path, including interrupted doGenerate.
+const singleRecord = () => ({ record: "direct" as const })
 const json = (v: unknown): FakeReply => ({ text: JSON.stringify(v) })
 const isStateRecord = (o: Parameters<typeof readStage>[0]) => {
   const d = readStage(o)
@@ -107,6 +109,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   const S = makeSession({
     card: chat,
     rows: () => theatersOff,
+    execution: singleRecord,
     model: () => model,
     store: {
       read: () => saved,
@@ -211,7 +214,7 @@ test("A failed record writes nothing; prose was persisted before record started"
         return original.doGenerate(o)
       },
     })
-    const T = makeSession({ card: chat, rows: () => ({}), model: () => slow })
+    const T = makeSession({ execution: singleRecord, card: chat, rows: () => ({}), model: () => slow })
     replies = [json({ state: { foe: 25 } })]
     const parent = mode === "ancestor" ? laid(T, { text: "opening" }).node!.id : null
     const run = makeSignal()
@@ -295,7 +298,7 @@ test("A failed record writes nothing; prose was persisted before record started"
       if (d.phase === "record") asked.at(-1)!.push(...d.asked)
       return defaultAnswer(d, { people: "李鹤" })
     })
-    const T = makeSession({ card, rows: () => ({}), model: () => M })
+    const T = makeSession({ execution: singleRecord, card, rows: () => ({}), model: () => M })
     const one = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "enter" } })))
     assert.ok(prompts[0].includes("PLACE=inn SCORE=0"))
     assert.ok(!prompts[0].includes("FOREST-ONLY"))
@@ -383,6 +386,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     const T = makeSession({
       card: { ...chat, state: nested },
       rows: () => ({}),
+      execution: singleRecord,
       model: () => fake((o) => (isStateRecord(o) ? json(replies.shift()) : defaultAnswer(readStage(o)))),
     })
     const one = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "go" } })))
@@ -413,7 +417,12 @@ test("A failed record writes nothing; prose was persisted before record started"
       asked.push(d.asked)
       return json({ bgm: picks.shift() })
     })
-    const T = makeSession({ card: { ...chat, catalogs, theaters: [bgm] }, rows: () => ({}), model: () => M })
+    const T = makeSession({
+      execution: singleRecord,
+      card: { ...chat, catalogs, theaters: [bgm] },
+      rows: () => ({}),
+      model: () => M,
+    })
     const turn = (parent: number | null) =>
       Effect.runPromise(
         outcome(
@@ -441,6 +450,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     const N = makeSession({
       card: { ...chat, catalogs: [{ id: "bgm", items: [battle] }], theaters: [bgm] },
       rows: () => theatersOff,
+      execution: singleRecord,
       model: () => M,
     })
     const callsBefore = asked.length
@@ -526,6 +536,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     const T = makeSession({
       card,
       rows: () => theatersOff,
+      execution: singleRecord,
       model: () =>
         fake((o) => {
           const doc = readStage(o)
@@ -641,6 +652,7 @@ test("A draft that merges past the schema fails the record and writes nothing", 
   const T = makeSession({
     card,
     rows: () => ({}),
+    execution: singleRecord,
     model: () => fake((o) => (isStateRecord(o) ? json({ state: { log: ["b"] } }) : defaultAnswer(readStage(o)))),
   })
   const calls: Extract<Event, { kind: "call" }>[] = []

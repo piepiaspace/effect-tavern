@@ -1,3 +1,4 @@
+import type { CapabilityPack } from "../agents/definition.ts"
 // The off-stage stages' tasks and the sandbox's host API, as constants with no dependency (browser-safe).
 
 export const STAGE_ROLE =
@@ -62,6 +63,7 @@ const hostDeclaration = (spaces: readonly (keyof typeof HOST_TS)[]) =>
 export const hostApi = (
   stage: "lookup" | "record" | "dream",
   sources?: { state: boolean; history: boolean; notes: boolean },
+  capabilities?: ReadonlySet<CapabilityPack>,
 ) => {
   const spaces: (keyof typeof HOST_TS)[] = []
   if (sources?.state !== false) spaces.push("state")
@@ -69,7 +71,7 @@ export const hostApi = (
   if (sources?.history !== false) spaces.push("history")
   if (sources?.notes !== false) spaces.push("notes")
   if (stage === "lookup") spaces.push("decide")
-  return hostDeclaration(spaces)
+  return hostDeclaration(capabilities ? spaces.filter((k) => capabilities.has(k)) : spaces)
 }
 
 const dreamTask = (

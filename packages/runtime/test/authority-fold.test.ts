@@ -24,7 +24,12 @@ const story = (draft: () => unknown = () => ({}), logic?: string) => {
     return doc.phase === "record" ? { text: JSON.stringify(draft()) } : defaultAnswer(doc)
   })
   const card: Card = { ...chat, state: { schema, initial }, ...(logic && { logic }) }
-  return makeSession({ card, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+  return makeSession({
+    card,
+    rows: () => plain,
+    model: () => ({ ...model, tools: false }),
+    preparePure: bunPreparePure,
+  })
 }
 
 test("a player's whole replace is kept as given, and card.logic's write landed later on an ancestor stands under it", async () => {

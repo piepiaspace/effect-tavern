@@ -21,17 +21,18 @@ import { labels } from "../phrase.ts"
 import { narratorMessages, projectModelTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
 import { requestDetailed, type Ask, type Common, type DetailedRequest } from "../request.ts"
-import { projectHatForAgent } from "../hat-projection.ts"
+import { openHandle, invocationCadence, type PreparedInvocation } from "../agents/index.ts"
+import { roleForWork, type ResolvedAgents } from "../story-agents.ts"
 import { ExecutionMode } from "../plan.ts"
-import { agentCadence } from "../stage-execution.ts"
 import { compileState, type CompiledState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
-import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
+import type { OmittedItem, SourceRef, WireErrorInfo } from "../trace.ts"
 import { CapabilityError, tryCapability } from "./env.ts"
 import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
 import { branchOf, TranscriptTurn } from "./transcript.ts"
 
 export interface NarrateDocumentInput {
+  agents?: ResolvedAgents
   execution?: ExecutionMode
   card: Card
   compiledState?: CompiledState
@@ -56,18 +57,10 @@ export interface NarrateDocumentInput {
 
 /** The narrate document as a call hands it to its provider: its messages carry their zones (provider cache.ts
  *  `zoned`), which the provider compiles into the request it sends and reports through `onSend`. */
-export interface NarrateDocument {
-  messages: Message[]
-  traces: MessageTrace[]
-  omitted: OmittedItem[]
+export interface NarrateDocument extends DetailedRequest {
   wireError?: WireErrorInfo
-  /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
-  tool?: DeliveryToolTrace
-  wrap?: WrapTrace & { messages: Message[] }
 }
 
-/** The narrate document as its request goes out: compiled for the vendor (no zones, its breakpoints on its traces), and
- *  as the wire places it. */
 /** The materials of a request as it goes out: its cache compiles from the connection's setting and the cadence the call
  *  runs under (provider cache.ts). */
 export interface NarratePromptInput extends NarrateDocumentInput {
@@ -83,10 +76,14 @@ export interface CompiledPrompt extends NarrateDocument {
 /** The narrate document for a design-time preview or a caller outside any story: what a call would send, compiled by the
  *  provider's own pure compile (cache.ts `compileCache`) at the cadence the wire names. A call never takes this: it
  *  hands `assembleNarrate`'s document to its provider, which compiles it once. */
+const narrateInvocation = (o: NarrateDocumentInput) =>
+  openHandle(roleForWork("narrate", o.agents)).prepare("narrate", { execution: o.execution, hat: o.hat })
+
 export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
-  const { prefill, ...doc } = assembleNarrate(o)
+  const invocation = narrateInvocation(o)
+  const { prefill, ...doc } = assembleNarrate(o, invocation)
   const { format, cache: setting } = o.wire
-  const cadence = o.execution === "agent" ? agentCadence("narrate", o.wire.cadence) : o.wire.cadence
+  const cadence = invocationCadence(invocation.contract.cadence, o.wire.cadence, invocation.execution)
   const sent = compileCache({ format, setting, cadence, wrapped: !!doc.wrap }, doc.messages)
   return {
     ...doc,
@@ -102,12 +99,13 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
 
 /** The narrate document, assembled the same for a story's turn, a design-time preview and a caller outside any story;
  *  `prefill`: what the wire takes it under (a refused prefill is the document's `wireError`, and goes out as written). */
-export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { prefill?: boolean | undefined } => {
+export const assembleNarrate = (
+  o: NarrateDocumentInput,
+  invocation = narrateInvocation(o),
+): NarrateDocument & { prefill?: boolean | undefined } => {
   const { card, resolvedTrace: RT, wire: w, state } = o
-  const agent = o.execution === "agent"
-  const hat = o.hat
-  const agentHat = agent ? projectHatForAgent(hat) : { hat, omitted: [] as OmittedItem[] }
-  const promptHat = agent ? agentHat.hat : hat
+  const agent = invocation.execution === "agent"
+  const hat = invocation.hat
   const R = RT.resolved
   const cardId = card.id
   const by = labels(o.compiledState ?? compileState(card.state))
@@ -162,7 +160,7 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
       }
     })
 
-  const prepHat = promptHat ? prepareHat(promptHat, R.names) : undefined
+  const prepHat = hat ? prepareHat(hat, R.names) : undefined
 
   const keptFrame = enrichKept(at.frame)
   const keptTail = enrichKept(at.tail)
@@ -229,10 +227,12 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
     tail: keptTail.filter(useLive),
     input: o.input,
   }
-  const detailed = requestDetailed(common, ask, {
-    reasoningBack: w.reasoningBack,
-    ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
-  })
+  const detailed = invocation.document(
+    requestDetailed(common, ask, {
+      reasoningBack: w.reasoningBack,
+      ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
+    }),
+  )
   const messages = detailed.messages
   let prefill: boolean | undefined
   let wireError: WireErrorInfo | undefined
@@ -284,7 +284,6 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
       ...omittedFromHead("tail", at.omitted.tail),
       ...omittedFromHead("fiction", evalFiction.omitted),
       ...(prepHat?.omitted ?? []),
-      ...agentHat.omitted,
       ...detailed.omitted,
     ],
     ...(wireError && { wireError }),
@@ -323,12 +322,9 @@ interface OffstagePromptInput extends OffstageContext {
   readonly wire?: { readonly reasoningBack?: boolean | undefined }
 }
 
-/** An off-stage stage's complete `DetailedRequest` (`messages`, `traces`, `omitted`). Applies `projectHatForAgent`
- *  only in Agent mode so direct-mode off-stage stages retain their original Hat with zero false `omitted` entries. */
-const compileOffstage = (o: OffstagePromptInput): OffstageDocument => {
-  const isAgent = "agent" in o.ask && o.ask.agent === true
-  const projected = isAgent ? projectHatForAgent(o.hat) : { hat: o.hat, omitted: [] }
-  const prepHat = projected.hat ? prepareHat(projected.hat, o.names ?? {}) : undefined
+/** The handle has already projected the Hat against the work's delivery contract. */
+const compileOffstage = (o: OffstagePromptInput): DetailedRequest => {
+  const prepHat = o.hat ? prepareHat(o.hat, o.names ?? {}) : undefined
   const detailed = requestDetailed(
     {
       frame: o.frame ?? [],
@@ -344,7 +340,7 @@ const compileOffstage = (o: OffstagePromptInput): OffstageDocument => {
   return {
     messages: detailed.messages,
     traces: detailed.traces,
-    omitted: [...(prepHat?.omitted ?? []), ...projected.omitted, ...detailed.omitted],
+    omitted: [...(prepHat?.omitted ?? []), ...detailed.omitted],
   }
 }
 
@@ -352,12 +348,21 @@ const compileOffstage = (o: OffstagePromptInput): OffstageDocument => {
 export const offstageFor =
   (context: OffstageContext, hatOf: (id: string) => Hat | undefined) =>
   (ask: Ask) =>
-  (model: Model): OffstageDocument =>
-    compileOffstage({ ...context, ask, ...(model.hat !== undefined && { hat: hatOf(model.hat) }), wire: model })
+  (model: Model, invocation?: DocumentProjection): OffstageDocument => {
+    const hat = invocation ? invocation.hat : model.hat !== undefined ? hatOf(model.hat) : undefined
+    const document = compileOffstage({ ...context, ask, hat, wire: model })
+    return invocation ? invocation.document(document) : document
+  }
+
+export type DocumentProjection = Pick<PreparedInvocation, "hat" | "document">
 
 /** A stage's document over a standing context that moves with the state (a story's, pipeline/bind.ts): the frame at
  *  `state`, the input, the stage's ask. */
-export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => OffstageDocument
+export type OffstageAsk = (
+  state: Paths,
+  input: Input,
+  ask: Ask,
+) => (model: Model, invocation?: DocumentProjection) => OffstageDocument
 
 /** The standing context an off-stage stage reads at `state`: the frame and tail evaluated there and the layer's names,
  *  with `input` when given separately from a scene. */

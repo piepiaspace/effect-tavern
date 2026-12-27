@@ -54,6 +54,7 @@ type Shop = { purse: { gold: number }; potions: number; mood: string; luck: numb
 const shopSession = (draft: () => unknown, store?: Store) =>
   makeSession({
     card: shop,
+    execution: () => ({ record: "direct" }),
     rows: () => plain,
     model: () =>
       fake((o) => {

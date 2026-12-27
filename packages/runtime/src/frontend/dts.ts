@@ -104,7 +104,7 @@ interface TavernClient {
     readonly action?: Action;
     readonly facts?: string;
     readonly prose?: string;
-    readonly stages?: { readonly [S in PlanStage]?: S extends "offstage" ? boolean : false | "direct" | "agent" };
+    readonly stages?: { readonly [S in PlanStage]?: boolean };
   }): Promise<FrontendSnapshot>;
   /** A move through the card's code on the head, in place: a fact of that turn from now on. */
   act(type: string, payload?: unknown): Promise<FrontendSnapshot>;

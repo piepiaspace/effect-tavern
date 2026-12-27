@@ -54,7 +54,7 @@ const fixture = (
   })
   const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
   const S = makeSession({
-    card: { ...chat, pipeline: { lookup: "agent" }, lore: codeMode ? [...entries, ...filler] : entries, theaters: [] },
+    card: { ...chat, pipeline: { lookup: true }, lore: codeMode ? [...entries, ...filler] : entries, theaters: [] },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision,
@@ -1187,7 +1187,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   let refs: string[] = []
   const requests: { phase: string; text: string }[] = []
   const S = makeSession({
-    card: { ...chat, pipeline: { lookup: "agent" } },
+    card: { ...chat, pipeline: { lookup: true } },
     rows: () => ({
       pack: { id: PackId.make("craft"), name: "Craft", entries: mounted },
     }),

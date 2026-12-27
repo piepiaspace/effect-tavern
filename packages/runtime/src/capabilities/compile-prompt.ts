@@ -1,3 +1,4 @@
+import { storyInvocation, roleForWork } from "../story-agents.ts"
 // The prompt compiler: the exact document a stage would send, with no model asked. Narrate's from its request; an
 // off-stage stage's from a stage name and that stage's own input, through the document function the stage itself
 // sends (each capability's), so the two cannot drift. No decision model is bound, so the document is the one a caller
@@ -8,13 +9,13 @@ import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
-import { Rejected } from "../rejected.ts"
+import { Rejected, toRejected } from "../rejected.ts"
 import type { MessageTrace, OmittedItem } from "../trace.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
 import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
-import { narrateDocument, NarratePromptRequest, type PromptDocument } from "./prompt.ts"
+import { narrateDocument, NarratePromptRequest, type PromptDocument, type DocumentProjection } from "./prompt.ts"
 import { compiledOf, recordDocument, RecordInput } from "./record.ts"
 import { theaterCall, TheaterInput } from "./theater.ts"
 
@@ -62,22 +63,36 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     }
     const service = yield* Effect.serviceOption(CodeSandbox)
     const sandbox = Option.isSome(service)
-    const codeMode = sandbox && input.input.execution === "agent"
     const hatOf = () => input.hat
-    const on = (slot: string, document: (model: Model) => PromptDocument): CompiledOffstage => {
-      const built = document(model)
+    const work = input.stage === "theater" ? "product" : input.stage
+    const ref = input.stage === "theater" && input.input.theater.agentRef
+    const role = ref
+      ? yield* Effect.try({ try: () => roleForWork("product", undefined, ref), catch: toRejected })
+      : undefined
+    const { invocation } = storyInvocation({ hat: hatOf }, work, model, {
+      execution: input.input.execution,
+      sandbox,
+      role,
+    })
+    const { execution, capabilities } = invocation
+    const codeMode = capabilities.has("sandbox")
+    const on = (
+      slot: string,
+      document: (model: Model, invocation?: DocumentProjection) => PromptDocument,
+    ): CompiledOffstage => {
+      const built = document(model, invocation)
       return "messages" in built
         ? { slot, messages: built.messages, traces: built.traces, omitted: built.omitted }
         : { slot, messages: built }
     }
     switch (input.stage) {
       case "lookup": {
-        const read = yield* compileLookup(input.input, hatOf)
+        const read = yield* compileLookup({ ...input.input, execution }, hatOf)
         const call = lookupPlan(read, codeMode)
         return call.document ? on("lookup", call.document) : skip(call.skipped)
       }
       case "polish": {
-        const polish = input.input
+        const polish = { ...input.input, execution }
         const plan = planPolish(polish, false)
         const targets = plan.idle ? [] : codeTargets(polish, plan)
         if (targets.length) return on("polish", polishDocument(polish, plan, targets, hatOf))
@@ -92,16 +107,16 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
         return skip(why)
       }
       case "record": {
-        const record = input.input
+        const record = { ...input.input, execution }
         if (compiledOf(record.stateSpec).isEmpty) return skip("The state declares no fields.")
-        return on("record", recordDocument(record, hatOf, codeMode))
+        return on("record", recordDocument(record, hatOf, codeMode, capabilities))
       }
       case "theater": {
-        const call = theaterCall(input.input, hatOf)
-        return call.document ? on("record", call.document) : skip(call.skipped)
+        const call = theaterCall({ ...input.input, execution }, hatOf)
+        return call.document ? on("record", call.document(execution === "agent")) : skip(call.skipped)
       }
       case "dream": {
-        const document = yield* dreamDocument(input.input, hatOf, codeMode)
+        const document = yield* dreamDocument({ ...input.input, execution }, hatOf, codeMode)
         return on("direct", document)
       }
     }

@@ -259,6 +259,7 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
     ["地点/塔", '"'.repeat(40_000)],
   ])
   const { tools } = createOffstageHost({
+    capabilities: new Set(["notes", "history", "state"]),
     view: stageView({
       anchorNodeId: turn.id,
       anchorPath: [turn],
@@ -513,13 +514,13 @@ test("the story's policy stands over its card's pipeline; a stage it leaves out 
   const quietStage: Card = { ...chat, pipeline: { offstage: false } }
   for (const [card, story, dreams] of [
     [chat, { dream: false }, false],
-    [off, { dream: "direct" }, true],
+    [off, { dream: true }, true],
     [off, { record: false }, false],
     [chat, {}, true],
     [chat, undefined, true],
     // a closed offstage closes dream with it, at either layer
     [chat, { offstage: false }, false],
-    [quietStage, { dream: "direct" }, false],
+    [quietStage, { dream: true }, false],
     [quietStage, { offstage: true }, true],
   ] as const) {
     const t = stage(() => ({}), {}, { card, ...(story && { storyPolicy: () => story }) })
@@ -639,6 +640,7 @@ test("host.notes.read records the notes it gave back whole, never a cut one", ()
   ])
   const readNotes = new Set<string>()
   const { tools } = createOffstageHost({
+    capabilities: new Set(["notes", "history", "state"]),
     view: stageView({
       anchorNodeId: turn.id,
       anchorPath: [turn],
@@ -717,7 +719,7 @@ const dreamer = (
     ...model,
   }
   const s = makeSession({
-    card: { ...chat, pipeline: { dream: sandbox && model.tools !== false ? "agent" : "direct" } },
+    card: { ...chat, pipeline: { dream: true } },
     rows: () => ({}),
     model: () => bound,
     ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
@@ -1113,7 +1115,7 @@ test("step 4 decision model: dormant note joins buildLookupQuestions and deliver
 })
 
 test("lookup can read dormant notes in the sandbox and commit recallNotes", async () => {
-  const freeCard: Card = { ...chat, pipeline: { lookup: "agent" }, lore: [], state: undefined }
+  const freeCard: Card = { ...chat, pipeline: { lookup: true }, lore: [], state: undefined }
   let sawRunCode = false
   const seenNarrate: string[] = []
   const s = makeSession({

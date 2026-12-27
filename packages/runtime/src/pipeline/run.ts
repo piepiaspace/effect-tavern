@@ -15,7 +15,7 @@ import type { StageCommand } from "../session-command.ts"
 import type { Change, Events, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
 import type { KnotId } from "../storybook.ts"
-import type { ExecutionPlan, PipelinePolicy } from "../plan.ts"
+import type { ExecutionPlan, PipelinePolicy, StageExecution } from "../plan.ts"
 import { executeDivert } from "../capabilities/divert.ts"
 import { bound } from "./bind.ts"
 import { offstageOver } from "../capabilities/prompt.ts"
@@ -44,7 +44,7 @@ export const pipelineFor = (
     readonly story?: () => PipelinePolicy | undefined
     /** The card as it stands now (its latest version). */
     readonly card: () => Card
-    readonly lookupTools: () => boolean
+    readonly execution: () => StageExecution
   },
 ) => {
   const calls = callsFor(models, story.backoff)
@@ -56,11 +56,11 @@ export const pipelineFor = (
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const { freeze, withExternal } = stageMounts(runtime.external, runtime.story)
+  const { freeze, withExternal } = stageMounts(runtime.external)
   const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, { ...runtime, freeze })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, withExternal)
-  const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
+  const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf, withExternal)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -314,7 +314,6 @@ export const pipelineFor = (
     compose(emit, signal, spec).pipe(
       Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
       inSession,
-      (e) => withExternal(e, emit),
     )
 
   /** A sibling of `nodeId`: the same turn under the same parent, started at a later stage, from what that turn was
@@ -374,11 +373,7 @@ export const pipelineFor = (
           )
       }
       const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) =>
-        emitting(
-          (emit) => withExternal(inSession(body(emit)), emit, a.stage === "narrate" ? t.frozenPlan : undefined),
-          rest(a.node),
-          signal,
-        )
+        emitting((emit) => inSession(body(emit)), rest(a.node), signal)
       switch (a.stage) {
         case "narrate":
           return run((emit) =>
@@ -400,7 +395,7 @@ export const pipelineFor = (
               emit,
               signal,
               a.node,
-              { ...plan, record: plan.record === "off" ? "direct" : plan.record },
+              { ...plan, record: plan.record === "off" ? (runtime.execution().record ?? "agent") : plan.record },
               true,
             )
           })

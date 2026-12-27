@@ -1,3 +1,4 @@
+import type { stageMounts } from "../../external-tools.ts"
 import { externalizeInput, hydrateInput } from "../../attachment-cas.ts"
 import { filled } from "../../prompt-input.ts"
 import { NodeId, type ObjectId } from "../../ids.ts"
@@ -95,6 +96,7 @@ export const narrationFor = (
     readonly knots: readonly KnotId[]
     readonly supplied: { readonly prose?: "caller" | "player"; readonly facts?: boolean }
   }) => Result.Result<ExecutionPlan, Rejected>,
+  withExternal: ReturnType<typeof stageMounts>["withExternal"],
 ) => {
   const { card, compiledState, logic, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
@@ -343,7 +345,8 @@ export const narrationFor = (
         ...prompt,
         draft: target,
         window,
-        ...(stages.narrate === "agent" && { execution: "agent", view: scene.observation(path, openState, turnOf(id)) }),
+        execution: stages.narrate === "agent" ? "agent" : "direct",
+        ...(stages.narrate === "agent" && { view: scene.observation(path, openState, turnOf(id)) }),
       }).pipe(bound(calls, emit, signal))
       if (n.kind === "none") return undefined
       const cut =
@@ -351,6 +354,14 @@ export const narrationFor = (
       yield* write(emit, { ...setStage(turnOf(id), "narrate", cut), reply: n.parts, proseStatus: n.proseStatus })
       return n.proseStatus === "stopped" ? undefined : landed
     }).pipe(
+      // Only lookup can call external tools. Keep its staged media until the prose that cites it is filed.
+      (body) =>
+        Effect.suspend(() => {
+          const cur = turnOf(f.id)
+          return f.stages.lookup === "agent" && !cur.stages?.lookup && cur.frozenPlan?.externalMcp?.length
+            ? withExternal(body, emit, cur.frozenPlan)
+            : body
+        }),
       Effect.onExit((exit) =>
         Effect.suspend(() => {
           const cur = held.log.nodes.get(f.id)

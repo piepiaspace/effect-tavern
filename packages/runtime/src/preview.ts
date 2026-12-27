@@ -1,7 +1,15 @@
-import { type ExecutionMode, standingPlan, type StandingPlan, type PipelinePolicy } from "./plan.ts"
+import { storyExecution } from "./pipeline/plans.ts"
+import type { ResolvedAgents } from "./story-agents.ts"
+import {
+  type ExecutionMode,
+  type StageExecution,
+  standingPlan,
+  type StandingPlan,
+  type PipelinePolicy,
+} from "./plan.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
-import { traceSource } from "./capabilities/prompt-parts.ts"
+import { plainText, shownOnce, traceSource } from "./capabilities/prompt-parts.ts"
 import { CardId, type NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
 import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
@@ -147,8 +155,8 @@ export type PreviewNarrateInput = {
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
   /** The recent transcript's budget (library.ts: the player's ceiling); absent, none: the whole epoch is kept. */
   budget?: WindowBudget
-  /** Whether lookup's model can call tools (plan.ts `PlanInput`). */
-  lookupTools?: boolean
+  execution?: StageExecution
+  agents?: ResolvedAgents
   input?: Input
 } & (
   | { facet: "hat" }
@@ -238,34 +246,6 @@ export type PreviewNarrateResult = PreviewCut &
         }
       })
   )
-
-const plainText = (m: Message | undefined): string => {
-  if (!m) return ""
-  if (typeof m.content === "string") return m.content
-  return m.content
-    .map((p) => {
-      if ("text" in p && typeof p.text === "string") return p.text
-      if (p.type === "tool-result" && "value" in p.output && typeof p.output.value === "string") return p.output.value
-      return ""
-    })
-    .filter(Boolean)
-    .join("\n")
-}
-const unlessShown = (source: SourceRef, shown: string | undefined) =>
-  source.rawText === shown ? traceSource(source) : source
-/** The preview's body sends a text once: a raw template equal to the text it is shown as (the span's slice, the
- *  omitted item's preview) is the same characters again, and the client offers the raw view only when they differ. */
-const shownOnce = (traces: readonly MessageTrace[], messages: readonly Message[], omitted: readonly OmittedItem[]) => ({
-  traces: traces.map((tr) => {
-    const text = plainText(messages[tr.index])
-    return {
-      ...tr,
-      ...(tr.source && { source: unlessShown(tr.source, text) }),
-      spans: tr.spans.map((sp) => ({ ...sp, source: unlessShown(sp.source, text.slice(sp.start, sp.end)) })),
-    }
-  }),
-  omitted: omitted.map((o) => ({ ...o, source: unlessShown(o.source, o.preview) })),
-})
 
 const lookupReachable = (
   L: Lore<Paths, readonly string[]>,
@@ -403,7 +383,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     card: card.pipeline,
     story: story?.policy,
     knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
-    lookupTools: opts.lookupTools,
+    execution:
+      opts.execution ?? storyExecution({ tools: { narrate: connection.tools }, agents: opts.agents, sandbox: false }),
   })
 
   // Resources + residency + simulation (session.ts exact delivery semantics)
@@ -466,7 +447,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const activeMotifs =
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
   const agent = "stages" in plan && plan.stages.narrate === "agent"
-  const hat = agent ? undefined : opts.hat
+  const hat = opts.hat
   const activeStorybook = projectedStorybook(card.storybook, active, s1Context, gateEvents, RT.resolved.names)
 
   // The turns before the window's cut, one row for them all (it grows with the story, a row a turn would)
@@ -487,6 +468,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const execution = agent ? "agent" : "direct"
   const prepped = compileNarrate({
     execution,
+    agents: opts.agents,
     card,
     resolvedTrace: RT,
     hat,
@@ -513,7 +495,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const effectiveConnection: PreviewConnectionMeta = {
     ...connection,
     execution,
-    ...(agent && { hatId: undefined, hatName: undefined, toolChoice: undefined, tool: undefined, wrap: undefined }),
+    ...(agent && { toolChoice: undefined, tool: undefined, wrap: undefined }),
     deliver: effectiveDeliver,
     ...(effectiveDeliver === "tool" && { toolChoice: hat?.toolChoice ?? "auto" }),
     ...(prepped.tool && { tool: prepped.tool }),

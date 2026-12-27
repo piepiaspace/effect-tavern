@@ -1,3 +1,4 @@
+import type { CapabilityPack } from "../agents/index.ts"
 // Record: the state a scene leaves behind, read from what is established (narrated or supplied prose, or facts set down
 // by the caller), never from what the player only meant to do. The model answers a sparse draft of the state, or, in
 // agent mode with a sandbox, runs code over a visible clone. Both settle as JSON patches over the prior state. A story's record and
@@ -112,28 +113,40 @@ const gateOf = (input: RecordInput) => {
 /** Record's document for the model that reads it: the prior state (in Code Mode, inline only when small: the sandbox
  *  reads it), the shape it may write (in Code Mode with the catalogs' open items named, as no schema holds them), and
  *  the scene. */
-export const recordDocument = (input: RecordInput, hatOf: (id: string) => Hat | undefined, codeMode = false) => {
+export const recordDocument = (
+  input: RecordInput,
+  hatOf: (id: string) => Hat | undefined,
+  codeMode = false,
+  capabilities?: ReadonlySet<CapabilityPack>,
+) => {
   const compiled = compiledOf(input.stateSpec)
   const { prose, input: line } = sceneOf(input.scene)
   const schema = expand(compiled.tsSignature, input.standingContext?.names ?? {})
-  const state = JSON.stringify(input.execution === "agent" ? compiled.visibleState(input.priorState) : input.priorState)
+  const state = JSON.stringify(compiled.visibleState(input.priorState))
   return offstageFor(
     { ...input.standingContext, input: line },
     hatOf,
   )(
     input.execution === "agent"
       ? recordAsk({
-          state: utf8Bytes(state) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? state : undefined,
+          state:
+            capabilities?.has("state") === false || utf8Bytes(state) <= RECORD_STATE_SNAPSHOT_MAX_BYTES
+              ? state
+              : undefined,
           schema: [schema, catalogSelectionHints(compiled, input.catalogs ?? [], gateOf(input))]
             .filter(Boolean)
             .join("\n"),
           prose,
           hostApi: codeMode
-            ? hostApi("record", {
-                state: true,
-                history: "history" in input || input.turns !== undefined,
-                notes: "history" in input || input.notes !== undefined,
-              })
+            ? hostApi(
+                "record",
+                {
+                  state: true,
+                  history: "history" in input || input.turns !== undefined,
+                  notes: "history" in input || input.notes !== undefined,
+                },
+                capabilities,
+              )
             : undefined,
           agent: true,
         })
@@ -208,8 +221,8 @@ export function executeRecord(
       execution: input.execution,
       model,
       seed: input.seed ?? 0,
-      messages: recordDocument(input, router.hat, !!runCodeModeEffect),
-      direct: () => Effect.succeed(recordDocument(input, router.hat)),
+      messages: (caps) => recordDocument({ ...input, execution: "agent" }, router.hat, caps.has("sandbox"), caps),
+      direct: () => Effect.succeed(recordDocument({ ...input, execution: "direct" }, router.hat)),
       host: {
         anchorPath: "history" in input || input.turns !== undefined ? path : undefined,
         notes: "history" in input || input.notes !== undefined ? notes : undefined,
@@ -219,7 +232,7 @@ export function executeRecord(
         derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
       },
       schema,
-      validateCommit: settle,
+      validateCommit: (value) => settle(value),
       validateClone: (value) => settle(value, true),
     })
   })

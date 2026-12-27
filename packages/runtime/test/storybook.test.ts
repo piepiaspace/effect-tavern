@@ -11,7 +11,7 @@ import { makeSignal } from "../src/pipeline/signal.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { checkStorybook, decodeStorybook, startKnots, storybookSummary, type StorybookSpec } from "../src/storybook.ts"
 import { view } from "../src/view.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, submit } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const said = (call: FakeCall) => call.prompt.map((m) => ({ role: m.role, text: fakeText(m) }))
@@ -151,9 +151,7 @@ test("runtime: projects only active knot into Zone 4 (zero spoilers), advances o
         if (doc.phase === "record") {
           recordTurn++
           // First turn raises /bond to 3 -> triggers pure `when: { path: "/bond", op: "gte", value: 3 }` divert to `stay`
-          return {
-            text: JSON.stringify(recordTurn === 1 ? { state: { bond: 3 }, events: [] } : { state: {}, events: [] }),
-          }
+          return submit(doc, recordTurn === 1 ? { state: { bond: 3 }, events: [] } : { state: {}, events: [] })
         }
         return defaultAnswer(doc, { options: [] })
       }),
@@ -227,7 +225,7 @@ test("runtime: cue divert advances on clear Decision hit and stays put when Deci
       fake((call) => {
         const doc = readStage(call)
         if (doc.phase === "narrate") return { text: "你收起密信，推开山门步入夜色。" }
-        if (doc.phase === "record") return { text: JSON.stringify({ state: {}, events: [] }) }
+        if (doc.phase === "record") return submit(doc, { state: {}, events: [] })
         return defaultAnswer(doc, { options: [] })
       }),
   })
@@ -318,7 +316,7 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
       fake((call) => {
         const doc = readStage(call)
         if (doc.phase === "narrate") return { text: "沈照点头答应与阿青同行。" }
-        if (doc.phase === "record") return { text: JSON.stringify({ state: { bond: 3 }, events: [] }) }
+        if (doc.phase === "record") return submit(doc, { state: { bond: 3 }, events: [] })
         return defaultAnswer(doc, { options: [] })
       }),
   })
@@ -366,7 +364,7 @@ test("runtime: a failed record still moves the storybook on the committed scene,
         if (doc.phase === "narrate") return { text: "你收起密信，推开山门步入夜色。" }
         if (doc.phase === "record" && !doc.asked.length) {
           if (recording === "fail") throw new Error("upstream refused")
-          return { text: JSON.stringify({ state: { bond: 3 }, events: [] }) }
+          return submit(doc, { state: { bond: 3 }, events: [] })
         }
         return defaultAnswer(doc, { options: [] })
       }),
@@ -450,9 +448,9 @@ test("runtime: declining record, settled or in flight, moves the storybook on th
         if (doc.phase === "record" && !doc.asked.length) {
           if (skipInFlight) {
             halt.send({ kind: "skip", node: s.log.head!, stage: "record" })
-            return { text: JSON.stringify({ state: { bond: 3 }, events: [] }), delay: 1000 }
+            return { ...submit(doc, { state: { bond: 3 }, events: [] }), delay: 1000 }
           }
-          return { text: JSON.stringify({ state: { bond: 3 }, events: [] }) }
+          return submit(doc, { state: { bond: 3 }, events: [] })
         }
         return defaultAnswer(doc, { options: [] })
       }),

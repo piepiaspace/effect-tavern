@@ -1,3 +1,4 @@
+import { resolveAgents } from "../src/agents/index.ts"
 // The pending node and the turn's lifecycle (#348): everything that settles what a turn did (its action through
 // card.logic, the pure diverts, the knots, the plan) runs before any write, and a refusal leaves the log as it was;
 // the node is then written pending, with its pre and frozen plan, before any model is asked; the run writes its final
@@ -289,7 +290,7 @@ it.effect(
         card: looked,
         rows: () => recordingPlayer,
         model: () => model,
-        storyPolicy: () => ({ narrate: mode }),
+        agents: () => resolveAgents({ "builtin:narrator": { packs: { narrate: mode === "agent" } } }),
       })
       const root = laid(S, looked.greetings[0]).node!
       const exit = yield* Effect.exit(

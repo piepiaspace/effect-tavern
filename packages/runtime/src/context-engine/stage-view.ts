@@ -1,3 +1,4 @@
+import type { CapabilityPack } from "../agents/definition.ts"
 // The stage observes one branch at its startup anchor. Neither a probe nor a later commitment changes this view.
 import { JsonPatch, type Schema } from "effect"
 import type { contextLookup } from "../context.ts"
@@ -212,3 +213,12 @@ export const stageView = (opts: StageViewOptions) => {
   } as const
 }
 export type StageView = ReturnType<typeof stageView>
+
+/** Both protocol surfaces consume this same projection, including the synchronous QuickJS state snapshot. */
+export const grantedView = (view: StageView, capabilities: ReadonlySet<CapabilityPack>): StageView => ({
+  anchorNodeId: view.anchorNodeId,
+  lore: capabilities.has("lore") ? view.lore : undefined,
+  history: capabilities.has("history") ? view.history : undefined,
+  notes: capabilities.has("notes") ? view.notes : undefined,
+  state: capabilities.has("state") ? view.state : undefined,
+})

@@ -1,7 +1,9 @@
+import type { CapabilityPack, EvidenceLedger, ReadonlyEvidence } from "../agents/index.ts"
+import { storyInvocation } from "../story-agents.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
-import type { PromptDocument } from "../capabilities/prompt.ts"
-import { Effect, type Schema } from "effect"
+import type { PromptDocument, DocumentProjection } from "../capabilities/prompt.ts"
+import { Effect, Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import type { ExecutionMode } from "../plan.ts"
@@ -11,7 +13,13 @@ import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.t
 import { decideUsageValue, emptyDecideUsage, type ContextEngineDeps } from "./shared.ts"
 import { stageView, type StageViewOptions } from "./stage-view.ts"
 
-type Messages = (model: Model) => PromptDocument
+type Messages = (model: Model, invocation?: DocumentProjection) => PromptDocument
+
+// Only commit carries the full state schema on the wire. The probe decodes against that same schema locally.
+const Draft = Schema.Struct({
+  state: Schema.optionalKey(Schema.Unknown),
+  events: Schema.optionalKey(Schema.Array(Schema.String)),
+})
 
 /** The data stages share one settlement rule. A sandbox adds a probe to an agent, never changes the execution mode. */
 export const dataStageFor =
@@ -22,39 +30,63 @@ export const dataStageFor =
     readonly model: Model
     readonly seed: number
     readonly host: StageViewOptions
-    readonly readNotes?: Set<string>
+    readonly ledger?: EvidenceLedger
     readonly decided?: Decided | "off"
     readonly schema: S
-    readonly validateCommit: (input: S["Type"]) => CommitCheck<T>
+    readonly validateCommit: (input: S["Type"], evidence: ReadonlyEvidence) => CommitCheck<T>
     readonly validateClone?: (input: unknown) => CommitCheck<T>
-    readonly messages: Messages
+    readonly messages: (capabilities: ReadonlySet<CapabilityPack>) => Messages
     readonly direct: () => Effect.Effect<Messages, ModelFailure, ModelRouter>
   }): Effect.Effect<T, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
-      const about = { resolved: s.model, ...(s.phase === "direct" && { task: "dream" as const }) }
-      if (s.execution !== "agent") {
+      const work = s.phase === "direct" ? "dream" : s.phase
+      const { invocation, resolved } = storyInvocation(router, work, s.model, {
+        execution: s.execution,
+        sandbox: !!runCodeModeEffect,
+        evidence: s.ledger,
+        codec: {
+          get schema() {
+            const { schema, definitions } = Schema.toJsonSchemaDocument(s.schema)
+            return { ...schema, ...(Object.keys(definitions).length && { $defs: definitions }) } as Record<
+              string,
+              Schema.Json
+            >
+          },
+          check: s.validateCommit,
+        },
+      })
+      const validate = (input: S["Type"]) => invocation.answer!.check(input)
+      const { capabilities } = invocation
+      const about = { resolved, ...(s.phase === "direct" && { task: "dream" as const }) }
+      if (invocation.execution === "direct") {
         const messages = yield* s.direct()
         let value: T
-        yield* router.object(s.phase, s.schema, messages, {
-          ...about,
-          validate: (input) => {
-            const result = s.validateCommit(input)
-            if (!result.ok) throw new Error(result.message)
-            value = result.value
-          },
-        })
+        yield* invocation.run(
+          router.object(s.phase, s.schema, (model) => messages(model, invocation), {
+            ...about,
+            validate: (input) => {
+              const result = validate(input)
+              if (!result.ok) throw new Error(result.message)
+              value = result.value
+            },
+          }),
+        )
         return value!
       }
       const view = stageView({ ...s.host, evidence })
-      const tools: Record<string, LoopTool> = stageTools(s.phase === "direct" ? "dream" : s.phase, view, s.readNotes)
-      if (s.phase === "record")
+      const tools: Record<string, LoopTool> = stageTools(work, view, capabilities, invocation.evidence)
+      if (s.phase === "record" && capabilities.has("validate"))
         tools.state_validate = {
           ...loopTool(
-            s.schema,
+            Draft,
             "Validate a sparse state draft without applying it.",
             async (input) => {
-              const check = s.validateCommit(input)
+              const decoded = await Schema.decodeUnknownPromise(s.schema, { onExcessProperty: "error" })(input).then(
+                (value) => ({ ok: true as const, value }),
+                (error: unknown) => ({ ok: false as const, message: String(error) }),
+              )
+              const check = decoded.ok ? validate(decoded.value) : decoded
               return check.ok
                 ? { ok: true, value: { valid: true } }
                 : { ok: false, code: "invalid_commit", message: check.message }
@@ -65,17 +97,19 @@ export const dataStageFor =
         }
       const decideUsage = emptyDecideUsage()
       let committed: { readonly value: T } | undefined
-      if (runCodeModeEffect) {
-        const decided = s.phase === "lookup" ? (s.decided ?? (yield* Effect.result(router.decision(s.phase)))) : "off"
+      if (runCodeModeEffect && capabilities.has("sandbox")) {
+        const decided = capabilities.has("decide")
+          ? (s.decided ?? (yield* Effect.result(router.decision(s.phase))))
+          : "off"
         const decision = decided !== "off" && decided._tag === "Success" ? decided.success : undefined
         const clone = s.validateClone
         tools.code_run = createRunCodeTool({
           runCodeModeEffect,
-          host: (readNotes) => createOffstageHost({ view, decision, decideUsage, readNotes }),
+          host: (readNotes) => createOffstageHost({ view, capabilities, decision, decideUsage, readNotes }),
           signal: yield* TurnSignalRef,
           seed: s.seed,
           decideUsage,
-          readNotes: s.readNotes,
+          ledger: invocation.evidence,
           ...(clone && {
             validateCommit: (value: unknown) => {
               const check = clone(value)
@@ -87,12 +121,13 @@ export const dataStageFor =
       }
       return yield* runCommittedAgentStage({
         slot: s.phase,
-        messages: s.messages,
+        invocation,
+        messages: s.messages(capabilities),
         tools,
         commitSchema: s.schema,
-        validateCommit: s.validateCommit,
+        validateCommit: validate,
         externalCommitted: () => committed,
-        ...(runCodeModeEffect && s.validateClone && { also: { tool: "code_run", when: isRunCodeCommit } }),
+        ...(tools.code_run && s.validateClone && { also: { tool: "code_run", when: isRunCodeCommit } }),
         about: { ...about, extraUsage: () => decideUsageValue(decideUsage) },
       })
     })

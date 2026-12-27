@@ -1,3 +1,4 @@
+import type { CapabilityPack } from "../agents/index.ts"
 // One pre-turn lookup. Skip empty scopes, try decision triage where applicable, then allow read-only probes.
 // Only a validated selection can deliver resources and note bodies.
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
@@ -201,6 +202,7 @@ const documentOf = (
   r: Reading,
   told: readonly DeliverySnapshot[],
   codeMode: boolean,
+  capabilities?: ReadonlySet<CapabilityPack>,
 ) =>
   ask(
     args.pre,
@@ -213,11 +215,15 @@ const documentOf = (
         args.execution === "agent" ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
       history: r.standing,
       hostApi: codeMode
-        ? hostApi("lookup", {
-            history: sources?.history !== false,
-            state: sources?.state !== false,
-            notes: sources?.notes !== false && r.notes.size > 0,
-          })
+        ? hostApi(
+            "lookup",
+            {
+              history: sources?.history !== false,
+              state: sources?.state !== false,
+              notes: sources?.notes !== false && r.notes.size > 0,
+            },
+            capabilities,
+          )
         : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
       catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct", r.leads?.suggested)),
@@ -269,8 +275,7 @@ export const makeRecalled =
   }
 
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, evidence, runCodeModeEffect } = deps
-  const hasSandbox = Boolean(runCodeModeEffect)
+  const { compiledState, evidence } = deps
   const runStage = dataStageFor(deps)
   const bindRecalled = makeRecalled(deps)
 
@@ -413,8 +418,15 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
       const llmStep = Effect.gen(function* () {
         const model = yield* router.modelFor("lookup")
-        const messages = (codeMode: boolean) =>
-          documentOf(deps, args, reading, latest([...resident, ...deliveries]), codeMode)
+        const messages = (caps?: ReadonlySet<CapabilityPack>) =>
+          documentOf(
+            deps,
+            { ...args, execution: caps ? "agent" : "direct" },
+            reading,
+            latest([...resident, ...deliveries]),
+            !!caps?.has("sandbox"),
+            caps,
+          )
         const validateCommit = (val: typeof withNotes.Type): CommitCheck<ValidatedSelection> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)
@@ -440,7 +452,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           phase: "lookup",
           model,
           seed,
-          messages: messages(hasSandbox && args.execution === "agent"),
+          messages,
           host: {
             anchorNodeId,
             anchorPath: deps.sources?.history === false ? undefined : path,
@@ -455,7 +467,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           decided: decisionFailed ? "off" : decider,
           schema: recallNotes.size ? withNotes : entriesOnly,
           validateCommit,
-          direct: () => Effect.succeed(messages(false)),
+          direct: () => Effect.succeed(messages()),
         })
       })
 

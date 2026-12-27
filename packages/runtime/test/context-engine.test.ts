@@ -133,7 +133,7 @@ test("Code Mode validates normalized catalog changes while retaining closed hist
     const S = makeSession({
       card: {
         ...chat,
-        pipeline: { record: "agent" },
+        pipeline: { record: true },
         theaters: [],
         state: {
           schema: {
@@ -197,7 +197,7 @@ test("record never takes a look at the state on its last step as a commit", asyn
   const S = makeSession({
     card: {
       ...chat,
-      pipeline: { record: "agent" },
+      pipeline: { record: true },
       theaters: [],
       state: {
         schema: { type: "object", properties: { mood: { type: "string" } }, required: ["mood"] },
@@ -282,7 +282,7 @@ test("Shared lore search ranks authored names above body mentions across Chinese
 test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {
   const card: Card = {
     ...chat,
-    pipeline: { lookup: "agent" },
+    pipeline: { lookup: true },
     lore: [
       lore("a", "Entry A", "Secret A body."),
       lore("b", "Entry B", "Secret B body."),
@@ -362,7 +362,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
 test("host.history.search & window are anchored to explicit parent branch, never story.head", async () => {
   const card: Card = {
     ...chat,
-    pipeline: { lookup: "agent" },
+    pipeline: { lookup: true },
     lore: [lore("dock", "Dock", "Dock info."), ...filler],
     theaters: [],
   }
@@ -432,7 +432,7 @@ test("host.history.search & window are anchored to explicit parent branch, never
 test("host.decide enforces concurrency cap 4 and aggregates small-model usage into StageTrace/Call", async () => {
   const card: Card = {
     ...chat,
-    pipeline: { lookup: "agent" },
+    pipeline: { lookup: true },
     lore: [lore("a", "A", "A body."), ...filler],
     theaters: [],
   }
@@ -536,7 +536,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   const existing = "arrived".repeat(2600)
   const card: Card = {
     ...chat,
-    pipeline: { record: "agent" },
+    pipeline: { record: true },
     state: {
       schema: {
         type: "object",
@@ -672,7 +672,7 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
   })
   const card: Card = {
     ...chat,
-    pipeline: { lookup: "agent" },
+    pipeline: { lookup: true },
     lore: [withSection("e1"), withSection("e2"), withSection("e3"), withSection("e4"), withSection("e5"), ...filler],
     theaters: [],
   }

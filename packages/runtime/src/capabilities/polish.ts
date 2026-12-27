@@ -1,3 +1,4 @@
+import { storyInvocation } from "../story-agents.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -241,15 +242,19 @@ export const executePolish = (
       ])
       if (!targets.length) return unchanged
       const schema = Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const)))
-      const messages = polishDocument(input, plan, targets, router.hat)
+      const model = yield* router.modelFor("polish")
+      const { invocation, resolved } = storyInvocation(router, "polish", model, { execution: input.execution })
+      const messages = polishDocument({ ...input, execution: invocation.execution }, plan, targets, router.hat)
       const prose =
-        input.execution === "agent"
+        invocation.execution === "agent"
           ? yield* runCommittedAgentStage({
               slot: "polish",
+              invocation,
+              about: { resolved },
               messages,
               commitSchema: schema,
               tools: {
-                ...stageTools("polish", input.view ?? observeInput(input)),
+                ...stageTools("polish", input.view ?? observeInput(input), invocation.capabilities),
                 polish_scan: loopTool(
                   getPolishScanInput(),
                   "Scan candidate prose for lexicon and echo hits before committing replacements.",
@@ -261,7 +266,9 @@ export const executePolish = (
               },
               validateCommit: (out) => ({ ok: true, value: splice(text, targets, out) }),
             })
-          : yield* router.object("polish", schema, messages).pipe(Effect.map((out) => splice(text, targets, out)))
+          : yield* invocation
+              .run(router.object("polish", schema, (m) => messages(m, invocation), { resolved }))
+              .pipe(Effect.map((out) => splice(text, targets, out)))
       const changed = prose !== text
       return { prose, changed, ...(changed && { rawProse: text }), callsMade: 0 }
     })

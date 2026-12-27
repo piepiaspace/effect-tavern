@@ -1,12 +1,6 @@
 import { ExternalStageToolsRef, type ExternalToolSet } from "./capabilities/env.ts"
 import type { ExternalTools, ForeignTool } from "./external-mcp.ts"
-import {
-  EXECUTABLE_STAGES,
-  type ExecutableStage,
-  type ExecutionPlan,
-  type FrozenPlan,
-  type PipelinePolicy,
-} from "./plan.ts"
+import type { ExecutionPlan, FrozenPlan } from "./plan.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { type Context, Effect } from "effect"
@@ -29,7 +23,11 @@ export const foreignLoopTool = (
     execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
     idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
     execute: (input, { toolCallId, onUpdate }) => {
-      const work = Effect.suspend(() => f.call(input, lease, onUpdate))
+      const work = Effect.suspend(() =>
+        f.available && !f.available()
+          ? Effect.fail({ code: "unavailable", message: "The external tool is no longer available." })
+          : f.call(input, lease, onUpdate),
+      )
       const result = chat
         ? authorizeAndAudit(
             { name: `catalog.external.${f.wire}`, title, effects: f.server.trusted ? {} : { reachesOutside: true } },
@@ -54,53 +52,50 @@ export const foreignLoopTool = (
   })
 }
 
-export const stageMounts = (external: ExternalTools | undefined, policy?: () => PipelinePolicy | undefined) => {
-  // A read-only projection never needs the registry. A run reads the player's grants and listing once.
-  const snapshot = () => {
-    const mounts = policy?.()?.externalMcp ?? []
-    const offered = external && mounts.length ? external.offer(mounts.map((m) => m.serverId)) : []
-    const allows = (id: string, stage: ExecutableStage) =>
-      mounts.some((m) => m.serverId === id && (!m.stages || m.stages.includes(stage)))
-    return { offered, allows }
-  }
-  const read = () => snapshot()
+/** Only lookup receives the tools offered by its bound role. A retry may lose grants, never acquire new ones. */
+export const stageMounts = (external: ExternalTools | undefined) => {
   const freeze = (plan: ExecutionPlan): ExecutionPlan => {
-    const { offered, allows } = read()
-    const externalMcp = [...new Set(offered.map((f) => f.server.id))].flatMap((serverId) => {
-      const stages = EXECUTABLE_STAGES.filter((stage) => plan.stages[stage] === "agent" && allows(serverId, stage))
+    if (!external || plan.stages.lookup !== "agent") return plan
+    const offered = external.offer()
+    const externalMcp = [...new Set(offered.map((f) => f.server.id))].map((serverId) => {
       const tools = offered.filter((f) => f.server.id === serverId)
-      return stages.length
-        ? [{ serverId, stages, tools: tools.map((t) => t.wire), configRevision: tools[0].configRevision }]
-        : []
+      return {
+        serverId,
+        stages: ["lookup"] as const,
+        tools: tools.map((t) => t.wire),
+        configRevision: tools[0].configRevision,
+      }
     })
     return externalMcp.length ? { ...plan, stages: { ...plan.stages, externalMcp } } : plan
   }
-  const withExternal = <T, E, R>(body: Effect.Effect<T, E, R>, run: { mediaLease?: string }, retryPlan?: FrozenPlan) =>
+  const withExternal = <T, E, R>(body: Effect.Effect<T, E, R>, run: { mediaLease?: string }, frozen: FrozenPlan) =>
     Effect.suspend(() => {
-      const { offered, allows } = read()
-      if (!external || !offered.length) return body
-      const lease = crypto.randomUUID()
-      run.mediaLease = lease
-      const entries = offered.map((f) => ({ f, tool: foreignLoopTool(f, lease) }))
-      const allowed = (stage: ExecutableStage, f: ForeignTool) =>
-        allows(f.server.id, stage) &&
-        (!retryPlan ||
-          retryPlan.externalMcp?.some(
+      if (!external || frozen.lookup !== "agent" || !frozen.externalMcp?.length) return body
+      const offered = external
+        .offer()
+        .filter((f) =>
+          frozen.externalMcp?.some(
             (m) =>
               m.serverId === f.server.id &&
               m.configRevision === f.configRevision &&
-              m.stages.includes(stage) &&
+              m.stages.includes("lookup") &&
               m.tools.includes(f.wire),
-          ))
-      const tools: ExternalToolSet = Object.fromEntries(
-        EXECUTABLE_STAGES.map((stage) => [
-          stage,
-          Object.fromEntries(entries.filter(({ f }) => allowed(stage, f)).map(({ f, tool }) => [f.wire, tool])),
-        ]),
-      )
+          ),
+        )
+      if (!offered.length) return body
+      const lease = crypto.randomUUID()
+      run.mediaLease = lease
+      const tools: ExternalToolSet = {
+        lookup: Object.fromEntries(offered.map((f) => [f.wire, foreignLoopTool(f, lease)])),
+      }
       return body.pipe(
         Effect.provideService(ExternalStageToolsRef, tools),
-        Effect.ensuring(Effect.sync(() => external.release(lease))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            delete run.mediaLease
+            external.release(lease)
+          }),
+        ),
       )
     })
   return { freeze, withExternal }

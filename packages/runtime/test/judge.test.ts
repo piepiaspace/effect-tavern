@@ -290,7 +290,8 @@ it.effect("a blocked dedicated decision on a judged pack entry with section pres
     // 1) Blocked native decision -> single-step calls.obj (no code_run), receives adjacent scene + [judge] + section, delivers both
     const blockedLookupCalls: FakeCall[] = []
     const blockedSession = makeSession({
-      card: { ...chat, lore: [], theaters: [], pipeline: { lookup: "direct" } },
+      card: { ...chat, lore: [], theaters: [], pipeline: { lookup: true } },
+      execution: () => ({ lookup: "direct" }),
       rows: () => ({ pack }),
       model: (p) =>
         p === "lookup"
@@ -348,7 +349,7 @@ it.effect(
       const S = makeSession({
         card: {
           ...chat,
-          pipeline: { lookup: "agent" },
+          pipeline: { lookup: true },
           lore: [
             lore("j", "亲密古风戏码时启用"),
             ...Array.from({ length: 99 }, (_, i) => ({ ...lore(`e${i}`), summary: "catalog description ".repeat(8) })),

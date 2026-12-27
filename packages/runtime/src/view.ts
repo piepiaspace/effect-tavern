@@ -7,8 +7,8 @@ import { compileLookupWith, lookupDocument } from "./capabilities/lookup.ts"
 import { type PolishInput, codeTargets, planPolish, polishDocument } from "./capabilities/polish.ts"
 import { recordDocument } from "./capabilities/record.ts"
 import { standingContextOf } from "./capabilities/prompt.ts"
-import { projectHatForAgent } from "./hat-projection.ts"
-import { mergeKnotPolicies, resolvePolicy, type ExecutionMode } from "./plan.ts"
+import { storyInvocation } from "./story-agents.ts"
+import { mergeKnotPolicies, resolvePolicy, type ExecutionMode, type StageExecution } from "./plan.ts"
 import { transcriptOf } from "./capabilities/transcript.ts"
 import { contextLookup, latest, resourcesAt } from "./context.ts"
 import { openTurn } from "./context-engine/pre-turn.ts"
@@ -36,6 +36,9 @@ export type ViewStage = (typeof viewStages)[number]
 
 export interface Options {
   stage?: ViewStage
+  execution?: StageExecution
+  /** A card view models a full story host unless explicitly told it has no Code Mode. */
+  sandbox?: boolean
   greeting?: number
   state?: Record<string, string>
   events?: readonly string[]
@@ -95,7 +98,7 @@ export const overrides = (
 
 /** The lookup document the turn after the opening sends (the capability's own, lookup.ts `compileLookup` and
  *  `lookupDocument`, as the prompt compiler builds it): the static greeting as its history, a greeting's note before
- *  the player's, the pinned entry invoked, using the card’s execution mode. None when it asks no model. */
+ *  the player's, the pinned entry invoked, using the host’s execution mode. None when it asks no model. */
 const lookupView = (
   card: Card,
   rows: Rows,
@@ -125,8 +128,12 @@ const lookupView = (
   )
   const read = Effect.runSync(Effect.result(compiled))
   if (read._tag === "Failure") throw new Error(read.failure.message)
-  const document = lookupDocument(read.success, read.success.execution === "agent")
-  return document?.(model)
+  const { invocation } = storyInvocation({ hat: () => o.hat }, "lookup", model, {
+    execution,
+    sandbox: o.sandbox ?? true,
+  })
+  const document = lookupDocument(read.success, invocation.capabilities.has("sandbox"))
+  return document?.(model, invocation)
 }
 
 /** The narrate request the turn after this opening sends, as a preview makes it (preview.ts `previewNarrate`, the
@@ -135,6 +142,7 @@ const lookupView = (
 const narrateView = (card: Card, rows: Rows, o: Options, patches: JsonPatch.JsonPatch) =>
   previewNarrate({
     facet: "card",
+    execution: o.execution,
     card: o.preparePure ? prepareCard(card, 0, undefined, { preparePure: o.preparePure }) : card,
     rows,
     greetingIndex: o.greeting ?? null,
@@ -275,7 +283,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const book = card.storybook
   const active = book ? settlePureDiverts(book, startKnots(book), gated, events) : []
   const knot = mergeKnotPolicies(book?.knots.filter((k) => active.includes(k.id)) ?? []).policy
-  const execution = resolvePolicy({ card: card.pipeline, knot }).stages[stage] === "agent" ? "agent" : "direct"
+  const execution =
+    resolvePolicy({ card: card.pipeline, knot, execution: o.execution }).stages[stage] === "agent" ? "agent" : "direct"
   const model: Model = {
     format: "openai-compatible",
     model: "",
@@ -291,7 +300,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     }
     const prose = o.prose ?? ""
     const standingContext = standingContextOf(R, gated)
-    const hatOf = () => (execution === "agent" ? projectHatForAgent(o.hat).hat : o.hat)
+    const hatOf = () => o.hat
+    const { invocation } = storyInvocation({ hat: hatOf }, stage, model, { execution, sandbox: o.sandbox ?? true })
     if (stage === "polish") {
       const input: PolishInput = {
         execution,
@@ -303,7 +313,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       }
       const plan = planPolish(input, false)
       const targets = codeTargets(input, plan)
-      return targets.length ? [...polishDocument(input, plan, targets, hatOf)(model).messages] : []
+      return targets.length ? [...polishDocument(input, plan, targets, hatOf)(model, invocation).messages] : []
     }
     if (compiled.isEmpty) return []
     return [
@@ -325,8 +335,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
           },
         },
         hatOf,
-        execution === "agent",
-      )(model).messages,
+        invocation.capabilities.has("sandbox"),
+        invocation.capabilities,
+      )(model, invocation).messages,
     ]
   }
   const doc = document()
