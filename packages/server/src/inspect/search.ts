@@ -51,9 +51,10 @@ const snippet = (text: string, start: number, length: number): string => {
 export const matching = (fields: readonly Field[], words: readonly string[]): Match[] => {
   const out: Match[] = []
   const missing = new Set(words)
+  const cased = words.some((w) => /[a-z]/.test(w)) // else there is nothing to fold: most of a search's time, in Chinese
   for (const f of fields) {
     if (!f.text) continue
-    const folded = fold(f.text)
+    const folded = cased ? fold(f.text) : f.text
     let shown = -1 // the end of the last snippet, so words standing together share one
     for (const word of words) {
       const start = folded.indexOf(word)

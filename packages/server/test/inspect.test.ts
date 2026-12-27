@@ -147,6 +147,7 @@ test("search finds words in prose, tools, named texts and failures; every word m
     assert.deepEqual(await hits("library.db", "朱砂印"), [["story", 1, "attachment 旧信.txt"]])
     assert.deepEqual(await hits("story.json", "师父死在"), [["story", 1, "kept note 师父/剑"]])
     assert.deepEqual(await hits("chat.json", "PANIC:"), [["chat", 1, "tool read output"]])
+    assert.deepEqual(await hits("chat.json", "玉佩", "Panic"), [["chat", 1, "tool read output"]])
     assert.deepEqual(await hits("library.db", "req_9"), [["story", 2, "failure of call narrate"]])
     assert.deepEqual(await hits("story.json", "发抖", "这把剑"), [["story", 3, "input"]])
     assert.deepEqual(await hits("story.json", "发抖", "absent"), [])
