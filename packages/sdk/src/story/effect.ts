@@ -11,7 +11,7 @@ import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import { decodeLayer, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import type { PreviewActResult } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import * as Commands from "@effect-tavern/runtime/src/session-command.ts"
@@ -64,7 +64,7 @@ export interface StorySession {
 /** A story run here: a card, the models its stages run on (when any model stage runs), and where it is kept. */
 export interface LocalStory {
   readonly card: CardInput
-  readonly model?: ModelLike | ((slot: Phase) => ModelLike | undefined)
+  readonly model?: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike | undefined)
   readonly decision?: DecisionSpec | BoundDecision
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
@@ -118,6 +118,7 @@ const publicEvent = (s: Session, e: Out): StoryEvent | undefined => {
 }
 
 const decodeStoryRows = Schema.decodeUnknownSync(StoryRowsSchema, { onExcessProperty: "error" })
+const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy, { onExcessProperty: "error" })
 const decodeBudget = Schema.decodeUnknownSync(WindowRequest, { onExcessProperty: "error" })
 const readRows = (raw: StoryRows | undefined): Rows => {
   if (!raw) return {}
@@ -132,10 +133,11 @@ const readRows = (raw: StoryRows | undefined): Rows => {
 
 const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { card, rows, budget } = yield* Effect.try({
+    const { card, rows, budget, policy } = yield* Effect.try({
       try: () => ({
         card: decodeCard(stripUndefined(o.card)),
         rows: readRows(o.rows),
+        policy: o.policy === undefined ? undefined : decodePolicy(stripUndefined(o.policy)),
         budget: o.budget && decodeBudget(stripUndefined(o.budget)),
       }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
@@ -143,9 +145,8 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
     const held = requestedBudget(budget)
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
-    const policy = o.policy && stripUndefined(o.policy)
-    const resolveModel = (phase: Phase) => {
-      const m = typeof model === "function" ? model(phase) : model
+    const resolveModel = (phase: Phase, task?: string, agentRef?: string) => {
+      const m = typeof model === "function" ? model(phase, task, agentRef) : model
       if (!m) throw new NoModel()
       return modelOf(m)
     }
@@ -154,7 +155,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
         const session: Session = makeSession({
           card,
           rows: () => rows,
-          model: (phase) => resolveModel(phase),
+          model: (phase, _, task, agentRef) => resolveModel(phase, task, agentRef),
           ...(decision && { decision: () => decisionOf(decision) }),
           store,
           budget: () => held,
@@ -174,7 +175,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
       s,
       (_action, events) => events,
       undefined,
-      () => void resolveModel("direct"),
+      () => void resolveModel("direct", "dream"),
     )
     yield* Effect.addFinalizer(() => turn.close)
     return {

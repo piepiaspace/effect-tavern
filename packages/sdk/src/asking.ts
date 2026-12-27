@@ -16,18 +16,21 @@ import { inputOf, onTavernAs, through, type Compiled, type Sandbox } from "./run
  *  (alone by default); the sandbox runs a card's code given as source. A tavern brings its own models and sandbox and
  *  takes the cadence. */
 export interface ModelCall {
-  readonly model: ModelLike | Tavern | ((slot: Phase) => ModelLike)
+  readonly model: ModelLike | Tavern | ((slot: Phase, task?: string, agentRef?: string) => ModelLike)
   readonly decision?: DecisionSpec | BoundDecision
   readonly cadence?: CallCadence
   readonly sandbox?: Sandbox
 }
 
-type OwnModels = Omit<ModelCall, "model"> & { readonly model: ModelLike | ((slot: Phase) => ModelLike) }
+type OwnModels = Omit<ModelCall, "model"> & {
+  readonly model: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike)
+}
 
 const routeOf = (on: OwnModels): RouteModels => {
   const { model } = on
   return {
-    model: typeof model === "function" ? (slot) => modelOf(model(slot)) : modelOf(model),
+    model:
+      typeof model === "function" ? (slot, task, agentRef) => modelOf(model(slot, task, agentRef)) : modelOf(model),
     ...(on.decision && { decision: decisionOf(on.decision) }),
     ...(on.cadence && { cadence: on.cadence }),
   }

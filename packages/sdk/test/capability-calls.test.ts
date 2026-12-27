@@ -54,9 +54,11 @@ test("narrate tells the scene from a card and a line", async () => {
 })
 
 test("record bakes the model's draft into patches; card code as source runs in the caller's sandbox", async () => {
+  const draft = { state: { hp: 1 }, events: ["hurt"] }
   const model = fake((o) => {
     assert.match(said(o), /A blade bites/)
-    return { text: JSON.stringify({ state: { hp: 1 }, events: ["hurt"] }) }
+    assert.ok(o.tools?.some((t) => t.name === "commit"))
+    return { text: "", toolCalls: [{ name: "commit", input: draft }] }
   })
   const input = { stateSpec, priorState: { hp: 3 }, scene }
   assert.deepEqual(await record({ ...input, model }), {
@@ -64,8 +66,8 @@ test("record bakes the model's draft into patches; card code as source runs in t
     events: ["hurt"],
   })
   const logic = "export function normalize(next) { return { ...next, hp: Math.max(next.hp, 2) } }"
-  const tools = { ...model, tools: false }
-  assert.deepEqual((await record({ ...input, logic, model: tools, sandbox })).patches, [
+  const direct = { ...fake(() => ({ text: JSON.stringify(draft) })), tools: false }
+  assert.deepEqual((await record({ ...input, logic, model: direct, sandbox })).patches, [
     { op: "replace", path: "/hp", value: 2 },
   ])
   assert.equal((await refusal(record({ ...input, logic, model }))).code, "sandbox-fault")
@@ -87,19 +89,29 @@ test("record runs in Code Mode for an outside caller as for a story: a card's no
   assert.deepEqual(out, { patches: [{ op: "replace", path: "/hp", value: 2 }], events: ["hurt"] })
 })
 
-test("theater answers a product over an established scene", async () => {
+test("theater asks for product work on the record slot and rejects a role without that contract", async () => {
   const letter = { id: ProductId.make("letter"), text: "A short letter she writes after it." }
-  const out = await theater({
-    theater: letter,
-    scene,
-    mode: "demand",
-    context: { state: {} },
-    model: fake((o) => {
+  const input = { scene, mode: "demand" as const, context: { state: {} } }
+  const reply = { letter: "Dear brother, I am hurt." }
+  const routes: unknown[] = []
+  const model = (slot: string, task?: string, agentRef?: string) => {
+    routes.push([slot, task, agentRef])
+    return fake((o) => {
       assert.match(said(o), /A short letter/)
-      return { text: JSON.stringify({ letter: "Dear brother, I am hurt." }) }
-    }),
-  })
-  assert.deepEqual(out, { letter: "Dear brother, I am hurt." })
+      return { text: JSON.stringify(reply) }
+    })
+  }
+  assert.deepEqual(await theater({ ...input, theater: letter, model }), reply)
+  const sweep = { ...letter, agentRef: "builtin:sweep" }
+  assert.deepEqual(await theater({ ...input, theater: sweep, model }), reply)
+  const invalid = { ...input, theater: { ...letter, agentRef: "builtin:narrator" } }
+  const preview = await refusal(() => compileOffstagePrompt({ stage: "theater", input: invalid }))
+  const live = await refusal(theater({ ...invalid, model }))
+  assert.deepEqual([preview.code, live.code], ["rejected", "rejected"])
+  assert.deepEqual(routes, [
+    ["record", "product", undefined],
+    ["record", "product", "builtin:sweep"],
+  ])
 })
 
 const lore = (id: string, body: string): Card["lore"][number] => ({
@@ -312,9 +324,8 @@ test('a field marked "x-authority": "logic" is card.logic\'s alone: record never
     schema = JSON.stringify(o.tools ?? o.responseFormat ?? "")
     return { text: JSON.stringify({ state: { hp: 2, deck: [] } }) }
   })
-  assert.deepEqual((await record({ stateSpec: owned, priorState: owned.initial, scene, model: writes })).patches, [
-    { op: "replace", path: "/hp", value: 2 },
-  ])
+  const out = await record({ execution: "direct", stateSpec: owned, priorState: owned.initial, scene, model: writes })
+  assert.deepEqual(out.patches, [{ op: "replace", path: "/hp", value: 2 }])
   assert.ok(schema.includes("hp") && !schema.includes("deck"), schema)
   const rejected = await refusal(() =>
     patch({ stateSpec: owned, state: owned.initial, patches: [{ op: "replace", path: "/deck", value: [] }] }),
@@ -351,23 +362,22 @@ test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden f
       },
       required: ["hp", "route", "fate"],
     },
-    initial: { hp: 3, route: "none", fate: "sealed" },
+    initial: { hp: 3, route: "unmarked", fate: "sealed" },
   }
   const compiled = compileState(spec)
   // neither reaches the narrator's state, nor the player's
   assert.deepEqual(compiled.visibleState(spec.initial), { hp: 3 })
   assert.match(compiled.tsSignature, /route: string; \/\/ @x-hidden \(never shown to the player or the narrator/)
   assert.match(compiled.tsSignature, /fate: string; \/\/ @x-hidden .* \| @x-authority logic/)
-  // record reads both, is offered the hidden one to write, and writes it; the one marked both it never writes
+  // Record sees neither previous value, but can still set the hidden field it owns.
   let schema = ""
   const model = fake((o) => {
-    assert.match(said(o), /sealed/)
+    assert.doesNotMatch(said(o), /unmarked|sealed/)
     schema = JSON.stringify(o.tools ?? o.responseFormat ?? "")
     return { text: JSON.stringify({ state: { route: "dark", fate: "open" } }) }
   })
-  assert.deepEqual((await record({ stateSpec: spec, priorState: spec.initial, scene, model })).patches, [
-    { op: "replace", path: "/route", value: "dark" },
-  ])
+  const out = await record({ execution: "direct", stateSpec: spec, priorState: spec.initial, scene, model })
+  assert.deepEqual(out.patches, [{ op: "replace", path: "/route", value: "dark" }])
   assert.ok(schema.includes("route") && !schema.includes("fate"), schema)
   // the player's edit: the hidden field is theirs to set, the one marked both is refused
   assert.deepEqual(
@@ -382,19 +392,22 @@ test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden f
 
 test("the prompt compiler gives the document a stage would send, from that stage's own input, with no model", async () => {
   const input = { stateSpec, priorState: { hp: 3 }, scene }
-  const compiled = compileOffstagePrompt({ stage: "record", input })
+  for (const tools of [true, false]) {
+    const preview = compileOffstagePrompt({ stage: "record", input, wire: { tools } })
+    const sent: string[] = []
+    const model = fake((o) => {
+      sent.push(said(o))
+      return tools ? { text: "", toolCalls: [{ name: "commit", input: {} }] } : { text: "{}" }
+    })
+    await record({ ...input, model: { ...model, tools } })
+    assert.deepEqual(sent, [textOf(preview.messages)])
+  }
+  const direct = { ...input, execution: "direct" as const }
+  const compiled = compileOffstagePrompt({ stage: "record", input: direct })
   assert.equal(compiled.slot, "record")
-  let sent: FakeCall | undefined
-  await record({
-    ...input,
-    model: fake((o) => {
-      sent = o
-      return { text: JSON.stringify({}) }
-    }),
-  })
-  assert.equal(textOf(compiled.messages), said(sent!))
+  assert.deepEqual(compileOffstagePrompt({ stage: "record", input, wire: { tools: false } }), compiled)
   // Normalization and a sandbox do not change the declared execution mode.
-  const coded = { ...input, logic: "export function normalize(state) { return state }" }
+  const coded = { ...direct, logic: "export function normalize(state) { return state }" }
   assert.deepEqual(compileOffstagePrompt({ stage: "record", input: coded }), compiled)
   assert.deepEqual(compileOffstagePrompt({ stage: "record", input: coded, sandbox }), compiled)
   assert.notDeepEqual(

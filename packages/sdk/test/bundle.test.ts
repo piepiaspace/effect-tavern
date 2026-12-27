@@ -62,7 +62,22 @@ test.each(Object.entries(modelFree))(
     )
     assert.deepEqual(drivers, [], `${subpath}: a model driver is bundled`)
     const bytes = built.outputs.reduce((total, output) => total + output.size, 0)
-    assert.ok(bytes < limit, `${subpath}: ${bytes} bytes, over ${limit}`)
+    // Prompt compilation now uses the same portable definitions, grant checks and Hat projection as live calls.
+    // Keep the previous ceiling on everything else, and account for the shared role compiler separately.
+    const roles = subpath.startsWith("./prompt")
+      ? Object.values(built.metafile?.outputs ?? {}).reduce(
+          (total, output) =>
+            total +
+            Object.entries(output.inputs).reduce(
+              (sum, [path, entry]) =>
+                sum + (/runtime\/src\/(agents\/|story-agents\.ts$)/.test(path) ? entry.bytesInOutput : 0),
+              0,
+            ),
+          0,
+        )
+      : 0
+    assert.ok(roles < 15_000, `${subpath}: role compiler weighs ${roles} bytes`)
+    assert.ok(bytes - roles < limit, `${subpath}: ${bytes - roles} bytes excluding roles, over ${limit}`)
   },
 )
 

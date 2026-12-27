@@ -19,6 +19,8 @@ import {
   createStorySession,
   createStoryStore,
   type CardInput,
+  type LocalStory,
+  type SessionCommand,
   type StoryEvent,
   type StorySession,
 } from "@effect-tavern/sdk/story"
@@ -34,6 +36,7 @@ const lighthouseCard = {
   title: "The Lighthouse",
   fiction: [{ id: "log", role: "system" as const, text: "The lighthouse keeper's log." }],
   greetings: [{ text: "The lantern turns above the surf." }],
+  views: [{ id: "counter", residency: "turn", html: "<div></div>" }],
   lore: [],
   guard: [],
   state: {
@@ -44,11 +47,14 @@ const lighthouseCard = {
 
 interface CapturedRequest {
   readonly stream?: boolean
+  readonly tools?: readonly { readonly function: { readonly name: string } }[]
   readonly messages: readonly { readonly role: string; readonly content: unknown }[]
 }
 
 /** An outside caller's local fetch-intercepted OpenAI-compatible model spec (zero internal provider/runtime imports). */
-const localModel = (reply: (request: CapturedRequest) => string): { model: ModelSpec; requests: CapturedRequest[] } => {
+const localModel = (
+  reply: (request: CapturedRequest) => string | { commit: object },
+): { model: ModelSpec; requests: CapturedRequest[] } => {
   const requests: CapturedRequest[] = []
   const model: ModelSpec = {
     url: "https://example.invalid/v1",
@@ -58,15 +64,29 @@ const localModel = (reply: (request: CapturedRequest) => string): { model: Model
       const bodyText = typeof init?.body === "string" ? init.body : "{}"
       const request = JSON.parse(bodyText) as CapturedRequest
       requests.push(request)
-      const text = reply(request)
-      const choice = { index: 0, finish_reason: "stop" }
+      const output = reply(request)
+      const message =
+        typeof output === "string"
+          ? { role: "assistant", content: output }
+          : {
+              role: "assistant",
+              tool_calls: [
+                {
+                  ...(request.stream && { index: 0 }),
+                  id: "call_" + requests.length,
+                  type: "function",
+                  function: { name: "commit", arguments: JSON.stringify(output.commit) },
+                },
+              ],
+            }
+      const choice = { index: 0, finish_reason: typeof output === "string" ? "stop" : "tool_calls" }
       if (!request.stream) {
         return Response.json({
           id: "a",
           model: "demo",
           created: 1,
           object: "chat.completion",
-          choices: [{ ...choice, message: { role: "assistant", content: text } }],
+          choices: [{ ...choice, message }],
         })
       }
       const chunk = {
@@ -74,7 +94,7 @@ const localModel = (reply: (request: CapturedRequest) => string): { model: Model
         model: "demo",
         created: 2,
         object: "chat.completion.chunk",
-        choices: [{ ...choice, delta: { role: "assistant", content: text } }],
+        choices: [{ ...choice, delta: message }],
       }
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
         headers: { "content-type": "text/event-stream" },
@@ -275,8 +295,11 @@ test("level 2: an app's memory: consolidated notes are written to the store and 
 })
 
 test("level 3: a story runs by commands over the app's own store, and goes on after a save", async () => {
+  let visits = 0
   const { model } = localModel((req) =>
-    req.stream ? "The keeper lifts the lamp." : JSON.stringify({ state: { visits: 1 }, events: [] }),
+    req.tools?.some((t) => t.function.name === "commit")
+      ? { commit: { state: { visits: ++visits }, events: [] } }
+      : "The keeper lifts the lamp.",
   )
   const story = {
     card: lighthouseCard,
@@ -295,6 +318,9 @@ test("level 3: a story runs by commands over the app's own store, and goes on af
   const landed = runs[1].flatMap((e) => (e.kind === "change" && e.node ? [e.node] : []))
   assert.ok(landed.length > 0)
   assert.equal(timeline.nodes.length, 2)
+  assert.equal(timeline.nodes[1].plan?.record, "agent")
+  assert.equal(timeline.nodes[1].stages?.record?.status, "committed", JSON.stringify(timeline.nodes[1].stages))
+  assert.deepEqual(timeline.nodes[1].state, { visits: 1 })
   // where the story stands, as the server's GET /nodes says it: a command's expectedRevision, and the story before it
   assert.deepEqual([typeof timeline.revision, typeof timeline.empty], ["string", "object"])
   // a second command while none runs, on a store opened again from its JSON: the story goes on from where it was
@@ -302,6 +328,63 @@ test("level 3: a story runs by commands over the app's own store, and goes on af
   assert.ok(!after.run.some((e) => e.kind === "error"))
   assert.equal(after.timeline.nodes.length, 3)
   assert.equal(after.timeline.head, after.timeline.nodes.at(-1)!.id)
+  assert.deepEqual(
+    after.timeline.nodes.map((n) => n.state),
+    [{ visits: 0 }, { visits: 1 }, { visits: 2 }],
+  )
+  assert.equal(visits, 2)
+})
+
+test("level 3: boolean stage overrides enable Record on a model without tools and persist its actual protocol", async () => {
+  const { model, requests } = localModel(() => JSON.stringify({ state: { visits: 1 } }))
+  const store = createStoryStore()
+  const session = await createStorySession({
+    card: { ...lighthouseCard, pipeline: { record: false } },
+    model: { ...model, capabilities: { tools: false } },
+    store,
+  })
+  try {
+    const command = { kind: "advance", prose: "The keeper lifts the lamp." } as const
+    await collectEvents(session, command)
+    await collectEvents(session, { ...command, stages: { record: true } })
+    const { nodes } = await session.timeline()
+    assert.deepEqual(
+      nodes.map((n) => n.plan?.record),
+      ["off", "direct"],
+    )
+    assert.deepEqual(
+      nodes.map((n) => n.state),
+      [{ visits: 0 }, { visits: 1 }],
+    )
+    assert.equal(requests.length, 1)
+    assert.equal(store.toJSON().log.nodes[1].commandStages?.record, true)
+  } finally {
+    await session.close()
+  }
+})
+
+test("level 3: story and card policies reject legacy modes and external MCP mounts", async () => {
+  const rejected = (e: unknown) => e instanceof TavernError && e.code === "rejected"
+  for (const raw of [{ record: "agent" }, { record: "direct" }, { externalMcp: [] }]) {
+    const policy = raw as unknown as LocalStory["policy"]
+    await assert.rejects(createStorySession({ card: lighthouseCard, policy }), rejected)
+    await assert.rejects(createStorySession({ card: { ...lighthouseCard, pipeline: policy } }), rejected)
+  }
+})
+
+test("level 3: commands reject legacy stage modes before the story changes", async () => {
+  const session = await createStorySession({ card: lighthouseCard })
+  try {
+    for (const record of ["agent", "direct"]) {
+      const command = { kind: "advance", prose: "A knock.", stages: { record } } as unknown as SessionCommand
+      const last = (await collectEvents(session, command)).at(-1)
+      assert.equal(last?.kind, "error")
+      assert.equal(last.code, "invalid-request")
+    }
+    assert.deepEqual((await session.timeline()).nodes, [])
+  } finally {
+    await session.close()
+  }
 })
 
 const roadCard = {

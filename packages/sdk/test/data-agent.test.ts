@@ -4,7 +4,7 @@ import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { consolidateDream, lookup } from "@effect-tavern/sdk/context"
 import { record } from "@effect-tavern/sdk/record"
 import { chat } from "../../runtime/test/cards/index.ts"
-import { sandbox } from "./support.ts"
+import { refusal, sandbox } from "./support.ts"
 
 const names = (call: FakeCall) => call.tools?.flatMap((t) => (t.type === "function" ? [t.name] : [])) ?? []
 const invoke = (name: string, input: Record<string, unknown>): FakeReply => ({ text: "", toolCalls: [{ name, input }] })
@@ -18,7 +18,7 @@ const stateSpec = {
   },
   initial: { sail: "whole", secret: "the captain lied" },
 }
-const task = { stateSpec, priorState: stateSpec.initial, scene, execution: "agent" as const }
+const task = { stateSpec, priorState: stateSpec.initial, scene }
 const turns = [{ id: 1, prose: "His ship sank." }]
 const notes = [{ key: "ship", summary: "ship", text: "The sail tore.", turnRefs: [1] }]
 const change = { notes: [{ key: "ship", summary: "wrecked", body: "The ship sank.", turnRefs: [1] }] }
@@ -51,16 +51,18 @@ test("lookup has no implicit history, repairs a forbidden selection and disclose
   assert.equal(calls, 3)
   assert.deepEqual(out.disclosures, [{ id: "sail", layer: 1 }])
 })
-test("record preflights a sparse draft and repairs a rejected commit without a sandbox", async () => {
+test("record defaults to a three-step loop, preflights a sparse draft and repairs a rejected commit without a sandbox", async () => {
   let calls = 0
   const out = await record({
     ...task,
     model: fake((o) => {
       assert.deepEqual(names(o), ["commit", "read_output", "state_diff", "state_read", "state_validate"])
+      assert.match(JSON.stringify(o.tools?.find((t) => t.name === "commit")), /"sail"/)
+      assert.doesNotMatch(JSON.stringify(o.tools?.find((t) => t.name === "state_validate")), /"sail"/)
       assert.doesNotMatch(JSON.stringify(o.prompt), /the captain lied/)
       if (++calls === 1) return invoke("state_validate", { state: { sail: "torn" } })
       if (calls === 2) {
-        assert.match(results(o), /valid/)
+        assert.match(results(o), /\bvalid\b/)
         return invoke("commit", { state: { sail: 123 } })
       }
       assert.match(results(o), /error-text/)
@@ -69,6 +71,19 @@ test("record preflights a sparse draft and repairs a rejected commit without a s
   })
   assert.equal(calls, 3)
   assert.deepEqual(out.patches, [{ op: "replace", path: "/sail", value: "torn" }])
+})
+test("record skips an empty state and never accepts plain text in place of a tool commit", async () => {
+  let calls = 0
+  const model = fake(() => {
+    calls++
+    return { text: JSON.stringify({ state: { sail: "torn" } }) }
+  })
+  const empty = { schema: { type: "object", properties: {}, additionalProperties: false }, initial: {} }
+  assert.deepEqual(await record({ stateSpec: empty, priorState: {}, scene, model }), { patches: [], events: [] })
+  assert.equal(calls, 0)
+  const failed = await refusal(record({ ...task, model }))
+  assert.match(failed.message, /did_not_commit/)
+  assert.equal(calls, 3)
 })
 test("record applies only a sandbox clone's visible changes", async () => {
   const out = await record({
