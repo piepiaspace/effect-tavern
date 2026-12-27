@@ -25,7 +25,7 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 - `tools`: Native tool calling (required for `agent` stages, `Hat` tool handshakes, and `deliver: "tool"`).
 - `structured`: Transport for `direct` structured outputs—native JSON Schema (`"schema"`), forced tool (`"tool"`), or JSON object mode with prompt schema (`"json"`).
-- `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits one continuation pass when `direct` text narration stops on `finishReason: "length"`.
+- `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits the continuation passes the role declares (Narrator: one) when `direct` text narration stops on `finishReason: "length"`.
 
 ## Agent roles and model inheritance
 
@@ -34,8 +34,18 @@ Set the model for a role in Settings → Agent or use `tavern agent list`, `tave
 - Narrator owns prose and polish and supplies the root model.
 - Worldkeeper follows Narrator for lookup, record, dream and side products with no explicit `agentRef`.
 - Tavern Author follows Narrator for Agent chat, workshop and diagnostics. A conversation can override the model. Playground uses a bare model with its own optional Hat and no tools.
-- Sweep follows Worldkeeper for titles and motifs. The dedicated decision service remains independent.
-- A role can bind its own model and effort. A new request reads current settings. An existing turn keeps its frozen execution plan.
+- Sweep follows Worldkeeper for titles and motifs. Motifs wear Worldkeeper's Hat; a title wears none. The dedicated decision service remains independent.
+- A role can bind its own model and effort. With no effort set, the model entry's own stands. A new request reads current settings. An existing turn keeps its frozen execution plan, side products with an `agentRef` included (`frozenPlan.products`).
+
+### The work contract
+
+Each work of a role declares what its requests are made of (`agents/definition.ts`), and every entry reads the same declaration: a story's turn, a capability over HTTP or MCP, `tavern capability`, the SDK, `prompt.preview`, the settings view and the offline compilers.
+
+- `prompt.parts` is the order of the request: `literal`, `knowledge`, `additions` (the player's own), `hat` slots, `delivery`, and `input` slots the work's compiler fills. Cache zones follow from where each part lands. A slot the compiler does not know is refused.
+- `packs` with `completion.exploration` turn the work into a loop when the model takes tools; otherwise it is one request. An explicit `execution: "agent"` also opens the packs the player left at their optional default.
+- `budget` (`activeMs`, `outputTokens`, `identicalToolSteps`) limits one request or the whole loop. The harness adds no cap to what a role declares.
+- `demands.needs` and `model.needs` refuse a model that cannot meet them before anything is sent.
+- A card's companion does `product` work alone. It answers its theater's schema, so it completes as `json` and declares none of its own; its `input` slots are `base`, `standing`, `reference`, `scene` and `task` (required), and the one Hat slot it can wear is `review.head`.
 
 ## Hat and continuation framing
 
@@ -46,7 +56,7 @@ The player selects a Hat on a role. `hat: { kind: "use", id }` selects a specifi
   - `narrate.head` — After `<standing_context>` and card `fiction`, before the head cache breakpoint and `transcript`.
   - `narrate.turn` — Immediately before this turn's player input.
   - `narrate.tail` — Last in the request, after `<writing_tail>` (an `assistant` entry here creates a prefill).
-  - `review.head` — After the harness framing and `<standing_context>` on every stage but `narrate` (`lookup`, `polish`, `record`, `theater`, `dream`, motifs), and after the instruction of a card-authoring call.
+  - `review.head` — After the harness framing and `<standing_context>` by default, on every stage but `narrate` (`lookup`, `polish`, `record`, `theater`, `dream`, motifs), and after the instruction of a card-authoring call.
     Each entry is a role message (`system | user | assistant`, optional `reasoning`) or a `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) sent as paired `tool-call` and `tool-result` parts.
 - **Tool delivery and `wrap: true` (`normalizeHatDelivery`):**
   - `deliver: "text"` (default) streams assistant text directly.
