@@ -43,8 +43,7 @@ const EXPECTED = ["story", "node", "call", "blob", "call_ref", "note_ref", "tool
 
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`
 
-export const openLibrary = (path: string, bytes: number): Opened => {
-  const db = connect(path)
+const readLibrary = (db: DatabaseSync, bytes: number): Opened => {
   const all = (sql: string, ...params: (string | number)[]): Obj[] => db.prepare(sql).all(...params)
   const one = (sql: string, ...params: (string | number)[]): Obj => all(sql, ...params)[0] ?? {}
 
@@ -213,5 +212,15 @@ export const openLibrary = (path: string, bytes: number): Opened => {
   return {
     about: { format: "library", version, bytes, facts: { userVersion: version, pages, absent, rows }, notes },
     tree,
+  }
+}
+
+export const openLibrary = (path: string, bytes: number): Opened => {
+  const db = connect(path)
+  try {
+    return readLibrary(db, bytes)
+  } catch (e) {
+    db.close()
+    throw e
   }
 }

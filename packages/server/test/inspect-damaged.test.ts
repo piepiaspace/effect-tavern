@@ -113,8 +113,8 @@ test("an old, partial or damaged backup is read by the keys it has", () =>
     const turn = (await asked(dir, old, "turn", "1")).result
     assert.deepEqual([turn.status, turn.prose.text, turn.attachments[0].text.text], ["truncated", "旧式正文", "信"])
 
-    // a parent that is gone, a loop, a head that is not there, an id twice
-    const nodes = [node(0, 9), node(1, 2), node(2, 1), node(2, 0), { text: "no id" }]
+    // a parent that is gone, a loop, a head that is not there, an id twice, a lone low surrogate at the start
+    const nodes = [node(0, 9, { reply: "\ude00渡口的灯" }), node(1, 2), node(2, 1), node(2, 0), { text: "no id" }]
     const tree = (await asked(dir, write("torn.json", { nodes, head: 77 }), "tree")).result
     assert.deepEqual(
       tree.nodes.map((n: { id: number }) => n.id),
@@ -122,6 +122,8 @@ test("an old, partial or damaged backup is read by the keys it has", () =>
     )
     assert.equal(tree.notes.length, 3)
     assert.match((await asked(dir, "torn.json")).result.notes[0], /^2 nodes have no id of their own/)
+    const [found] = (await asked(dir, "torn.json", "search", "渡口")).result.hits
+    assert.ok(found.matches[0].snippet.includes("渡口的灯"))
 
     // a backup whose tree is gone, and JSON of some other kind: their keys, and no more
     const hollow = (await asked(dir, write("hollow.json", { format: "effect-tavern/chat", chat: { id: 4 } }))).result

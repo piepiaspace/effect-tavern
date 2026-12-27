@@ -41,7 +41,7 @@ const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff
 const snippet = (text: string, start: number, length: number): string => {
   let from = Math.max(0, start - BEFORE)
   let to = Math.min(text.length, start + length + AFTER)
-  if (isLow(text.charCodeAt(from))) from--
+  if (from > 0 && isLow(text.charCodeAt(from))) from--
   if (to < text.length && isLow(text.charCodeAt(to))) to++
   const line = text.slice(from, to).replace(/\s+/g, " ").trim()
   return `${from ? "…" : ""}${line}${to < text.length ? "…" : ""}`
