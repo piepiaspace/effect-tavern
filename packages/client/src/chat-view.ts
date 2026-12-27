@@ -43,7 +43,7 @@ const snapshotRows = (run: ChatRunSnapshot | undefined, names: Names): readonly 
         },
         {
           key: "system",
-          label: run.mode === "agent" ? "chat.set.agentPrompt" : "chat.set.system",
+          label: run.mode === "agent" ? "agents.part.additions" : "chat.set.system",
           value: run.hasSystemPrompt ? (run.systemPromptPreview ?? run.systemPromptHash ?? "✓") : "",
         },
         { key: "hat", label: "chat.set.hat", value: run.hat ? (names("hat", run.hat) ?? run.hat) : "" },

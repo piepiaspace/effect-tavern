@@ -32,6 +32,7 @@ import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage, type PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   APP_DEFAULT_RECENT_TOKENS,
+  budgetRevision,
   type WindowBudget,
   type WindowSetting,
   type WindowView,
@@ -724,8 +725,8 @@ const tree = (world: World) => {
     },
     ({ set }) =>
       hosted(async (host, c) => {
-        if (Option.isSome(set)) await host.setBudget(set.value)
-        const view = await host.budget()
+        const held = await host.budget()
+        const view = Option.isSome(set) ? await host.setBudget(set.value, budgetRevision(held)) : held
         out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
       }),
   ).pipe(

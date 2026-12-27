@@ -163,7 +163,10 @@ describe("agent settings under admin scope", () => {
     externalMcp: [{ serverId, tools: ["read"] }],
   } as const satisfies AgentDelta
   const setup = (delta: AgentDelta) => {
-    const host = settingsHost({ agents: { [target.id]: delta } })
+    const host = settingsHost({
+      agents: { [target.id]: delta },
+      externalTools: { archive: ["read", "publish", "search"], other: ["read"] },
+    })
     const admin: CallContext = {
       surface: "chat",
       authority: { kind: "scope", scope: Effect.succeed("admin") },

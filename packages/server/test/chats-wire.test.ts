@@ -558,7 +558,7 @@ const items = [
   { id: "what", question: "What else?", options: [], placeholder: "Your idea" },
 ]
 
-test("CLI answers choices and enables auto-apply before the next write, preserving step and wait facts", () =>
+test("CLI answers choices and each write in turn, preserving step and wait facts", () =>
   withTempDir("chat-ask-", async (dir) => {
     stamped.length = 0
     const { lib, asked } = opened(dir, (_, n) =>
@@ -601,24 +601,20 @@ test("CLI answers choices and enables auto-apply before the next write, preservi
       assert.equal(await answer(ask, JSON.stringify(choice)), true)
       const next = await s.until("ask")
       assert.equal(next.question.kind, "approval")
-      const always = { kind: "approval", approve: true, enableAutoApply: true }
-      assert.equal(await answer(next.ask, JSON.stringify(always)), true)
-      while (await s.next())
-        if (s.seen.at(-1)?.kind === "ask") {
-          lib.chats.stop(id)
-          assert.fail("auto-apply did not take effect")
-        }
+      assert.equal(await answer(next.ask, "yes"), true)
+      const last = await s.until("ask")
+      assert.equal(last.question.toolCallId, "stamp2")
+      assert.equal(await answer(last.ask, "yes"), true)
+      await s.rest()
       assert.deepEqual(stamped, ["1", "2"])
       assert.match(JSON.stringify(asked[1].prompt), /星空/)
       const view = (await (await fetch(base + "/chats/" + id)).json()) as ChatView
-      assert.equal(view.settings.autoApply, true)
       const t = view.nodes[0]
       assert.deepEqual(t.input, input)
       const calls = t.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
       assert.deepEqual(calls[0].output, { storage: "inline", value: choice })
-      assert.ok(calls[0].waitMs && calls[1].waitMs)
-      assert.equal(calls[2].waitMs, undefined)
-      assert.equal(t.stats?.waitMs, calls[0].waitMs + calls[1].waitMs)
+      assert.ok(calls[0].waitMs && calls[1].waitMs && calls[2].waitMs)
+      assert.equal(t.stats?.waitMs, calls[0].waitMs + calls[1].waitMs + calls[2].waitMs)
       const steps = s.seen.filter((f) => f.kind === "step-end")
       assert.deepEqual(
         steps.map((f) => [f.step, f.finishReason]),

@@ -405,8 +405,8 @@ test("silent until the host is up; the banner without a model; a host that could
     "Effect Tavern dev",
     "  地址  http://127.0.0.1:7777",
     "  数据  /srv/tavern",
-    "  模型  还没有选默认模型",
-    "    > 到「设置」的「默认模型」里选一个模型。",
+    "  模型  还没有给主笔选模型",
+    "    > 到「设置」的「Agent」里选一个模型。",
     "  停止  Ctrl+C",
     "",
   ])

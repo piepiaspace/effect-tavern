@@ -136,7 +136,7 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
   }
 })
 
-test("agent asks despite autoApply, stores short image/audio URIs and releases the last owner's bytes", () =>
+test("an admin Author still asks before an untrusted server, stores short image/audio URIs and releases the last owner's bytes", () =>
   withTempDir("mcp-media-", async (dir) => {
     const image = new Uint8Array([137, 80, 78, 71])
     const hash = hashBytes(image)
@@ -164,11 +164,11 @@ test("agent asks despite autoApply, stores short image/audio URIs and releases t
       await withServer(lib, async (base) => {
         const saved = await post(base + "/external-mcp/lab", { url: remote.url, name: "Lab" }, "PUT")
         assert.ok(saved.ok, await saved.text())
-        lib.agents.set("builtin:author", { externalMcp: mount("draw") })
+        lib.agents.set("builtin:author", { permission: "admin", externalMcp: mount("draw") })
         const s = sse(
           await post(base + "/chats?answers=1", {
             input: { text: "draw" },
-            settings: { mode: "agent", autoApply: true },
+            settings: { mode: "agent" },
           }),
         )
         const { runId } = await s.until("run")
@@ -461,9 +461,9 @@ test("a refresh cannot broaden a role grant, and a call without an owner keeps t
     lib.agents.set("builtin:author", { ...role.delta, effort: "low" }, role.revision)
     assert.deepEqual(grants(), mount("photo"))
     assert.deepEqual(port.offer(), [])
-    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo", "unknown") }), /Unknown tool/)
+    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo", "unknown") }), /lists no tool/)
     lib.agents.set("builtin:author", {})
-    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo") }), /Unknown tool/)
+    assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo") }), /lists no tool/)
     assert.equal((await Effect.runPromise(Effect.flip(photo.call({}, "revoked")))).code, "unavailable")
     assert.equal(remote.of("tools/call").length, 1)
   } finally {

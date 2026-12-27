@@ -15,6 +15,7 @@ import { Composer } from "../src/composer.tsx"
 import { composition, emptyDraft, queued, updateComposition } from "../src/composition.ts"
 import { AppToasts } from "../src/toast.tsx"
 import { Home } from "../src/home.tsx"
+import { EFFORTS } from "../src/effort.ts"
 import { t } from "../src/i18n.ts"
 import { NARRATOR } from "../src/agents.ts"
 import { agents, cards, providers, stories } from "../src/library.ts"
@@ -288,17 +289,10 @@ runBrowserFixture(async ({ check, post }) => {
   check($$(".chip.ref").length === 1, "the reference is tied to no place in the line")
   await type("/")
   check(await until(() => rows().includes(t("composer.switchModel"))), `/ lists what it can do: ${rows().join(", ")}`)
-  await type("/high")
-  await until(() => rows().length === 1)
-  await key({ key: "Enter" })
-  check(line().value === "" && $$(".composer .tool-face.set").length === 1, "an effort picked shows in the foot")
-  await type("/auto")
-  await until(() => rows().length === 1)
-  await key({ key: "Enter" })
-  check($$(".composer .tool-face.set").length === 2, "so does auto-apply")
-  named(t("composer.autoApplyOff"))!.click()
-  await quiet()
-  check($$(".composer .tool-face.set").length === 1, "whose own key turns it off")
+  check(
+    !$(".composer .tool-face.set") && !rows().some((r) => EFFORTS.some(([, key]) => r.includes(t(key)))),
+    "how hard it thinks is its role's, not the line's",
+  )
 
   // The model menu uses the shared Menu + createSelectController, opened via trigger or `/model`.
   await type("/model")

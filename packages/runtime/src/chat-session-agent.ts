@@ -15,9 +15,9 @@ import {
 } from "./agent-core/index.ts"
 import { messageSourceOf } from "./agent-core/provenance.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
-import { chatAllows, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import { chatAllows, chatAuthor, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
 import { ChatQuestion, type ChatRunView, type ChatStreamEvent } from "./chat-protocol.ts"
-import type { ChatSettings, ChatTurn, ChatTurnStatus } from "./chat.ts"
+import type { ChatTurn, ChatTurnStatus } from "./chat.ts"
 import type { ChatStore } from "./chat-store.ts"
 import { NodeId, ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
@@ -43,7 +43,6 @@ type Prepared = {
   }
   readonly sessionId?: string
   readonly options: CallOptions
-  readonly settings: ChatSettings
   readonly ops: readonly GuardedOp<unknown>[]
   readonly foreign: readonly import("./external-mcp.ts").ForeignTool[]
   readonly grant?: import("./chat.ts").ChatIncidentGrant
@@ -73,8 +72,6 @@ export const runChatAgent = (spec: {
   readonly now: (abortedMessage?: string) => ChatTurn
   readonly suspendNow: (waitingIds: ReadonlySet<string>) => ChatTurn
   readonly view: () => ChatRunView
-  readonly settings: () => ChatSettings
-  readonly patchSettings: (patch: import("./chat.ts").ChatSettingsPatch) => unknown
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
 }): Effect.Effect<void, unknown> =>
   Effect.gen(function* () {
@@ -102,14 +99,10 @@ export const runChatAgent = (spec: {
       hasCheckpoint = false
       return null
     }
-    const liveScope = () => {
-      const current = spec.settings()
-      if (current.mode !== "agent") return "readonly"
-      return catalog?.author?.().delta.permission ?? (current.autoApply ? "admin" : "workspace")
-    }
+    // The role's permission as it stands at each call: lowered between two steps, it binds the second.
+    const liveScope = () => chatAuthor(catalog).permission
     const tools: Readonly<Record<string, AgentTool>> = p.node.run?.activeTools?.length
       ? yield* chatAgentTools({
-          enableAutoApply: () => spec.patchSettings({ autoApply: true }),
           foreign: p.foreign,
           ask: p.node.run.activeTools.includes("ask_user"),
           lease,

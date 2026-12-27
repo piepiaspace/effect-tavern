@@ -1802,7 +1802,7 @@ const run = async () => {
       askHost.querySelector<HTMLInputElement>(".chat-ask .deny-feedback")?.value === "Use a safer alternative.",
     `approval feedback is named and editable: ${JSON.stringify(feedbackSet)}`,
   )
-  for (const label of ["chat.mode.agent", "chat.deny", "chat.approveAll", "chat.approve"] as const)
+  for (const label of ["chat.mode.agent", "chat.deny", "chat.approve"] as const)
     check(
       agent.snapshot().some((e) => e.label === t(label) && e.actions.includes("press")),
       `${label} answers the bridge`,

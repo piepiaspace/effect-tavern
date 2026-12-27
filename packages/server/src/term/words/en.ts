@@ -1,11 +1,11 @@
 // The terminal's words for every failure in English, the same codes as zh-CN.ts (the source) saying the same thing.
-// Places are the client's own words (client src/locales/en.ts: Settings, Providers, Default model, Cards, API URL,
+// Places are the client's own words (client src/locales/en.ts: Settings, Providers, Agents, Cards, API URL,
 // API key, Network proxy, Context window).
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { gateLines, mb, said, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "In Settings, under Providers,"
-const ROUTING = "in Settings, under Default model"
+const AGENTS = "in Settings, under Agents"
 const channelName = (c?: string) => (c === "docker" ? "its Docker image" : "Homebrew")
 const channelNext = (c?: string) =>
   c === "docker"
@@ -22,15 +22,15 @@ const url =
 export const en: Table = {
   "provider-missing": () => ({
     what: "The chosen provider no longer exists",
-    next: `Pick a model again ${ROUTING}.`,
+    next: `Pick a model again ${AGENTS}.`,
   }),
   "provider-disabled": () => ({
     what: "The chosen provider is switched off",
-    next: `${PROVIDERS} switch it on, or pick another one ${ROUTING}.`,
+    next: `${PROVIDERS} switch it on, or pick another one ${AGENTS}.`,
   }),
   "provider-no-model": () => ({
     what: "The chosen model is not in that provider's list",
-    next: `Pick a model again ${ROUTING}.`,
+    next: `Pick a model again ${AGENTS}.`,
   }),
   "provider-no-endpoint": () => ({
     what: "The provider has no API URL yet",
@@ -45,7 +45,7 @@ export const en: Table = {
   "url-query": url("An address cannot contain a query string."),
   "url-operation": url("It is a full endpoint, so exact prefix must be on."),
   "url-origin": url("The default path takes a bare domain only."),
-  "no-model": () => ({ what: "No default model is chosen yet", next: `Pick a model ${ROUTING}.` }),
+  "no-model": () => ({ what: "Narrator has no model yet", next: `Pick a model ${AGENTS}.` }),
   busy: () => ({
     what: "This story is still writing its last turn",
     next: "Wait for it to finish, or stop it, then send.",
@@ -58,7 +58,7 @@ export const en: Table = {
   "protocol-conflict": (f) => ({
     what: "This model cannot take the request as it is set up",
     why: f.message,
-    next: "For an agent stage, choose a model with tools or set the stage to direct. Check the template and sampling settings too.",
+    next: `Pick a model that supports what it needs ${AGENTS}, or check the template and sampling settings.`,
   }),
   "port-in-use": (f) => ({
     what: f.port ? `Port ${f.port} is already in use` : "The port is already in use",

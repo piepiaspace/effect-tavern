@@ -7,7 +7,7 @@ import type { IncidentEvidence } from "@effect-tavern/runtime/src/catalog/eviden
 import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import { test } from "vite-plus/test"
 import { AUTHOR, NARRATOR } from "../src/agents.ts"
-import { blockedBy } from "../src/chat-connection.ts"
+import { blockedBy, inheritedHere } from "../src/chat-connection.ts"
 import { rolesOn } from "./fixtures.ts"
 
 const [relay, other] = [ProviderId.make("relay"), ProviderId.make("other")]
@@ -52,6 +52,15 @@ test("a connection that refused the story outright is not asked again; one that 
   assert.deepEqual(under({ code: "upstream", status: 401, message: "bad key" }), providers)
   assert.deepEqual(under({ code: "upstream", message: "socket closed" }), providers)
   for (const status of [400, 429, 500]) assert.equal(under({ code: "upstream", status, message: "" }), undefined)
+})
+
+test("Playground borrows the narrator's model at that model's own effort; Agent thinks as hard as Author is set to", () => {
+  const pair = { provider: relay, model }
+  const roles = rolesOn({ [NARRATOR]: { model: pair, effort: "high" }, [AUTHOR]: { effort: "max" } })
+  const listed = (effort?: "low") => [entry(relay, { models: [{ id: model, ...(effort && { effort }) }] })]
+  assert.deepEqual(inheritedHere({}, roles, listed("low")), { model: pair, effort: "low" })
+  assert.deepEqual(inheritedHere({}, roles, listed()), { model: pair })
+  assert.deepEqual(inheritedHere({ mode: "agent" }, roles, listed("low")), { model: pair, effort: "max" })
 })
 
 test("the conversation's own model answers for itself, whatever another connection did", () => {

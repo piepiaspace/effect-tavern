@@ -38,7 +38,7 @@ test("widths: CJK is two cells, escapes none; wrap breaks between words and wide
   assert.equal(width("故事3 ✓✗"), 8)
   assert.equal(width("\x1b[2mab\x1b[22m"), 2)
   assert.deepEqual(wrap("one two three", 7), ["one two", "three"])
-  assert.deepEqual(wrap("到「设置」的「默认模型」里", 16), ["到「设置」的", "「默认模型」里"])
+  assert.deepEqual(wrap("到「设置」的「决策模型」里", 16), ["到「设置」的", "「决策模型」里"])
   assert.deepEqual(wrap("服务商，好。", 6), ["服务", "商，", "好。"]) // a closing mark never starts a line
   assert.deepEqual(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"])
   assert.equal(clip("abcdefghijkl", 8), "abcde...")

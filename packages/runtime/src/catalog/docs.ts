@@ -2,7 +2,7 @@
 import { Effect, Schema } from "effect"
 import { foldAscii, snippetAt } from "../context-engine/evidence.ts"
 import { Rejected } from "../rejected.ts"
-import { defineOp } from "./op.ts"
+import { defineOp, type OpContext } from "./op.ts"
 
 export interface DocSection {
   readonly anchor: string
@@ -133,6 +133,9 @@ export const snippet = (text: string, query: string, width = 160): string => {
 // Following a known skill link needs only the module. Segment and rank the manual on the first search.
 const corpus = Effect.promise(async () => (await import("./docs-corpus.ts")).PAGES)
 let loaded: Index | undefined
+/** The pages this call may see: a role reads none it has switched off, in a script no more than by hand. */
+const visible = (pages: readonly DocPage[], { withheldDocs }: OpContext) =>
+  withheldDocs?.size ? pages.filter((p) => !withheldDocs.has(p.id)) : pages
 
 const READ_CHARS = 12_000
 
@@ -159,9 +162,10 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: ({ query, limit = 5 }) =>
+  run: ({ query, limit = 5 }, { withheldDocs }) =>
     Effect.map(corpus, (pages) => ({
       hits: rank((loaded ??= indexOf(pages)), query)
+        .filter(({ entry }) => !withheldDocs?.has(entry.page.id))
         .slice(0, limit)
         .map(({ entry, score }) => ({
           id: entry.id,
@@ -190,10 +194,10 @@ export const docsReadOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: ({ id, offset = 0 }) =>
+  run: ({ id, offset = 0 }, ctx) =>
     Effect.flatMap(corpus, (pages) => {
       const [pageId, anchor] = id.split("#")
-      const page = pages.find((p) => p.id === pageId)
+      const page = visible(pages, ctx).find((p) => p.id === pageId)
       const section = anchor === undefined ? undefined : page?.sections.find((s) => s.anchor === anchor)
       if (!page || (anchor !== undefined && !section))
         return Effect.fail(
@@ -229,9 +233,9 @@ export const docsListOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: () =>
+  run: (_, ctx) =>
     Effect.map(corpus, (pages) => ({
-      pages: pages.map((p) => ({
+      pages: visible(pages, ctx).map((p) => ({
         id: p.id,
         title: p.title,
         ...(p.description && { description: p.description }),

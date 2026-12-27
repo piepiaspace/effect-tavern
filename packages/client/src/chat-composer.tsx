@@ -165,11 +165,8 @@ export const ChatComposer = (props: {
             {(on) => (
               <PromptMenu
                 editor={on()}
-                autoApply={!!settings().autoApply}
                 onRef={(ref) => editBox({ refs: withRef(registry.get(box).refs, ref) })}
                 onModel={() => requestAnimationFrame(() => void models.open())}
-                onEffort={(effort) => patch({ effort })}
-                onAutoApply={(autoApply) => patch({ autoApply })}
               />
             )}
           </Show>

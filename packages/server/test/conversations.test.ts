@@ -294,7 +294,7 @@ it.prop(
   },
 )
 
-test("v36 tool chats keep their instructions and only existing settings admins retain unattended writes", () =>
+test("v36 tool chats become Agent chats, their one instruction Author's and no old scope Author's permission", () =>
   withTempDir("tavern-v37-", (dir) => {
     const file = join(dir, "t.db")
     open(file).close()
@@ -316,14 +316,9 @@ test("v36 tool chats keep their instructions and only existing settings admins r
           .list()
           .reverse()
           .map((row) => row.settings),
-        [
-          { systemPrompt: "plain" },
-          { mode: "agent", agentPrompt: "guide", effort: "high" },
-          { mode: "agent" },
-          { mode: "agent", autoApply: true },
-          { mode: "agent" },
-        ],
+        [{ systemPrompt: "plain" }, { mode: "agent" }, { mode: "agent" }, { mode: "agent" }, { mode: "agent" }],
       )
+      assert.deepEqual(data.agents.list(), { "builtin:author": { userAdditions: "guide" } })
     } finally {
       data.close()
     }

@@ -26,50 +26,27 @@ test("chat CLI opens, continues and removes one conversation and validates answe
         .split("\n")
         .map((line) => JSON.parse(line))
     }
-    const opened = await ok(
-      "new",
-      "--mode",
-      "agent",
-      "--agent-prompt",
-      "brief",
-      "--auto-apply",
-      "--temperature",
-      "0",
-      "--top-p",
-      "0.5",
-      "--max-output-tokens",
-      "1024",
-      "--window",
-      "8192",
-      "hello",
-    )
+    const opened = await ok("new", "--mode", "agent", "--window", "8192", "hello")
     const id = opened.find((frame) => frame.kind === "created").conversation
-    assert.deepEqual((await ok("settings", String(id)))[0].settings, {
-      mode: "agent",
-      agentPrompt: "brief",
-      autoApply: true,
-      sampling: { temperature: 0, topP: 0.5, maxOutputTokens: 1024 },
-      window: { ceiling: 8192 },
-    })
+    assert.deepEqual((await ok("settings", String(id)))[0].settings, { mode: "agent", window: { ceiling: 8192 } })
     assert.notEqual((await chat("settings", String(id), "mode=playground")).code, 0)
+    assert.deepEqual((await ok("settings", String(id), "window=default"))[0].settings, { mode: "agent" })
+    // what an Agent chat does not take is refused, not dropped
+    for (const refused of [
+      await chat("settings", String(id), "effort=high"),
+      await chat("new", "--mode", "agent", "--top-p", "0.5", "hi"),
+    ])
+      assert.match(refused.err, /takes model and window.*tavern agent set builtin:author/)
+    const play = await ok("new", "--temperature", "0", "--top-p", "0.5", "--max-output-tokens", "1024", "hello")
+    const playId = String(play.find((frame) => frame.kind === "created").conversation)
+    assert.deepEqual((await ok("settings", playId))[0].settings, {
+      sampling: { temperature: 0, topP: 0.5, maxOutputTokens: 1024 },
+    })
     assert.deepEqual(
-      (
-        await ok(
-          "settings",
-          String(id),
-          "agent-prompt=shorter",
-          "auto-apply=false",
-          "temperature=0.4",
-          "max-output-tokens=default",
-          "window=default",
-        )
-      )[0].settings,
-      {
-        mode: "agent",
-        sampling: { temperature: 0.4, topP: 0.5 },
-        agentPrompt: "shorter",
-      },
+      (await ok("settings", playId, "system=shorter", "temperature=0.4", "max-output-tokens=default"))[0].settings,
+      { systemPrompt: "shorter", sampling: { temperature: 0.4, topP: 0.5 } },
     )
+    await ok("remove", playId)
     assert.notEqual((await chat("settings", String(id), "top-p=2")).code, 0)
     await ok("send", String(id), "again")
     const [rows] = await ok("list")
@@ -81,6 +58,18 @@ test("chat CLI opens, continues and removes one conversation and validates answe
     await ok("remove", String(id))
     assert.deepEqual(await ok("list"), [[]])
   }))
+
+test("a terminal approval takes one call at a time", async () => {
+  const q = { kind: "approval", toolCallId: "a", op: "x", title: "X", because: "mutatesAsset", input: {} } as const
+  const typed = (line: string) =>
+    terminalAnswer(
+      q,
+      async () => line,
+      () => {},
+    )
+  assert.deepEqual(await typed("y"), { kind: "approval", approve: true })
+  assert.deepEqual(await typed("auto"), { kind: "approval", approve: false })
+})
 
 test("terminal questions retry invalid choices and support multi-select, free text and dismissal", async () => {
   const options = [

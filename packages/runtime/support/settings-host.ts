@@ -6,8 +6,7 @@
 // setting (the settings page), which leaves no receipt.
 import { Effect, type Schema } from "effect"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { BUILTIN_AGENTS } from "../src/agents/builtin.ts"
-import type { AgentDeltas } from "../src/agents/definition.ts"
+import { BUILTIN_AGENTS, deltaProblems, resolveAgents, type AgentDeltas } from "../src/agents/index.ts"
 import type { ObjectId } from "../src/ids.ts"
 import { normalizedAsset } from "../src/storage.ts"
 import { snapshotHash, type MutationReceipt, type TargetRef } from "../src/catalog/receipt.ts"
@@ -35,6 +34,8 @@ export interface SettingsSeed {
   readonly packs?: readonly Json[]
   readonly personas?: readonly Json[]
   readonly cards?: readonly Json[]
+  /** The MCP servers a role may be granted, each with the tools it lists. */
+  readonly externalTools?: Readonly<Record<string, readonly string[]>>
 }
 
 export const settingsHost = (seed: SettingsSeed = {}) => {
@@ -71,6 +72,14 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
   }
   const keep = (value: Json) => blobs.set(snapshotHash(value), value)
   const ports: WritePorts = {
+    roleProblems: (id, delta) =>
+      Effect.sync(() =>
+        deltaProblems(resolveAgents(Object.fromEntries(agents))[id], delta, {
+          models: (provider) => (tables.provider.get(provider) as Provider | undefined)?.models.map((m) => m.id),
+          hat: (hat) => tables.hat.has(hat),
+          externalTools: (server) => seed.externalTools?.[server],
+        }),
+      ),
     targets: {
       read: (t) => Effect.sync(() => state(t)),
       list: (kind: ListedKind) =>

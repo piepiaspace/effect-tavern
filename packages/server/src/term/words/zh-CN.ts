@@ -1,11 +1,11 @@
 // The terminal's words for every failure, the source (Chinese). en.ts says the same under the same codes. Next steps
-// name the client's own places by its own words (client src/locales/zh-CN.ts: 设置, 模型服务, 默认模型, 卡片,
+// name the client's own places by its own words (client src/locales/zh-CN.ts: 设置, 模型服务, Agent, 卡片,
 // API 地址, API 密钥, 网络代理, 上下文上限).
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { gateLines, mb, said, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "「设置」的「模型服务」"
-const ROUTING = "「设置」的「默认模型」"
+const AGENTS = "「设置」的「Agent」"
 const channelName = (c?: string) => (c === "docker" ? "Docker" : "Homebrew")
 const channelNext = (c?: string) =>
   c === "docker"
@@ -20,12 +20,12 @@ const url =
   })
 
 export const zh: Table = {
-  "provider-missing": () => ({ what: "选中的服务商已经不在了", next: `到${ROUTING}里重新选一个模型。` }),
+  "provider-missing": () => ({ what: "选中的服务商已经不在了", next: `到${AGENTS}里重新选一个模型。` }),
   "provider-disabled": () => ({
     what: "选中的服务商已停用",
-    next: `到${PROVIDERS}里启用它；或到${ROUTING}里换一个。`,
+    next: `到${PROVIDERS}里启用它；或到${AGENTS}里换一个。`,
   }),
-  "provider-no-model": () => ({ what: "服务商里没有选中的模型", next: `到${ROUTING}里重新选一个模型。` }),
+  "provider-no-model": () => ({ what: "服务商里没有选中的模型", next: `到${AGENTS}里重新选一个模型。` }),
   "provider-no-endpoint": () => ({ what: "服务商还没有填 API 地址", next: `到${PROVIDERS}里填上 API 地址。` }),
   "provider-no-key": () => ({ what: "服务商还没有填密钥", next: `到${PROVIDERS}里填上 API 密钥。` }),
   "url-empty": url("地址是空的。"),
@@ -37,7 +37,7 @@ export const zh: Table = {
   "url-operation": url("这是完整端点，须开启精确前缀。"),
   "url-origin": url("默认路径只接受裸域名。"),
   // the server's own
-  "no-model": () => ({ what: "还没有选默认模型", next: `到${ROUTING}里选一个模型。` }),
+  "no-model": () => ({ what: "还没有给主笔选模型", next: `到${AGENTS}里选一个模型。` }),
   busy: () => ({ what: "这个故事还在写上一轮", next: "等它写完，或先停止，再发送。" }),
   "stale-revision": () => ({
     what: "这个故事在你决定之后已经变了",
@@ -47,7 +47,7 @@ export const zh: Table = {
   "protocol-conflict": (f) => ({
     what: "这个模型接不了按现在设置发出的请求",
     why: f.message,
-    next: "Agent 阶段请选支持工具的模型，或把该阶段改为 direct。也可检查模板和采样设置。",
+    next: `到${AGENTS}里换一个支持所需功能的模型，或检查模板和采样设置。`,
   }),
   "port-in-use": (f) => ({
     what: f.port ? `端口 ${f.port} 已被占用` : "端口已被占用",

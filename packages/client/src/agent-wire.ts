@@ -1,7 +1,7 @@
 // The agent roles' own writes (#380), the recent transcript's ceiling, and what a role is told. The reads every settings
 // write shares stay in wire.ts, which these report to: a role's model or a new ceiling changes what a story runs on.
 import type { AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
-import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
+import { budgetRevision } from "@effect-tavern/runtime/src/budget.ts"
 import { writes } from "./asset-writes.ts"
 import { registry } from "./atom.ts"
 import { agents, budget } from "./library.ts"
@@ -23,8 +23,8 @@ export const putBudget = (ceiling: number | null): Promise<void> =>
   writes.budget.run("budget", async () => {
     const held = registry.get(budget) ?? (await req("GET /budget"))
     if (held.ceiling === ceiling) return registry.set(budget, held)
-    const rev = revisionHash(held.from === "install" ? { ceiling: held.ceiling } : {})
-    registry.set(budget, await stage.wrote(req("PUT /budget", { payload: { budget: { ceiling }, rev } })))
+    const payload = { budget: { ceiling }, rev: budgetRevision(held) }
+    registry.set(budget, await stage.wrote(req("PUT /budget", { payload })))
   })
 /** What a role is told, as a request of it is assembled (the server's own assembly, never drawn up here). */
 export const fetchInstructions = (id: string, work: string | undefined, signal?: AbortSignal) =>

@@ -33,6 +33,7 @@ const capOf = (n: number | undefined) => (n !== undefined && Number.isInteger(n)
 /** Resolved run settings frozen onto a new node. */
 export const runSnapshot = (
   s: ChatSettings,
+  instructions: string | undefined,
   pair: ChatModelPair,
   model: Pick<Model, "effort" | "maxOutputTokens" | "format">,
   hat: Hat | undefined,
@@ -41,8 +42,7 @@ export const runSnapshot = (
   toolSurfaceFingerprint?: ObjectId,
   externalMcp?: ChatRunSnapshot["externalMcp"],
 ): ChatRunSnapshot => {
-  const userPrompt = s.mode === "agent" ? s.agentPrompt : s.systemPrompt
-  const prompt = userPrompt?.trim() ? userPrompt : undefined
+  const prompt = instructions?.trim() ? instructions : undefined
   const long = prompt !== undefined && utf8ToBytes(prompt).length > SYSTEM_PROMPT_INLINE_BYTES
   const hash = long ? hashUtf8(wellFormed(prompt)) : undefined
   if (hash) blobs.set(hash, wellFormed(prompt!))
@@ -54,7 +54,6 @@ export const runSnapshot = (
     model: pair.model,
     format: model.format,
     mode: s.mode ?? "playground",
-    ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
     ...(externalMcp?.length && { externalMcp }),
     ...(s.pack && { pack: s.pack }),
     ...(hat && { hat: hat.id }),

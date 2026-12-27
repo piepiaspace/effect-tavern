@@ -322,8 +322,6 @@ export const makeChatSession = ({
         now,
         suspendNow,
         view: () => view,
-        settings: () => settings,
-        patchSettings,
         ...(resumeInvocation && { resume: resumeInvocation }),
       }).pipe(
         Effect.ensuring(
@@ -403,8 +401,8 @@ export const makeChatSession = ({
     }
   }
 
-  /** The Run settings edited a setting at a time, outside any run or between a run's steps: a run's frozen snapshot stays
-   *  its own, but its next tool call reads the scope as it stands now; the next run reads the rest. */
+  /** The Run settings edited a setting at a time, during a run too: a run keeps its frozen snapshot, the next one reads
+   *  them. */
   const patchSettings = (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
     checkRevision(clock.now(), expectedRevision)
     settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))

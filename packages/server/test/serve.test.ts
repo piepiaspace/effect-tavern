@@ -1187,7 +1187,7 @@ test("The app on one port: /api is the session with the prefix stripped", async 
 })
 
 // A tavern with no assigned or environment model still answers GET /nodes (the fold reads no model); the first line
-// it is sent fails with the code the client links to Settings → 默认模型 by (issue #61); a pair on a disabled provider
+// it is sent fails with the code the client links to Settings → Agent by (issue #61); a pair on a disabled provider
 // with the code it links to Settings → 服务商 by (#189).
 test("A tavern with no assigned or environment model still answers GET /nodes (the fold reads no model)", async () => {
   const t = tavern({ data: stocked(open(":memory:"), chat) })

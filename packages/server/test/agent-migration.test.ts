@@ -56,7 +56,6 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
     {
       "builtin:narrator": { model: pair("same"), hat: hat("main") },
       "builtin:worldkeeper": { hat: hat("second") },
-      "builtin:author": { model: pair("same") },
     },
   )
   assert.deepEqual(migrate({ hat: "main", secondaryHat: null, stages: {}, stageHats: { narrate: null } }), {
@@ -64,6 +63,44 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
     "builtin:worldkeeper": { hat: { kind: "none" } },
   })
   assert.deepEqual(migrate({ budget: { ceiling: null }, stageHats: { record: "dormant" } }), {})
+})
+
+test("v48 gives Author the instruction every Agent chat shares, drops ones that differ, and raises no permission", () => {
+  const model = pair("own")
+  const window = { ceiling: 8000 }
+  const migrate = (...prompts: (string | undefined)[]) => {
+    const db = new Database(":memory:")
+    try {
+      upgrade(db, 0)
+      asV47(db)
+      const add = (chat: object) =>
+        db.query("insert into story(kind,chat,updated) values ('chat',?,1)").run(JSON.stringify(chat))
+      for (const agentPrompt of prompts)
+        add({
+          mode: "agent",
+          model,
+          window,
+          autoApply: true,
+          effort: "high",
+          sampling: { temperature: 1 },
+          externalMcp: ["lab"],
+          ...(agentPrompt && { agentPrompt }),
+        })
+      const play = { systemPrompt: "play", effort: "low", sampling: { topP: 0.5 } }
+      add({ ...play, agentPrompt: "left behind", autoApply: true })
+      upgrade(db, 47)
+      const chats = db.query("select chat from story order by id").values()
+      const settings = chats.map(([chat]) => JSON.parse(String(chat)))
+      assert.deepEqual(settings, [...prompts.map(() => ({ mode: "agent", model, window })), play])
+      return db.query("select role,json from agent_role").values()
+    } finally {
+      db.close()
+    }
+  }
+  const shared = [["builtin:author", JSON.stringify({ userAdditions: "Be brief." })]]
+  assert.deepEqual(migrate("Be brief.", undefined, "Be brief."), shared)
+  assert.deepEqual(migrate("Be brief.", "Be thorough."), [])
+  assert.deepEqual(migrate(undefined), [])
 })
 
 const card = CardId.make("book")
@@ -155,11 +192,11 @@ test("v48 moves every card reference together, deduplicates equal revisions and 
       assert.equal((await asked(dir, file)).version, latest)
       assert.deepEqual(raw.query("select name from sqlite_master where name='routing'").all(), [])
       assert.deepEqual(data.budget.read(), { ceiling: 8000 })
-      assert.deepEqual(data.agents.list(), {})
+      assert.deepEqual(data.agents.list(), { "builtin:author": { userAdditions: "direct" } })
       const switches = { lookup: true, record: true, dream: true, offstage: false }
       assert.deepEqual(data.stories.get(StoryId.make(1))?.policy, switches)
       const read = (sql: string) => JSON.parse(String(raw.query(sql).values()[0][0]))
-      assert.deepEqual(read("select chat from story where id=2"), chat)
+      assert.deepEqual(read("select chat from story where id=2"), { mode: "agent" })
       assert.deepEqual(read("select json from node where story=1"), { commandStages: switches, frozenPlan })
       assert.deepEqual(read("select json from node where story=2"), { run })
       assert.deepEqual(read("select json from agent_checkpoint"), { mode: "agent" })

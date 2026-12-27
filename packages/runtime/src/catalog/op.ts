@@ -124,6 +124,8 @@ export interface OpContext {
   readonly incident?: ChatIncidentGrant
   /** The conversation the call is made in, held by the host: a receipt or a draft it leaves names it. */
   readonly conversation?: StoryId
+  /** The manual pages the calling role has switched off, by id (catalog/docs.ts). None: the whole manual. */
+  readonly withheldDocs?: ReadonlySet<string>
   /** The surface's own id for the call (a tool call's id). */
   readonly callId?: string
   readonly ports: OpPorts

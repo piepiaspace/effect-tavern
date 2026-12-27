@@ -18,11 +18,11 @@ export const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | un
   return provider && model ? { provider, model } : undefined
 }
 
-/** Whose turn a chat's is: Agent is the author, Playground writes as the narrator does. */
+/** Whose turn a chat's is: Agent is the author, Playground runs on the narrator's model. */
 export const roleOfChat = (settings: Pick<ChatSettings, "mode">): string =>
   settings.mode === "agent" ? AUTHOR : NARRATOR
-/** What a chat's unset settings run on (the server's ChatInherited): its role's model and effort, and that connection's
- *  own effort and output cap. */
+/** What a chat's unset settings run on (the server's ChatInherited): its role's model, the effort it runs at
+ *  (`effortHere`), and that connection's own output cap. */
 export const inheritedHere = (
   settings: Pick<ChatSettings, "mode">,
   roles: readonly ResolvedAgent[],
@@ -43,12 +43,13 @@ export const inheritedHere = (
   }
 }
 
-/** The effort a chat's request runs at while its settings name none: its role's, else its model's own. */
+/** The effort a chat's request runs at while its settings name none: Author's in Agent, else the model's own. Playground
+ *  borrows Narrator's model, not how hard Narrator thinks. */
 export const effortHere = (
   settings: Pick<ChatSettings, "mode">,
   roles: readonly ResolvedAgent[],
   model: { readonly effort?: Effort } | undefined,
-): Effort | undefined => roleOf(roles, roleOfChat(settings))?.effort ?? model?.effort
+): Effort | undefined => (settings.mode === "agent" ? roleOf(roles, AUTHOR)?.effort : undefined) ?? model?.effort
 
 /** The setting that has to change before a request can get through: a role's model, or the provider's connection. */
 export type Blocked =

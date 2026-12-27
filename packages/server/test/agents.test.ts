@@ -4,6 +4,8 @@ import { test } from "vite-plus/test"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import type { InstructionProjection, ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
+import { withChatServer } from "./chat-driver.ts"
+import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { run } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
@@ -16,6 +18,14 @@ const ids = (roles: readonly ResolvedAgent[]) => roles.map((r) => r.definition.i
 test("role edits and install budget use independent revisions and reject stale or invalid writes", async () => {
   const data = open(":memory:")
   const lib = library({ data })
+  data.providers.put({
+    id: ProviderId.make("relay"),
+    name: "Relay",
+    enabled: true,
+    defaultFormat: "openai-compatible",
+    endpoints: {},
+    models: [{ id: ModelId.make("m") }],
+  })
   try {
     await withServer(lib, async (base) => {
       const roles = (await (await fetch(base + "/agents")).json()) as ResolvedAgent[]
@@ -29,6 +39,9 @@ test("role edits and install budget use independent revisions and reject stale o
         { packs: { absent: true } },
         { knowledge: { missing: "off" } },
         { externalMcp: [{ serverId: "missing", tools: ["read"] }] },
+        { model: { provider: "gone", model: "m" } },
+        { model: { provider: "relay", model: "unlisted" } },
+        { hat: { kind: "use", id: "gone" } },
       ]) {
         assert.equal((await change(bad)).status, 400, JSON.stringify(bad))
       }
@@ -161,5 +174,47 @@ test("tavern agent list, show and set share persisted role deltas, instruction p
     assert.match(shown.instructions.system, /Report consistency warnings/)
     assert.match(shown.instructions.system, /Prefer short titles/)
     await assert.rejects(cli("set", author, "{}", "--rev", before.revision), /asset-changed/)
+    for (const [bad, problem] of [
+      [{ model: { provider: "gone", model: "m" } }, /no provider gone/],
+      [{ hat: { kind: "use", id: "gone" } }, /no hat gone/],
+      [{ knowledge: { missing: "off" } }, /no knowledge page missing/],
+    ] as const)
+      await assert.rejects(cli("set", author, JSON.stringify(bad)), problem)
     assert.deepEqual((await cli("set", author, "{}")).delta, {})
+  }))
+
+test("tavern budget names the revision it read, so a ceiling set meanwhile stands", () =>
+  withTempDir("budget-cli-", async (dir) => {
+    const data = open(":memory:")
+    const lib = library({ data })
+    let meanwhile = false
+    const raced = {
+      ...lib,
+      setBudget: (...[budget, rev]: Parameters<typeof lib.setBudget>) => {
+        if (meanwhile) lib.setBudget({ ceiling: 9000 })
+        return lib.setBudget(budget, rev)
+      },
+    }
+    try {
+      await withChatServer(raced, async (base) => {
+        let err = ""
+        const budget = (value: string) =>
+          run(["--server", base, "budget", value], {
+            env: { DATA: dir },
+            cwd: dir,
+            home: dir,
+            out: { write: () => {} },
+            err: { write: (s) => void (err += s) },
+          })
+        assert.equal(await budget("12000"), 0, err)
+        assert.equal(lib.budget().ceiling, 12000)
+        meanwhile = true
+        assert.notEqual(await budget("16000"), 0)
+        assert.match(err, /设置在别处被改过了/)
+        assert.equal(lib.budget().ceiling, 9000)
+      })
+    } finally {
+      await Effect.runPromise(lib.close)
+      data.close()
+    }
   }))

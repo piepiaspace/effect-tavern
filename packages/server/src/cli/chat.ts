@@ -5,7 +5,12 @@
 // about is asked of the person at a terminal (y/n on stderr); with no terminal nobody is asked and the call is refused
 // (fail-closed): `tavern chat answer` answers from elsewhere, a run another reader holds. `--json` prints a run's frames
 // as JSON lines (runtime chat-protocol.ts `ChatFrame`) and every other answer as one JSON value.
-import { ChatSettingsPatch, type ChatSettings, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import {
+  ChatSettingsPatch,
+  filterChatSettingsPatch,
+  type ChatSettings,
+  type ChatTurn,
+} from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFrame, ChatWireCommand } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Effect, Option, Schema } from "effect"
@@ -22,8 +27,7 @@ const chatId = Argument.Int("id").pipe(Argument.withDescription("numeric chat id
 const words = (name: string, what: string) =>
   Argument.String(name).pipe(Argument.withDescription(what), Argument.variadic({ min: 1 }))
 
-const settingKeys =
-  "model, system, effort, hat, pack, agent-prompt, auto-apply, temperature, top-p, max-output-tokens, window"
+const settingKeys = "model, system, effort, hat, pack, temperature, top-p, max-output-tokens, window"
 
 /** A `key=value` of `settings` as the patch it is; `default` (or an empty value) takes the setting off. */
 const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSettingsPatch => {
@@ -45,12 +49,6 @@ const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSetting
       break
     case "system":
       raw = { systemPrompt: value }
-      break
-    case "agent-prompt":
-      raw = { agentPrompt: value }
-      break
-    case "auto-apply":
-      raw = { autoApply: v === "true" ? true : v === "false" ? false : value }
       break
     case "window":
       raw = { window: off ? null : { ceiling: Number(v) } }
@@ -81,28 +79,35 @@ const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSetting
 }
 
 /** Sampling is replaced as a whole on the wire. Merge the controls named here against one revision. */
-const patchOf = (settings: ChatSettings, values: readonly string[]): ChatSettingsPatch =>
-  values.reduce<ChatSettingsPatch>(
+const patchOf = (settings: ChatSettings, values: readonly string[]): ChatSettingsPatch => {
+  const patch = values.reduce<ChatSettingsPatch>(
     (patch, kv) => ({
       ...patch,
       ...settingOf(kv, patch.sampling ?? settings.sampling),
     }),
     {},
   )
+  if (Object.keys(filterChatSettingsPatch(settings.mode, patch)).length < Object.keys(patch).length)
+    throw new InvalidRequest({
+      message: "an agent chat takes model and window; the rest is its role's (tavern agent set builtin:author)",
+    })
+  return patch
+}
 
-const settingLines = (s: ChatSettings) => [
-  `model\t${s.model ? `${s.model.provider}/${s.model.model}` : "default"}`,
+const modelLine = (s: ChatSettings) => `model\t${s.model ? `${s.model.provider}/${s.model.model}` : "default"}`
+const windowLine = (s: ChatSettings) => `window\t${s.window?.ceiling ?? "default"}`
+const agentLines = (s: ChatSettings) => ["mode\tagent", modelLine(s), windowLine(s)]
+const playgroundLines = (s: ChatSettings) => [
+  "mode\tplayground",
+  modelLine(s),
+  windowLine(s),
   `system\t${s.systemPrompt ? JSON.stringify(s.systemPrompt) : "none"}`,
   `effort\t${s.effort ?? "default"}`,
   `temperature\t${s.sampling?.temperature ?? "default"}`,
   `top-p\t${s.sampling?.topP ?? "default"}`,
   `max-output-tokens\t${s.sampling?.maxOutputTokens ?? "default"}`,
-  `window\t${s.window?.ceiling ?? "default"}`,
-  `mode\t${s.mode ?? "playground"}`,
   `hat\t${s.hat ?? "none"}`,
   `pack\t${s.pack ?? "none"}`,
-  `agent-prompt\t${s.agentPrompt ? JSON.stringify(s.agentPrompt) : "none"}`,
-  `auto-apply\t${s.autoApply ?? false}`,
 ]
 const prose = (t: ChatTurn) =>
   t.steps
@@ -190,18 +195,19 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Flag.withDescription("playground (default) or agent with built-in tools"),
       Flag.optional,
     ),
-    temperature: Flag.String("temperature").pipe(Flag.withDescription("sampling temperature"), Flag.optional),
-    topP: Flag.String("top-p").pipe(Flag.withDescription("nucleus sampling probability"), Flag.optional),
-    maxOutputTokens: Flag.Int("max-output-tokens").pipe(Flag.withDescription("maximum response tokens"), Flag.optional),
+    temperature: Flag.String("temperature").pipe(
+      Flag.withDescription("playground sampling temperature"),
+      Flag.optional,
+    ),
+    topP: Flag.String("top-p").pipe(Flag.withDescription("playground nucleus sampling probability"), Flag.optional),
+    maxOutputTokens: Flag.Int("max-output-tokens").pipe(
+      Flag.withDescription("playground maximum response tokens"),
+      Flag.optional,
+    ),
     window: Flag.Int("window").pipe(Flag.withDescription("recent conversation token ceiling"), Flag.optional),
-    effort: Flag.String("effort").pipe(Flag.withDescription("reasoning effort"), Flag.optional),
+    effort: Flag.String("effort").pipe(Flag.withDescription("playground reasoning effort"), Flag.optional),
     hat: Flag.String("hat").pipe(Flag.withDescription("playground hat id"), Flag.optional),
     pack: Flag.String("pack").pipe(Flag.withDescription("playground pack id"), Flag.optional),
-    agentPrompt: Flag.String("agent-prompt").pipe(Flag.withDescription("agent instructions"), Flag.optional),
-    autoApply: Flag.Boolean("auto-apply").pipe(
-      Flag.withDescription("allow agent settings changes without confirmation"),
-      Flag.withDefault(false),
-    ),
   }
 
   return Command.make("chat").pipe(
@@ -212,23 +218,22 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Command.make(
         "new",
         { text: words("text", "the first line"), ...settingsFlags },
-        ({ text, mode, autoApply, agentPrompt, topP, maxOutputTokens, ...flags }) =>
+        ({ text, mode, topP, maxOutputTokens, ...flags }) =>
           hosted(async (host, c) => {
             const args = {
               ...flags,
-              "agent-prompt": agentPrompt,
               "top-p": topP,
               "max-output-tokens": maxOutputTokens,
             }
-            const patch = {
-              ...patchOf(
-                {},
-                Object.entries(args).flatMap(([name, opt]) => (opt._tag === "Some" ? [`${name}=${opt.value}`] : [])),
-              ),
-              ...(Option.isSome(mode) && { mode: mode.value }),
-              ...(autoApply && { autoApply }),
-            }
-            const settings = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)) as ChatSettings
+            const own: ChatSettings = Option.isSome(mode) ? { mode: mode.value } : {}
+            const patch = patchOf(
+              own,
+              Object.entries(args).flatMap(([name, opt]) => (opt._tag === "Some" ? [`${name}=${opt.value}`] : [])),
+            )
+            const settings = {
+              ...own,
+              ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)),
+            } as ChatSettings
             let id: StoryId | undefined
             await running(
               c,
@@ -361,7 +366,7 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
               c.json
                 ? `${JSON.stringify({ settings: v.settings, inherited: v.inherited, revision: v.revision })}\n`
                 : [
-                    ...settingLines(v.settings),
+                    ...(v.settings.mode === "agent" ? agentLines : playgroundLines)(v.settings),
                     `inherits\t${v.inherited.model ? `${v.inherited.model.provider}/${v.inherited.model.model}` : "no model"}${v.inherited.effort ? `, effort ${v.inherited.effort}` : ""}`,
                   ].join("\n") + "\n",
             )

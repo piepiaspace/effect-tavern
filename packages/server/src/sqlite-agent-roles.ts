@@ -28,14 +28,15 @@ const stageHat = (r: Routing, stage: Stage) => {
 const distinct = (pair: Pair | undefined, parent: Pair | undefined) =>
   pair?.provider === parent?.provider && pair?.model === parent?.model ? undefined : pair
 
-const roles = (r: Routing) => {
+/** `additions`: what every Agent chat with instructions of its own told the model, when they all told it the same. */
+const roles = (r: Routing, additions: string | undefined) => {
   const narrator = stagePair(r, "narrate")
   const keeper = stagePair(r, "record")
   return {
     "builtin:narrator": { model: narrator, hat: stageHat(r, "narrate") },
     "builtin:worldkeeper": { model: distinct(keeper, narrator), hat: stageHat(r, "record") },
-    // Author takes free chat's default. Sweep takes the title model and no Hat.
-    "builtin:author": { model: r.default },
+    // Free chats ran on the default whatever narrated. Sweep takes the title model and no Hat.
+    "builtin:author": { model: distinct(r.default, narrator), userAdditions: additions },
     "builtin:sweep": { model: distinct(r.secondary ?? r.default, keeper) },
   }
 }
@@ -107,8 +108,16 @@ create trigger agent_receipt_removed after delete on mutation_receipt when old.t
   delete from blob where hash in (old.before_hash,old.after_hash) and ${unreachableV47};
 end;`
 
+// An Agent chat keeps its model and window. Its instructions are read before the last statements take them off
+// (`additions`). Its automatic writes go with nothing in their place: no chat's own switch raises the one role.
+const chatSettings = `
+  update story set chat=case when chat->>'mode'='agent'
+    then json_remove(chat,'$.externalMcp','$.autoApply','$.agentPrompt','$.effort','$.sampling','$.hat','$.pack','$.systemPrompt')
+    else json_remove(chat,'$.externalMcp','$.autoApply','$.agentPrompt') end
+  where chat is not null;`
+
 interface Source {
-  kind: "routing" | "card" | "blob"
+  kind: "routing" | "instructions" | "card" | "blob"
   key: string
   body: string
 }
@@ -123,7 +132,6 @@ export function migrateAgentRoles(db: Database) {
   db.exec(`${AGENT_ROLES_SQL}
     insert into budget select 1, json_extract(json,'$.budget') from routing where json_type(json,'$.budget')='object';
     update story set policy=nullif(${policy("story.policy")},'{}') where policy is not null;
-    update story set chat=json_remove(chat,'$.externalMcp') where json_type(chat,'$.externalMcp') is not null;
     update node set json=json_set(json,'$.commandStages',json(${policy("json_extract(node.json,'$.commandStages')")}))
       where json_type(json,'$.commandStages')='object';
     create temp table retired as select before_hash as hash from mutation_receipt where target_kind='routing'
@@ -134,6 +142,8 @@ export function migrateAgentRoles(db: Database) {
   const sources = db
     .query<Source, []>(`
     select 'routing' as kind, '' as key, json as body from routing
+    union all select distinct 'instructions', '', chat->>'agentPrompt' from story
+      where chat->>'mode'='agent' and chat->>'agentPrompt' is not null
     union all select 'card', id, json from card where instr(json,'"pipeline"')
     union all select 'blob', hash, body from blob where hash in (
       select hash from anchor where kind='card'
@@ -144,14 +154,15 @@ export function migrateAgentRoles(db: Database) {
     ) and instr(body,'"pipeline"')`)
     .all()
   const moved: { kind: string; was: string; body: string; hash?: string }[] = []
+  const routing = sources.find((s) => s.kind === "routing")
+  const told = sources.filter((s) => s.kind === "instructions")
+  const additions = told.length === 1 ? told[0].body : undefined
+  for (const [was, delta] of Object.entries(roles(routing ? JSON.parse(routing.body) : {}, additions))) {
+    const json = JSON.stringify(delta)
+    if (json !== "{}") moved.push({ kind: "role", was, body: json })
+  }
   for (const { kind, key, body } of sources) {
-    if (kind === "routing") {
-      for (const [was, delta] of Object.entries(roles(JSON.parse(body)))) {
-        const json = JSON.stringify(delta)
-        if (json !== "{}") moved.push({ kind, was, body: json })
-      }
-      continue
-    }
+    if (kind !== "card" && kind !== "blob") continue
     const value = JSON.parse(body) as Card
     const next = migrateCard(value)
     if (next === value) continue
@@ -162,7 +173,8 @@ export function migrateAgentRoles(db: Database) {
     `insert into moved select value->>'kind', value->>'was', value->>'body', value->>'hash' from json_each(?)`,
   ).run(JSON.stringify(moved))
 
-  db.exec(`insert into agent_role(role,json) select was,body from moved where kind='routing';
+  db.exec(`insert into agent_role(role,json) select was,body from moved where kind='role';
+    ${chatSettings}
     update card set json=m.body, bytes=length(cast(m.body as blob)) from moved m where m.kind='card' and m.was=card.id;
     insert or ignore into blob(hash,encoding,body,byte_len,created_at)
       select m.hash,b.encoding,m.body,length(cast(m.body as blob)),b.created_at

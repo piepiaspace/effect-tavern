@@ -156,7 +156,6 @@ export const ApprovalAnswer = Schema.Struct({
   kind: Schema.Literal("approval"),
   approve: Schema.Boolean,
   feedback: Schema.optionalKey(Schema.String),
-  enableAutoApply: Schema.optionalKey(Schema.Boolean),
 })
 export type ApprovalAnswer = typeof ApprovalAnswer.Type
 export const ChoiceAnswer = Schema.Struct({

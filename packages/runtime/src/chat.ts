@@ -62,9 +62,6 @@ export const ChatSettings = Schema.Struct({
   /** Playground instructions and writing pack. */
   systemPrompt: Schema.optionalKey(Schema.String),
   pack: Schema.optionalKey(PackId),
-  /** Instructions appended to Agent's built-in prompt. Writes normally ask the player first. */
-  agentPrompt: Schema.optionalKey(Schema.String),
-  autoApply: Schema.optionalKey(Schema.Boolean),
   effort: Schema.optionalKey(EffortLevel),
   sampling: Schema.optionalKey(ChatSampling),
   /** 默认关闭（缺省/null 即不挂载任何全局 RP Hat）；仅在用户显式选择某顶 Hat 测试时挂载。 */
@@ -74,15 +71,14 @@ export const ChatSettings = Schema.Struct({
 })
 export type ChatSettings = typeof ChatSettings.Type
 
-/** Keep both modes' preferences on disk. Only the active mode can contribute to the next request. */
+/** The settings the conversation's mode takes. Agent keeps its model and window here; its effort, instructions,
+ *  permission and tools are the Author role's (agents/resolve.ts), the same in every conversation. */
 export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.mode === "agent") {
-    const { hat: _hat, pack: _pack, systemPrompt: _prompt, sampling, ...active } = s
-    const { stopSequences: _stop, ...shared } = sampling ?? {}
-    return Object.keys(shared).length ? { ...active, sampling: shared } : active
+    const { mode, model, window } = s
+    return { mode, ...(model !== undefined && { model }), ...(window && { window }) }
   }
-  const { agentPrompt: _prompt, autoApply: _apply, ...active } = s
-  return active
+  return s
 }
 
 /** A change to a conversation's settings, a setting at a time (server sqlite-chats.ts): a key absent stays as it is, a
@@ -98,8 +94,6 @@ export const ChatSettingsPatch = Schema.Struct({
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
   pack: Schema.optionalKey(Schema.NullOr(PackId)),
-  agentPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  autoApply: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
 /** The settings a patch names, in a fixed order. */
@@ -111,8 +105,6 @@ export const CHAT_SETTING_KEYS = [
   "hat",
   "window",
   "pack",
-  "agentPrompt",
-  "autoApply",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -133,8 +125,6 @@ export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.window && s.window.ceiling !== null) out.window = s.window
   if (s.mode === "agent") out.mode = s.mode
   if (s.pack) out.pack = s.pack
-  if (s.agentPrompt?.trim()) out.agentPrompt = s.agentPrompt
-  if (s.autoApply) out.autoApply = true
   return out
 }
 
@@ -156,13 +146,10 @@ export const storedChatSettings = (s: ChatSettings): ChatSettings => normalizeCh
 /** Drop patch keys that cannot take effect under the conversation's fixed mode. */
 export const filterChatSettingsPatch = (mode: ChatMode | undefined, patch: ChatSettingsPatch): ChatSettingsPatch => {
   if (mode === "agent") {
-    const { hat: _hat, pack: _pack, systemPrompt: _prompt, sampling, ...rest } = patch
-    if (!sampling) return sampling === null ? { ...rest, sampling: null } : rest
-    const { stopSequences: _stop, ...shared } = sampling
-    return { ...rest, sampling: Object.keys(shared).length ? shared : null }
+    const { model, window } = patch
+    return { ...(model !== undefined && { model }), ...(window !== undefined && { window }) }
   }
-  const { agentPrompt: _prompt, autoApply: _apply, ...rest } = patch
-  return rest
+  return patch
 }
 
 /** The settings after a patch, normalized (inactive-mode keys stripped for persisted conversations). */
@@ -178,6 +165,7 @@ export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
 export const ChatRunSnapshot = Schema.Struct({
   externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpId)),
+  /** Only on turns from before #380, when a conversation could let its own writes through. */
   autoApply: Schema.optionalKey(Schema.Boolean),
   mode: Schema.optionalKey(ChatMode),
   pack: Schema.optionalKey(PackId),
@@ -187,6 +175,7 @@ export const ChatRunSnapshot = Schema.Struct({
   format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
   /** 仅当会话显式挂载了 Hat 时记录。 */
   hat: Schema.optionalKey(HatId),
+  /** The player's own instructions: a Playground's system prompt, or what they added to Author's. */
   hasSystemPrompt: Schema.Boolean,
   /** <= 4 KiB 直接内联以便分支气泡直接对比；超长则写入 blob CAS 并登记 tool_ref。 */
   systemPromptPreview: Schema.optionalKey(Schema.String),

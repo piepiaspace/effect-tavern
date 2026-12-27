@@ -30,7 +30,7 @@ it("previews the same system prompt as chat, with only the root docs offered on 
   assert.equal(projectInstructions(author({ packs: { workshop: false } }), "chat", undefined, PAGES).knowledge, "")
 })
 
-it("reads resident sections in full, removes their pointers and keeps role and conversation instructions separate", () => {
+it("reads resident sections in full, removes their pointers and ends on the player's additions", () => {
   const role = author({
     knowledge: { "handbook/runtime": "always", "skill/card-author": "off" },
     userAdditions: "Role instruction",
@@ -47,11 +47,10 @@ it("reads resident sections in full, removes their pointers and keeps role and c
     preview.system,
     [preview.builtin, preview.knowledge, "<user_additions>\nRole instruction\n</user_additions>"].join("\n\n"),
   )
-  assert.equal(chatInstructions(false, undefined, prepareAuthor(role).instructions.system), preview.system)
-  const bound = chatInstructions(true, "Local instruction", prepareAuthor(role).instructions.system)
+  assert.equal(chatInstructions(false, prepareAuthor(role).instructions.system), preview.system)
+  const bound = chatInstructions(true, prepareAuthor(role).instructions.system)
   assert.ok(bound.startsWith(preview.system))
   assert.match(bound, /diagnostics_incident/)
-  assert.ok(bound.endsWith("Local instruction"))
   const compile = projectInstructions(role, "compile", "Compile this.", PAGES)
   assert.equal(compile.builtin, "Compile this.")
   assert.ok(compile.knowledge.includes(body))
@@ -65,7 +64,7 @@ it("escapes additions delimiters in chat and story prompts but keeps the raw tex
   const preview = projectInstructions(role, "chat", undefined, PAGES)
   assert.equal(preview.additions, userAdditions)
   assert.equal(
-    chatInstructions(false, undefined, prepareAuthor(role).instructions.system),
+    chatInstructions(false, prepareAuthor(role).instructions.system),
     [preview.builtin, preview.knowledge, block].join("\n\n"),
   )
   assert.ok(!chatInstructions(false).includes("<user_additions>"))
@@ -88,7 +87,7 @@ it("invalidates the signed thinking prefix when role knowledge or additions chan
       format: "anthropic",
       reasoningBack: true,
       ceiling: null,
-      systemPrompt: chatInstructions(false, undefined, prepareAuthor(author(delta)).instructions.system),
+      systemPrompt: chatInstructions(false, prepareAuthor(author(delta)).instructions.system),
     }).thinkingPrefix
   const baseline = prefix({})
   assert.ok(baseline)
@@ -98,18 +97,21 @@ it("invalidates the signed thinking prefix when role knowledge or additions chan
   assert.notEqual(prefix({ userAdditions: "Another voice" }), baseline)
 })
 
-it("keeps historical external server ids, with no grant in chat settings or patches", () => {
-  const mount = { externalMcp: ["notes"] }
+it("reads what an old turn ran with, while settings and patches take none of what moved to the role", () => {
   const strict = { onExcessProperty: "error" } as const
-  assert.throws(() => Schema.decodeUnknownSync(ChatSettings, strict)(mount))
-  assert.throws(() => Schema.decodeUnknownSync(ChatSettingsPatch, strict)(mount))
+  const old = { externalMcp: ["notes"], autoApply: true }
+  for (const retired of [{ externalMcp: ["notes"] }, { autoApply: true }, { agentPrompt: "local" }]) {
+    assert.throws(() => Schema.decodeUnknownSync(ChatSettings, strict)(retired))
+    assert.throws(() => Schema.decodeUnknownSync(ChatSettingsPatch, strict)(retired))
+  }
+  const read = Schema.decodeUnknownSync(ChatRunSnapshot, strict)({ ...run, ...old })
+  assert.deepEqual([read.externalMcp, read.autoApply], [old.externalMcp, true])
+  const model = { provider: run.provider, model: run.model }
   assert.deepEqual(
-    Schema.decodeUnknownSync(ChatRunSnapshot, strict)({ ...run, ...mount }).externalMcp,
-    mount.externalMcp,
+    applyChatSettingsPatch(
+      { mode: "agent" },
+      { model, window: { ceiling: 8000 }, effort: "high", sampling: { temperature: 0 }, systemPrompt: "play" },
+    ),
+    { mode: "agent", model, window: { ceiling: 8000 } },
   )
-  assert.deepEqual(applyChatSettingsPatch({ mode: "agent" }, { agentPrompt: "local", autoApply: true }), {
-    mode: "agent",
-    agentPrompt: "local",
-    autoApply: true,
-  })
 })

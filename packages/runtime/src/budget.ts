@@ -7,6 +7,7 @@
 // SSE and CLI exits read). Browser-safe: the client reads this module.
 import { Schema } from "effect"
 import { NodeId } from "./ids.ts"
+import { revisionHash } from "./storage.ts"
 
 const Bound = Schema.Int.check(Schema.isGreaterThan(0))
 const Tokens = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -54,6 +55,10 @@ export const windowBudget = (
   setting.install
     ? { ceiling: declared(setting.install.ceiling), from: "install", stride: WINDOW_STRIDE_TOKENS }
     : { ceiling: declared(setting.defaultCeiling), from: "default", stride: WINDOW_STRIDE_TOKENS }
+
+/** The revision a write of the install's budget names, read off the budget it was decided on. */
+export const budgetRevision = (b: WindowBudget): string =>
+  revisionHash(b.from === "install" ? { ceiling: b.ceiling } : {})
 
 /** A caller's budget outside a tavern (the SDK's local story, the lookup capability): its own ceiling on the recent
  *  transcript in tokens (absent or null: none). No default of the app's: absent altogether, the whole epoch is kept. */

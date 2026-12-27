@@ -25,7 +25,7 @@ const CLOSING = new Set("，。、；：！？）」』》〉】,.;:!?)]}%")
 const OPENING = new Set("（「『《〈【([{")
 
 /** The units a line breaks between: a run of narrow non-space characters (a word), a space, one wide character, or a
- *  short 「quoted name」 whole (a place in the client: 「默认模型」 never splits); a closing mark kept with what precedes
+ *  short 「quoted name」 whole (a place in the client: 「决策模型」 never splits); a closing mark kept with what precedes
  *  it and an opening mark with what follows. */
 const units = (s: string): string[] => {
   const out: string[] = []

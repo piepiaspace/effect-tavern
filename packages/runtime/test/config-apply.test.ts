@@ -91,3 +91,30 @@ it.effect("rejects missing model and hat references and keeps providers' models 
     assert.deepEqual(receipts, [])
   }),
 )
+
+it.effect("takes only settings the role has, and leaves permission and external grants to the player", () =>
+  Effect.gen(function* () {
+    const id = "builtin:author"
+    const host = settingsHost({ providers: [VENDOR], hats: [HAT] })
+    const ctx: OpContext = { surface: "http", ports: { writes: host.ports } }
+    const apply = (path: string, to: PlannedChange["to"]) =>
+      applyWrite("config.apply", ctx, {
+        target: { kind: "agent", id },
+        revision: snapshotHash({}),
+        changes: [{ path, to }],
+        summary: "Change Author",
+      })
+    const refused: [string, PlannedChange["to"], RegExp][] = [
+      ["/packs", { absent: true }, /no capability pack absent on builtin:author/],
+      ["/knowledge", { missing: "off" }, /no knowledge page missing on builtin:author/],
+      ["/permission", "admin", /only the player may change permission/],
+      ["/packs", { external: false }, /only the player may change the external tool pack/],
+      ["/externalMcp", [{ serverId: "lab", tools: ["draw"] }], /only the player may change externalMcp/],
+    ]
+    yield* Effect.forEach(refused, ([path, to, problem]) =>
+      Effect.map(Effect.flip(apply(path, to)), ({ message }) => assert.match(message, problem)),
+    )
+    yield* apply("/knowledge", { "handbook/storage": "off" })
+    assert.deepEqual(host.stored({ kind: "agent", id }), { knowledge: { "handbook/storage": "off" } })
+  }),
+)

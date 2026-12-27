@@ -75,7 +75,7 @@ describe("ranking", () => {
     ["灯塔 stream", "skill/card-author/examples/stream-letters", "灯塔"],
   ] as const)("finds the manual's Chinese example by what it says: %s", ([query, id, words]) =>
     Effect.gen(function* () {
-      const { hits } = yield* docsSearchOp.run({ query }, undefined as never)
+      const { hits } = yield* docsSearchOp.run({ query }, { surface: "http", ports: {} })
       expect(hits[0]).toMatchObject({ id })
       expect(hits[0].snippet).toContain(words)
     }),

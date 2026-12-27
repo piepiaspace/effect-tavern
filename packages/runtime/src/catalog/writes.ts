@@ -87,6 +87,8 @@ export type ListedKind = Exclude<TargetKind, "card">
 /** The host's writable stores, lent to the catalog per call (op.ts `OpPorts.writes`). No port reads a secret. */
 export interface WritePorts {
   readonly mediaPaths?: (id: string) => Effect.Effect<readonly string[]>
+  /** Why a role cannot take these settings (agents/check.ts `deltaProblems`, over the host's library). */
+  readonly roleProblems: (id: string, delta: AgentDelta) => Effect.Effect<readonly string[]>
   readonly targets: {
     readonly read: (target: TargetRef) => Effect.Effect<TargetState | undefined>
     readonly list: (kind: ListedKind) => Effect.Effect<readonly (TargetState & { readonly id: string })[]>
@@ -183,8 +185,8 @@ const decodeProvider = decodeWith(ProviderFace)
 const decodePersona = decodeWith(Schema.Struct({ id: Schema.String, name: Name, text: Schema.String }))
 
 /** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what
- *  is hashed is what is written): its id its own, its references standing (an agent pair's provider listing its model,
- *  its hats present; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
+ *  is hashed is what is written): its id its own, its references standing (a role's settings all things its role and the
+ *  library have, the ones only the player may change left as they were; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
  *  through the shelf's gate. The reasons it fails, each a line. */
 export const checkTarget = (
   ports: WritePorts,
@@ -212,20 +214,11 @@ export const checkTarget = (
         // Compare the resulting values even for root replacements, nested pointers and undo.
         const prior = (yield* ports.targets.read(target))?.value as AgentDelta | undefined
         const next = v as AgentDelta
-        if (!prior) problems.push(`no agent ${target.id}`)
         for (const key of ["permission", "externalMcp"] as const)
           if (!sameValue(prior?.[key], next[key])) problems.push(`only the player may change ${key}`)
         if (prior?.packs?.external !== next.packs?.external)
           problems.push("only the player may change the external tool pack")
-        if (next.model) {
-          const { provider, model } = next.model
-          const p = yield* ports.targets.read({ kind: "provider", id: provider })
-          const models = (p?.value as { models?: readonly { id: string }[] } | undefined)?.models
-          if (!p) problems.push(`no provider ${provider}`)
-          else if (!models?.some((m) => m.id === model)) problems.push(`provider ${provider} lists no model ${model}`)
-        }
-        if (next.hat?.kind === "use" && !(yield* ports.targets.read({ kind: "hat", id: next.hat.id })))
-          problems.push(`no hat ${next.hat.id}`)
+        problems.push(...(yield* ports.roleProblems(target.id, next)))
         return { value: v, problems }
       }
       case "hat": {

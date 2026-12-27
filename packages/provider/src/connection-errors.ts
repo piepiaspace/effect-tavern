@@ -22,6 +22,6 @@ export class ConnectionError extends Schema.TaggedError<ConnectionError>()("tave
 export class NoModel extends Schema.TaggedError<NoModel>()("tavern/NoModel", {}) {
   readonly code = "no-model" as const
   override get message() {
-    return "no model: pick a default model in settings"
+    return "no model: pick one under Settings, Agents"
   }
 }

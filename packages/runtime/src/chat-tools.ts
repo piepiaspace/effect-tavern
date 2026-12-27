@@ -1,7 +1,8 @@
-import { capabilitiesFor } from "./agents/capabilities.ts"
 // Agent's tool catalog surface (#352/#379): selects the catalog operations exposed to a free chat, lists their wire
 // names (plus mounted external MCP tools, `read_output`, and `ask_user`), and projects settled AgentCore tool traces
 // into persisted `ChatToolCallFact` records using the single unified `ToolResultPolicy` output detail.
+import { capabilitiesFor } from "./agents/capabilities.ts"
+import { resolveAgents, type ResolvedAgent } from "./agents/resolve.ts"
 import type { ForeignTool } from "./external-mcp.ts"
 import type { ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
 import type { Context, Schema } from "effect"
@@ -26,7 +27,7 @@ export type ChatSignal = Pick<
 /** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
  *  stores, and the services the operations run against (the models, the sandbox, the audit). */
 export interface ChatCatalog {
-  readonly author?: () => import("./agents/index.ts").ResolvedAgent
+  readonly author?: () => ResolvedAgent
   readonly external?: ExternalTools
   readonly ops: readonly AnyOp[]
   readonly ports: OpPorts
@@ -35,10 +36,14 @@ export interface ChatCatalog {
   readonly conversation?: StoryId | undefined
 }
 
+/** Author as it stands now. A host that lends none runs the built-in role as it ships. */
+export const chatAuthor = (catalog: ChatCatalog | undefined): ResolvedAgent =>
+  catalog?.author?.() ?? resolveAgents({})["builtin:author"]
+
 /** A frozen request can continue to name a tool after the player withdrew its pack. */
 export const chatAllows = (catalog: ChatCatalog | undefined, kind: "catalog" | "ask") => {
-  const role = catalog?.author?.()
-  return !role || capabilitiesFor(role, role.definition.works.chat).has(kind)
+  const role = chatAuthor(catalog)
+  return capabilitiesFor(role, role.definition.works.chat).has(kind)
 }
 
 /** A single catalog for Agent and its sandbox. Playground has neither, even on a bound incident. */

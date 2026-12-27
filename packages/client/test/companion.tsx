@@ -485,7 +485,7 @@ runBrowserFixture(async ({ check, post }) => {
   )
   check(about().endsWith("守灯人") && !about().includes("渡"), `and goes on about the card now open: ${about()}`)
 
-  // ── a write is asked for; allowing the rest of them says so in the settings, and its receipt leads to what changed
+  // ── a write is asked for, and its receipt leads to what changed
   const persona = { id: "guest", name: "船客", text: "渡河。" }
   await script({
     replies: [
@@ -499,13 +499,11 @@ runBrowserFixture(async ({ check, post }) => {
     ],
   })
   await say("把船客改名。")
-  check(await until(() => keyed(t("chat.approveAll"), ".chat-ask")), "a write waits for a word")
+  check(await until(() => keyed(t("chat.approve"), ".chat-ask")), "a write waits for a word")
   await quiet()
-  keyed(t("chat.approveAll"), ".chat-ask")!.click()
+  keyed(t("chat.approve"), ".chat-ask")!.click()
   check(await rested(), "allowed, the turn ends")
   await quiet()
-  check(answers.at(-1)?.enableAutoApply === true, "one key allows the rest of this conversation")
-  check(await until(() => registry.get(held)?.settings.autoApply), "and the Run settings say so")
   one(".chat-receipt .target")!.click()
   check(
     await until(() => tab().page === "settings" && registry.get(section) === "personas"),

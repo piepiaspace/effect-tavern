@@ -17,13 +17,19 @@ import { InvalidRequest, PreviewError } from "./errors.ts"
 import { Refused, type Shelf } from "./shelf.ts"
 import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
 
-const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite" | "media">): WritePorts => {
+type RoleProblems = (...args: Parameters<WritePorts["roleProblems"]>) => readonly string[]
+const writePorts = (
+  store: WriteStore,
+  cards: Pick<Shelf, "catalogWrite" | "media">,
+  roleProblems: RoleProblems,
+): WritePorts => {
   const refused = (target: Parameters<WriteStore["read"]>[0]) => {
     const now = store.read(target)
     return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.state.value) } : {}))
   }
   return {
     mediaPaths: (id) => Effect.sync(() => cards.media(CardId.make(id)).map((m) => m.path)),
+    roleProblems: (id, delta) => Effect.sync(() => roleProblems(id, delta)),
     targets: {
       read: (t) => Effect.sync(() => store.read(t)?.state),
       list: (kind) => Effect.sync(() => store.list(kind)),
@@ -70,6 +76,7 @@ export const catalogPorts = (
   resolveRows: (card: Card, id: CardId) => { readonly rows: Rows },
   writes: WriteStore,
   preview: (request: unknown) => PreviewNarrateResult,
+  roleProblems: RoleProblems,
 ): OpPorts => ({
   cards: {
     list: () => Effect.sync(() => cards.index()),
@@ -106,5 +113,5 @@ export const catalogPorts = (
         }
       }),
   },
-  writes: writePorts(writes, cards),
+  writes: writePorts(writes, cards, roleProblems),
 })

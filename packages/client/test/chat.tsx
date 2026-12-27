@@ -10,6 +10,9 @@ import { ChatPage } from "../src/chat-reader.tsx"
 import { failure, held, lost, outgoing, reattach, run, running } from "../src/chat-state.ts"
 import { draftSettings, lines, revisions, setLine } from "../src/chat-lines.ts"
 import { calls, listChats, patchChat } from "../src/chat-wire.ts"
+import { AUTHOR } from "../src/agents.ts"
+import { putAgent } from "../src/agent-wire.ts"
+import { pickedAtom, section } from "../src/settings-navigation.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
@@ -199,12 +202,12 @@ runBrowserFixture(async ({ check, post }) => {
     "renaming from the header updates the conversation",
   )
   // Another client changes settings between the reader's last snapshot and Send.
-  await patchChat(id, { settings: { agentPrompt: "New instruction" } })
+  await patchChat(id, { settings: { window: { ceiling: 90_000 } } })
   await run({ kind: "send", input: { text: "Review before sending" } })
   check(
     registry.get(failure)?.code === "stale-revision" &&
       registry.get(lines)[id]?.text === "Review before sending" &&
-      registry.get(held)?.settings.agentPrompt === "New instruction",
+      registry.get(held)?.settings.window?.ceiling === 90_000,
     "a stale send restores the line and reloads the other client's changes",
   )
   setLine(id, emptyChatDraft)
@@ -236,7 +239,10 @@ runBrowserFixture(async ({ check, post }) => {
     document.querySelector<HTMLButtonElement>(".modal .modal-foot .primary")!.click()
     await quiet()
   }
-  const auto = () => document.querySelector<HTMLElement>(`[aria-label="${t("chat.set.autoApply")}"]`)
+  const author = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".chat-settings-body .chat-edit-setting")].find((b) =>
+      b.textContent?.includes(t("agents.author")),
+    )
   check(
     modes()[1].getAttribute("aria-checked") === "true" &&
       modes()[0].querySelector(".sr-only")?.textContent === t("chat.mode.playground") &&
@@ -245,10 +251,11 @@ runBrowserFixture(async ({ check, post }) => {
       modes()[0].disabled &&
       !modes()[1].disabled &&
       !button(t("chat.set.stop")) &&
-      !button(t("chat.set.system")),
-    "assistant isolates literary controls and locks the inactive mode tab",
+      !button(t("chat.set.system")) &&
+      !button(t("chat.set.effort")) &&
+      author(),
+    "assistant isolates literary controls, leaves the rest to its role and locks the inactive mode tab",
   )
-  await editText(t("chat.set.agentPrompt"), "Try another voice")
   await resize(390)
   await quiet()
   check(
@@ -259,21 +266,17 @@ runBrowserFixture(async ({ check, post }) => {
   button(t("chat.runSettings"))!.click()
   await quiet()
   const settings = registry.get(held)?.settings
-  check(
-    settings?.mode === "agent" &&
-      settings.agentPrompt === "Try another voice" &&
-      !settings.autoApply &&
-      !button(t("chat.set.pack")),
-    "agent prompt persists and mode stays locked",
-  )
-  auto()!.click()
-  await quiet()
-  check(registry.get(held)?.settings.autoApply, "automatic settings changes enabled")
-  auto()!.click()
-  await quiet()
-  check(!registry.get(held)?.settings.autoApply, "approval restored")
+  check(settings?.mode === "agent" && !button(t("chat.set.pack")), "mode stays locked on a phone")
   const drawer = document.querySelector(".chat-settings-body")
   check(drawer && drawer.scrollWidth <= drawer.clientWidth, "settings fit a phone")
+  author()!.click()
+  await quiet()
+  check(
+    registry.get(page) === "settings" &&
+      registry.get(section) === "agents" &&
+      registry.get(pickedAtom).agents === AUTHOR,
+    "the role leads to its own page",
+  )
   await resize(1280)
   await newChat()
   await quiet()
@@ -301,8 +304,8 @@ runBrowserFixture(async ({ check, post }) => {
       !modes()[1].disabled &&
       button(t("chat.set.pack")) &&
       button(t("chat.set.hat")) &&
-      !auto() &&
-      !button(t("chat.set.agentPrompt")),
+      button(t("chat.set.effort")) &&
+      !author(),
     "draft allows choosing mode and shows playground controls",
   )
   await editText(t("chat.set.system"), "Literary voice")
@@ -332,6 +335,7 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await openChat(id)
   await quiet()
+  await putAgent(AUTHOR, (d) => ({ ...d, userAdditions: "Try another voice" }))
   button(t("chat.runSettings"))!.click()
   await quiet()
   document.querySelector<HTMLButtonElement>(".drawer-foot .primary")!.click()
@@ -365,7 +369,7 @@ runBrowserFixture(async ({ check, post }) => {
     "both replies are visible together",
   )
   check(
-    comparison?.textContent?.includes(t("chat.set.agentPrompt")) &&
+    comparison?.textContent?.includes(t("agents.part.additions")) &&
       !comparison.textContent.includes(t("chat.set.topP")),
     "only changed settings shown",
   )
@@ -447,7 +451,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(!strip() && line().value === "not sent yet", "Escape gives the unsent line back")
   await revise()
   await typeLine("chatneedle, revised")
-  await patchChat(id, { settings: { agentPrompt: "Changed elsewhere" } })
+  await patchChat(id, { settings: { window: { ceiling: 80_000 } } })
   key({ key: "Enter", ctrlKey: true })
   check(await until(() => registry.get(failure)?.code === "stale-revision"), "a stale revision is refused")
   await quiet()

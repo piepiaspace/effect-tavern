@@ -14,13 +14,9 @@ export const terminalAnswer = async (
   write: (s: string) => void,
 ): Promise<ChatAnswer> => {
   if (q.kind === "approval") {
-    write(`${q.title} (${q.op}, ${q.because}) ${JSON.stringify(q.input)} — allow? [y/N/auto] `)
+    write(`${q.title} (${q.op}, ${q.because}) ${JSON.stringify(q.input)} — allow? [y/N] `)
     const typed = ((await ask()) ?? "").trim().toLowerCase()
-    return {
-      kind: "approval",
-      approve: ["y", "yes", "是", "auto"].includes(typed),
-      ...(typed === "auto" && { enableAutoApply: true }),
-    }
+    return { kind: "approval", approve: ["y", "yes", "是"].includes(typed) }
   }
   const answers: Record<string, ChoiceAnswer["answers"][string]> = {}
   for (const item of q.items) {

@@ -20,7 +20,7 @@ import { toolInputSchema } from "./catalog/surfaces.ts"
 import { wireToolName } from "./catalog/op.ts"
 import { canonicalJson } from "./storage.ts"
 import { hashUtf8 } from "./storage.ts"
-import { chatAllows, type ChatCatalog } from "./chat-tools.ts"
+import { chatAllows, chatAuthor, type ChatCatalog } from "./chat-tools.ts"
 import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
 import {
   ChatAnswer,
@@ -105,6 +105,9 @@ const callContext = (
       read: (hash: ObjectId) => Effect.sync(() => spec.bodies.attachment(hash)),
     },
   },
+  withheldDocs: new Set(
+    Object.entries(chatAuthor(spec.catalog).knowledge).flatMap(([id, mode]) => (mode === "off" ? [id] : [])),
+  ),
   ...(spec.grant && { incident: spec.grant }),
   ...(spec.catalog?.conversation !== undefined && { conversation: spec.catalog.conversation }),
 })
@@ -126,13 +129,7 @@ const approvalAgentTool = (
       request: () => {
         const resolution = context.resolution
         if (resolution?.toolCallId === context.toolCallId) {
-          if (resolution.approve) {
-            if (resolution.answer && typeof resolution.answer === "object") {
-              const answer = resolution.answer as { enableAutoApply?: unknown }
-              if (answer.enableAutoApply === true) spec.enableAutoApply()
-            }
-            return Effect.succeed({ approved: true as const })
-          }
+          if (resolution.approve) return Effect.succeed({ approved: true as const })
           return Effect.succeed({ approved: false as const, reason: resolution.feedback ?? "the player declined" })
         }
         return Effect.succeed({ approved: false as const, reason: "approval resolution is missing or stale" })
@@ -252,7 +249,7 @@ const foreignAgentTool = (
   }
 }
 
-const askUserAgentTool = (): AgentTool => ({
+const askUserAgentTool = (spec: ChatAgentToolsSpec): AgentTool => ({
   description:
     "Ask the player 1–4 questions when their preferences would change your next step. Give distinct item and option ids. Mark recommended options and allow multiple selections with multiSelect when appropriate. The player can always write a free-text answer or dismiss the questions.",
   inputSchema: loopTool(AskInput, "Ask the player a question.", () =>
@@ -260,6 +257,8 @@ const askUserAgentTool = (): AgentTool => ({
   ).inputSchema,
   execute: () => Effect.succeed(failed("approval_pending", "Questions must be resumed by AgentCore.")),
   executeAgent: (input, context) => {
+    if (!chatAllows(spec.catalog, "ask"))
+      return Effect.succeed({ kind: "result", result: failed("unavailable", "Asking the player was revoked") })
     const decoded = input as { items?: unknown }
     const question = { kind: "choice" as const, toolCallId: context.toolCallId, items: decoded.items }
     let valid: ChatQuestionType
@@ -290,7 +289,6 @@ const askUserAgentTool = (): AgentTool => ({
 
 export interface ChatAgentToolsSpec {
   readonly ask?: boolean
-  readonly enableAutoApply: () => void
   readonly foreign: readonly ForeignTool[]
   readonly lease: string
   readonly format: Format
@@ -312,5 +310,9 @@ export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly
   const external = Object.fromEntries(
     spec.foreign.map((foreign) => [foreign.wire, foreignAgentTool(foreign, spec, services)]),
   )
-  return Effect.succeed({ ...catalog, ...external, ...(spec.ask === false ? {} : { [ASK_USER]: askUserAgentTool() }) })
+  return Effect.succeed({
+    ...catalog,
+    ...external,
+    ...(spec.ask === false ? {} : { [ASK_USER]: askUserAgentTool(spec) }),
+  })
 }

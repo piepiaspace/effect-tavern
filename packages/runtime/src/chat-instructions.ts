@@ -8,9 +8,8 @@ const incident = `Incident bound: start with diagnostics_incident and paginate d
 export const prepareAuthor = (role: ResolvedAgent, model?: Model) =>
   openHandle(role).prepare("chat", { model, pages: PAGES })
 
-/** The exact role projection shown in settings, followed by this conversation's grant and local instructions. */
+/** The exact role projection shown in settings, followed by what a bound incident asks of it. */
 export const chatInstructions = (
   bound: boolean,
-  custom?: string,
   system: string = prepareAuthor(resolveAgents({})["builtin:author"]).instructions.system,
-) => [system, bound && incident, custom].filter(Boolean).join("\n\n")
+) => [system, bound && incident].filter(Boolean).join("\n\n")

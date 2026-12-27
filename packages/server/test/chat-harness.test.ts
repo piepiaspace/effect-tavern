@@ -155,14 +155,16 @@ test("a mid-run downgrade stops the denied write, while length and HTTP errors s
       }
     }),
   )
-  await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
+  const lib = library({ data: open(":memory:"), model: () => model })
+  lib.agents.set("builtin:author", { permission: "admin" })
+  await withServer(lib, async (base) => {
     const input = { text: "go" }
-    const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent", autoApply: true } }))
+    const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent" } }))
     const { conversation } = await run.until("created")
     const url = `${base}/chats/${conversation}`
     await run.until("tool-end")
     try {
-      assert.equal((await post(url, { settings: { autoApply: false } }, "PATCH")).status, 200)
+      lib.agents.set("builtin:author", {})
     } finally {
       paused.resolve()
     }
@@ -200,9 +202,10 @@ test("mode is locked after creation, and Playground and Agent isolate their prom
   )
   const lib = library({ data: open(":memory:"), model: () => model })
   lib.packs.put({ id: "poems", name: "诗", entries: [{ id: "light", activation: "always", text: "pack-only" }] })
+  lib.agents.set("builtin:author", { userAdditions: "agent-only" })
   await withServer(lib, async (base) => {
     const input = { text: "continue" }
-    const settings = { systemPrompt: "play-only", agentPrompt: "agent-only", pack: "poems" }
+    const settings = { systemPrompt: "play-only", pack: "poems", effort: "high" }
     const playRun = sse(await post(`${base}/chats`, { input, settings }))
     const { conversation: playId } = await playRun.until("created")
     await playRun.rest()
@@ -227,15 +230,16 @@ test("mode is locked after creation, and Playground and Agent isolate their prom
     assert.equal(playView.nodes[0].run?.pack, "poems")
     assert.equal(agentView.nodes[0].run?.pack, undefined)
     // Persisted settings strip opposite-mode dead fields at creation and on patch
-    assert.deepEqual(playView.settings, { systemPrompt: "play-only", pack: "poems" })
-    assert.deepEqual(agentView.settings, { mode: "agent", agentPrompt: "agent-only" })
+    assert.deepEqual(playView.settings, settings)
+    assert.deepEqual(agentView.settings, { mode: "agent" })
+    assert.deepEqual([playView.nodes[0].run?.effort, agentView.nodes[0].run?.effort], ["high", undefined])
+    assert.equal(agentView.nodes[0].run?.systemPromptPreview, "agent-only")
     assert.equal(
       (await post(`${base}/chats/${agentId}`, { settings: { systemPrompt: "dead", pack: "poems" } }, "PATCH")).status,
       200,
     )
     assert.deepEqual(((await (await fetch(`${base}/chats/${agentId}`)).json()) as ChatView).settings, {
       mode: "agent",
-      agentPrompt: "agent-only",
     })
   })
 })
@@ -262,6 +266,49 @@ test("first-turn upstream failure keeps mode locked and retries node 0 in place"
     assert.equal(retried.nodes.length, 1)
     assert.equal(retried.nodes[0].status, "generated")
     assert.equal(retried.settings.mode, "agent")
+  })
+})
+
+test("a page Author has off is in none of its reads, by hand or in a script, and stays in everybody else's manual", async () => {
+  const sandbox = await prepareBunSandbox()
+  const asked: FakeCall[] = []
+  const id = "handbook/storage"
+  const query = "deliberate checkpoints branching storage"
+  const script = `
+    const ids = [...(await host.docs.list({})).pages, ...(await host.docs.search({ query: "${query}", limit: 10 })).hits].map((p) => p.id)
+    const read = await host.docs.read({ id: "${id}" }).then(() => "read", (e) => e.code)
+    return { seen: ids.filter((i) => i.startsWith("${id}")).length, others: ids.length > 0, read }`
+  const replies = [
+    call("docs_list", {}, "list"),
+    call("docs_search", { query, limit: 10 }, "search"),
+    call("docs_read", { id }, "read"),
+    call("docs_read", { id: `${id}#blobs` }, "section"),
+    call("code_run", { script }, "script"),
+    { text: "done" },
+  ]
+  const lib = library({
+    data: open(":memory:"),
+    model: () => fake(turns((o) => replies[asked.push(o) - 1])),
+    preparePure: sandbox.preparePure,
+    runCodeModeEffect: sandbox.runCodeModeEffect,
+  })
+  await withServer(lib, async (base) => {
+    const search = async () =>
+      JSON.stringify(await (await post(`${base}/capabilities/docs.search`, { query, limit: 10 })).json())
+    assert.match(await search(), /handbook\/storage/)
+    lib.agents.set("builtin:author", { knowledge: { [id]: "off" } })
+    await sse(await post(`${base}/chats`, { input: { text: "look" }, settings: { mode: "agent" } })).rest()
+    const told = asked.at(-1)!.prompt.flatMap((m) => (m.role === "tool" ? m.content : []))
+    const result = (toolCallId: string) =>
+      JSON.stringify(told.find((p) => p.type === "tool-result" && p.toolCallId === toolCallId))
+    for (const read of ["list", "search"]) {
+      assert.match(result(read), /handbook\/runtime/)
+      assert.doesNotMatch(result(read), /handbook\/storage/)
+    }
+    for (const read of ["read", "section"]) assert.match(result(read), /no page or section/)
+    assert.match(result("script").replaceAll("\\", ""), /"seen":0,"others":true,"read":"rejected"/)
+    assert.match(await search(), /handbook\/storage/)
+    assert.equal((await post(`${base}/capabilities/docs.read`, { id })).status, 200)
   })
 })
 

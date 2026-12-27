@@ -85,8 +85,8 @@ export interface CliHost {
   setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
   budget(): Promise<WindowBudget>
-  /** The install's ceiling (`undefined`: the default). */
-  setBudget(budget: WindowSetting | undefined): Promise<void>
+  /** The install's ceiling (`undefined`: the default), over the budget `rev` names (runtime budget.ts `budgetRevision`). */
+  setBudget(budget: WindowSetting | undefined, rev: string): Promise<WindowBudget>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
   /** A story's log as `GET /nodes` answers it, with the revision it stands at. */
@@ -291,9 +291,7 @@ export const host = (wire: Wire): CliHost => {
         )
       ).story,
     budget: () => runApi(api.settings.budget()),
-    setBudget: async (budget) => {
-      await runApi(api.settings.setBudget({ payload: budget ? { budget } : {} }))
-    },
+    setBudget: (budget, rev) => runApi(api.settings.setBudget({ payload: { ...(budget && { budget }), rev } })),
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },

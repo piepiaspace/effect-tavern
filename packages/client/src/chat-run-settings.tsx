@@ -13,14 +13,15 @@ import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { followOn, roleOf } from "./agents.ts"
+import { AUTHOR, followOn, roleOf } from "./agents.ts"
 import { effortHere, entryOf, roleOfChat } from "./chat-connection.ts"
 import { chatSettings } from "./chat-settings.ts"
 import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
-import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
+import { dialogHandle, Drawer, Menu, Modal, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
-import { Bot, Close, Edit, Write } from "./icons.tsx"
+import { Bot, Close, Edit, Next, Write } from "./icons.tsx"
 import { agents, hats, nameTable, packs, providers } from "./library.ts"
+import { openSettings } from "./settings-navigation.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
 
@@ -203,23 +204,23 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             onPick={(v) => patch({ model: v ? pairOf(v) : null })}
           />
         </div>
-        <div class="chat-setting">
-          <span>{t("chat.set.effort")}</span>
-          <Menu
-            small
-            label={t("chat.set.effort")}
-            value={settings().effort ?? ""}
-            options={[
-              { value: "", label: effortLabel() },
-              ...EFFORTS.map(([value, key]) => ({ value, label: t(key) })),
-            ]}
-            onPick={(v) => patch({ effort: v || null })}
-          />
-        </div>
         <Show
           when={settings().mode === "agent"}
           fallback={
             <>
+              <div class="chat-setting">
+                <span>{t("chat.set.effort")}</span>
+                <Menu
+                  small
+                  label={t("chat.set.effort")}
+                  value={settings().effort ?? ""}
+                  options={[
+                    { value: "", label: effortLabel() },
+                    ...EFFORTS.map(([value, key]) => ({ value, label: t(key) })),
+                  ]}
+                  onPick={(v) => patch({ effort: v || null })}
+                />
+              </div>
               <div class="chat-setting">
                 <span>{t("chat.set.hat")}</span>
                 <Menu
@@ -261,19 +262,11 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             </>
           }
         >
-          <TextSetting
-            label={t("chat.set.agentPrompt")}
-            value={settings().agentPrompt ?? ""}
-            save={(v) => save({ agentPrompt: v || null })}
-          />
-          <div class="chat-setting">
-            <span>{t("chat.set.autoApply")}</span>
-            <Switch
-              label={t("chat.set.autoApply")}
-              on={!!settings().autoApply}
-              onFlip={() => patch({ autoApply: !settings().autoApply })}
-            />
-          </div>
+          <button type="button" class="tile chat-edit-setting" onClick={() => openSettings("agents", AUTHOR)}>
+            <span>{t("agents.author")}</span>
+            <span class="chat-preview" />
+            <Next aria-hidden="true" />
+          </button>
         </Show>
       </div>
       <Show when={props.retry}>

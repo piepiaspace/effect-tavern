@@ -12,6 +12,7 @@ import { createChatStore } from "../src/chat-store.ts"
 import { chatOps } from "../src/chat-tools.ts"
 import { chatAgentToolSurfaceFingerprint } from "../src/chat-agent-tools.ts"
 import type { ForeignTool } from "../src/external-mcp.ts"
+import { resolveAgents } from "../src/agents/index.ts"
 import { catalog } from "../src/catalog/registry.ts"
 import { ExternalMcpId, ModelId, NodeId, PackId, ProviderId, StoryId } from "../src/ids.ts"
 import type { Layer } from "../src/layer.ts"
@@ -85,9 +86,9 @@ it.effect("playground and agent sessions isolate their own instructions, packs a
     const baseSettings = {
       pack: pack.id,
       systemPrompt: "PLAY",
-      agentPrompt: "AGENT",
       sampling: { stopSequences: ["END"], maxOutputTokens: 512 },
     }
+    const author = resolveAgents({ "builtin:author": { userAdditions: "AGENT", effort: "low" } })["builtin:author"]
     const asked: FakeCall[] = []
     const model = {
       ...fake((o) => {
@@ -102,7 +103,7 @@ it.effect("playground and agent sessions isolate their own instructions, packs a
       makeChatSession({
         store: createChatStore({ log: { nodes: [], head: null }, bodies: {}, grant, settings }),
         models: { resolve: () => ({ pair: { provider: ProviderId.make("p"), model: ModelId.make("m") }, model }) },
-        catalog: { ops: catalog, ports: {} },
+        catalog: { ops: catalog, ports: {}, author: () => author },
         pack: (id) => (id === pack.id ? pack : undefined),
       })
 
@@ -124,15 +125,16 @@ it.effect("playground and agent sessions isolate their own instructions, packs a
 
     const A = makeSession({ ...baseSettings, mode: "agent" })
     yield* Stream.runDrain(A.perform({ kind: "send", input: { text: "Second" } }))
-    assert.ok(fakeText(asked[1].prompt[0]).endsWith("AGENT"))
+    assert.match(fakeText(asked[1].prompt[0]), /AGENT/)
     assert.doesNotMatch(JSON.stringify(asked[1].prompt), /PLAY|Iris|Hidden/)
     assert.equal(asked[1].stopSequences, undefined)
     assert.deepEqual([asked[1].temperature, asked[1].topP], [undefined, undefined])
-    assert.equal(asked[1].maxOutputTokens, 512)
+    assert.equal(asked[1].maxOutputTokens, undefined)
     const agent = Log.get(A.log, NodeId.make(0))
     assert.equal(agent.run?.mode, "agent")
     assert.equal(agent.run?.pack, undefined)
-    assert.deepEqual(agent.run?.sampling, { maxOutputTokens: 512 })
+    assert.deepEqual([agent.run?.sampling, agent.run?.effort], [undefined, "low"])
+    assert.equal(agent.run?.systemPromptPreview, "AGENT")
     assert.ok(agent.steps[0].parts.some((p) => p.type === "tool-call"))
   }),
 )

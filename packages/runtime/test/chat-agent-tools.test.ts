@@ -8,7 +8,6 @@ import type { AgentResolution } from "../src/agent-core/types.ts"
 
 const tools = () =>
   chatAgentTools({
-    enableAutoApply: () => {},
     foreign: [],
     lease: "lease",
     format: "openai-compatible",

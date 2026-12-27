@@ -31,7 +31,11 @@ export const agentCommand = <R>(world: World, hosted: Hosted<R>) => {
     "set",
     {
       id,
-      delta: Argument.String("delta").pipe(Argument.withDescription("Complete JSON role overrides, {} to reset")),
+      delta: Argument.String("delta").pipe(
+        Argument.withDescription(
+          "every override of the role as one JSON object; one left out is cleared, so {} clears them all, its model too",
+        ),
+      ),
       rev: Flag.String("rev").pipe(Flag.optional),
     },
     ({ id, delta, rev }) =>

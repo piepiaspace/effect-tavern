@@ -1,5 +1,5 @@
 // Playground can wear a hat and the standing entries of a writing pack. Agent instead carries the host's
-// instructions, built-in tools and the player's Agent prompt. Both apply the same optional window as a story,
+// instructions, built-in tools and the player's additions to the role. Both apply the same optional window as a story,
 // and signed reasoning travels with an unchanged prefix.
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"

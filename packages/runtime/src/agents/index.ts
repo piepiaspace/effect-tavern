@@ -1,6 +1,7 @@
 export * from "./definition.ts"
 export { BUILTIN_AGENTS } from "./builtin.ts"
 export { cardAgents, resolveAgents, type ResolvedAgent } from "./resolve.ts"
+export { deltaProblems, type RoleReferences } from "./check.ts"
 export { capabilitiesFor, type InvocationGrants } from "./capabilities.ts"
 export { projectInstructions, type InstructionProjection } from "./instructions.ts"
 export * from "./question.ts"

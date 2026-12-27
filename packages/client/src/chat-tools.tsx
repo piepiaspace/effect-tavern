@@ -1,5 +1,5 @@
 // The foot of the free chat's composer: what can be put in (a text file), who answers (the mode, until the first line
-// fixes it), on which model, and, only once they are set, how hard it thinks and whether an Agent asks before it writes.
+// fixes it), on which model, and, once a playground sets it, how hard it thinks (an Agent's is its role's).
 import type {
   ChatMode,
   ChatModelPair,
@@ -10,7 +10,6 @@ import type {
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import {
   Menu as ActionMenu,
-  MenuCheckboxItem,
   MenuContent,
   MenuItem,
   MenuItemIndicator,
@@ -32,9 +31,8 @@ import { Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
-import { Attach, Bot, Caret, Check, Close, Model, Next, Plus, Write } from "./icons.tsx"
+import { Attach, Bot, Caret, Check, Model, Next, Plus, Write } from "./icons.tsx"
 import { KeepTail } from "./keep-tail.tsx"
-import { keepFocus } from "./ime.ts"
 import { agents, nameTable, providers } from "./library.ts"
 import { Menu, type MenuController, type Option } from "./menu.tsx"
 
@@ -93,7 +91,7 @@ export const ChatTools = (props: {
     ...modelOptions(ps(), names().names),
   ])
   const effortName = () => {
-    const known = EFFORTS.find(([level]) => level === props.settings.effort)
+    const known = !agent() && EFFORTS.find(([level]) => level === props.settings.effort)
     return known && t(known[1])
   }
   return (
@@ -114,25 +112,16 @@ export const ChatTools = (props: {
               {t("composer.upload")}
             </span>
           </MenuItem>
-          <MenuSub>
-            <MenuSubTrigger class="item">
-              {t("chat.set.effort")}
-              <Next class="chevron" aria-hidden="true" />
-            </MenuSubTrigger>
-            <MenuSubContent class="popup-list">
-              <EffortRows value={props.settings.effort} pick={(effort) => props.patch({ effort })} />
-            </MenuSubContent>
-          </MenuSub>
-          <Show when={agent()}>
-            <MenuCheckboxItem
-              class="item"
-              value="autoApply"
-              checked={!!props.settings.autoApply}
-              onCheckedChange={(on) => props.patch({ autoApply: on })}
-            >
-              {t("chat.set.autoApply")}
-              <Ticked />
-            </MenuCheckboxItem>
+          <Show when={!agent()}>
+            <MenuSub>
+              <MenuSubTrigger class="item">
+                {t("chat.set.effort")}
+                <Next class="chevron" aria-hidden="true" />
+              </MenuSubTrigger>
+              <MenuSubContent class="popup-list">
+                <EffortRows value={props.settings.effort} pick={(effort) => props.patch({ effort })} />
+              </MenuSubContent>
+            </MenuSub>
           </Show>
         </MenuContent>
       </ActionMenu>
@@ -187,18 +176,6 @@ export const ChatTools = (props: {
             </MenuContent>
           </ActionMenu>
         )}
-      </Show>
-      <Show when={agent() && props.settings.autoApply}>
-        <ToolbarButton
-          class="tool-face set"
-          aria-label={t("composer.autoApplyOff")}
-          data-tip={t("composer.autoApplyOff")}
-          onPointerDown={keepFocus}
-          onClick={() => props.patch({ autoApply: false })}
-        >
-          {t("chat.set.autoApply")}
-          <Close aria-hidden="true" />
-        </ToolbarButton>
       </Show>
     </>
   )

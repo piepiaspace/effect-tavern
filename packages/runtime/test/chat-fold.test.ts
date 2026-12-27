@@ -186,23 +186,17 @@ test("Run settings keep one shape: a setting set whole, taken off by null or by 
       model,
       systemPrompt: "  ",
       sampling: { temperature: 0.7, stopSequences: [] },
-      autoApply: false,
-      agentPrompt: "  ",
     },
   )
   assert.deepEqual(s, { model, sampling: { temperature: 0.7 } })
-  // what every store applies: blank prompts and default switches are taken off, as null is
+  // what every store applies: blank prompts are taken off, as null is
   assert.deepEqual(
     normalizeChatSettingsPatch({
       systemPrompt: " ",
-      autoApply: false,
-      agentPrompt: "  ",
       effort: "low",
     }),
     {
       systemPrompt: null,
-      autoApply: null,
-      agentPrompt: null,
       effort: "low",
     },
   )

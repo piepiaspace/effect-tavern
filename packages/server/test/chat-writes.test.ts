@@ -25,6 +25,7 @@ import {
   VENDOR,
 } from "@effect-tavern/runtime/support/chat-writes.ts"
 import { open } from "../src/data.ts"
+import { agentLibrary } from "../src/library-agents.ts"
 import { catalogPorts } from "../src/library-ports.ts"
 import { shelf } from "../src/shelf.ts"
 
@@ -45,6 +46,7 @@ const ports = catalogPorts(
   () => {
     throw new Error("these scenarios preview nothing")
   },
+  agentLibrary(data, false, () => true).roles.check,
 ).writes!
 const seed = () => {
   data.providers.put(VENDOR)
@@ -154,6 +156,16 @@ it.effect("on SQLite: admin cannot add an MCP tool alongside an allowed edit to 
       permission: "admin",
       externalMcp: [{ serverId: ExternalMcpId.make("archive"), tools: ["read"] }],
     } as const
+    data.externalMcp.put({
+      id: ExternalMcpId.make("archive"),
+      name: "Archive",
+      url: "http://127.0.0.1:1/mcp",
+      listing: {
+        at: 1,
+        protocol: "2025-06-18",
+        tools: ["read", "publish"].map((name) => ({ name, inputSchema: { type: "object" } })),
+      },
+    })
     data.agents.write(target.id, grants)
     const admin: CallContext = {
       surface: "chat",

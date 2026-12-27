@@ -42,6 +42,15 @@ export function checkV48(send: (body: string) => string) {
     db.query("insert into node(story,id,json) values (1,1,?)").run(
       JSON.stringify({ commandStages: policy, frozenPlan: { lookup: "direct" } }),
     )
+    db.query("insert into story(id,kind,chat,updated) values (2,'chat',?,1)").run(
+      JSON.stringify({
+        mode: "agent",
+        agentPrompt: "长话短说",
+        autoApply: true,
+        effort: "high",
+        window: { ceiling: 8000 },
+      }),
+    )
     db.exec(`insert into routing values(1,'{"default":{"provider":"p","model":"m"},"budget":{"ceiling":null}}')`)
     modes.length = 0
     upgrade(db, 47)
@@ -62,6 +71,12 @@ export function checkV48(send: (body: string) => string) {
         .values(),
       [["object", "null"]],
     )
+    assert.deepEqual(db.query("select chat from story where id=2").values(), [
+      ['{"mode":"agent","window":{"ceiling":8000}}'],
+    ])
+    assert.deepEqual(db.query("select json from agent_role where role='builtin:author'").values(), [
+      ['{"userAdditions":"长话短说"}'],
+    ])
     const after = checkpointObject({
       id: "tea",
       title: "茶楼",

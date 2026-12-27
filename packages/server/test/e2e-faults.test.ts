@@ -7,6 +7,7 @@ import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Effect, Schema } from "effect"
 import { breakpoints } from "./wire-contract.ts"
+import type { Library } from "../src/library.ts"
 import { chatOf, pair, PAIRS, say, withLab } from "./wire-lab.ts"
 
 const FORMATS = Object.keys(PAIRS) as Format[]
@@ -25,7 +26,9 @@ const stamping = () => {
   return { run, ops: [op as AnyOp] }
 }
 const stamp = (id: string, mark: string) => ({ toolCalls: [{ id, name: "cards_stamp", arguments: { mark } }] })
-const agent = (format: Format) => ({ mode: "agent", autoApply: true, effort: "high", model: pair(format) })
+const agent = (format: Format) => ({ mode: "agent", model: pair(format) })
+/** Author thinks hard and writes without asking. */
+const unattended = (lib: Library) => lib.agents.set("builtin:author", { permission: "admin", effort: "high" })
 
 for (const format of FORMATS)
   test(`${format}: calls cut at the output cap never run, and the model asks again in fewer words`, () =>
@@ -39,7 +42,8 @@ for (const format of FORMATS)
       lab.mock.on({ model, sequenceIndex: 1 }, stamp("slot_short", "短印"))
       lab.mock.on({ model, sequenceIndex: 2 }, { content: "盖好了。" })
       let chat = 0
-      await lab.boot(ops, async (base) => {
+      await lab.boot(ops, async (base, lib) => {
+        unattended(lib)
         const s = await say(`${base}/chats`, { input: { text: "盖印" }, settings: agent(format) })
         chat = (await s.until("created")).conversation
         await s.rest()
@@ -69,7 +73,8 @@ test("a relay that refuses cache_control is asked once more without it, and not 
     )
     lab.mock.on({ model, toolCallId: "slot" }, { content: "盖好了。" })
     lab.mock.on({ model }, stamp("slot", "印"))
-    await lab.boot(ops, async (base) => {
+    await lab.boot(ops, async (base, lib) => {
+      unattended(lib)
       const s = await say(`${base}/chats`, { input: { text: "盖印" }, settings: agent("anthropic") })
       const chat = (await s.until("created")).conversation
       await s.rest()
@@ -92,7 +97,8 @@ test("a request refused for something else is filed as the upstream said it, and
     const { model } = PAIRS.anthropic
     lab.mock.on({ model, predicate: (_req, sent) => !!sent?.raw.includes("短的") }, { content: "好。" })
     lab.mock.on({ model }, refusal("prompt is too long: 1000001 tokens"))
-    await lab.boot([], async (base) => {
+    await lab.boot([], async (base, lib) => {
+      unattended(lib)
       const s = await say(`${base}/chats`, { input: { text: "太长" }, settings: agent("anthropic") })
       const chat = (await s.until("created")).conversation
       await s.rest()
@@ -111,7 +117,8 @@ for (const format of FORMATS)
       lab.mock.on({ model, sequenceIndex: 0 }, { content: "灯塔的光扫过来，又扫过去。" }, { truncateAfterChunks: 1 })
       lab.mock.on({ model }, { content: "这回说完了。" })
       let chat = 0
-      await lab.boot([], async (base) => {
+      await lab.boot([], async (base, lib) => {
+        unattended(lib)
         const s = await say(`${base}/chats`, { input: { text: "说" }, settings: agent(format) })
         chat = (await s.until("created")).conversation
         await s.rest()

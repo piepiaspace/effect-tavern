@@ -3,6 +3,7 @@ import {
   BUILTIN_AGENTS,
   capabilitiesFor,
   cardAgents,
+  deltaProblems,
   resolveAgents,
   openHandle,
   type AgentDefinition,
@@ -98,39 +99,18 @@ export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: P
       pages: PAGES,
     }).instructions
   }
+  const check = (id: string, delta: AgentDelta) =>
+    deltaProblems(get(id), delta, {
+      models: (provider) => data.providers.get(provider)?.models.map((m) => m.id),
+      hat: (hat) => !!data.hats.get(hat),
+      externalTools: (server) => {
+        const found = data.externalMcp.list().find((s) => s.id === server)
+        return found && (found.listing?.tools.map((t) => t.name) ?? [])
+      },
+    })
   const set = (id: string, delta: AgentDelta, rev?: string) => {
-    const role = get(id)
-    const packs = role.definition.capabilities
-    const allows = (kind: "external" | "catalog") =>
-      packs.some((pack) => pack.capabilities.some((c) => c.kind === kind))
-    for (const [key, enabled] of Object.entries(delta.packs ?? {})) {
-      const pack = packs.find((p) => p.id === key)
-      if (!pack || (!enabled && pack.enabled === "required"))
-        throw new InvalidRequest({ message: "Invalid capability pack " + key })
-    }
-    if (delta.externalMcp?.length) {
-      if (!allows("external")) throw new InvalidRequest({ message: `External tools are unavailable for ${id}` })
-      const servers = new Map(data.externalMcp.list().map((s) => [s.id, s]))
-      const seen = new Set<string>()
-      for (const mount of delta.externalMcp) {
-        const server = servers.get(mount.serverId)
-        if (!server || seen.has(mount.serverId))
-          throw new InvalidRequest({ message: "Unknown or duplicate MCP server" })
-        seen.add(mount.serverId)
-        if (new Set(mount.tools).size !== mount.tools.length)
-          throw new InvalidRequest({ message: "Duplicate MCP tool" })
-        // A refresh can hide a granted tool. Keep its grant editable until the owner removes it.
-        const held = role.externalMcp.find((m) => m.serverId === mount.serverId)?.tools ?? []
-        const names = new Set(server.listing?.tools.map((t) => t.name))
-        for (const name of mount.tools)
-          if (!names.has(name) && !held.includes(name))
-            throw new InvalidRequest({ message: `Unknown tool ${name} on ${mount.serverId}` })
-      }
-    }
-    if (!allows("catalog") && delta.permission && delta.permission !== role.definition.permission)
-      throw new InvalidRequest({ message: "This role is read-only" })
-    for (const key of Object.keys(delta.knowledge ?? {}))
-      if (!Object.hasOwn(role.knowledge, key)) throw new InvalidRequest({ message: `Unknown knowledge page ${key}` })
+    const problems = check(id, delta)
+    if (problems.length) throw new InvalidRequest({ message: problems.join("; ") })
     data.agents.write(id, delta, rev)
     return list()
   }
@@ -149,6 +129,6 @@ export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: P
       const role = agents()[id]
       return capabilitiesFor(role, role.definition.works[work]).has("external") ? role.externalMcp : []
     },
-    roles: { get, list, instructions, set },
+    roles: { get, list, instructions, check, set },
   }
 }

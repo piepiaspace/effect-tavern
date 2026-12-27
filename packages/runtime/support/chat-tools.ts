@@ -8,6 +8,7 @@ import { it } from "@effect/vitest"
 import { fake, fakeText, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
+import { resolveAgents, type AgentDelta } from "../src/agents/index.ts"
 import type { ChatModelPair, ChatSettings, ChatToolCallFact, ChatTurn } from "../src/chat.ts"
 import type { ChatFrame, ChatAnswer, ChatQuestion } from "../src/chat-protocol.ts"
 import { makeChatSession, type ChatSession } from "../src/chat-session.ts"
@@ -119,15 +120,16 @@ const until = (what: string, ok: () => boolean, left = 1000): Effect.Effect<void
       : tick.pipe(Effect.andThen(Effect.suspend(() => until(what, ok, left - 1))))
 
 export const chatToolScenarios = (where: string, open: (settings: ChatSettings) => OpenedChat) => {
-  const session = (settings: ChatSettings, model: Model) => {
+  const session = (settings: ChatSettings, model: Model, role: AgentDelta = {}) => {
     const opened = open(settings)
     const f = fixtures()
+    let author = role
     const S = makeChatSession({
       store: opened.store,
       models: { resolve: () => ({ pair: MAIN, model }) },
-      catalog: f.tools,
+      catalog: { ...f.tools, author: () => resolveAgents({ "builtin:author": author })["builtin:author"] },
     })
-    return { ...opened, ...f, S }
+    return { ...opened, ...f, S, setAuthor: (delta: AgentDelta) => void (author = delta) }
   }
   const send = (S: ChatSession, text: string, signal = makeRunSignal<ChatQuestion, ChatAnswer>().signal) =>
     Stream.runCollect(S.perform({ kind: "send", input: { text } }, signal))
@@ -151,16 +153,15 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         reasoning: `thought ${n}`,
         reasoningMetadata: { compat: { signature: `sig-${n}` } },
       }))
-      const { S } = session({ mode: "agent" }, { ...m.model, reasoningBack: true })
+      const { S, setAuthor } = session({ mode: "agent" }, { ...m.model, reasoningBack: true })
       const signatures = (n: number) => JSON.stringify(m.asked[n].prompt).match(/sig-\d+/g) ?? []
       yield* send(S, "字".repeat(5000))
-      S.patchSettings({ agentPrompt: "Keep it short." })
+      setAuthor({ userAdditions: "Keep it short." })
       yield* send(S, "Two")
       assert.deepEqual(signatures(1), [])
-      assert.ok(fakeText(m.asked[1].prompt[0]).endsWith("Keep it short."))
+      assert.match(fakeText(m.asked[1].prompt[0]), /Keep it short\./)
       assert.equal(node(S, 1).run?.systemPromptPreview, "Keep it short.")
-      assert.equal(node(S, 1).run?.autoApply, false)
-      S.patchSettings({ autoApply: true })
+      setAuthor({ userAdditions: "Keep it short.", permission: "admin" })
       yield* send(S, "Three")
       assert.deepEqual(signatures(2), ["sig-1"])
       S.patchSettings({ window: { ceiling: 1000 } })
@@ -169,7 +170,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       assert.ok(m.asked[3].prompt.some((p) => fakeText(p) === "Three"))
       yield* send(S, "Five")
       assert.deepEqual(signatures(4), ["sig-3"])
-      S.patchSettings({ agentPrompt: "Keep it long." })
+      setAuthor({ userAdditions: "Keep it long." })
       yield* send(S, "Six")
       assert.deepEqual(signatures(5), [])
       assert.match(JSON.stringify(node(S, 0).steps), /sig-0/)
@@ -318,20 +319,19 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
 
   it.effect(`${where}: the scope lowered between two steps binds the second`, () =>
     Effect.gen(function* () {
-      const held: { S?: ChatSession } = {}
       const m = scripted((_, n) => {
-        if (n === 1) held.S!.patchSettings({ autoApply: false })
+        if (n === 1) opened.setAuthor({})
         return n === 0
           ? call("cards_stamp", { mark: "a" }, "a")
           : n === 1
             ? call("cards_stamp", { mark: "b" }, "b")
             : { text: "Done." }
       })
-      const opened = session({ mode: "agent", autoApply: true }, m.model)
-      const S = (held.S = opened.S)
+      const opened = session({ mode: "agent" }, m.model, { permission: "admin" })
+      const { S } = opened
       const { gate, read } = gated(S)
       const run = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp twice." } }), { answers: true }))
-      yield* until("second stamp asks after autoApply is lowered", () => !!asked(run.seen))
+      yield* until("second stamp asks once Author's permission is lowered", () => !!asked(run.seen))
       const q = asked(run.seen)
       assert.ok(q && q.kind === "ask")
       gate.answer(q.ask, { kind: "approval", approve: false, feedback: "player declined the second stamp" }, q.runId)
@@ -353,7 +353,38 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       assert.match(instructions, /code_run/)
       assert.doesNotMatch(instructions, /admin|readonly|workspace/)
       assert.equal(node(S, 0).run?.systemPromptPreview, undefined)
-      assert.equal(node(S, 0).run?.autoApply, true)
+    }),
+  )
+
+  it.live(`${where}: a question queued behind a call that outlives its grant is never asked`, () =>
+    Effect.gen(function* () {
+      const items = [{ id: "tone", question: "Which tone?", options: [{ id: "warm", label: "Warm" }] }]
+      const m = scripted((_, n) =>
+        n === 0
+          ? {
+              text: "",
+              toolCalls: [
+                { name: "cards_stamp", input: { mark: "a" }, id: "a" },
+                { name: "ask_user", input: { items }, id: "q" },
+              ],
+            }
+          : { text: "Done." },
+      )
+      const opened = session({ mode: "agent" }, m.model)
+      const { gate, read } = gated(opened.S)
+      const run = read(gate.begin(opened.S.command({ kind: "send", input: { text: "Go." } }), { answers: true }))
+      yield* until("the stamp asks", () => !!asked(run.seen))
+      const q = asked(run.seen)!
+      assert.ok(q.kind === "ask" && q.question.kind === "approval")
+      // the player allows the stamp, and by then the question's own grant is gone
+      const stamped = opened.stamped.push.bind(opened.stamped)
+      opened.stamped.push = (...marks) => (opened.setAuthor({ packs: { workshop: false } }), stamped(...marks))
+      gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
+      yield* run.done
+      assert.equal(run.seen.filter((e) => e.kind === "ask").length, 1)
+      assert.match(resultText(m.asked[1], "a"), /"stamped":"a"/)
+      assert.match(resultText(m.asked[1], "q"), /unavailable/)
+      yield* gate.close
     }),
   )
 
@@ -425,7 +456,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
   it.effect(`${where}: a branch switch runs no tool again; the past goes back in the bytes the loop sent`, () =>
     Effect.gen(function* () {
       const m = scripted((o, n) => (n === 0 ? call("cards_stamp", { mark: "once" }, "s") : { text: `turn ${n}` }))
-      const { S, stamped } = session({ mode: "agent", autoApply: true }, m.model)
+      const { S, stamped } = session({ mode: "agent" }, m.model, { permission: "admin" })
       const perform = (command: Parameters<ChatSession["perform"]>[0]) =>
         Stream.runDrain(S.perform(command, makeRunSignal<ChatQuestion, ChatAnswer>().signal))
       yield* send(S, "Stamp.")

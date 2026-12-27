@@ -116,7 +116,7 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
       changes: changesOf(view.changes.map((c) => ({ path: c.path, before: c.after, after: c.before }))),
     }
   })
-  const reply = (approve: boolean, enableAutoApply?: true) => {
+  const reply = (approve: boolean) => {
     if (sent()) return
     setSent(true)
     const note = feedback().trim()
@@ -124,7 +124,6 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
       kind: "approval",
       approve,
       ...(!approve && note && { feedback: note }),
-      ...(enableAutoApply && { enableAutoApply }),
     }).catch(() => {
       setSent(false)
       notify.error(t("chat.answerFailed"))
@@ -193,11 +192,6 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
           <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
             {t("chat.deny")}
           </Button>
-          <Show when={question().op === "config.apply"}>
-            <Button class="btn sm ghost" disabled={sent()} onClick={() => reply(true, true)}>
-              {t("chat.approveAll")}
-            </Button>
-          </Show>
           <Button class="btn sm primary" disabled={sent()} onClick={() => reply(true)}>
             {t("chat.approve")}
           </Button>

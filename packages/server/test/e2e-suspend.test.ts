@@ -88,14 +88,14 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
       const grant = await post(
         `${base}/agents/builtin:author`,
         {
-          delta: { externalMcp: [{ serverId: "archive", tools: ["archive"] }] },
+          delta: { effort: "high", externalMcp: [{ serverId: "archive", tools: ["archive"] }] },
         },
         "PUT",
       )
       assert.ok(grant.ok, await grant.text())
       const s = await say(`${base}/chats`, {
         input: { text: "办三件事" },
-        settings: { mode: "agent", effort: "high" },
+        settings: { mode: "agent" },
       })
       chat = (await s.until("created")).conversation
       assert.equal((await s.until("ask")).question.toolCallId, "slot_b")
