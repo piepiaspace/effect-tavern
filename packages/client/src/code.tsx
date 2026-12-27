@@ -2,13 +2,14 @@
 // The text is highlighted per change under a memo keyed by it (highlight.ts is synchronous and linear). `live`: the text
 // is still being written, so its tokens keep their nodes by position and a frame touches only the tail: what the reader
 // has selected above stays selected, the copy key under the pointer is the same key every frame, and the newest
-// characters blur in (blur-in.tsx), the last blur playing out when it stops. A text that was never live is drawn in one
-// go, plain nodes nothing watches: a card's source is thousands of tokens, and a computation apiece took ten times what
-// drawing them does.
+// characters blur in (blur-in.tsx), the last blur playing out when it stops. Each frame reads on from the last finished
+// lines, so a long block is coloured as it comes, like a short one. A text that was never live is drawn in one go, plain
+// nodes nothing watches: a card's source is thousands of tokens, and a computation apiece took ten times what drawing
+// them does.
 import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js"
 import { fillBlurred, grow, type BirthBatch, type RevealState } from "./blur-in.tsx"
-import { highlight, type Token, type TokenKind } from "./highlight.ts"
+import { highlight, highlighter, type Token, type TokenKind } from "./highlight.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
 import { Check, Copy } from "./icons.tsx"
@@ -41,9 +42,6 @@ const place = (prev: readonly Piece[] | undefined, next: readonly Token[]): read
   }
   return out
 }
-
-const LARGE_STREAM_CHARS = 2048
-const LARGE_HIGHLIGHT_MS = 80
 
 /** Written tokens as nodes; what has no colour is bare text. */
 const drawn = (tokens: readonly Token[]): Node[] =>
@@ -110,18 +108,11 @@ const Streamed = (props: { text: string; lang: string | undefined; live: boolean
   let prevLen = 0
   let batches: readonly BirthBatch[] = []
   let prevReveal: RevealState | undefined
-  let lastHighlightAt = -Infinity
-  let lastTokens: readonly Token[] = []
-  let lastHighlightedText = ""
-  let lastLang: string | undefined
-  let throttleTimer: ReturnType<typeof setTimeout> | undefined
-  const [tick, setTick] = createSignal(0)
+  const read = highlighter()
   const rendered: RenderedPiece[] = []
 
-  onSettled(() => () => clearTimeout(throttleTimer))
-
   createEffect(
-    () => ({ text: props.text, lang: props.lang, live: props.live, tick: tick() }),
+    () => ({ text: props.text, lang: props.lang, live: props.live }),
     ({ text, lang, live }) => {
       if (!codeEl) return
       const now = performance.now()
@@ -142,42 +133,7 @@ const Streamed = (props: { text: string; lang: string | undefined; live: boolean
       }
       prevReveal = reveal
 
-      // Highlight immediately for small/finished blocks or after throttle window; for large streaming blocks,
-      // append the freshly arrived tail as plain text until the next highlight slice so 60Hz frames stay light.
-      const canDefer =
-        live &&
-        len > LARGE_STREAM_CHARS &&
-        lang === lastLang &&
-        lastHighlightedText.length > 0 &&
-        len >= lastHighlightedText.length &&
-        text.startsWith(lastHighlightedText) &&
-        now - lastHighlightAt < LARGE_HIGHLIGHT_MS
-      let tokens: readonly Token[]
-      if (canDefer) {
-        tokens =
-          len > lastHighlightedText.length
-            ? [...lastTokens, { kind: "plain" as const, text: text.slice(lastHighlightedText.length) }]
-            : lastTokens
-        if (throttleTimer === undefined) {
-          throttleTimer = setTimeout(
-            () => {
-              throttleTimer = undefined
-              setTick((n) => n + 1)
-            },
-            Math.max(0, LARGE_HIGHLIGHT_MS - (now - lastHighlightAt)),
-          )
-        }
-      } else {
-        clearTimeout(throttleTimer)
-        throttleTimer = undefined
-        tokens = highlight(text, lang)
-        lastTokens = tokens
-        lastHighlightedText = text
-        lastLang = lang
-        lastHighlightAt = now
-      }
-
-      const pieces = place(prevPieces, tokens)
+      const pieces = place(prevPieces, read(text, lang))
       prevPieces = pieces
       const firstLive = reveal?.batches[0]?.start ?? Infinity
 

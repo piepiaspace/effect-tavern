@@ -115,7 +115,45 @@ runBrowserFixture(async ({ check }) => {
   streaming.dispose()
   streaming.host.remove()
 
-  // 4. The reader's prose: a fence streamed after a line keeps one Code, and a fence in a landed text is one too
+  // 4. A long block that streams is coloured in the frame its text comes in, and only its tail is touched
+  const LINE = "export const add = (a: number) => a + 1 // ok\n"
+  const LONG = LINE.repeat(440) // 20 KB
+  const MORE = "/* over\n two lines */\n" + LINE.repeat(3)
+  const [long, setLong] = createSignal(LONG)
+  const [writing, setWriting] = createSignal(true)
+  const block20k = column(() => <Code text={long()} lang="ts" live={writing()} />)
+  const code = block20k.host.querySelector("pre > code")!
+  const settledNodes = [...code.childNodes].slice(0, -20)
+  const chosen = settledNodes[200].firstChild!
+  getSelection()!.setBaseAndExtent(chosen, 0, chosen, chosen.textContent!.length)
+  const selected = getSelection()!.toString()
+  let coloured = true
+  let longBlurred = false
+  for (let i = 3; i <= MORE.length; i += 3) {
+    setLong(LONG + MORE.slice(0, i))
+    flush()
+    if (code.textContent !== LONG + MORE.slice(0, i)) check(false, `the long block is drawn whole at ${i}`)
+    if (i < 20 && !code.lastElementChild!.matches(".t-comment")) coloured = false
+    longBlurred ||= !!code.lastElementChild!.querySelector(".prose-in")
+  }
+  check(coloured, "a comment opened at the end of a long block is a comment in that frame")
+  check(longBlurred, "a long block's newest characters blur in too")
+  check(
+    settledNodes.every((node, i) => code.childNodes[i] === node),
+    "a long block's finished lines keep their nodes",
+  )
+  check(
+    selected.length > 0 && getSelection()!.toString() === selected && getSelection()!.anchorNode === chosen,
+    `what the reader selected in it stays selected: ${selected}`,
+  )
+  setLong(LONG + MORE)
+  setWriting(false)
+  flush()
+  check(code.textContent === LONG + MORE && code.childNodes[0] === settledNodes[0], "written out, it stands as it was")
+  block20k.dispose()
+  block20k.host.remove()
+
+  // 5. The reader's prose: a fence streamed after a line keeps one Code, and a fence in a landed text is one too
   const REPLY = '改好了：\n\n```json\n{"hp": 3, "name": "阿青"}\n```\n\n收尾。'
   const [reply, setReply] = createSignal("")
   const [open, setOpen] = createSignal(true)
