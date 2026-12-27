@@ -117,6 +117,26 @@ test("dream repairs an unread rewrite by opening the whole note without a sandbo
   assert.equal(calls, 3)
   assert.equal(out.ops.length, 1)
 })
+test("a script that reads a note inside and returns something small earns no rewrite", async () => {
+  let calls = 0
+  const out = await consolidateDream({
+    execution: "agent",
+    sandbox,
+    turns,
+    notes,
+    model: fake((o) => {
+      if (++calls === 1) return invoke("code_run", { code: 'return (await host.notes.read(["ship"]))[0].body.length' })
+      if (calls === 2) return invoke("commit", change)
+      if (calls === 3) {
+        assert.match(results(o), /invalid_commit/)
+        return invoke("notes_read", { keys: ["ship"] })
+      }
+      return invoke("commit", change)
+    }),
+  })
+  assert.equal(calls, 4)
+  assert.equal(out.ops.length, 1)
+})
 test("neither a truncated native read nor a refused sandbox result authorizes rewriting a note", async () => {
   for (const code of [false, true]) {
     let calls = 0

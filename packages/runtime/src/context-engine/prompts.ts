@@ -86,9 +86,9 @@ A note you write replaces the one under its key whole, so carry over what still 
 export const DREAM = dreamTask(`Do not rewrite an existing note unless its body is in <note_bodies>.
 Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when nothing needs keeping.`)
 
-/** A dream in the sandbox: it reads what it needs, and rewrites only notes it read whole. */
+/** A dream with tools: it reads what it needs, and rewrites only notes `notes_read` gave it whole. */
 export const DREAM_AGENT = dreamTask(
-  `Call \`commit\` directly if you have enough information. Before rewriting a note read its whole body in this session with \`notes_read\`. Use the available tools to verify earlier turns. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`,
+  `Call \`commit\` directly if you have enough information. Before rewriting a note read its whole body in this session with \`notes_read\`. A read inside a script does not count. Use the available tools to verify earlier turns. Finish with the separate \`commit\` tool. Submit {} when nothing needs keeping.`,
 )
 
 /** The first of a dream's two answers, when the notes are too many to show whole: which to open. */

@@ -37,7 +37,7 @@ const answerFor = (o: FakeCall): Answer => {
     if (kept && !readKeptNote)
       return {
         text: "",
-        toolCalls: [{ name: "code_run", input: { code: 'return await host.notes.read(["地点/雾港"])' } }],
+        toolCalls: [{ name: "notes_read", input: { keys: ["地点/雾港"] } }],
       }
     return { text: "", toolCalls: [{ name: "commit", input: notes }] }
   }

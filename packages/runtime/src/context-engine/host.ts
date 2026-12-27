@@ -15,7 +15,7 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import type { CapabilityPack, EvidenceLedger } from "../agents/index.ts"
+import type { CapabilityPack } from "../agents/index.ts"
 import { grantedView, type StageView } from "./stage-view.ts"
 import { isRecord, type DecideUsageAccumulator } from "./shared.ts"
 
@@ -89,8 +89,6 @@ export interface OffstageHostOptions {
   readonly capabilities: ReadonlySet<CapabilityPack>
   readonly decision?: BoundDecision
   readonly decideUsage?: DecideUsageAccumulator
-  /** Filled with the keys of the notes `host.notes.read` gave back whole. */
-  readonly readNotes?: Set<string>
 }
 
 export interface OffstageHost {
@@ -100,7 +98,7 @@ export interface OffstageHost {
 
 /** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, notes, decide}`). */
 export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
-  const { view, capabilities, decision, decideUsage, readNotes } = opts
+  const { view, capabilities, decision, decideUsage } = opts
   const { state, history, lore: lookup, notes } = grantedView(view, capabilities)
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
   const snapshot: SandboxSnapshot = {
@@ -155,11 +153,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     ...(notes && {
       "notes.list": ([prefix]) => asJson(notes.list(prefix)),
       "notes.search": ([query]) => asJson(notes.search(query)),
-      "notes.read": ([keys]) => {
-        const result = notes.read(keys)
-        for (const note of result) if (!note.truncated) readNotes?.add(note.key)
-        return asJson(result)
-      },
+      "notes.read": ([keys]) => asJson(notes.read(keys)),
     }),
 
     ...(capabilities.has("decide") && {
@@ -239,16 +233,14 @@ export const createRunCodeTool = <T>({
   seed,
   validateCommit,
   decideUsage,
-  ledger,
 }: {
   readonly runCodeModeEffect: RunCodeModeEffect
-  readonly host: (read: Set<string>) => OffstageHost
+  readonly host: () => OffstageHost
   readonly signal: TurnSignal
   readonly seed: number
   readonly validateCommit?: (
     value: unknown,
   ) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
-  readonly ledger?: EvidenceLedger
   readonly decideUsage: DecideUsageAccumulator
 }): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
@@ -271,8 +263,7 @@ export const createRunCodeTool = <T>({
     }
 
     try {
-      const pending = new Set<string>()
-      const { tools, snapshot } = host(pending)
+      const { tools, snapshot } = host()
       const res = await Effect.runPromise(
         runCodeModeEffect(code, tools, signal, { seed, snapshot }).pipe(
           Effect.map((ok) => ({ ok: true as const, value: ok })),
@@ -300,10 +291,6 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
-      if (ledger)
-        ctx.onAccepted?.(() => {
-          for (const key of pending) ledger.acceptNote(key)
-        })
       if (!validateCommit) return { ok: true, value: unwrapInspect(raw), detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {
         return {
