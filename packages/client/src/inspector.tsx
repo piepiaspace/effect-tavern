@@ -1,8 +1,9 @@
 import { DirectResult, From, FROM, Icon, Part, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
-import { NoteActions, NoteList, RecalledNoteList } from "./notes.tsx"
+import { NoteActions, NoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
+import { Recalled } from "./recalled.tsx"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
 import type { SourceView, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -739,11 +740,7 @@ const Detail = (props: {
                   </For>
                 </div>
               </Show>
-              <Show when={props.node.recalledNotes?.length}>
-                <Part icon={Read} title={t("inspector.recalledNotes")}>
-                  <RecalledNoteList id={props.node.id} notes={props.node.recalledNotes ?? []} q={props.q} />
-                </Part>
-              </Show>
+              <Recalled node={props.node} q={props.q} />
               <Show when={props.node.activeKnots?.length}>
                 <Part icon={List} title={t("inspector.storybook")}>
                   <div class="flex flex-wrap gap-1.5">

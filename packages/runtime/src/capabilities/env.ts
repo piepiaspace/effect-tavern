@@ -12,6 +12,7 @@ import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
+import type { ExternalEvidence } from "../external-evidence.ts"
 import type { Hat } from "../fragment.ts"
 import type { AgentStageOptions } from "../pipeline/agent-call.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
@@ -32,7 +33,11 @@ export const NEVER_STOPPED_SIGNAL: TurnSignal = {
   onSkip: () => Effect.never,
 }
 
-export type ExternalToolSet = { readonly lookup?: Readonly<Record<string, LoopTool>> }
+/** The outside tools a run's lookup may call, and what they answered so far, each under the `ref` its commit picks by. */
+export type ExternalToolSet = {
+  readonly lookup?: Readonly<Record<string, LoopTool>>
+  readonly results?: ReadonlyMap<string, ExternalEvidence>
+}
 export const ExternalStageToolsRef = Context.Reference<ExternalToolSet>("tavern/ExternalStageTools", {
   defaultValue: () => Object.freeze({}),
 })

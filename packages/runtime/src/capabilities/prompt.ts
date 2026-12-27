@@ -12,6 +12,7 @@ import { activeLore, Card } from "../card.ts"
 import { type State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { evaluateHead, Hat, staged, type HeadInput, type Msg, type Slotted } from "../fragment.ts"
+import { ExternalEvidence } from "../external-evidence.ts"
 import { ResourceId } from "../ids.ts"
 import { PromptInput, TurnInput } from "../prompt-input.ts"
 import type { Input } from "../journal.ts"
@@ -46,6 +47,7 @@ export interface NarrateDocumentInput {
   interlude?: readonly string[]
   told: readonly DeliverySnapshot[]
   recalledNotes?: readonly { readonly key: string; readonly text: string }[]
+  externalEvidence?: readonly ExternalEvidence[] // untrusted reference, in a block of its own
   storybook?: readonly ProjectedStorybookKnot[]
   stateText?: string
   motifs?: readonly string[]
@@ -217,6 +219,7 @@ export const assembleNarrate = (
         sourceRef: { kind: "story" as const, label: n.key, path: `notes.${n.key}` },
       })),
     ],
+    ...(o.externalEvidence?.length && { external: o.externalEvidence }),
     state: o.stateText,
     ...(o.storybook?.length && { storybook: o.storybook }),
     ...(o.motifs?.length && { motifs: o.motifs }),
@@ -427,6 +430,7 @@ export const NarratePromptRequest = Schema.Struct({
   interlude: Schema.optionalKey(Schema.Array(Schema.String)),
   told: Schema.optionalKey(Schema.Array(Delivery)),
   recalledNotes: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String }))),
+  externalEvidence: Schema.optionalKey(Schema.Array(ExternalEvidence)),
   storybook: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: KnotId, title: Schema.String, text: Schema.String, rawText: Schema.String })),
   ),
@@ -470,6 +474,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],
     ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),
+    ...(r.externalEvidence && { externalEvidence: r.externalEvidence }),
     ...(r.storybook && { storybook: r.storybook }),
     ...(r.stateText !== undefined && { stateText: r.stateText }),
     ...(r.motifs && { motifs: r.motifs }),

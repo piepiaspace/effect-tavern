@@ -305,6 +305,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       id: 1,
       notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
       recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还", bodyHash: "0".repeat(64), turnRefs: [0] }],
+      externalEvidence: [{ serverId: "harbour", tool: "tides", text: "子时涨潮。" }],
       activeKnots: [{ id: "opening", title: "钟楼初见", kind: "start" }],
       freshTurns,
       direction: "看守人不肯走开。",
@@ -411,6 +412,15 @@ const run = async () => {
   check($(".dscroll .text-ok"), "historical delivered markers remain visible")
   check(probability()?.style.getPropertyValue("--bar-lo") === "0.5", "historical lookup rows keep their threshold")
   check(probability()?.style.getPropertyValue("--bar-hi") === "0.5", "historical lookup rows keep a single threshold")
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line(t("inspector.input"))!.click()
+  check(
+    await until(() => body().includes("harbour · tides") && body().includes("子时涨潮。")),
+    "the input shows what lookup brought from outside",
+  )
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))

@@ -72,6 +72,7 @@ export interface TurnDetail {
   id: NodeId
   deliveries: readonly DeliverySnapshot[]
   recalledNotes?: readonly NoteRecallSnapshot[]
+  externalEvidence?: Turn["externalEvidence"]
   patches: readonly JsonPatch.JsonPatchOperation[]
   beforeState: Schema.Json
   afterState: Schema.Json
@@ -226,6 +227,7 @@ export const turnDetail = (
     id: n.id,
     deliveries: n.delivered,
     ...(n.turn.recalledNotes?.length && { recalledNotes: n.turn.recalledNotes }),
+    ...(n.turn.externalEvidence?.length && { externalEvidence: n.turn.externalEvidence }),
     patches: beforeState === afterState ? [] : JsonPatch.get(beforeState, afterState),
     beforeState,
     afterState,

@@ -202,6 +202,8 @@ const desktop = async () => {
   await pick("模型", "跟随主笔（m-able）")
   check(!last()?.delta.model, `and back to following: ${says()}`)
 
+  check(words(".agent-hint").includes(t("agents.externalUnasked")), "lookup's tools are said to run unasked")
+
   // the instructions, by the work they are for
   const asked = () => told.at(-1)
   check(asked() === `/agents/${WORLDKEEPER}/instructions?work=lookup`, `what it is told is the server's: ${asked()}`)
@@ -300,6 +302,7 @@ const desktop = async () => {
     "a tool that is off is not on offer",
   )
   await pressed(toolSwitch("Paint a scene · paint"), "paint switch")
+  check(!words(".agent-hint").includes(t("agents.externalUnasked")), "a conversation's are not")
   check(tools() === '[["dropped","paint"]]', `one tool is granted: ${tools()}`)
   await pressed(toolSwitch("dropped"), "dropped tool's switch")
   check(tools() === '[["paint"]]' && !toolSwitch("dropped"), `one the server no longer has is taken back: ${tools()}`)
