@@ -186,6 +186,8 @@ test("a command reaches its library in process or over a listener", async () => 
         const child = Bun.spawn(["bun", "-e", script], {
           env: {
             ...process.env,
+            NO_COLOR: "1",
+            FORCE_COLOR: "0",
             HTTP_PROXY: "http://127.0.0.1:9",
             http_proxy: "http://127.0.0.1:9",
             NO_PROXY: "",

@@ -6,9 +6,8 @@ import { basename, dirname, join, relative } from "node:path"
 const root = join(import.meta.dirname, "..")
 const optional = process.argv.includes("--optional")
 const bin = process.env.EVERYSTATE ?? Bun.which("everystate")
-const workers = 2
+const workers = "auto"
 const timeoutMs = 60_000
-const deadline = Date.now() + timeoutMs
 
 if (!bin) {
   const msg = "everystate binary not found on PATH (install via Homebrew or set EVERYSTATE)"
@@ -44,9 +43,7 @@ interface EverystateJson {
 
 const runSpec = (tla: string, cfg?: string) => {
   const args = ["-workers", String(workers), "-json", ...(cfg ? ["-config", cfg] : []), tla]
-  const remainingMs = Math.max(0, deadline - Date.now())
-  if (remainingMs === 0) return { code: null, timedOut: true, parsed: undefined, stdout: "", stderr: "" }
-  const proc = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe", timeout: remainingMs })
+  const proc = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs })
   const stdout = proc.stdout.toString().trim()
   const stderr = proc.stderr.toString().trim()
   const lastLine = stdout.split(/\r?\n/).at(-1) ?? ""
@@ -63,7 +60,7 @@ for (const tla of specs) {
   const res = runSpec(tla)
   if (res.code !== 0) {
     failed = true
-    const reason = res.timedOut ? `overall ${timeoutMs / 1000}s budget exhausted` : `exit ${res.code}`
+    const reason = res.timedOut ? `per-spec ${timeoutMs / 1000}s timeout exhausted` : `exit ${res.code}`
     console.error(`FAIL ${rel} (${reason})${res.parsed?.name ? `: ${res.parsed.name}` : ""}`)
     if (res.stderr) console.error(res.stderr)
     continue
@@ -78,7 +75,7 @@ for (const tla of specs) {
     // Expect a genuine model-checking violation (11 deadlock, 12 safety/invariant, 13 liveness), never 0 or parse error.
     if (mut.code !== 11 && mut.code !== 12 && mut.code !== 13) {
       failed = true
-      const reason = mut.timedOut ? `overall ${timeoutMs / 1000}s budget exhausted` : `exit ${mut.code}`
+      const reason = mut.timedOut ? `per-spec ${timeoutMs / 1000}s timeout exhausted` : `exit ${mut.code}`
       console.error(`FAIL mutation ${brokenRel}: expected counterexample (exit 11/12/13), got ${reason}`)
       if (mut.stderr) console.error(mut.stderr)
       continue

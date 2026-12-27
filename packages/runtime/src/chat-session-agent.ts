@@ -321,7 +321,8 @@ export const runChatAgent = (spec: {
           }
           // Interactive caller disconnected or was evicted while suspended: preserve SQLite suspended + checkpoint.
           if (signal.interactive?.()) return
-          // Unattended headless caller (no ?answers=1): fail closed immediately as denied / unavailable.
+          // Unattended headless caller (no ?answers=1): consume checkpoint before resuming fail-closed.
+          say(file(Log.replace(log(), { ...suspendNow(new Set()), status: "pending" }), clearCheckpoint()))
           return yield* drive({
             checkpoint: result.checkpoint,
             resolution: {
@@ -348,6 +349,9 @@ export const runChatAgent = (spec: {
                 ...(elapsed > 0 && { waitMs: elapsed }),
               }
             : { toolCallId: waiting.toolCallId, approve: true, answer: reply, ...(elapsed > 0 && { waitMs: elapsed }) }
+        // Transition SQLite suspended -> pending and consume the checkpoint atomically before executing the approved slot
+        // so a crash during execution never leaves a stale checkpoint that could re-execute a mutating tool.
+        say(file(Log.replace(log(), { ...suspendNow(new Set()), status: "pending" }), clearCheckpoint()))
         return yield* drive({ checkpoint: result.checkpoint, resolution })
       })
     const exit = yield* Effect.exit(

@@ -640,7 +640,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   assert.ok(recordPrompts.every((r) => !JSON.stringify(r.prompt).includes(existing)))
   assert.deepEqual(
     recordPrompts[0].tools?.map((t) => t.name),
-    ["code_run", "commit", "history_recent", "notes_read", "state_diff", "state_read", "state_validate"],
+    ["code_run", "commit", "history_recent", "notes_read", "read_output", "state_diff", "state_read", "state_validate"],
   )
   assert.deepEqual(S.node(node.id).state, {
     day: 2,
@@ -652,8 +652,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   const recCall = calls.find((c) => c.phase === "record")!
   assert.deepEqual((recCall.out as { budget: unknown }).budget, {
     maxSteps: 3,
-    stepTimeoutMs: 60000,
-    timeoutMs: 90000,
+    maxActiveComputeMs: 90000,
     maxTotalOutputTokens: 8192,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,

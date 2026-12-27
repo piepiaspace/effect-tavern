@@ -866,7 +866,7 @@ test("a first dream can commit on step one without starting QuickJS", async () =
   assert.match(asText(t.dreams[0]), /<notes count="0" complete="true" \/>/)
   assert.deepEqual(
     t.dreams[0].tools?.map((t) => t.name),
-    ["code_run", "commit", "history_read", "history_search", "notes_read", "state_diff"],
+    ["code_run", "commit", "history_read", "history_search", "notes_read", "read_output", "state_diff"],
   )
   const out = calls[0].out as { budget: unknown; trace: { calls: { name: string }[] }[] }
   assert.deepEqual(
@@ -875,8 +875,7 @@ test("a first dream can commit on step one without starting QuickJS", async () =
   )
   assert.deepEqual(out.budget, {
     maxSteps: 8,
-    stepTimeoutMs: 120000,
-    timeoutMs: 300000,
+    maxActiveComputeMs: 300000,
     maxTotalOutputTokens: 24576,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,
@@ -1186,7 +1185,7 @@ test("a probe assembling a valid nonempty DreamOutput from whole notes never adv
   assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: .*code_run.*will not run.*Call commit/)
   assert.deepEqual(
     t.dreams[7].tools?.map((t) => t.name),
-    ["code_run", "commit", "history_read", "history_search", "notes_read", "state_diff"],
+    ["code_run", "commit", "history_read", "history_search", "notes_read", "read_output", "state_diff"],
   )
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)

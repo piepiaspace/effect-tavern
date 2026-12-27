@@ -285,7 +285,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       const view = back.snapshot
       assert.deepEqual(
         view.turn?.steps[0].parts.flatMap((p) => (p.type === "tool-call" ? [p.call.status] : [])),
-        ["running"],
+        ["awaiting_input"],
       )
       const resumed = read(back.events)
       gate.answer(back.asks[0].ask, { kind: "approval", approve: true }, back.runId!)

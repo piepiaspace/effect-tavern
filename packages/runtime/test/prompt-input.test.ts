@@ -82,14 +82,10 @@ secret-雪 & <START>
   assert.equal(rich.traces.at(-1)?.spans[0]?.source.kind, "runtime")
 })
 
-test("Agent chat keeps compatible Hat slots and removes only its terminal assistant prefill", () => {
+test("Agent chat assembles compatible Hat slots intact with traces (conflicts are rejected upstream by prepareChat)", () => {
   const hat = {
     id: HatId.make("agent-hat"),
     name: "Agent Hat",
-    deliver: "tool" as const,
-    toolChoice: "force" as const,
-    tool: { name: "answer" },
-    wrap: true,
     narrate: {
       lead: [{ role: "system" as const, text: "LEAD" }],
       head: [{ role: "system" as const, text: "HEAD" }],
@@ -97,7 +93,6 @@ test("Agent chat keeps compatible Hat slots and removes only its terminal assist
       tail: [
         { role: "system" as const, text: "TAIL-COMPATIBLE" },
         { role: "tool" as const, toolName: "lookup", toolInput: "{}", text: "DONE" },
-        { role: "assistant" as const, text: "PREFILL" },
       ],
     },
   }
@@ -120,7 +115,6 @@ test("Agent chat keeps compatible Hat slots and removes only its terminal assist
   assert.match(text, /HEAD/)
   assert.match(text, /TURN/)
   assert.match(text, /TAIL-COMPATIBLE/)
-  assert.doesNotMatch(text, /PREFILL|Deliver your entire reply/)
   assert.ok(result.messages.some((message) => message.role === "tool"))
   assert.ok(
     result.messages.some(
@@ -130,12 +124,7 @@ test("Agent chat keeps compatible Hat slots and removes only its terminal assist
         message.content.some((part) => part.type === "tool-call"),
     ),
   )
-  assert.equal(result.omitted.length, 5)
-  assert.equal(result.omitted[0]?.id, "hat.deliver")
-  assert.equal(result.omitted[1]?.id, "hat.toolChoice")
-  assert.equal(result.omitted[2]?.id, "hat.tool")
-  assert.equal(result.omitted[3]?.id, "hat.wrap")
-  assert.equal(result.omitted[4]?.id, "narrate.tail[2]")
+  assert.equal(result.omitted.length, 0)
   assert.equal(result.traces.length, result.messages.length)
   assert.ok(result.traces.some((trace) => trace.source?.hatSlot === "head"))
 })

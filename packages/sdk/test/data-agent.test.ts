@@ -56,7 +56,7 @@ test("record preflights a sparse draft and repairs a rejected commit without a s
   const out = await record({
     ...task,
     model: fake((o) => {
-      assert.deepEqual(names(o), ["commit", "state_diff", "state_read", "state_validate"])
+      assert.deepEqual(names(o), ["commit", "read_output", "state_diff", "state_read", "state_validate"])
       assert.doesNotMatch(JSON.stringify(o.prompt), /the captain lied/)
       if (++calls === 1) return invoke("state_validate", { state: { sail: "torn" } })
       if (calls === 2) {
@@ -89,7 +89,7 @@ test("dream repairs an unread rewrite by opening the whole note without a sandbo
     turns,
     notes,
     model: fake((o) => {
-      assert.deepEqual(names(o), ["commit", "history_read", "history_search", "notes_read"])
+      assert.deepEqual(names(o), ["commit", "history_read", "history_search", "notes_read", "read_output"])
       if (++calls === 1) return invoke("commit", change)
       if (calls === 2) {
         assert.match(results(o), /invalid_commit/)
@@ -116,7 +116,7 @@ test("neither a truncated native read nor a refused sandbox result authorizes re
             ? invoke("code_run", { code: 'await host.notes.read(["ship"]);return "x".repeat(20000)' })
             : invoke("notes_read", { keys: ["ship"] })
         if (calls === 2) {
-          assert.match(results(o), code ? /result_too_large/ : /truncated/)
+          assert.match(results(o), code ? /kept whole as blob/ : /truncated/)
           return invoke("commit", change)
         }
         assert.match(results(o), /invalid_commit/)

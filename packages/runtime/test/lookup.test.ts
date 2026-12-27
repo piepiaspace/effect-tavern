@@ -479,7 +479,7 @@ test("lookup can commit directly against the native schema even with a complete 
   const tools = f.lookup[0].tools
   assert.deepEqual(
     tools?.map((t) => t.name),
-    ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "state_diff"],
+    ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "read_output", "state_diff"],
   )
   assert.doesNotMatch(JSON.stringify(tools?.at(-1)), /recallNotes|citeLeads/)
   assert.doesNotMatch(JSON.stringify(f.lookup[0].prompt), /recallNotes|namespace notes/)
@@ -492,8 +492,7 @@ test("lookup can commit directly against the native schema even with a complete 
   assert.deepEqual(out["value"], { committed: true })
   assert.deepEqual(out["budget"], {
     maxSteps: 4,
-    stepTimeoutMs: 60000,
-    timeoutMs: 90000,
+    maxActiveComputeMs: 90000,
     maxTotalOutputTokens: 8192,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,
@@ -509,7 +508,7 @@ test("the last step keeps code_run on the wire and says it will not run, even af
     assert.match(JSON.stringify(o.prompt.at(-1)), /last step: .*code_run.*will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "state_diff"],
+      ["code_run", "commit", "history_read", "history_search", "lore_read", "lore_search", "read_output", "state_diff"],
     )
     return deliver(["card:a"])
   })

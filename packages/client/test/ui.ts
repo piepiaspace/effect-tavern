@@ -466,6 +466,64 @@ const fixtures: FixtureEntry[] = [
     },
   ],
   [
+    "test/chat-cold-resume.tsx",
+    () =>
+      "cold-restarted suspended chat mounts ApprovalCard visibly, resumes B -> C via ?answers=1, and unlocks on Stop",
+    ["--window-size=1280,800", FINE],
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "ui-cold-resume-"))
+      const file = join(dir, "t.db")
+      const { snapshotHash: snap } = await import("@effect-tavern/runtime/src/catalog/receipt.ts")
+      const persona = { id: PersonaId.make("keeper"), name: "Keeper", text: "At the harbor." }
+      const writeB = {
+        target: { kind: "persona", id: persona.id },
+        revision: snap(persona),
+        changes: [{ path: "/name", from: persona.name, to: "Harbor keeper" }],
+        summary: "Rename keeper (step B)",
+      }
+      const writeC = {
+        target: { kind: "persona", id: persona.id },
+        revision: snap({ ...persona, name: "Harbor keeper" }),
+        changes: [{ path: "/text", from: persona.text, to: "At the lighthouse." }],
+        summary: "Move keeper (step C)",
+      }
+      // Seed suspended chat in first tavern instance, then close it to simulate cold process restart!
+      const seedData = openData(file)
+      const seedModel = fake(() => ({
+        text: "",
+        toolCalls: [
+          { name: "config_read", input: {}, id: "slot-a" },
+          { name: "config_apply", input: writeB, id: "slot-b" },
+          { name: "config_apply", input: writeC, id: "slot-c" },
+        ],
+      }))
+      const seed = tavern({ data: seedData, model: () => seedModel })
+      seed.lib.personas.put(persona)
+      const seedStream = seed.lib.chats.open({ input: { text: "Update keeper" }, settings: { mode: "agent" } }, true)
+      const reader = seedStream
+      await Effect.runPromise(
+        (await import("effect")).Stream.runDrain(
+          (await import("effect")).Stream.takeUntil(reader, (f) => f.kind === "ask"),
+        ),
+      )
+      await Effect.runPromise(seed.lib.close)
+      seedData.close()
+
+      // Cold-restarted tavern instance serving the persisted suspended SQLite conversation.
+      const data = openData(file)
+      const model = fake((o) => (o.prompt[0]?.content === TITLE_TASK ? { text: "" } : { text: "All done." }))
+      const { lib, handler } = tavern({ data, model: () => model })
+      return {
+        api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: async () => {
+          await Effect.runPromise(lib.close)
+          data.close()
+          rmSync(dir, { recursive: true, force: true })
+        },
+      }
+    },
+  ],
+  [
     "test/composer-unified.tsx",
     () => "one box serves Home, the free chat and the story: tray, line and foot, with zero diagnostics",
     ["--window-size=1280,800", FINE],
