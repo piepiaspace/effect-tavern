@@ -234,8 +234,12 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
         return t("chat.call.denied")
       case "aborted":
         return t("chat.call.aborted")
+      case "awaiting_input":
+        return t("chain.confirmation")
       default:
-        return props.held ? t("chain.confirmation") : line().result && phrase(line().result!)
+        if (props.held) return t("chain.confirmation")
+        if (live() && props.call.progress?.label) return props.call.progress.label
+        return line().result && phrase(line().result!)
     }
   }
   const chips = createMemo(() => chipsOf(line()))

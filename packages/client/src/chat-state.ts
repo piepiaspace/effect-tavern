@@ -1,8 +1,4 @@
-// flight on it as this reader follows it (the turn folded from its frames by the runtime's own fold, chat-fold.ts, and
-// the questions it has open), a failure it ended in, and a stream lost on the way. Every stream of the conversation
-// (an open by its first line, a command, an attach) is read here through one sink, so a reload, a late attach and a
-// live run draw the same turn. The listing (chat-rows.ts) shows a run on the open one as busy at once. A draft keeps
-// its line and Run settings per tab until the first line opens the conversation; nothing is written before then.
+// Active chat state: folds live SSE frames through runtime chat-fold.ts, tracks held timeline/revision, and syncs rows.
 import { type ChatInput, type ChatSettings, storedChatSettings } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
@@ -78,7 +74,6 @@ const updateLiveStructural = (f: (l: Live | null) => Live | null): void => {
   })
   syncLiveIndex(nextTurn, true)
 }
-
 export const live: Atom.Writable<Live | null> = Object.assign(() => liveRaw(), {
   pipe<B>(this: Atom.Writable<Live | null>, f: (self: Atom.Writable<Live | null>) => B): B {
     return f(this)
@@ -256,9 +251,7 @@ const applyFrame = (frame: ChatFrame, gen: number, deltas: DeltaQueue, track?: C
   }
 }
 
-/** A stream read through to its end on the conversation now on the stage: its frames applied, then patched in place
- *  from the server's final `synced` frame on normal completion, or read whole on any error, gap, or missing sync.
- *  Lost when it ended before the server said so. */
+/** A stream read through to its end: patches in place from `synced`, or rereads on error/gap. */
 const follow = async (
   start: (emit: (f: ChatFrame) => void, signal: AbortSignal) => Promise<boolean>,
   first?: Opening,
@@ -359,12 +352,15 @@ const sendNext = (): void => {
   if (next) void sendLine(next)
 }
 
-/** The conversation on the stage as the server has it now. */
 export const reread = async (id: StoryId, gen = generation): Promise<void> => {
   const tl = await wire.readChat(id).catch(() => null)
   if (tl && mine(gen) && registry.get(held)?.id === id) {
     registry.set(held, fromTimeline(id, tl))
     checkRevision()
+    if (!reading && !registry.get(liveRaw)) {
+      const restored = resumableLive(tl)
+      if (restored) setLiveStructural(restored)
+    }
   }
 }
 
@@ -420,8 +416,7 @@ export const reattach = (): Promise<void> => {
   })
 }
 
-/** The first line: the conversation opened in one step on the draft's settings; `opened` names it the moment the
- *  server has (the tab moves onto it then), before its turn has answered. */
+/** Opens a conversation in one step on the draft's settings. */
 export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => boolean): Promise<void> => {
   const from = draftKeyOf(activeOf(registry.get(tabs)))
   if (opening.has(from)) return Promise.resolve()
@@ -440,8 +435,7 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   return follow((emit, signal) => wire.openChat(body, emit, signal), first)
 }
 
-/** A command on the open conversation: a run it starts is followed here like any other. `apart`: a line that never was
- *  in the box, so sending it leaves the box alone. */
+/** A command on the open conversation; `apart` leaves the composer draft untouched. */
 export const run = (cmd: ChatWireCommand, apart = false): Promise<void> => {
   const h = registry.get(held)
   if (!h) return Promise.resolve()
@@ -474,7 +468,12 @@ export const stop = async (): Promise<void> => {
   const h = registry.get(held)
   if (!h) return
   parkNext(h.id)
-  await wire.stop(h.id, registry.get(live)?.runId ?? undefined)
+  const active = registry.get(live)
+  const res = await wire.stop(h.id, active?.runId ?? undefined)
+  if (!reading && active && res.stopped) {
+    setLiveStructural(null)
+    await reread(h.id)
+  }
 }
 
 export const answer = async (a: Ask, reply: ChatAnswer): Promise<void> => {

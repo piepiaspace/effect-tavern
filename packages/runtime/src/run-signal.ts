@@ -20,6 +20,9 @@ export interface RunSignal<Q = never, A = never> extends StopSignal {
   readonly listen: (address: string) => Effect.Effect<void>
   /** How long the run has waited on answers so far. */
   readonly waitMs?: () => number
+  /** Whether this run was started by an interactive (answering) subscriber, so a disconnect during suspension keeps
+   *  the persisted checkpoint intact rather than failing closed like an unattended headless call. */
+  readonly interactive?: () => boolean
   /** The answer to `question`, or none when nobody answers it: the run is stopped or over, or no one who answers was
    *  there to hear it when it was asked. The asker turns none into its own refusal (a tool call denied). */
   readonly ask: (question: Q) => Effect.Effect<Option.Option<A>>

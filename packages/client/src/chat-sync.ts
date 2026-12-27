@@ -46,11 +46,17 @@ export const resumableLive = (
   tl: ChatTimeline,
 ): {
   readonly runId: RunId
-  readonly view: { readonly turn: null }
+  readonly view: { readonly turn: ChatTurn | null }
   readonly asks: readonly { readonly ask: string; readonly runId: RunId; readonly question: ChatQuestion }[]
 } | null => {
   const asks = tl.resumable ?? []
-  return asks.length ? { runId: asks[0].runId, view: { turn: null }, asks } : null
+  if (!asks.length) return null
+  const turn = tl.nodes.find((n) => n.id === asks[0].node) ?? tl.nodes.find((n) => n.status === "suspended") ?? null
+  return {
+    runId: asks[0].runId,
+    view: { turn },
+    asks: asks.map(({ ask, runId, question }) => ({ ask, runId, question })),
+  }
 }
 
 /** Inserts or replaces `next` in `updated desc, id desc` order (matching `GET /chats`). */

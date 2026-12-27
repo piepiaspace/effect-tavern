@@ -28,8 +28,8 @@ export const foreignLoopTool = (
     inputSchema: inlineToolRefs(f.tool.inputSchema),
     execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
     idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
-    execute: (input, { toolCallId }) => {
-      const work = Effect.suspend(() => f.call(input, lease))
+    execute: (input, { toolCallId, onUpdate }) => {
+      const work = Effect.suspend(() => f.call(input, lease, onUpdate))
       const result = chat
         ? authorizeAndAudit(
             { name: `catalog.external.${f.wire}`, title, effects: f.server.trusted ? {} : { reachesOutside: true } },

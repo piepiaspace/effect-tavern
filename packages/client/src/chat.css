@@ -1483,7 +1483,8 @@ main.chat-flow {
     min-height: var(--control-sm);
     padding-inline: var(--space-2);
     border: 0;
-    border-radius: var(--radius);
+    border-radius: var(--radius-sm);
+    corner-shape: round;
     background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--ink);

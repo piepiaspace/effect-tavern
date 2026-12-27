@@ -238,12 +238,16 @@ export const ToolOutputPayload = Schema.Union([
 export type ToolOutputPayload = typeof ToolOutputPayload.Type
 
 export const ChatToolCallStatus = Schema.Literals(["completed", "failed", "denied", "aborted"])
+export const ChatStoredToolCallStatus = Schema.Union([
+  ChatToolCallStatus,
+  Schema.Literals(["called", "awaiting_input"]),
+])
 
 export const ChatToolCallFact = Schema.Struct({
   toolCallId: Schema.String,
   name: Schema.String,
   input: Schema.Json,
-  status: ChatToolCallStatus,
+  status: ChatStoredToolCallStatus,
   output: Schema.optionalKey(ToolOutputPayload),
   error: Schema.optionalKey(Schema.Struct({ code: Schema.String, message: Schema.String })),
   /** 若该工具产生了可一键撤销的资产/配置修改回执（M3），绑定回执 ID 以便在对话流直接渲染 Diff 与「撤销」按钮。 */

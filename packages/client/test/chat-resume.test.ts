@@ -13,12 +13,34 @@ const frame = (kind: string, value: unknown) =>
 
 test("cold activation restores checkpoint questions and resumes without a pending node", async () => {
   const id = StoryId.make(381)
+  const node = NodeId.make(0)
   const runId = RunId.make("agent-run")
   const ask = "question-1"
   const question = {
     kind: "choice" as const,
     toolCallId: "tool-1",
     items: [{ id: "tone", question: "Which tone?", options: [{ id: "warm", label: "Warm" }] }],
+  }
+  const suspendedNode = {
+    id: node,
+    parent: null,
+    input: { text: "hello" },
+    status: "suspended" as const,
+    steps: [
+      {
+        parts: [
+          {
+            type: "tool-call" as const,
+            call: {
+              toolCallId: "tool-1",
+              name: "ask_user",
+              input: { items: question.items },
+              status: "awaiting_input",
+            },
+          },
+        ],
+      },
+    ],
   }
   let reads = 0
   let resumed = 0
@@ -29,13 +51,13 @@ test("cold activation restores checkpoint questions and resumes without a pendin
       reads++
       return Response.json({
         chat: { id, busy: false, settings: {} },
-        nodes: [],
-        head: null,
+        nodes: [suspendedNode],
+        head: node,
         next: NodeId.make(1),
         revision: Revision.make("1"),
         settings: {},
         inherited: { model: null },
-        resumable: reads === 1 ? [{ runId, ask, question }] : [],
+        resumable: reads === 1 ? [{ node, runId, ask, question }] : [],
       })
     }
     if (url === `/api/chats/${id}/answers`) return Response.json({ answered: false })
@@ -57,6 +79,7 @@ test("cold activation restores checkpoint questions and resumes without a pendin
   try {
     await activate(id)
     assert.deepEqual(live()?.asks, [{ runId, ask, question }])
+    assert.equal(live()?.view.turn?.id, node)
     assert.equal(live()?.runId, runId)
     assert.equal(held()?.id, id)
     await answer(live()!.asks[0], {

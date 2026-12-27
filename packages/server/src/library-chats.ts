@@ -12,6 +12,7 @@ import {
 import {
   ChatOpen,
   ChatWireAnswer,
+  decodeChatCommand,
   runs,
   type ChatAnswer,
   type ChatFrame,
@@ -35,6 +36,7 @@ import type { ChatRow, Hit, StoredChat } from "@effect-tavern/runtime/src/librar
 import type { Log } from "@effect-tavern/runtime/src/log.ts"
 import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
+import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { ChatCall, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import { stageHat } from "@effect-tavern/runtime/src/stage-route.ts"
@@ -139,14 +141,14 @@ export const chatLibrary = ({
     h: { meta: StoredChat | undefined },
     summary: { readonly updated: number; readonly turns: number; readonly last: unknown; readonly first: unknown },
   ): void => {
-    if (!h.meta) return
-    h.meta = {
-      ...h.meta,
-      updated: summary.updated,
-      turns: summary.turns,
-      last: (summary.last ?? null) as ChatInput | null,
-      first: (summary.first ?? null) as ChatInput | null,
-    }
+    if (h.meta)
+      h.meta = {
+        ...h.meta,
+        updated: summary.updated,
+        turns: summary.turns,
+        last: (summary.last ?? null) as ChatInput | null,
+        first: (summary.first ?? null) as ChatInput | null,
+      }
   }
 
   /** A store for a chat with no row yet: its settings in memory until its first write, the first node, creates the row
@@ -236,8 +238,7 @@ export const chatLibrary = ({
     })
     return h
   }
-  /** A chat's holder, opened on its first request and kept after; a chat that is not here is a 404. Returns the
-   *  freshly read row on cold open so `chats.get` avoids a duplicate SQL query. */
+  /** A chat's holder, opened on first request and kept after; 404 when absent. */
   const openWithRow = (id: StoryId): { holder: Holder; row?: StoredChat } => {
     const had = held.get(id)
     if (had) return { holder: had }
@@ -250,22 +251,17 @@ export const chatLibrary = ({
     return { holder: h, row: found }
   }
   const open = (id: StoryId): Holder => openWithRow(id).holder
-
-  /** What a reader decodes: the gate's and the session's frames, the logbook's events (each exchange, each call) left
-   *  out. */
   const frames = (events: Stream.Stream<unknown>): Stream.Stream<ChatFrame> =>
     Stream.filter(
       events as Stream.Stream<ChatFrame | { kind: "exchange" | "call" }>,
       (e): e is ChatFrame => e.kind !== "exchange" && e.kind !== "call",
     )
-  /** Returns the exact SQLite-committed `ChatRow` (updated by `create`, `patch`, and `logStore` `RETURNING updated`)
-   *  so every subscriber shares the exact committed timestamp with 0 extra DB reads. */
+  /** Returns the exact SQLite-committed `ChatRow` with 0 extra DB reads. */
   const syncRow = (h: Holder): ChatRow | undefined => {
     if (h.id === undefined || !h.meta) return undefined
     h.meta = { ...h.meta, settings: h.session.settings }
     return row(h.meta)
   }
-  /** Emitted after a chat stream ends cleanly (without an error) so clients patch row and revision without refetches. */
   const withSync = (h: Holder, stream: Stream.Stream<ChatFrame>): Stream.Stream<ChatFrame> => {
     let errored = false
     return Stream.concat(
@@ -283,9 +279,7 @@ export const chatLibrary = ({
         let inherited: ReturnType<ChatSession["inherited"]> | undefined
         try {
           inherited = h.session.inherited()
-        } catch {
-          // Database may already be closed during teardown.
-        }
+        } catch {}
         return Stream.succeed<ChatFrame>({
           kind: "synced",
           chat,
@@ -360,17 +354,27 @@ export const chatLibrary = ({
       if (!r) throw notFound(id)
       return { ...h.session.timeline(), chat: row(r) }
     },
-    /** Run a command or make one model-free write. */
+    /** Run a command, deliver a live steer/followUp into the active run, or make one model-free write. */
     command: (id: StoryId, raw: unknown, answers = false): Stream.Stream<ChatFrame> => {
       const h = open(id)
+      const decoded = readInput(decodeChatCommand, raw)
+      if (decoded.kind === "steer" || decoded.kind === "followUp") {
+        checkRevision(h.session.revision(), decoded.expectedRevision)
+        if (!h.gate.current || !h.session.deliver(decoded.kind, decoded.input))
+          throw new Rejected({ message: `${decoded.kind}: no run is in flight` })
+        return Stream.empty
+      }
       if (h.gate.current) throw new Busy()
       const c = h.session.command(raw)
       if (runs(c)) return withSync(h, frames(h.gate.begin(c, { answers })))
       return withSync(h, Stream.succeed<ChatFrame>(h.session.write(c as Parameters<ChatSession["write"]>[0])))
     },
     attach: (id: StoryId, answers = false) => attachTo(open(id), answers),
-    /** Stop the named run, if it is still active. */
-    stop: (id: StoryId, runId?: RunId): ChatStopped => ({ stopped: open(id).gate.stop(runId) }),
+    /** Stop the active run or settle a cold suspended checkpoint. */
+    stop: (id: StoryId, runId?: RunId): ChatStopped => {
+      const h = open(id)
+      return { stopped: h.gate.stop(runId) ?? h.session.stopSuspended(runId) }
+    },
     answer: (id: StoryId, runId: RunId, ask: string, answer: ChatAnswer): { answered: boolean } => {
       try {
         return { answered: open(id).gate.answer(ask, answer, runId) }
@@ -379,12 +383,12 @@ export const chatLibrary = ({
         throw e
       }
     },
-    /** A persisted question whose original run gate is gone: start a fresh gate run over its claimed checkpoint. */
-    resume: (id: StoryId, raw: unknown): Stream.Stream<ChatFrame> => {
+    /** Resume a persisted suspended checkpoint under a fresh gate with caller answer capability preserved. */
+    resume: (id: StoryId, raw: unknown, answers = false): Stream.Stream<ChatFrame> => {
       const h = open(id)
       if (h.gate.current) throw new Busy()
       const answer = readInput(decodeAnswer, raw)
-      return withSync(h, frames(h.gate.begin(h.session.resume(answer))))
+      return withSync(h, frames(h.gate.begin(h.session.resume(answer), { answers })))
     },
     /** Patch settings, title, and star. */
     patch: (id: StoryId, p: ChatPatchPayload): ChatPatched => {

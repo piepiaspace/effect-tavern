@@ -290,7 +290,7 @@ const zh = {
     approve: "允许",
     approveAll: "本对话自动应用",
     deny: "拒绝",
-    denyFeedback: "希望修改什么？（可选）",
+    denyFeedback: "拒绝说明",
     approved: "已允许",
     denied: "已拒绝",
     choice: {

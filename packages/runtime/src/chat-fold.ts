@@ -98,9 +98,28 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
         })),
       )
     case "tool-start":
-      return steps((s) => atCall(s, e.toolCallId, (c) => ({ ...c, status: "running" })))
+      return {
+        turn: {
+          ...turn,
+          status: "pending",
+          steps: withStep(turn.steps, e.step, (s) =>
+            atCall(s, e.toolCallId, ({ error: _error, ...c }) => ({ ...c, status: "running" })),
+          ),
+        },
+      }
     case "tool-update":
-      return run
+      return steps((s) =>
+        atCall(s, e.toolCallId, (c) => ({
+          ...c,
+          progress: {
+            ...c.progress,
+            ...(e.label !== undefined && { label: e.label }),
+            ...(e.current !== undefined && { current: e.current }),
+            ...(e.total !== undefined && { total: e.total }),
+            ...(e.deltaText !== undefined && { deltaText: (c.progress?.deltaText ?? "") + e.deltaText }),
+          },
+        })),
+      )
     case "tool-end": {
       const next = steps((s) => atCall(s, e.call.toolCallId, () => e.call))
       if (!turn.stats || !e.call.waitMs) return next
@@ -114,20 +133,43 @@ const UNRUN = { code: "aborted", message: "the run ended before this call ran" }
 
 /** The steps a node keeps of a run: empty text gone (reasoning stays while it carries metadata: a redacted block has no
  *  text), a call the run ended over `aborted`, an empty step gone. */
-export const settleSteps = (steps: readonly ChatLiveStep[]): ChatStepFact[] =>
-  steps.flatMap((s) => {
+export const settleSteps = (steps: readonly ChatLiveStep[], abortedMessage?: string): ChatStepFact[] => {
+  const err = abortedMessage ? { code: "aborted", message: abortedMessage } : UNRUN
+  return steps.flatMap((s) => {
     const parts = s.parts.flatMap((p): ChatStepPart[] => {
       if (p.type === "tool-call") {
-        const { status, ...call } = p.call
+        const { status, progress: _progress, ...call } = p.call
         return [
           {
             type: "tool-call",
             call:
-              status === "input" || status === "called" || status === "running"
-                ? { ...call, status: "aborted", error: UNRUN }
+              status === "input" || status === "called" || status === "running" || status === "awaiting_input"
+                ? { ...call, status: "aborted", error: err }
                 : { ...call, status },
           },
         ]
+      }
+      if (p.type === "text") return p.text ? [p] : []
+      return p.text || p.providerOptions ? [p] : []
+    })
+    return parts.length ? [{ parts }] : []
+  })
+}
+
+/** Non-destructive snapshot of a suspended run's steps: completed calls stay completed, waiting calls become
+ *  `awaiting_input`, queued calls remain `called` (never pre-corrupted to `aborted`), and live progress is stripped. */
+export const suspendSteps = (
+  steps: readonly ChatLiveStep[],
+  waitingIds: ReadonlySet<string> = new Set(),
+): ChatStepFact[] =>
+  steps.flatMap((s) => {
+    const parts = s.parts.flatMap((p): ChatStepPart[] => {
+      if (p.type === "tool-call") {
+        const { status, progress: _progress, error: _err, ...rest } = p.call
+        if (waitingIds.has(rest.toolCallId)) return [{ type: "tool-call", call: { ...rest, status: "awaiting_input" } }]
+        if (status === "input" || status === "called" || status === "running" || status === "awaiting_input")
+          return [{ type: "tool-call", call: { ...rest, status: status === "awaiting_input" ? status : "called" } }]
+        return [{ type: "tool-call", call: { ...rest, status, ...(_err !== undefined && { error: _err }) } }]
       }
       if (p.type === "text") return p.text ? [p] : []
       return p.text || p.providerOptions ? [p] : []

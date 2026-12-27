@@ -1789,7 +1789,7 @@ const run = async () => {
     both.ok && askHost.querySelectorAll('.chat-choice [aria-checked="true"]').length === 2,
     `several options stand checked: ${JSON.stringify(both)}`,
   )
-  const denyFeedback = t("chat.denyFeedback")
+  const denyFeedback = `${t("trace.configApply")} — ${t("chat.denyFeedback")} (apply)`
   const feedbackSet = await agent.act({
     steps: [{ ref: denyFeedback, action: "setValue", args: ["Use a safer alternative."] }],
   })

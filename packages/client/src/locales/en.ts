@@ -291,7 +291,7 @@ const en: Dict = {
     approve: "Allow",
     approveAll: "Auto-apply in this chat",
     deny: "Deny",
-    denyFeedback: "What should change? (optional)",
+    denyFeedback: "Feedback",
     approved: "Allowed",
     denied: "Denied",
     choice: {

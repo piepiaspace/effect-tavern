@@ -97,6 +97,7 @@ interface Run<Cmd, Snap, Out, Q, A> {
   readonly subs: Map<Queue.Queue<Out, Cause.Done>, boolean>
   waitMs: number
   answerers: number
+  readonly interactive: boolean
   /** Set by the holder as it ends the run itself (a stop before any write, an abort), before the stop reaches the run:
    *  a run may hear its stop and end in the same step. */
   ending?: "withdrawn" | "aborted"
@@ -248,6 +249,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
         subs: new Map(),
         waitMs: 0,
         answerers: 0,
+        interactive: Boolean(subscribing.answers),
         asks: new Map(),
         over: false,
       }
@@ -259,7 +261,10 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
           Stream.runForEach(
             adapter.run(
               command,
-              adapter.signal({ ...control.signal, waitMs: () => r.waitMs }, () => r.ending === "aborted"),
+              adapter.signal(
+                { ...control.signal, waitMs: () => r.waitMs, interactive: () => r.interactive },
+                () => r.ending === "aborted",
+              ),
             ),
             (e) =>
               Effect.sync(() => {

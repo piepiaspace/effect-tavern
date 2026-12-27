@@ -9,6 +9,7 @@ import {
   providerStep,
   runAgent,
   type AgentCheckpoint,
+  type AgentMailbox,
   type AgentResolution,
   type AgentTool,
 } from "./agent-core/index.ts"
@@ -47,6 +48,11 @@ type Prepared = {
   readonly blobs: Map<ObjectId, string>
 }
 
+const keptFault = (error: unknown) => {
+  const { stack: _stack, ...rest } = readFault(error)
+  return rest
+}
+
 export const runChatAgent = (spec: {
   readonly p: Prepared
   readonly id: NodeId
@@ -56,18 +62,27 @@ export const runChatAgent = (spec: {
   readonly store: ChatStore
   readonly catalog?: ChatCatalog
   readonly bodies: ChatBodies
+  readonly mailbox?: AgentMailbox
   readonly emit: (event: import("./chat-session.ts").ChatEvent) => void
   readonly say: (event: ChatStreamEvent) => void
   readonly file: (written: Log.Written<ChatTurn>, checkpoint?: AgentCheckpoint | null) => ChatStreamEvent
   readonly log: () => Log.Log<ChatTurn>
-  readonly now: () => ChatTurn
+  readonly now: (abortedMessage?: string) => ChatTurn
+  readonly suspendNow: (waitingIds: ReadonlySet<string>) => ChatTurn
   readonly view: () => ChatRunView
   readonly settings: () => ChatSettings
   readonly patchSettings: (patch: import("./chat.ts").ChatSettingsPatch) => unknown
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
 }): Effect.Effect<void, unknown> =>
   Effect.gen(function* () {
-    const { p, id, lease, tracker, signal, store, catalog, bodies, emit, say, file, log, now, view } = spec
+    const { p, id, lease, tracker, signal, catalog, bodies, mailbox, emit, say, file, log, now, suspendNow, view } =
+      spec
+    let hasCheckpoint = false
+    const clearCheckpoint = (): null | undefined => {
+      if (!hasCheckpoint) return undefined
+      hasCheckpoint = false
+      return null
+    }
     const tools: Readonly<Record<string, AgentTool>> = p.node.run?.activeTools?.length
       ? yield* chatAgentTools({
           enableAutoApply: () => spec.patchSettings({ autoApply: true }),
@@ -87,15 +102,15 @@ export const runChatAgent = (spec: {
       : {}
     const checkpointStore = {
       begin: (_checkpoint: AgentCheckpoint) => Effect.void,
-      stepBoundary: (_checkpoint: AgentCheckpoint) => Effect.sync(() => say(file(Log.replace(log(), now()), null))),
+      stepBoundary: (_checkpoint: AgentCheckpoint) =>
+        Effect.sync(() => say(file(Log.replace(log(), { ...now(), status: "pending" }), clearCheckpoint()))),
       suspend: (checkpoint: AgentCheckpoint) =>
         Effect.sync(() => {
-          say(file(Log.replace(log(), { ...now(), status: "suspended" }), checkpoint))
-          const waiting = checkpoint.slots.find(
-            (slot): slot is Extract<AgentCheckpoint["slots"][number], { state: "awaiting_input" }> =>
-              slot.state === "awaiting_input",
+          hasCheckpoint = true
+          const waitingIds = new Set(
+            checkpoint.slots.filter((slot) => slot.state === "awaiting_input").map((slot) => slot.toolCallId),
           )
-          if (waiting) say({ kind: "tool-start", node: id, step: checkpoint.step, toolCallId: waiting.toolCallId })
+          say(file(Log.replace(log(), { ...suspendNow(waitingIds), status: "suspended" }), checkpoint))
         }),
       settle: (_checkpoint: AgentCheckpoint, result: import("./agent-core/index.ts").AgentOutcome) =>
         Effect.sync(() => {
@@ -111,24 +126,20 @@ export const runChatAgent = (spec: {
                   : result.status === "did_not_commit"
                     ? "failed"
                     : "suspended"
-          const current = now()
+          const current = now(result.status === "stopped" ? "the run was stopped" : undefined)
           const turn = {
             ...current,
             status,
-            ...(result.status === "stopped" && {
-              steps: current.steps.map((step) => ({
-                parts: step.parts.map((part) =>
-                  part.type === "tool-call" && part.call.status === "aborted"
-                    ? { ...part, call: { ...part.call, error: { code: "aborted", message: "the run was stopped" } } }
-                    : part,
-                ),
-              })),
-            }),
             ...(contentFiltered && { truncation: "content-filter" as const }),
             ...(result.status === "budget_exhausted" && { truncation: result.reason as ChatTurn["truncation"] }),
           }
           const stats = tracker.settle(undefined, () => chatTurnProse(turn))
-          say(file(Log.replace(log(), { ...turn, stats: { ...stats, waitMs: view().turn?.stats?.waitMs ?? 0 } }), null))
+          say(
+            file(
+              Log.replace(log(), { ...turn, stats: { ...stats, waitMs: view().turn?.stats?.waitMs ?? 0 } }),
+              clearCheckpoint(),
+            ),
+          )
         }),
     }
     const snapshot = {
@@ -239,6 +250,7 @@ export const runChatAgent = (spec: {
     const runOptions = {
       snapshot,
       ...(p.sessionId && { sessionId: p.sessionId }),
+      ...(mailbox && { mailbox }),
       step,
       ...(cas && { cas }),
       checkpointStore,
@@ -276,17 +288,12 @@ export const runChatAgent = (spec: {
         const answer = yield* signal.ask(question)
         const elapsed = Math.max(0, (signal.waitMs?.() ?? before) - before)
         if (Option.isNone(answer) && signal.aborted?.()) return
-        const saved = store.checkpoints?.().find((item) => item.node === id && item.runId === result.checkpoint.runId)
-        const claimed = saved && store.claimCheckpoint?.(id, saved.runId, saved.generation)
-        if (!claimed)
-          return yield* Effect.fail(new Rejected({ message: `node ${id}: suspended checkpoint was already claimed` }))
-        const checkpoint = { ...result.checkpoint, generation: claimed.generation }
         if (Option.isNone(answer)) {
           if (signal.stopped()) {
             say({
               kind: "tool-end",
               node: id,
-              step: checkpoint.step,
+              step: result.checkpoint.step,
               call: toolFact({
                 toolCallId: waiting.toolCallId,
                 name: waiting.name,
@@ -298,22 +305,25 @@ export const runChatAgent = (spec: {
                 waitMs: elapsed,
               }),
             })
-            const turn = now()
+            const turn = now("the run was stopped")
             const stats = tracker.settle(undefined, () => chatTurnProse(turn))
             say(
               file(
                 Log.replace(log(), {
                   ...turn,
                   status: "stopped",
-                  stats: { ...stats, waitMs: turn.stats?.waitMs ?? 0 },
+                  stats: { ...stats, waitMs: view().turn?.stats?.waitMs ?? 0 },
                 }),
-                null,
+                clearCheckpoint(),
               ),
             )
             return
           }
+          // Interactive caller disconnected or was evicted while suspended: preserve SQLite suspended + checkpoint.
+          if (signal.interactive?.()) return
+          // Unattended headless caller (no ?answers=1): fail closed immediately as denied / unavailable.
           return yield* drive({
-            checkpoint,
+            checkpoint: result.checkpoint,
             resolution: {
               toolCallId: waiting.toolCallId,
               approve: false,
@@ -338,7 +348,7 @@ export const runChatAgent = (spec: {
                 ...(elapsed > 0 && { waitMs: elapsed }),
               }
             : { toolCallId: waiting.toolCallId, approve: true, answer: reply, ...(elapsed > 0 && { waitMs: elapsed }) }
-        return yield* drive({ checkpoint, resolution })
+        return yield* drive({ checkpoint: result.checkpoint, resolution })
       })
     const exit = yield* Effect.exit(
       Effect.raceFirst(
@@ -356,8 +366,8 @@ export const runChatAgent = (spec: {
         const stats = tracker.settle(undefined, () => chatTurnProse(now()))
         say(
           file(
-            Log.replace(log(), { ...now(), status: "failed", stats, fault: readFault(Cause.squash(exit.cause)) }),
-            null,
+            Log.replace(log(), { ...now(), status: "failed", stats, fault: keptFault(Cause.squash(exit.cause)) }),
+            clearCheckpoint(),
           ),
         )
       }
@@ -366,10 +376,20 @@ export const runChatAgent = (spec: {
     const error = found.value instanceof ModelError ? found.value : undefined
     if (error && finish === "content-filter" && chatTurnProse(now()).trim()) {
       const stats = tracker.settle(error, () => chatTurnProse(now()))
-      say(file(Log.replace(log(), { ...now(), status: "truncated", truncation: "content-filter", stats }), null))
+      say(
+        file(
+          Log.replace(log(), { ...now(), status: "truncated", truncation: "content-filter", stats }),
+          clearCheckpoint(),
+        ),
+      )
       return
     }
     const stats = tracker.settle(error, () => chatTurnProse(now()))
-    say(file(Log.replace(log(), { ...now(), status: "failed", stats, fault: readFault(error ?? found.value) }), null))
+    say(
+      file(
+        Log.replace(log(), { ...now(), status: "failed", stats, fault: keptFault(error ?? found.value) }),
+        clearCheckpoint(),
+      ),
+    )
     return yield* Effect.fail(error ?? found.value)
   })

@@ -248,13 +248,14 @@ export const externalMcpRegistry = (
                 tool,
                 wire,
                 configRevision,
-                call: (input: unknown, lease: string) =>
+                call: (input: unknown, lease: string, onUpdate?: (progress: { readonly label?: string }) => void) =>
                   Effect.suspend(() => {
                     const owner = story()
                     const current = store.get(id)
                     if (!owner || !current || revision(current) !== configRevision)
                       return Effect.fail(failure("unavailable", "External tool configuration changed"))
                     const secret = secretOf(s)
+                    onUpdate?.({ label: s.name })
                     return use(s, (m) =>
                       m.callTool(
                         { tool: descriptor, arguments: input as Record<string, unknown> },

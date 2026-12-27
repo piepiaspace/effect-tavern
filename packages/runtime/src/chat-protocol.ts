@@ -15,9 +15,9 @@ import {
   ChatInput,
   ChatModelPair,
   ChatSettings,
+  ChatStoredToolCallStatus,
   ChatToolCallFact,
   ChatTextPart,
-  ChatToolCallStatus,
   ChatTurn,
   EffortLevel,
   ProviderOptionsRecord,
@@ -55,6 +55,10 @@ const over = <N extends Schema.Top>(node: N) =>
     Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(NodeId), ...guard }),
     /** The node and everything after it gone for good. */
     Schema.Struct({ kind: Schema.Literal("drop"), node, ...guard }),
+    /** Deliver a steering message into the active run at the next tool/step boundary. */
+    Schema.Struct({ kind: Schema.Literal("steer"), input: ChatInput, ...guard }),
+    /** Queue a follow-up message to run once the active run finishes its current work. */
+    Schema.Struct({ kind: Schema.Literal("followUp"), input: ChatInput, ...guard }),
   ] as const
 
 export const ChatCommand = Schema.Union(over(NodeId))
@@ -69,7 +73,8 @@ export const runs = (c: Pick<ChatCommand, "kind">): boolean =>
 
 /** What a caller sends to what the session runs: an unsaid node is the head; on an empty conversation, refused. */
 export const chatCommandAt = (c: ChatWireCommand, head: NodeId | null): ChatCommand => {
-  if (c.kind === "send" || c.kind === "checkout" || c.node !== undefined) return c as ChatCommand
+  if (c.kind === "send" || c.kind === "checkout" || c.kind === "steer" || c.kind === "followUp" || c.node !== undefined)
+    return c as ChatCommand
   if (head === null) throw new Rejected({ message: `${c.kind}: the conversation has no turn to name` })
   return { ...c, node: head }
 }
@@ -173,11 +178,20 @@ export const ChatWireAnswer = Schema.Union([
 ])
 export type ChatWireAnswer = typeof ChatWireAnswer.Type
 
+export const ChatToolProgress = Schema.Struct({
+  label: Schema.optionalKey(Schema.String),
+  current: Schema.optionalKey(Schema.Finite),
+  total: Schema.optionalKey(Schema.Finite),
+  deltaText: Schema.optionalKey(Schema.String),
+})
+export type ChatToolProgress = typeof ChatToolProgress.Type
+
 /** A tool call as a live reader sees it: its arguments still streaming (`input`, the input null), whole and waiting its
- *  turn (`called`), `running` (awaiting an answer while a question names it), or settled (then a `ChatToolCallFact`). */
+ *  turn (`called`), awaiting human approval/choice (`awaiting_input`), `running`, or settled (`ChatToolCallFact`). */
 export const ChatLiveToolCall = Schema.Struct({
   ...ChatToolCallFact.fields,
-  status: Schema.Union([ChatToolCallStatus, Schema.Literals(["input", "called", "running"])]),
+  status: Schema.Union([ChatStoredToolCallStatus, Schema.Literals(["input", "running"])]),
+  progress: Schema.optionalKey(ChatToolProgress),
 })
 export type ChatLiveToolCall = typeof ChatLiveToolCall.Type
 /** A part of a step in flight, at the place the loop numbered it (provider tool-step.ts `part`): text and reasoning as
@@ -347,7 +361,7 @@ export const ChatTimeline = Schema.Struct({
   grant: Schema.optionalKey(ChatIncidentGrant),
   /** Planned questions kept in a checkpoint, available to a new reader after the original run has ended. */
   resumable: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ runId: RunId, ask: Schema.String, question: ChatQuestion })),
+    Schema.Array(Schema.Struct({ node: NodeId, runId: RunId, ask: Schema.String, question: ChatQuestion })),
   ),
 })
 export type ChatTimeline = typeof ChatTimeline.Type

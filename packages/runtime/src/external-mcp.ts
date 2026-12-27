@@ -1,4 +1,5 @@
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
+import type { ToolProgressUpdate } from "@effect-tavern/provider/src/tools.ts"
 import { type Effect, Schema } from "effect"
 import { ExternalMcpId, SecretId } from "./ids.ts"
 import { hashUtf8 } from "./storage.ts"
@@ -56,6 +57,7 @@ export interface ForeignTool {
   readonly call: (
     input: unknown,
     lease: string,
+    onUpdate?: (progress: ToolProgressUpdate) => void,
   ) => Effect.Effect<
     { readonly value: Schema.Json; readonly mediaHashes: readonly string[] },
     { readonly code: string; readonly message: string }

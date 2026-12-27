@@ -9,9 +9,15 @@ import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import { ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Queue, Schema, Stream } from "effect"
-import { persistedCheckpoint, type AgentCheckpoint } from "./agent-core/index.ts"
-import { chatTurnWrote, filterChatSettingsPatch, type ChatSettingsPatch, type ChatTurn } from "./chat.ts"
-import { chatRunStart, foldChatRun, settleSteps } from "./chat-fold.ts"
+import { makeAgentMailbox, persistedCheckpoint, type AgentCheckpoint, type AgentMailbox } from "./agent-core/index.ts"
+import {
+  chatTurnWrote,
+  filterChatSettingsPatch,
+  type ChatInput,
+  type ChatSettingsPatch,
+  type ChatTurn,
+} from "./chat.ts"
+import { chatRunStart, foldChatRun, settleSteps, suspendSteps } from "./chat-fold.ts"
 import { trackChatCalls, traceChatMessages } from "./chat-calls.ts"
 import {
   recordStands,
@@ -34,9 +40,10 @@ import {
 } from "./chat-session-plan.ts"
 import { chatSessionApi } from "./chat-session-api.ts"
 import type { Hat } from "./fragment.ts"
-import { NodeId, RunId, type PackId } from "./ids.ts"
+import { NodeId, type PackId } from "./ids.ts"
 import type { Layer } from "./layer.ts"
 import * as Log from "./log.ts"
+import { filled, formatAttachments, formatReferences } from "./prompt-input.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
@@ -130,6 +137,17 @@ export const makeChatSession = ({
   // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
   const prepared = new WeakMap<PublicRunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
   const resumed = new WeakSet<object>()
+  let activeMailbox: AgentMailbox | undefined
+  const deliver = (kind: "steer" | "followUp", input: ChatInput): boolean => {
+    if (!activeMailbox) return false
+    if (!filled(input)) throw new Rejected({ message: `${kind}: a message needs text` })
+    const content = [input.text, input.note, formatAttachments(input.attachments), formatReferences(input.refs)]
+      .filter((s): s is string => !!s?.trim())
+      .join("\n\n")
+    if (kind === "steer") activeMailbox.steer({ role: "user", content })
+    else activeMailbox.followUp({ role: "user", content })
+    return true
+  }
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
    *  over it, the node settled however the run ends. */
   const run = (
@@ -212,23 +230,11 @@ export const makeChatSession = ({
         emit(e)
       }
       const resumeInvocation = "resume" in p ? p.resume : undefined
-      const runId = ("runId" in p && p.runId) || RunId.make(crypto.randomUUID())
-      const initial: AgentCheckpoint = resumeInvocation?.checkpoint ?? {
-        runId,
-        generation: 0,
-        step: 0,
-        reserve: false,
-        messagesBeforeSealedResponse: [],
-        sealedAssistantResponse: [],
-        slots: [],
-        queuedSteering: [],
-        queuedFollowUp: [],
-      }
       // the write reads the Stop in the same step: a run stopped before it writes nothing
       const pending = yield* Effect.uninterruptible(
         Effect.sync(() => {
           if (signal.stopped()) return undefined
-          if (command.kind === "resume") say(file(Log.replace(inner.log, { ...p.node, status: "pending" }), initial))
+          if (command.kind === "resume") say(file(Log.replace(inner.log, { ...p.node, status: "pending" }), null))
           else say(file(p.inPlace ? Log.replace(inner.log, p.node) : Log.add(inner.log, p.node)))
           return p.node
         }),
@@ -246,8 +252,17 @@ export const makeChatSession = ({
         },
         (messages) => traceChatMessages(p.request.messages, p.request.traces ?? [], messages),
       )
-      const now = (): ChatTurn => ({ ...view.turn!, steps: settleSteps(view.turn!.steps) })
+      const now = (abortedMessage?: string): ChatTurn => ({
+        ...view.turn!,
+        steps: settleSteps(view.turn!.steps, abortedMessage),
+      })
+      const suspendNow = (waitingIds: ReadonlySet<string>): ChatTurn => ({
+        ...view.turn!,
+        steps: suspendSteps(view.turn!.steps, waitingIds),
+      })
       const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
+      const mailbox = makeAgentMailbox()
+      activeMailbox = mailbox
       return yield* runChatAgent({
         p,
         id,
@@ -257,20 +272,29 @@ export const makeChatSession = ({
         store,
         catalog,
         bodies,
+        mailbox,
         emit,
         say,
         file,
         log: () => inner.log,
         now,
+        suspendNow,
         view: () => view,
         settings: () => settings,
         patchSettings,
         ...(resumeInvocation && { resume: resumeInvocation }),
-      }).pipe(Effect.mapError((cause) => cause as ChatError))
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (activeMailbox === mailbox) activeMailbox = undefined
+          }),
+        ),
+        Effect.mapError((cause) => cause as ChatError),
+      )
     })
 
   /** The writes that ask no model, at once. */
-  const write = (command: Exclude<ChatCommand, RunCommand>): ChatStreamEvent => {
+  const write = (command: Exclude<ChatCommand, RunCommand | { kind: "steer" | "followUp" }>): ChatStreamEvent => {
     switch (command.kind) {
       case "checkout":
         if (command.node !== null) get(command.node)
@@ -309,10 +333,18 @@ export const makeChatSession = ({
           ? run(command, signal, emit, lease).pipe(
               Effect.ensuring(Effect.sync(() => catalog?.external?.release(lease))),
             )
-          : Effect.try({
-              try: () => emit(write(command)),
-              catch: (e) => e as ChatError,
-            })
+          : command.kind === "steer" || command.kind === "followUp"
+            ? Effect.try({
+                try: () => {
+                  if (!deliver(command.kind, command.input))
+                    throw new Rejected({ message: `${command.kind}: no run is in flight` })
+                },
+                catch: (e) => e as ChatError,
+              })
+            : Effect.try({
+                try: () => emit(write(command)),
+                catch: (e) => e as ChatError,
+              })
       return Effect.exit(body).pipe(
         Effect.andThen((x) => (x._tag === "Success" ? Queue.end(q) : Queue.failCause(q, x.cause))),
       )
@@ -344,6 +376,7 @@ export const makeChatSession = ({
     getSettings: () => settings,
     perform,
     write,
+    deliver,
     patchSettings,
     inherited,
     prepare,

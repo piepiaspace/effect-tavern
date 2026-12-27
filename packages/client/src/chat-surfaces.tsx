@@ -183,8 +183,7 @@ export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall 
         </Switch>
         <Input
           class="deny-feedback"
-          aria-label={t("chat.denyFeedback")}
-          placeholder={t("chat.denyFeedback")}
+          aria-label={`${title()} — ${t("chat.denyFeedback")} (${props.ask.ask})`}
           value={feedback()}
           disabled={sent()}
           onValueChange={setFeedback}

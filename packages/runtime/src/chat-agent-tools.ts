@@ -208,7 +208,7 @@ const foreignAgentTool = (
       },
       { ...chat, surface: "chat", callId: context.toolCallId },
       input,
-      Effect.suspend(() => foreign.call(input, spec.lease)),
+      Effect.suspend(() => foreign.call(input, spec.lease, context.onUpdate)),
     ).pipe(
       Effect.match({
         onSuccess: ({ value, mediaHashes }): ToolResult => ({

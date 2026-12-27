@@ -1,6 +1,7 @@
 import { Cause, Schema, Stream } from "effect"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
-import type { ChatSettings, ChatSettingsPatch, ChatTurn } from "./chat.ts"
+import type { ChatInput, ChatSettings, ChatSettingsPatch, ChatTurn } from "./chat.ts"
+import { settleSteps } from "./chat-fold.ts"
 import type { ChatCheckpoint, ChatFiled, ChatStore } from "./chat-store.ts"
 import {
   chatCommandAt,
@@ -21,7 +22,7 @@ import { acceptsAnswer } from "./chat-ask.ts"
 import type { RevisionClock } from "./revision.ts"
 import { checkRevision, type Revision } from "./revision.ts"
 import type { ChatSignal } from "./chat-tools.ts"
-import type * as Log from "./log.ts"
+import * as Log from "./log.ts"
 import type { AgentCheckpoint, AgentResolution } from "./agent-core/index.ts"
 import { NodeId, RunId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
@@ -38,7 +39,8 @@ export const chatSessionApi = <P>(spec: {
   readonly get: (id: NodeId) => ChatTurn
   readonly getSettings: () => import("./chat.ts").ChatSettings
   readonly perform: (command: ChatCommand, signal?: SessionSignal) => Stream.Stream<ChatEvent, ChatError>
-  readonly write: (command: Exclude<ChatCommand, RunCommand>) => ChatStreamEvent
+  readonly write: (command: Exclude<ChatCommand, RunCommand | { kind: "steer" | "followUp" }>) => ChatStreamEvent
+  readonly deliver: (kind: "steer" | "followUp", input: ChatInput) => boolean
   readonly patchSettings: (
     patch: ChatSettingsPatch,
     expectedRevision?: Revision,
@@ -56,6 +58,8 @@ export const chatSessionApi = <P>(spec: {
   readonly stripAttachment: (id: NodeId, hash: string) => { node: ChatTurn; revision: Revision } | undefined
   readonly perform: typeof spec.perform
   readonly write: typeof spec.write
+  readonly deliver: typeof spec.deliver
+  readonly stopSuspended: (runId?: RunId) => "halted" | null
   readonly patchSettings: typeof spec.patchSettings
   readonly inherited: typeof spec.inherited
   readonly timeline: () => ChatTimeline
@@ -88,6 +92,21 @@ export const chatSessionApi = <P>(spec: {
   },
   perform: spec.perform,
   write: spec.write,
+  deliver: spec.deliver,
+  stopSuspended: (runId) => {
+    const saved = spec.store.checkpoints?.().find((c) => (runId === undefined ? true : c.runId === runId))
+    if (!saved) return null
+    const id = NodeId.make(saved.node)
+    const turn = spec.inner.log.nodes.get(id)
+    if (!turn || turn.status !== "suspended") return null
+    const settled: ChatTurn = {
+      ...turn,
+      status: "stopped",
+      steps: settleSteps(turn.steps, "the run was stopped"),
+    }
+    spec.commit(Log.replace(spec.inner.log, settled), { node: id, calls: [], checkpoint: null })
+    return "halted"
+  },
   patchSettings: spec.patchSettings,
   inherited: spec.inherited,
   timeline: () => {
@@ -100,7 +119,7 @@ export const chatSessionApi = <P>(spec: {
           slot.state === "awaiting_input",
       )
       return turn?.status === "suspended" && waiting && Schema.is(ChatQuestion)(waiting.question)
-        ? [{ runId: RunId.make(saved.runId), ask: waiting.toolCallId, question: waiting.question }]
+        ? [{ node: turn.id, runId: RunId.make(saved.runId), ask: waiting.toolCallId, question: waiting.question }]
         : []
     })
     return {

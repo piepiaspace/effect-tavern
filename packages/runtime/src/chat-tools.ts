@@ -17,7 +17,10 @@ import type { RunSignal } from "./run-signal.ts"
 import type { ExternalTools } from "./external-mcp.ts"
 
 /** A run can ask for approval or choices. An unattended run gets no answer to either. */
-export type ChatSignal = Pick<RunSignal<ChatQuestion, ChatAnswer>, "waitMs" | "stopped" | "onStop" | "ask">
+export type ChatSignal = Pick<
+  RunSignal<ChatQuestion, ChatAnswer>,
+  "waitMs" | "interactive" | "stopped" | "onStop" | "ask"
+>
 
 /** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
  *  stores, and the services the operations run against (the models, the sandbox, the audit). */
