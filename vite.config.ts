@@ -70,6 +70,8 @@ const suite = (name: string, testTimeout = 5000) => ({
     include: ["test/**/*.test.ts"],
     testTimeout,
     hookTimeout: Math.max(testTimeout, 10_000),
+    // what a command prints is read as text: no colour, though the shell that runs the tests asks for it (an agent's does)
+    env: { FORCE_COLOR: "0" },
   },
 })
 /** Checks of the repository rather than of a package: `test/<name>`. */
