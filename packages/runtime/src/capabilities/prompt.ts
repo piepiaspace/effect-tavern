@@ -20,7 +20,7 @@ import { expand, fill, Names } from "../names.ts"
 import { labels } from "../phrase.ts"
 import { narratorMessages, projectModelTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
-import { request, requestDetailed, type Ask, type Common } from "../request.ts"
+import { requestDetailed, type Ask, type Common, type DetailedRequest } from "../request.ts"
 import { projectHatForAgent } from "../hat-projection.ts"
 import { ExecutionMode } from "../plan.ts"
 import { agentCadence } from "../stage-execution.ts"
@@ -314,16 +314,21 @@ export const OffstageContext = Schema.Struct({
 })
 export type OffstageContext = typeof OffstageContext.Type
 
+export type OffstageDocument = Pick<DetailedRequest, "messages" | "traces" | "omitted">
+export type PromptDocument = readonly Message[] | OffstageDocument
+
 interface OffstagePromptInput extends OffstageContext {
   readonly ask: Ask
   readonly hat?: Hat | undefined
   readonly wire?: { readonly reasoningBack?: boolean | undefined }
 }
 
-/** An off-stage stage's messages. */
-const compileOffstage = (o: OffstagePromptInput): Message[] => {
-  const prepHat = o.hat ? prepareHat(o.hat, o.names ?? {}) : undefined
-  return request(
+/** An off-stage stage's complete `DetailedRequest` (`messages`, `traces`, `omitted`), applying `projectHatForAgent`
+ *  so offline compilation and online execution share one Hat projection and full PromptDocument provenance. */
+const compileOffstage = (o: OffstagePromptInput): OffstageDocument => {
+  const projected = projectHatForAgent(o.hat)
+  const prepHat = projected.hat ? prepareHat(projected.hat, o.names ?? {}) : undefined
+  const detailed = requestDetailed(
     {
       frame: o.frame ?? [],
       tail: o.tail,
@@ -335,18 +340,23 @@ const compileOffstage = (o: OffstagePromptInput): Message[] => {
       ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
     },
   )
+  return {
+    messages: detailed.messages,
+    traces: detailed.traces,
+    omitted: [...(prepHat?.omitted ?? []), ...projected.omitted, ...detailed.omitted],
+  }
 }
 
 /** A stage's document for the model that reads it: that model's hat (by `hatOf`) and wire say. */
 export const offstageFor =
   (context: OffstageContext, hatOf: (id: string) => Hat | undefined) =>
   (ask: Ask) =>
-  (model: Model): Message[] =>
+  (model: Model): OffstageDocument =>
     compileOffstage({ ...context, ask, ...(model.hat !== undefined && { hat: hatOf(model.hat) }), wire: model })
 
 /** A stage's document over a standing context that moves with the state (a story's, pipeline/bind.ts): the frame at
  *  `state`, the input, the stage's ask. */
-export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => Message[]
+export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => OffstageDocument
 
 /** The standing context an off-stage stage reads at `state`: the frame and tail evaluated there and the layer's names,
  *  with `input` when given separately from a scene. */

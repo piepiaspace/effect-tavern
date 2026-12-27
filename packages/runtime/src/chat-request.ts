@@ -28,7 +28,6 @@ import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
 import type { ReadBodies } from "./attachment-cas.ts"
 import { DocumentBuilder, traceForMessage, type DocumentMessage } from "./document-builder.ts"
 import { hatDocuments, sourceMessage } from "./chat-document.ts"
-import { projectHatForAgent } from "./hat-projection.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 import {
   attachmentBytes,
@@ -228,10 +227,7 @@ const thinkingBoundary = (kept: readonly ChatTurn[], prefix: ObjectId | undefine
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
  *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
-  const sourceHat = spec.hat
-  const projection =
-    spec.run.mode === "agent" ? projectHatForAgent(sourceHat) : { hat: sourceHat, omitted: [] as OmittedItem[] }
-  const hat = projection.hat
+  const hat = spec.hat
   const tool = hatToolName(hat)
   const writing = spec.pack
     ? writingBlocks({ ...staged(resolveWithTrace(undefined, { pack: spec.pack }).resolved, {}), input: spec.input })
@@ -284,7 +280,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
           model,
           format: spec.format,
           mode: spec.run.mode,
-          hat: sourceHat,
+          hat,
           standing,
           tail,
           activeTools,
@@ -297,7 +293,13 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const tag = pastAttachments(kept, spec.run.mode, spec.readBodies)
   const pastItems = kept.flatMap((t, i) =>
     turnMessages(t, i >= boundary, tag).map((rawMessage) => {
-      const origin = t.run?.format ? { format: t.run.format, model: String(t.run.model) } : undefined
+      const sameLegacy =
+        !t.run?.format && (i >= boundary || (t.run?.provider === spec.run.provider && t.run?.model === spec.run.model))
+      const origin = t.run?.format
+        ? { format: t.run.format, model: String(t.run.model) }
+        : sameLegacy
+          ? { format: spec.format, model: String(t.run?.model ?? spec.run.model) }
+          : undefined
       const message = withModelOrigin(rawMessage, origin)
       const source: SourceRef = {
         kind: "story",
@@ -335,7 +337,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       : []),
     ...hatDocuments(hat?.narrate?.tail, "tail", hat, "tail"),
   ]
-  const omitted = [...projection.omitted]
+  const omitted: OmittedItem[] = []
   const outside = spec.path.slice(0, spec.path.length - kept.length)
   if (outside.length) {
     const first = outside[0]
@@ -372,7 +374,18 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const document = new DocumentBuilder()
   all.forEach((item) => document.add(item))
   const identity = { format: spec.format, model: String(spec.run.model) }
-  const projected = transformForTargetModel(document.messages, identity, identity)
+  const projected = transformForTargetModel(document.messages, identity, identity, ({ messageIndex, origin }) => {
+    const tr = document.traces[messageIndex]
+    const source: SourceRef = tr?.source ?? tr?.spans[0]?.source ?? { kind: "story", label: "turn.reply" }
+    omitted.push({
+      category: "turn",
+      id: `cross-model-reasoning-${messageIndex}`,
+      label: source.label ?? `#${messageIndex}`,
+      reason: "cross_model_reasoning",
+      detail: `Signed reasoning from ${origin.replace("\0", "/")} was omitted on model handoff`,
+      source,
+    })
+  })
   let traceIndex = 0
   const traces = document.traces.flatMap((trace, sourceIndex) => {
     const retained = transformForTargetModel([document.messages[sourceIndex]], identity, identity).length > 0
@@ -455,8 +468,6 @@ export const runSnapshot = (
   }
 }
 
-/** The call options a conversation's settings name over its connection's own: its effort and output cap when set, the
- *  sampling knobs it set (no other), and its hat's delivery. */
 export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOptions => {
   const { temperature, topP, maxOutputTokens, stopSequences } = s.sampling ?? {}
   const knobs = {
@@ -469,18 +480,13 @@ export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOpti
     ...(s.effort && { effort: s.effort }),
     ...(maxOutputTokens !== undefined && { maxOutputTokens }),
     ...(Object.keys(knobs).length && { sampling: knobs }),
-    ...hatCallOptions(s.mode === "agent" ? projectHatForAgent(hat).hat : hat),
+    ...hatCallOptions(hat),
   }
 }
-
-/** What a conversation that names nothing inherits from a connection: its effort and output cap. */
 export const inheritedOf = (model: Pick<Model, "effort" | "maxOutputTokens">) => {
   const cap = capOf(model.maxOutputTokens)
   return { ...(model.effort && { effort: model.effort }), ...(cap !== undefined && { maxOutputTokens: cap }) }
 }
-
-/** The models a chat runs on: the conversation's pair, or the main model when it names none (with the pair that is,
- *  for the snapshot). Throws `NoModel` or `ConnectionError`. A connection's routing hat is never the chat's. */
 export interface ChatModels {
   readonly resolve: (
     pair: ChatModelPair | undefined,

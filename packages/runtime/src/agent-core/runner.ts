@@ -15,6 +15,7 @@ import { inputGuard, validateBudget } from "./budget.ts"
 import { runToolBatch, type SeenToolCall } from "./batch.ts"
 import { argsFingerprint, serializableCheckpoint } from "./checkpoint.ts"
 import { makeAgentMailbox } from "./mailbox.ts"
+import { tagMessageSource } from "./provenance.ts"
 import { appendToolResult, closingMessage, findCompletion, freezeSnapshot, validateCheckpointSlots } from "./step.ts"
 import {
   AgentProtocolError,
@@ -280,10 +281,15 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
               }
               return outcomeOf({ status: "completed", value: result.text as Out })
             }
-            messages.push({
-              role: "user",
-              content: `The stage is incomplete. Call ${contract.tool} to finish after validating all required work.`,
-            })
+            messages.push(
+              tagMessageSource(
+                {
+                  role: "user",
+                  content: `The stage is incomplete. Call ${contract.tool} to finish after validating all required work.`,
+                },
+                { kind: "harness", builtIn: true, path: "agent.incomplete", label: "Incomplete stage" },
+              ),
+            )
             if (reserve) return outcomeOf({ status: "did_not_commit" })
             const cp = serializableCheckpoint(checkpoint(currentStep, []))
             if (options.checkpointStore) yield* options.checkpointStore.stepBoundary(cp)

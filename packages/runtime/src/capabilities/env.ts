@@ -4,7 +4,7 @@
 // provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
 import type { LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ExecutableStage } from "../plan.ts"
-import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
@@ -15,6 +15,7 @@ import type { Line } from "../decision.ts"
 import type { Hat } from "../fragment.ts"
 import type { AgentStageOptions } from "../pipeline/agent-call.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
+import type { PromptDocument } from "./prompt.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Event, Phase } from "../session.ts"
@@ -81,7 +82,7 @@ export class ModelRouter extends Context.Service<
     readonly object: <S extends ObjectSchema>(
       slot: ModelRouteSlot,
       schema: S,
-      messages: (model: Model) => Message[],
+      messages: (model: Model) => PromptDocument,
       about?: CallAbout & {
         readonly resolved?: Model
         readonly validate?: (value: S["Type"]) => void
@@ -111,7 +112,7 @@ export class ModelRouter extends Context.Service<
     /** An AgentCore run on the slot's model. */
     readonly native: (
       slot: ModelRouteSlot,
-      messages: (model: Model) => Message[],
+      messages: (model: Model) => PromptDocument,
       options: AgentStageOptions,
       about?: Parameters<Calls["native"]>[4],
     ) => ReturnType<Calls["native"]>

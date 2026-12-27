@@ -6,6 +6,7 @@ import { toolResultOutput, type ToolResult } from "@effect-tavern/provider/src/t
 import { streamStep, type StepToolCall } from "@effect-tavern/provider/src/tool-step.ts"
 import { argsFingerprint } from "./checkpoint.ts"
 import { makeReadOutputTool } from "./tool-policy.ts"
+import { tagMessageSource } from "./provenance.ts"
 import type { AgentCheckpoint, AgentRunnerOptions, InvocationSnapshot } from "./types.ts"
 
 const deepFreeze = <T>(value: T): T => {
@@ -47,39 +48,55 @@ export const closingMessage = (
     const probeOnly = Object.entries(snapshot.tools)
       .filter(([name, tool]) => tool.probe && name !== contract.tool && name !== alsoTool)
       .map(([name]) => name)
+    const closingRef = { kind: "harness" as const, builtIn: true, path: "agent.closing", label: "Finalize Reserve" }
     if (probeOnly.length && alsoIsProbe) {
-      return {
-        role: "user",
-        content: `This is the last step: ${probeOnly.join(", ")} will not run, and ${alsoTool} inspect is closed, since nothing reads a result after it. Call ${contract.tool} or commit via ${alsoTool} with your final result.`,
-      }
+      return tagMessageSource(
+        {
+          role: "user",
+          content: `This is the last step: ${probeOnly.join(", ")} will not run, and ${alsoTool} inspect is closed, since nothing reads a result after it. Call ${contract.tool} or commit via ${alsoTool} with your final result.`,
+        },
+        closingRef,
+      )
     }
     if (alsoIsProbe) {
-      return {
-        role: "user",
-        content: `This is the last step (Finalize Reserve): ${alsoTool} inspect is closed, since nothing reads a result after it. Call ${contract.tool} or return a commit via ${alsoTool} with your final result.`,
-      }
+      return tagMessageSource(
+        {
+          role: "user",
+          content: `This is the last step (Finalize Reserve): ${alsoTool} inspect is closed, since nothing reads a result after it. Call ${contract.tool} or return a commit via ${alsoTool} with your final result.`,
+        },
+        closingRef,
+      )
     }
     if (probeOnly.length) {
-      return {
+      return tagMessageSource(
+        {
+          role: "user",
+          content: `This is the last step: ${probeOnly.join(", ")} will not run, since nothing reads a result after it. Call ${contract.tool} with your final result.`,
+        },
+        closingRef,
+      )
+    }
+    return tagMessageSource(
+      {
         role: "user",
-        content: `This is the last step: ${probeOnly.join(", ")} will not run, since nothing reads a result after it. Call ${contract.tool} with your final result.`,
-      }
-    }
-    return {
-      role: "user",
-      content:
-        "Finalize now. This is the reserved final step. Do not call probes or inspection tools. Call the completion tool or the stage will fail.",
-    }
+        content:
+          "Finalize now. This is the reserved final step. Do not call probes or inspection tools. Call the completion tool or the stage will fail.",
+      },
+      closingRef,
+    )
   }
   if (!isLastStep) return undefined
   const probes = Object.entries(snapshot.tools)
     .filter(([, tool]) => tool.probe)
     .map(([name]) => name)
   if (!probes.length) return undefined
-  return {
-    role: "user",
-    content: `This is the last step: ${probes.join(", ")} will not run, since nothing reads a result after it. Answer in text.`,
-  }
+  return tagMessageSource(
+    {
+      role: "user",
+      content: `This is the last step: ${probes.join(", ")} will not run, since nothing reads a result after it. Answer in text.`,
+    },
+    { kind: "harness", builtIn: true, path: "agent.closing", label: "Final step" },
+  )
 }
 
 export const appendToolResult = (messages: Message[], call: StepToolCall, result: ToolResult) => {

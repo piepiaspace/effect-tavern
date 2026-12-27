@@ -1,5 +1,5 @@
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
-import type { CallOptions } from "@effect-tavern/provider/src/call.ts"
+import type { CallOptions, Message } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { LoopStep, ToolLoopBudget, ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
 import type { LoopTool } from "@effect-tavern/provider/src/tools.ts"
@@ -11,8 +11,33 @@ import {
   type BlobCasPort,
   type CompletionContract,
 } from "../agent-core/index.ts"
+import type { PromptDocument } from "../capabilities/prompt.ts"
+import { breakpointed, stripTraceRawText } from "../capabilities/prompt-parts.ts"
+import { traceChatMessages } from "../chat-calls.ts"
 import type { TurnSignal } from "./signal.ts"
 import { hashUtf8 } from "../storage.ts"
+import type { MessageTrace } from "../trace.ts"
+
+export const resolvePromptDocument = (
+  raw: PromptDocument,
+): { readonly messages: Message[]; readonly traces?: readonly MessageTrace[] } =>
+  "messages" in raw ? { messages: [...raw.messages], traces: raw.traces } : { messages: [...raw] }
+
+export const stageTracesFor = (
+  baseMessages: readonly Message[],
+  baseTraces: readonly MessageTrace[] | undefined,
+  sent: CompiledCache | undefined,
+  steps: readonly LoopStep[],
+): MessageTrace[] => {
+  const initial = baseTraces ? stripTraceRawText(baseTraces) : []
+  const withBreakpoints = sent && initial.length ? breakpointed(initial, sent.breakpoints) : initial
+  const lastStepMessages = steps.at(-1)?.messages
+  const built: MessageTrace[] =
+    lastStepMessages && lastStepMessages.length > baseMessages.length
+      ? [...stripTraceRawText(traceChatMessages(baseMessages, withBreakpoints, lastStepMessages))]
+      : [...withBreakpoints]
+  return externalToolTraces(built, steps)
+}
 
 export interface AgentStageOptions {
   readonly tools: Readonly<Record<string, LoopTool>>

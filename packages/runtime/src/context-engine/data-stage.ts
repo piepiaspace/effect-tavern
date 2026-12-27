@@ -1,5 +1,6 @@
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
-import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
+import type { PromptDocument } from "../capabilities/prompt.ts"
 import { Effect, type Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
@@ -10,7 +11,7 @@ import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.t
 import { decideUsageValue, emptyDecideUsage, type ContextEngineDeps } from "./shared.ts"
 import { stageView, type StageViewOptions } from "./stage-view.ts"
 
-type Messages = (model: Model) => Message[]
+type Messages = (model: Model) => PromptDocument
 
 /** The data stages share one settlement rule. A sandbox adds a probe to an agent, never changes the execution mode. */
 export const dataStageFor =

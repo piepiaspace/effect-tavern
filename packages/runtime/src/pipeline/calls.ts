@@ -17,13 +17,16 @@ import { Effect, Result, Schema } from "effect"
 import { DEFAULT_TOOL_EXEC_MS, runAgent, type AgentEvent } from "../agent-core/index.ts"
 import {
   agentTools,
-  externalToolTraces,
   foldAgentEvent,
   makeTurnCas,
   observedStep,
   plusUsage,
+  resolvePromptDocument,
+  stageTracesFor,
   type AgentStageOptions,
 } from "./agent-call.ts"
+import type { PromptDocument } from "../capabilities/prompt.ts"
+import { breakpointed, stripTraceRawText } from "../capabilities/prompt-parts.ts"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -126,13 +129,16 @@ const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.Constrai
 /** What a call reports of what it sent: its first request as the provider compiled it (provider cache.ts `onSend`), a
  *  loop's later steps being in its trace, and `cache: "off"` when that request writes no cache; nothing when the call
  *  was cut before its request was built. */
-const sendingOf = () => {
+const sendingOf = (baseTrace?: readonly import("../trace.ts").MessageTrace[]) => {
   let first: CompiledCache | undefined
+  const clean = baseTrace ? stripTraceRawText(baseTrace) : undefined
   return {
     onSend: (sent: CompiledCache) => void (first ??= sent),
-    sent: (): { msgs: readonly Message[]; cache?: "off" } => ({
+    first: () => first,
+    sent: (): { msgs: readonly Message[]; cache?: "off"; trace?: readonly import("../trace.ts").MessageTrace[] } => ({
       msgs: first?.messages ?? [],
       ...(first?.off && { cache: "off" as const }),
+      ...(clean?.length && { trace: first ? breakpointed(clean, first.breakpoints) : clean }),
     }),
   }
 }
@@ -186,7 +192,7 @@ export const callsFor = (
     emit: CallEmit,
     phase: Phase,
     schema: S,
-    messages: (model: Model) => Message[],
+    messages: (model: Model) => PromptDocument,
     about?: CallAbout & {
       readonly resolved?: Model
       readonly validate?: (value: S["Type"]) => void
@@ -202,11 +208,12 @@ export const callsFor = (
       // effort and the output cap are the bound model entry's own (provider call.ts `effectiveOptions`): the harness
       // names neither (an unset one sends nothing), since a thinking model's reasoning counts against any cap it picked
       const model = nameOf(M.model)
-      const sending = sendingOf()
+      const doc = resolvePromptDocument(messages(M))
+      const sending = sendingOf(doc.traces)
       const options = { name: phase, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
-        ? spokenObject(M, schema, messages(M), options)
-        : object(M, schema, messages(M), options)
+        ? spokenObject(M, schema, doc.messages, options)
+        : object(M, schema, doc.messages, options)
       const r = yield* asked.pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
         Effect.tapError((e) => emit({ ...failedCall(phase, model, t0, e, sending.sent()), ...askAbout })),
@@ -345,7 +352,7 @@ export const callsFor = (
   const native = (
     emit: CallEmit,
     phase: Phase,
-    messages: (model: Model) => Message[],
+    messages: (model: Model) => PromptDocument,
     options: AgentStageOptions,
     about?: CallAbout & {
       readonly narration?: Pick<CallRequest, "trace" | "window"> & {
@@ -363,24 +370,14 @@ export const callsFor = (
       let reported = false
       const { narration, extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
+      const doc = resolvePromptDocument(messages(M))
       const sending = sendingOf()
       const model = nameOf(M.model)
-      const sumUsage = (u: Usage): Usage => {
-        const extra = extraUsage?.()
-        if (!extra) return u
-        const reasoning = (u.reasoning ?? 0) + (extra.reasoning ?? 0)
-        return {
-          input: u.input + extra.input,
-          output: u.output + extra.output,
-          cacheRead: u.cacheRead + extra.cacheRead,
-          cacheWrite: u.cacheWrite + extra.cacheWrite,
-          ...(reasoning ? { reasoning } : {}),
-        }
-      }
+      const sumUsage = (u: Usage): Usage => (extraUsage?.() ? plusUsage(u, extraUsage()) : u)
       const report = <A extends { status: string }>(out: A, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
           reported = true
-          const messages = externalToolTraces(narration?.trace, trace)
+          const fullTrace = stageTracesFor(doc.messages, narration?.trace ?? doc.traces, sending.first(), trace)
           const deliveredText = out.status !== "completed" && narration?.deliveredText()
           yield* emit({
             kind: "call",
@@ -389,7 +386,7 @@ export const callsFor = (
             ...askAbout,
             execution: "agent",
             ...(narration && { window: narration.window }),
-            ...(messages.length && { trace: messages }),
+            ...(fullTrace.length && { trace: fullTrace }),
             out: { ...out, ...(deliveredText && deliveredText.trim() && { deliveredText }), budget: options.budget },
             usage: sumUsage(usage),
             at: started,
@@ -424,7 +421,7 @@ export const callsFor = (
         snapshot: {
           role: options.call?.name ?? phase,
           model: agentModel,
-          messages: messages(M),
+          messages: doc.messages,
           tools: agentTools(options.tools),
           call: options.call ?? {},
           cacheKey: {

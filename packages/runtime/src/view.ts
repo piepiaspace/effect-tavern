@@ -7,6 +7,7 @@ import { compileLookupWith, lookupDocument } from "./capabilities/lookup.ts"
 import { type PolishInput, codeTargets, planPolish, polishDocument } from "./capabilities/polish.ts"
 import { recordDocument } from "./capabilities/record.ts"
 import { standingContextOf } from "./capabilities/prompt.ts"
+import { projectHatForAgent } from "./hat-projection.ts"
 import { mergeKnotPolicies, resolvePolicy, type ExecutionMode } from "./plan.ts"
 import { transcriptOf } from "./capabilities/transcript.ts"
 import { contextLookup, latest, resourcesAt } from "./context.ts"
@@ -279,15 +280,18 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     format: "openai-compatible",
     model: "",
     prefill: true,
-    ...(execution === "direct" && o.hat && { hat: o.hat.id }),
+    ...(o.hat && { hat: o.hat.id }),
   }
   const narrated = stage === "narrate" ? narrateView(card, rows, o, overridePatch) : undefined
   const document = (): Message[] => {
     if (narrated) return [...narrated.messages]
-    if (stage === "lookup") return lookupView(card, rows, o, R.names, pin, s, events, execution, model) ?? []
+    if (stage === "lookup") {
+      const looked = lookupView(card, rows, o, R.names, pin, s, events, execution, model)
+      return looked ? [...("messages" in looked ? looked.messages : looked)] : []
+    }
     const prose = o.prose ?? ""
     const standingContext = standingContextOf(R, gated)
-    const hatOf = () => o.hat
+    const hatOf = () => (execution === "agent" ? projectHatForAgent(o.hat).hat : o.hat)
     if (stage === "polish") {
       const input: PolishInput = {
         execution,
@@ -299,29 +303,31 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       }
       const plan = planPolish(input, false)
       const targets = codeTargets(input, plan)
-      return targets.length ? polishDocument(input, plan, targets, hatOf)(model) : []
+      return targets.length ? [...polishDocument(input, plan, targets, hatOf)(model).messages] : []
     }
     if (compiled.isEmpty) return []
-    return recordDocument(
-      {
-        execution,
-        standingContext,
-        stateSpec: compiled,
-        priorState: s,
-        catalogs: catalogsOf(card, rows),
-        context: gated,
-        turns: [],
-        notes: [],
-        scene: {
-          kind: "prose",
-          prose,
-          playerLine: o.input ?? "",
-          ...(o.note && { playerNote: expand(o.note, R.names) }),
+    return [
+      ...recordDocument(
+        {
+          execution,
+          standingContext,
+          stateSpec: compiled,
+          priorState: s,
+          catalogs: catalogsOf(card, rows),
+          context: gated,
+          turns: [],
+          notes: [],
+          scene: {
+            kind: "prose",
+            prose,
+            playerLine: o.input ?? "",
+            ...(o.note && { playerNote: expand(o.note, R.names) }),
+          },
         },
-      },
-      hatOf,
-      execution === "agent",
-    )(model)
+        hatOf,
+        execution === "agent",
+      )(model).messages,
+    ]
   }
   const doc = document()
   const tool = narrated?.connection.tool

@@ -7,13 +7,15 @@
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
+import { projectHatForAgent } from "../hat-projection.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected } from "../rejected.ts"
+import type { MessageTrace, OmittedItem } from "../trace.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
 import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
-import { narrateDocument, NarratePromptRequest } from "./prompt.ts"
+import { narrateDocument, NarratePromptRequest, type PromptDocument } from "./prompt.ts"
 import { compiledOf, recordDocument, RecordInput } from "./record.ts"
 import { theaterCall, TheaterInput } from "./theater.ts"
 
@@ -40,6 +42,8 @@ export type OffstageCompileInput = typeof OffstageCompileInput.Type
 export interface CompiledOffstage {
   readonly slot?: string
   readonly messages: readonly Message[]
+  readonly traces?: readonly MessageTrace[]
+  readonly omitted?: readonly OmittedItem[]
   /** Why the stage asks no model, present exactly when messages is empty. */
   readonly skipped?: string
 }
@@ -60,8 +64,13 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     const service = yield* Effect.serviceOption(CodeSandbox)
     const sandbox = Option.isSome(service)
     const codeMode = sandbox && input.input.execution === "agent"
-    const hatOf = () => (input.input.execution === "agent" ? undefined : input.hat)
-    const on = (slot: string, document: (model: Model) => Message[]) => ({ slot, messages: document(model) })
+    const hatOf = () => (input.input.execution === "agent" ? projectHatForAgent(input.hat).hat : input.hat)
+    const on = (slot: string, document: (model: Model) => PromptDocument): CompiledOffstage => {
+      const built = document(model)
+      return "messages" in built
+        ? { slot, messages: built.messages, traces: built.traces, omitted: built.omitted }
+        : { slot, messages: built }
+    }
     switch (input.stage) {
       case "lookup": {
         const read = yield* compileLookup(input.input, hatOf)

@@ -1554,6 +1554,7 @@ const zh = {
     reasonEarlierPassage: "此前篇章",
     reasonAgentProtocolIncompatible: "Agent 协议不支持此消息",
     reasonAttachmentSpilled: "附件正文单独保存",
+    reasonCrossModelReasoning: "跨模型思考块已剥离",
     resourcesTitle: "按需与手动条目",
     resNone: "未带入",
     resLocked: "未解锁",

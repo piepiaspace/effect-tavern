@@ -1,14 +1,5 @@
-// The free chats behind the wire (#352): a holder per conversation beside the stories' (library.ts), each its session
-// (runtime chat-session.ts) over its SQLite rows (sqlite-chats.ts) under its run gate (run-gate.ts): one run at a time,
-// late attach with the snapshot and the open questions, a stop or an answer naming its run. What a chat runs on is the
-// install's: the pair it names or the routing's main model, its hat when it names one, the catalog with the host's ports,
-// models, sandbox and an audit into the logbook, and the incident grant the host bound it to, read from its row.
-// A chat is opened by its first line in one step: the session runs over a store with no row yet, and its first write (the
-// first node, pending) creates the row with it, so a run refused before it writes (no model, a protocol conflict) or
-// stopped before it leaves nothing, and a `created` frame names the conversation the moment it exists. A `requestId`
-// makes a retried open (a dropped connection) the same one: it attaches to that run, never a second conversation.
-// Every write is one batch: one crossing of the app's /__db bridge.
-// A chat with no title is given one once a run of it lands (library-chat-titles.ts).
+// Free chats behind the HTTP/SSE wire (#352/#379): one holder per conversation over SQLite + RunGate, lazy row
+// creation on first write, single-batch /__db persistence, and incident binding.
 import {
   applyChatSettingsPatch,
   chatTurnBlobHashes,
@@ -34,6 +25,7 @@ import { AuditRef } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import type { ChangeSink } from "@effect-tavern/runtime/src/catalog/execute.ts"
 import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { freezeIncident } from "@effect-tavern/runtime/src/catalog/incident.ts"
+import { projectHatForAgent } from "@effect-tavern/runtime/src/hat-projection.ts"
 import type { AnyOp, OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { CodeSandbox, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
@@ -323,8 +315,10 @@ export const chatLibrary = ({
     { seq, call }: { readonly seq: number; readonly call: FiledCall },
     route: RouteFacts | undefined,
     hatId: string | undefined,
+    agentHat = false,
   ): { chat: ChatRow } => {
-    const hat = hatId === undefined ? undefined : conn.hat(hatId)
+    const rawHat = hatId === undefined ? undefined : conn.hat(hatId)
+    const hat = agentHat ? projectHatForAgent(rawHat).hat : rawHat
     const frozenEvidence = freezeIncident({ call, ...(route && { route }), ...(hat && { hat }) })
     const grant = { ...about, callSeq: seq, phase: call.phase, boundAt: Date.now(), frozenEvidence }
     return { chat: row(data.chats.bound(INCIDENT_SETTINGS, grant)) }
@@ -428,16 +422,12 @@ export const chatLibrary = ({
       }
       return data.chats.list().map(row)
     },
-    /** A node's model requests, one a step, each as it was sent (the Inspector). */
     calls: (id: StoryId, node: NodeId): ChatCall[] => {
       if (!open(id).session.log.nodes.has(node)) throw new NoChat({ message: `no node ${node}` })
       return data.chatCalls(id).get(node)
     },
-    /** Whether this chat's nodes name `hash` (without reading the blob body). */
     hasBlob: (id: StoryId, hash: ObjectId): boolean => data.chats.hasBlob(id, hash),
-    /** A blob this chat's nodes name, whole; none for a hash it does not name. */
     blob: (id: StoryId, hash: ObjectId): string | undefined => data.chats.blobs(id, [hash]).get(hash),
-    /** One attachment off a turn's line, its words kept; `Busy` while a run holds the chat. */
     removeAttachment: (id: StoryId, node: NodeId, hash: string) => {
       const h = open(id)
       if (h.gate.current) throw new Busy()
@@ -445,13 +435,11 @@ export const chatLibrary = ({
       if (!removed) throw new NoChat({ message: `node ${node} has no attachment ${hash}` })
       return { ok: true as const, ...removed }
     },
-    /** The chats held through a write under their sessions (library.ts `storage`), and the rest opened again from it. */
     pinned: (): StoryId[] => holders().flatMap((h) => (h.id !== undefined && h.gate.pinned ? [h.id] : [])),
     reopen: (id: StoryId) => {
       held.delete(id)
       clocks.get(id)?.tick()
     },
-    /** One chat whole for export-chat.ts: its row, its log tree, the blobs its nodes name; none when it is no chat. */
     exported: (id: StoryId): ExportedChat | undefined => {
       const chat = data.chats.get(id)
       if (!chat) return undefined
@@ -465,26 +453,32 @@ export const chatLibrary = ({
         ...(grant && { grant }),
       }
     },
-    /** `POST /stories/:id/nodes/:node/incident`: a story's failed node, on the route and hat its stage goes out with. */
     incident: (story: StoryId, node: NodeId): { chat: ChatRow } => {
       if (!data.stories.get(story)) throw new NoStory({ id: story })
       const failed = data.calls(story).failed(node)
       if (!failed) throw untraced(node)
       const { phase, execution, via } = failed.call
-      // a hat goes out on a direct call alone: an agent's loop and a decision pass wear none
-      const hat = execution === "agent" || via === "decision" ? undefined : stageHat(conn.activeRouting(), phase)
-      return bound({ source: "story", conversationId: story, nodeId: node }, failed, conn.routeFacts(phase), hat)
+      const hat = via === "decision" ? undefined : stageHat(conn.activeRouting(), phase)
+      return bound(
+        { source: "story", conversationId: story, nodeId: node },
+        failed,
+        conn.routeFacts(phase),
+        hat,
+        execution === "agent",
+      )
     },
-    /** `POST /chats/:id/nodes/:node/incident`: a chat's own failed turn, on what its run recorded whatever the settings
-     *  say since; a turn with no run on it goes by the settings, else the main model. */
     chatIncident: (id: StoryId, node: NodeId): { chat: ChatRow } => {
       const { session } = open(id)
       const failed = data.chatCalls(id).failed(node)
       if (!failed) throw untraced(node)
       const run = session.log.nodes.get(node)?.run
       const pair = run ?? session.settings.model ?? conn.activeRouting().default
-      const route = conn.pairFacts(pair, run?.effort)
-      return bound({ source: "chat", conversationId: id, nodeId: node }, failed, route, run?.hat)
+      return bound(
+        { source: "chat", conversationId: id, nodeId: node },
+        failed,
+        conn.pairFacts(pair, run?.effort),
+        run?.hat,
+      )
     },
     markdown: chatMarkdown,
     backup: chatBackup,

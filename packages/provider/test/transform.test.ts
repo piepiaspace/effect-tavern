@@ -113,3 +113,43 @@ it.prop("tool-call and tool-result ids stay paired on every target wire", { id: 
     assert.match(call.toolCallId, /^[a-zA-Z0-9_-]+$/)
   }
 })
+
+test("safeId avoids punctuation collisions and sanitizes invalid chars on openai-compatible too", () => {
+  const pair = (id: string): Message[] => [
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: id, toolName: "read", input: {} }] },
+    {
+      role: "tool",
+      content: [{ type: "tool-result", toolCallId: id, toolName: "read", output: { type: "text", value: "ok" } }],
+    },
+  ]
+  for (const target of [anthropic, gemini, openai]) {
+    const a = transformForTargetModel(pair("call:1"), openai, target)
+    const b = transformForTargetModel(pair("call.1"), openai, target)
+    const idA =
+      a[0]?.role === "assistant" && Array.isArray(a[0].content) && a[0].content[0]?.type === "tool-call"
+        ? a[0].content[0].toolCallId
+        : ""
+    const idB =
+      b[0]?.role === "assistant" && Array.isArray(b[0].content) && b[0].content[0]?.type === "tool-call"
+        ? b[0].content[0].toolCallId
+        : ""
+    assert.notEqual(idA, idB)
+    assert.match(idA, /^[a-zA-Z0-9_-]+$/)
+    assert.match(idB, /^[a-zA-Z0-9_-]+$/)
+  }
+})
+
+test("cross-model projection reports omitted reasoning blocks via callback", () => {
+  const omitted: unknown[] = []
+  const history: Message[] = [
+    {
+      role: "assistant",
+      content: [
+        { type: "reasoning", text: "secret", providerOptions: { anthropic: { signature: "sig" } } },
+        { type: "text", text: "visible" },
+      ],
+    },
+  ]
+  transformForTargetModel(history, anthropic, gemini, (item) => omitted.push(item))
+  assert.equal(omitted.length, 1)
+})

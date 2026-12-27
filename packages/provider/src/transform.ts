@@ -27,12 +27,21 @@ const hash = (value: string): string => {
 const safeId = (id: string, target: Format): string => {
   if (target === "anthropic" || target === "gemini") {
     const normalized = id.replace(/[^a-zA-Z0-9_-]/g, "_")
-    return normalized.length <= 64 ? normalized : `${normalized.slice(0, 55)}_${hash(id)}`
+    const changed = normalized !== id
+    if (!changed && normalized.length <= 64) return normalized
+    return `${(normalized || "call").slice(0, 55)}_${hash(id)}`
   }
-  if (!id.includes("|") && id.length <= 40) return id
   const [callId, itemId] = id.split("|", 2)
-  const prefix = (callId || "call").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30)
-  return `${prefix}_${hash(id + (itemId ?? ""))}`
+  const clean = (callId || "call").replace(/[^a-zA-Z0-9_-]/g, "_")
+  const changed = id.includes("|") || clean !== id
+  if (!changed && clean.length <= 40) return clean
+  return `${clean.slice(0, 30)}_${hash(id + (itemId ?? ""))}`
+}
+
+export interface TransformOmitted {
+  readonly messageIndex: number
+  readonly kind: "reasoning"
+  readonly origin: string
 }
 
 /**
@@ -43,11 +52,12 @@ export const transformForTargetModel = (
   messages: readonly Message[],
   source: ModelIdentity,
   target: ModelIdentity,
+  onOmitted?: (item: TransformOmitted) => void,
 ): Message[] => {
   const current = identityKey(target)
   const sourceKey = identityKey(source)
   const remap = new Map<string, string>()
-  return messages.flatMap((message): Message[] => {
+  return messages.flatMap((message, messageIndex): Message[] => {
     if (message.role !== "assistant") {
       if (message.role !== "tool" || typeof message.content === "string")
         return [message.providerOptions ? { ...message, providerOptions: undefined } : message]
@@ -108,6 +118,7 @@ export const transformForTargetModel = (
             part.providerOptions?.anthropic?.signature != null || part.providerOptions?.anthropic?.redactedData != null
           return part.text !== "" || signed ? [part] : []
         }
+        onOmitted?.({ messageIndex, kind: "reasoning", origin })
         return []
       }
       if (part.type === "text") {

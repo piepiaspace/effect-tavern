@@ -1564,6 +1564,7 @@ const en: Dict = {
     reasonEarlierPassage: "Earlier passage",
     reasonAgentProtocolIncompatible: "Unsupported Agent message",
     reasonAttachmentSpilled: "Attachment body stored separately",
+    reasonCrossModelReasoning: "Reasoning from another model omitted",
     resourcesTitle: "On-demand & manual entries",
     resNone: "Not included",
     resLocked: "Locked",

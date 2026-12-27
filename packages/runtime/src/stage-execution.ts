@@ -3,7 +3,7 @@
 import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
-import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import { Effect, type Schema } from "effect"
 import {
@@ -13,6 +13,7 @@ import {
   type ModelRouteSlot,
   type CallAbout,
 } from "./capabilities/env.ts"
+import type { PromptDocument } from "./capabilities/prompt.ts"
 
 export type CommitCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
@@ -33,7 +34,7 @@ export const agentCadence = (slot: ModelRouteSlot, around: CallCadence): CallCad
 export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
   readonly slot: ModelRouteSlot
   readonly stage?: "theater"
-  readonly messages: (model: Model) => Message[]
+  readonly messages: (model: Model) => PromptDocument
   readonly tools: Readonly<Record<string, LoopTool>>
   readonly commitSchema: S
   readonly validateCommit: (decoded: S["Type"]) => CommitCheck<Out>

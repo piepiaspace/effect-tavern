@@ -5,8 +5,9 @@ import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { breakpointed, stripTraceRawText } from "./capabilities/prompt-parts.ts"
+import { messageSourceOf } from "./agent-core/provenance.ts"
 import { traceForMessage } from "./document-builder.ts"
-import type { MessageTrace } from "./trace.ts"
+import type { MessageTrace, SourceRef, Span } from "./trace.ts"
 import type { WindowView } from "./budget.ts"
 import type { NodeId } from "./ids.ts"
 import { chatStats } from "./chat.ts"
@@ -73,7 +74,7 @@ export const trackChatCalls = (
   }
 }
 
-/** Keep the compiled chat document trace and add a small runtime trace for each message AgentCore appends later. */
+/** Keep the compiled document trace and attach exact `SourceRef` provenance for every message AgentCore appends. */
 export const traceChatMessages = (
   baseMessages: readonly Message[],
   baseTraces: readonly MessageTrace[],
@@ -82,16 +83,27 @@ export const traceChatMessages = (
   messages.map((message, index) => {
     const original = baseTraces[index]
     if (index < baseMessages.length && original) return traceForMessage(original, message, index)
+    const tagged = messageSourceOf(message)
+    const source: SourceRef =
+      tagged ??
+      (message.role === "tool"
+        ? { kind: "runtime", path: "agent.toolResult", label: "Tool result" }
+        : message.role === "assistant"
+          ? { kind: "runtime", path: "agent.assistant", label: "Assistant step" }
+          : { kind: "runtime", path: "agent.step", label: "Agent step" })
+    const chars = typeof message.content === "string" ? message.content.length : 0
+    const spanKind = message.role === "tool" ? "context" : tagged ? "turn" : "history"
+    const spans: readonly Span[] = chars > 0 ? [{ start: 0, end: chars, kind: spanKind, source }] : []
     return traceForMessage(
       {
         index,
-        zone: "history",
-        subzone: message.role === "tool" ? "context" : "history",
+        zone: tagged ? "turn" : "history",
+        subzone: message.role === "tool" ? "context" : tagged ? "turn" : "history",
         role: message.role,
         contentKind: typeof message.content === "string" ? "text" : "parts",
-        chars: 0,
-        source: { kind: "runtime", label: "AgentCore step" },
-        spans: [],
+        chars,
+        source,
+        spans,
       },
       message,
       index,
