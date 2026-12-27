@@ -63,7 +63,9 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
     removing = false
     void el.open()
   }
-  onSettled(() => void props.opener(openOn))
+  onSettled(() => {
+    props.opener(openOn)
+  })
   const change = (f: (m: ModelEntry) => ModelEntry) => setEntry((m) => (m ? f(m) : m))
   /** An override set only where it differs from the format's default. */
   const setCap = <K extends keyof Capabilities>(k: K, v: Capabilities[K]) => {
@@ -414,7 +416,9 @@ const Effort = (props: {
 export const AddModelDialog = (props: { id: string; opener: Opener<undefined> }) => {
   const el = dialogHandle()
   const [id, setId] = createSignal("")
-  onSettled(() => void props.opener(() => (setId(""), void el.open())))
+  onSettled(() => {
+    props.opener(() => (setId(""), void el.open()))
+  })
   return (
     <Modal title={t("models.addModel")} narrow controller={el}>
       <form
