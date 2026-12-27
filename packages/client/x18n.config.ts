@@ -3,7 +3,7 @@
 // `t()` has no preset, so the `{name}` placeholder syntax is declared here (without it placeholder-mismatch is a
 // no-op; a counted hole `{n|node|nodes}` is the placeholder `n`), and hard-string detection is told what is not a word: selectors, icon paths, HTTP verbs, storage keys,
 // the shader in dust.ts, the rule DSL of phrase.ts (and / or / not are the card's grammar, not the chrome's), the
-// language names and keyword tables of highlight.ts (the code's words, not the chrome's).
+// language names and keyword tables of highlight.ts and highlight-tables.ts (the code's words, not the chrome's).
 const braces = {
   id: "braces",
   example: "{name}",
@@ -179,6 +179,7 @@ export default {
       "src/dust.ts": ["/.*/"],
       "src/phrase.ts": ["/.*/"],
       "src/highlight.ts": ["/.*/"],
+      "src/highlight-tables.ts": ["/.*/"],
       "src/probe.ts": ["no probe"],
       // transport failures, not words of the chrome: a body that is not JSON, a response with no stream
       "src/response.ts": ["/invalid JSON/"],
