@@ -110,9 +110,14 @@ const pastAttachments = (kept: readonly ChatTurn[], mode: ChatRunSnapshot["mode"
   const whole = new Set(within(sent, MAX_HISTORY_ATTACHMENT_BYTES))
   const wanted = attachmentHashes({ attachments: [...whole].filter((a) => a.text === undefined) })
   const bodies = wanted.length ? read?.(wanted) : undefined
-  return (a: TextAttachment): string => {
-    const text = whole.has(a) ? (a.text ?? (a.hash && bodies?.get(a.hash))) : undefined
-    return text === undefined ? omittedTag(a, readerOf(mode)) : attachmentTag(a, text)
+  const textOf = (a: TextAttachment) => (whole.has(a) ? (a.text ?? (a.hash && bodies?.get(a.hash))) : undefined)
+  return {
+    tag: (a: TextAttachment): string => {
+      const text = textOf(a)
+      return text === undefined ? omittedTag(a, readerOf(mode)) : attachmentTag(a, text)
+    },
+    /** Those a line sent whole that no longer go so: from the oldest of them on, the past reads otherwise. */
+    shortened: sent.filter((a) => textOf(a) === undefined).map((a) => a.hash ?? hashUtf8(a.text ?? "")),
   }
 }
 const lineAttachments = (input: ChatInput, mode: ChatRunSnapshot["mode"]) => {
@@ -231,15 +236,6 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
   return { kept, window }
 }
 
-/** The log is immutable along a branch. For reasoning to travel with a message, every turn from there
- * to here must share the same static prefix and the same first visible ancestor. Once either changes,
- * a later switch back cannot restore a block that intervening messages were generated without. */
-const thinkingBoundary = (kept: readonly ChatTurn[], prefix: ObjectId | undefined) => {
-  let start = kept.length
-  while (prefix && start && kept[start - 1].run?.thinkingPrefix === prefix) start--
-  return start
-}
-
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
  *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
@@ -288,29 +284,51 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     ...hatDocuments(hat?.narrate?.head, "head", hat, "head"),
   ]
   const { kept, window } = windowed(spec.path, spec.ceiling)
-  const { provider, model, activeTools } = spec.run
-  const thinkingPrefix = spec.reasoningBack
-    ? hashUtf8(
-        canonicalJson({
-          provider,
-          model,
-          format: spec.format,
-          mode: spec.run.mode,
-          hat,
-          standing,
-          tail,
-          activeTools,
-          systemPrompt: spec.systemPrompt,
-          cutAfter: window.cut.cutAfter,
-        }),
-      )
-    : undefined
-  const boundary = thinkingBoundary(kept, thinkingPrefix)
-  const tag = pastAttachments(kept, spec.run.mode, spec.readBodies)
-  const pastItems = kept.flatMap((t, i) =>
-    turnMessages(t, i >= boundary, tag).map((rawMessage) => {
-      const sameLegacy =
-        !t.run?.format && (i >= boundary || (t.run?.provider === spec.run.provider && t.run?.model === spec.run.model))
+  const { provider, model, activeTools, toolSurfaceFingerprint } = spec.run
+  const past = pastAttachments(kept, spec.run.mode, spec.readBodies)
+  const turnItems = hatDocuments(hat?.narrate?.turn, "turn", hat, "input")
+  const tailItems = [
+    ...(tail
+      ? [
+          sourceMessage(
+            { role: "system", content: tail },
+            "tail",
+            "tail",
+            { kind: "pack", packId: spec.pack?.id, packName: spec.pack?.name, label: "writing tail" },
+            "tail",
+          ),
+        ]
+      : []),
+    ...hatDocuments(hat?.narrate?.tail, "tail", hat, "tail"),
+  ]
+  // A vendor may hold a thinking block to every byte before it, so a turn keeps the hash of all that stood there but
+  // the turns: those are immutable along a branch, and read by one model alike whenever it is asked. A past turn's
+  // reasoning goes back to the settings it was written under and to no others. So what was sent before it then is what
+  // is sent before it now, whatever models answered in between: each block under these settings, no block of the rest.
+  // Words that stand around the line and are gone from the past leave nothing Claude signed good for a later turn.
+  const passing = spec.format === "anthropic" && turnItems.length + tailItems.length > 0
+  const thinkingPrefix =
+    spec.reasoningBack && !passing
+      ? hashUtf8(
+          canonicalJson({
+            provider,
+            model,
+            format: spec.format,
+            mode: spec.run.mode,
+            hat,
+            standing,
+            tail,
+            activeTools,
+            toolSurfaceFingerprint,
+            systemPrompt: spec.systemPrompt,
+            cutAfter: window.cut.cutAfter,
+            shortened: past.shortened,
+          }),
+        )
+      : undefined
+  const pastItems = kept.flatMap((t) =>
+    turnMessages(t, !!thinkingPrefix && t.run?.thinkingPrefix === thinkingPrefix, past.tag).map((rawMessage) => {
+      const sameLegacy = !t.run?.format && t.run?.provider === spec.run.provider && t.run?.model === spec.run.model
       const origin = t.run?.format
         ? { format: t.run.format, model: String(t.run.model) }
         : sameLegacy
@@ -329,7 +347,6 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const line = userText(spec.input, lineAttachments(spec.input, spec.run.mode))
   const mark = (items: DocumentMessage[], zone: "static" | "prefix") =>
     items.map((item, i) => (i === items.length - 1 ? { ...item, message: zoned(item.message, zone) } : item))
-  const turnItems = hatDocuments(hat?.narrate?.turn, "turn", hat, "input")
   const lineMessage = line
     ? sourceMessage(
         { role: "user", content: line },
@@ -339,20 +356,6 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
         "input",
       )
     : undefined
-  const tailItems = [
-    ...(tail
-      ? [
-          sourceMessage(
-            { role: "system", content: tail },
-            "tail",
-            "tail",
-            { kind: "pack", packId: spec.pack?.id, packName: spec.pack?.name, label: "writing tail" },
-            "tail",
-          ),
-        ]
-      : []),
-    ...hatDocuments(hat?.narrate?.tail, "tail", hat, "tail"),
-  ]
   const omitted: OmittedItem[] = []
   const outside = spec.path.slice(0, spec.path.length - kept.length)
   if (outside.length) {
