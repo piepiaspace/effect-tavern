@@ -17,6 +17,8 @@ export function capabilitiesFor(
   role: ResolvedAgent,
   work: WorkContract,
   grants: InvocationGrants = {},
+  /** With the optional packs the player has not turned off. */
+  optional = false,
 ): ReadonlySet<CapabilityPack> {
   const result = new Set<CapabilityPack>()
   const external = role.externalMcp.some((mount) => mount.tools.length > 0)
@@ -28,7 +30,7 @@ export function capabilitiesFor(
       if (grants.capabilities && !grants.capabilities.has(kind)) continue
       if (kind === "external") {
         if (!external || on === false) continue
-      } else if (pack.enabled !== "required" && !(on ?? pack.enabled === "default")) continue
+      } else if (pack.enabled !== "required" && !(on ?? (optional || pack.enabled === "default"))) continue
       result.add(kind)
     }
   }

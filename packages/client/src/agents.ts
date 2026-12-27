@@ -38,6 +38,8 @@ export const PACKS: Record<string, Key> = {
   recall: "agents.pack.recall",
   settlement: "agents.pack.settlement",
   memory: "agents.pack.memory",
+  revision: "agents.pack.revision",
+  inspect: "agents.pack.inspect",
   workshop: "agents.pack.workshop",
 }
 export const WORKS: Record<string, Key> = {
@@ -52,7 +54,6 @@ export const WORKS: Record<string, Key> = {
   compile: "agents.does.compile",
   sort: "agents.does.sort",
   review: "agents.does.review",
-  unroll: "agents.does.unroll",
   title: "agents.does.title",
   motifs: "agents.does.motifs",
 }

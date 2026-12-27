@@ -1,3 +1,4 @@
+import { storyInvocation } from "../src/story-agents.ts"
 // The recall loop (#350 part one, FR-5): recall reads the scene the turn stands in, its own steps' narrative included,
 // so a reunion on an old pier recalls the promise made there when the player only says "go on", and a turn with no line
 // whose action walks onto that pier recalls it too; the decision model is shown the scene only when a judge or a note
@@ -108,6 +109,7 @@ it.effect("with no decision model the lookup model reads the dock scene and is t
           turns: [{ id: 7, input: "我回到港口。", prose: DOCK }],
           notes: [PROMISE],
           input: { text: "继续" },
+          execution: "direct",
         },
         IN_PROCESS,
       ),
@@ -196,20 +198,21 @@ it.effect("after a boundary recall reads what the turn told alone, never the sce
   Effect.gen(function* () {
     const wire = fake(() => ({ text: "" }))
     const read = yield* routed(
-      compileLookup(
-        {
-          card: bare,
-          turns: [{ id: 7, input: "我们在旅馆歇下。", prose: "旅馆的灯昏黄。" }],
-          notes: [SLEEVE],
-          input: { text: "" },
-        },
-        () => undefined,
-      ),
+      compileLookup({
+        card: bare,
+        turns: [{ id: 7, input: "我们在旅馆歇下。", prose: "旅馆的灯昏黄。" }],
+        notes: [SLEEVE],
+        input: { text: "" },
+      }),
       { model: wire },
     )
     const text = (turnNarrative?: readonly string[]) => {
       const doc = lookupDocument({ ...read, boundary: true, ...(turnNarrative && { turnNarrative }) }, false)
-      return doc ? JSON.stringify(doc(wire)) : "null"
+      return doc
+        ? JSON.stringify(
+            doc(wire, storyInvocation({ hat: () => undefined }, "lookup", wire, { execution: "direct" }).invocation),
+          )
+        : "null"
     }
     const doc = text([PIER])
     assert.ok(doc.includes(PIER) && doc.includes("<recent_scenes>"), doc)

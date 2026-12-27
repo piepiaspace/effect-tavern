@@ -59,10 +59,10 @@ export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {
 const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
   agents: calls.agents,
   cardId: calls.cardId,
-  modelFor: (slot, about, task, agentRef) =>
+  modelFor: (slot, about) =>
     host.resolved?.[slot]
       ? Effect.succeed(host.resolved[slot])
-      : Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about, task, agentRef)),
+      : Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about)),
   decision: (slot) => Effect.flatMap(runEmit, (emit) => calls.resolveDecision(slot, emit)),
   hasDecision: calls.hasDecision,
   hat: calls.hatOf,
@@ -88,10 +88,11 @@ const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelR
     ),
 })
 
-/** The models an outside caller hands in: one for every slot, or one per slot; a decision model and hats optional.
+/** The models an outside caller hands in: one for every slot, or one per slot (with the work and the role that asks); a
+ *  decision model and hats optional.
  *  Their wire exchanges are the caller's own to watch (a connection binds its observer, provider connection.ts). */
 export interface RouteModels {
-  readonly model: Model | ((slot: Phase, task?: string, agentRef?: string) => Model)
+  readonly model: Model | ((slot: Phase, work?: string, agentRef?: string) => Model)
   readonly agents?: ModelRouter["Service"]["agents"]
   readonly cardId?: string
   readonly decision?: BoundDecision

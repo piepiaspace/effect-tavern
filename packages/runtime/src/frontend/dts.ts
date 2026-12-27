@@ -222,6 +222,7 @@ type PlanStage = "lookup" | "narrate" | "polish" | "record" | "theater" | "offst
 type StandingPlan =
   | {
       readonly stages: { readonly [S in PlanStage]: S extends "offstage" ? boolean : "off" | "direct" | "agent" } & {
+        readonly products?: Readonly<Record<string, "direct" | "agent">>;
         readonly externalMcp?: readonly { readonly serverId: string; readonly configRevision: string;
           readonly stages: readonly Exclude<PlanStage,"offstage">[]; readonly tools: readonly string[] }[];
       };

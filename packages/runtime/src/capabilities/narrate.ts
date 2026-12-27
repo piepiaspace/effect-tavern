@@ -1,4 +1,5 @@
-import { storyInvocation } from "../story-agents.ts"
+import { loopBudget } from "../agents/index.ts"
+import { openWork } from "../story-agents.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -7,8 +8,8 @@ import { Disclosures } from "./transcript.ts"
 import { disclosuresOf } from "../lore-delivery.ts"
 import { contextLookup, resourcesAt } from "../context.ts"
 // Narrate: the scene's prose, streamed from the narrate model over the narrate document, which its provider compiles
-// and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once, with
-// the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
+// and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on, as
+// often as the role says, with the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
 // marked truncated.
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { Fault, ModelError, readFault, type Usage } from "@effect-tavern/provider/src/fault.ts"
@@ -24,18 +25,13 @@ import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import { ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
-import {
-  assembleNarrate,
-  narratePromptOf,
-  NarratePromptRequest,
-  type NarrateDocument,
-  type NarratePrompt,
-} from "./prompt.ts"
+import { narratePromptOf, NarratePromptRequest, type NarratePrompt } from "./narrate-request.ts"
+import { assembleNarrate, type NarrateDocument } from "./prompt.ts"
 import { breakpointed, stripOmittedRawText, stripTraceRawText } from "./prompt-parts.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
  *  player's rows) or as a story assembled them. The model's hat and wire say are its own. */
-export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _wire, ...rest }) => ({
+export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _wire, roles: _roles, ...rest }) => ({
   ...rest,
   ...observationFields,
   /** Layers already disclosed this turn, as returned by lookup. */
@@ -97,6 +93,12 @@ const deliveryMeta = (
     }),
   }
 
+const NARRATE_BUDGET = {
+  maxSteps: 8,
+  maxStepInputTokens: 131_072,
+  maxTotalInputTokens: 524_288,
+  maxActiveComputeMs: 300_000,
+}
 const DeliverProseInput = Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) })
 
 export const executeNarrate = (
@@ -109,8 +111,14 @@ export const executeNarrate = (
     const { emit } = yield* TraceSinkRef
     const signal = yield* TurnSignalRef
     yield* emit({ kind: "stage", phase: "narrate", ...(target && { draft: target }) })
-    const modelForWork = yield* router.modelFor("narrate")
-    const { invocation, resolved: M } = storyInvocation(router, "narrate", modelForWork, { execution: input.execution })
+    const {
+      invocation,
+      resolved: M,
+      about,
+    } = yield* openWork(router, "narrate", {
+      slot: "narrate",
+      execution: input.execution,
+    })
     const prep = assembleNarrate(
       {
         ...prompt,
@@ -140,9 +148,7 @@ export const executeNarrate = (
             ),
           }),
         })
-      const { completion, budget } = invocation.contract
-      if (completion.kind !== "prose") return yield* new Rejected({ message: "Narration requires a prose contract" })
-      const maxSteps = completion.delivery.maxSteps
+      const budget = loopBudget(invocation.contract, NARRATE_BUDGET)
       let text = ""
       const deliver = loopTool(
         DeliverProseInput,
@@ -156,17 +162,17 @@ export const executeNarrate = (
             () => prep.messages,
             {
               tools: { ...stageTools("narrate", view, invocation.capabilities), deliver },
-              completion: { kind: "tool", tool: "deliver", explorationSteps: maxSteps - 1, streamTextField: "text" },
-              budget: {
-                maxSteps,
-                maxStepInputTokens: 131072,
-                maxTotalInputTokens: budget.inputTokens,
-                maxActiveComputeMs: budget.activeMs,
+              completion: {
+                kind: "tool",
+                tool: "deliver",
+                explorationSteps: budget.maxSteps - 1,
+                streamTextField: "text",
               },
-              call: { name: "narrate", effort: invocation.effort },
+              budget,
+              call: { name: "narrate" },
             },
             {
-              resolved: M,
+              ...about,
               narration: {
                 trace: stripTraceRawText(prep.traces),
                 omitted: prep.omitted,
@@ -196,7 +202,9 @@ export const executeNarrate = (
         })
       return { kind: "prose", parts, proseStatus: outcome.status === "completed" ? "generated" : "truncated" }
     }
-    const opts = { name: "narrate" }
+    const opts = { ...about.call, name: "narrate" }
+    const { completion } = invocation.contract
+    const attempts = completion.kind === "prose" && M.prefill ? (completion.continuation?.attempts ?? 0) : 0
     const model = nameOf(M.model)
     /** One request's stream: what it wrote, whether a stop cut it, how it finished, and the failure that ended it
      *  (a value here: prose written before it stands). Its call is reported however it ends. */
@@ -204,7 +212,7 @@ export const executeNarrate = (
       msgs: Message[],
       delivery: ReturnType<typeof narrativeDelivery>,
       req: Pick<NarrateDocument, "wrap">,
-      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo },
+      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo; mayResume: boolean },
       priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
     ) =>
       Effect.gen(function* () {
@@ -229,6 +237,7 @@ export const executeNarrate = (
           report({
             kind: "call",
             phase: "narrate",
+            agent: about.agent,
             ...asked(),
             out,
             usage,
@@ -262,7 +271,7 @@ export const executeNarrate = (
           ),
         )
         const failing = (e: ModelError, got: { out?: unknown; usage?: Usage }) =>
-          report(failedCall("narrate", model, t0, e, asked(), got))
+          report({ ...failedCall("narrate", model, t0, e, asked(), got), agent: about.agent })
         if (r._tag === "Failure") {
           yield* failing(r.failure, text ? { out: text } : {})
           return { parts: text ? [{ type: "text" as const, text }] : [], text, error: r.failure }
@@ -280,13 +289,8 @@ export const executeNarrate = (
           yield* failing(error, extra)
           return { parts: done.parts, text: done.text, error }
         }
-        const willResume =
-          priorParts.length === 0 &&
-          done.finishReason === "length" &&
-          M.prefill &&
-          !delivery &&
-          done.text.trim().length > 0
-        if (!willResume && !proseOf([...priorParts, ...done.parts]).trim()) {
+        const resumes = meta.mayResume && done.finishReason === "length" && done.text.trim().length > 0
+        if (!resumes && !proseOf([...priorParts, ...done.parts]).trim()) {
           const finish = done.rawFinishReason ? `${done.finishReason} (${done.rawFinishReason})` : done.finishReason
           const detail = done.parts.some((p) => p.type === "reasoning" && p.text.length > 0)
             ? "reasoning returned with no prose"
@@ -296,49 +300,54 @@ export const executeNarrate = (
           return { parts: done.parts, text: done.text, error }
         }
         yield* landed(done.text, done.usage)
-        return { parts: done.parts, text: done.text, finishReason: done.finishReason }
+        return { parts: done.parts, text: done.text, resumes }
       })
     const delivery = narrativeDelivery(invocation.hat, prep)
     const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
-    const first = yield* segment(prep.messages, delivery, prep, {
-      trace,
-      ...(prep.wireError && { wireError: prep.wireError }),
-    })
-    // the salvage: prose written stands, nothing written lands nothing
-    if (first.error)
-      return blank(first.parts)
-        ? yield* Effect.fail(first.error)
-        : { kind: "prose", parts: first.parts, proseStatus: "truncated", fault: readFault(first.error) }
-    if (first.cut)
-      return blank(first.parts) ? { kind: "none" } : { kind: "prose", parts: first.parts, proseStatus: "stopped" }
-    if (first.finishReason !== "length" || !M.prefill || delivery)
-      return { kind: "prose", parts: first.parts, proseStatus: "generated" }
-    yield* emit({ kind: "stage", phase: "narrate" }) // the same draft goes on: no target
-    const second = yield* segment(
-      [...prep.messages, { role: "assistant", content: first.text }],
-      delivery,
-      prep,
-      {
-        trace: [
-          ...trace,
+    type Written = Extract<NarrateOutput, { kind: "prose" }>["parts"]
+    /** The prose from `text` on (each cut-off segment is the next one's prefix), `left` more times at most. */
+    const write = (written: Written, text: string, left: number): Effect.Effect<NarrateOutput, ModelFailure> =>
+      Effect.gen(function* () {
+        const resuming = text !== ""
+        if (resuming) yield* emit({ kind: "stage", phase: "narrate" }) // the same draft goes on: no target
+        const next = yield* segment(
+          resuming ? [...prep.messages, { role: "assistant", content: text }] : prep.messages,
+          delivery,
+          prep,
           {
-            index: prep.messages.length,
-            zone: "tail",
-            subzone: "continuation",
-            role: "assistant",
-            wiredRole: "assistant",
-            contentKind: "text",
-            chars: first.text.length,
-            spans: [],
+            trace: resuming
+              ? [
+                  ...trace,
+                  {
+                    index: prep.messages.length,
+                    zone: "tail",
+                    subzone: "continuation",
+                    role: "assistant",
+                    wiredRole: "assistant",
+                    contentKind: "text",
+                    chars: text.length,
+                    spans: [],
+                  },
+                ]
+              : trace,
+            ...(!resuming && prep.wireError && { wireError: prep.wireError }),
+            mayResume: left > 0,
           },
-        ],
-      },
-      first.parts,
-    ) // resume with the partial as prefix
-    const parts = [...first.parts, ...second.parts]
-    if (second.error) return { kind: "prose", parts, proseStatus: "truncated", fault: readFault(second.error) }
-    return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }
+          written,
+        )
+        const parts = [...written, ...next.parts]
+        // the salvage: prose written stands, nothing written lands nothing
+        if (next.error)
+          return blank(parts)
+            ? yield* Effect.fail(next.error)
+            : { kind: "prose", parts, proseStatus: "truncated", fault: readFault(next.error) }
+        if (next.cut) return blank(parts) ? { kind: "none" } : { kind: "prose", parts, proseStatus: "stopped" }
+        return next.resumes
+          ? yield* write(parts, text + next.text, left - 1)
+          : { kind: "prose", parts, proseStatus: "generated" }
+      })
+    return yield* write([], "", delivery ? 0 : attempts)
   })
 
 export const narrateOp = /* @__PURE__ */ defineOp({

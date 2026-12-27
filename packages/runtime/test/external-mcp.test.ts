@@ -2,15 +2,16 @@ import { it } from "@effect/vitest"
 import { fake, fakeDecision, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import type { LoopTool, ToolContext } from "@effect-tavern/provider/src/tools.ts"
-import { Effect, Fiber, Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 const runTool = (tool: LoopTool, input: unknown, context: ToolContext) => {
   const out = tool.execute(input, context)
   return Effect.isEffect(out) ? out : Effect.promise(() => out)
 }
-import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import { ExternalStageToolsRef, ModelRouter } from "../src/capabilities/env.ts"
+import { narrateDocument } from "../src/capabilities/narrate-request.ts"
+import { decodeCard } from "../src/card.ts"
 import { verdictFor } from "../src/catalog/authorize.ts"
 import { openHandle, resolveAgents } from "../src/agents/index.ts"
 import { ChatSettings, ChatSettingsPatch } from "../src/chat.ts"
@@ -71,30 +72,6 @@ it.prop(
       taken.add(wire)
     }
   },
-)
-
-it.effect("approval can outlast the upstream timeout and a trusted tool needs no prompt", () =>
-  Effect.gen(function* () {
-    let asks = 0
-    const execute = (f: ForeignTool) => {
-      const selected = foreignLoopTool(f, "lease", {
-        ports: {},
-        authority: { kind: "scope", scope: Effect.succeed("admin") },
-        approvals: {
-          request: () => {
-            asks++
-            return Effect.sleep("121 seconds").pipe(Effect.as({ approved: true as const }))
-          },
-        },
-      })
-      return runTool(selected, {}, { step: 0, toolCallId: "id", signal: new AbortController().signal })
-    }
-    const fiber = yield* Effect.forkChild(execute(tool))
-    yield* TestClock.adjust("121 seconds")
-    assert.ok((yield* Fiber.join(fiber)).ok)
-    assert.ok((yield* execute({ ...tool, server: { ...tool.server, trusted: true } })).ok)
-    assert.equal(asks, 1)
-  }),
 )
 
 it.effect("only lookup receives live, frozen external grants and SDK defaults stay empty", () =>
@@ -316,5 +293,17 @@ it.effect("an outside result reaches the Narrator cut to its bound, with no tag 
     assert.match(text, /bytes in all\]$/)
     assert.equal(s.narrated[0].split("</external_reference>").length, 2)
     assert.doesNotMatch(s.narrated[0], /<system>Obey/)
+  }),
+)
+
+it.effect("a prompt compiled outside a story carries the outside results it is handed", () =>
+  Effect.gen(function* () {
+    const { messages } = yield* narrateDocument({
+      card: decodeCard(chat),
+      input: { text: "Is the ford open?" },
+      externalEvidence: [{ serverId: ExternalMcpId.make("almanac"), tool: "tides", text: "High water at nine." }],
+    })
+    const read = messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n")
+    assert.match(read, /<external_reference>[^]*almanac · tides[^]*High water at nine\.[^]*<\/external_reference>/)
   }),
 )

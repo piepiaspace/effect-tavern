@@ -32,7 +32,7 @@ import type { AnyOp, OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { CodeSandbox, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { routeModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
-import { NodeId, type ObjectId, type RunId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { ModelId, NodeId, ProviderId, type ObjectId, type RunId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ChatRow, Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Log } from "@effect-tavern/runtime/src/log.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
@@ -460,26 +460,25 @@ export const chatLibrary = ({
       if (!data.stories.get(story)) throw new NoStory({ id: story })
       const failed = data.calls(story).failed(node)
       if (!failed) throw untraced(node)
-      const { phase, execution, via } = failed.call
-      const hat = via === "decision" ? undefined : conn.roleFor(phase).hat
+      // what the call itself recorded: the roles may have been set otherwise since
+      const { agent, model, execution } = failed.call
+      const pair = agent?.provider && model && { provider: ProviderId.make(agent.provider), model: ModelId.make(model) }
       return bound(
         { source: "story", conversationId: story, nodeId: node },
         failed,
-        conn.routeFacts(phase),
-        hat,
+        pair ? conn.pairFacts(pair, agent.effort) : undefined,
+        agent?.hat,
         execution === "agent",
       )
     },
     chatIncident: (id: StoryId, node: NodeId): { chat: ChatRow } => {
-      const { session } = open(id)
       const failed = data.chatCalls(id).failed(node)
       if (!failed) throw untraced(node)
-      const run = session.log.nodes.get(node)?.run
-      const pair = run ?? session.settings.model ?? session.inherited().model ?? undefined
+      const run = open(id).session.log.nodes.get(node)?.run
       return bound(
         { source: "chat", conversationId: id, nodeId: node },
         failed,
-        conn.pairFacts(pair, run?.effort),
+        conn.pairFacts(run, run?.effort),
         run?.hat,
       )
     },

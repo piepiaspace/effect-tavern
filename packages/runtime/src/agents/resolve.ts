@@ -18,6 +18,31 @@ export interface ResolvedAgent {
   readonly revision: string
 }
 
+/** What a theater's request can put in a companion's prompt (request.ts, the `record` stage). */
+const PRODUCT_SLOTS = ["base", "standing", "reference", "scene", "task"] as const
+
+/** A companion writes a theater's product and nothing else, so its card is refused for a part no request would fill. */
+const checkCompanion = (d: AgentDefinition) => {
+  const refuse = (why: string) => {
+    throw new Rejected({ message: `Companion "${d.id}" ${why}` })
+  }
+  if (d.knowledge.length) refuse("cannot carry handbook pages")
+  for (const [name, work] of Object.entries(d.works)) {
+    if (name !== "product") refuse(`cannot do "${name}": a companion's work is "product"`)
+    if (work.completion.kind !== "json") refuse("answers its theater's schema, so its product completes as json")
+    for (const part of work.prompt.parts) {
+      if (part.kind === "delivery" || part.kind === "knowledge") refuse(`has no ${part.kind} to put in its prompt`)
+      if (part.kind === "hat" && part.slot !== "review.head") refuse(`cannot wear a Hat's "${part.slot}"`)
+      if (part.kind !== "input") continue
+      if (!(PRODUCT_SLOTS as readonly string[]).includes(part.slot))
+        refuse(`has no "${part.slot}" to put in its prompt: ${PRODUCT_SLOTS.join(", ")}`)
+      if (part.slot !== "base" && (part.text !== undefined || part.withTools !== undefined))
+        refuse(`writes its own words as "base" or a literal: "${part.slot}" is filled by the turn`)
+    }
+    if (!work.prompt.parts.some((p) => p.kind === "input" && p.slot === "task")) refuse("never asks its theater's task")
+  }
+}
+
 /** Only local identifiers can name another companion. A card cannot declare its own library or network authority. */
 export function cardAgents(cardId: string, definitions: readonly AgentDefinition[]): readonly AgentDefinition[] {
   const qualify = (id: string) => `card:${cardId}:${id}`
@@ -25,6 +50,7 @@ export function cardAgents(cardId: string, definitions: readonly AgentDefinition
   if (local.size !== definitions.length) throw new Rejected({ message: "Duplicate companion id" })
   return definitions.map((d) => {
     if (d.id.includes(":")) throw new Rejected({ message: "A companion needs a local id" })
+    checkCompanion(d)
     const follows = d.follows && local.has(d.follows) ? qualify(d.follows) : d.follows
     if (d.follows && !local.has(d.follows) && !BUILTIN_AGENTS.some((b) => b.id === d.follows))
       throw new Rejected({ message: `Unknown role ${d.follows}` })

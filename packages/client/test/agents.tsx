@@ -52,10 +52,15 @@ const arbiter: AgentDefinition = {
   knowledge: [],
   capabilities: [],
   works: {
-    rule: {
-      prompt: { parts: [{ kind: "literal", text: "Settle the dispute.", role: "system", zone: "static" }] },
+    product: {
+      prompt: {
+        parts: [
+          { kind: "literal", text: "Settle the dispute.", role: "system", zone: "static" },
+          { kind: "input", slot: "task" },
+        ],
+      },
       packs: [],
-      completion: { kind: "json", schema: { kind: "question" } },
+      completion: { kind: "json" },
       cadence: "oneshot",
       budget: {},
     },

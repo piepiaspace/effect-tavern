@@ -34,7 +34,6 @@ export interface Question<Raw = unknown, Accepted = Raw> {
   readonly hat?: Hat
   /** The low-level caller may already have frozen the protocol for a replay. */
   readonly execution?: "direct" | "agent"
-  readonly base?: string
   readonly pages?: readonly DocPage[]
   readonly codec?: AnswerCodec<Raw, Accepted>
   readonly evidence?: EvidenceLedger

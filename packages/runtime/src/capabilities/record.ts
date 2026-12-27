@@ -10,8 +10,8 @@ import { utf8Bytes } from "../context-engine/evidence.ts"
 import { hostApi } from "../context-engine/prompts.ts"
 import { dataStageFor } from "../context-engine/data-stage.ts"
 import { isRecord, RECORD_STATE_SNAPSHOT_MAX_BYTES } from "../context-engine/shared.ts"
-import type { Hat } from "../fragment.ts"
 import { expand } from "../names.ts"
+import type { Rejected } from "../rejected.ts"
 import { recordAsk } from "../request.ts"
 import {
   applyPatch,
@@ -113,20 +113,12 @@ const gateOf = (input: RecordInput) => {
 /** Record's document for the model that reads it: the prior state (in Code Mode, inline only when small: the sandbox
  *  reads it), the shape it may write (in Code Mode with the catalogs' open items named, as no schema holds them), and
  *  the scene. */
-export const recordDocument = (
-  input: RecordInput,
-  hatOf: (id: string) => Hat | undefined,
-  codeMode = false,
-  capabilities?: ReadonlySet<CapabilityPack>,
-) => {
+export const recordDocument = (input: RecordInput, codeMode = false, capabilities?: ReadonlySet<CapabilityPack>) => {
   const compiled = compiledOf(input.stateSpec)
   const { prose, input: line } = sceneOf(input.scene)
   const schema = expand(compiled.tsSignature, input.standingContext?.names ?? {})
   const state = JSON.stringify(compiled.visibleState(input.priorState))
-  return offstageFor(
-    { ...input.standingContext, input: line },
-    hatOf,
-  )(
+  return offstageFor({ ...input.standingContext, input: line })(
     input.execution === "agent"
       ? recordAsk({
           state:
@@ -158,17 +150,16 @@ export const recordDocument = (
  *  compiled handle (a story's) never is. */
 export function executeRecord(
   input: RecordInput & { readonly logic?: Exclude<RecordInput["logic"], string> },
-): Effect.Effect<RecordOutput, ModelFailure, ModelRouter>
+): Effect.Effect<RecordOutput, ModelFailure | Rejected, ModelRouter>
 export function executeRecord(
   input: RecordInput,
-): Effect.Effect<RecordOutput, ModelFailure | CapabilityError, ModelRouter>
+): Effect.Effect<RecordOutput, ModelFailure | Rejected | CapabilityError, ModelRouter>
 export function executeRecord(
   input: RecordInput,
-): Effect.Effect<RecordOutput, ModelFailure | CapabilityError, ModelRouter> {
+): Effect.Effect<RecordOutput, ModelFailure | Rejected | CapabilityError, ModelRouter> {
   return Effect.gen(function* () {
     const compiled = compiledOf(input.stateSpec)
     if (compiled.isEmpty) return { patches: [], events: [] }
-    const router = yield* ModelRouter
     const sandbox = yield* Effect.serviceOption(CodeSandbox)
     const base = input.priorState
     const gate = gateOf(input)
@@ -184,7 +175,6 @@ export function executeRecord(
       validateCatalogChanges(compiled, base, applyPatch(base, patches), input.catalogs ?? [], gate)
       return { patches, events: [...events] }
     }
-    const model = yield* router.modelFor("record")
     const {
       path,
       notes,
@@ -219,10 +209,9 @@ export function executeRecord(
     return yield* dataStageFor({ evidence, runCodeModeEffect })({
       phase: "record",
       execution: input.execution,
-      model,
       seed: input.seed ?? 0,
-      messages: (caps) => recordDocument({ ...input, execution: "agent" }, router.hat, caps.has("sandbox"), caps),
-      direct: () => Effect.succeed(recordDocument({ ...input, execution: "direct" }, router.hat)),
+      messages: (caps) => recordDocument({ ...input, execution: "agent" }, caps.has("sandbox"), caps),
+      direct: () => Effect.succeed(recordDocument({ ...input, execution: "direct" })),
       host: {
         anchorPath: "history" in input || input.turns !== undefined ? path : undefined,
         notes: "history" in input || input.notes !== undefined ? notes : undefined,

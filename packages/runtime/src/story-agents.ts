@@ -1,9 +1,24 @@
 // Domain dispatch. A provider phase is a historical wire name. The work selects a role and its contract.
 import type { Model } from "@effect-tavern/provider/src/call.ts"
-import { openHandle, resolveAgents, type CapabilityPack, type Question, type ResolvedAgent } from "./agents/index.ts"
-import type { ModelRouter } from "./capabilities/env.ts"
+import { Effect, Option, Schema } from "effect"
+import {
+  AgentDefinition,
+  AgentDelta,
+  BUILTIN_AGENTS,
+  cardAgents,
+  openHandle,
+  resolveAgents,
+  type CapabilityPack,
+  type PromptLayout,
+  type Question,
+  type ResolvedAgent,
+} from "./agents/index.ts"
+import { ModelRouter, type CallAbout, type ModelRouteSlot } from "./capabilities/env.ts"
+import { Hat, normalizeHatDelivery } from "./fragment.ts"
+import { CardId } from "./ids.ts"
 import type { ExecutionMode } from "./plan.ts"
-import { Rejected } from "./rejected.ts"
+import { Rejected, toRejected } from "./rejected.ts"
+import type { Ask } from "./request.ts"
 
 export type ResolvedAgents = Readonly<Record<string, ResolvedAgent>>
 export type StoryWork =
@@ -31,8 +46,33 @@ const roleIds = {
   judge: "builtin:sweep",
 } as const satisfies Record<StoryWork, string>
 
+export const isStoryWork = (work: string | undefined): work is StoryWork =>
+  work !== undefined && Object.hasOwn(roleIds, work)
+
 let defaults: ResolvedAgents | undefined
 export const defaultAgents = () => (defaults ??= resolveAgents({}))
+
+/** The roles a caller outside any tavern works with: the player's settings by role id, the Hats those name, and the card
+ *  whose companions its theaters name. */
+export const RolesInput = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    settings: Schema.optionalKey(Schema.Record(Schema.String, AgentDelta)),
+    hats: Schema.optionalKey(Schema.Array(Hat)),
+    card: Schema.optionalKey(Schema.Struct({ id: CardId, agents: Schema.optionalKey(Schema.Array(AgentDefinition)) })),
+  }))()
+export type RolesInput = typeof RolesInput.Type
+
+export const rolesOf = ({ settings = {}, hats = [], card }: RolesInput) => {
+  const agents = resolveAgents(settings, [...BUILTIN_AGENTS, ...(card?.agents ? cardAgents(card.id, card.agents) : [])])
+  return {
+    agents: () => agents,
+    hat: (id: string) => {
+      const found = hats.find((h) => h.id === id)
+      return found && normalizeHatDelivery(found)
+    },
+    ...(card && { cardId: card.id }),
+  }
+}
 
 export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: string = roleIds[work]) => {
   const role = Object.hasOwn(agents, id) && agents[id]
@@ -40,6 +80,10 @@ export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: strin
     throw new Rejected({ message: `No ${work} work on agent ${id}` })
   return role
 }
+
+/** A theater's `agentRef` as a role id: a card's own companion by its local name, any role by its whole one. */
+export const agentIdOf = (ref: string, cardId: string | undefined) =>
+  ref.includes(":") || !cardId ? ref : `card:${cardId}:${ref}`
 
 /** Only the story resources the host can supply to this work. StageView further limits reads to supplied inputs. */
 export const storyGrants = (work: StoryWork, sandbox: boolean) => {
@@ -53,59 +97,109 @@ export const storyGrants = (work: StoryWork, sandbox: boolean) => {
   return { capabilities }
 }
 
-/** Standalone SDK calls can explicitly request probes on single-call JSON work.
- * Only a supplied branch and its read-only inputs are available to those calls. */
-const probeWork = (role: ResolvedAgent, work: "product" | "polish"): ResolvedAgent => {
-  const { definition } = role
-  const contract = definition.works[work]
-  const id = work + ".read"
-  const kinds: CapabilityPack[] = work === "polish" ? ["lore", "history"] : ["lore", "history", "notes", "state"]
-  return {
-    ...role,
-    definition: {
-      ...definition,
-      capabilities: [
-        ...definition.capabilities,
-        {
-          id,
-          label: "Read supplied context",
-          enabled: "default",
-          capabilities: kinds.map((kind) => ({ kind })),
-        },
-      ],
-      works: { ...definition.works, [work]: { ...contract, packs: [id] } },
-    },
-  }
+/** The Hat a work wears: its role's, unless the player took it off, else its model's. Motifs are part of keeping the
+ *  world and wear the Worldkeeper's. */
+const hatOf = (work: StoryWork, role: ResolvedAgent, agents: ResolvedAgents | undefined, model: Model) => {
+  const wearer = work === "motifs" ? roleForWork("record", agents) : role
+  return wearer.delta.hat?.kind === "none" ? undefined : (wearer.hat ?? model.hat)
 }
 
+/** A model that cannot do what the role says it must is refused before anything is sent. */
+const checkDemands = (role: ResolvedAgent, work: StoryWork, model: Model) => {
+  const { definition } = role
+  const can = {
+    tools: model.tools !== false,
+    structured: model.structured !== "json",
+    prefill: model.prefill,
+    reasoningBack: !!model.reasoningBack,
+  }
+  const missing = [...definition.model.needs, ...(definition.works[work].demands?.needs ?? [])].filter((n) => !can[n])
+  if (missing.length)
+    throw new Rejected({ message: `${definition.name} needs a model with ${[...new Set(missing)].join(", ")}` })
+}
+
+interface WorkOptions<Raw = unknown, Accepted = Raw> {
+  readonly execution?: ExecutionMode | undefined
+  readonly sandbox?: boolean
+  readonly role?: ResolvedAgent | undefined
+  /** Worn whatever the role says: the hat a prompt compiler was handed. */
+  readonly hat?: Hat | undefined
+  readonly codec?: Question<Raw, Accepted>["codec"]
+  readonly evidence?: Question<Raw, Accepted>["evidence"]
+}
+
+type Roles = Pick<ModelRouter["Service"], "agents" | "hat">
+
+/** A story work on the model it was given: the role's invocation, the model at the role's effort, and what each of its
+ *  calls carries (the role as it ran, and the limits it declares). */
 export const storyInvocation = <Raw = unknown, Accepted = Raw>(
-  router: Pick<ModelRouter["Service"], "agents" | "hat">,
+  router: Roles,
   work: StoryWork,
   model: Model,
-  options: {
-    execution?: ExecutionMode
-    sandbox?: boolean
-    role?: ResolvedAgent
-    codec?: Question<Raw, Accepted>["codec"]
-    evidence?: Question<Raw, Accepted>["evidence"]
-  } = {},
+  options: WorkOptions<Raw, Accepted> = {},
 ) => {
-  let role = options.role ?? roleForWork(work, router.agents?.())
-  if (options.execution === "agent" && !options.role && !router.agents) {
-    if (work === "narrate" && role.delta.packs?.narrate === undefined)
-      role = { ...role, delta: { ...role.delta, packs: { ...role.delta.packs, narrate: true } } }
-    if ((work === "product" || work === "polish") && !role.definition.works[work].packs.length)
-      role = probeWork(role, work)
-  }
-  const hatId = role.delta.hat?.kind === "none" ? undefined : (role.hat ?? model.hat)
+  const agents = router.agents?.()
+  const role = options.role ?? roleForWork(work, agents)
+  checkDemands(role, work, model)
+  const hatId = options.hat ? undefined : hatOf(work, role, agents, model)
   const invocation = openHandle(role, storyGrants(work, !!options.sandbox)).prepare(work, {
     model,
-    hat: hatId === undefined ? undefined : router.hat(hatId),
-    execution:
-      options.execution ??
-      ((work === "dream" && !options.sandbox) || (work === "lookup" && !router.agents) ? "direct" : undefined),
+    hat: options.hat ?? (hatId === undefined ? undefined : router.hat(hatId)),
+    execution: options.execution ?? (work === "dream" && !options.sandbox ? "direct" : undefined),
     codec: options.codec,
     evidence: options.evidence,
   })
-  return { invocation, resolved: invocation.effort ? { ...model, effort: invocation.effort } : model }
+  const resolved = invocation.effort ? { ...model, effort: invocation.effort } : model
+  const agent = {
+    id: role.definition.id,
+    work,
+    ...(model.provider && { provider: model.provider }),
+    ...(invocation.hat && { hat: invocation.hat.id }),
+    ...(resolved.effort && { effort: resolved.effort }),
+  }
+  return { invocation, resolved, about: { resolved, agent, call: invocation.call } }
+}
+
+/** A story work opened on the router's own model for its role. */
+export const openWork = <Raw = unknown, Accepted = Raw>(
+  router: Roles & Pick<ModelRouter["Service"], "modelFor">,
+  work: StoryWork,
+  {
+    slot,
+    about,
+    ...options
+  }: WorkOptions<Raw, Accepted> & { readonly slot: ModelRouteSlot; readonly about?: CallAbout },
+) =>
+  Effect.gen(function* () {
+    const attempt = <A>(open: () => A) => Effect.try({ try: open, catch: toRejected })
+    const role = options.role ?? (yield* attempt(() => roleForWork(work, router.agents?.())))
+    const model = yield* router.modelFor(slot, { ...about, agent: { id: role.definition.id, work } })
+    return yield* attempt(() => storyInvocation(router, work, model, { ...options, role }))
+  })
+
+/** A decision pass reads a role's settings for nothing but its name: the decision model has its own connection. */
+export const decisionAgent = (work: StoryWork, agents?: ResolvedAgents) => ({
+  id: roleForWork(work, agents).definition.id,
+  work,
+})
+
+/** The roles a prompt is compiled for with no model asked: the ones its caller names, else those of the tavern it is
+ *  compiled in, else the built-in ones. */
+export const compilingRoles = (roles?: RolesInput) =>
+  Effect.map(Effect.serviceOption(ModelRouter), (around): Pick<ModelRouter["Service"], "agents" | "hat" | "cardId"> => {
+    const router = Option.getOrUndefined(around)
+    if (!roles) return router ?? { hat: () => undefined }
+    const named = rolesOf(roles)
+    return { cardId: router?.cardId, ...named, hat: (id: string) => named.hat(id) ?? router?.hat(id) }
+  })
+
+const workOfAsk = (ask: Ask): StoryWork => {
+  if (ask.stage === "direct") return ask.sleep
+  return ask.stage === "record" && ask.asks?.length ? "product" : ask.stage
+}
+/** The built-in role's layout for an ask, for a request compiled with no role in hand. */
+export const defaultLayout = (ask: Ask, hat: Hat | undefined): PromptLayout => {
+  const work = workOfAsk(ask)
+  const execution = "agent" in ask && ask.agent ? "agent" : "direct"
+  return openHandle(roleForWork(work)).prepare(work, { hat, execution }).layout
 }

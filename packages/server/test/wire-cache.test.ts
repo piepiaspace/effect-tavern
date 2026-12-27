@@ -317,7 +317,7 @@ test(
           assert.ok(!captured.some((c) => c.body.includes("invalid_commit")), `${label}: a commit refused`)
           for (const c of captured)
             assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
-          // Analysis keeps the review head in direct and Agent execution. The product has no review slot.
+          // every call off stage wears the review head, in one request or a loop
           const ran = calls.filter((x) => x.phase !== "narrate")
           const agents = new Set(ran.filter((x) => x.execution === "agent").map((x) => x.task ?? x.phase))
           assert.deepEqual(
@@ -326,9 +326,8 @@ test(
             label,
           )
           for (const c of ran)
-            assert.equal(
+            assert.ok(
               JSON.stringify(c.msgs).includes("Review head."),
-              c.product === undefined,
               `${label} ${c.phase} ${c.task ?? ""} ${c.execution ?? "direct"}`,
             )
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none

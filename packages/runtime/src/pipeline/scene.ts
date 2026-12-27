@@ -1,7 +1,7 @@
 import { hydrateInput } from "../attachment-cas.ts"
 import { contextLookup, latest } from "../context.ts"
 import { stageView } from "../context-engine/stage-view.ts"
-import type { FrozenStageState } from "../plan.ts"
+import type { FrozenPlan, FrozenStageState } from "../plan.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
@@ -41,6 +41,9 @@ export const readScene = <T>(node: NodeId, read: () => T) =>
   Effect.try({ try: read, catch: (cause) => unreadable(node, cause) })
 
 type Context = ReturnType<ReturnType<Derived["at"]>["context"]>
+
+/** What a frozen plan says of how its theaters run. */
+export type TheaterForms = Pick<FrozenPlan, "theater" | "products">
 
 export interface Reading {
   readonly input: Input
@@ -184,11 +187,13 @@ export const sceneFor = (
     { context, view }: Pick<ReturnType<typeof sceneContext>, "context" | "view">,
     mode: TheaterMode,
     node: Turn,
-    execution: FrozenStageState,
-  ) =>
-    executeTheater({
-      execution: t.agentRef ? undefined : execution === "agent" ? "agent" : "direct",
-      ...((execution === "agent" || t.agentRef) && { view: observation(view, context.state as Schema.Json, node) }),
+    forms: TheaterForms,
+  ) => {
+    // a plan frozen before products had forms of their own leaves the role to decide, as it did then
+    const execution = t.agentRef ? forms.products?.[t.id] : forms.theater === "agent" ? "agent" : "direct"
+    return executeTheater({
+      execution,
+      ...(execution !== "direct" && { view: observation(view, context.state as Schema.Json, node) }),
       theater: t,
       scene,
       mode,
@@ -210,6 +215,7 @@ export const sceneFor = (
         }).pipe(Effect.andThen(Effect.fail(error)))
       }),
     )
+  }
 
   const stageWrite = (node: Turn) =>
     Log.replace(held.log, { ...node, stageRevision: (turnOf(node.id).stageRevision ?? 0) + 1 })

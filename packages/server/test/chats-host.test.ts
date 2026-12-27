@@ -102,6 +102,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       assert.equal(view.grant?.source, "story")
       assert.equal(view.grant?.conversationId, story)
       assert.equal(view.grant?.frozenEvidence.route?.provider, "relay")
+      assert.deepEqual(view.grant?.frozenEvidence.request.agent, { id: target.id, work: "record", provider: "relay" })
       const evidence = JSON.stringify(view.grant)
       assert.ok(evidence.includes("400"))
       assert.ok(!evidence.includes(SECRET_LINE) && !evidence.includes(KEY))

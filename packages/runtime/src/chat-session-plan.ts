@@ -101,7 +101,7 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
     path: Log.chain(log(), parent),
     run,
     input: resolved,
-    systemPrompt: invocation ? chatInstructions(!!grant, invocation.instructions.system) : settings.systemPrompt,
+    systemPrompt: invocation ? chatInstructions(!!grant, invocation.layout) : settings.systemPrompt,
     hat,
     pack,
     format: model.format,

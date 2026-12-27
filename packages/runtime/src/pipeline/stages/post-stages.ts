@@ -20,7 +20,7 @@ import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
 import { failed } from "../../stage-state.ts"
-import type { Scene, Reading } from "../scene.ts"
+import type { Scene, Reading, TheaterForms } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
@@ -111,10 +111,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
     {
-      execution,
+      forms,
       buffer = false, // keep what answers for one commit instead of saving each as it lands
       gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
-    }: { execution: FrozenStageState; buffer?: boolean; gated?: boolean },
+    }: { forms: TheaterForms; buffer?: boolean; gated?: boolean },
   ) =>
     Effect.gen(function* () {
       const outputs: Record<string, unknown> = {}
@@ -129,7 +129,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const sem = Semaphore.makeUnsafe(4)
       const runOne = (p: Theater) =>
         sem.withPermit(
-          theater(emit, signal, p, est, work, "auto", scene, execution).pipe(
+          theater(emit, signal, p, est, work, "auto", scene, forms).pipe(
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
               ran = true
@@ -176,7 +176,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     signal: TurnSignal,
     nodeId: NodeId,
     work: ReturnType<typeof sceneContext>,
-    execution: FrozenStageState,
+    forms: TheaterForms,
   ) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
@@ -190,7 +190,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, signal, nodeId, list, work, t, { execution, buffer: was?.status === "committed" }),
+        theaters(emit, signal, nodeId, list, work, t, { forms, buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

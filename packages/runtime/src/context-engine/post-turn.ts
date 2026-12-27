@@ -1,5 +1,5 @@
 import { makeEvidenceLedger, type CapabilityPack } from "../agents/index.ts"
-import { storyInvocation } from "../story-agents.ts"
+import { openWork } from "../story-agents.ts"
 // Post-turn & sleep off-stage work: the motifs of the recent scenes, and a dream's answer.
 import { Effect, Schema } from "effect"
 import { epoch } from "../projection.ts"
@@ -10,9 +10,12 @@ import { DreamOutput, DreamPick, dreamReference, noteBodies, validateDreamCommit
 import type { Notes } from "./notes.ts"
 import { DREAM, DREAM_AGENT, DREAM_PICK, hostApi } from "./prompts.ts"
 import type { ExecutionMode } from "../plan.ts"
+import type { Rejected } from "../rejected.ts"
 import { dataStageFor } from "./data-stage.ts"
 import { recentScenes, type ContextEngineDeps } from "./shared.ts"
 
+/** A dream is no one's wait: it reads and writes more than a foreground stage. */
+const DREAM_BUDGET = { maxActiveComputeMs: 300_000, maxTotalOutputTokens: 24_576 }
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 export interface PrepareMotifsInput {
@@ -93,17 +96,16 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
   const runStage = dataStageFor(deps)
 
   /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
-  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], ModelFailure, ModelRouter> =>
+  const prepareMotifs = (
+    args: PrepareMotifsInput,
+  ): Effect.Effect<readonly string[], ModelFailure | Rejected, ModelRouter> =>
     Effect.gen(function* () {
       const { path, node, pre } = args
       const router = yield* ModelRouter
       const history = recentScenes(epoch(path))
-      const bound = yield* router.modelFor("direct", undefined, "motifs")
-      const { invocation, resolved } = storyInvocation(router, "motifs", bound)
+      const { invocation, about } = yield* openWork(router, "motifs", { slot: "direct" })
       const document = askAt(pre, node.input, { stage: "direct", sleep: "motifs", history })
-      const out = yield* invocation.run(
-        router.object("direct", MotifsOutput, (m) => document(m, invocation), { resolved }),
-      )
+      const out = yield* invocation.run(router.object("direct", MotifsOutput, (m) => document(m, invocation), about))
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
 
@@ -112,21 +114,25 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
    *  ones it picks from the directory. */
   const runDream = (
     args: RunDreamInput,
-  ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, ModelFailure, ModelRouter> =>
+  ): Effect.Effect<
+    { readonly out: DreamOutput; readonly read: ReadonlySet<string> },
+    ModelFailure | Rejected,
+    ModelRouter
+  > =>
     Effect.gen(function* () {
       const { path, notes, state, derived } = args
       const router = yield* ModelRouter
       const node = path.at(-1)!
       const d = dreamDocuments(deps)(args)
-      const model = yield* router.modelFor("direct", { task: "dream" })
       const ledger = makeEvidenceLedger()
       const direct = () =>
         Effect.gen(function* () {
           let opened = d.whole()
           if (!opened) {
-            const { invocation, resolved } = storyInvocation(router, "dreamPick", model)
+            const task = { task: "dream" as const }
+            const { invocation, about } = yield* openWork(router, "dreamPick", { slot: "direct", about: task })
             const pick = yield* invocation.run(
-              router.object("direct", DreamPick, (m) => d.pick(m, invocation), { task: "dream", resolved }),
+              router.object("direct", DreamPick, (m) => d.pick(m, invocation), { ...about, ...task }),
             )
             opened = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
           }
@@ -137,7 +143,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         execution: args.execution,
         phase: "direct",
         messages: (caps) => d.agent(caps.has("sandbox"), caps),
-        model,
+        defaults: DREAM_BUDGET,
         seed: node.seed ?? node.id,
         host: {
           anchorNodeId: node.id,

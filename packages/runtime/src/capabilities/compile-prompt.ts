@@ -1,4 +1,3 @@
-import { storyInvocation, roleForWork } from "../story-agents.ts"
 // The prompt compiler: the exact document a stage would send, with no model asked. Narrate's from its request; an
 // off-stage stage's from a stage name and that stage's own input, through the document function the stage itself
 // sends (each capability's), so the two cannot drift. No decision model is bound, so the document is the one a caller
@@ -10,16 +9,18 @@ import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected, toRejected } from "../rejected.ts"
+import { compilingRoles, RolesInput, storyInvocation } from "../story-agents.ts"
 import type { MessageTrace, OmittedItem } from "../trace.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
 import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
-import { narrateDocument, NarratePromptRequest, type PromptDocument, type DocumentProjection } from "./prompt.ts"
+import { narrateDocument, NarratePromptRequest } from "./narrate-request.ts"
+import { workFacts, type CompiledWork, type DocumentProjection, type PromptDocument } from "./prompt.ts"
 import { compiledOf, recordDocument, RecordInput } from "./record.ts"
-import { theaterCall, TheaterInput } from "./theater.ts"
+import { productRole, theaterCall, TheaterInput } from "./theater.ts"
 
-/** The model the document is for: its hat, and what of its connection shapes the document (its format and
+/** The model the document is for: its hat (worn whatever the role's own is), and what of its connection shapes the document (its format and
  *  prefill support). */
 export const OffstageWire = Schema.Struct({
   format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
@@ -28,7 +29,13 @@ export const OffstageWire = Schema.Struct({
   prefill: Schema.optionalKey(Schema.Boolean),
   reasoningBack: Schema.optionalKey(Schema.Boolean),
 })
-const ForModel = { hat: Schema.optionalKey(Hat), wire: Schema.optionalKey(OffstageWire) }
+const ForModel = {
+  /** Whose roles the stage is run by: the player's settings and the card's companions; the tavern's own when compiled
+   *  in one. */
+  roles: Schema.optionalKey(RolesInput),
+  hat: Schema.optionalKey(Hat),
+  wire: Schema.optionalKey(OffstageWire),
+}
 
 export const OffstageCompileInput = Schema.Union([
   Schema.Struct({ stage: Schema.Literal("lookup"), input: LookupInput, ...ForModel }),
@@ -39,7 +46,7 @@ export const OffstageCompileInput = Schema.Union([
 ])
 export type OffstageCompileInput = typeof OffstageCompileInput.Type
 
-export interface CompiledOffstage {
+export interface CompiledOffstage extends Partial<CompiledWork> {
   readonly slot?: string
   readonly messages: readonly Message[]
   readonly traces?: readonly MessageTrace[]
@@ -59,35 +66,37 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
       prefill: input.wire?.prefill ?? true,
       ...(input.wire?.tools !== undefined && { tools: input.wire.tools }),
       ...(input.wire?.reasoningBack !== undefined && { reasoningBack: input.wire.reasoningBack }),
-      ...(input.hat && { hat: input.hat.id }),
     }
     const service = yield* Effect.serviceOption(CodeSandbox)
     const sandbox = Option.isSome(service)
-    const hatOf = () => input.hat
     const work = input.stage === "theater" ? "product" : input.stage
-    const ref = input.stage === "theater" && input.input.theater.agentRef
-    const role = ref
-      ? yield* Effect.try({ try: () => roleForWork("product", undefined, ref), catch: toRejected })
-      : undefined
-    const { invocation } = storyInvocation({ hat: hatOf }, work, model, {
-      execution: input.input.execution,
-      sandbox,
-      role,
+    const roles = yield* compilingRoles(input.roles)
+    const role = input.stage === "theater" ? yield* productRole(input.input, roles) : undefined
+    const { invocation } = yield* Effect.try({
+      try: () =>
+        storyInvocation(roles, work, model, { execution: input.input.execution, sandbox, role, hat: input.hat }),
+      catch: toRejected,
     })
     const { execution, capabilities } = invocation
     const codeMode = capabilities.has("sandbox")
     const on = (
       slot: string,
-      document: (model: Model, invocation?: DocumentProjection) => PromptDocument,
+      document: (model: Model, invocation: DocumentProjection) => PromptDocument,
     ): CompiledOffstage => {
       const built = document(model, invocation)
       return "messages" in built
-        ? { slot, messages: built.messages, traces: built.traces, omitted: built.omitted }
-        : { slot, messages: built }
+        ? {
+            slot,
+            messages: built.messages,
+            traces: built.traces,
+            omitted: built.omitted,
+            ...workFacts(invocation),
+          }
+        : { slot, messages: built, ...workFacts(invocation) }
     }
     switch (input.stage) {
       case "lookup": {
-        const read = yield* compileLookup({ ...input.input, execution }, hatOf)
+        const read = yield* compileLookup({ ...input.input, execution })
         const call = lookupPlan(read, codeMode)
         return call.document ? on("lookup", call.document) : skip(call.skipped)
       }
@@ -95,7 +104,7 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
         const polish = { ...input.input, execution }
         const plan = planPolish(polish, false)
         const targets = plan.idle ? [] : codeTargets(polish, plan)
-        if (targets.length) return on("polish", polishDocument(polish, plan, targets, hatOf))
+        if (targets.length) return on("polish", polishDocument(polish, plan, targets))
         const { floor, echoScenes } = plan
         let why = "No lexicon or echo targets."
         if (polish.prose.length < floor) why = `Prose is ${polish.prose.length} characters, below minLength (${floor}).`
@@ -109,14 +118,14 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
       case "record": {
         const record = { ...input.input, execution }
         if (compiledOf(record.stateSpec).isEmpty) return skip("The state declares no fields.")
-        return on("record", recordDocument(record, hatOf, codeMode, capabilities))
+        return on("record", recordDocument(record, codeMode, capabilities))
       }
       case "theater": {
-        const call = theaterCall({ ...input.input, execution }, hatOf)
+        const call = theaterCall({ ...input.input, execution })
         return call.document ? on("record", call.document(execution === "agent")) : skip(call.skipped)
       }
       case "dream": {
-        const document = yield* dreamDocument({ ...input.input, execution }, hatOf, codeMode)
+        const document = yield* dreamDocument({ ...input.input, execution }, codeMode)
         return on("direct", document)
       }
     }

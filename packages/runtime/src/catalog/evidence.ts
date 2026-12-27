@@ -42,6 +42,20 @@ export const RequestShape = Schema.Struct({
   via: Schema.optionalKey(Schema.Literal("decision")),
   task: Schema.optionalKey(Schema.String),
   product: Schema.optionalKey(Schema.String),
+  /** The role that asked and what it ran on, as the call recorded it; `"unknown"` on a story's call stored before calls
+   *  did, whose route and hat are left out too. */
+  agent: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({
+        id: Schema.String,
+        work: Schema.String,
+        provider: Schema.optionalKey(Schema.String),
+        hat: Schema.optionalKey(Schema.String),
+        effort: Schema.optionalKey(Schema.String),
+      }),
+      Schema.Literal("unknown"),
+    ]),
+  ),
   /** Narrate's prose asked through the hat's delivery tool. */
   deliver: Schema.optionalKey(Schema.Literal("tool")),
   /** The hat wrapped the context into its delivery tool. */

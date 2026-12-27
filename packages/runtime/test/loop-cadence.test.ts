@@ -53,14 +53,17 @@ it.effect("a Code Mode lookup called alone caches every step for the next: a loo
   }),
 )
 
-it.effect("a lookup called alone with no sandbox is one call, and writes no cache", () =>
+it.effect("a direct lookup called alone is one call, and writes no cache", () =>
   Effect.gen(function* () {
     const asked: FakeCall[] = []
     const model = anthropic((o) => {
       asked.push(o)
       return { text: JSON.stringify({ deliver: [] }) }
     })
-    yield* routed(lookupOp.run({ card, turns: [], input: { text: "What is on the bridge?" } }, IN_PROCESS), { model })
+    yield* routed(
+      lookupOp.run({ card, turns: [], input: { text: "What is on the bridge?" }, execution: "direct" }, IN_PROCESS),
+      { model },
+    )
     assert.equal(asked.length, 1)
     assert.deepEqual(marks(asked[0]), [])
   }),

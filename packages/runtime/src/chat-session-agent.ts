@@ -1,3 +1,4 @@
+import { loopBudget } from "./agents/index.ts"
 import { CallCadenceRef, type CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { effectiveOptions, type CallOptions, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
@@ -171,7 +172,7 @@ export const runChatAgent = (spec: {
         ...(p.node.run?.effort && { effort: p.node.run.effort }),
       },
       completion: { kind: "text" as const },
-      budget: { maxIdenticalToolSteps: p.invocation?.contract.budget.identicalToolSteps ?? 2 },
+      budget: p.invocation ? loopBudget(p.invocation.contract, {}) : {},
     }
     const step = (request: Parameters<typeof providerStep>[0], halt: AbortSignal): Effect.Effect<Streamed, unknown> => {
       const call = {

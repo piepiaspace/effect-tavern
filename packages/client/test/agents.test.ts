@@ -92,7 +92,7 @@ test("a role shows only what it has a use for", () => {
   assert.deepEqual(faces(SWEEP), { hat: true, additions: true, permission: false, external: false })
   assert.deepEqual(
     optionalPacks(role(WORLDKEEPER)).map((p) => p.id),
-    ["recall", "settlement", "memory"],
+    ["recall", "settlement", "memory", "inspect"],
     "external tools are granted one by one",
   )
   assert.equal(followed(rolesOn(), role(NARRATOR)), undefined)
@@ -110,10 +110,15 @@ test("a card's role reads by its own words and is drawn from its definition", ()
     knowledge: [],
     capabilities: [],
     works: {
-      rule: {
-        prompt: { parts: [{ kind: "literal", text: "Rule.", role: "system", zone: "static" }] },
+      product: {
+        prompt: {
+          parts: [
+            { kind: "literal", text: "Rule.", role: "system", zone: "static" },
+            { kind: "input", slot: "task" },
+          ],
+        },
         packs: [],
-        completion: { kind: "json", schema: { kind: "question" } },
+        completion: { kind: "json" },
         cadence: "oneshot",
         budget: {},
       },

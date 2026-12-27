@@ -38,7 +38,7 @@ Every narrative step decomposes into six atomic capabilities—`lookup`, `narrat
 
 Four rules hold across every run:
 
-1. **Plan governs control (`PipelinePolicy → FrozenPlan`).** Policy switches decide which stages run. Each role's work contract and available tools determine how the stage completes. The turn records that choice before its first model call.
+1. **Plan governs control (`PipelinePolicy → FrozenPlan`).** Policy switches decide which stages run. Each role's work contract and available tools determine how the stage completes. The turn records that choice before its first model call, with the form of each theater whose `agentRef` names a role of its own (`products`).
 2. **View governs observation (`StageView`).** Both native `Flat Tools` and optional `QuickJS` (`code_run`) read from one startup-frozen, read-only `StageView`, bounded by `anchorNodeId`, with `x-hidden` fields projected out for narration and unlocked lore frozen at stage entry. Standalone SDK calls mount probes only for supplied inputs—never empty shells or implicit store connections.
 3. **Contract governs delivery (`Domain Validation → Domain Output`).** `direct` and `agent` settle through the same validator into the same output shape. `lookup` commits lore deliveries, disclosures, and recalled notes; `narrate` is peek-only and streams prose; `record` extracts descriptive state and events; `polish` splices flagged passages; `theater` writes non-causal side products; `dream` consolidates revisable notes.
 4. **Log tree governs truth (`Turn` vs `Call.trace`).** Only validated `Domain Output` lands on causal `Turn` nodes. Intermediate probes, reasoning, and tool steps stay in `Call.trace` (a 200-node diagnostic window) and never enter `projectModelTranscript`.

@@ -11,6 +11,7 @@ import { prepareHat } from "@effect-tavern/runtime/src/capabilities/prompt-parts
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { hatSlotMessages } from "@effect-tavern/runtime/src/hat-messages.ts"
 import { resolve } from "@effect-tavern/runtime/src/layer.ts"
+import { layOut, textMessage } from "@effect-tavern/runtime/src/prompt-layout.ts"
 import {
   mechanical,
   applyCompile,
@@ -40,24 +41,34 @@ export const author = (
     const M = model()
     const hat = M.hat === undefined ? undefined : hatOf(M.hat)
     const invocation = openHandle(role()).prepare(operation, { model: M, hat, pages: PAGES })
-    const result = await Effect.runPromise(
-      invocation.run(
-        object(
-          M,
-          schema,
-          [
-            {
-              role: "system",
-              content: invocation.instructions.system,
-            },
-            ...(invocation.hat
-              ? hatSlotMessages(prepareHat(invocation.hat, resolve(card, {}).names).hat.review?.head, "head")
-              : []),
-            { role: "user", content: JSON.stringify(input) },
-          ],
-          { name: operation },
+    const { messages } = layOut(invocation.layout, {
+      base: (text = "") => [
+        textMessage(
+          { role: "system", content: text },
+          "head",
+          "lead",
+          { kind: "harness", builtIn: true, path: `harness.author.${operation}`, label: operation },
+          "lead",
         ),
-      ),
+      ],
+      "hat.review.head": () =>
+        invocation.hat
+          ? hatSlotMessages(prepareHat(invocation.hat, resolve(card, {}).names).hat.review?.head, "head").map(
+              (message) => ({ message, zone: "head", subzone: "hat-head" }),
+            )
+          : [],
+      payload: () => [
+        textMessage(
+          { role: "user", content: JSON.stringify(input) },
+          "input",
+          "input",
+          { kind: "runtime", label: "payload" },
+          "input",
+        ),
+      ],
+    })
+    const result = await Effect.runPromise(
+      invocation.run(object(M, schema, messages, { ...invocation.call, name: operation })),
     )
     return Schema.decodeUnknownSync(schema)(result.value)
   }

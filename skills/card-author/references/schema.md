@@ -116,7 +116,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 - **`agents`**: `AgentDefinition[]`, companions this card brings for its theaters. Add one only when a theater needs its own standing instructions or its own model; otherwise the theater's `text` is enough. Each appears in Agent settings, where the player may give it a model, a Hat, effort and additions.
   - `id` is local (no colon, unique in the card) and is known outside it as `card:<card id>:<id>`. `follows` names another companion of this card or a built-in role and passes on only that role's model.
   - A card grants no authority: `permission` is read as `readonly`, and `catalog`, `external` and `ask` are taken out of every pack. `lore`, `history`, `notes` and `state` let a `product` read what the turn already shows it before it answers.
-  - Keep the `input` parts below in this order: they carry the theater's instruction, the setting, the scene and the request.
+  - `prompt.parts` is the order the companion reads its request in. Its `input` slots are `standing` (the setting), `reference` (the state), `scene`, and `task` (the theater's `text`, required); `base` holds words of your own (`text`), as a `literal` does. `{ kind: hat, slot: review.head }` is where the player's Hat goes; without it the companion wears none. Any other slot is refused.
 
     ```yaml
     agents:
@@ -144,15 +144,16 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
                     zone: static,
                     text: "You keep the harbour ledger. Enter only what was witnessed.",
                   }
-                - { kind: input, slot: instruction }
                 - { kind: additions }
+                - { kind: input, slot: standing }
+                - { kind: hat, slot: review.head }
                 - { kind: input, slot: reference }
                 - { kind: input, slot: scene }
                 - { kind: input, slot: task }
             packs: [archive]
             cadence: oneshot
-            budget: { activeMs: 90000 }
-            completion: { kind: json, schema: { kind: question }, exploration: { maxSteps: 3 } }
+            budget: {}
+            completion: { kind: json, exploration: { maxSteps: 3 } }
     theaters:
       - { id: ledger, text: "Tonight's ledger entry.", agentRef: archivist }
     ```

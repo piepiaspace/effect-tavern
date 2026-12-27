@@ -12,6 +12,7 @@ import { DraftId, readDraft } from "./shelved-world.ts"
 import { PreviewScene } from "../preview-request.ts"
 import { PackUnder, PersonaUnder, RequestSize, requestSize } from "../preview-under.ts"
 import { policy } from "../lore.ts"
+import { ExecutionMode } from "../plan.ts"
 import { compileState } from "../state.ts"
 import { type Block, unroll } from "../unroll.ts"
 
@@ -225,6 +226,9 @@ const Narrator = Schema.Struct({
   hat: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
   deliver: Schema.Literals(["text", "tool"]),
   toolChoice: Schema.optionalKey(Schema.String),
+  /** One request, or a loop that may look things up. */
+  execution: Schema.optionalKey(ExecutionMode),
+  effort: Schema.optionalKey(Schema.String),
 })
 
 /** What a preview is of: a shelved card by its id, or a draft's card as drafted, under the rows its card's id has. */
@@ -300,6 +304,8 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
         ...(c.hatId !== undefined && { hat: { id: c.hatId, name: c.hatName ?? c.hatId } }),
         deliver: c.deliver ?? "text",
         ...(c.toolChoice !== undefined && { toolChoice: c.toolChoice }),
+        ...(c.execution !== undefined && { execution: c.execution }),
+        ...(c.effort !== undefined && { effort: c.effort }),
       }
       const diagnostics: { level: string; code: string; message: string }[] = preview.diagnostics.map(
         ({ level, code, message }) => ({ level, code, message }),

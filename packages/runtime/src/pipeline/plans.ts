@@ -1,5 +1,5 @@
 import { openHandle } from "../agents/index.ts"
-import { roleForWork, storyGrants, type ResolvedAgents } from "../story-agents.ts"
+import { agentIdOf, roleForWork, storyGrants, type ResolvedAgents } from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
@@ -16,11 +16,14 @@ import {
   resolvePlan,
   standingLayers,
   type ExecutionPlan,
+  type FrozenPlan,
   type PipelinePolicy,
   type PlanInput,
 } from "../plan.ts"
 import { Rejected } from "../rejected.ts"
+import type { Phase } from "../session.ts"
 import type { KnotId } from "../storybook.ts"
+import type { Theater } from "../theater.ts"
 import type { Scene } from "./scene.ts"
 import type { ModelServices } from "./calls.ts"
 import type { StoryLog } from "./story.ts"
@@ -59,13 +62,34 @@ export const executionOf = (
   for (const stage of EXECUTABLE_STAGES) {
     if (modes[stage] !== "agent" || (stage === "record" && !hasState)) continue
     const slot = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
-    try {
-      if (model(slot, undefined, stage === "theater" ? "product" : stage).tools === false) selected[stage] = "direct"
-    } catch {
-      // The call reports the missing model only if this stage actually runs.
-    }
+    if (!takesTools(model, slot, stage === "theater" ? "product" : stage)) selected[stage] = "direct"
   }
   return selected
+}
+
+/** The form each theater with a role of its own runs in: that role's, on that role's model. */
+const productForms = (
+  theaters: readonly Theater[],
+  { model, agents, cardId }: Pick<ModelServices, "model" | "agents" | "cardId">,
+): FrozenPlan["products"] => {
+  const forms = theaters.flatMap((t) => {
+    if (t.agentRef === undefined) return []
+    const id = agentIdOf(t.agentRef, cardId)
+    const { execution } = openHandle(roleForWork("product", agents?.(), id), storyGrants("product", false)).prepare(
+      "product",
+    )
+    return [[t.id, execution === "agent" && takesTools(model, "record", "product", id) ? "agent" : "direct"] as const]
+  })
+  return forms.length ? Object.fromEntries(forms) : undefined
+}
+
+/** Whether the work's model can loop. A missing model is reported on the actual call, if the work ever makes one. */
+const takesTools = (model: ModelServices["model"], phase: Phase, work: string, agentRef?: string): boolean => {
+  try {
+    return model(phase, undefined, work, agentRef).tools !== false
+  } catch {
+    return true
+  }
 }
 
 const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
@@ -90,8 +114,13 @@ export const plansFor = (
     readonly card: () => Card
     readonly freeze: (plan: ExecutionPlan) => ExecutionPlan
     readonly execution: () => StageExecution
+    readonly models: Pick<ModelServices, "model" | "agents" | "cardId">
   },
 ) => {
+  const freeze = (plan: ExecutionPlan): ExecutionPlan => {
+    const products = plan.stages.theater === "off" ? undefined : productForms(scene.theaters, runtime.models)
+    return runtime.freeze(products ? { ...plan, stages: { ...plan.stages, products } } : plan)
+  }
   /** The card's layer as it stands now under the story's policy `story`. */
   const layersOf = (story: PipelinePolicy | undefined): { card?: PipelinePolicy; story?: PipelinePolicy } => {
     const card = runtime.card().pipeline
@@ -116,7 +145,7 @@ export const plansFor = (
       ...layers(),
       execution: runtime.execution(),
       supplied,
-    }).pipe(Result.map(runtime.freeze))
+    }).pipe(Result.map(freeze))
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
    *  run again): its command's stages over the knots active there and the layers as they are now, so
    *  the player's switch, closed since, closes it at once. A plan the knots there refuse closes everything. */

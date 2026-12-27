@@ -23,7 +23,7 @@ Each capability subpath offers two faces:
 
 - `@effect-tavern/sdk/polish` (the default subpath) returns standard Promises and async iterables—**using the Promise face requires zero Effect knowledge**.
 - `@effect-tavern/sdk/polish/effect` returns Effects and Streams when your application already runs on Effect.
-- Individual stage calls accept `execution: "agent"` and default to `"direct"`. Agents inspect supplied materials through native tools and finish with `deliver` for prose or `commit` for structured output. They work without WASM. A sandbox adds `code_run` to lookup, record and dream.
+- Each stage runs as its role does in a tavern. The role and the model's tool support choose between one request and a loop, and `execution: "direct" | "agent"` overrides that for one call. Pass `roles: { settings, hats, card }` for role settings, prompt templates and card companions of your own. A tavern uses the roles configured there. Agents inspect supplied materials through native tools and finish with `deliver` for prose or `commit` for structured output. They work without WASM. A sandbox adds `code_run` to lookup, record and dream.
 - `quickjs-wasi` is needed **only** when you load `quickjs-wasi/quickjs.wasm` bytes into `@effect-tavern/sdk/sandbox` to run a card's `logic` or Code Mode; no other subpath bundles QuickJS.
 
 ## Where calls run and browser boundaries
@@ -127,7 +127,7 @@ const found = await memory.retrieve(anchor, {
   turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves (with no line, only judged entries and dormant notes)
   budget: { ceiling: 64_000 }, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
   input: { text: "Make camp by the ford." },
-  execution: "agent", // read entry bodies before choosing, as a story's lookup does by default; a stage call alone defaults to "direct"
+  // with a tool-capable model lookup reads entry bodies before choosing; `execution: "direct"` asks once
 })
 
 // 3. Compile the exact narrate prompt with world state, interlude facts, and retrieved context

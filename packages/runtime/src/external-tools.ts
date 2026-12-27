@@ -4,41 +4,30 @@ import type { ExternalTools, ForeignTool } from "./external-mcp.ts"
 import type { ExecutionPlan, FrozenPlan } from "./plan.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { type Context, Effect } from "effect"
+import { Effect } from "effect"
 import { DEFAULT_EXTERNAL_TOOL_EXEC_MS, DEFAULT_EXTERNAL_TOOL_IDLE_MS } from "./agent-core/budget.ts"
-import { authorizeAndAudit, type CallContext } from "./catalog/authorize.ts"
 import { untrustedForModel } from "./catalog/untrusted.ts"
 import { inlineToolRefs } from "./partial-json-schema.ts"
 
-/** A story mount is granted explicitly by the player. Chat calls pass through the live approval gate. */
-export const foreignLoopTool = (
-  f: ForeignTool,
-  lease: string,
-  chat?: Omit<CallContext, "callId" | "surface">,
-  services?: Context.Context<unknown>,
-): LoopTool => {
-  const title = f.server.name + " · " + (f.tool.title ?? f.tool.name)
-  return jsonTool({
-    description: untrustedForModel(title + " " + (f.tool.description ?? ""), 4096),
+/** An outside tool as a stage's loop calls it: the player's grant is its leave. Agent chat asks per call instead
+ *  (chat-agent-tools.ts). */
+export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
+  jsonTool({
+    description: untrustedForModel(
+      `${f.server.name} · ${f.tool.title ?? f.tool.name} ${f.tool.description ?? ""}`,
+      4096,
+    ),
     inputSchema: inlineToolRefs(f.tool.inputSchema),
     execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
     idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
-    execute: (input, { toolCallId, onUpdate }) => {
+    execute: (input, { onUpdate }) => {
       const work = Effect.suspend(() =>
         f.available && !f.available()
           ? Effect.fail({ code: "unavailable", message: "The external tool is no longer available." })
           : f.call(input, lease, onUpdate),
       )
-      const result = chat
-        ? authorizeAndAudit(
-            { name: `catalog.external.${f.wire}`, title, effects: f.server.trusted ? {} : { reachesOutside: true } },
-            { ...chat, surface: "chat", callId: toolCallId },
-            input,
-            work,
-          )
-        : work
       const detail = { serverId: f.server.id, tool: f.tool.name }
-      return (services ? Effect.provideContext(result, services) : result).pipe(
+      return work.pipe(
         Effect.match({
           onSuccess: ({ value, mediaHashes }): ToolResult => ({ ok: true, value, detail: { ...detail, mediaHashes } }),
           onFailure: ({ code, message }): ToolResult => ({
@@ -51,7 +40,6 @@ export const foreignLoopTool = (
       )
     },
   })
-}
 
 /** The most of one outside result the Narrator reads, in UTF-8 bytes. */
 const EVIDENCE_BYTES = 8 * 1024

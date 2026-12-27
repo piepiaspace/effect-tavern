@@ -46,7 +46,12 @@ const ports = catalogPorts(
   () => {
     throw new Error("these scenarios preview nothing")
   },
-  agentLibrary(data, false, () => true).roles.check,
+  agentLibrary(
+    data,
+    false,
+    () => true,
+    (id) => data.hats.get(id),
+  ).roles.check,
 ).writes!
 const seed = () => {
   data.providers.put(VENDOR)

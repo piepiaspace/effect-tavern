@@ -6,7 +6,8 @@ import { Schema, SchemaAST, type SchemaIssue, SchemaRepresentation } from "effec
 import { Card, LoreEntry } from "../card.ts"
 import { OffstageWire } from "../capabilities/compile-prompt.ts"
 import { EstablishedScene } from "../capabilities/record.ts"
-import { OffstageContext, StoryRows } from "../capabilities/prompt.ts"
+import { StoryRows } from "../capabilities/narrate-request.ts"
+import { OffstageContext } from "../capabilities/prompt.ts"
 import { NoteJson, TranscriptTurn } from "../capabilities/transcript.ts"
 import { Cond } from "../cond.ts"
 import { Fragment, Hat, HatEntry } from "../fragment.ts"
@@ -16,6 +17,7 @@ import { PromptRef, TextAttachment, TurnInput } from "../prompt-input.ts"
 import { PipelinePolicy } from "../plan.ts"
 import { Entry as LexiconEntry } from "../polish.ts"
 import { JsonPatchOp, StateSpec } from "../state.ts"
+import { RolesInput } from "../story-agents.ts"
 import { StorybookSpec } from "../storybook.ts"
 import { Catalog, Theater } from "../theater.ts"
 
@@ -30,6 +32,7 @@ const NOUNS: readonly (readonly [string, Schema.Top, "document" | "term"])[] = [
   ["LoreEntry", LoreEntry, "document"],
   ["Patch", JsonPatchOp, "term"],
   ["StateSpec", StateSpec, "document"],
+  ["Roles", RolesInput, "document"],
   ["Storybook", StorybookSpec, "document"],
   ["Pipeline", PipelinePolicy, "term"],
   ["Theater", Theater, "document"],

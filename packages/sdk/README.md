@@ -54,6 +54,27 @@ console.log({
 - Failures reject with a `CapabilityError` (`code`: `model-fault`, `no-model`, `rejected`, `sandbox-fault`, `unreachable`, etc.).
 - Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), and `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`).
 
+### Roles
+
+Each stage is worked by a role, as it is in a tavern: Narrator writes and polishes, Worldkeeper looks up, records, keeps notes and writes theaters. The role and the model's tool support decide between one request and a loop; `execution: "direct" | "agent"` overrides that for one call. Pass `roles` to run them with settings of your own:
+
+```ts
+const letter = await theater({
+  model,
+  theater: { id: "letter", text: "A letter she never sends.", agentRef: "scribe" },
+  mode: "demand",
+  scene: { kind: "prose", prose },
+  context: { state },
+  roles: {
+    settings: { "builtin:worldkeeper": { effort: "low" }, [`card:${card.id}:scribe`]: { userAdditions: "In verse." } },
+    hats, // the Hats those settings name
+    card: { id: card.id, agents: card.agents }, // the companions a theater's `agentRef` names
+  },
+})
+```
+
+`compileNarratePrompt` and `compileOffstagePrompt` take the same `roles`, and `createStorySession` takes its `settings` and `hats`. A tavern brings its own roles and ignores these; there, a theater names its card with `cardId`.
+
 ### Lookup leads
 
 `lookup` and `memory.retrieve` accept up to 200 ranked leads. Supply the full card so an agent can still search beyond the suggestions.
@@ -62,7 +83,6 @@ console.log({
 const found = await lookup({
   card,
   model,
-  execution: "agent",
   input: { text: "Who rescued Lee?" },
   leads: [
     { resourceId: "card:diver", evidence: { sourceId: "card:log", quote: "The diver rescued Lee." } },

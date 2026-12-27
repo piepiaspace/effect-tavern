@@ -1,7 +1,15 @@
 import { Schema } from "effect"
+import { CapabilityPack } from "../agents/definition.ts"
 import { defineOp } from "../catalog/op.ts"
+import { ExecutionMode } from "../plan.ts"
 import { narrateCompiler, offstageCompiler } from "./compile-prompt.ts"
 
+/** How the role that asks works: one request or a loop, what the loop may use, its effort when the role sets one. */
+const work = {
+  execution: Schema.optionalKey(ExecutionMode),
+  capabilities: Schema.optionalKey(Schema.Array(CapabilityPack)),
+  effort: Schema.optionalKey(Schema.String),
+}
 /** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
 const CompiledPromptJson = Schema.Struct({
   messages: Schema.Array(Schema.Json),
@@ -12,6 +20,7 @@ const CompiledPromptJson = Schema.Struct({
   tool: Schema.optionalKey(Schema.Json),
   wrap: Schema.optionalKey(Schema.Json),
   cache: Schema.optionalKey(Schema.Literal("off")),
+  ...work,
 })
 
 export const promptNarrateOp = /* @__PURE__ */ defineOp({
@@ -42,7 +51,10 @@ export const promptOffstageOp = /* @__PURE__ */ defineOp({
   output: Schema.Struct({
     slot: Schema.optionalKey(Schema.String),
     messages: Schema.Array(Schema.Json),
+    traces: Schema.optionalKey(Schema.Array(Schema.Json)),
+    omitted: Schema.optionalKey(Schema.Array(Schema.Json)),
     skipped: Schema.optionalKey(Schema.String),
+    ...work,
   }),
   effects: {},
   tier: "deferred",

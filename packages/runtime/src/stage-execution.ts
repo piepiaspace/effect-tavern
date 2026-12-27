@@ -1,6 +1,6 @@
 // A structured stage settles exactly once through AgentCore (Exploration -> Finalize Reserve). Its terminal tool
 // acknowledges the commit, never echoes the payload.
-import type { PreparedInvocation, Check } from "./agents/index.ts"
+import { loopBudget, type PreparedInvocation, type Check } from "./agents/index.ts"
 import { modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
@@ -18,26 +18,27 @@ import type { PromptDocument, DocumentProjection } from "./capabilities/prompt.t
 export type CommitCheck<T> = Check<T>
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 
-type StageInvocation = Pick<PreparedInvocation, "run" | "contract" | "capabilities" | "effort" | "hat" | "document">
+type StageInvocation = Pick<PreparedInvocation, "run" | "contract" | "capabilities" | keyof DocumentProjection>
 
-const stageBudget = ({ contract: { completion, budget } }: StageInvocation): ToolLoopBudget => ({
+const STAGE_BUDGET = {
   maxStepInputTokens: 131_072,
-  maxTotalInputTokens: budget.inputTokens ?? 524_288,
-  maxSteps: completion.kind === "json" ? (completion.exploration?.maxSteps ?? 4) : 4,
-  maxActiveComputeMs: budget.activeMs ?? 90_000,
-  maxTotalOutputTokens: budget.outputTokens ?? 8_192,
-})
+  maxTotalInputTokens: 524_288,
+  maxSteps: 4,
+  maxActiveComputeMs: 90_000,
+  maxTotalOutputTokens: 8_192,
+}
 
 export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
   readonly slot: ModelRouteSlot
   readonly invocation: StageInvocation
-  readonly messages: (model: Model, invocation?: DocumentProjection) => PromptDocument
+  readonly messages: (model: Model, invocation: DocumentProjection) => PromptDocument
   readonly tools: Readonly<Record<string, LoopTool>>
   readonly commitSchema: S
   readonly validateCommit: (decoded: S["Type"]) => CommitCheck<Out>
   readonly externalCommitted?: () => { readonly value: Out } | undefined
   readonly also?: { readonly tool: string; readonly when: (value: unknown) => boolean }
-  readonly budget?: ToolLoopBudget
+  /** What this stage gives a work that declares no budget, where it is not a foreground stage's. */
+  readonly defaults?: ToolLoopBudget
   readonly about?: CallAbout & { readonly resolved?: Model; readonly extraUsage?: () => Usage }
 }): Effect.Effect<Out, ModelFailure, ModelRouter> =>
   Effect.gen(function* () {
@@ -61,8 +62,8 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
       spec.slot === "lookup" && invocation.capabilities.has("external")
         ? (yield* ExternalStageToolsRef).lookup
         : undefined
-    const budget = { ...stageBudget(invocation), ...spec.budget }
-    const explorationSteps = Math.max(0, (budget.maxSteps ?? 4) - 1)
+    const budget = loopBudget(invocation.contract, { ...STAGE_BUDGET, ...spec.defaults })
+    const explorationSteps = budget.maxSteps - 1
     const outcome = yield* invocation.run(
       router.native(
         spec.slot,
@@ -76,7 +77,7 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
             ...(spec.also && { also: spec.also }),
           },
           budget,
-          call: { name: spec.slot, effort: invocation.effort },
+          call: { name: spec.slot },
         },
         spec.about,
       ),

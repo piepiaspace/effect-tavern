@@ -939,6 +939,8 @@ const en: Dict = {
       recall: "Step-by-step lookup",
       settlement: "Check changes while settling",
       memory: "Check sources while keeping notes",
+      revision: "Research while polishing",
+      inspect: "Check the story while writing theaters",
       workshop: "Cards and settings",
     },
     does: {
@@ -953,7 +955,6 @@ const en: Dict = {
       compile: "Compile card",
       sort: "Sort paragraphs",
       review: "Review card",
-      unroll: "Unroll old card",
       title: "Title",
       motifs: "Repeated motifs",
     },

@@ -4,7 +4,7 @@ import type { ResolvedAgents } from "../story-agents.ts"
 // default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
 // provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
 import type { LoopTool } from "@effect-tavern/provider/src/tools.ts"
-import type { Model } from "@effect-tavern/provider/src/call.ts"
+import type { CallOptions, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
@@ -63,9 +63,9 @@ export type ModelRouteSlot = Phase
 export type ModelFailure = ModelError | NoModel | ConnectionError
 
 type Calls = ReturnType<typeof callsFor>
-/** What a call reports of what it asked: the theater product it generates, the products asked, what ran it, the task. */
-/** What a call reports of what it asked; `task` the one off-stage job this runtime runs by name (the log keeps any). */
-export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode"> & {
+/** What a call reports of what it asked: the role that asked and its work, the theater product it generates, the products
+ *  asked, what ran it; `task` the one off-stage job this runtime runs by name (the log keeps any). */
+export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "agent" | "product" | "asks" | "mode"> & {
   readonly task?: "dream"
 }
 type ObjectSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
@@ -78,13 +78,8 @@ export class ModelRouter extends Context.Service<
   {
     readonly agents?: () => ResolvedAgents
     readonly cardId?: string
-    /** The task selects the binding. The slot remains the provider's call name. */
-    readonly modelFor: (
-      slot: ModelRouteSlot,
-      about?: CallAbout,
-      task?: string,
-      agentRef?: string,
-    ) => Effect.Effect<Model, NoModel | ConnectionError>
+    /** The role and work `about` names select the binding. The slot remains the provider's call name. */
+    readonly modelFor: (slot: ModelRouteSlot, about?: CallAbout) => Effect.Effect<Model, NoModel | ConnectionError>
     /** The decision model a slot's pre-checks run on, when one is bound. */
     readonly decision: (slot: ModelRouteSlot) => Effect.Effect<BoundDecision | undefined, ModelFailure>
     readonly hasDecision: () => boolean
@@ -97,6 +92,8 @@ export class ModelRouter extends Context.Service<
       messages: (model: Model) => PromptDocument,
       about?: CallAbout & {
         readonly resolved?: Model
+        /** What the work's budget says of one request. */
+        readonly call?: Pick<CallOptions, "timeout" | "maxOutputTokens">
         readonly validate?: (value: S["Type"]) => void
         readonly spoken?: boolean
       },
@@ -115,6 +112,7 @@ export class ModelRouter extends Context.Service<
         fallback?: string[]
       },
       options?: {
+        readonly agent?: CallAbout["agent"]
         readonly decided?: Decided
         readonly onUnsettled?: "escalate" | "skip"
         readonly onError?: (info: { readonly blocked: boolean; readonly error: string }) => void

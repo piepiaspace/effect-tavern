@@ -7,9 +7,8 @@ import {
 } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import * as Narrate from "@effect-tavern/runtime/src/capabilities/narrate.ts"
 import { Effect, Option, Queue, Result, Stream } from "effect"
-import { asking, run, type ModelCall } from "../asking.ts"
+import { askedOf, asking, run, type ModelCall } from "../asking.ts"
 import { doorStream, isTavern } from "../remote.ts"
-import { inputOf } from "../run.ts"
 
 /** What narrate writes from: a card under the player's rows, the scene's state, the history, what the turn reads. */
 export type NarrateInput = typeof Narrate.NarrateInput.Encoded
@@ -43,7 +42,7 @@ export const narrate = (input: NarrateInput & ModelCall): Effect.Effect<NarrateO
 export const narrateStream = (input: NarrateInput & ModelCall): Stream.Stream<NarrateFrame, CapabilityError> => {
   const { model } = input
   if (isTavern(model))
-    return doorStream<NarrateOutput, NarrateFrame>(model, Narrate.narrateOp.name, inputOf(input), input.cadence)
+    return doorStream<NarrateOutput, NarrateFrame>(model, Narrate.narrateOp.name, askedOf(input), input.cadence)
   return Stream.callback<NarrateFrame, CapabilityError>((queue) =>
     Effect.gen(function* () {
       const sink = {

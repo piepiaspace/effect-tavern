@@ -1,0 +1,318 @@
+// A role's contract drives its work: what it declares (its prompt's order, effort, budget, continuation, Hat) is what the
+// provider receives, and what ran is what the call and the frozen plan record.
+import { it } from "@effect/vitest"
+import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
+import { Effect, Exit, Stream } from "effect"
+import assert from "node:assert/strict"
+import {
+  BUILTIN_AGENTS,
+  cardAgents,
+  resolveAgents,
+  type AgentDefinition,
+  type AgentDelta,
+  type AgentDeltas,
+  type PromptPart,
+} from "../src/agents/index.ts"
+import { offstageCompiler } from "../src/capabilities/compile-prompt.ts"
+import { decodeCard } from "../src/card.ts"
+import type { Hat } from "../src/fragment.ts"
+import { HatId, type NodeId, ProductId, ProviderId } from "../src/ids.ts"
+import { textOf } from "../src/journal.ts"
+import { makeSession, outcome, type Event } from "../src/session.ts"
+import { createStarterPack } from "../src/starter-pack.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
+import { chat } from "./cards/index.ts"
+
+const [narrator, worldkeeper] = BUILTIN_AGENTS
+const NARRATOR = narrator.id
+const WORLDKEEPER = worldkeeper.id
+const state = {
+  schema: { type: "object", properties: { sail: { type: "string" } }, required: ["sail"] },
+  initial: { sail: "whole" },
+}
+const quiet = { lookup: false, polish: false, record: false, theater: false, offstage: false }
+const effortOf = (o: FakeCall) =>
+  (o.providerOptions as { compat?: { reasoningEffort?: string } } | undefined)?.compat?.reasoningEffort
+const said = (o: FakeCall) => o.prompt.map(fakeText)
+
+const play = (
+  o: {
+    card?: object
+    agents?: AgentDeltas
+    definitions?: readonly AgentDefinition[]
+    model?: Partial<Model>
+    hats?: readonly Hat[]
+    reply?: (o: FakeCall) => FakeReply
+  } = {},
+) => {
+  const sent: FakeCall[] = []
+  let roles = resolveAgents(o.agents ?? {}, o.definitions)
+  const events: Event[] = []
+  const card = decodeCard({ ...chat, pipeline: quiet, ...o.card })
+  const session = makeSession({
+    card,
+    rows: () => ({}),
+    agents: () => roles,
+    hat: (id) => o.hats?.find((h) => h.id === id),
+    model: () => ({
+      ...fake((call) => {
+        sent.push(call)
+        return o.reply?.(call) ?? defaultAnswer(readStage(call))
+      }),
+      provider: "relay",
+      ...o.model,
+    }),
+  })
+  const perform = (command: Parameters<typeof session.perform>[0]) =>
+    outcome(session.perform(command).pipe(Stream.tap((e) => Effect.sync(() => void events.push(e)))))
+  return { sent, events, session, perform, become: (next: typeof roles) => void (roles = next) }
+}
+const callsOf = (events: readonly Event[]) => events.flatMap((e) => (e.kind === "call" ? [e] : []))
+
+it.effect("a role with no effort of its own leaves the model's, in one request and in a loop alike", () =>
+  Effect.forEach(
+    [
+      { effort: undefined, expected: "high" },
+      { effort: "low" as const, expected: "low" },
+    ],
+    ({ effort, expected }) =>
+      Effect.gen(function* () {
+        const own: AgentDelta = effort ? { effort } : {}
+        const run = (loop: boolean) =>
+          Effect.gen(function* () {
+            const p = play({
+              card: { state, pipeline: { ...quiet, record: true } },
+              agents: { [NARRATOR]: { ...own, packs: { narrate: loop } }, [WORLDKEEPER]: own },
+              model: { effort: "high" },
+            })
+            const turn = yield* p.perform({ kind: "advance", input: { text: "The sail tore." } })
+            assert.equal(turn.frozenPlan?.narrate, loop ? "agent" : "direct")
+            assert.equal(turn.frozenPlan?.record, "agent")
+            assert.deepEqual([...new Set(p.sent.map(effortOf))], [expected])
+            assert.deepEqual([...new Set(callsOf(p.events).map((c) => c.agent?.effort))], [expected])
+          })
+        yield* run(false)
+        yield* run(true)
+      }),
+    { discard: true },
+  ),
+)
+
+const input = (slot: string): PromptPart => ({ kind: "input", slot })
+const withRecord = (parts: readonly PromptPart[]): readonly AgentDefinition[] =>
+  BUILTIN_AGENTS.map((d) =>
+    d.id === WORLDKEEPER
+      ? { ...d, works: { ...d.works, record: { ...d.works.record, packs: [], prompt: { parts } } } }
+      : d,
+  )
+
+it.effect("the declared parts decide the order a request goes out in, and an unknown one is refused before it", () =>
+  Effect.gen(function* () {
+    const card = { state, pipeline: { ...quiet, record: true } }
+    const agents = { [WORLDKEEPER]: { userAdditions: "Mind the rigging." } }
+    const run = (parts: readonly PromptPart[]) =>
+      Effect.gen(function* () {
+        const p = play({ card, agents, definitions: withRecord(parts) })
+        const turn = yield* p.perform({ kind: "advance", prose: "The sail tore." })
+        return { turn, sent: p.sent }
+      })
+    const swapped = yield* run([
+      { kind: "literal", role: "system", zone: "static", text: "Keep the log." },
+      input("scene"),
+      { kind: "additions" },
+      input("reference"),
+      input("task"),
+    ])
+    const [literal, scene, additions, reference, task] = said(swapped.sent[0])
+    assert.equal(literal, "Keep the log.")
+    assert.match(scene, /^<scene>\nThe sail tore\./)
+    assert.match(additions, /Mind the rigging\./)
+    assert.match(reference, /<state>/)
+    assert.ok(task)
+    const broken = yield* Effect.exit(run([input("scene"), input("weather"), input("task")]))
+    assert.match(String(broken), /has no "weather" to put in its prompt/)
+  }),
+)
+
+it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
+  Effect.gen(function* () {
+    const hat = (id: string): Hat => ({
+      id: HatId.make(id),
+      name: id,
+      review: { head: [{ role: "system", text: `Hat of ${id}.` }] },
+    })
+    const sent: FakeCall[] = []
+    const session = makeSession({
+      card: { ...chat, state: undefined, theaters: [] },
+      rows: () => ({ pack: { ...createStarterPack(), theaters: [], lexicon: [], polish: { echo: true } } }),
+      agents: () =>
+        resolveAgents({
+          [WORLDKEEPER]: { hat: { kind: "use", id: HatId.make("keeper") } },
+          "builtin:sweep": { hat: { kind: "use", id: HatId.make("sweep") } },
+        }),
+      hat,
+      decision: () => fakeDecision(() => ({})),
+      model: () =>
+        fake((o) => {
+          sent.push(o)
+          return readStage(o).phase === "direct"
+            ? { text: JSON.stringify({ motifs: ["metal light"] }) }
+            : { text: "Dusk." }
+        }),
+    })
+    const on = (parent: NodeId | null) =>
+      Effect.map(outcome(session.perform({ kind: "advance", parent, input: { text: "On." } })), (t) => t.id)
+    const third = yield* on(null).pipe(Effect.flatMap(on), Effect.flatMap(on))
+    yield* Stream.runDrain(session.prepareMotifs(third, () => true)!)
+    const told = said(sent.at(-1)!).join("\n")
+    assert.match(told, /Hat of keeper\./)
+    assert.doesNotMatch(told, /Hat of sweep\./)
+  }),
+)
+
+it.effect("the output budget and the continuations a role declares are the ones its calls run under", () =>
+  Effect.gen(function* () {
+    const prose = (attempts?: number) =>
+      BUILTIN_AGENTS.map((d) =>
+        d.id === NARRATOR
+          ? {
+              ...d,
+              works: {
+                ...d.works,
+                narrate: {
+                  ...d.works.narrate,
+                  budget: { outputTokens: 321 },
+                  completion: { kind: "prose" as const, ...(attempts && { continuation: { attempts } }) },
+                },
+              },
+            }
+          : d,
+      )
+    const run = (attempts: number | undefined, asked: number) =>
+      Effect.gen(function* () {
+        const p = play({
+          definitions: prose(attempts),
+          model: { prefill: true },
+          reply: () => ({ text: "Rain", cut: true }),
+        })
+        const turn = yield* p.perform({ kind: "advance", input: { text: "On." } })
+        assert.equal(p.sent.length, asked)
+        assert.equal(textOf(turn.reply), "Rain".repeat(asked))
+        assert.deepEqual([...new Set(p.sent.map((o) => o.maxOutputTokens))], [321])
+      })
+    yield* run(undefined, 1)
+    yield* run(1, 2)
+    yield* run(3, 4)
+  }),
+)
+
+const arbiter: AgentDefinition = {
+  ...worldkeeper,
+  id: "arbiter",
+  name: "Arbiter",
+  follows: WORLDKEEPER,
+  capabilities: [{ id: "look", label: "Look", enabled: "default", capabilities: [{ kind: "state" }] }],
+  works: {
+    product: {
+      prompt: {
+        parts: [
+          { kind: "literal", role: "system", zone: "static", text: "Only the witness may speak." },
+          input("scene"),
+          { kind: "additions" },
+          input("task"),
+        ],
+      },
+      packs: ["look"],
+      completion: { kind: "json", exploration: { maxSteps: 2 } },
+      cadence: "oneshot",
+      budget: {},
+    },
+  },
+}
+
+it("a companion is refused for what no product request could honour", () => {
+  const { product } = arbiter.works
+  const of = (over: object, more: object = {}) => ({
+    ...chat,
+    agents: [{ ...arbiter, ...more, works: { product: { ...product, ...over } } }],
+  })
+  const parts = (...extra: PromptPart[]) => ({ prompt: { parts: [...product.prompt.parts, ...extra] } })
+  assert.throws(() => decodeCard(of({ completion: { kind: "json", schema: { kind: "question" } } })))
+  assert.throws(() => decodeCard(of({ completion: { kind: "prose" } })), /json/)
+  assert.throws(() => decodeCard(of(parts(input("fiction")))), /has no "fiction"/)
+  assert.throws(() => decodeCard(of(parts({ kind: "hat", slot: "tail" }))), /cannot wear/)
+  assert.throws(() => decodeCard(of(parts({ kind: "delivery" }))), /has no delivery/)
+  assert.throws(() => decodeCard(of({ prompt: { parts: [input("scene")] } })), /never asks/)
+  assert.throws(() => decodeCard({ ...chat, agents: [{ ...arbiter, works: { rule: product } }] }), /cannot do "rule"/)
+  assert.ok(decodeCard(of({})))
+})
+
+it.effect("a companion's product runs in the form its turn froze, and is compiled offline as it was asked", () =>
+  Effect.gen(function* () {
+    const card = {
+      state,
+      agents: [arbiter],
+      theaters: [
+        { id: "witness", text: "A witness statement.", agentRef: "arbiter" },
+        { id: "aside", text: "A quiet aside." },
+      ],
+      pipeline: { ...quiet, theater: true },
+    }
+    const id = `card:${chat.id}:arbiter`
+    const settings = { [id]: { userAdditions: "In verse.", effort: "low" as const } }
+    const definitions = [...BUILTIN_AGENTS, ...cardAgents(chat.id, [arbiter])]
+    let refuse = false
+    const p = play({
+      card,
+      agents: settings,
+      definitions,
+      reply: (o) =>
+        said(o).join().includes("Only the witness")
+          ? o.tools?.length
+            ? { text: "", toolCalls: [{ name: "commit", input: { witness: "I saw it." } }] }
+            : { text: JSON.stringify({ witness: "I saw it." }) }
+          : readStage(o).phase === "narrate"
+            ? { text: refuse ? "" : "It held." }
+            : { text: JSON.stringify({ aside: "Hush." }) },
+    })
+    const turn = yield* p.perform({ kind: "advance", prose: "The sail tore." })
+    assert.deepEqual(turn.theaters, { witness: "I saw it.", aside: "Hush." })
+    assert.deepEqual([turn.frozenPlan?.theater, turn.frozenPlan?.products], ["direct", { witness: "agent" }])
+    const ran = callsOf(p.events).find((c) => c.product === "witness")!
+    assert.equal(ran.execution, "agent")
+    assert.deepEqual(ran.agent, { id, work: "product", provider: ProviderId.make("relay"), effort: "low" })
+    const live = p.sent.find((o) => said(o).join().includes("Only the witness"))!
+
+    const compiled = yield* offstageCompiler.run({
+      stage: "theater",
+      input: {
+        theater: { id: ProductId.make("witness"), text: "A witness statement.", agentRef: "arbiter" },
+        mode: "auto",
+        scene: { kind: "prose", prose: "The sail tore." },
+        context: { state: state.initial },
+      },
+      roles: { settings, card: { id: chat.id, agents: [arbiter] } },
+    })
+    assert.deepEqual(
+      compiled.messages.map((m) => m.content),
+      said(live),
+    )
+    assert.deepEqual([compiled.execution, compiled.effort], ["agent", "low"])
+
+    // the role is direct from here on: a turn that froze its plan before keeps the form it froze
+    refuse = true
+    const cut = yield* Effect.exit(p.perform({ kind: "advance", input: { text: "On." } }))
+    assert.ok(Exit.isFailure(cut))
+    const failed = p.session.log.head!
+    p.become(resolveAgents({ [id]: { packs: { look: false } } }, definitions))
+    refuse = false
+    const formOf = (events: readonly Event[]) => callsOf(events).find((c) => c.product === "witness")?.execution
+    p.events.length = 0
+    yield* p.perform({ kind: "runStage", node: failed, stage: "narrate" })
+    assert.equal(formOf(p.events), "agent")
+    p.events.length = 0
+    const next = yield* p.perform({ kind: "advance", input: { text: "On." } })
+    assert.deepEqual([next.frozenPlan?.products, formOf(p.events)], [{ witness: "direct" }, undefined])
+  }),
+)

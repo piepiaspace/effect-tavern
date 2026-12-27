@@ -79,8 +79,8 @@ describe("catalog doors", () => {
       const offstageAlone = yield* inspect({ names: ["prompt.offstage"] })
       expect(offstageAlone.operations[0].input).toMatch(/recentProse.*Echo needs at least 3 nonempty scenes/)
       expect(size(narrateAlone)).toBeLessThan(3_000)
-      expect(size(offstageAlone)).toBeLessThan(5_000)
-      for (const noun of ["Card", "StateSpec", "Storybook"]) {
+      expect(size(offstageAlone)).toBeLessThan(5_500)
+      for (const noun of ["Card", "StateSpec", "Storybook", "Roles"]) {
         expect(all.documents!.filter((d) => d === noun)).toHaveLength(1)
         expect(all.types).not.toContain(`type ${noun} = `)
       }
@@ -173,7 +173,7 @@ describe("catalog doors", () => {
       for (const ref of JSON.stringify(out).match(/#\/\$defs\/[^"]+/g) ?? [])
         expect(out.$defs, ref).toHaveProperty(ref.slice(8))
       const mixed = yield* inspect({ names: ["prompt.narrate", "Hat", "TurnInput"] })
-      expect(mixed.documents).toEqual(["Card", "Rows"])
+      expect(mixed.documents).toEqual(["Card", "Rows", "Roles"])
       expect(mixed.types).toContain("type HatEntry = ")
       expect(mixed.types!.split("type TurnInput = ")).toHaveLength(2)
     }),

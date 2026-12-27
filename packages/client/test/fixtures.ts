@@ -4,7 +4,7 @@ import {
   type AgentDelta,
   type AgentDeltas,
   BUILTIN_AGENTS,
-  projectInstructions,
+  openHandle,
   type ResolvedAgent,
   resolveAgents,
 } from "@effect-tavern/runtime/src/agents/index.ts"
@@ -116,7 +116,7 @@ export const rolesHost = (
       if (!id || !role) return undefined
       if (told) {
         const work = new URLSearchParams(query).get("work") ?? Object.keys(role.definition.works)[0]
-        return Response.json(projectInstructions(role, work, undefined, pages))
+        return Response.json(openHandle(role).prepare(work, { pages }).instructions)
       }
       if (method !== "PUT") return Response.json(role)
       const { delta, rev } = JSON.parse(body ?? "{}") as { delta: AgentDelta; rev?: string }

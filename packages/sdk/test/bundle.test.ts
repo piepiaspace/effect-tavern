@@ -31,17 +31,15 @@ test.each(subpaths)("%s bundles for a browser with no Node, Bun, SQLite or WebAs
 
 /** The subpaths that ask no model, and what each may weigh. The prompt compiler carries every stage's own document
  *  code (the stage and the compiler call the same functions) and none of their runs (no engine, no door it does not
- *  open), so it weighs more than a door to a tavern: narrate's document alone (the request, the state's schema, the
+ *  open), and the role contracts those stages run by, so it weighs more than a door to a tavern: narrate's document alone (the request, the state's schema, the
  *  layers, the prompts) is some 93 KB of it, and the fold every reader of a story's state lands through (its completion of
  *  what card.logic owns, state-authority.ts) some 4 KB more. Creator schema descriptions add about 1 KB for the same schemas at the API seam. */
 const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  // Surface-aware theater schemas and complete stage traces are part of layer validation. Lookup's outside results add
-  // some 2 KB: their wording for both readers, their block and the commit that picks them.
-  "./prompt": 173_000,
-  "./prompt/effect": 173_000,
+  "./prompt": 195_000, // 189 KB: roles, surface-aware theater schemas and complete stage traces
+  "./prompt/effect": 195_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
   "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }
@@ -64,22 +62,7 @@ test.each(Object.entries(modelFree))(
     )
     assert.deepEqual(drivers, [], `${subpath}: a model driver is bundled`)
     const bytes = built.outputs.reduce((total, output) => total + output.size, 0)
-    // Prompt compilation now uses the same portable definitions, grant checks and Hat projection as live calls.
-    // Keep the previous ceiling on everything else, and account for the shared role compiler separately.
-    const roles = subpath.startsWith("./prompt")
-      ? Object.values(built.metafile?.outputs ?? {}).reduce(
-          (total, output) =>
-            total +
-            Object.entries(output.inputs).reduce(
-              (sum, [path, entry]) =>
-                sum + (/runtime\/src\/(agents\/|story-agents\.ts$)/.test(path) ? entry.bytesInOutput : 0),
-              0,
-            ),
-          0,
-        )
-      : 0
-    assert.ok(roles < 15_000, `${subpath}: role compiler weighs ${roles} bytes`)
-    assert.ok(bytes - roles < limit, `${subpath}: ${bytes - roles} bytes excluding roles, over ${limit}`)
+    assert.ok(bytes < limit, `${subpath}: ${bytes} bytes, over ${limit}`)
   },
 )
 

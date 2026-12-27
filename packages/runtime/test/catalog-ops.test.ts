@@ -332,6 +332,9 @@ describe("an incident", () => {
       "usage",
       "wrap",
     ])
+    // a call stored before calls recorded who asked says so, and guesses no route or hat
+    const old = freezeIncident({ call: failed })
+    expect([old.request.agent, old.route, old.hat]).toEqual(["unknown", undefined, undefined])
     expect(request).toMatchObject({ phase: "chat", wrap: false, messageCount: 3, toolNames: ["narrative"] })
     const text = JSON.stringify(evidence)
     for (const kept of ["STORY", "more story", "thinking", "zzzz", "yyyy", "<system>"]) expect(text).not.toContain(kept)
@@ -492,6 +495,7 @@ describe("the workshop", () => {
         format: "anthropic",
         hat: { id: "relay", name: "Relay" },
         deliver: "tool",
+        execution: "direct",
         toolChoice: "force",
       })
       // under the hat's wrap the request is the hat's one line, and the scene is the delivery tool's description

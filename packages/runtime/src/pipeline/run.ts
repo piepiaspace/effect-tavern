@@ -51,13 +51,13 @@ export const pipelineFor = (
   const contextEngine = createContextEngine({
     compiledState: A.prepared.state,
     settleTurn: derived.settleTurn,
-    ask: offstageOver(A, calls.hatOf),
+    ask: offstageOver(A),
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const { freeze, withExternal } = stageMounts(runtime.external)
-  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, { ...runtime, freeze })
+  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, { ...runtime, freeze, models })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
   const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf, withExternal)
@@ -231,7 +231,7 @@ export const pipelineFor = (
               signal,
               nodeId,
               "theater",
-              theaters(emit, signal, nodeId, work.theaters, work, node, { gated: true, execution: gates.theater }),
+              theaters(emit, signal, nodeId, work.theaters, work, node, { gated: true, forms: gates }),
             ).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
@@ -413,15 +413,14 @@ export const pipelineFor = (
           return run((emit) =>
             Effect.gen(function* () {
               const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
-              if (a.product === undefined)
-                return yield* theatersAgain(emit, signal, a.node, work, planAt(a.node).theater)
+              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work, planAt(a.node))
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
               const g = yield* guard(
                 signal,
                 a.node,
                 "theater",
-                theater(emit, signal, p, scene.established(t)!, work, "demand", t, planAt(a.node).theater),
+                theater(emit, signal, p, scene.established(t)!, work, "demand", t, planAt(a.node)),
               )
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))
