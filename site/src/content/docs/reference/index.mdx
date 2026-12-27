@@ -98,7 +98,7 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 | `tavern story show <id>` | Shows its timeline and prose |
 | `tavern story do <id> <json>` | Executes a structured story command (such as `advance`, `act`, or `checkout`) |
 | `tavern story export <id> --format md` | Exports Markdown, or `json` |
-| `tavern story policy <id> [stage=direct\|agent\|off\|card ...]` | Show effective modes and sources or set a story override. Use `on`, `off` or `card` for `offstage`. Example command `tavern story policy 1 narrate=agent` |
+| `tavern story policy <id> [stage=on\|off\|card ...]` | Show each stage's policy and source. Use `tavern story policy 1 dream=off` to stop dreams or `dream=card` to follow the card again |
 | `tavern story pack <id> [pack]` | Shows the story's writing pack or changes it. Use `--none` for no pack |
 | `tavern budget [tokens\|none\|default]` | Shows the recent transcript's ceiling every story reads under, or sets it for all of them |
 | `tavern story window <id>` | Shows the recent transcript the story's next turn reads: the ceiling, where it cuts the story, and how many earlier turns that turn does not read |
@@ -131,6 +131,8 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/attach`, `/stop [run]`, `/quit` | Reconnects to a running turn, stops generation (the run named by its `[run …]` line, or whatever runs now) or exits |
 
 ## Free chat and MCP
+
+Run `tavern agent list` to see roles and models, then `tavern agent show builtin:author --work chat` to inspect Tavern Author's settings and chat instructions. The command `tavern agent set <id> '<delta-json>' --rev <revision>` replaces all overrides for the role. Keep unrelated fields in the `delta` returned by `show` and pass the `revision` from the same read.
 
 Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
 

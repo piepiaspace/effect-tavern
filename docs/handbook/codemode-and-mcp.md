@@ -93,3 +93,9 @@ Pass the resulting `{ state, events, activeKnots }` as `scene` to `prompt.previe
 - **`tavern://cards/{id}` (`application/json`, `private`):** Shelf card JSON (use `cards.read` when `revision` or a `draft` is needed).
 - **`tavern://docs/{+id}` (`text/markdown`, `public`):** Whole handbook and card-author pages (keep slashes, e.g., `tavern://docs/handbook/runtime` or `tavern://docs/skill/card-author`); use `docs.search` + `docs.read` for sections and `nextOffset` (`12,000` chars/page). Story and chat transcripts are private and never listed.
 - **Outside approval:** Calls whose `ScopePreset` asks the player resolve three ways: modern eliciting clients receive `resultType: "input_required"` with a 10-minute HMAC-sealed `requestState` bound to `(principal, callDigest)`; legacy eliciting clients receive `elicitation/create`; other callers prompt the live GUI approval desk (`outside-live.ts`) and fail closed when nobody is present.
+
+## External tools on agent roles
+
+Configure a server and refresh its listing in MCP settings. In Agent settings, grant individual tools to Tavern Author or to Worldkeeper for lookup. Each grant names a server and the exact original tool names. Refreshing a listing never authorizes new tools. The global disabled list still applies.
+
+A suspended call keeps its original tool definitions. Each execution checks the live grant again. Revoking a tool blocks its pending call, and granting another tool only affects a future run. Story and conversation settings cannot attach servers. The upgrade discards earlier local mounts, so the player must grant each needed tool explicitly.

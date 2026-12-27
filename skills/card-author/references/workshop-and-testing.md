@@ -30,7 +30,7 @@ Workflow: `unroll` → pick skeleton (`card init`, `examples/starter.yaml` for c
 
 ## 2. Workshop CLI (`compile` / `sort` / `review`)
 
-Workshop commands route through `routing.stages.author` (falling back to `routing.default` / `MODEL`) against an auto-discovered local server or `--server <url>`. Check `<subcommand> --help` for flags.
+Workshop commands route through Tavern Author (following Narrator unless bound separately) against an auto-discovered local server or `--server <url>`. Check `<subcommand> --help` for flags.
 
 - `tavern card compile <card> --select <path> --intent "<text>" -o <out>` — compiles selected mechanics into `state`, `over`, bindings, and empty prose slots (`logic` stays hand-authored). Runs `<card>.scenario.yaml` regression automatically when mechanics change.
 - `tavern card sort <card> <notes.md> -o <out>` — moves whole paragraphs verbatim into `fiction`, `greetings`, or `lore` slots.

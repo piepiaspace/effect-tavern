@@ -13,12 +13,16 @@ Settings, packs, hats, and cards belong to the person using the library. The wri
 
 Shared assets (`pack`, `hat`, `persona`, `provider`) affect every story using them on its next turn. Check `config.read({})` for blast radius before proposing an edit, and leave judgments of voice to the writer.
 
+## Player grants
+
+Only the player can change a role's permission or external tool allowlist. Catalog edits, including undo, preserve these fields even under admin authority. The Agent settings page and `tavern agent set` share the same revision check. Read the complete delta before replacing it.
+
 ## Settings transaction (`config.read → config.propose → config.apply`)
 
-Writable kinds: `routing` (singleton `id: "routing"`), `provider`, `hat`, `pack`, `persona`.
+Writable kinds: `agent` (qualified role ID, e.g. `builtin:narrator`), `provider`, `hat`, `pack`, `persona`.
 
-1. **Read (`config.read`).** `config.read({})` returns the full `routing` object and `{ kind, id, name, revision }` for every provider, hat, pack, and persona. `config.read({ ids: [...] })` loads complete `value` faces (and provider `facts`) at their current `revision`.
-2. **Preview (`config.propose`).** Pass `{ target: { kind, id }, revision, set, summary }` with a plain one-line reason. `config.propose` validates schema and cross-references (such as routed model IDs and hat tool names) and returns `{ problems, changes, proposal? }` without writing. Stale revisions, validation errors, or empty diffs return no `proposal`.
+1. **Read (`config.read`).** `config.read({})` returns `{ kind, id, name, revision }` for every agent, provider, hat, pack, and persona. `config.read({ ids: [...] })` loads complete `value` faces (and provider `facts`) at their current `revision`.
+2. **Preview (`config.propose`).** Pass `{ target: { kind, id }, revision, set, summary }` with a plain one-line reason. `config.propose` validates schema and cross-references (such as role model IDs and hat tool names) and returns `{ problems, changes, proposal? }` without writing. Stale revisions, validation errors, or empty diffs return no `proposal`.
 3. **Apply (`config.apply`).** When the player wants the change, pass `proposal` **unchanged** as the full input to `config.apply`. The host rechecks `expect === currentRevision` under the player's scope, commits the target and `before`/`after` blobs atomically, and returns a `MutationReceipt` (`RECEIPTS_PER_TARGET = 32`).
 4. **Errors:**
    - `conflict`: Target changed since `revision`; reread via `config.read`, check what changed, and propose again.

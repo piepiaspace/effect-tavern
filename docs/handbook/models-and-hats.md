@@ -1,5 +1,5 @@
 ---
-title: Format-first providers, routing and hats
+title: Format-first providers, roles and hats
 description: Decoupled Provider, WireFormat, model capabilities and Hats; thin AI SDK orchestration, prefix caching, DecisionModel and Polish.
 ---
 
@@ -27,21 +27,20 @@ Model-level capability overrides take precedence over format defaults. Never gue
 - `structured`: Transport for `direct` structured outputs—native JSON Schema (`"schema"`), forced tool (`"tool"`), or JSON object mode with prompt schema (`"json"`).
 - `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits one continuation pass when `direct` text narration stops on `finishReason: "length"`.
 
-## Stage routing vs execution mode
+## Agent roles and model inheritance
 
-`Routing` selects model connections independently of `PipelinePolicy` (`direct` vs `agent` in `handbook/runtime`). A stage runs on its own `routing.stages[phase]`, else on what its tier follows:
+Set the model for a role in Settings → Agent or use `tavern agent list`, `tavern agent show builtin:author` and `tavern agent set <id> '<delta-json>'`. Set replaces the complete override. Preserve unrelated fields and pass the revision from show with `--rev` when editing an earlier read.
 
-- Writing (`narrate`, `polish`, `author`) follows `routing.default`.
-- Background (`lookup`, `record`, `direct`) follows `routing.secondary`, or `routing.default` while no secondary is set. Free chats run on `routing.default` and are titled by `routing.secondary`, with the same fallback.
-- Hats follow the same tiers: writing stages wear `routing.hat`; background stages wear `routing.secondaryHat` (absent: `routing.hat`; `null`: bare). `routing.stageHats[phase]` stands over either while `routing.stages` is present.
-- Shared routes: `theater` uses `record`; background `dream` and motifs use `direct`.
-- Connections resolve live at each request; `FrozenPlan` stays fixed on the turn node.
+- Narrator owns prose and polish and supplies the root model.
+- Worldkeeper follows Narrator for lookup, record, dream and side products with no explicit `agentRef`.
+- Tavern Author follows Narrator for Agent chat, workshop and diagnostics. A conversation can override the model. Playground uses a bare model with its own optional Hat and no tools.
+- Sweep follows Worldkeeper for titles and motifs. The dedicated decision service remains independent.
+- A role can bind its own model and effort. A new request reads current settings. An existing turn keeps its frozen execution plan.
 
-## `Hat`: continuation shell (`Direct` mode only)
+## Hat and continuation framing
 
-`Hat` isolates wire-level continuation framing from card prose and writing packs. Bound on `Routing.hat` (with `Routing.secondaryHat` for the secondary model and `Routing.stageHats[phase]` per phase, either `null` for bare), it belongs strictly to the player's connection setup.
+The player selects a Hat on a role. `hat: { kind: "use", id }` selects a specific template and `hat: { kind: "none" }` clears inherited framing. Direct narration supports prefill and tool delivery. Narration with a tool loop keeps only compatible Hat material. Preview applies the same projection as a live request.
 
-- **`Hat` and `Agent` never mix:** Any stage in `direct` mode wears its `Hat`: the `narrate.*` slots on `narrate`, `review.head` on every other stage and on card authoring. `agent` stages skip `Hat` and finish through native `deliver({ text })` or `commit`.
 - **Five slots:**
   - `narrate.lead` — First in the request, before harness framing.
   - `narrate.head` — After `<standing_context>` and card `fiction`, before the head cache breakpoint and `transcript`.
@@ -68,7 +67,7 @@ Static framing (`<standing_context>`, `fiction`, `narrate.head`) sits at the hea
 
 - It calls a dedicated probability service through the Google, OpenAI, or TypeSafe driver. The configuration names its `driver`, `model`, optional `url`, vault `secret`, `proxy`, and custom `headers`, with `enabled` controlling whether it runs. Settings keep this connection separate from stage models and test it with a real judgment request.
 - Lookup sends each entry's title and summary alongside the relevance question. A custom `judge` replaces that question while preserving the entry's identity. With player input, the most recent scene supplies reference context. Request-size limits, uncertain answers, cooldowns, or decision failures hand the same accessible candidates to the `lookup` language model.
-- Upgrading removes saved LLM decision targets and drops the old `mode` field from dedicated configurations. Existing language-model connections and stage routing stay in place.
+- Upgrading removes saved LLM decision targets and drops the old `mode` field from dedicated configurations. The upgrade preserves language-model connections.
 - **Cooldown (`backoff:blocked`):** On full-text decision probes, a block halts further full-text probes on that turn. Two consecutive blocked marks on the same `(branch, connection)` start a 5-turn session cooldown; a passing probe or connection switch resets the streak. Explicit capability calls ignore ancestor cooldowns.
 - **Conservative fallback:** Unsettled `lookup` passes fall through to the stage `lookup` model; `theater.judge` skips nothing without a clear verdict; `cue` diverts hold the current knot without a positive verdict while pure `when` diverts still settle.
 

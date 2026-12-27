@@ -8,7 +8,7 @@ description: Frozen incident evidence, preflight ProtocolConflict codes, upstrea
 Trust in diagnosis comes from separating what was recorded from what is inferred, and admitting plainly where the record stops:
 
 1. **Frozen failure snapshot (`IncidentEvidence` / `FiledCall`).** Opening a diagnostic chat on a failed story or chat turn freezes `RequestShape`, `RouteFacts`, and `HatFacts` from that exact call (`freezeIncident`), omitting all message prose and secrets while sanitizing upstream error text through `untrustedForModel`.
-2. **Current settings (`config.read` / `prompt.preview`).** Live routing, capabilities, hats, packs, and cards may have changed since the failure. Diff `diagnostics.incident` against `config.read` before attributing a bug to live settings.
+2. **Current settings (`config.read` / `prompt.preview`).** Live agent bindings, capabilities, hats, packs, and cards may have changed since the failure. Diff `diagnostics.incident` against `config.read` before attributing a bug to live settings.
 3. **Structural boundary.** `diagnostics.messages` reports `index`, `role`, `chars`, and non-plain `parts` (`reasoning`, `tool-call:<name>`, `tool-result:<name>`, `image`)—never message prose or tool-call IDs. Prove wire and role defects from structure; when an answer depends on unseen prose, say what remains unknown rather than guessing.
 
 When a turn _succeeded_ but missed an earlier story detail, check context delivery first (`handbook/context-engine` for transcript `Budget` cuts, `boundary: true` resets, and dormant notes) before changing models or hats.
@@ -54,6 +54,6 @@ When a turn _succeeded_ but missed an earlier story detail, check context delive
 
 Check schemas with `catalog.inspect` and test one variable at a time:
 
-- **`prompt.preview`:** Compiles `narrate` for a shelf `card` or `draft` under live `routing`, `hat`, `pack`, and `persona`. Pass an `opening` index (default `0`) or `scene: { state, events, activeKnots, history? }` from `world.act`. Returns wire `messages`, `tool` definition, token counts (`ceiling` vs total), omissions, wire errors, and lint diagnostics without running `lookup`.
+- **`prompt.preview`:** Compiles `narrate` for a shelf `card` or `draft` under the live Narrator model, `hat`, `pack`, and `persona`. Pass an `opening` index (default `0`) or `scene: { state, events, activeKnots, history? }` from `world.act`. Returns wire `messages`, `tool` definition, token counts (`ceiling` vs total), omissions, wire errors, and lint diagnostics without running `lookup`.
 - **`prompt.narrate` (`code.run` / capability door):** Hermetic `narrate` compiler taking full `card` JSON, `input.text`, `history`, `hat`, and `wire` flags independently of live routing.
 - **`prompt.offstage` (`code.run` / capability door):** Hermetic compiler for `lookup`, `polish`, `record`, `theater`, or `dream`, returning `{ slot, messages }` or `{ messages: [], skipped }` (runs without a live `DecisionModel`).

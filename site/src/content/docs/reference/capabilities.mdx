@@ -23,9 +23,9 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `divert` | Where a storybook goes after a scene | Decision model, for cues only |
 | `docs.search`, `docs.read`, `docs.list` | Search the English internal handbook and card-author guide and read by section | None |
 | `cards.validate` | Check a whole card's schema, rules, initial world, code and lint findings. When logic compiles, `exports` lists its functions. Views never run during validation | None |
-| `prompt.preview` | Preview the narrate request at the opening or a given `scene` by `card` or `draft` ID under the player's routing, hat and wire format. The result includes the source of each `pack` and `persona` selection and the estimated request `size` in tokens. The transcript ceiling applies only to recent history | None |
-| `config.read` | Pass `{}` for the full routing and an index of providers, hats, packs and personas with revisions. Pass a nonempty `ids` array for just those settings in full, including a provider's models. Keys, header values and proxy addresses stay private | None |
-| `config.propose`, `config.apply` | A change of the routing, a hat, a provider (never its key), a pack or a persona: worked out as a diff with one line on why, then made under a receipt | None |
+| `prompt.preview` | Preview the narrate request at the opening or a given `scene` by `card` or `draft` ID using Narrator's model, hat and wire format. The result includes the source of each `pack` and `persona` selection and the estimated request `size` in tokens. The transcript ceiling applies only to recent history | None |
+| `config.read` | Pass `{}` for an index of roles, providers, hats, packs and personas with revisions. Pass a nonempty `ids` array for just those settings in full, including a provider's models. Keys, header values and proxy addresses stay private | None |
+| `config.propose`, `config.apply` | Preview changes to a role, hat, provider (excluding its key), pack or persona. Give a reason and apply the diff for a receipt. Only the player can change role permissions and external tool grants | None |
 | `receipts.list`, `receipts.undo` | The writes left with a receipt, each with what it changed; one put back | None |
 | `cards.list`, `cards.read` | List the shelf and recent drafts (in chat, this conversation's drafts). Shelf entries list logic functions in `exports`. Older entries may omit it. Check the full card with `cards.validate` to find out. Read a shelved card with its revision by `card` ID or a draft as written by `draft` ID | None |
 | `cards.draft`, `cards.discard` | Check and save a new card or an edit as a draft for the workshop. Its author can revise or withdraw an unopened draft in the same conversation | None |
@@ -49,7 +49,7 @@ Choose either `scene` or `opening`. Supply the full `scene.state` and optionally
 
 Send the input to `POST /api/capabilities/<name>` on a running tavern. The answer is the output as JSON. `narrate` answers with server-sent events instead: `delta` events as the prose is written, then one `output` (or `error`), then `end`.
 
-A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs`, `cards`, `config` and `receipts` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
+A call uses the model of the role responsible for that task by default. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs`, `cards`, `config` and `receipts` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
 
 Closing the connection stops the call, along with its model request.
 
@@ -71,7 +71,7 @@ Any program can call, as long as it is not a web page. In a browser, only the ta
 
 A write names the revision it read the setting at, and each place it changes with what it found there. A setting that has changed since is a `conflict`; nothing is overwritten. The tavern keeps the setting as it was and as it became, and leaves a receipt.
 
-`GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=routing`. `POST /api/receipts/<id>/undo` takes the write back out and keeps what you changed elsewhere in the setting since. If a later edit changed the same place, the undo is refused and your edit stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
+`GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=agent/builtin:narrator`. `POST /api/receipts/<id>/undo` takes the write back out and keeps what you changed elsewhere in the setting since. If a later edit changed the same place, the undo is refused and your edit stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
 
 Settings and draft edits address the same snapshot throughout a batch. Select array entries by ID or index and append in order with `/-`. The host rejects duplicate locations and overlapping parent and child paths.
 
