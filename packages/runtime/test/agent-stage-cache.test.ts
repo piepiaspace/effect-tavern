@@ -10,6 +10,7 @@ import { bind } from "@effect-tavern/provider/src/connection.ts"
 import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { anthropicCacheDouble, blocksOf, breakpointsOf } from "../../provider/test/anthropic-cache-double.ts"
 import { providerStep, runAgent, type AgentEvent } from "../src/agent-core/index.ts"
+import { openHandle, resolveAgents, type PreparedInvocation } from "../src/agents/index.ts"
 import { agentTools } from "../src/pipeline/agent-call.ts"
 
 const STEPS = 8
@@ -23,7 +24,7 @@ const document: Message[] = [
   { role: "user", content: "<input>Look around.</input>\n\nProbe what you need, then finish." },
 ]
 
-const runLoop = (cadence: CallCadence, cache?: CacheMode) => {
+const runLoop = (cadence: CallCadence, cache?: CacheMode, invocation?: PreparedInvocation) => {
   const wire = anthropicCacheDouble((_body, i) => ({
     content: [
       i < STEPS - 1
@@ -72,7 +73,7 @@ const runLoop = (cadence: CallCadence, cache?: CacheMode) => {
       onEvent: (event) => {
         if (event.kind === "step-end") stepEnds.push(event)
       },
-    }).pipe(Effect.provideService(CallCadenceRef, cadence)),
+    }).pipe((loop) => (invocation ? invocation.run(loop) : loop), Effect.provideService(CallCadenceRef, cadence)),
   ).then((out) => ({ out, stepEnds, ...wire }))
 }
 
@@ -134,7 +135,17 @@ test("the double misses as the vendor does: a tool changed misses everything, a 
   assert.equal(dropped.cacheRead, 0)
 })
 
-test("a oneshot loop writes no breakpoint", async () => {
+test("an agent loop inside a one-shot caller writes reusable breakpoints unless the connection disables them", async () => {
+  const invocation = openHandle(resolveAgents({})["builtin:author"]).prepare("chat")
+  const { out, bodies, usages } = await runLoop("oneshot", undefined, invocation)
+  assert.equal(out.status, "completed")
+  assert.equal(bodies.length, STEPS)
+  assert.ok(usages.slice(1).every((usage) => usage.cacheRead > 0))
+  const off = await runLoop("oneshot", "off", invocation)
+  for (const body of off.bodies) assert.doesNotMatch(JSON.stringify(body), /cache_control/)
+})
+
+test("a raw oneshot loop writes no breakpoint", async () => {
   const { out, bodies, usages } = await runLoop("oneshot")
   assert.equal(out.status, "completed")
   assert.equal(bodies.length, STEPS)
