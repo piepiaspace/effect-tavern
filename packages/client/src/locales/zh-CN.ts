@@ -273,7 +273,6 @@ const zh = {
     retry: "重新生成",
     supply: "亲自写这条回复",
     calls: "本轮请求",
-    callOut: "返回内容",
     noCalls: "暂无请求记录",
     step: "第 {n} 步",
     carriedPrefix: "延续第 {step} 步前缀",

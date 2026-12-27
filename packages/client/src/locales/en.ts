@@ -274,7 +274,6 @@ const en: Dict = {
     retry: "Ask again",
     supply: "Write the reply yourself",
     calls: "Requests this turn",
-    callOut: "What came back",
     noCalls: "No requests recorded",
     step: "Step {n}",
     carriedPrefix: "Carried from step {step}",

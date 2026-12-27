@@ -1,34 +1,36 @@
-// A free chat turn's model requests (#352), the Inspector over the chat's reader: one per step of its tool loop, each
-// the request as it left (the messages, drawn as the story's Inspector draws them), what came back, what it spent and
-// why it ended. Its versions are a step away, so two siblings' requests read one after the other.
-import { chatStats, type ChatToolCallFact, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+// A free chat turn's model requests (#352), on the Inspector's two-pane workbench shell: left, each step of the tool
+// loop plus the turn's tool surface and omitted items; right, the selected step's request (with unchanged prefix
+// folded), structured return content, and raw JSON. Both panes keep a stable scrollbar gutter so expanding never
+// shifts width.
+import { chatStats, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
-import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
+import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { createMemo, createSignal, onSettled, For, Show, untrack } from "solid-js"
+import { Tree, TreeItem, TreeItemLabel } from "@ui-sdk/solid/tree"
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { read } from "./bridge.ts"
 import { held } from "./chat-state.ts"
 import { calls } from "./chat-wire.ts"
-import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { AsyncView } from "./async-view.tsx"
 import { WindowTag } from "./budget-fields.tsx"
-import { ChatFault } from "./chat-fault.tsx"
 import { Digest, useNames } from "./chat-trace.tsx"
-import { elapsed, shown } from "./chat-view.ts"
-import { copyText } from "./host.ts"
-import { Tip } from "./tooltip.tsx"
-import { Back, Caret, Next, Prev, Copy, Warning } from "./icons.tsx"
-import { close, open } from "./pages.ts"
-import { omittedReasonLabel, omittedRows } from "./prompt-tree-state.ts"
+import { elapsed } from "./chat-view.ts"
 import { splitStepPrefix } from "./chat-calls-diff.ts"
-import { RequestView } from "./request-view.tsx"
+import { callsIn, OmittedDetail, StepDetail, ToolsDetail } from "./chat-inspect-detail.tsx"
+import { Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
+import { Back, Change, EyeOff, Model, Next, Prev, Tool, Warning } from "./icons.tsx"
+import { Icon } from "./inspect-part.tsx"
+import { close, open } from "./pages.ts"
+import { omittedRows } from "./prompt-tree-state.ts"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
+const ENDED: ReadonlySet<string | undefined> = new Set([undefined, "stop", "tool-calls"])
+
 const Metrics = (props: { usage: Usage; ms: number }) => (
   <>
-    <span>{t("chat.elapsed", { ms: fmt(Math.round(props.ms)) })}</span>
+    <span>{elapsed(props.ms)}</span>
     <span>
       {t("inspector.in")} {fmt(props.usage.input)}
     </span>
@@ -40,21 +42,200 @@ const Metrics = (props: { usage: Usage; ms: number }) => (
         {t("inspector.reasoning")} {fmt(props.usage.reasoning!)}
       </span>
     </Show>
-    <span>
-      {t("inspector.cacheRead")} {fmt(props.usage.cacheRead)}
-    </span>
-    <span>
-      {t("inspector.cacheWrite")} {fmt(props.usage.cacheWrite)}
-    </span>
+    <Show when={props.usage.cacheRead > 0}>
+      <span>
+        {t("inspector.cacheRead")} {fmt(props.usage.cacheRead)}
+      </span>
+    </Show>
+    <Show when={props.usage.cacheWrite > 0}>
+      <span>
+        {t("inspector.cacheWrite")} {fmt(props.usage.cacheWrite)}
+      </span>
+    </Show>
   </>
 )
+
+const CallsBody = (props: {
+  node: NodeId
+  turn: ChatTurn | undefined
+  records: readonly ChatCall[] | undefined
+  error: Error | undefined
+  onOpen: () => void
+}) => {
+  const names = useNames()
+  const list = () => {
+    if (props.error) throw props.error
+    return props.records ?? []
+  }
+  const activeTools = () => props.turn?.run?.activeTools ?? []
+  const omitted = createMemo(() => omittedRows(list()[0]?.omitted ?? []))
+  const [picked, setPicked] = createSignal<{ node: NodeId; id: string }>()
+  const validIds = createMemo(
+    () => [
+      ...list().map((_, i) => `step:${i}`),
+      ...(activeTools().length ? ["tools"] : []),
+      ...(omitted().length ? ["omitted"] : []),
+    ],
+    { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
+  )
+  const currentId = createMemo(() => {
+    const p = picked()
+    const ids = validIds()
+    if (p && p.node === props.node && ids.includes(p.id)) return p.id
+    return ids[0] ?? null
+  })
+  const selectedStepIndex = createMemo(() => {
+    const id = currentId()
+    if (!id?.startsWith("step:")) return undefined
+    const n = Number(id.slice(5))
+    return Number.isInteger(n) && n >= 0 && n < list().length ? n : undefined
+  })
+  const choose = (id: string) => setPicked({ node: props.node, id })
+  const firstMeta = () => (activeTools().length ? "tools" : omitted().length ? "omitted" : undefined)
+
+  return (
+    <div class="cols" aria-busy={!props.records && !props.error ? "true" : "false"}>
+      <section class="pane pipeline scroller" aria-label={t("inspector.pipeline")}>
+        <Show when={validIds().length > 0}>
+          <Tree
+            class="chain"
+            aria-label={t("inspector.pipeline")}
+            activation="automatic"
+            value={currentId()}
+            onValueChange={(id) => id && choose(id)}
+            onAction={() => props.onOpen()}
+          >
+            <For each={list()}>
+              {(c, i) => {
+                const tools = createMemo(() => callsIn(c.out, props.turn))
+                const split = createMemo(() => splitStepPrefix(i() > 0 ? list()[i() - 1]?.msgs : undefined, c.msgs))
+                const bad = () => !!c.fault || split().diverged
+                return (
+                  <TreeItem value={`step:${i()}`}>
+                    <TreeItemLabel
+                      class={{
+                        "ln chat-call flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
+                        bad: bad(),
+                      }}
+                    >
+                      <Icon of={bad() ? Warning : tools().length ? Change : Model} />
+                      <span class="nm truncate inline-flex items-center gap-1">
+                        {t("chat.step", { n: c.step + 1 })}
+                      </span>
+                      <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
+                        <Show when={split().diverged}>
+                          <span class="tag warn">{t("chat.prefixChanged")}</span>
+                        </Show>
+                        <Show when={!ENDED.has(c.finishReason)}>
+                          <span class="tag warn">{c.finishReason}</span>
+                        </Show>
+                        <Show when={c.fault}>
+                          <span class="tag bad">{t("chat.call.failed")}</span>
+                        </Show>
+                        <Show when={tools().length}>
+                          <Digest calls={tools()} names={names} />
+                        </Show>
+                      </span>
+                      <span class="cost shrink-0 inline-flex items-center gap-2 text-ink-3 text-caption">
+                        <span>{elapsed(c.ms)}</span>
+                        <span>↓{fmt(c.usage.output)}</span>
+                      </span>
+                    </TreeItemLabel>
+                  </TreeItem>
+                )
+              }}
+            </For>
+            <Show when={activeTools().length > 0}>
+              <TreeItem value="tools" class={firstMeta() === "tools" ? "mt-2" : undefined}>
+                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none">
+                  <Tool aria-hidden="true" />
+                  <span class="nm truncate inline-flex items-center gap-1">{t("chat.set.tools")}</span>
+                  <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
+                    {activeTools().length}
+                  </span>
+                </TreeItemLabel>
+              </TreeItem>
+            </Show>
+            <Show when={omitted().length > 0}>
+              <TreeItem value="omitted" class={firstMeta() === "omitted" ? "mt-2" : undefined}>
+                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none">
+                  <EyeOff aria-hidden="true" />
+                  <span class="nm truncate inline-flex items-center gap-1">{t("promptTree.omittedTitle")}</span>
+                  <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
+                    {omitted().length}
+                  </span>
+                </TreeItemLabel>
+              </TreeItem>
+            </Show>
+          </Tree>
+        </Show>
+        <Show when={props.records && !list().length}>
+          <p class="dim m-0 px-2">{t("chat.noCalls")}</p>
+        </Show>
+      </section>
+      <section class="pane node" aria-label={t("inspector.detail")} data-selectable>
+        <Show when={currentId() && `${props.node}/${currentId()}`} keyed>
+          <Switch>
+            <Match when={selectedStepIndex() !== undefined}>
+              {() => {
+                const idx = () => selectedStepIndex()!
+                return (
+                  <StepDetail call={list()[idx()]} prev={idx() > 0 ? list()[idx() - 1] : undefined} turn={props.turn} />
+                )
+              }}
+            </Match>
+            <Match when={currentId() === "tools"}>
+              <ToolsDetail tools={activeTools()} />
+            </Match>
+            <Match when={currentId() === "omitted"}>
+              <OmittedDetail items={omitted()} />
+            </Match>
+          </Switch>
+        </Show>
+      </section>
+    </div>
+  )
+}
 
 export const ChatCalls = (props: { node: NodeId }) => {
   const h = read(held)
   const conv = () => h()?.id
-  const selected = createMemo(() => ({ node: props.node }))
-
   const turn = () => h()?.log.nodes.get(props.node)
+  const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline")
+  const [fetched, setFetched] = createSignal<{
+    key: string
+    records?: readonly ChatCall[]
+    error?: Error
+  }>()
+  const reqKey = () => {
+    const id = conv()
+    return id === undefined ? undefined : `${id}:${props.node}`
+  }
+
+  createEffect(
+    () => [conv(), props.node] as const,
+    ([id, node]) => {
+      if (id === undefined) return
+      const key = `${id}:${node}`
+      const controller = new AbortController()
+      void calls(id, node, controller.signal).then(
+        (list) => setFetched({ key, records: list }),
+        (cause: Error) => {
+          if (!controller.signal.aborted) setFetched({ key, error: cause })
+        },
+      )
+      return () => controller.abort()
+    },
+  )
+  const records = () => {
+    const f = fetched()
+    return f && f.key === reqKey() ? f.records : undefined
+  }
+  const error = () => {
+    const f = fetched()
+    return f && f.key === reqKey() ? f.error : undefined
+  }
+
   const versions = () => {
     const c = h()
     const n = turn()
@@ -65,15 +246,21 @@ export const ChatCalls = (props: { node: NodeId }) => {
     const to = versions()[index() + d]
     if (to) open({ calls: to.id })
   }
+  const total = createMemo(() => {
+    const list = records() ?? []
+    return turn()?.stats ?? (list.length ? chatStats(list) : undefined)
+  })
+  const firstWindow = () => records()?.[0]?.window
+
   return (
-    <div class="status-page chat-calls">
-      <header>
+    <div class="inspect trace chat-calls" data-pane={pane()}>
+      <header class="top">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
           <Back />
         </button>
         <h1>{t("chat.calls")}</h1>
         <Show when={versions().length > 1}>
-          <span class="siblings">
+          <span class="siblings nodenav inline-flex items-center gap-0.5 p-1 rounded-base bg-alpha-1 whitespace-nowrap">
             <button
               type="button"
               class="icon"
@@ -83,7 +270,7 @@ export const ChatCalls = (props: { node: NodeId }) => {
             >
               <Prev />
             </button>
-            <span class="count">
+            <span class="count px-2 text-ink-2">
               {index() + 1}/{versions().length}
             </span>
             <button
@@ -97,223 +284,32 @@ export const ChatCalls = (props: { node: NodeId }) => {
             </button>
           </span>
         </Show>
-      </header>
-      <AsyncView>
-        <Show when={conv()}>
-          {(id) => (
-            <Show when={selected()} keyed>
-              {(item) => <Requests id={id()} node={item.node} turn={turn()} />}
-            </Show>
+        <span class="spacer" />
+        <Show when={total()}>
+          {(stats) => (
+            <span class="sums">
+              <strong>{t("chat.steps", { n: stats().steps })}</strong>
+              <Metrics ms={stats().ms} usage={stats().usage} />
+              <Show when={firstWindow()}>{(w) => <WindowTag view={w()} />}</Show>
+            </span>
           )}
         </Show>
-      </AsyncView>
-    </div>
-  )
-}
-
-/** The calls a step's reply asked for, each with what the turn knows came of it. */
-const callsIn = (out: unknown, turn: ChatTurn | undefined): ChatToolCallFact[] => {
-  const facts = turn?.steps.flatMap((s) => s.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : []))) ?? []
-  if (!Array.isArray(out)) return []
-  return (out as readonly { readonly content?: unknown }[])
-    .flatMap((m) => (Array.isArray(m?.content) ? (m.content as readonly Record<string, unknown>[]) : []))
-    .flatMap((p) => {
-      const fact = p["type"] === "tool-call" && facts.find((f) => f.toolCallId === p["toolCallId"])
-      return fact ? [fact] : []
-    })
-}
-const ENDED: ReadonlySet<string | undefined> = new Set([undefined, "stop", "tool-calls"])
-
-/** One model request on a line: the tools it asked for, its time, its tokens, and why it ended when that is not how a
- *  step ends. Opened, step 1 shows the full request; later steps fold the unchanged prefix carried from the previous
- *  step so only this step's added messages stand open by default (prefix drift surfaces immediately). */
-const Step = (props: { call: ChatCall; prev?: ChatCall; turn: ChatTurn | undefined; alone: boolean }) => {
-  const h = read(held)
-  const c = () => props.call
-  const tools = createMemo(() => callsIn(c().out, props.turn))
-  const names = useNames()
-  const split = createMemo(() => splitStepPrefix(props.prev?.msgs, c().msgs))
-  const hasTrace = () => !!c().trace?.length
-  const prefixTraces = createMemo(() => c().trace?.filter((tr) => tr.index < split().shared) ?? [])
-  const deltaTraces = createMemo(() => c().trace?.filter((tr) => tr.index >= split().shared) ?? [])
-  const prefixRange = () => (split().shared === 1 ? "#1" : `#1–#${split().shared}`)
-  /** The place on the line of the last turn the window left out. */
-  const cut = () => {
-    const nodes = h()?.log.nodes
-    const at = c().window?.cut.cutAfter
-    if (at === undefined || !nodes?.has(at)) return undefined
-    let n = 0
-    for (let id: NodeId | null = at; id !== null; id = nodes.get(id)?.parent ?? null) n++
-    return n
-  }
-  return (
-    <Collapsible class="chat-call" defaultOpen={untrack(() => props.alone)}>
-      <CollapsibleTrigger class="head">
-        <span class="name">{t("chat.step", { n: c().step + 1 })}</span>
-        <Show when={tools().length}>
-          <Digest calls={tools()} names={names} />
-        </Show>
-        <span class="sums">
-          <span>{elapsed(c().ms)}</span>
-          <span>
-            {t("inspector.in")} {fmt(c().usage.input)}
-          </span>
-          <span>
-            {t("inspector.out")} {fmt(c().usage.output)}
-          </span>
-          <Show when={c().usage.cacheRead}>
-            <span>
-              {t("inspector.cacheRead")} {fmt(c().usage.cacheRead)}
-            </span>
-          </Show>
-          <Show when={c().usage.cacheWrite}>
-            <span>
-              {t("inspector.cacheWrite")} {fmt(c().usage.cacheWrite)}
-            </span>
-          </Show>
-          <Show when={split().diverged}>
-            <span class="amiss">{t("chat.prefixChanged")}</span>
-          </Show>
-          <Show when={!ENDED.has(c().finishReason)}>
-            <span class="amiss">{c().finishReason}</span>
-          </Show>
-          <Show when={c().fault}>
-            <span class="amiss">{t("chat.call.failed")}</span>
-          </Show>
+        <span class="panes">
+          <Segment
+            small
+            label={t("common.view")}
+            value={pane()}
+            options={[
+              { value: "pipeline", label: t("inspector.pipeline") },
+              { value: "node", label: t("inspector.detail") },
+            ]}
+            onPick={setPane}
+          />
         </span>
-        <Caret class="caret" aria-hidden="true" />
-      </CollapsibleTrigger>
-      <CollapsiblePanel class="step">
-        <Show when={c().fault}>{(f) => <ChatFault fault={f()} />}</Show>
-        <div class="row">
-          <span class="meta">{c().model}</span>
-          <Tip
-            class="icon sm"
-            label={t("chat.copyRequest", { n: c().step + 1 })}
-            onClick={() => void copyText(shown(c().msgs))}
-          >
-            <Copy />
-          </Tip>
-        </div>
-        <Show when={cut()}>{(n) => <p class="cut-line">{t("chat.cutLine", { n: n() })}</p>}</Show>
-        <Show when={split().prevCount > 0} fallback={<RequestView messages={c().msgs} traces={c().trace} compact />}>
-          <Show when={split().diverged}>
-            <div class="chat-prefix-warn" role="status">
-              <Warning class="ico" aria-hidden="true" />
-              <span>
-                {split().shared === c().msgs.length
-                  ? t("chat.prefixShortened", { n: split().shared, prev: split().prevCount })
-                  : t("chat.prefixDiverged", { n: split().shared + 1, prev: split().prevCount })}
-              </span>
-            </div>
-          </Show>
-          <Show when={split().shared > 0}>
-            <Collapsible class="chat-prefix">
-              <CollapsibleTrigger class="chat-prefix-head">
-                <Next class="chev" aria-hidden="true" />
-                <span class="label">{t("chat.carriedPrefix", { step: (props.prev?.step ?? c().step - 1) + 1 })}</span>
-                <span class="range">{prefixRange()}</span>
-                <Show when={!split().diverged && split().deltaCount === 0}>
-                  <span class="tag soft">{t("chat.identicalPrefix")}</span>
-                </Show>
-                <span class="chars">{fmt(split().sharedChars)}c</span>
-              </CollapsibleTrigger>
-              <CollapsiblePanel class="chat-prefix-body">
-                <Show when={hasTrace()} fallback={<RequestView messages={c().msgs.slice(0, split().shared)} compact />}>
-                  <RequestView messages={c().msgs} traces={prefixTraces()} compact />
-                </Show>
-              </CollapsiblePanel>
-            </Collapsible>
-          </Show>
-          <Show when={split().deltaCount > 0}>
-            <Show when={hasTrace()} fallback={<RequestView messages={c().msgs.slice(split().shared)} compact />}>
-              <RequestView messages={c().msgs} traces={deltaTraces()} compact />
-            </Show>
-          </Show>
-        </Show>
-        <details class="chat-call-out">
-          <summary>{t("chat.callOut")}</summary>
-          <pre class="io">{shown(c().out)}</pre>
-        </details>
-      </CollapsiblePanel>
-    </Collapsible>
-  )
-}
-
-const Requests = (props: { id: StoryId; node: NodeId; turn: ChatTurn | undefined }) => {
-  const [records, setRecords] = createSignal<Awaited<ReturnType<typeof calls>>>()
-  const [error, setError] = createSignal<Error>()
-  onSettled(() => {
-    const controller = new AbortController()
-    void calls(props.id, props.node, controller.signal).then(setRecords, (cause: Error) => {
-      if (!controller.signal.aborted) setError(cause)
-    })
-    return () => controller.abort()
-  })
-  const list = () => {
-    if (error()) throw error()
-    return records() ?? []
-  }
-  const total = createMemo(() => props.turn?.stats ?? (list().length ? chatStats(list()) : undefined))
-  const omitted = createMemo(() => omittedRows(list()[0]?.omitted ?? []))
-  return (
-    <div class="status-body" data-selectable aria-busy={!records() ? "true" : undefined}>
-      <Show when={total()}>
-        {(stats) => (
-          <div class="sums">
-            <strong>{t("chat.steps", { n: stats().steps })}</strong>
-            <Metrics ms={stats().ms} usage={stats().usage} />
-            <Show when={list()[0]?.window}>{(w) => <WindowTag view={w()} />}</Show>
-          </div>
-        )}
-      </Show>
-      <Show when={props.turn?.run?.activeTools?.length}>
-        <details class="chat-tools">
-          <summary>
-            {t("chat.set.tools")} {props.turn?.run?.activeTools?.length}
-          </summary>
-          <div>{props.turn?.run?.activeTools?.join("　")}</div>
-        </details>
-      </Show>
-      <Show when={omitted().length > 0}>
-        <Collapsible class="chat-omitted">
-          <CollapsibleTrigger class="chat-omitted-head">
-            <Next class="chev" aria-hidden="true" />
-            <span>{t("promptTree.omittedTitle")}</span>
-            <span class="tag">{omitted().length}</span>
-          </CollapsibleTrigger>
-          <CollapsiblePanel class="chat-omitted-body">
-            <For each={omitted()} keyed={(row) => row.key}>
-              {(row) => {
-                const item = () => row().item
-                return (
-                  <div class="chat-omitted-item">
-                    <div class="chat-omitted-row">
-                      <span class="tag">{item().category}</span>
-                      <span class="label">{item().label ?? item().id}</span>
-                      <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
-                    </div>
-                    <Show when={item().detail}>{(detail) => <p class="detail">{detail()}</p>}</Show>
-                  </div>
-                )
-              }}
-            </For>
-          </CollapsiblePanel>
-        </Collapsible>
-      </Show>
-
-      <For
-        each={list()}
-        fallback={
-          <Show when={records()}>
-            <p class="none">{t("chat.noCalls")}</p>
-          </Show>
-        }
-      >
-        {(c, i) => (
-          <Step call={c} prev={i() > 0 ? list()[i() - 1] : undefined} turn={props.turn} alone={list().length === 1} />
-        )}
-      </For>
+      </header>
+      <AsyncView>
+        <CallsBody node={props.node} turn={turn()} records={records()} error={error()} onOpen={() => setPane("node")} />
+      </AsyncView>
     </div>
   )
 }
