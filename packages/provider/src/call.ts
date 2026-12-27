@@ -99,7 +99,7 @@ const mergeProviderOptions = (
 export const settings = (format: Format, o: CallOptions, modelId?: string, off?: boolean) => ({
   allowSystemInMessages: true, // the head and mid-history lore are system messages in the message list; ai 7 refuses them by default
   maxOutputTokens: o.maxOutputTokens,
-  maxRetries: o.maxRetries,
+  ...(o.maxRetries !== undefined && { maxRetries: o.maxRetries }),
   ...(format === "gemini" && off ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
   // Sampling only as the caller set it: the harness holds no opinion (Claude rejects temperature, Kimi K2.5+ accepts one
   // fixed value only), and an unset knob is never sent. protocol.ts names the combinations a vendor refuses.

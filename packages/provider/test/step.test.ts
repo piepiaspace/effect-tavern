@@ -93,3 +93,16 @@ test("an Anthropic cache-control 400 retries once without breakpoints and rememb
   assert.equal(requests - before, 1)
   assert.equal(markedRequests, 1)
 })
+
+test("streamStep makes one attempt on a 503 unless maxRetries is explicitly asked for", async () => {
+  let attempts = 0
+  const model = fake(() => {
+    attempts++
+    throw Object.assign(new Error("overloaded"), { name: "AI_APICallError", statusCode: 503, isRetryable: true })
+  })
+  const result = await Effect.runPromiseExit(
+    streamStep({ model, step: 0, messages: [...message], tools: {}, call: {} }, () => {}, new AbortController().signal),
+  )
+  assert.equal(result._tag, "Failure")
+  assert.equal(attempts, 1)
+})
