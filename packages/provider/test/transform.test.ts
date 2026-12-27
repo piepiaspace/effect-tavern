@@ -138,18 +138,3 @@ test("safeId avoids punctuation collisions and sanitizes invalid chars on openai
     assert.match(idB, /^[a-zA-Z0-9_-]+$/)
   }
 })
-
-test("cross-model projection reports omitted reasoning blocks via callback", () => {
-  const omitted: unknown[] = []
-  const history: Message[] = [
-    {
-      role: "assistant",
-      content: [
-        { type: "reasoning", text: "secret", providerOptions: { anthropic: { signature: "sig" } } },
-        { type: "text", text: "visible" },
-      ],
-    },
-  ]
-  transformForTargetModel(history, anthropic, gemini, (item) => omitted.push(item))
-  assert.equal(omitted.length, 1)
-})

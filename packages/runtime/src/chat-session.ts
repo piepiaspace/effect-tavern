@@ -29,7 +29,8 @@ import {
   type ChatStreamEvent,
 } from "./chat-protocol.ts"
 import { chatBodies, externalizeInput, type ChatBodies } from "./attachment-cas.ts"
-import { formatChatInput, type ChatModels, inheritedOf } from "./chat-request.ts"
+import { formatChatInput } from "./chat-request.ts"
+import { inheritedOf, type ChatModels } from "./chat-run-settings.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import type { ChatCatalog, ChatSignal } from "./chat-tools.ts"
 import { runChatAgent } from "./chat-session-agent.ts"
@@ -50,7 +51,7 @@ import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
 
-export type { ChatModels } from "./chat-request.ts"
+export type { ChatModels } from "./chat-run-settings.ts"
 /** What a chat command's stream can fail with. */
 export type ChatError = ModelError | Rejected | ConnectionError | NoModel | ProtocolConflict | StaleRevision
 /** What a command's stream says: the reader's events, and the logbook's (each HTTP exchange as it happens, each
@@ -267,7 +268,7 @@ export const makeChatSession = ({
       const model = typeof sdk === "string" ? sdk : sdk.modelId
       const tracker = trackChatCalls(
         model,
-        p.request.window,
+        p.request,
         (call) => {
           calls.push(call)
           emit(call)

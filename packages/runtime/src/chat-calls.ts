@@ -4,10 +4,10 @@ import { type ModelError, readFault } from "@effect-tavern/provider/src/fault.ts
 import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
-import { breakpointed, stripTraceRawText } from "./capabilities/prompt-parts.ts"
+import { breakpointed, stripOmittedRawText, stripTraceRawText } from "./capabilities/prompt-parts.ts"
 import { messageSourceOf } from "./agent-core/provenance.ts"
 import { traceForMessage } from "./document-builder.ts"
-import type { MessageTrace, SourceRef, Span } from "./trace.ts"
+import type { MessageTrace, OmittedItem, SourceRef, Span } from "./trace.ts"
 import type { WindowView } from "./budget.ts"
 import type { NodeId } from "./ids.ts"
 import { chatStats } from "./chat.ts"
@@ -15,7 +15,7 @@ import type { ChatCall } from "./session.ts"
 
 export const trackChatCalls = (
   model: string,
-  window: WindowView,
+  { window, omitted }: { readonly window: WindowView; readonly omitted?: readonly OmittedItem[] },
   file: (call: ChatCall) => void,
   traces?: (messages: readonly Message[]) => readonly MessageTrace[],
 ) => {
@@ -28,7 +28,7 @@ export const trackChatCalls = (
       kind: "call",
       phase: "chat",
       ...(model && { model }),
-      ...(open.step === 0 && { window }),
+      ...(open.step === 0 && { window, ...(omitted?.length && { omitted: stripOmittedRawText(omitted) }) }),
       ...open,
       ...call,
     })

@@ -16,12 +16,16 @@ import { breakpointed, stripTraceRawText } from "../capabilities/prompt-parts.ts
 import { traceChatMessages } from "../chat-calls.ts"
 import type { TurnSignal } from "./signal.ts"
 import { hashUtf8 } from "../storage.ts"
-import type { MessageTrace } from "../trace.ts"
+import type { MessageTrace, OmittedItem } from "../trace.ts"
 
 export const resolvePromptDocument = (
   raw: PromptDocument,
-): { readonly messages: Message[]; readonly traces?: readonly MessageTrace[] } =>
-  "messages" in raw ? { messages: [...raw.messages], traces: raw.traces } : { messages: [...raw] }
+): {
+  readonly messages: Message[]
+  readonly traces?: readonly MessageTrace[]
+  readonly omitted?: readonly OmittedItem[]
+} =>
+  "messages" in raw ? { messages: [...raw.messages], traces: raw.traces, omitted: raw.omitted } : { messages: [...raw] }
 
 export const stageTracesFor = (
   baseMessages: readonly Message[],

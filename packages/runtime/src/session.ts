@@ -23,7 +23,7 @@ import * as Log from "./log.ts"
 import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
 import { effectiveResidency } from "./frontend/schema.ts"
-import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
+import type { MessageTrace, OmittedItem, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { actsFor } from "./session-act.ts"
 import { timelineOf } from "./session-timeline.ts"
@@ -108,6 +108,8 @@ export type Event =
       model?: string
       fault?: Fault
       trace?: readonly MessageTrace[]
+      /** What its request left out, and why. */
+      omitted?: readonly OmittedItem[]
       wireError?: WireErrorInfo
       execution?: "agent"
       deliver?: "tool" // narrate's prose asked through the narrative tool (the worn hat's `deliver`)
@@ -134,6 +136,8 @@ export interface ChatCall {
   readonly msgs: readonly Message[]
   /** Source spans from the PromptDocument, plus runtime messages added by later AgentCore steps. */
   readonly trace?: readonly MessageTrace[]
+  /** On its first step, what the request left out, and why. */
+  readonly omitted?: readonly OmittedItem[]
   readonly out: unknown
   readonly usage: Usage
   readonly ms: number

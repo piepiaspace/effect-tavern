@@ -1,23 +1,13 @@
-import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 // Playground can wear a hat and the standing entries of a writing pack. Agent instead carries the host's
 // instructions, built-in tools and the player's Agent prompt. Both apply the same optional window as a story,
 // and signed reasoning travels with an unchanged prefix.
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
-import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import { transformForTargetModel, withModelOrigin } from "@effect-tavern/provider/src/transform.ts"
 import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
-import { utf8ToBytes } from "@noble/hashes/utils.js"
-import {
-  EXCERPT_HEAD_CHARS,
-  type ChatInput,
-  type ChatModelPair,
-  type ChatRunSnapshot,
-  type ChatSettings,
-  type ChatToolCallFact,
-  type ChatTurn,
-} from "./chat.ts"
-import { head, READ_OUTPUT, resultOfFact, wellFormed } from "./chat-fold.ts"
+import { type ChatInput, type ChatRunSnapshot, type ChatToolCallFact, type ChatTurn } from "./chat.ts"
+import { READ_OUTPUT, resultOfFact } from "./chat-fold.ts"
 import { hatToolName, staged, type Hat } from "./fragment.ts"
 import { DELIVER } from "./hat-messages.ts"
 import { resolveWithTrace, type Layer } from "./layer.ts"
@@ -371,6 +361,18 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       source: { kind: "story", nodeId: first.id, label },
     })
   }
+  for (const t of spec.reasoningBack ? kept : []) {
+    const own = t.run?.provider === provider && t.run.model === model
+    if (own || !t.steps.some((step) => step.parts.some((p) => p.type === "reasoning"))) continue
+    omitted.push({
+      category: "turn",
+      id: `cross-model-reasoning-${t.id}`,
+      label: `#${t.id}`,
+      reason: "cross_model_reasoning",
+      detail: `Reasoning from ${t.run?.provider ?? "?"}/${t.run?.model ?? "?"} stays with the model that wrote it`,
+      source: { kind: "story", nodeId: t.id, label: "turn.reply" },
+    })
+  }
   for (const attachment of spec.input.attachments ?? []) {
     if (!wholeOf(spec.input, spec.run.mode).includes(attachment))
       omitted.push({
@@ -391,20 +393,9 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     ...tailItems,
   ]
   const document = new DocumentBuilder()
-  all.forEach((item) => document.add(item))
+  for (const item of all) document.add(item)
   const identity = { format: spec.format, model: String(spec.run.model) }
-  const projected = transformForTargetModel(document.messages, identity, identity, ({ messageIndex, origin }) => {
-    const tr = document.traces[messageIndex]
-    const source: SourceRef = tr?.source ?? tr?.spans[0]?.source ?? { kind: "story", label: "turn.reply" }
-    omitted.push({
-      category: "turn",
-      id: `cross-model-reasoning-${messageIndex}`,
-      label: source.label ?? `#${messageIndex}`,
-      reason: "cross_model_reasoning",
-      detail: `Signed reasoning from ${origin.replace("\0", "/")} was omitted on model handoff`,
-      source,
-    })
-  })
+  const projected = transformForTargetModel(document.messages, identity, identity)
   let traceIndex = 0
   const traces = document.traces.flatMap((trace, sourceIndex) =>
     transformForTargetModel([document.messages[sourceIndex]], identity, identity).length > 0
@@ -412,89 +403,4 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
       : [],
   )
   return { ...(thinkingPrefix && { thinkingPrefix }), messages: projected, traces, omitted, window }
-}
-
-const CONTEXT_HOLE = /\{\{\s*context\s*\}\}/
-const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "toolChoice" | "deliverTool"> => {
-  const name = hatToolName(hat)
-  if (!hat || !name) return {}
-  const own = (field: "description" | "param") => {
-    const text = hat.tool?.[field]
-    return text?.trim() && !(field === "description" && CONTEXT_HOLE.test(text))
-      ? expand(text, { tool: name })
-      : undefined
-  }
-  const [description, param] = [own("description"), own("param")]
-  return {
-    deliver: "tool",
-    ...(hat.toolChoice && { toolChoice: hat.toolChoice }),
-    deliverTool: { name, ...(description && { description }), ...(param && { param }) },
-  }
-}
-
-const SYSTEM_PROMPT_INLINE_BYTES = 4 * 1024
-const capOf = (n: number | undefined) => (n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined)
-
-/** Resolved run settings frozen onto a new node. */
-export const runSnapshot = (
-  s: ChatSettings,
-  pair: ChatModelPair,
-  model: Pick<Model, "effort" | "maxOutputTokens" | "format">,
-  hat: Hat | undefined,
-  tools: readonly string[],
-  blobs: Map<ObjectId, string>,
-  toolSurfaceFingerprint?: ObjectId,
-): ChatRunSnapshot => {
-  const userPrompt = s.mode === "agent" ? s.agentPrompt : s.systemPrompt
-  const prompt = userPrompt?.trim() ? userPrompt : undefined
-  const long = prompt !== undefined && utf8ToBytes(prompt).length > SYSTEM_PROMPT_INLINE_BYTES
-  const hash = long ? hashUtf8(wellFormed(prompt)) : undefined
-  if (hash) blobs.set(hash, wellFormed(prompt!))
-  const effort = s.effort ?? model.effort
-  const cap = capOf(s.sampling?.maxOutputTokens ?? model.maxOutputTokens)
-  const sampling = { ...s.sampling, ...(cap !== undefined && { maxOutputTokens: cap }) }
-  return {
-    provider: pair.provider,
-    model: pair.model,
-    format: model.format,
-    mode: s.mode ?? "playground",
-    ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
-    ...(s.externalMcp && { externalMcp: s.externalMcp }),
-    ...(s.pack && { pack: s.pack }),
-    ...(hat && { hat: hat.id }),
-    hasSystemPrompt: prompt !== undefined,
-    ...(prompt !== undefined && { systemPromptPreview: long ? head(prompt, EXCERPT_HEAD_CHARS) : prompt }),
-    ...(hash && { systemPromptHash: hash }),
-    ...(effort && { effort }),
-    ...(Object.keys(sampling).length && { sampling }),
-    windowCeiling: s.window?.ceiling ?? null,
-    ...(tools.length && { activeTools: [...tools] }),
-    ...(toolSurfaceFingerprint && { toolSurfaceFingerprint }),
-  }
-}
-
-export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOptions => {
-  const { temperature, topP, maxOutputTokens, stopSequences } = s.sampling ?? {}
-  const knobs = {
-    ...(temperature !== undefined && { temperature }),
-    ...(topP !== undefined && { topP }),
-    ...(stopSequences?.length && { stopSequences: [...stopSequences] }),
-  }
-  return {
-    name: "chat",
-    ...(s.effort && { effort: s.effort }),
-    ...(maxOutputTokens !== undefined && { maxOutputTokens }),
-    ...(Object.keys(knobs).length && { sampling: knobs }),
-    ...hatCallOptions(hat),
-  }
-}
-export const inheritedOf = (model: Pick<Model, "effort" | "maxOutputTokens">) => {
-  const cap = capOf(model.maxOutputTokens)
-  return { ...(model.effort && { effort: model.effort }), ...(cap !== undefined && { maxOutputTokens: cap }) }
-}
-export interface ChatModels {
-  readonly resolve: (
-    pair: ChatModelPair | undefined,
-    onExchange?: OnExchange,
-  ) => { readonly pair: ChatModelPair; readonly model: Model; readonly sessionId?: string }
 }

@@ -33,7 +33,7 @@ import {
   type NarrateDocument,
   type NarratePrompt,
 } from "./prompt.ts"
-import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
+import { breakpointed, stripOmittedRawText, stripTraceRawText } from "./prompt-parts.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
  *  player's rows) or as a story assembled them. The model's hat and wire say are its own. */
@@ -170,6 +170,7 @@ export const executeNarrate = (
               resolved: M,
               narration: {
                 trace: stripTraceRawText(document.traces),
+                omitted: document.omitted,
                 window: input.window,
                 deliveredText: () => text,
                 onText: (chunk) => {
@@ -215,6 +216,7 @@ export const executeNarrate = (
         const asked = (): CallRequest => ({
           msgs: sent?.messages ?? [],
           trace: sent ? breakpointed(meta.trace, sent.breakpoints) : meta.trace,
+          ...(prep.omitted.length && { omitted: stripOmittedRawText(prep.omitted) }),
           ...(meta.wireError && { wireError: meta.wireError }),
           ...(input.window && { window: input.window }),
           ...deliveryMeta(delivery, req),

@@ -1,8 +1,9 @@
 // `turn` and `failed`: nodes read in full (detail.ts), laid out for a person.
+import type { OmittedItem } from "@effect-tavern/runtime/src/trace.ts"
 import { clipOf, detailOf, type CallView, type Detail, type NamedText, type Step } from "./detail.ts"
 import { usageLine, type NodeFacts } from "./facts.ts"
 import { block, flat, heading, more, named, seconds, size, troubleBlock, troubleLine } from "./print.ts"
-import { json, Refusal, type Cut } from "./raw.ts"
+import { at, json, Refusal, str, type Cut, type Obj } from "./raw.ts"
 import { answer, chosen, chosenOne, limitOf, type Asked } from "./request.ts"
 import type { Conversation, RawNode } from "./source.ts"
 import { placeText, scan, type Tree } from "./tree.ts"
@@ -25,6 +26,11 @@ const stepLines = (s: Step): string[] => {
   ]
 }
 
+const leftOut = (o: Obj): string => {
+  const [id, label] = [str(at<OmittedItem>(o, "id")), str(at<OmittedItem>(o, "label"))]
+  return `${[label, id].filter(Boolean).join(" ")} · ${str(at<OmittedItem>(o, "reason")) ?? "?"}`
+}
+
 const callLines = (c: CallView, texts: boolean, clip: (s: string) => Cut): string[] => {
   const usage = usageLine(c.usage)
   const facts = [
@@ -39,6 +45,7 @@ const callLines = (c: CallView, texts: boolean, clip: (s: string) => Cut): strin
     `  ${facts.join(" · ")}`,
     ...c.troubles.flatMap((t) => troubleBlock(t, "    ", clip)),
     ...(texts && c.request.text ? ["    request", ...block(c.request, "      ")] : []),
+    ...(texts ? c.omitted.map((o) => `    left out ${flat(leftOut(o))}`) : []),
     ...(texts && c.reply.text ? ["    reply", ...block(c.reply, "      ")] : []),
   ]
 }

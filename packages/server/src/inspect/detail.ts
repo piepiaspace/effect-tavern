@@ -55,6 +55,10 @@ export interface CallView {
   finish: string | null
   troubles: Trouble[]
   request: Cut
+  /** Where each message of the request came from (runtime trace.ts `MessageTrace`), and what was left out of it
+   *  (`OmittedItem`), as filed. */
+  trace: Obj[]
+  omitted: Obj[]
   reply: Cut
 }
 export interface Detail {
@@ -229,6 +233,8 @@ const callView = ({ seq, call, problem }: FiledCallRow, clip: Clip): CallView =>
     finish: str(at<ChatCall>(c, "finishReason")) ?? null,
     troubles: call ? callTroubles(c) : [{ where: "call", code: null, message: `unreadable: ${problem}`, detail: {} }],
     request: clip(textOf(sent)),
+    trace: objs(at<Call>(c, "trace")),
+    omitted: objs(at<Call>(c, "omitted")),
     reply: clip(textOf(at<Call>(c, "out"))),
   }
 }

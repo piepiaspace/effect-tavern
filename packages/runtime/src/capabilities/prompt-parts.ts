@@ -27,6 +27,10 @@ export const stripTraceRawText = (traces: readonly MessageTrace[]): MessageTrace
   }))
 }
 
+/** What a request left out, as its call keeps it: no template text (`preview` says what it was). */
+export const stripOmittedRawText = (omitted: readonly OmittedItem[]): OmittedItem[] =>
+  omitted.map((item) => ({ ...item, source: traceSource(item.source) }))
+
 /** The traces of a request, each carrying the breakpoint the provider sent after its message (provider cache.ts
  *  `CompiledCache.breakpoints`, by message index). */
 export const breakpointed = (

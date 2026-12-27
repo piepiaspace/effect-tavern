@@ -26,7 +26,8 @@ import {
   type AgentStageOptions,
 } from "./agent-call.ts"
 import type { PromptDocument } from "../capabilities/prompt.ts"
-import { breakpointed, stripTraceRawText } from "../capabilities/prompt-parts.ts"
+import { breakpointed, stripOmittedRawText, stripTraceRawText } from "../capabilities/prompt-parts.ts"
+import type { MessageTrace, OmittedItem } from "../trace.ts"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -71,7 +72,7 @@ export const nameOf = (m: unknown): string | undefined => {
 /** What a call reports of the request it made, one object on every outcome (landed, failed, refused, cut): its
  *  messages as sent and what rides them (a narrate call's traces, delivery tool, wrap and window). */
 export type CallRequest = Pick<Call, "msgs"> &
-  Partial<Pick<Call, "trace" | "wireError" | "deliver" | "tool" | "wrap" | "cache" | "window">>
+  Partial<Pick<Call, "trace" | "omitted" | "wireError" | "deliver" | "tool" | "wrap" | "cache" | "window">>
 /** The `call` a failed call reports before the stream fails: its request whole, nothing back (or any HTTP-200
  *  partial, `got`), the fault. */
 export const failedCall = (
@@ -129,16 +130,17 @@ const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.Constrai
 /** What a call reports of what it sent: its first request as the provider compiled it (provider cache.ts `onSend`), a
  *  loop's later steps being in its trace, and `cache: "off"` when that request writes no cache; nothing when the call
  *  was cut before its request was built. */
-const sendingOf = (baseTrace?: readonly import("../trace.ts").MessageTrace[]) => {
+const sendingOf = (baseTrace?: readonly MessageTrace[], omitted?: readonly OmittedItem[]) => {
   let first: CompiledCache | undefined
   const clean = baseTrace ? stripTraceRawText(baseTrace) : undefined
   return {
     onSend: (sent: CompiledCache) => void (first ??= sent),
     first: () => first,
-    sent: (): { msgs: readonly Message[]; cache?: "off"; trace?: readonly import("../trace.ts").MessageTrace[] } => ({
+    sent: (): Pick<Call, "msgs" | "cache" | "trace" | "omitted"> => ({
       msgs: first?.messages ?? [],
       ...(first?.off && { cache: "off" as const }),
       ...(clean?.length && { trace: first ? breakpointed(clean, first.breakpoints) : clean }),
+      ...(omitted?.length && { omitted: stripOmittedRawText(omitted) }),
     }),
   }
 }
@@ -209,7 +211,7 @@ export const callsFor = (
       // names neither (an unset one sends nothing), since a thinking model's reasoning counts against any cap it picked
       const model = nameOf(M.model)
       const doc = resolvePromptDocument(messages(M))
-      const sending = sendingOf(doc.traces)
+      const sending = sendingOf(doc.traces, doc.omitted)
       const options = { name: phase, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
         ? spokenObject(M, schema, doc.messages, options)
@@ -355,7 +357,7 @@ export const callsFor = (
     messages: (model: Model) => PromptDocument,
     options: AgentStageOptions,
     about?: CallAbout & {
-      readonly narration?: Pick<CallRequest, "trace" | "window"> & {
+      readonly narration?: Pick<CallRequest, "trace" | "omitted" | "window"> & {
         readonly deliveredText: () => string
         readonly onText: (text: string) => Effect.Effect<void>
       }
@@ -371,7 +373,7 @@ export const callsFor = (
       const { narration, extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const doc = resolvePromptDocument(messages(M))
-      const sending = sendingOf()
+      const sending = sendingOf(undefined, narration?.omitted ?? doc.omitted)
       const model = nameOf(M.model)
       const sumUsage = (u: Usage): Usage => (extraUsage?.() ? plusUsage(u, extraUsage()) : u)
       const report = <A extends { status: string }>(out: A, usage: Usage, fault?: Fault) =>

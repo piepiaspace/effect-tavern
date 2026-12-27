@@ -40,12 +40,6 @@ export const safeId = (id: string, target: Format): string => {
   return `${clean.slice(0, 30)}_${hash(id + (itemId ?? ""))}`
 }
 
-export interface TransformOmitted {
-  readonly messageIndex: number
-  readonly kind: "reasoning"
-  readonly origin: string
-}
-
 /**
  * Project history onto a target wire while retaining each assistant message's origin. The origin marker stays internal
  * until `wire()` removes it, so switching back to an earlier model can reuse that model's signed reasoning.
@@ -54,12 +48,11 @@ export const transformForTargetModel = (
   messages: readonly Message[],
   source: ModelIdentity,
   target: ModelIdentity,
-  onOmitted?: (item: TransformOmitted) => void,
 ): Message[] => {
   const current = identityKey(target)
   const sourceKey = identityKey(source)
   const remap = new Map<string, string>()
-  return messages.flatMap((message, messageIndex): Message[] => {
+  return messages.flatMap((message): Message[] => {
     if (message.role !== "assistant") {
       if (message.role !== "tool" || typeof message.content === "string")
         return [message.providerOptions ? { ...message, providerOptions: undefined } : message]
@@ -120,7 +113,6 @@ export const transformForTargetModel = (
             part.providerOptions?.anthropic?.signature != null || part.providerOptions?.anthropic?.redactedData != null
           return part.text !== "" || signed ? [part] : []
         }
-        onOmitted?.({ messageIndex, kind: "reasoning", origin })
         return []
       }
       if (part.type === "text") {
