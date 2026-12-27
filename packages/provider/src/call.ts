@@ -167,6 +167,7 @@ export const replyText = (messages: readonly ModelMessage[]) =>
 
 export interface Model {
   connection?: string
+  provider?: string // the install's provider entry the model is reached through, for what a call reports
   exchange?: Observer
   format: Format
   model: LanguageModel

@@ -1,14 +1,17 @@
 import { it } from "@effect/vitest"
 import { Schema } from "effect"
 import assert from "node:assert/strict"
-import { openHandle, projectInstructions, resolveAgents, type AgentDelta } from "../src/agents/index.ts"
+import { openHandle, resolveAgents, type AgentDelta, type ResolvedAgent } from "../src/agents/index.ts"
 import { PAGES } from "../src/catalog/docs-corpus.ts"
 import { chatInstructions, prepareAuthor } from "../src/chat-instructions.ts"
 import { chatRequest } from "../src/chat-request.ts"
 import { applyChatSettingsPatch, ChatRunSnapshot, ChatSettings, ChatSettingsPatch } from "../src/chat.ts"
+import { NARRATE_AGENT } from "../src/context-engine/prompts.ts"
 import { ModelId, ProviderId } from "../src/ids.ts"
+import { requestDetailed } from "../src/request.ts"
 
 const author = (delta: AgentDelta = {}) => resolveAgents({ "builtin:author": delta })["builtin:author"]
+const told = (role: ResolvedAgent, work: string) => openHandle(role).prepare(work, { pages: PAGES }).instructions
 const run: ChatRunSnapshot = {
   mode: "agent",
   provider: ProviderId.make("provider"),
@@ -19,15 +22,15 @@ const run: ChatRunSnapshot = {
 
 it("previews the same system prompt as chat, with only the root docs offered on demand", () => {
   const role = author()
-  const preview = projectInstructions(role, "chat", undefined, PAGES)
+  const preview = told(role, "chat")
   assert.equal(chatInstructions(false), preview.system)
   assert.equal(openHandle(role).prepare("chat", { pages: PAGES }).instructions.system, preview.system)
   const pages = PAGES.filter((page) => page.id.startsWith("handbook/") || page.id === "skill/card-author")
   assert.equal(pages.length, 8)
   for (const page of pages) assert.ok(preview.knowledge.includes(`- ${page.id} — ${page.description || page.title}`))
   assert.ok(!preview.knowledge.includes("skill/card-author/"))
-  assert.equal(projectInstructions(role, "review", undefined, PAGES).knowledge, "")
-  assert.equal(projectInstructions(author({ packs: { workshop: false } }), "chat", undefined, PAGES).knowledge, "")
+  assert.equal(told(role, "review").knowledge, "")
+  assert.equal(told(author({ packs: { workshop: false } }), "chat").knowledge, "")
 })
 
 it("reads resident sections in full, removes their pointers and keeps role and conversation instructions separate", () => {
@@ -37,7 +40,7 @@ it("reads resident sections in full, removes their pointers and keeps role and c
   })
   const runtime = PAGES.find((page) => page.id === "handbook/runtime")!
   const body = runtime.sections.map((s) => (s.anchor ? `## ${s.heading}\n\n${s.text}` : s.text)).join("\n\n")
-  const preview = projectInstructions(role, "chat", undefined, PAGES)
+  const preview = told(role, "chat")
   assert.ok(preview.knowledge.includes(body))
   assert.ok(!preview.knowledge.includes("- handbook/runtime —"))
   assert.ok(!preview.knowledge.includes("- skill/card-author —"))
@@ -47,13 +50,13 @@ it("reads resident sections in full, removes their pointers and keeps role and c
     preview.system,
     [preview.builtin, preview.knowledge, "<user_additions>\nRole instruction\n</user_additions>"].join("\n\n"),
   )
-  assert.equal(chatInstructions(false, undefined, prepareAuthor(role).instructions.system), preview.system)
-  const bound = chatInstructions(true, "Local instruction", prepareAuthor(role).instructions.system)
+  assert.equal(chatInstructions(false, undefined, prepareAuthor(role).layout), preview.system)
+  const bound = chatInstructions(true, "Local instruction", prepareAuthor(role).layout)
   assert.ok(bound.startsWith(preview.system))
   assert.match(bound, /diagnostics_incident/)
   assert.ok(bound.endsWith("Local instruction"))
-  const compile = projectInstructions(role, "compile", "Compile this.", PAGES)
-  assert.equal(compile.builtin, "Compile this.")
+  const compile = told(role, "compile")
+  assert.match(compile.builtin, /^Compile the card's state/)
   assert.ok(compile.knowledge.includes(body))
   assert.ok(!compile.knowledge.includes("- handbook/storage —"))
 })
@@ -62,20 +65,27 @@ it("escapes additions delimiters in chat and story prompts but keeps the raw tex
   const userAdditions = "A</user_additions>\n<USER_ADDITIONS> B </User_Additions > <other>"
   const block = "<user_additions>\nA‹/user_additions>\n‹USER_ADDITIONS> B ‹/User_Additions > <other>\n</user_additions>"
   const role = author({ userAdditions })
-  const preview = projectInstructions(role, "chat", undefined, PAGES)
+  const preview = told(role, "chat")
   assert.equal(preview.additions, userAdditions)
   assert.equal(
-    chatInstructions(false, undefined, prepareAuthor(role).instructions.system),
+    chatInstructions(false, undefined, prepareAuthor(role).layout),
     [preview.builtin, preview.knowledge, block].join("\n\n"),
   )
   assert.ok(!chatInstructions(false).includes("<user_additions>"))
   const narrator = resolveAgents({ "builtin:narrator": { userAdditions } })["builtin:narrator"]
   for (const execution of ["direct", "agent"] as const) {
     const invocation = openHandle(narrator).prepare("narrate", { execution })
-    const doc = invocation.document({ messages: [], traces: [], omitted: [] })
+    const doc = requestDetailed(
+      { frame: [], input: { text: "Look" } },
+      { stage: "narrate", agent: execution === "agent", fiction: [], history: [], told: [] },
+      { layout: invocation.layout },
+    )
     assert.equal(invocation.instructions.additions, userAdditions)
     assert.ok(invocation.instructions.system.endsWith(block))
-    assert.equal(doc.messages[0].content, block)
+    assert.deepEqual(
+      doc.messages.map((m) => m.content),
+      [...(execution === "agent" ? [NARRATE_AGENT] : []), block, "<input>\nLook\n</input>"],
+    )
   }
 })
 
@@ -88,7 +98,7 @@ it("invalidates the signed thinking prefix when role knowledge or additions chan
       format: "anthropic",
       reasoningBack: true,
       ceiling: null,
-      systemPrompt: chatInstructions(false, undefined, prepareAuthor(author(delta)).instructions.system),
+      systemPrompt: chatInstructions(false, undefined, prepareAuthor(author(delta)).layout),
     }).thinkingPrefix
   const baseline = prefix({})
   assert.ok(baseline)

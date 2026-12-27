@@ -1,19 +1,21 @@
 import type { CapabilityPack, EvidenceLedger, ReadonlyEvidence } from "../agents/index.ts"
-import { storyInvocation } from "../story-agents.ts"
+import { openWork } from "../story-agents.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
+import type { ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import type { PromptDocument, DocumentProjection } from "../capabilities/prompt.ts"
 import { Effect, Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import type { ExecutionMode } from "../plan.ts"
+import type { Rejected } from "../rejected.ts"
 import { runCommittedAgentStage, type CommitCheck } from "../stage-execution.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
 import { decideUsageValue, emptyDecideUsage, type ContextEngineDeps } from "./shared.ts"
 import { stageView, type StageViewOptions } from "./stage-view.ts"
 
-type Messages = (model: Model, invocation?: DocumentProjection) => PromptDocument
+type Messages = (model: Model, invocation: DocumentProjection) => PromptDocument
 
 // Only commit carries the full state schema on the wire. The probe decodes against that same schema locally.
 const Draft = Schema.Struct({
@@ -27,7 +29,6 @@ export const dataStageFor =
   <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>, T>(s: {
     readonly phase: "lookup" | "direct" | "record"
     readonly execution?: ExecutionMode
-    readonly model: Model
     readonly seed: number
     readonly host: StageViewOptions
     readonly ledger?: EvidenceLedger
@@ -36,12 +37,16 @@ export const dataStageFor =
     readonly validateCommit: (input: S["Type"], evidence: ReadonlyEvidence) => CommitCheck<T>
     readonly validateClone?: (input: unknown) => CommitCheck<T>
     readonly messages: (capabilities: ReadonlySet<CapabilityPack>) => Messages
-    readonly direct: () => Effect.Effect<Messages, ModelFailure, ModelRouter>
-  }): Effect.Effect<T, ModelFailure, ModelRouter> =>
+    readonly direct: () => Effect.Effect<Messages, ModelFailure | Rejected, ModelRouter>
+    readonly defaults?: ToolLoopBudget
+  }): Effect.Effect<T, ModelFailure | Rejected, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
       const work = s.phase === "direct" ? "dream" : s.phase
-      const { invocation, resolved } = storyInvocation(router, work, s.model, {
+      const task = s.phase === "direct" ? { task: "dream" as const } : {}
+      const { invocation, about: ran } = yield* openWork(router, work, {
+        slot: s.phase,
+        about: task,
         execution: s.execution,
         sandbox: !!runCodeModeEffect,
         evidence: s.ledger,
@@ -58,7 +63,7 @@ export const dataStageFor =
       })
       const validate = (input: S["Type"]) => invocation.answer!.check(input)
       const { capabilities } = invocation
-      const about = { resolved, ...(s.phase === "direct" && { task: "dream" as const }) }
+      const about = { ...ran, ...task }
       if (invocation.execution === "direct") {
         const messages = yield* s.direct()
         let value: T
@@ -122,6 +127,7 @@ export const dataStageFor =
       return yield* runCommittedAgentStage({
         slot: s.phase,
         invocation,
+        ...(s.defaults && { defaults: s.defaults }),
         messages: s.messages(capabilities),
         tools,
         commitSchema: s.schema,

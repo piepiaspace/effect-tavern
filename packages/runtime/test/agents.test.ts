@@ -14,7 +14,8 @@ import {
   resolveAgents,
   type AnswerCodec,
 } from "../src/agents/index.ts"
-import { DocumentBuilder } from "../src/document-builder.ts"
+import { NARRATE_AGENT } from "../src/context-engine/prompts.ts"
+import { requestDetailed } from "../src/request.ts"
 import { HatId } from "../src/ids.ts"
 import { revisionHash } from "../src/storage.ts"
 
@@ -86,14 +87,20 @@ it("a renamed work and a card companion use the same preparation and cannot gain
     ...world.definition,
     id: "arbiter",
     name: "Arbiter",
-    works: { product: world.definition.works.record },
+    works: { product: { ...world.definition.works.product, packs: ["settlement"] } },
   })
-  const other = decode({ ...author.definition, id: "helper", follows: "arbiter" })
+  const other = decode({
+    ...author.definition,
+    id: "helper",
+    follows: "arbiter",
+    knowledge: [],
+    works: { product: { ...world.definition.works.product, packs: ["workshop", "external"] } },
+  })
   const companions = cardAgents("game", [arbiter, other])
   assert.equal(companions[1].follows, "card:game:arbiter")
   const grants = delta({ permission: "admin", externalMcp: [{ serverId: "ref", tools: ["peek"] }] })
   const all = resolveAgents({ "card:game:helper": grants }, [...BUILTIN_AGENTS, ...companions])
-  const builtIn = openHandle(world).prepare("record")
+  const builtIn = openHandle(resolveAgents({}, [{ ...arbiter, follows: undefined }]).arbiter).prepare("product")
   const card = openHandle(all["card:game:arbiter"]).prepare("product")
   assert.deepEqual(card.contract, builtIn.contract)
   assert.deepEqual(card.capabilities, builtIn.capabilities)
@@ -101,7 +108,7 @@ it("a renamed work and a card companion use the same preparation and cannot gain
   const helper = all["card:game:helper"]
   assert.equal(helper.permission, "readonly")
   assert.deepEqual(helper.externalMcp, [])
-  assert.equal(openHandle(helper).prepare("chat").capabilities.size, 0)
+  assert.equal(openHandle(helper).prepare("product").capabilities.size, 0)
   assert.throws(() => cardAgents("game", [world.definition]))
   assert.throws(() => cardAgents("game", [arbiter, arbiter]))
   assert.deepEqual(world.definition.works.product, sweep.definition.works.product)
@@ -179,20 +186,29 @@ it("keeps compatible Hat text, reports incompatible parts and preserves prompt p
   assert.equal(loop.hat?.deliver, undefined)
   assert.equal(loop.hat?.narrate?.head?.[0].text, "voice")
   assert.deepEqual(loop.hat?.narrate?.tail, [])
-  const doc = new DocumentBuilder()
-  doc.add({ message: { role: "user", content: "scene" }, zone: "turn", subzone: "turn" })
-  const projected = loop.document({ messages: doc.messages, traces: doc.traces, omitted: [] })
-  assert.equal(projected.messages[0].content, "<user_additions>\nextra\n</user_additions>")
-  assert.equal(zoneOf(projected.messages[0]), "static")
+  const projected = requestDetailed(
+    { frame: [{ role: "system", text: "The gate" }], input: { text: "scene" } },
+    { stage: "narrate", agent: true, fiction: [], history: [], told: [] },
+    { hat: loop.hat, layout: loop.layout, omitted: loop.omitted },
+  )
+  assert.deepEqual(
+    projected.messages.map((m) => [m.content, zoneOf(m)]),
+    [
+      [NARRATE_AGENT, undefined],
+      ["<user_additions>\nextra\n</user_additions>", undefined],
+      ["<standing_context>\n<item>\nThe gate\n</item>\n</standing_context>", undefined],
+      ["voice", "static"],
+      ["<input>\nscene\n</input>", undefined],
+    ],
+  )
   assert.deepEqual(
     projected.traces.map((t) => t.index),
-    [0, 1],
+    [0, 1, 2, 3, 4],
   )
   assert.deepEqual(
     projected.omitted.map((o) => o.id),
     ["hat.deliver", "hat.wrap", "narrate.tail[0]"],
   )
-  assert.equal(doc.messages.length, 1)
   assert.equal(hat.narrate.tail.length, 1)
 })
 

@@ -1,6 +1,6 @@
 import { openHandle } from "../agents/index.ts"
-import { roleForWork, storyInvocation } from "../story-agents.ts"
-import { Rejected, toRejected } from "../rejected.ts"
+import { agentIdOf, decisionAgent, openWork, roleForWork } from "../story-agents.ts"
+import { toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -13,7 +13,7 @@ import { holds, type State as Paths } from "../cond.ts"
 import { cond } from "../phrase.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
 import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
-import type { Hat } from "../fragment.ts"
+import { CardId } from "../ids.ts"
 import { ModelRouter, type CallAbout } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
@@ -22,6 +22,9 @@ import { EstablishedScene, sceneOf } from "./record.ts"
 export const TheaterInput = Schema.Struct({
   ...observationFields,
   theater: Theater,
+  /** The card the theater is of, whose companion a local `agentRef` names; the card the call's roles come with when
+   *  absent. */
+  cardId: Schema.optionalKey(CardId),
   scene: EstablishedScene,
   /** `auto`: the scene's own run, which skips a product whose `when` does not hold; `demand`: asked for by name. */
   mode: Schema.Literals(["auto", "demand"]),
@@ -64,7 +67,7 @@ const wrapTheaterSchema = (id: string, compiled: Schema.Top) => {
 
 /** The product's call: its answer's shape and its document for the model that writes it. None when it does not run
  *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
-export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | undefined) => {
+export const theaterCall = (input: TheaterInput) => {
   const { theater: t, mode, context } = input
   if (mode === "auto" && t.when && !holds(t.when, context))
     return { skipped: `Automatic theater ${t.id}: when is false (${cond(t.when, (path) => path)}).` }
@@ -72,10 +75,7 @@ export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | un
   if (!compiled) return { skipped: `Theater ${t.id}: a required catalog field has no open item.` }
   const { prose, input: line } = sceneOf(input.scene)
   const document = (agent: boolean) =>
-    offstageFor(
-      { ...input.standingContext, input: line },
-      hatOf,
-    )({
+    offstageFor({ ...input.standingContext, input: line })({
       stage: "record",
       agent,
       state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
@@ -88,10 +88,23 @@ export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | un
   }
 }
 
+/** The role a product is written by, when its theater names one. */
+export const productRole = (
+  { theater: { agentRef }, cardId }: Pick<TheaterInput, "theater" | "cardId">,
+  roles: Pick<ModelRouter["Service"], "agents" | "cardId">,
+) =>
+  Effect.try({
+    try: () =>
+      agentRef === undefined
+        ? undefined
+        : roleForWork("product", roles.agents?.(), agentIdOf(agentRef, cardId ?? roles.cardId)),
+    catch: toRejected,
+  })
+
 export const executeTheater = (input: TheaterInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
-    const call = theaterCall(input, router.hat)
+    const call = theaterCall(input)
     if (!call.document) return {}
     const { theater: t, mode } = input
     const about = {
@@ -99,15 +112,12 @@ export const executeTheater = (input: TheaterInput) =>
       ...(input.asks && { asks: input.asks }),
       mode,
     }
-    const ref = t.agentRef
-    const id = ref && !ref.includes(":") && router.cardId ? `card:${router.cardId}:${ref}` : ref
-    const role = id
-      ? yield* Effect.try({ try: () => roleForWork("product", router.agents?.(), id), catch: toRejected })
-      : undefined
-    if (role && role.definition.works.product.completion.kind !== "json")
-      return yield* new Rejected({ message: `Product work on ${id} must accept JSON` })
-    const model = yield* router.modelFor("record", about, "product", id)
-    const { invocation, resolved } = storyInvocation(router, "product", model, { execution: input.execution, role })
+    const { invocation, about: ran } = yield* openWork(router, "product", {
+      slot: "record",
+      about,
+      execution: input.execution,
+      role: yield* productRole(input, router),
+    })
     const messages = call.document(invocation.execution === "agent")
     const out =
       invocation.execution === "agent"
@@ -115,7 +125,7 @@ export const executeTheater = (input: TheaterInput) =>
             slot: "record",
             invocation,
             messages,
-            about: { ...about, resolved },
+            about: { ...ran, ...about },
             commitSchema: call.schema,
             tools: stageTools(
               "theater",
@@ -125,7 +135,7 @@ export const executeTheater = (input: TheaterInput) =>
             validateCommit: (value) => ({ ok: true, value }),
           })
         : yield* invocation.run(
-            router.object("record", call.schema, (m) => messages(m, invocation), { ...about, resolved }),
+            router.object("record", call.schema, (m) => messages(m, invocation), { ...ran, ...about }),
           )
     return { [t.id]: out[t.id] }
   })
@@ -159,7 +169,7 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
           const r = theaterSkips(answers, judged)
           return { lines: r.lines, value: r.skip }
         },
-        { exposure: "full" },
+        { exposure: "full", agent: decisionAgent("judge", router.agents?.()) },
       ),
     )
     return { skip: skip ?? [] }

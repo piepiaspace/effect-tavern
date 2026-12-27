@@ -1,4 +1,3 @@
-import { openHandle } from "@effect-tavern/runtime/src/agents/index.ts"
 // The free chats' titles (library-chats.ts), asked of Sweep (runtime chat-title.ts): a chat with none gets
 // one by itself once a run of it lands, and any chat one again when the player asks. Beside the run gate, so the next
 // line never waits for a title, and off the trace, so the turn's requests stay the turn's. One request at a time for a
@@ -7,7 +6,7 @@ import { openHandle } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatTitled } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatSession } from "@effect-tavern/runtime/src/chat-session.ts"
-import { askTitle, titledTurns } from "@effect-tavern/runtime/src/chat-title.ts"
+import { askTitle, prepareTitle, titledTurns } from "@effect-tavern/runtime/src/chat-title.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import { path, type Log } from "@effect-tavern/runtime/src/log.ts"
@@ -52,8 +51,8 @@ export const chatTitles = ({
       Effect.suspend(() => {
         const role = conn.agents()["builtin:sweep"]
         const { model } = conn.chatModel(role.model, undefined, `${epoch}-${id}`)
-        const invocation = openHandle(role).prepare("title", { model })
-        return invocation.run(askTitle(model, turns, invocation.instructions.system, invocation.effort))
+        const invocation = prepareTitle(role, model)
+        return invocation.run(askTitle(model, turns, invocation))
       }).pipe(
         Effect.map((made) => {
           if (made === null) return null

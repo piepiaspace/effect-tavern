@@ -38,6 +38,8 @@ import type { CompiledState } from "../state.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import type { ExecutionMode } from "../plan.ts"
+import type { Rejected } from "../rejected.ts"
+import { decisionAgent } from "../story-agents.ts"
 import type { CommitCheck } from "../stage-execution.ts"
 import { dataStageFor } from "./data-stage.ts"
 import { lastScene, type ContextEngineDeps } from "./shared.ts"
@@ -282,7 +284,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
    *  disclosed. None when the run was stopped first. A decision pass sends where the story stands only when a judge or a
    *  note reads it (`needsScene`, then `exposure`); the lookup model always reads it. */
-  return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure, ModelRouter> =>
+  return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure | Rejected, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
       const signal = yield* TurnSignalRef
@@ -365,7 +367,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         decider = yield* Effect.result(router.decision("lookup"))
         if (decider._tag === "Failure") {
           decisionFailed = true
-          yield* router.decide("lookup", "", {}, () => ({ lines: [] }), { decided: decider })
+          yield* router.decide("lookup", "", {}, () => ({ lines: [] }), {
+            agent: decisionAgent("lookup", router.agents?.()),
+            decided: decider,
+          })
           return undefined
         }
         if (!decider.success) return undefined
@@ -402,6 +407,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             return { lines: [...plan.lines], ...(fallback.length && { fallback }) }
           },
           {
+            agent: decisionAgent("lookup", router.agents?.()),
             decided: decider,
             exposure: batch.needsScene ? "full" : undefined,
             onError: () => {
@@ -417,7 +423,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       if (noQuestions) return yield* commitValidatedOnce(EMPTY_SELECTION)
 
       const llmStep = Effect.gen(function* () {
-        const model = yield* router.modelFor("lookup")
         const messages = (caps?: ReadonlySet<CapabilityPack>) =>
           documentOf(
             deps,
@@ -450,7 +455,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         return yield* runStage({
           execution: args.execution,
           phase: "lookup",
-          model,
           seed,
           messages,
           host: {

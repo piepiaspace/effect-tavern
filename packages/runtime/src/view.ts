@@ -123,7 +123,6 @@ const lookupView = (
       events,
       input: { text: o.input ?? "", ...(note && { note }), ...(pin && { invoke: [pin] }) },
     },
-    () => o.hat,
     o.preparePure,
   )
   const read = Effect.runSync(Effect.result(compiled))
@@ -300,8 +299,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     }
     const prose = o.prose ?? ""
     const standingContext = standingContextOf(R, gated)
-    const hatOf = () => o.hat
-    const { invocation } = storyInvocation({ hat: hatOf }, stage, model, { execution, sandbox: o.sandbox ?? true })
+    const { invocation } = storyInvocation({ hat: () => o.hat }, stage, model, {
+      execution,
+      sandbox: o.sandbox ?? true,
+    })
     if (stage === "polish") {
       const input: PolishInput = {
         execution,
@@ -313,7 +314,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       }
       const plan = planPolish(input, false)
       const targets = codeTargets(input, plan)
-      return targets.length ? [...polishDocument(input, plan, targets, hatOf)(model, invocation).messages] : []
+      return targets.length ? [...polishDocument(input, plan, targets)(model, invocation).messages] : []
     }
     if (compiled.isEmpty) return []
     return [
@@ -334,7 +335,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             ...(o.note && { playerNote: expand(o.note, R.names) }),
           },
         },
-        hatOf,
         invocation.capabilities.has("sandbox"),
         invocation.capabilities,
       )(model, invocation).messages,

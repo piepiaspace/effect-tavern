@@ -6,7 +6,7 @@ import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { requestedBudget, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
-import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
+import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/narrate-request.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import { decodeLayer, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
@@ -19,6 +19,7 @@ import { makeSession, type Phase, type Session } from "@effect-tavern/runtime/sr
 import type { PreviewGiven } from "@effect-tavern/runtime/src/session-act.ts"
 import { createStoryStore, storyEvidence, type StoryStore } from "@effect-tavern/runtime/src/story-store.ts"
 import { Busy, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
+import { RolesInput, rolesOf } from "@effect-tavern/runtime/src/story-agents.ts"
 import { makeTurn, timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
 import { decisionOf, modelOf, type BoundDecision, type DecisionSpec, type ModelLike } from "../model.ts"
@@ -66,6 +67,9 @@ export interface LocalStory {
   readonly card: CardInput
   readonly model?: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike | undefined)
   readonly decision?: DecisionSpec | BoundDecision
+  /** The player's settings by role id, the card's own companions among them (`card:<card>:<id>`), and the Hats those
+   *  name. */
+  readonly roles?: Pick<typeof RolesInput.Encoded, "settings" | "hats">
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
   readonly store?: StoryStore
@@ -120,6 +124,7 @@ const publicEvent = (s: Session, e: Out): StoryEvent | undefined => {
 const decodeStoryRows = Schema.decodeUnknownSync(StoryRowsSchema, { onExcessProperty: "error" })
 const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy, { onExcessProperty: "error" })
 const decodeBudget = Schema.decodeUnknownSync(WindowRequest, { onExcessProperty: "error" })
+const decodeRoles = Schema.decodeUnknownSync(RolesInput, { onExcessProperty: "error" })
 const readRows = (raw: StoryRows | undefined): Rows => {
   if (!raw) return {}
   const cleaned = stripUndefined(raw)
@@ -133,10 +138,11 @@ const readRows = (raw: StoryRows | undefined): Rows => {
 
 const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { card, rows, budget, policy } = yield* Effect.try({
+    const { card, rows, budget, policy, roles } = yield* Effect.try({
       try: () => ({
         card: decodeCard(stripUndefined(o.card)),
         rows: readRows(o.rows),
+        roles: o.roles && decodeRoles(stripUndefined(o.roles)),
         policy: o.policy === undefined ? undefined : decodePolicy(stripUndefined(o.policy)),
         budget: o.budget && decodeBudget(stripUndefined(o.budget)),
       }),
@@ -157,6 +163,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           rows: () => rows,
           model: (phase, _, task, agentRef) => resolveModel(phase, task, agentRef),
           ...(decision && { decision: () => decisionOf(decision) }),
+          ...(roles && rolesOf({ ...roles, card })),
           store,
           budget: () => held,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),

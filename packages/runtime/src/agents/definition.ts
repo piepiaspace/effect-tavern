@@ -37,6 +37,9 @@ export type AgentDeltas = Readonly<Record<string, AgentDelta>>
 
 const features = Schema.Array(Schema.Literals(["tools", "structured", "prefill", "reasoningBack"]))
 const costs = Schema.Literals(["quality", "balanced", "economy"])
+/** What a role is told, in the order it is told it. An `input` names material the work's own compiler supplies
+ *  (request.ts, author.ts, chat-title.ts); a name that compiler does not know is refused. `text` is what an input says
+ *  before a request supplies it, `withTools` the same when the work can look things up. */
 const PromptPart = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("literal"),
@@ -50,7 +53,10 @@ const PromptPart = Schema.Union([
     text: optional(Schema.String),
     withTools: optional(Schema.String),
   }),
-  Schema.Struct({ kind: Schema.Literal("hat"), slot: Schema.Literals(["lead", "head", "tail", "review.head"]) }),
+  Schema.Struct({
+    kind: Schema.Literal("hat"),
+    slot: Schema.Literals(["lead", "head", "turn", "tail", "review.head"]),
+  }),
   Schema.Struct({ kind: Schema.Literals(["knowledge", "additions", "delivery"]) }),
 ])
 export type PromptPart = typeof PromptPart.Type
@@ -76,26 +82,19 @@ const Pack = Schema.Struct({
 })
 export type Pack = typeof Pack.Type
 
+/** With `exploration` and a capability to explore with, the work runs as a loop of at most that many requests. */
+const exploration = optional(Schema.Struct({ maxSteps: positive }))
+/** How the work ends. The shape of a JSON answer is always the question's own (a theater's schema, a stage's output). */
 const Completion = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("prose"),
-    delivery: Schema.Struct({
-      default: Schema.Literal("hat"),
-      withProbes: Schema.Literal("field"),
-      maxSteps: positive,
-    }),
-    continuation: optional(Schema.Struct({ prefill: Schema.Boolean, attempts: positive })),
+    exploration,
+    /** Prose cut off by the output limit goes on from where it stopped, on a connection that takes a prefill. */
+    continuation: optional(Schema.Struct({ attempts: positive })),
   }),
-  Schema.Struct({
-    kind: Schema.Literal("json"),
-    schema: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("question") }),
-      Schema.Struct({ kind: Schema.Literal("inline"), schema: Schema.Record(Schema.String, Schema.Json) }),
-    ]),
-    exploration: optional(Schema.Struct({ maxSteps: positive })),
-  }),
+  Schema.Struct({ kind: Schema.Literal("json"), exploration }),
   Schema.Struct({ kind: Schema.Literal("text"), tools: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("decision"), unsettled: Schema.Literal("omit") }),
+  Schema.Struct({ kind: Schema.Literal("decision") }),
 ])
 export type Completion = typeof Completion.Type
 
@@ -104,9 +103,9 @@ export const WorkContract = Schema.Struct({
   packs: Schema.Array(key),
   completion: Completion,
   cadence: Schema.Literals(["oneshot", "burst", "session"]),
+  /** What the work may spend, in one request or across its loop. Nothing is added to what a role leaves out. */
   budget: Schema.Struct({
     activeMs: optional(positive),
-    inputTokens: optional(positive),
     outputTokens: optional(positive),
     identicalToolSteps: optional(positive),
   }),

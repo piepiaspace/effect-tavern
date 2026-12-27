@@ -14,7 +14,6 @@ import type { Notes } from "../context-engine/notes.ts"
 import { lookupStageDocument, openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import { derivedFor, makeTurnMemoCore, type Derived } from "../derived.ts"
-import type { Hat } from "../fragment.ts"
 import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { withLoreOffers } from "../lore-delivery.ts"
@@ -23,10 +22,11 @@ import { Rejected } from "../rejected.ts"
 import type { PureInvoker } from "../state-check.ts"
 import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
-import { CodeSandbox, ModelRouter, tryCapability } from "./env.ts"
+import { CodeSandbox, tryCapability } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { TurnInput } from "../prompt-input.ts"
-import { Delivery, offstageOver, StoryRows } from "./prompt.ts"
+import { Delivery, StoryRows } from "./narrate-request.ts"
+import { offstageOver } from "./prompt.ts"
 import { Disclosures, NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
@@ -141,18 +141,14 @@ export const lookupDocument = (read: LookupRead, codeMode: boolean) => lookupPla
 
 /** The handles a caller's JSON compiles to: the card assembled under its rows (its code in the caller's sandbox), its
  *  history as a branch, the turn opened at the state the caller says. */
-export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | undefined) =>
+export const compileLookup = (input: LookupInput) =>
   Effect.flatMap(Effect.serviceOption(CodeSandbox), (sandbox) =>
-    compileLookupWith(input, hatOf, Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))),
+    compileLookupWith(input, Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))),
   )
 
 /** `compileLookup` with the card's code run by `preparePure` (none: a card with code is refused), for a reader that
  *  holds no sandbox service (view.ts). */
-export const compileLookupWith = (
-  input: LookupInput,
-  hatOf: (id: string) => Hat | undefined,
-  preparePure: ((source: string) => PureInvoker) | undefined,
-) =>
+export const compileLookupWith = (input: LookupInput, preparePure: ((source: string) => PureInvoker) | undefined) =>
   Effect.gen(function* () {
     const A = yield* tryCapability(
       "lookup",
@@ -170,7 +166,7 @@ export const compileLookupWith = (
     return {
       deps: {
         compiledState: A.prepared.state,
-        ask: offstageOver(A, hatOf),
+        ask: offstageOver(A),
         evidence,
         sources: {
           history: input.turns !== undefined,
@@ -199,8 +195,7 @@ export const compileLookupWith = (
 
 export const executeLookup = (input: LookupInput) =>
   Effect.gen(function* () {
-    const router = yield* ModelRouter
-    const { deps, ...read } = yield* compileLookup(input, router.hat)
+    const { deps, ...read } = yield* compileLookup(input)
     const at: LookupAt = { ...read, engine: yield* engineFor(deps) }
     const prepared = yield* lookupAt(at)
     if (!prepared) return { deliveries: at.deliveries, disclosures: at.looked, recalledNotes: [], stages: {} }

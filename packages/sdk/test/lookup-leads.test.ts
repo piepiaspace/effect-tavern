@@ -97,6 +97,7 @@ test("an unread section keeps its parent and judge, even when the hint points at
       ...task,
       card: { ...card, lore: [...card.lore, { ...journal, ...face }] },
       leads: [{ resourceId: page, evidence: lead.evidence }],
+      execution: "direct" as const,
     }
     const prompt = preview(input)
     assert.match(prompt, /card:journal \|.*card:diver \|/)
@@ -216,6 +217,7 @@ test("nine resources fail as a unit, including automatically required parents", 
   const out = await lookup({
     card: { ...chat, lore: [...more, journal] },
     input: task.input,
+    execution: "direct",
     model: fake(() => ({ text: JSON.stringify({ deliver }) })),
   })
   assert.equal(out.stages.lookup?.status, "failed")
@@ -230,6 +232,7 @@ test("a ninth decision hit requires a slow choice, with a bounded fallback only 
     const out = await lookup({
       card: { ...chat, lore },
       input: task.input,
+      execution: "direct",
       decision: fakeDecision(({ questions }) =>
         scores(
           questions,

@@ -3,12 +3,18 @@
 // text, a tool handshake as its call and its result. A blank entry sends nothing; and the hat as the protocol check
 // meets it, which the server's chat session and the client's Run settings both ask before a request. Browser-safe.
 import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { NARRATIVE_TOOL } from "@effect-tavern/provider/src/deliver.ts"
 import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
-import { hatHasToolHandshake, type Hat, type HatEntry } from "./fragment.ts"
+import { hatHasToolHandshake, hatToolName, type Hat, type HatEntry } from "./fragment.ts"
+import { expand } from "./names.ts"
 
 /** The lead line under tool delivery; `{{tool}}` is the tool's name. */
 export const DELIVER =
   "Deliver your entire reply by calling the {{tool}} tool with the complete text in its text argument; write nothing outside the call."
+
+/** What a hat's delivery says before the scene: nothing when the prose is the reply itself. */
+export const deliverLine = (hat: Hat | undefined): string | undefined =>
+  hat?.deliver === "tool" ? expand(DELIVER, { tool: hatToolName(hat) ?? NARRATIVE_TOOL }) : undefined
 
 /** A handshake's written arguments as the call's input: an object as written, anything else kept raw. */
 const parseToolInput = (raw: string | undefined): Record<string, unknown> => {

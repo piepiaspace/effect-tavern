@@ -4,7 +4,9 @@
 // (server library-chats.ts).
 import { TITLE_TASK } from "./agents/builtin.ts"
 export { TITLE_TASK }
-import type { Effort, Message, Model } from "@effect-tavern/provider/src/call.ts"
+import { openHandle, resolveAgents, type PreparedInvocation, type ResolvedAgent } from "./agents/index.ts"
+import { layOut, textMessage } from "./prompt-layout.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { utilityText } from "@effect-tavern/provider/src/utility.ts"
 import { Effect } from "effect"
 import { chatTurnProse, chatTurnWrote, type ChatTurn } from "./chat.ts"
@@ -15,7 +17,6 @@ const TITLE_CHARS = 60
 /** The latest turns read beside the first, when a long conversation is titled again. */
 const LATEST = 2
 const ATTEMPTS = 2
-const TIMEOUT = "15 seconds"
 
 const cut = (s: string, n = SIDE_CHARS) => (s.length > n ? `${s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : s)
 
@@ -42,21 +43,40 @@ const hasAnswer = (turn: ChatTurn): boolean =>
 export const titledTurns = (path: readonly ChatTurn[]): ChatTurn[] =>
   path.filter((t) => hasAnswer(t) || (t.status === "pending" && asked(t.input) !== ""))
 
-export const titleMessages = (turns: readonly ChatTurn[], system = TITLE_TASK): Message[] => [
-  { role: "system", content: system },
-  {
-    role: "user",
-    content: [
-      "<conversation>",
-      ...[...turns.slice(0, 1), ...turns.slice(1).slice(-LATEST)].map((t) =>
-        hasAnswer(t)
-          ? `<user>\n${asked(t.input)}\n</user>\n<assistant>\n${answered(t)}\n</assistant>`
-          : `<user>\n${asked(t.input)}\n</user>`,
+const conversationOf = (turns: readonly ChatTurn[]) =>
+  [
+    "<conversation>",
+    ...[...turns.slice(0, 1), ...turns.slice(1).slice(-LATEST)].map((t) =>
+      hasAnswer(t)
+        ? `<user>\n${asked(t.input)}\n</user>\n<assistant>\n${answered(t)}\n</assistant>`
+        : `<user>\n${asked(t.input)}\n</user>`,
+    ),
+    "</conversation>",
+  ].join("\n")
+
+export const prepareTitle = (role: ResolvedAgent, model: Model) => openHandle(role).prepare("title", { model })
+
+const titleMessages = (turns: readonly ChatTurn[], { layout }: Pick<PreparedInvocation, "layout">): Message[] =>
+  layOut(layout, {
+    base: (text = "") => [
+      textMessage(
+        { role: "system", content: text },
+        "head",
+        "lead",
+        { kind: "harness", builtIn: true, path: "harness.title", label: "title" },
+        "lead",
       ),
-      "</conversation>",
-    ].join("\n"),
-  },
-]
+    ],
+    conversation: () => [
+      textMessage(
+        { role: "user", content: conversationOf(turns) },
+        "input",
+        "input",
+        { kind: "runtime", label: "conversation" },
+        "input",
+      ),
+    ],
+  }).messages
 
 const PAIRS = ['""', "''", "“”", "‘’", "「」", "『』", "《》", "〈〉", "【】", "``", "**", "__"]
 const LABEL = /^(?:标题|標題|タイトル|title)\s*[:：]\s*/i
@@ -99,13 +119,15 @@ export const cleanTitle = (raw: string): string | null => {
 export const askTitle = (
   model: Model,
   turns: readonly ChatTurn[],
-  system = TITLE_TASK,
-  effort?: Effort,
+  invocation: PreparedInvocation = prepareTitle(resolveAgents({})["builtin:sweep"], model),
 ): Effect.Effect<string | null> =>
-  utilityText(model, titleMessages(turns, system), { name: "title", effort }).pipe(
+  utilityText(model, titleMessages(turns, invocation), {
+    ...invocation.call,
+    name: "title",
+    effort: invocation.effort,
+  }).pipe(
     Effect.map((reply) => cleanTitle(reply.text)),
     Effect.filterOrFail((title) => title !== null),
-    Effect.timeout(TIMEOUT),
     Effect.retry({ times: ATTEMPTS - 1 }),
     Effect.orElseSucceed(() => null),
   )

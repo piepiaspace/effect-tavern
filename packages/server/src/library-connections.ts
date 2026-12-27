@@ -97,8 +97,12 @@ export const connections = ({
       return true
     }
   }
-  const roles = agentLibrary(data, sandbox, takesTools)
-  const { agents, roleFor } = roles
+  const hat = (id: string) => {
+    const found = data.hats.get(id)
+    return found ? normalizeHatDelivery(found) : undefined
+  }
+  const roles = agentLibrary(data, sandbox, takesTools, hat)
+  const { agents, roleFor, roster } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
   /** A pair as the session runs it: the flattened connection, bound, wearing the role's hat. `session`: the
@@ -111,11 +115,12 @@ export const connections = ({
   ): Model => {
     const { p, m } = routedEntry(pair)
     const conn = connection(p, m, secretOf(p.secret))
-    return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, {
+    const bound = bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, {
       onExchange,
       fetch: network(conn),
       ...(session !== undefined && { session }),
     })
+    return { ...bound, provider: pair.provider }
   }
   /** The decision model as a run binds it, when the setting is on. */
   const boundDecision = (onExchange?: CompileOptions["onExchange"], session?: string): BoundDecision | undefined => {
@@ -140,13 +145,20 @@ export const connections = ({
         }),
     }
   }
-  /** The models a capability called alone runs on: each call on its stage's route, as a story's would be; every call
-   *  on the route of the stage `route` names; or every call on `pair`, a model a provider here lists (wearing the
-   *  role's hat for the stage). The keys stay here: a caller names, it never hands in. */
+  /** The roles and models a capability called alone runs on: each call as the role its work belongs to (a card's
+   *  companion when its theater names one), on that role's model as a story's would be; on the model of the stage
+   *  `route` names; or on `pair`, a model a provider here lists. The role's prompt, hat and effort stand on any of
+   *  them. The keys stay here: a caller names, it never hands in. */
   const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
-      model: (phase) => (pair ? resolve(pair, roleFor(route ?? phase).hat) : model(route ?? phase)),
+      agents: roster,
+      model: (phase, task, ref) =>
+        pair
+          ? resolve(pair, undefined)
+          : route
+            ? model(route)
+            : model(phase, undefined, undefined, task, ref === undefined ? undefined : roster()[ref]),
       ...(decided && { decision: decided }),
       hat,
     }
@@ -198,10 +210,6 @@ export const connections = ({
     } catch {
       return { provider: pair.provider, model: pair.model, ...ran } // the connection is broken: what the pair names
     }
-  }
-  const routeFacts = (phase: Phase): RouteFacts | undefined => {
-    const role = roleFor(phase)
-    return pinned ? undefined : pairFacts(role.model, role.effort)
   }
   const model = (
     phase: RouteStage,
@@ -295,10 +303,6 @@ export const connections = ({
     return [...byUrl.values()]
   }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
-  const hat = (id: string) => {
-    const found = data.hats.get(id)
-    return found ? normalizeHatDelivery(found) : undefined
-  }
   const checkedHat = (value: unknown, decode = decodeHat) => {
     const h = normalizeHatDelivery(readInput(decode, value))
     const problem = hatToolProblem(h)
@@ -316,7 +320,6 @@ export const connections = ({
     model,
     chatModel,
     pairFacts,
-    routeFacts,
     boundDecision,
     capabilityModels,
     capabilitiesOf,

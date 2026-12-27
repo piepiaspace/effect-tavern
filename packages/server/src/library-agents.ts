@@ -17,13 +17,19 @@ import {
   type WindowSetting,
 } from "@effect-tavern/runtime/src/budget.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
 import { EXECUTABLE_STAGES, type StageExecution } from "@effect-tavern/runtime/src/plan.ts"
-import { roleForWork, type ResolvedAgents } from "@effect-tavern/runtime/src/story-agents.ts"
+import { isStoryWork, roleForWork, type ResolvedAgents } from "@effect-tavern/runtime/src/story-agents.ts"
 import { storyExecution } from "@effect-tavern/runtime/src/pipeline/plans.ts"
 import { InvalidRequest } from "./errors.ts"
 
-export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: Phase, pair?: Pair) => boolean) => {
+export const agentLibrary = (
+  data: Data,
+  sandbox: boolean,
+  takesTools: (phase: Phase, pair?: Pair) => boolean,
+  hatOf: (id: string) => Hat | undefined,
+) => {
   const budgetIn = (install: WindowSetting | undefined): WindowBudget =>
     windowBudget({ install, defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
   type Config = {
@@ -54,10 +60,10 @@ export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: P
     cards.set(card, roles)
     return roles
   }
+  /** The role a stage's call runs as: by its work when the call names one, else by the stage's own. */
   const roleFor = (phase: RouteStage, task?: string) => {
     if (phase === "author") return agents()["builtin:author"]
-    const work = task === "motifs" || task === "judge" || task === "cue" ? task : phase === "direct" ? "dream" : phase
-    return roleForWork(work, agents())
+    return roleForWork(isStoryWork(task) ? task : phase === "direct" ? "dream" : phase, agents())
   }
   const budget = () => (config().budget ??= budgetIn(data.budget.read()))
   const execution = (): StageExecution => {
@@ -95,6 +101,7 @@ export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: P
     const stage = EXECUTABLE_STAGES.find((s) => (s === "theater" ? "product" : s) === key)
     return openHandle(role).prepare(key, {
       execution: stage && id.startsWith("builtin:") ? execution()[stage] : undefined,
+      hat: role.hat === undefined ? undefined : hatOf(role.hat),
       pages: PAGES,
     }).instructions
   }
@@ -136,6 +143,8 @@ export const agentLibrary = (data: Data, sandbox: boolean, takesTools: (phase: P
   }
   return {
     agents,
+    /** Every role there is here: the built-in ones and the companions of every card on the shelf. */
+    roster: all,
     forCard,
     roleFor,
     execution,

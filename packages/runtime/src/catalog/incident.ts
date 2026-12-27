@@ -84,6 +84,7 @@ export const projectRequestShape = (call: FiledCall): RequestShape => {
     ...(stage?.via && { via: stage.via }),
     ...(stage?.task !== undefined && { task: stage.task }),
     ...(stage?.product !== undefined && { product: stage.product }),
+    ...(stage && { agent: stage.agent ?? ("unknown" as const) }),
     ...(stage?.deliver && { deliver: stage.deliver }),
     wrap: Boolean(stage?.wrap),
     ...(stage?.cache && { cache: stage.cache }),
@@ -148,7 +149,7 @@ export const diagnosticsIncidentOp = /* @__PURE__ */ defineOp({
   name: "diagnostics.incident",
   title: "The failed call",
   description:
-    "Read the bound incident’s frozen request summary, route, hat switches, tools and masked failure details. Use diagnostics.messages for message structure.",
+    'Read the bound incident’s frozen request summary, role, route, hat switches, tools and masked failure details. An `agent` of "unknown" means the call did not record its role, route or hat. Use diagnostics.messages for message structure.',
   input: Schema.Struct({}),
   output: IncidentSummary,
   effects: {},

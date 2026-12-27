@@ -109,7 +109,7 @@ test("theater asks for product work on the record slot and rejects a role withou
   const live = await refusal(theater({ ...invalid, model }))
   assert.deepEqual([preview.code, live.code], ["rejected", "rejected"])
   assert.deepEqual(routes, [
-    ["record", "product", undefined],
+    ["record", "product", "builtin:worldkeeper"],
     ["record", "product", "builtin:sweep"],
   ])
 })

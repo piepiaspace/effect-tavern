@@ -1,7 +1,12 @@
+// A role's prompt, laid out: its declared parts in order, each either text the role itself settles (literals, the pages it
+// carries, what the player adds) or a place for what the work's compiler supplies. Requests, previews, the settings view
+// and the offline compilers all read this one list (prompt-layout.ts puts the material in).
 import type { DocPage } from "../catalog/docs.ts"
+import type { Hat } from "../fragment.ts"
+import { deliverLine } from "../hat-messages.ts"
+import type { SourceRef } from "../trace.ts"
 import type { CapabilityPack, WorkContract } from "./definition.ts"
 import type { ResolvedAgent } from "./resolve.ts"
-import { capabilitiesFor, workOf } from "./capabilities.ts"
 
 export interface InstructionProjection {
   readonly builtin: string
@@ -10,6 +15,17 @@ export interface InstructionProjection {
   readonly additions: string
   readonly system: string
 }
+
+export type LaidPart =
+  | {
+      readonly kind: "text"
+      readonly of: "builtin" | "knowledge" | "additions"
+      readonly text: string
+      readonly source: SourceRef
+    }
+  /** `text`: what the slot says before a request supplies it. A Hat's slots are `hat.<slot>`. */
+  | { readonly kind: "slot"; readonly slot: string; readonly text?: string }
+export type PromptLayout = readonly LaidPart[]
 
 const join = (parts: readonly string[]) => parts.filter(Boolean).join("\n\n")
 
@@ -41,59 +57,44 @@ function reading(role: ResolvedAgent, pages: readonly DocPage[], pointers: boole
   return join(whole)
 }
 
-/** Base material is already present in a compiled story document. Only the role's own contributions go around it. */
-export function instructionsFor(
+export function layoutFor(
   role: ResolvedAgent,
   work: WorkContract,
   capabilities: ReadonlySet<CapabilityPack>,
-  base?: string,
-  pages: readonly DocPage[] = [],
-) {
-  const builtin: string[] = []
-  const system: string[] = []
-  const contributed: string[] = []
-  let knowledge = ""
-  let additions = ""
-  for (const part of work.prompt.parts) {
-    if (part.kind === "input" && part.slot === "base") {
-      const tools = work.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0
-      const supplied = base ?? (tools ? part.withTools : undefined) ?? part.text ?? ""
-      builtin.push(supplied)
-      system.push(supplied)
-      continue
-    }
-    let text: string
+  { hat, pages = [] }: { readonly hat?: Hat | undefined; readonly pages?: readonly DocPage[] | undefined } = {},
+): PromptLayout {
+  const source: SourceRef = { kind: "local", path: `agents.${role.definition.id}`, label: role.definition.name }
+  const tools = work.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0
+  const text = (of: "builtin" | "knowledge" | "additions", value: string): LaidPart[] =>
+    value ? [{ kind: "text", of, text: value, source }] : []
+  return work.prompt.parts.flatMap((part): LaidPart[] => {
     switch (part.kind) {
       case "literal":
-        text = part.text
-        builtin.push(text)
-        break
+        return text("builtin", part.text)
       case "knowledge":
-        knowledge = reading(role, pages, capabilities.has("catalog"))
-        text = knowledge
-        break
+        return text("knowledge", reading(role, pages, capabilities.has("catalog")))
       case "additions":
-        additions = role.userAdditions ?? ""
-        text = userAdditions(additions)
-        break
-      default:
-        continue
+        return text("additions", userAdditions(role.userAdditions ?? ""))
+      case "hat":
+        return [{ kind: "slot", slot: `hat.${part.slot}` }]
+      case "delivery":
+        return [{ kind: "slot", slot: "delivery", text: deliverLine(hat) }]
+      case "input":
+        return [{ kind: "slot", slot: part.slot, text: (tools ? part.withTools : undefined) ?? part.text }]
     }
-    system.push(text)
-    contributed.push(text)
-  }
-  return {
-    projection: { builtin: join(builtin), knowledge, additions, system: join(system) },
-    contributed: join(contributed),
-  }
+  })
 }
 
-export function projectInstructions(
-  role: ResolvedAgent,
-  work: string,
-  base?: string,
-  pages?: readonly DocPage[],
-): InstructionProjection {
-  const contract = workOf(role, work)
-  return instructionsFor(role, contract, capabilitiesFor(role, contract), base, pages).projection
+/** The words a layout already holds, as one text: `supplied` fills the slots the caller has words for. */
+export const layoutText = (layout: PromptLayout, supplied: Readonly<Record<string, string | undefined>> = {}): string =>
+  join(layout.map((part) => (part.kind === "slot" ? (supplied[part.slot] ?? part.text ?? "") : part.text)))
+
+export const instructionsOf = (role: ResolvedAgent, layout: PromptLayout): InstructionProjection => {
+  const told = (of: "knowledge" | "additions") => layoutText(layout.filter((p) => p.kind === "text" && p.of === of))
+  return {
+    builtin: layoutText(layout.filter((p) => p.kind === "slot" || p.of === "builtin")),
+    knowledge: told("knowledge"),
+    additions: layout.some((p) => p.kind === "text" && p.of === "additions") ? (role.userAdditions ?? "") : "",
+    system: layoutText(layout),
+  }
 }

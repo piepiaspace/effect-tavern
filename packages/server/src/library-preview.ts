@@ -187,6 +187,7 @@ export const previewer =
             deliver,
             reasoningBack: caps.reasoningBack,
             cache: p.cache,
+            ...(m.effort && { effort: m.effort }),
             providerId: p.id,
             providerName: p.name,
             modelId: m.id,
@@ -201,6 +202,7 @@ export const previewer =
             deliver,
             reasoningBack: envModel.reasoningBack ?? false,
             cache: envModel.cache,
+            ...(envModel.effort && { effort: envModel.effort }),
             routingSource: "env",
           }
         : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }

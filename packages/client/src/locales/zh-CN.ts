@@ -937,6 +937,8 @@ const zh = {
       recall: "检索时逐步查证",
       settlement: "结算时核对变化",
       memory: "整理笔记时核对原文",
+      revision: "润色时查阅资料",
+      inspect: "写小剧场时查阅故事",
       workshop: "制卡与设置",
     },
     does: {
@@ -951,7 +953,6 @@ const zh = {
       compile: "编译卡片",
       sort: "归类段落",
       review: "审阅卡片",
-      unroll: "拆解旧卡",
       title: "起标题",
       motifs: "重复意象",
     },

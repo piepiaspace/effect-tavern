@@ -1,14 +1,7 @@
 import type { ResolvedAgents } from "../story-agents.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
-import {
-  effectiveOptions,
-  object,
-  parseJsonText,
-  text,
-  type Message,
-  type Model,
-} from "@effect-tavern/provider/src/call.ts"
+import { effectiveOptions, object, type CallOptions, type Model } from "@effect-tavern/provider/src/call.ts"
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
@@ -35,6 +28,7 @@ import type { Turn } from "../journal.ts"
 import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
 import type { CallEmit } from "./events.ts"
+import { spokenObject } from "./spoken.ts"
 import type { Call, Event, Phase } from "../session.ts"
 import type { CallAbout } from "../capabilities/env.ts"
 
@@ -98,36 +92,6 @@ export const failedCall = (
   } satisfies Event
 }
 
-/** `object` asked in words alone: no response format and no tool, so the request is the model's prose request with more
- *  said at its end, and an upstream that caches by prefix reads the one it already has. */
-const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-  M: Model,
-  schema: S,
-  msgs: readonly Message[],
-  o: Parameters<typeof text>[2],
-) =>
-  text(M, msgs, o).pipe(
-    Effect.flatMap((r) =>
-      Effect.tryPromise({
-        try: async () => ({
-          value: await Schema.decodeUnknownPromise(schema)(parseJsonText(r.text)),
-          usage: r.usage,
-        }),
-        catch: (cause) => {
-          const message = `the reply is not the JSON asked for (finishReason: ${r.finishReason})`
-          const model = nameOf(M.model)
-          return new ModelError({
-            message,
-            cause,
-            fault: { code: "upstream", status: 200, ...(model && { model }), message },
-            usage: r.usage,
-            ...(r.text && { partial: r.text }),
-          })
-        },
-      }),
-    ),
-  )
-
 /** What a call reports of what it sent: its first request as the provider compiled it (provider cache.ts `onSend`), a
  *  loop's later steps being in its trace, and `cache: "off"` when that request writes no cache; nothing when the call
  *  was cut before its request was built. */
@@ -179,8 +143,10 @@ export const callsFor = (
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout, task?: string, agentRef?: string) =>
-    configured(() => modelFor(phase, emit.observe(phase), task ?? about?.task ?? phase, agentRef)).pipe(
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout) =>
+    configured(() =>
+      modelFor(phase, emit.observe(phase), about?.agent?.work ?? about?.task ?? phase, about?.agent?.id),
+    ).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
@@ -200,6 +166,7 @@ export const callsFor = (
     messages: (model: Model) => PromptDocument,
     about?: CallAbout & {
       readonly resolved?: Model
+      readonly call?: Pick<CallOptions, "timeout" | "maxOutputTokens">
       readonly validate?: (value: S["Type"]) => void
       /** Asked in words, with no response format (`spokenObject`). */
       readonly spoken?: boolean
@@ -208,14 +175,14 @@ export const callsFor = (
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const { resolved, validate, spoken, ...askAbout } = about ?? {}
+      const { resolved, call, validate, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      // effort and the output cap are the bound model entry's own (provider call.ts `effectiveOptions`): the harness
-      // names neither (an unset one sends nothing), since a thinking model's reasoning counts against any cap it picked
+      // effort and the output cap are the bound model entry's own (provider call.ts `effectiveOptions`) unless the work's
+      // role declares one: the harness names neither, since a thinking model's reasoning counts against any cap it picked
       const model = nameOf(M.model)
       const doc = resolvePromptDocument(messages(M))
       const sending = sendingOf(doc.traces, doc.omitted)
-      const options = { name: phase, onSend: sending.onSend }
+      const options = { ...call, name: phase, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
         ? spokenObject(M, schema, doc.messages, options)
         : object(M, schema, doc.messages, options)
@@ -264,11 +231,13 @@ export const callsFor = (
       fallback?: string[]
     },
     {
+      agent,
       decided, // the stage's decision model as it already resolved it, not resolved again
       onUnsettled = "escalate",
       onError,
       fullText,
     }: {
+      agent?: CallAbout["agent"]
       decided?: Decided
       onUnsettled?: "escalate" | "skip"
       onError?: (info: { readonly blocked: boolean; readonly error: string }) => void
@@ -295,6 +264,7 @@ export const callsFor = (
           kind: "call",
           phase,
           via: "decision",
+          ...(agent && { agent }),
           msgs: [],
           out: { lines: [], verdict: onUnsettled, error: skipped },
           usage: NO_USAGE,
@@ -335,6 +305,7 @@ export const callsFor = (
         kind: "call",
         phase,
         via: "decision",
+        ...(agent && { agent }),
         msgs: [{ role: "user", content: state }],
         out: {
           lines: v?.lines ?? [],
@@ -366,6 +337,8 @@ export const callsFor = (
       }
       readonly extraUsage?: () => Usage
       readonly resolved?: Model
+      /** One request's limits; a loop has its budget instead. */
+      readonly call?: unknown
     },
   ) =>
     Effect.gen(function* () {
@@ -373,7 +346,7 @@ export const callsFor = (
       const started = Date.now()
       const trace: LoopStep[] = []
       let reported = false
-      const { narration, extraUsage, resolved, ...askAbout } = about ?? {}
+      const { narration, extraUsage, resolved, call: _single, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const doc = resolvePromptDocument(messages(M))
       const sending = sendingOf(undefined, narration?.omitted ?? doc.omitted)
@@ -432,7 +405,7 @@ export const callsFor = (
           cacheKey: {
             toolChoice: "auto",
             ...(options.budget.maxOutputTokens !== undefined && { maxOutputTokens: options.budget.maxOutputTokens }),
-            ...(options.call?.effort !== undefined && { effort: options.call.effort }),
+            ...(eff.effort !== undefined && { effort: eff.effort }),
           },
           completion: options.completion ?? { kind: "text" },
           budget: options.budget,

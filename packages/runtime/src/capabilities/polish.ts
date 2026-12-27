@@ -1,4 +1,5 @@
-import { storyInvocation } from "../story-agents.ts"
+import type { Rejected } from "../rejected.ts"
+import { decisionAgent, openWork } from "../story-agents.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -33,7 +34,6 @@ import {
   type Target,
 } from "../polish.ts"
 import { Layer, packPolish } from "../layer.ts"
-import type { Hat } from "../fragment.ts"
 import { ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
@@ -158,16 +158,8 @@ export const codeTargets = (input: PolishInput, plan: PolishPlan) =>
   polishTargets(input, [...plan.zeroTargets, ...plan.cappedTargets, ...plan.echoTargets])
 
 /** The rewrite's document for `targets`: the guide to them, the motifs to avoid, and the prose with them marked. */
-export const polishDocument = (
-  input: PolishInput,
-  plan: PolishPlan,
-  targets: readonly Target[],
-  hatOf: (id: string) => Hat | undefined,
-) =>
-  offstageFor(
-    input.standingContext ?? {},
-    hatOf,
-  )({
+export const polishDocument = (input: PolishInput, plan: PolishPlan, targets: readonly Target[]) =>
+  offstageFor(input.standingContext ?? {})({
     stage: "polish",
     agent: input.execution === "agent",
     guide: guideOf(targets),
@@ -183,7 +175,7 @@ const getPolishScanInput = () => (cachedPolishScanInput ??= Schema.Struct({ text
 export const executePolish = (
   input: PolishInput,
   given?: PolishPlan,
-): Effect.Effect<PolishOutput, ModelFailure, ModelRouter> =>
+): Effect.Effect<PolishOutput, ModelFailure | Rejected, ModelRouter> =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
     const plan = given ?? planPolish(input, router.hasDecision())
@@ -206,6 +198,7 @@ export const executePolish = (
         exposure: "slice" | "full",
       ) =>
         router.decide("polish", q.state, q.questions, read, {
+          agent: decisionAgent("polish", router.agents?.()),
           onUnsettled: "skip",
           exposure,
         })
@@ -242,15 +235,14 @@ export const executePolish = (
       ])
       if (!targets.length) return unchanged
       const schema = Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const)))
-      const model = yield* router.modelFor("polish")
-      const { invocation, resolved } = storyInvocation(router, "polish", model, { execution: input.execution })
-      const messages = polishDocument({ ...input, execution: invocation.execution }, plan, targets, router.hat)
+      const { invocation, about } = yield* openWork(router, "polish", { slot: "polish", execution: input.execution })
+      const messages = polishDocument({ ...input, execution: invocation.execution }, plan, targets)
       const prose =
         invocation.execution === "agent"
           ? yield* runCommittedAgentStage({
               slot: "polish",
               invocation,
-              about: { resolved },
+              about,
               messages,
               commitSchema: schema,
               tools: {
@@ -267,7 +259,7 @@ export const executePolish = (
               validateCommit: (out) => ({ ok: true, value: splice(text, targets, out) }),
             })
           : yield* invocation
-              .run(router.object("polish", schema, (m) => messages(m, invocation), { resolved }))
+              .run(router.object("polish", schema, (m) => messages(m, invocation), about))
               .pipe(Effect.map((out) => splice(text, targets, out)))
       const changed = prose !== text
       return { prose, changed, ...(changed && { rawProse: text }), callsMade: 0 }

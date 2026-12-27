@@ -130,6 +130,7 @@ test("prompt.preview compiles under the narrator's model, the hat it wears and t
       hat: { id: "tool-hat", name: "Tool hat" },
       deliver: "tool",
       toolChoice: "force",
+      execution: "direct",
     })
     // the hat wraps the scene into its delivery tool: the request is one line, the scene the tool's description
     assert.equal(preview.body.messages.length, 1)

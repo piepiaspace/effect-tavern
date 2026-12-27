@@ -60,7 +60,8 @@ test("a changed or removed companion loses its delta and receipts even after und
     const id = CardId.make("book-1")
     const first = `card:${id}:one`
     const second = `card:${id}:two`
-    const companion = (id: string) => ({ ...BUILTIN_AGENTS.find((a) => a.id === "builtin:sweep")!, id })
+    const sweep = BUILTIN_AGENTS.find((a) => a.id === "builtin:sweep")!
+    const companion = (id: string) => ({ ...sweep, id, works: { product: sweep.works.product } })
     const one = companion("one"),
       two = companion("two")
     const card = { id, fiction: [], lore: [], greetings: [], guard: [], agents: [one, two] }

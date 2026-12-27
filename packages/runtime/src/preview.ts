@@ -1,4 +1,5 @@
 import { storyExecution } from "./pipeline/plans.ts"
+import type { CapabilityPack } from "./agents/index.ts"
 import type { ResolvedAgents } from "./story-agents.ts"
 import {
   type ExecutionMode,
@@ -11,7 +12,7 @@ import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
 import { plainText, shownOnce, traceSource } from "./capabilities/prompt-parts.ts"
 import { CardId, type NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
-import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
+import type { CacheMode, Effort, Message } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { activeLore, type Card } from "./card.ts"
@@ -60,7 +61,11 @@ import {
 export * from "./trace.ts"
 
 export interface PreviewConnectionMeta {
+  /** How the narrator works here: in one request or a loop, what it may look up, and its effort (the model's own when
+   *  the role sets none). */
   execution?: ExecutionMode
+  capabilities?: readonly CapabilityPack[]
+  effort?: Effort
   format?: Format
   prefill: boolean
   tools?: boolean
@@ -494,7 +499,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const effectiveDeliver = agent ? undefined : (hat?.deliver ?? connection.deliver ?? "text")
   const effectiveConnection: PreviewConnectionMeta = {
     ...connection,
-    execution,
+    execution: prepped.execution,
+    capabilities: prepped.capabilities,
+    ...(prepped.effort && { effort: prepped.effort }),
     ...(agent && { toolChoice: undefined, tool: undefined, wrap: undefined }),
     deliver: effectiveDeliver,
     ...(effectiveDeliver === "tool" && { toolChoice: hat?.toolChoice ?? "auto" }),

@@ -11,14 +11,12 @@ import { freshTurns, oldestTurns, planDream } from "../context-engine/dream.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
 import { dreamStageDocument } from "../context-engine/post-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
-import type { Hat } from "../fragment.ts"
 import type { Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
 import { Rejected } from "../rejected.ts"
 import { compileState, StateSpec } from "../state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { ModelRouter } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
@@ -93,7 +91,7 @@ export const dreamOn = (
 
 /** The handles a caller's JSON compiles to: the slice its branch gives, what an engine over it is made of, where the
  *  dream stands. */
-const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined) =>
+const compileDream = (input: DreamInput) =>
   Effect.gen(function* () {
     const slice = dreamSlice(branchOf(input.turns), (t) => input.since !== undefined && t.id <= input.since)
     if (!slice) return yield* new Rejected({ message: "no turn since the notes were last kept" })
@@ -109,7 +107,7 @@ const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined)
         state: input.state !== undefined || input.stateSpec !== undefined,
       },
       // the caller's standing context stands as it is: it is already the one at this state
-      ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line }, hatOf)(ask),
+      ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line })(ask),
       evidence: historyPort(slice.path, bodies),
     }
     const scope: DreamScope = { execution: input.execution, pre: { state, derived }, state, derived, notes }
@@ -117,15 +115,14 @@ const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined)
   })
 
 /** The first document the dream sends for a caller's JSON. */
-export const dreamDocument = (input: DreamInput, hatOf: (id: string) => Hat | undefined, codeMode: boolean) =>
-  Effect.map(compileDream(input, hatOf), ({ deps, slice, scope }) =>
+export const dreamDocument = (input: DreamInput, codeMode: boolean) =>
+  Effect.map(compileDream(input), ({ deps, slice, scope }) =>
     dreamStageDocument(deps)({ path: slice.path, fresh: slice.fresh, ...scope }, codeMode),
   )
 
 export const consolidateDream = (input: DreamInput) =>
   Effect.gen(function* () {
-    const router = yield* ModelRouter
-    const { deps, slice, scope } = yield* compileDream(input, router.hat)
+    const { deps, slice, scope } = yield* compileDream(input)
     const engine = yield* engineFor(deps)
     const kept = yield* dreamOn(engine, slice, scope)
     return {

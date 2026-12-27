@@ -354,14 +354,20 @@ test("lifecycle caches for visibleState, recordOutputSchema, compileTheaterSchem
   assert.equal(thA1, thA2)
   assert.notEqual(thA1, thB)
 
-  const call1 = theaterCall(
-    { theater, scene: { kind: "facts", facts: "ok" }, mode: "demand", context: { state: { secret: 1 } }, catalogs },
-    () => undefined,
-  )
-  const call2 = theaterCall(
-    { theater, scene: { kind: "facts", facts: "ok" }, mode: "demand", context: { state: { secret: 1 } }, catalogs },
-    () => undefined,
-  )
+  const call1 = theaterCall({
+    theater,
+    scene: { kind: "facts", facts: "ok" },
+    mode: "demand",
+    context: { state: { secret: 1 } },
+    catalogs,
+  })
+  const call2 = theaterCall({
+    theater,
+    scene: { kind: "facts", facts: "ok" },
+    mode: "demand",
+    context: { state: { secret: 1 } },
+    catalogs,
+  })
   assert.equal(call1.schema, call2.schema)
 
   const media = {

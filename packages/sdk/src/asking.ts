@@ -6,26 +6,31 @@ import type { CapabilityError, ModelRouter } from "@effect-tavern/runtime/src/ca
 import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
-import { Effect } from "effect"
+import { RolesInput, rolesOf } from "@effect-tavern/runtime/src/story-agents.ts"
+import { Effect, Schema } from "effect"
 import { decisionOf, modelOf, type BoundDecision, type DecisionSpec, type ModelLike } from "./model.ts"
 import { isTavern, type Tavern } from "./remote.ts"
-import { inputOf, onTavernAs, through, type Compiled, type Sandbox } from "./run.ts"
+import { inputOf, onTavernAs, stripUndefined, through, type Compiled, type Sandbox } from "./run.ts"
 
 /** Where work that asks a model runs: on `model`, the caller's own (one for every stage, or one per stage), or a
  *  tavern's. A decision model, when given, runs the pre-checks; `cadence` says how the calls run for the prompt cache
- *  (alone by default); the sandbox runs a card's code given as source. A tavern brings its own models and sandbox and
- *  takes the cadence. */
+ *  (alone by default); the sandbox runs a card's code given as source. A tavern brings its own models, roles and
+ *  sandbox and takes the cadence. */
 export interface ModelCall {
   readonly model: ModelLike | Tavern | ((slot: Phase, task?: string, agentRef?: string) => ModelLike)
   readonly decision?: DecisionSpec | BoundDecision
   readonly cadence?: CallCadence
   readonly sandbox?: Sandbox
+  /** The roles that do the work: the player's settings by role id, the Hats those name, and the card whose companions
+   *  its theaters name. The built-in ones as they are when absent. */
+  readonly roles?: typeof RolesInput.Encoded
 }
 
 type OwnModels = Omit<ModelCall, "model"> & {
   readonly model: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike)
 }
 
+const decodeRoles = Schema.decodeUnknownSync(RolesInput, { onExcessProperty: "error" })
 const routeOf = (on: OwnModels): RouteModels => {
   const { model } = on
   return {
@@ -33,8 +38,11 @@ const routeOf = (on: OwnModels): RouteModels => {
       typeof model === "function" ? (slot, task, agentRef) => modelOf(model(slot, task, agentRef)) : modelOf(model),
     ...(on.decision && { decision: decisionOf(on.decision) }),
     ...(on.cadence && { cadence: on.cadence }),
+    ...(on.roles && rolesOf(decodeRoles(stripUndefined(on.roles)))),
   }
 }
+/** The input of work that asks a model: what the call hands in, without the roles it runs as. */
+export const askedOf = ({ roles: _roles, ...call }: object & { readonly roles?: unknown }) => inputOf<object>(call)
 
 /** `work` on the caller's own models, with its sandbox when it has one. */
 const onModels = <A, E>(call: OwnModels, work: Effect.Effect<A, E, ModelRouter>): Effect.Effect<A, E> =>
@@ -45,7 +53,7 @@ export const run = <In extends CatalogOp["input"], I, O>(
   d: CatalogOp<string, In, CatalogOp["output"], I, O, ModelRouter>,
   call: OwnModels,
   compiled?: Compiled,
-) => onModels(call, through(d, inputOf<object>(call), compiled))
+) => onModels(call, through(d, askedOf(call), compiled))
 
 /** An operation's Effect face for work that asks a model, on the caller's models or on a tavern (with its cadence). */
 export const asking =
@@ -55,6 +63,6 @@ export const asking =
   ) =>
   (call: In["Encoded"] & ModelCall): Effect.Effect<O, CapabilityError> => {
     const { model } = call
-    if (isTavern(model)) return onTavernAs<O>(model, d.name, inputOf(call), compiled, call.cadence)
+    if (isTavern(model)) return onTavernAs<O>(model, d.name, askedOf(call), compiled, call.cadence)
     return run(d, { ...call, model }, compiled)
   }

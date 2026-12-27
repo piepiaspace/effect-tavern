@@ -74,6 +74,9 @@ export type Event =
       usage: Usage
       ms: number
       at?: number // when it started, epoch ms (absent, like `asks` and `mode`, on calls stored before them)
+      /** The role that asked, its work, and what it ran on: the provider beside `model`, the Hat it wore, its effort.
+       *  Absent on calls stored before it, whose role and connection nothing recorded. */
+      agent?: { id: string; work: string; provider?: string; hat?: string; effort?: string }
       product?: string // the theater product this call generates
       asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
       mode?: TheaterMode // theater: what ran it
