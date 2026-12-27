@@ -216,28 +216,33 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
           "provider",
           { name: "v", enabled: true, defaultFormat: VENDOR.defaultFormat, endpoints: VENDOR.endpoints, models: [] },
         ],
-        ["routing", {}],
+        ["agent", { delta: {} }],
       ] as const
       data.hats.put(TOOL_HAT)
       for (const [kind, initial] of cases) {
-        const url = base + (kind === "routing" ? "/routing" : `/${kind}s/test`)
+        const target = { kind, id: kind === "agent" ? "builtin:narrator" : "test" }
+        const url = `${base}/${kind}s/${target.id}`
         const send = (body: unknown) =>
           fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
         const created = await send(initial)
         assert.equal(created.status, 200, await created.clone().text())
         const listing = await created.json()
-        const row = kind === "routing" ? listing : listing.find((v: { id: string }) => v.id === "test")
-        const target = { kind, id: kind === "routing" ? "routing" : "test" }
+        const row =
+          kind === "agent"
+            ? listing.find((v: { definition: { id: string } }) => v.definition.id === target.id).delta
+            : listing.find((v: { id: string }) => v.id === target.id)
         const rev = revisionHash(data.writes.read(target)!.state.value)
         assert.equal(revisionHash(normalizedAsset(kind, row)), rev, kind)
+        if (kind === "agent") assert.equal((await (await fetch(url)).json()).revision, rev)
         const changed = await send({
           ...initial,
-          ...(kind === "routing" ? { hat: TOOL_HAT.id } : { name: "new" }),
+          ...(kind === "agent" ? { delta: { hat: { kind: "use", id: TOOL_HAT.id } } } : { name: "new" }),
           rev,
         })
         assert.equal(changed.status, 200, await changed.text())
         const refused = await send({ ...initial, rev })
         assert.equal(refused.status, 409, await refused.text())
+        if (kind === "agent") assert.deepEqual(data.agents.read(target.id), { hat: { kind: "use", id: TOOL_HAT.id } })
       }
     })
   }))

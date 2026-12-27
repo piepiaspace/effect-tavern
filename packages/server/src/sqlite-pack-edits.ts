@@ -76,12 +76,11 @@ export function patchStory(
     steps.push(run("update story set title=? where id=? and kind='story'", change.title, id))
   if (change.starred !== undefined)
     steps.push(run("update story set starred=? where id=? and kind='story'", change.starred ? 1 : 0, id))
-  if (change.policy !== undefined) {
-    const declared =
-      change.policy &&
-      (change.policy.externalMcp?.length || PIPELINE_STAGES.some((stage) => change.policy![stage] !== undefined))
+  const { policy } = change
+  if (policy !== undefined) {
+    const declared = policy && PIPELINE_STAGES.some((stage) => policy[stage] !== undefined)
     steps.push(
-      run("update story set policy=? where id=? and kind='story'", declared ? JSON.stringify(change.policy) : null, id),
+      run("update story set policy=? where id=? and kind='story'", declared ? JSON.stringify(policy) : null, id),
     )
   }
   if (change.persona !== undefined)

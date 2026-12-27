@@ -11,8 +11,36 @@ import { Database } from "bun:sqlite"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { open } from "../src/data.ts"
+import { asV47 } from "./v34.ts"
 import { withTempDir } from "./helpers.ts"
 import { asked, hashes, letter, longPrompt, noteBody, refusal, told, toolOutput, withFiles } from "./inspect-files.ts"
+
+test("inspect reads v47 without migrating and reports the same conversations after v48", () =>
+  withFiles(async (dir) => {
+    const file = join(dir, "library.db")
+    const db = new Database(file)
+    try {
+      asV47(db)
+      db.exec(`insert into routing values(1,'{"budget":{"ceiling":8000}}');
+        update story set policy='{"record":"agent","externalMcp":[{"serverId":"old"}]}' where kind='story'`)
+    } finally {
+      db.close()
+    }
+    const bytes = readFileSync(file)
+    const before = await asked(dir, "library.db")
+    assert.equal(before.version, 47)
+    assert.deepEqual(readFileSync(file), bytes)
+    const current = open(file)
+    try {
+      assert.deepEqual(current.budget.read(), { ceiling: 8000 })
+      assert.deepEqual(current.agents.list(), {})
+    } finally {
+      current.close()
+    }
+    const after = await asked(dir, "library.db")
+    assert.equal(after.version, 48)
+    assert.deepEqual(after.result.conversations, before.result.conversations)
+  }))
 
 test("each file is told by its content, not its name", () =>
   withFiles(async (dir) => {

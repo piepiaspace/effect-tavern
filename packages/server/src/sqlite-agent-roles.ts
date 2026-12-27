@@ -1,0 +1,181 @@
+// v48 (#380). Keep the stage and routing rules here as v47 knew them. Neither a future role's defaults nor
+// the current card decoder decide which settings and revisions a player had when this step ran.
+import type { Database } from "bun:sqlite"
+import { checkpointObject } from "./checkpoint.ts"
+import { unreachableV47 } from "./sqlite-queries.ts"
+
+type Pair = { provider: string; model: string }
+type Stage = "narrate" | "record"
+interface Routing {
+  default?: Pair
+  secondary?: Pair
+  stages?: Partial<Record<Stage, Pair>>
+  hat?: string
+  secondaryHat?: string | null
+  stageHats?: Partial<Record<Stage, string | null>>
+}
+const stagePair = (r: Routing, stage: Stage) =>
+  r.stages?.[stage] ?? (stage === "record" ? r.secondary : undefined) ?? r.default
+
+const stageHat = (r: Routing, stage: Stage) => {
+  // A per-stage Hat was dormant while stages were off. An explicit null overrode even the main Hat.
+  const own = r.stages && r.stageHats?.[stage]
+  const worn = own === undefined && stage === "record" ? r.secondaryHat : own
+  const id = worn === undefined ? r.hat : worn
+  return id === null ? { kind: "none" } : id === undefined ? undefined : { kind: "use", id }
+}
+
+const distinct = (pair: Pair | undefined, parent: Pair | undefined) =>
+  pair?.provider === parent?.provider && pair?.model === parent?.model ? undefined : pair
+
+const roles = (r: Routing) => {
+  const narrator = stagePair(r, "narrate")
+  const keeper = stagePair(r, "record")
+  return {
+    "builtin:narrator": { model: narrator, hat: stageHat(r, "narrate") },
+    "builtin:worldkeeper": { model: distinct(keeper, narrator), hat: stageHat(r, "record") },
+    // Author takes free chat's default. Sweep takes the title model and no Hat.
+    "builtin:author": { model: r.default },
+    "builtin:sweep": { model: distinct(r.secondary ?? r.default, keeper) },
+  }
+}
+
+const stages = ["lookup", "narrate", "polish", "record", "theater", "dream", "offstage"]
+type Pipeline = Record<string, unknown>
+type Knot = { pipeline?: Pipeline }
+type Card = Knot & { storybook?: { knots: Knot[] } }
+
+function switches<T extends Knot>(item: T): T {
+  if (!item.pipeline) return item
+  const { externalMcp, ...pipeline } = item.pipeline
+  let changed = externalMcp !== undefined
+  for (const key of stages) {
+    if (pipeline[key] !== "direct" && pipeline[key] !== "agent") continue
+    pipeline[key] = true
+    changed = true
+  }
+  return changed ? { ...item, pipeline } : item
+}
+
+function migrateCard(card: Card): Card {
+  const next = switches(card)
+  const book = card.storybook
+  if (!book) return next
+  const knots = book.knots.map(switches)
+  return knots.some((k, i) => k !== book.knots[i]) ? { ...next, storybook: { ...book, knots } } : next
+}
+
+// Patch only declared modes. Original booleans stay booleans. Reassert JSON at the subquery boundary on both hosts.
+const policy = (source: string) => `json_patch(json_remove(${source}, '$.externalMcp'), (
+  select json_group_object(key, json('true')) from json_each(${source})
+  where key in ('${stages.join("','")}') and value in ('direct','agent')
+))`
+
+// A companion's settings and receipts belong to its definition. Cover every card write (including CAS edits,
+// reinstalls and restores) in that write's transaction, without another synchronous bridge request.
+const forget = (removed: string) => `
+  delete from agent_role where card=old.id and role in (${removed});
+  delete from mutation_receipt where target_kind='agent' and target_id in (
+    select 'card:' || old.id || ':' || role from (${removed})
+  );`
+
+// An anchor sorts object keys. When the texts differ, compare the two trees by path (including array index),
+// type and scalar value. Every path in a stored definition is unique and must occur on both sides.
+const changedCompanions = `
+  select a.value->>'id' as role from json_each(old.json,'$.agents') a
+  where not exists (
+    select 1 from json_each(new.json,'$.agents') b
+    where b.value->>'id'=a.value->>'id' and (b.value=a.value or not exists (
+      select 1 from (
+        select fullkey,type,atom from json_tree(a.value)
+        union all select fullkey,type,atom from json_tree(b.value)
+      ) group by fullkey,type,atom having count(*)<>2
+    ))
+  )`
+
+export const AGENT_ROLES_SQL = `
+create table agent_role(card text not null default '', role text not null, json text not null, primary key(card,role));
+create table budget(id integer primary key check(id=1), json text not null);
+create trigger card_agents_changed after update of json on card
+when json_extract(old.json,'$.agents') is not json_extract(new.json,'$.agents') begin
+  ${forget(changedCompanions)}
+end;
+create trigger card_agents_removed after delete on card begin
+  ${forget("select value->>'id' as role from json_each(old.json,'$.agents')")}
+end;
+create trigger agent_receipt_removed after delete on mutation_receipt when old.target_kind='agent' begin
+  delete from blob where hash in (old.before_hash,old.after_hash) and ${unreachableV47};
+end;`
+
+interface Source {
+  kind: "routing" | "card" | "blob"
+  key: string
+  body: string
+}
+
+const move = (table: string, column: string, filter = "1") =>
+  `update ${table} set ${column}=m.hash from moved m
+   where m.kind='blob' and m.was=${table}.${column} and ${filter};`
+
+/** Six bridge requests including the upgrade transaction: setup, one read, one bulk insert, then all references
+ *  move after their new bodies exist. A card blob may also be held as plain text or by a non-card receipt. */
+export function migrateAgentRoles(db: Database) {
+  db.exec(`${AGENT_ROLES_SQL}
+    insert into budget select 1, json_extract(json,'$.budget') from routing where json_type(json,'$.budget')='object';
+    update story set policy=nullif(${policy("story.policy")},'{}') where policy is not null;
+    update story set chat=json_remove(chat,'$.externalMcp') where json_type(chat,'$.externalMcp') is not null;
+    update node set json=json_set(json,'$.commandStages',json(${policy("json_extract(node.json,'$.commandStages')")}))
+      where json_type(json,'$.commandStages')='object';
+    create temp table retired as select before_hash as hash from mutation_receipt where target_kind='routing'
+      union select after_hash from mutation_receipt where target_kind='routing';
+    delete from mutation_receipt where target_kind='routing';
+    create temp table moved(kind text, was text, body text, hash text, primary key(kind,was));`)
+
+  const sources = db
+    .query<Source, []>(`
+    select 'routing' as kind, '' as key, json as body from routing
+    union all select 'card', id, json from card where instr(json,'"pipeline"')
+    union all select 'blob', hash, body from blob where hash in (
+      select hash from anchor where kind='card'
+      union select base_hash from card_draft union select head_hash from card_draft
+      union select hash from card_draft_step
+      union select before_hash from mutation_receipt where target_kind='card'
+      union select after_hash from mutation_receipt where target_kind='card'
+    ) and instr(body,'"pipeline"')`)
+    .all()
+  const moved: { kind: string; was: string; body: string; hash?: string }[] = []
+  for (const { kind, key, body } of sources) {
+    if (kind === "routing") {
+      for (const [was, delta] of Object.entries(roles(JSON.parse(body)))) {
+        const json = JSON.stringify(delta)
+        if (json !== "{}") moved.push({ kind, was, body: json })
+      }
+      continue
+    }
+    const value = JSON.parse(body) as Card
+    const next = migrateCard(value)
+    if (next === value) continue
+    if (kind === "card") moved.push({ kind, was: key, body: JSON.stringify(next) })
+    else moved.push({ kind, was: key, ...checkpointObject(next) })
+  }
+  db.query(
+    `insert into moved select value->>'kind', value->>'was', value->>'body', value->>'hash' from json_each(?)`,
+  ).run(JSON.stringify(moved))
+
+  db.exec(`insert into agent_role(role,json) select was,body from moved where kind='routing';
+    update card set json=m.body, bytes=length(cast(m.body as blob)) from moved m where m.kind='card' and m.was=card.id;
+    insert or ignore into blob(hash,encoding,body,byte_len,created_at)
+      select m.hash,b.encoding,m.body,length(cast(m.body as blob)),b.created_at
+      from moved m join blob b on b.hash=m.was where m.kind='blob';
+    ${move("anchor", "hash", "anchor.kind='card'")}
+    ${move("card_draft", "base_hash")}
+    ${move("card_draft", "head_hash")}
+    ${move("card_draft_step", "hash")}
+    ${move("mutation_receipt", "before_hash", "target_kind='card'")}
+    ${move("mutation_receipt", "after_hash", "target_kind='card'")}
+    delete from blob where hash in (select hash from retired union select was from moved where kind='blob')
+      and ${unreachableV47};
+    drop table moved;
+    drop table retired;
+    drop table routing;`)
+}

@@ -6,6 +6,7 @@
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { AGENT_ROLES_SQL, migrateAgentRoles } from "./sqlite-agent-roles.ts"
 import { migrateAttachments } from "./sqlite-attachments.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
@@ -43,7 +44,6 @@ create table if not exists pack_default (id integer primary key check (id = 1), 
 create table if not exists local (card text primary key, json text not null);
 create table if not exists secret (id text primary key, name text not null, json text not null);
 create table if not exists provider (id text primary key, name text not null, json text not null);
-create table if not exists routing (id integer primary key check (id = 1), json text not null);
 create table if not exists network (id integer primary key check (id = 1), json text not null);
 create table if not exists decision (id integer primary key check (id = 1), json text not null);
 ${OUTSIDE_TABLE_SQL};
@@ -64,6 +64,7 @@ ${TOOL_REF_SQL};
 ${ATTACHMENT_REF_SQL};
 ${RECEIPT_SQL}
 ${VERSION_SQL}
+${AGENT_ROLES_SQL}
 ${SEARCH_TABLES_SQL}
 ${THEME_TABLES_SQL};
 ${MEDIA_TABLES_SQL}
@@ -202,6 +203,8 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateAttachments },
   // v46 -> v47 (#379): a deliberately suspended AgentCore run keeps only its control checkpoint beside the chat node.
   { run: (db) => db.exec(AGENT_CHECKPOINT_SQL) },
+  // v47 -> v48 (#380): role deltas and a standalone window budget, boolean stage policies on cards and stories.
+  { run: migrateAgentRoles },
 ]
 
 export const latest = baseline + steps.length

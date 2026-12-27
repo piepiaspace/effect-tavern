@@ -4,7 +4,7 @@
 // (sqlite-assets.ts), the shelf's cards (sqlite-cards.ts), the stories and their log trees (sqlite-stories.ts), the
 // free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the themes, the model names, the calls,
 // the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
-// providers, depots, routing, network, decision, outside.
+// providers, depots, agent roles, budget, network, decision, outside.
 import { ExternalMcpId, type ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
@@ -12,6 +12,7 @@ import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
 import { LibraryNewer, LibraryOlder, Refused } from "./errors.ts"
+import { agentStores } from "./sqlite-agents.ts"
 import { assetStores, named } from "./sqlite-assets.ts"
 import { batch, run } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
@@ -26,7 +27,7 @@ import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from 
 import { compact, storageStats, stripAttachments } from "./sqlite-storage.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
-import { holdRevision, targetGoneSteps, writeStore } from "./sqlite-writes.ts"
+import { targetGoneSteps, writeStore } from "./sqlite-writes.ts"
 import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
@@ -54,6 +55,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   let closed = false
   let configVer = 0
+  const configVersion = () => configVer
   const bumpConfig = () => {
     configVer++
   }
@@ -62,7 +64,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   return {
     /** Monotonic version incremented on every config, asset, name-table or story-metadata write. SQLite stays the sole
      *  source of truth; readers tag cached projections with this counter and reload immediately when it advances. */
-    configVersion: () => configVer,
+    configVersion,
     checkpoints,
     gc: (pages?: number) => void batch(db, gcSteps(pages)),
     storage: {
@@ -109,17 +111,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     },
     /** The catalog's writes: targets, receipts, card drafts (sqlite-writes.ts). */
     writes: writeStore(db, bumpConfig),
-    /** Which (provider, model) runs each stage, one row; what it holds is decoded by the caller. */
-    routing: {
-      read: (): unknown => parse<unknown>(q("select json from routing where id = 1").get() as Row | null),
-      write: (r: unknown, rev?: string) => {
-        batch(db, [
-          ...holdRevision(db, "routing", "routing", rev),
-          run("insert or replace into routing (id,json) values(1,?)", JSON.stringify(r)),
-        ])
-        bumpConfig()
-      },
-    },
+    ...agentStores(db, bumpConfig, configVersion),
     network: {
       read: () => parse<string | false | null>(q("select json from network where id = 1").get() as Row | null) ?? null,
       write: (proxy: string | false | null) => {

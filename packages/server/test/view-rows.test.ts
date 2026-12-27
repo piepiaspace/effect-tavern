@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test"
 import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // `data.viewRows` (sqlite-view.ts) and the card view library.ts builds on it: one batch brings the story, the card's
-// local row and origin, the two install defaults, every pack and persona any of them names, and the routing row;
+// local row and origin, the two install defaults, every pack and persona any of them names, and the budget row;
 // library.ts decides
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
@@ -53,7 +53,7 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
   }
 }
 
-/** A story's window as the prompt tree's preview resolves it, off the routing row read on its own. */
+/** A story's window as the prompt tree's preview resolves it, off the budget row read on its own. */
 const storyWindow = (lib: Lib, id: StoryId) => {
   const shown = lib.preview({ facet: "story", storyId: id })
   assert.ok(shown.facet === "story")
@@ -165,7 +165,7 @@ test("an explicit card is the card read: a story of another card, or a card not 
   data.close()
 })
 
-test("a story's window is cut to the routing row's ceiling alone, whatever model narrate runs on", () => {
+test("a story's window is cut to the budget row's ceiling alone, whatever model narrate runs on", () => {
   const data = open(":memory:")
   const lib = library({ data })
   lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
@@ -179,15 +179,15 @@ test("a story's window is cut to the routing row's ceiling alone, whatever model
       endpoints: { anthropic: { url: `https://${id}.example` } },
       models: [{ id: ModelId.make("m") }],
     })
-  data.routing.write({
-    default: { provider: ProviderId.make("main"), model: ModelId.make("m") },
-    stages: { narrate: { provider: ProviderId.make("narrator"), model: ModelId.make("m") } },
-    budget: { ceiling: null },
-  })
+  data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("narrator"), model: ModelId.make("m") } })
+  data.budget.write({ ceiling: null })
+  assert.deepEqual(data.viewRows({ storyId: story, held: [] }).budget, { ceiling: null })
   const window = lib.storyView(story).window!
   assert.deepEqual(window, storyWindow(lib, story))
   assert.deepEqual(window, { budget: windowBudget({ install: { ceiling: null } }), cut: { tokens: 0, outside: 0 } })
-  data.routing.write({ ...data.routing.read()!, budget: { ceiling: 6000 } })
+  data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("main"), model: ModelId.make("m") } })
+  assert.deepEqual(lib.storyView(story).window, window)
+  data.budget.write({ ceiling: 6000 })
   assert.deepEqual(lib.storyView(story).window!.budget, windowBudget({ install: { ceiling: 6000 } }))
   data.close()
 })

@@ -513,7 +513,7 @@ test("configVersion invalidates on config/asset/story writes, skips pickRows whe
   const data = open(":memory:")
   try {
     let pickCalls = 0
-    let routingReads = 0
+    let budgetReads = 0
     let namesReads = 0
     let chatGets = 0
     const tracked: typeof data = {
@@ -522,11 +522,11 @@ test("configVersion invalidates on config/asset/story writes, skips pickRows whe
         pickCalls++
         return data.pickRows(ask)
       },
-      routing: {
-        ...data.routing,
+      budget: {
+        ...data.budget,
         read: () => {
-          routingReads++
-          return data.routing.read()
+          budgetReads++
+          return data.budget.read()
         },
       },
       names: {
@@ -553,17 +553,17 @@ test("configVersion invalidates on config/asset/story writes, skips pickRows whe
     lib.budget()
     lib.budget()
     lib.budget()
-    assert.equal(routingReads, 1)
+    assert.equal(budgetReads, 1)
     lib.names()
     lib.names()
     assert.equal(namesReads, 1)
 
-    // Writing routing or names bumps configVersion and invalidates immediately.
+    // Writing budget or names bumps configVersion and invalidates immediately.
     const v0 = data.configVersion()
-    data.routing.write({ budget: { ceiling: 9000 } })
+    data.budget.write({ ceiling: 9000 })
     assert.ok(data.configVersion() > v0)
     assert.equal(lib.budget().ceiling, 9000)
-    assert.equal(routingReads, 2)
+    assert.equal(budgetReads, 2)
 
     const v1 = data.configVersion()
     data.names.write({ etag: '"v1"', at: Date.now() + 10_000, names: {} })

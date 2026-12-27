@@ -10,6 +10,31 @@ import { open } from "../../server/src/data.ts"
 import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { withTempDir } from "../../server/test/helpers.ts"
 import { asV34, seedV34 } from "../../server/test/v34.ts"
+import { checkV48 } from "./upgrade-v48.ts"
+
+type Call = { mode: string; sql: string; params?: never[] }
+const reply = (db: Database, c: Call) => {
+  if (c.mode === "exec") {
+    db.exec(c.sql)
+    return JSON.stringify({ changes: 0, lastInsertRowid: 0 })
+  }
+  const q = db.query(c.sql)
+  if (c.mode === "rows") {
+    const rows = q.values(...(c.params ?? []))
+    return JSON.stringify({ columns: q.columnNames, rows })
+  }
+  const r = q.run(...(c.params ?? []))
+  return JSON.stringify({ changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) })
+}
+
+test("v48 crosses six times with populated cards and preserves JSON types and hashes", () => {
+  const db = new Database(":memory:")
+  try {
+    checkV48((body) => reply(db, JSON.parse(body)))
+  } finally {
+    db.close()
+  }
+})
 
 /** A v34 library with `chats` stories on the built-in free-chat card, three nodes each, and one on a player's card. */
 const v34 = (file: string, chats: number) => {
@@ -53,7 +78,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         throughV42 = 0,
         throughV43 = 0,
         throughV44 = 0,
-        throughV45 = 0
+        throughV45 = 0,
+        throughV47 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -62,7 +88,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         open() {}
         setRequestHeader() {}
         send(body: string) {
-          const c = JSON.parse(body) as { mode: string; sql: string; params?: never[] }
+          const c = JSON.parse(body) as Call
           modes.push(c.mode)
           if (c.sql === "pragma foreign_keys = on") throughV35 = modes.length
           if (c.sql === "pragma user_version = 37; commit") throughV37 = modes.length
@@ -73,20 +99,11 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
           if (c.sql === "pragma user_version = 43; commit") throughV43 = modes.length
           if (c.sql === "pragma user_version = 44; commit") throughV44 = modes.length
           if (c.sql === "pragma user_version = 45; commit") throughV45 = modes.length
+          if (c.sql === "pragma user_version = 47; commit") throughV47 = modes.length
           if (c.sql === "pragma user_version = 42; commit") throughV42 = modes.length
           if (c.sql === "pragma user_version = 36; commit") throughV36 = modes.length
           try {
-            if (c.mode === "exec") {
-              db.exec(c.sql)
-              this.responseText = JSON.stringify({ changes: 0, lastInsertRowid: 0 })
-            } else if (c.mode === "rows") {
-              const q = db.query(c.sql)
-              const rows = q.values(...(c.params ?? []))
-              this.responseText = JSON.stringify({ columns: q.columnNames, rows })
-            } else {
-              const r = db.query(c.sql).run(...(c.params ?? []))
-              this.responseText = JSON.stringify({ changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) })
-            }
+            this.responseText = reply(db, c)
             this.status = 200
           } catch (e) {
             this.status = 422
@@ -120,7 +137,8 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV43 - throughV42, 4)
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
-      assert.equal(modes.length - throughV45, 12)
+      assert.equal(throughV47 - throughV45, 12)
+      assert.deepEqual(modes.slice(throughV47), ["exec", "exec", "rows", "run", "exec", "exec"])
       return throughV35
     })
     assert.equal(counts[0], counts[1])

@@ -8,12 +8,14 @@ import { Schema } from "effect"
 import { open } from "../src/data.ts"
 import { latest } from "../src/sqlite-schema.ts"
 import { withTempDir } from "./helpers.ts"
+import { asV47 } from "./v34.ts"
 
 test("v46 -> v47 installs the cascaded AgentCore checkpoint table", () =>
   withTempDir("tavern-agent-checkpoint-migration-", (dir) => {
     const file = `${dir}/tavern.db`
     open(file).close()
     const setupDb = new Database(file)
+    asV47(setupDb)
     setupDb.exec("drop table agent_checkpoint; pragma user_version=46")
     setupDb.close()
 

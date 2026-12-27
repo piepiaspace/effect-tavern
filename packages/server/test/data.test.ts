@@ -497,7 +497,7 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
         .values()
         .flat()
         .map((v) => v && JSON.parse(String(v))),
-      [{ lookup: "direct", dream: false, offstage: true }, null],
+      [{ lookup: true, dream: false, offstage: true }, null],
     )
     assert.deepEqual(
       db

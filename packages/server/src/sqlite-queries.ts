@@ -53,8 +53,11 @@ export const unreachableBeforeAttachments = `${unreferenced("anchor", "call_ref"
  and not exists (select 1 from card_draft where base_hash=blob.hash)
  and not exists (select 1 from card_draft where head_hash=blob.hash)
  and not exists (select 1 from card_draft_step where hash=blob.hash)`
-/** What keeps a blob: an anchor, a call, a note, a chat's output, an attachment, a receipt, a card draft. */
-export const unreachable = `${unreachableBeforeAttachments} and ${unreferenced("attachment_ref")}`
+/** The edges as v47 left them, used when migrating card revisions and retiring routing receipts. */
+export const unreachableV47 = `${unreachableBeforeAttachments} and ${unreferenced("attachment_ref")}`
+/** What keeps a blob: an anchor, a call, a note, a chat's output, an attachment, a receipt, a card draft.
+ *  A migration adding a new edge must also refresh the agent_receipt_removed trigger. */
+export const unreachable = unreachableV47
 
 export const draftHashes = (where: string) => `select head_hash from card_draft where ${where}
  union select base_hash from card_draft where base_hash is not null and ${where}

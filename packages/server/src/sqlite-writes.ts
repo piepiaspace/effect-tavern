@@ -8,7 +8,7 @@
 import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { ROUTING_ID, type MutationReceipt, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import type { MutationReceipt, TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import {
   LOOSE_DRAFTS,
   STEPS_PER_DRAFT,
@@ -25,6 +25,7 @@ import type { Schema } from "effect"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
 import { Refused } from "./errors.ts"
+import { agentStep, agentTarget, agentTargets } from "./sqlite-agents.ts"
 import { objects } from "./sqlite-view.ts"
 import { batch, rows, requireRow, run, type Step } from "./sqlite-batch.ts"
 import { gcCollectSteps, gcFinishSteps, draftHashes, type Row } from "./sqlite-queries.ts"
@@ -158,16 +159,7 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
   }
 
   const read = (t: TargetRef): StoredTarget | undefined => {
-    if (t.kind === "routing") {
-      if (t.id !== ROUTING_ID) return undefined
-      const r = one("select json from routing where id = 1")
-      const json = (r?.["json"] as string | undefined) ?? null
-      return {
-        state: { value: json === null ? {} : JSON.parse(json) },
-        held: requireRow(TARGET_MOVED, "select 1 where (select json from routing where id = 1) is ?", json),
-        row: r ?? {},
-      }
-    }
+    if (t.kind === "agent") return agentTarget(db, t.id, TARGET_MOVED)
     if (t.kind === "card") {
       const r = one("select id, json from card where id = ?", t.id)
       return r
@@ -194,11 +186,13 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
       : undefined
   }
 
-  const list = (kind: ListedKind) =>
-    all(`select id, name, json from ${kind} order by name, id`).map((r) => ({
+  const list = (kind: ListedKind): (TargetState & { id: string })[] => {
+    if (kind === "agent") return agentTargets(db)
+    return all(`select id, name, json from ${kind} order by name, id`).map((r) => ({
       id: r["id"] as string,
       ...faceOf(kind, r),
     }))
+  }
 
   /** The receipt issued with its two values (and the oldest past what the target keeps let go), or the undo marked. */
   const markSteps = (w: TargetWrite): Step[] => {
@@ -279,8 +273,7 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
 
   /** The value over the stored row (a provider's hidden fields kept as stored); a card is the shelf's to write. */
   const valueSteps = (t: TargetRef, value: Json, stored: StoredTarget): Step[] => {
-    if (t.kind === "routing")
-      return [run("insert or replace into routing (id, json) values (1, ?)", JSON.stringify(value))]
+    if (t.kind === "agent") return [agentStep(t.id, value)]
     if (!NAMED.has(t.kind)) throw new Error(`${t.kind} is not written here`)
     const whole =
       t.kind === "provider"
