@@ -134,7 +134,7 @@ tavern play 1
 
 用 `tavern agent list` 查看角色和模型，`tavern agent show builtin:author --work chat` 查看创作搭档的配置和对话指令。`tavern agent set <id> '<delta-json>' --rev <revision>` 会替换该角色的全部自定义设置。编辑时保留 `show` 返回的 `delta` 中其余字段，并带上同一次读取的 `revision`。
 
-用 `tavern chat new "你好"` 开始对话。运行 `tavern chat list` 查看编号。假设编号为 1，用 `tavern chat send 1 "继续"` 续聊，`tavern chat show 1` 查看对话，`tavern chat settings 1` 查看设置。分支、重试和导出命令见 `tavern chat --help`。加上 `--json` 后，生成期间每行输出一个事件。
+用 `tavern chat new "你好"` 开始对话。运行 `tavern chat list` 查看编号。假设编号为 1，用 `tavern chat send 1 "继续"` 续聊，`tavern chat show 1` 查看对话，`tavern chat settings 1` 查看设置。Agent 对话在这里只接受 `model` 和 `window`，其余设置用 `tavern agent set builtin:author` 修改。分支、重试和导出命令见 `tavern chat --help`。加上 `--json` 后，生成期间每行输出一个事件。
 
 外部 MCP 客户端默认只读。用 `catalog.search` 查找操作，调用前用 `catalog.inspect` 查看它的输入，用 `code.run` 在沙箱中批量执行。
 

@@ -29,11 +29,11 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 ## Agent roles and model inheritance
 
-Set the model for a role in Settings → Agent or use `tavern agent list`, `tavern agent show builtin:author` and `tavern agent set <id> '<delta-json>'`. Set replaces the complete override. Preserve unrelated fields and pass the revision from show with `--rev` when editing an earlier read.
+Set the model for a role in Settings → Agent or use `tavern agent list`, `tavern agent show builtin:author` and `tavern agent set <id> '<delta-json>'`. Set replaces the complete override, so `{}` clears all of it, the model included. Preserve unrelated fields and pass the revision from show with `--rev` when editing an earlier read.
 
 - Narrator owns prose and polish and supplies the root model.
 - Worldkeeper follows Narrator for lookup, record, dream and side products with no explicit `agentRef`.
-- Tavern Author follows Narrator for Agent chat, workshop and diagnostics. A conversation can override the model. Playground uses a bare model with its own optional Hat and no tools.
+- Tavern Author follows Narrator for Agent chat, workshop and diagnostics. A conversation can override the model and the transcript window. Playground uses a bare model with its own optional Hat, effort and sampling, and no tools; with no effort of its own it takes the model's, never a role's.
 - Sweep follows Worldkeeper for titles and motifs. The dedicated decision service remains independent.
 - A role can bind its own model and effort. A new request reads current settings. An existing turn keeps its frozen execution plan.
 

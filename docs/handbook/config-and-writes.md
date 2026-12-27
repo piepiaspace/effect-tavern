@@ -15,7 +15,13 @@ Shared assets (`pack`, `hat`, `persona`, `provider`) affect every story using th
 
 ## Player grants
 
-Only the player can change a role's permission or external tool allowlist. Catalog edits, including undo, preserve these fields even under admin authority. The Agent settings page and `tavern agent set` share the same revision check. Read the complete delta before replacing it.
+Only the player can change a role's permission, its external tool allowlist or its external tool pack. Catalog edits, including undo, preserve these fields even under admin authority.
+
+The Agent settings page, `tavern agent set` and `config.apply` accept the same role settings under the same revision check: the model and Hat exist, every pack and handbook page is one the role declares, a required pack stays on, and each external grant names a tool its server lists. Read the complete delta before replacing it.
+
+Tavern Author's permission is the only standing authority over writes in Agent chat. Under `workspace` each write to a shared asset asks the player and one answer covers one call. Under `admin` it goes ahead. An Agent chat itself holds only a model override and a transcript window; effort, additions, packs and grants belong to the role. The current role is read again when a queued call starts, so lowering a permission or closing a pack applies to calls still waiting, `ask_user` included.
+
+A handbook page set to `off` for Tavern Author is left out of `docs.list`, `docs.search` and `docs.read` in its chat and in the scripts it runs. MCP, HTTP and the CLI keep the whole handbook.
 
 ## Settings transaction (`config.read → config.propose → config.apply`)
 

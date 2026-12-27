@@ -134,7 +134,7 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 
 Run `tavern agent list` to see roles and models, then `tavern agent show builtin:author --work chat` to inspect Tavern Author's settings and chat instructions. The command `tavern agent set <id> '<delta-json>' --rev <revision>` replaces all overrides for the role. Keep unrelated fields in the `delta` returned by `show` and pass the `revision` from the same read.
 
-Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
+Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. An Agent chat takes only `model` and `window` there; change the rest with `tavern agent set builtin:author`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
 
 External MCP clients start with read-only access. Use `catalog.search` to find operations, `catalog.inspect` to read an operation's input before calling it, and `code.run` for sandboxed batches.
 

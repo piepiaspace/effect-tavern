@@ -109,9 +109,53 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ### 6. `theaters` & `catalogs`
 
-- **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge? }` — companion outputs that never mutate `state`.
+- **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge?, agentRef? }` — companion outputs that never mutate `state`.
   - `schema`: JSON Schema fragment (default `{ type: "string" }` for `"theater"`, `{ type: "array", items: { type: "string" }, maxItems: 4 }` for `"composer"`; custom `"composer"` schemas must still describe an array of strings); supports `x-catalog` and `x-label`.
   - `surface: "composer"` renders string-array chips above the input box; default `"theater"` renders under the turn's prose. `trigger` defaults to `"turn"` (every turn); `"demand"` waits for manual trigger. `on` defaults to `true`; `false` switches the theater off. `judge` (automatic theaters only) lets `DecisionModel` skip irrelevant turns after `when` holds.
+  - `agentRef` names the role that writes this theater; omitted, Worldkeeper does. Use a companion's local id from `agents` (`archivist`) or a built-in id (`builtin:sweep`). The role must declare a `product` work completing as `json`, or the card is refused.
+- **`agents`**: `AgentDefinition[]`, companions this card brings for its theaters. Add one only when a theater needs its own standing instructions or its own model; otherwise the theater's `text` is enough. Each appears in Agent settings, where the player may give it a model, a Hat, effort and additions.
+  - `id` is local (no colon, unique in the card) and is known outside it as `card:<card id>:<id>`. `follows` names another companion of this card or a built-in role and passes on only that role's model.
+  - A card grants no authority: `permission` is read as `readonly`, and `catalog`, `external` and `ask` are taken out of every pack. `lore`, `history`, `notes` and `state` let a `product` read what the turn already shows it before it answers.
+  - Keep the `input` parts below in this order: they carry the theater's instruction, the setting, the scene and the request.
+
+    ```yaml
+    agents:
+      - id: archivist
+        name: Archivist
+        description: Writes the harbour office's nightly ledger.
+        follows: builtin:worldkeeper
+        permission: readonly
+        model: { needs: [], prefers: [structured], cost: balanced }
+        knowledge: []
+        capabilities:
+          - {
+              id: archive,
+              label: Read the archive,
+              enabled: default,
+              capabilities: [{ kind: lore }, { kind: history }],
+            }
+        works:
+          product:
+            prompt:
+              parts:
+                - {
+                    kind: literal,
+                    role: system,
+                    zone: static,
+                    text: "You keep the harbour ledger. Enter only what was witnessed.",
+                  }
+                - { kind: input, slot: instruction }
+                - { kind: additions }
+                - { kind: input, slot: reference }
+                - { kind: input, slot: scene }
+                - { kind: input, slot: task }
+            packs: [archive]
+            cadence: oneshot
+            budget: { activeMs: 90000 }
+            completion: { kind: json, schema: { kind: question }, exploration: { maxSteps: 3 } }
+    theaters:
+      - { id: ledger, text: "Tonight's ledger entry.", agentRef: archivist }
+    ```
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
   - `kind`: `image | audio | video | font`; `focus: [x, y]` (`0..1`); `aspect: "W / H"` (`0.25..4`).
   - `item.when` narrows what `record`/theaters may pick on that turn; stored values validate against the full catalog.
@@ -135,9 +179,9 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
   - **What moves the story:** a knot is entered only through a divert (`start` knots are active from the opening) and stays active, turn after turn, until one of its own diverts fires. A divert's `when` reads each turn's state and events, and an `{ event }` holds only on the turn that emits it: a divert gated on an event fires only from a knot already active on that turn. A knot's own `when` never moves the story; it only decides whether an active knot's brief reaches the narrator this turn. An `end` knot is reached like any other, through a divert from an active knot.
   - `world.story` shows every knot with how it stands (`start`, `kept`, `entered`, `left`, `unreached`) and each `when` with the values it read. It keeps nothing between calls: pass the last call's `activeKnots` to go on.
 - **`pipeline`** (card, knot, command, story): `{ lookup?, narrate?, polish?, record?, theater?, offstage?, dream? }`.
-  - Set each model stage to `false`, `"direct"` (also decoded from `true`) or `"agent"`. Omitted, `lookup` is `"agent"`, or `"direct"` when its model has no tools; the others are `"direct"`. `offstage` remains boolean. Agents use native read-only probes, then `commit` their output or stream prose through `deliver` on `narrate`. They need a model with tool support and skip the connection hat.
-  - **Two-phase plan freeze:** resolved once per turn _after_ `logic.act` and pure `when` diverts settle, so stepping into a knot with `narrate: true` narrates on that same turn. Active knots setting different modes or switches for one stage refuse the turn before writing (`knot-pipeline-conflict`).
-  - **Precedence:** `story → command → active knots → card → default`. An in-place retry keeps its frozen modes subject to the story’s current shutdowns. A reword or edit keeps the original lookup facts and resolves a fresh plan.
+  - Every switch is a boolean: `true` opens the stage, `false` closes it, and an omitted one inherits. A card does not choose how a stage runs. A stage loops over read-only probes when its role has a pack open for that work and its model takes tools, and is one call otherwise; both are the player's, in Agent settings.
+  - **Two-phase plan freeze:** resolved once per turn _after_ `logic.act` and pure `when` diverts settle, so stepping into a knot with `narrate: true` narrates on that same turn. Active knots setting different switches for one stage refuse the turn before writing (`knot-pipeline-conflict`).
+  - **Precedence:** `story → command → active knots → card → default`. An in-place retry keeps the plan it froze, subject to the story’s current shutdowns. A reword or edit keeps the original lookup facts and resolves a fresh plan.
   - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation (which otherwise triggers at 16,000 fresh tokens, when unkept turns exit the recent transcript ceiling, or at a boundary).
   - **Across a `boundary: true` passage:**
     - **Resets:** narrator transcript window, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
