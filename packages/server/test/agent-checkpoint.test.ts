@@ -78,3 +78,54 @@ test("node suspension and checkpoint commit together and claims use generation C
       data.close()
     }
   }))
+
+test("sqlite-calls 200-node eviction exempts nodes with an active agent_checkpoint", () =>
+  withTempDir("tavern-checkpoint-call-exempt-", (dir) => {
+    const data = open(`${dir}/tavern.db`)
+    try {
+      const { chat, node: first } = data.chats.create(
+        {},
+        { input: { text: "suspended" }, status: "pending", steps: [] },
+      )
+      const store = data.chatStore(chat.id)
+      let log = Log.of(store.read())
+      const dummyCall = (step: number) => ({
+        kind: "call" as const,
+        phase: "chat" as const,
+        at: Date.now(),
+        step,
+        model: "m",
+        msgs: [{ role: "user" as const, content: `step-${step}` }],
+        out: [{ role: "assistant" as const, content: `out-${step}` }],
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+        ms: 1,
+        window: { budget: { ceiling: null, from: "default" as const, stride: 0 }, cut: { tokens: 0, outside: 0 } },
+      })
+      const [next0, change0] = Log.replace(log, { ...first, status: "suspended" as const })
+      log = next0
+      store.write(change0, log, {
+        node: NodeId.make(first.id),
+        calls: [dummyCall(0)],
+        checkpoint: { runId: "run-keep", generation: 0, json: { step: 0, slots: [] } },
+      })
+      // Advance 205 sibling nodes so ordinary calls would be evicted past traced=200.
+      for (let i = 1; i <= 205; i++) {
+        const [added, change] = Log.add(log, {
+          parent: null,
+          input: { text: `sibling-${i}` },
+          status: "generated" as const,
+          steps: [],
+        })
+        log = added
+        store.write(change, log, { node: change.node!.id, calls: [dummyCall(0)] })
+      }
+      assert.equal(
+        store.callsForNode?.(NodeId.make(first.id)).length,
+        1,
+        "active checkpoint call trace must survive >200 sibling eviction",
+      )
+      assert.equal(store.callsForNode?.(NodeId.make(1)).length, 0, "ordinary old sibling calls are still evicted")
+    } finally {
+      data.close()
+    }
+  }))

@@ -5,6 +5,7 @@ import { fake, fakeText } from "@effect-tavern/provider"
 import { chatBodies, storedInput } from "../src/attachment-cas.ts"
 import { ChatInput, type ChatTurn } from "../src/chat.ts"
 import { chatRequest } from "../src/chat-request.ts"
+import { offstageCompiler } from "../src/capabilities/compile-prompt.ts"
 import { HatId } from "../src/ids.ts"
 import { ModelId, NodeId, type ObjectId, ProviderId } from "../src/ids.ts"
 import {
@@ -246,4 +247,52 @@ test("a story's attachment reaches narration, record and theater whole, again on
     (await perform({ kind: "advance", input: { text: "Again" } })).join(""),
     /secret-雪|reference_attachments/,
   )
+})
+
+test("compileOffstage preserves direct-mode Hat without emitting agent_protocol_incompatible omitted items", async () => {
+  const hat = {
+    id: HatId.make("direct-hat"),
+    name: "Direct Hat",
+    deliver: "tool" as const,
+    toolChoice: "force" as const,
+    tool: { name: "answer" },
+    narrate: {
+      tail: [{ role: "assistant" as const, text: "PREFILL" }],
+    },
+    review: {
+      head: [{ role: "system" as const, text: "REVIEW-HEAD" }],
+    },
+  }
+  const direct = await Effect.runPromise(
+    offstageCompiler.run({
+      stage: "record",
+      input: {
+        execution: "direct",
+        stateSpec: {
+          schema: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+          initial: { place: "harbor" },
+        },
+        priorState: { place: "harbor" },
+        scene: { kind: "facts", facts: "Rain fell." },
+      },
+      hat,
+    }),
+  )
+  assert.deepEqual(direct.omitted ?? [], [])
+  const agent = await Effect.runPromise(
+    offstageCompiler.run({
+      stage: "record",
+      input: {
+        execution: "agent",
+        stateSpec: {
+          schema: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+          initial: { place: "harbor" },
+        },
+        priorState: { place: "harbor" },
+        scene: { kind: "facts", facts: "Rain fell." },
+      },
+      hat,
+    }),
+  )
+  assert.ok(agent.omitted?.some((item) => item.reason === "agent_protocol_incompatible"))
 })

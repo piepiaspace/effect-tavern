@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { chatTurnProse } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
@@ -290,19 +291,20 @@ test("online approval transitions SQLite suspended -> pending so crash during St
     }
   }))
 
-test("live steer and followUp deliver into active Agent run (including followUp after text-only step)", () =>
+test("live steer and followUp persist as first-class step facts with CAS attachments, byte-identical Turn N+1 history, and preserved SourceRef traces", () =>
   withTempDir("chat-steer-followup-", async (dir) => {
     const { ops } = makeOps()
     const hold = gate()
-    const seen: string[] = []
+    const seen: FakeCall[] = []
     const h = openHost(dir, ops, async (o, n) => {
-      seen.push(JSON.stringify(o.prompt))
+      seen.push(o)
       if (n === 0) {
         hold.enter()
         await hold.wait
         return { text: "First text reply." }
       }
-      return { text: "Follow-up reply." }
+      if (n === 1) return { text: "Follow-up reply." }
+      return { text: "Next turn reply." }
     })
     try {
       await withServer(h.lib, async (base) => {
@@ -311,18 +313,80 @@ test("live steer and followUp deliver into active Agent run (including followUp 
         )
         const { conversation: id } = await s.until("created")
         await hold.entered
-        // Deliver a followUp while Step 0 (which produces text-only) is in flight!
+        // Deliver a followUp WITH an attachment while Step 0 (which produces text-only) is in flight!
         const res = await post(`${base}/chats/${id}/commands`, {
           kind: "followUp",
-          input: { text: "also check the harbor" },
+          input: {
+            text: "also check the harbor",
+            attachments: [{ name: "log.txt", mediaType: "text/plain", text: "harbor-secret-payload" }],
+          },
         })
         assert.equal(res.status, 200)
         hold.open()
         await s.rest()
         assert.equal(seen.length, 2, "followUp must trigger a follow-up model step after text-only reply")
-        assert.match(seen[1], /also check the harbor/)
+        assert.match(JSON.stringify(seen[1].prompt), /also check the harbor/)
+        assert.match(JSON.stringify(seen[1].prompt), /harbor-secret-payload/)
+
+        // 1. Reloaded timeline persists admitted input in step.inputs with externalized attachment hash (CAS).
         const view = (await (await fetch(`${base}/chats/${id}`)).json()) as ChatView
-        assert.equal(view.nodes[0].status, "generated")
+        const turn0 = view.nodes[0]
+        assert.equal(turn0.status, "generated")
+        assert.equal(turn0.steps.length, 2)
+        assert.equal(turn0.steps[1].inputs?.length, 1)
+        assert.equal(turn0.steps[1].inputs?.[0].mode, "followUp")
+        assert.equal(turn0.steps[1].inputs?.[0].input.text, "also check the harbor")
+        const att = turn0.steps[1].inputs?.[0].input.attachments?.[0]
+        assert.ok(att?.hash && att.text === undefined, "attachment must be externalized to CAS on node JSON")
+        // Assistant prose must NEVER be polluted by user steer/followUp interjections.
+        assert.doesNotMatch(chatTurnProse(turn0), /also check the harbor/)
+
+        // 2. SQLite attachment_ref tracks the step.inputs attachment hash so GC never deletes it.
+        const db = new Database(h.file, { readonly: true })
+        try {
+          const ref = db.query("select 1 from attachment_ref where story=? and node=0 and hash=?").get(id, att.hash)
+          assert.ok(ref, "step.inputs attachment must be recorded in attachment_ref")
+        } finally {
+          db.close()
+        }
+
+        // 3. Call trace for Step 1 preserves exact agent.followUp SourceRef across markLoopBreakpoints/zoned.
+        const calls = (await (await fetch(`${base}/chats/${id}/nodes/0/calls`)).json()) as Array<{
+          step: number
+          msgs: Array<{ role: string; content: unknown }>
+          trace?: Array<{ source?: { path?: string } }>
+        }>
+        assert.equal(calls.length, 2)
+        assert.ok(
+          calls[1].trace?.some((tr) => tr.source?.path === "agent.followUp"),
+          `Step 1 trace must preserve agent.followUp SourceRef: ${JSON.stringify(calls[1].trace)}`,
+        )
+
+        // 4. Turn N+1 rebuilds byte-identical history with the user followUp (hydrated attachment) and NO adjacent assistants!
+        const next = sse(
+          await post(`${base}/chats/${id}/commands?answers=1`, { kind: "send", input: { text: "final question" } }),
+        )
+        await next.rest()
+        assert.equal(seen.length, 3)
+        const promptN1 = seen[2].prompt
+        const roles = promptN1.map((m) => m.role)
+        for (let i = 1; i < roles.length; i++) {
+          assert.ok(
+            !(roles[i - 1] === "assistant" && roles[i] === "assistant"),
+            `Turn N+1 must not have consecutive assistant messages: ${roles.join(",")}`,
+          )
+        }
+        const serializedN1 = JSON.stringify(promptN1)
+        assert.match(serializedN1, /also check the harbor/)
+        assert.match(serializedN1, /harbor-secret-payload/)
+        // Prefix of Turn N+1 messages matches Turn N Step 1 messages byte-for-byte!
+        const callsN1 = (await (await fetch(`${base}/chats/${id}/nodes/1/calls`)).json()) as Array<{
+          msgs: Array<{ role: string; content: unknown }>
+        }>
+        assert.deepEqual(
+          callsN1[0].msgs.slice(0, calls[1].msgs.length).map(({ role, content }) => ({ role, content })),
+          calls[1].msgs.map(({ role, content }) => ({ role, content })),
+        )
       })
     } finally {
       await Effect.runPromise(h.lib.close)

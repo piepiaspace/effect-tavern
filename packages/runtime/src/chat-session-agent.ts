@@ -13,6 +13,7 @@ import {
   type AgentResolution,
   type AgentTool,
 } from "./agent-core/index.ts"
+import { messageSourceOf } from "./agent-core/provenance.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
 import { toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
 import { ChatQuestion, type ChatRunView, type ChatStreamEvent } from "./chat-protocol.ts"
@@ -63,6 +64,7 @@ export const runChatAgent = (spec: {
   readonly catalog?: ChatCatalog
   readonly bodies: ChatBodies
   readonly mailbox?: AgentMailbox
+  readonly takeDelivered?: (mode: "steer" | "followUp", content: string) => import("./chat.ts").ChatStepInput
   readonly emit: (event: import("./chat-session.ts").ChatEvent) => void
   readonly say: (event: ChatStreamEvent) => void
   readonly file: (written: Log.Written<ChatTurn>, checkpoint?: AgentCheckpoint | null) => ChatStreamEvent
@@ -75,8 +77,24 @@ export const runChatAgent = (spec: {
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
 }): Effect.Effect<void, unknown> =>
   Effect.gen(function* () {
-    const { p, id, lease, tracker, signal, catalog, bodies, mailbox, emit, say, file, log, now, suspendNow, view } =
-      spec
+    const {
+      p,
+      id,
+      lease,
+      tracker,
+      signal,
+      catalog,
+      bodies,
+      mailbox,
+      takeDelivered,
+      emit,
+      say,
+      file,
+      log,
+      now,
+      suspendNow,
+      view,
+    } = spec
     let hasCheckpoint = false
     const clearCheckpoint = (): null | undefined => {
       if (!hasCheckpoint) return undefined
@@ -188,6 +206,13 @@ export const runChatAgent = (spec: {
             id,
           ),
         )
+      } else if (event.kind === "mailbox-admitted") {
+        for (const msg of event.messages) {
+          const content = typeof msg.content === "string" ? msg.content : ""
+          const mode: "steer" | "followUp" = messageSourceOf(msg)?.path === "agent.followUp" ? "followUp" : "steer"
+          const admitted = takeDelivered ? takeDelivered(mode, content) : { mode, input: { text: content } }
+          say({ kind: "user-input", node: id, step: event.step, mode: admitted.mode, input: admitted.input })
+        }
       } else if (event.kind === "reasoning") {
         const { providerOptions, ...rest } = event
         say({ ...rest, node: id, ...(providerOptions && { providerOptions: providerOptions as never }) })

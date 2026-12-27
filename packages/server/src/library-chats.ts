@@ -2,6 +2,7 @@
 // creation on first write, single-batch /__db persistence, and incident binding.
 import {
   applyChatSettingsPatch,
+  chatTurnAttachmentHashes,
   chatTurnBlobHashes,
   storedChatSettings,
   type ChatIncidentGrant,
@@ -34,7 +35,6 @@ import { routeModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { NodeId, type ObjectId, type RunId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ChatRow, Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Log } from "@effect-tavern/runtime/src/log.ts"
-import { attachmentHashes } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { checkRevision, revisionClock, type RevisionClock } from "@effect-tavern/runtime/src/revision.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import { Busy, makeRunGate, RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
@@ -453,7 +453,9 @@ export const chatLibrary = ({
       return {
         chat,
         snapshot,
-        blobs: store.readBlobs(snapshot.nodes.flatMap((t) => [...chatTurnBlobHashes(t), ...attachmentHashes(t.input)])),
+        blobs: store.readBlobs(
+          snapshot.nodes.flatMap((t) => [...chatTurnBlobHashes(t), ...chatTurnAttachmentHashes(t)]),
+        ),
         ...(grant && { grant }),
       }
     },

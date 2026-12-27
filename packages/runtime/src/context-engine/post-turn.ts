@@ -45,8 +45,14 @@ const dreamDocuments =
   (args: RunDreamInput) => {
     const { path, pre, fresh, notes, state, derived } = args
     const stateText = compiledState.newsStateText(state)
-    const ask = (reference: readonly string[], task: string) =>
-      askAt(pre, path.at(-1)!.input, { stage: "direct", sleep: "dream", reference, task })
+    const ask = (reference: readonly string[], task: string, agent = false) =>
+      askAt(pre, path.at(-1)!.input, {
+        stage: "direct",
+        sleep: "dream",
+        reference,
+        task,
+        ...(agent && { agent: true }),
+      })
     const shown = (opened: ReturnType<typeof noteBodies>) =>
       ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: opened.block }), DREAM)
     return {
@@ -58,6 +64,7 @@ const dreamDocuments =
             hostApi: codeMode ? hostApi("dream", sources) : undefined,
           }),
           DREAM_AGENT,
+          true,
         ),
       /** Every body, when they fit. */
       whole: () => {

@@ -24,10 +24,20 @@ export type CacheTtl = "5m" | "1h"
 /** Connection-level cache policy: `"5m"` / `"1h"` lifetime, or `"off"` to disable cache writes on every call. */
 export type CacheMode = CacheTtl | "off"
 
+const MESSAGE_SOURCE = Symbol.for("tavern/messageSource")
+
+/** Copy non-enumerable `SourceRef` provenance across shallow message clones (`zoned`, `compileCache`, `uncompileCache`). */
+const preserveSource = <M extends ModelMessage>(from: ModelMessage, to: M): M => {
+  const source = (from as unknown as Record<symbol, unknown>)[MESSAGE_SOURCE]
+  if (source !== undefined)
+    Object.defineProperty(to, MESSAGE_SOURCE, { value: source, enumerable: false, configurable: true })
+  return to
+}
+
 type Mark = Exclude<PromptZone, "volatile">
 /** `m` as the last message of a `zone` part: the prompt up to and with it is one cacheable piece. What follows the last
  *  mark is `volatile`. */
-export const zoned = <M extends ModelMessage>(m: M, zone: Mark): M => ({ ...m, zone })
+export const zoned = <M extends ModelMessage>(m: M, zone: Mark): M => preserveSource(m, { ...m, zone })
 /** The zone `m` closes, when it is marked. */
 export const zoneOf = (m: ModelMessage): Mark | undefined => (m as { zone?: Mark }).zone
 /** Anthropic reads at most 4 breakpoints in a request, and refuses a fifth with a 400. */
@@ -86,12 +96,15 @@ export const compileCache = (call: CacheCall, messages: readonly ModelMessage[])
   const breakpoints = new Map<number, CacheTtl>()
   const zones = off || call.format !== "anthropic" ? [] : placed(messages)
   const out = messages.map((m, i) => {
-    const msg = zoneOf(m) === undefined ? m : (({ zone: _zone, ...rest }) => rest)(m as ModelMessage & { zone: Mark })
+    const msg =
+      zoneOf(m) === undefined
+        ? m
+        : preserveSource(m, (({ zone: _zone, ...rest }) => rest)(m as ModelMessage & { zone: Mark }))
     const zone = zones[i]
     if (zone === undefined) return msg
     const ttl: CacheTtl = zone === "static" && call.cadence === "session" && call.setting === "1h" ? "1h" : "5m"
     breakpoints.set(i, ttl)
-    return {
+    return preserveSource(m, {
       ...msg,
       providerOptions: {
         ...msg.providerOptions,
@@ -100,7 +113,7 @@ export const compileCache = (call: CacheCall, messages: readonly ModelMessage[])
           cacheControl: { type: "ephemeral", ...(ttl === "1h" && { ttl }) },
         },
       },
-    }
+    })
   })
   return { messages: out, breakpoints, off }
 }
@@ -114,7 +127,10 @@ export const uncompileCache = (messages: readonly ModelMessage[]): ModelMessage[
     const providerOptions = { ...message.providerOptions }
     if (Object.keys(provider).length) providerOptions.anthropic = provider
     else delete providerOptions.anthropic
-    return { ...message, providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined }
+    return preserveSource(message, {
+      ...message,
+      providerOptions: Object.keys(providerOptions).length ? providerOptions : undefined,
+    })
   })
 
 /** Mark the rolling prefix breakpoints for one multi-step request: the end of what the previous step sent (read back

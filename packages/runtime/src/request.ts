@@ -108,7 +108,7 @@ export type Ask =
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
-  | { stage: "direct"; sleep: "dream"; reference: readonly string[]; task: string } // context-engine/dream.ts
+  | { stage: "direct"; sleep: "dream"; agent?: boolean; reference: readonly string[]; task: string } // context-engine/dream.ts
   | {
       stage: "narrate"
       agent?: boolean

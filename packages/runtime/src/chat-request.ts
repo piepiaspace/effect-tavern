@@ -103,7 +103,10 @@ const wholeOf = ({ attachments = [] }: ChatInput, mode: ChatRunSnapshot["mode"])
 /** How the past's attachments go back: those its lines sent whole while `MAX_HISTORY_ATTACHMENT_BYTES` lasts, the newest
  *  first. Only the bodies that go back are read. */
 const pastAttachments = (kept: readonly ChatTurn[], mode: ChatRunSnapshot["mode"], read?: ReadBodies) => {
-  const sent = kept.flatMap((t) => wholeOf(t.input, mode)).reverse()
+  const sent = kept
+    .flatMap((t) => [t.input, ...t.steps.flatMap((s) => (s.inputs ?? []).map((u) => u.input))])
+    .flatMap((entry) => wholeOf(entry, mode))
+    .reverse()
   const whole = new Set(within(sent, MAX_HISTORY_ATTACHMENT_BYTES))
   const wanted = attachmentHashes({ attachments: [...whole].filter((a) => a.text === undefined) })
   const bodies = wanted.length ? read?.(wanted) : undefined
@@ -116,6 +119,10 @@ const lineAttachments = (input: ChatInput, mode: ChatRunSnapshot["mode"]) => {
   const whole = new Set(wholeOf(input, mode))
   return (a: TextAttachment): string => (whole.has(a) ? attachmentTag(a) : omittedTag(a, readerOf(mode)))
 }
+
+/** Format a live chat input (opening or runtime steer/followUp) with the exact attachment policy used by `chatRequest`. */
+export const formatChatInput = (input: ChatInput, mode: ChatRunSnapshot["mode"]): string =>
+  userText(input, lineAttachments(input, mode))
 
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
  *  the order written) followed by a tool message per result, as the tool loop sent them (provider tool-loop.ts): the
@@ -130,6 +137,10 @@ const turnMessages = (t: ChatTurn, reasoningBack: boolean, tag: (a: TextAttachme
   const line = userText(t.input, tag)
   const out: Message[] = line ? [{ role: "user", content: line }] : []
   for (const step of t.steps) {
+    for (const admitted of step.inputs ?? []) {
+      const text = userText(admitted.input, tag)
+      if (text) out.push({ role: "user", content: text })
+    }
     const content = step.parts.flatMap((p): AssistantPart[] => {
       if (p.type === "text") return p.text ? [{ type: "text", text: p.text }] : []
       if (p.type === "reasoning")
@@ -171,22 +182,27 @@ const turnTokensCache = new WeakMap<ChatTurn, number>()
 export const turnTokens = (t: ChatTurn): number => {
   let hit = turnTokensCache.get(t)
   if (hit !== undefined) return hit
-  // an attachment that may go back whole weighs by its size (no body is read to count), a larger one by its opening
-  const whole = new Set(wholeOf(t.input, t.run?.mode))
-  const weigh = (a: TextAttachment) => {
-    const bytes = attachmentBytes(a)
-    return whole.has(a) && bytes <= MAX_HISTORY_ATTACHMENT_BYTES ? Math.ceil(bytes / 4) : tokens(omittedTag(a))
+  const inputTokens = (entry: ChatInput) => {
+    const whole = new Set(wholeOf(entry, t.run?.mode))
+    const weigh = (a: TextAttachment) => {
+      const bytes = attachmentBytes(a)
+      return whole.has(a) && bytes <= MAX_HISTORY_ATTACHMENT_BYTES ? Math.ceil(bytes / 4) : tokens(omittedTag(a))
+    }
+    return tokens(userText({ ...entry, attachments: [] })) + (entry.attachments ?? []).reduce((n, a) => n + weigh(a), 0)
   }
   hit =
-    tokens(userText({ ...t.input, attachments: [] })) +
-    (t.input.attachments ?? []).reduce((n, a) => n + weigh(a), 0) +
-    t.steps
-      .flatMap((s) => s.parts)
-      .reduce((n, p) => {
-        if (p.type === "text") return n + tokens(p.text)
-        if (p.type === "reasoning") return n
-        return n + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
-      }, 0)
+    inputTokens(t.input) +
+    t.steps.reduce(
+      (n, s) =>
+        n +
+        (s.inputs ?? []).reduce((sum, u) => sum + inputTokens(u.input), 0) +
+        s.parts.reduce((sum, p) => {
+          if (p.type === "text") return sum + tokens(p.text)
+          if (p.type === "reasoning") return sum
+          return sum + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
+        }, 0),
+      0,
+    )
   turnTokensCache.set(t, hit)
   return hit
 }
@@ -387,24 +403,15 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     })
   })
   let traceIndex = 0
-  const traces = document.traces.flatMap((trace, sourceIndex) => {
-    const retained = transformForTargetModel([document.messages[sourceIndex]], identity, identity).length > 0
-    if (!retained) return []
-    const message = projected[traceIndex]
-    return [traceForMessage(trace, message, traceIndex++)]
-  })
-  return {
-    ...(thinkingPrefix && { thinkingPrefix }),
-    messages: projected,
-    traces,
-    omitted,
-    window,
-  }
+  const traces = document.traces.flatMap((trace, sourceIndex) =>
+    transformForTargetModel([document.messages[sourceIndex]], identity, identity).length > 0
+      ? [traceForMessage(trace, projected[traceIndex], traceIndex++)]
+      : [],
+  )
+  return { ...(thinkingPrefix && { thinkingPrefix }), messages: projected, traces, omitted, window }
 }
 
 const CONTEXT_HOLE = /\{\{\s*context\s*\}\}/
-/** The call options a worn hat asks for: its delivery tool, each field the hat's own when written (`{{tool}}` filled; a
- *  description waiting on `{{context}}`, which only a story's wrap fills, keeps the default), else the provider's. */
 const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "toolChoice" | "deliverTool"> => {
   const name = hatToolName(hat)
   if (!hat || !name) return {}
@@ -414,8 +421,7 @@ const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "to
       ? expand(text, { tool: name })
       : undefined
   }
-  const description = own("description")
-  const param = own("param")
+  const [description, param] = [own("description"), own("param")]
   return {
     deliver: "tool",
     ...(hat.toolChoice && { toolChoice: hat.toolChoice }),
@@ -423,14 +429,10 @@ const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "to
   }
 }
 
-/** Up to this many UTF-8 bytes a system prompt rides its snapshot whole; past it, by hash, with its head. */
 const SYSTEM_PROMPT_INLINE_BYTES = 4 * 1024
-/** An output cap a snapshot can hold: a whole count of at least one. */
 const capOf = (n: number | undefined) => (n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined)
 
-/** What a run ran with, resolved and frozen onto its node: the pair asked, the hat worn, the system prompt (whole when
- *  short, else its head and the hash it is kept under, put in `blobs`), the effort and the sampling in force (each the
- *  conversation's, else the connection's; a knob nobody set absent), the ceiling, the tools. */
+/** Resolved run settings frozen onto a new node. */
 export const runSnapshot = (
   s: ChatSettings,
   pair: ChatModelPair,

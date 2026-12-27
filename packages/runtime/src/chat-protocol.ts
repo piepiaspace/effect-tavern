@@ -15,6 +15,7 @@ import {
   ChatInput,
   ChatModelPair,
   ChatSettings,
+  ChatStepInput,
   ChatStoredToolCallStatus,
   ChatToolCallFact,
   ChatTextPart,
@@ -201,7 +202,10 @@ export const ChatLivePart = Schema.Union([
   Schema.Struct({ type: Schema.Literal("tool-call"), call: ChatLiveToolCall }),
 ])
 export type ChatLivePart = typeof ChatLivePart.Type
-export const ChatLiveStep = Schema.Struct({ parts: Schema.Array(ChatLivePart) })
+export const ChatLiveStep = Schema.Struct({
+  inputs: Schema.optionalKey(Schema.Array(ChatStepInput)),
+  parts: Schema.Array(ChatLivePart),
+})
 export type ChatLiveStep = typeof ChatLiveStep.Type
 /** The turn in flight: its node as written (pending, with its run snapshot) and its steps so far. A settled `ChatTurn`
  *  is one too. */
@@ -232,6 +236,12 @@ export const ChatStreamEvent = Schema.Union([
     revision: Revision,
   }),
   Schema.Struct({ kind: Schema.Literal("step"), ...at }),
+  Schema.Struct({
+    kind: Schema.Literal("user-input"),
+    ...at,
+    mode: Schema.Literals(["steer", "followUp"]),
+    input: ChatInput,
+  }),
   Schema.Struct({
     kind: Schema.Literal("step-end"),
     ...at,

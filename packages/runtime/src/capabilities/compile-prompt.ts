@@ -7,7 +7,6 @@
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
-import { projectHatForAgent } from "../hat-projection.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected } from "../rejected.ts"
 import type { MessageTrace, OmittedItem } from "../trace.ts"
@@ -64,7 +63,7 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     const service = yield* Effect.serviceOption(CodeSandbox)
     const sandbox = Option.isSome(service)
     const codeMode = sandbox && input.input.execution === "agent"
-    const hatOf = () => (input.input.execution === "agent" ? projectHatForAgent(input.hat).hat : input.hat)
+    const hatOf = () => input.hat
     const on = (slot: string, document: (model: Model) => PromptDocument): CompiledOffstage => {
       const built = document(model)
       return "messages" in built

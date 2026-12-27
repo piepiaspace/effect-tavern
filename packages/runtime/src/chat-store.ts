@@ -6,6 +6,7 @@
 // `tool_ref` edge each); this one is held in memory.
 import {
   applyChatSettingsPatch,
+  chatTurnAttachmentHashes,
   chatTurnBlobHashes,
   storedChatSettings,
   type ChatIncidentGrant,
@@ -15,7 +16,6 @@ import {
 } from "./chat.ts"
 import { ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
-import { attachmentHashes } from "./prompt-input.ts"
 import type { ChatCall, Filed } from "./session.ts"
 import type { Schema } from "effect"
 
@@ -67,7 +67,7 @@ export interface ChatStoreJson {
 }
 
 const named = (log: Log.Log<ChatTurn>): Set<ObjectId> =>
-  new Set([...log.nodes.values()].flatMap((t) => [...chatTurnBlobHashes(t), ...attachmentHashes(t.input)]))
+  new Set([...log.nodes.values()].flatMap((t) => [...chatTurnBlobHashes(t), ...chatTurnAttachmentHashes(t)]))
 
 /** A chat store held in memory, empty or from a chat saved as JSON, and saved again with `toJSON`; `calls` is every
  *  call filed, in order (what the server's call table would hold). */

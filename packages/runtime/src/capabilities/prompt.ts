@@ -323,10 +323,11 @@ interface OffstagePromptInput extends OffstageContext {
   readonly wire?: { readonly reasoningBack?: boolean | undefined }
 }
 
-/** An off-stage stage's complete `DetailedRequest` (`messages`, `traces`, `omitted`), applying `projectHatForAgent`
- *  so offline compilation and online execution share one Hat projection and full PromptDocument provenance. */
+/** An off-stage stage's complete `DetailedRequest` (`messages`, `traces`, `omitted`). Applies `projectHatForAgent`
+ *  only in Agent mode so direct-mode off-stage stages retain their original Hat with zero false `omitted` entries. */
 const compileOffstage = (o: OffstagePromptInput): OffstageDocument => {
-  const projected = projectHatForAgent(o.hat)
+  const isAgent = "agent" in o.ask && o.ask.agent === true
+  const projected = isAgent ? projectHatForAgent(o.hat) : { hat: o.hat, omitted: [] }
   const prepHat = projected.hat ? prepareHat(projected.hat, o.names ?? {}) : undefined
   const detailed = requestDetailed(
     {

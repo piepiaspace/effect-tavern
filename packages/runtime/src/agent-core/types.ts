@@ -147,6 +147,7 @@ export type AgentEvent =
   | StepEvent
   | { readonly kind: "deliver-text"; readonly step: number; readonly text: string }
   | { readonly kind: "step-end"; readonly step: number; readonly result: Streamed }
+  | { readonly kind: "mailbox-admitted"; readonly step: number; readonly messages: readonly Message[] }
   | { readonly kind: "suspended"; readonly checkpoint: AgentCheckpoint }
   | { readonly kind: "tool-start"; readonly step: number; readonly toolCallId: string; readonly name: string }
   | {

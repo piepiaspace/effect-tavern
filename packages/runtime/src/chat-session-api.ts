@@ -99,6 +99,7 @@ export const chatSessionApi = <P>(spec: {
     const id = NodeId.make(saved.node)
     const turn = spec.inner.log.nodes.get(id)
     if (!turn || turn.status !== "suspended") return null
+    if (spec.store.claimCheckpoint && !spec.store.claimCheckpoint(id, saved.runId, saved.generation)) return null
     const settled: ChatTurn = {
       ...turn,
       status: "stopped",

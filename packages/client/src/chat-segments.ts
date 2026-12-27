@@ -1,3 +1,4 @@
+import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLivePart, ChatLiveStep, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 
 type Work = Exclude<ChatLivePart, { type: "text" }>
@@ -6,7 +7,12 @@ export type Chain = {
   parts: Work[]
   calls: ChatLiveToolCall[]
 }
-export type Segment = Chain | Extract<ChatLivePart, { type: "text" }>
+export type UserInputSegment = {
+  readonly type: "user-input"
+  readonly mode: "steer" | "followUp"
+  readonly input: ChatInput
+}
+export type Segment = Chain | Extract<ChatLivePart, { type: "text" }> | UserInputSegment
 
 export interface SegmentMemo {
   readonly steps: readonly ChatLiveStep[]
@@ -20,6 +26,7 @@ export interface SegmentMemo {
 const sameSegment = (a: Segment | undefined, b: Segment): boolean => {
   if (!a || a.type !== b.type) return false
   if (a.type === "text" && b.type === "text") return a === b || a.text === b.text
+  if (a.type === "user-input" && b.type === "user-input") return a.mode === b.mode && a.input === b.input
   if (a.type === "chain" && b.type === "chain") {
     return a.parts.length === b.parts.length && a.parts.every((p, i) => p === b.parts[i])
   }
@@ -62,6 +69,11 @@ export const segmentTurnPartsIncremental = (steps: readonly ChatLiveStep[], prev
 
   const startIndex = Math.max(0, segments.length - 1)
   for (let s = shared; s < steps.length; s++) {
+    for (const admitted of steps[s].inputs ?? []) {
+      segments.push({ type: "user-input", mode: admitted.mode, input: admitted.input })
+      chain = undefined
+      chainOwned = false
+    }
     for (const part of steps[s].parts) {
       if (part.type !== "tool-call" && !part.text.trim()) continue
       if (part.type === "text") {

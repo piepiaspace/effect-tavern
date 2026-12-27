@@ -14,7 +14,9 @@ import {
   chatTurnWrote,
   filterChatSettingsPatch,
   type ChatInput,
+  type ChatRunSnapshot,
   type ChatSettingsPatch,
+  type ChatStepInput,
   type ChatTurn,
 } from "./chat.ts"
 import { chatRunStart, foldChatRun, settleSteps, suspendSteps } from "./chat-fold.ts"
@@ -26,8 +28,8 @@ import {
   type ChatRunView,
   type ChatStreamEvent,
 } from "./chat-protocol.ts"
-import { chatBodies } from "./attachment-cas.ts"
-import { type ChatModels, inheritedOf } from "./chat-request.ts"
+import { chatBodies, externalizeInput, type ChatBodies } from "./attachment-cas.ts"
+import { formatChatInput, type ChatModels, inheritedOf } from "./chat-request.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import type { ChatCatalog, ChatSignal } from "./chat-tools.ts"
 import { runChatAgent } from "./chat-session-agent.ts"
@@ -40,10 +42,10 @@ import {
 } from "./chat-session-plan.ts"
 import { chatSessionApi } from "./chat-session-api.ts"
 import type { Hat } from "./fragment.ts"
-import { NodeId, type PackId } from "./ids.ts"
+import { NodeId, type ObjectId, type PackId } from "./ids.ts"
 import type { Layer } from "./layer.ts"
 import * as Log from "./log.ts"
-import { filled, formatAttachments, formatReferences } from "./prompt-input.ts"
+import { filled } from "./prompt-input.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
@@ -137,15 +139,35 @@ export const makeChatSession = ({
   // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
   const prepared = new WeakMap<PublicRunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
   const resumed = new WeakSet<object>()
-  let activeMailbox: AgentMailbox | undefined
+  interface ActiveRunInput {
+    readonly mailbox: AgentMailbox
+    readonly blobs: Map<ObjectId, string>
+    readonly bodies: ChatBodies
+    readonly node: NodeId
+    readonly turnIndex: number
+    readonly mode: ChatRunSnapshot["mode"]
+    readonly inputsByContent: Map<string, ChatStepInput[]>
+  }
+  let activeRun: ActiveRunInput | undefined
   const deliver = (kind: "steer" | "followUp", input: ChatInput): boolean => {
-    if (!activeMailbox) return false
+    if (!activeRun) return false
     if (!filled(input)) throw new Rejected({ message: `${kind}: a message needs text` })
-    const content = [input.text, input.note, formatAttachments(input.attachments), formatReferences(input.refs)]
-      .filter((s): s is string => !!s?.trim())
-      .join("\n\n")
-    if (kind === "steer") activeMailbox.steer({ role: "user", content })
-    else activeMailbox.followUp({ role: "user", content })
+    const { resolved, stored } = externalizeInput(input, activeRun.blobs, (hashes) => {
+      const found = new Map(store.readBlobs(hashes))
+      for (const h of hashes) {
+        const mem = activeRun?.blobs.get(h)
+        if (mem !== undefined) found.set(h, mem)
+      }
+      return found
+    })
+    activeRun.bodies.keepInput(activeRun.node, activeRun.turnIndex, stored)
+    const content = formatChatInput(resolved, activeRun.mode)
+    const key = `${kind}\0${content}`
+    const queue = activeRun.inputsByContent.get(key) ?? []
+    queue.push({ mode: kind, input: stored })
+    activeRun.inputsByContent.set(key, queue)
+    if (kind === "steer") activeRun.mailbox.steer({ role: "user", content })
+    else activeRun.mailbox.followUp({ role: "user", content })
     return true
   }
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
@@ -260,9 +282,27 @@ export const makeChatSession = ({
         ...view.turn!,
         steps: suspendSteps(view.turn!.steps, waitingIds),
       })
-      const bodies = chatBodies([...Log.chain(inner.log, p.node.parent), p.node], blobs, store.readBlobs)
+      const chain = [...Log.chain(inner.log, p.node.parent), p.node]
+      const bodies = chatBodies(chain, blobs, store.readBlobs)
       const mailbox = makeAgentMailbox()
-      activeMailbox = mailbox
+      const inputsByContent = new Map<string, ChatStepInput[]>()
+      const currentRun: ActiveRunInput = {
+        mailbox,
+        blobs,
+        bodies,
+        node: id,
+        turnIndex: chain.length - 1,
+        mode: p.node.run?.mode,
+        inputsByContent,
+      }
+      activeRun = currentRun
+      const takeDelivered = (mode: "steer" | "followUp", content: string): ChatStepInput => {
+        const key = `${mode}\0${content}`
+        const list = inputsByContent.get(key)
+        const hit = list?.shift()
+        if (list && !list.length) inputsByContent.delete(key)
+        return hit ?? { mode, input: { text: content } }
+      }
       return yield* runChatAgent({
         p,
         id,
@@ -273,6 +313,7 @@ export const makeChatSession = ({
         catalog,
         bodies,
         mailbox,
+        takeDelivered,
         emit,
         say,
         file,
@@ -286,7 +327,7 @@ export const makeChatSession = ({
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            if (activeMailbox === mailbox) activeMailbox = undefined
+            if (activeRun === currentRun) activeRun = undefined
           }),
         ),
         Effect.mapError((cause) => cause as ChatError),

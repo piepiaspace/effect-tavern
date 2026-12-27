@@ -4,7 +4,7 @@ EXTENDS Naturals, FiniteSets
 (** Coupled five-layer lifecycle for a suspended AgentCore chat turn:
     SQLite `node.status` + `agent_checkpoint` generation + diskSlots vs memSlots for a 3-slot batch
     [A(auto), B(approval), C(approval)] + RunGate interactive answerers + process crash/orphan sweep +
-    live approve + cold resume + cold/live stop.
+    two-phase live approve (atomic pending+clear -> execute) + cold resume + cold/live stop.
     Run: everystate -workers auto packages/runtime/spec/SuspendedTurnLifecycle.tla *)
 
 CONSTANTS FixStepBoundary, FixDisconnect
@@ -12,8 +12,8 @@ Slots == {1, 2, 3}
 NONE == 0
 Gens == 0..4
 
-VARIABLES nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, answerers, disconnected
-vars == <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, answerers, disconnected>>
+VARIABLES nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, activeSlot, answerers, disconnected
+vars == <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, activeSlot, answerers, disconnected>>
 
 Init ==
   /\ nodeStatus = "pending"
@@ -22,6 +22,7 @@ Init ==
   /\ memSlots = [s \in Slots |-> "queued"]
   /\ execCount = [s \in Slots |-> 0]
   /\ fiber = "running_batch"
+  /\ activeSlot = NONE
   /\ answerers = 1
   /\ disconnected = FALSE
 
@@ -31,7 +32,7 @@ RunAutoSlot ==
   /\ execCount[1] < 2
   /\ memSlots' = [memSlots EXCEPT ![1] = "completed"]
   /\ execCount' = [execCount EXCEPT ![1] = @ + 1]
-  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, fiber, answerers, disconnected>>
+  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, fiber, activeSlot, answerers, disconnected>>
 
 SuspendAt(s) ==
   /\ s \in {2, 3}
@@ -45,6 +46,7 @@ SuspendAt(s) ==
      /\ diskSlots' = nextSlots
      /\ memSlots' = nextSlots
      /\ fiber' = "waiting_ask"
+     /\ activeSlot' = NONE
      /\ disconnected' = FALSE
      /\ UNCHANGED <<execCount, answerers>>
 
@@ -52,13 +54,14 @@ Disconnect ==
   /\ fiber = "waiting_ask"
   /\ answerers = 1
   /\ answerers' = 0
-  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, disconnected>>
+  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, activeSlot, disconnected>>
 
 HandleUnanswered ==
   /\ fiber = "waiting_ask"
   /\ answerers = 0
   /\ IF FixDisconnect THEN
        /\ fiber' = "idle"
+       /\ activeSlot' = NONE
        /\ disconnected' = TRUE
        /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, answerers>>
      ELSE
@@ -68,6 +71,7 @@ HandleUnanswered ==
           /\ diskSlots' = aborted
           /\ memSlots' = aborted
           /\ fiber' = "idle"
+          /\ activeSlot' = NONE
           /\ disconnected' = TRUE
           /\ UNCHANGED <<execCount, answerers>>
 
@@ -75,38 +79,46 @@ Reconnect ==
   /\ answerers = 0
   /\ fiber \in {"idle", "waiting_ask"}
   /\ answerers' = 1
-  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, disconnected>>
+  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, memSlots, execCount, fiber, activeSlot, disconnected>>
 
-LiveApprove(s) ==
+ClaimLiveApprove(s) ==
   /\ s \in {2, 3}
   /\ fiber = "waiting_ask"
   /\ answerers = 1
   /\ memSlots[s] = "awaiting_input"
-  /\ execCount[s] < 2
   /\ nodeStatus' = IF FixStepBoundary THEN "pending" ELSE nodeStatus
   /\ checkpointGen' = IF FixStepBoundary THEN NONE ELSE checkpointGen
   /\ diskSlots' = IF FixStepBoundary THEN [memSlots EXCEPT ![s] = "queued"] ELSE diskSlots
-  /\ memSlots' = [memSlots EXCEPT ![s] = "completed"]
-  /\ execCount' = [execCount EXCEPT ![s] = @ + 1]
-  /\ fiber' = "running_batch"
+  /\ fiber' = "executing_approved"
+  /\ activeSlot' = s
   /\ disconnected' = FALSE
-  /\ UNCHANGED answerers
+  /\ UNCHANGED <<memSlots, execCount, answerers>>
 
-ColdResume(s) ==
+ClaimColdResume(s) ==
   /\ s \in {2, 3}
   /\ fiber = "idle"
   /\ nodeStatus = "suspended"
   /\ checkpointGen # NONE
   /\ diskSlots[s] = "awaiting_input"
-  /\ execCount[s] < 2
   /\ nodeStatus' = "pending"
   /\ checkpointGen' = NONE
   /\ diskSlots' = [diskSlots EXCEPT ![s] = "queued"]
-  /\ memSlots' = [diskSlots EXCEPT ![s] = "completed"]
-  /\ execCount' = [execCount EXCEPT ![s] = @ + 1]
-  /\ fiber' = "running_batch"
+  /\ memSlots' = diskSlots
+  /\ fiber' = "executing_approved"
+  /\ activeSlot' = s
   /\ answerers' = 1
   /\ disconnected' = FALSE
+  /\ UNCHANGED execCount
+
+CompleteApproved ==
+  /\ fiber = "executing_approved"
+  /\ activeSlot \in {2, 3}
+  /\ execCount[activeSlot] < 2
+  /\ memSlots' = [memSlots EXCEPT ![activeSlot] = "completed"]
+  /\ execCount' = [execCount EXCEPT ![activeSlot] = @ + 1]
+  /\ fiber' = "running_batch"
+  /\ activeSlot' = NONE
+  /\ UNCHANGED <<nodeStatus, checkpointGen, diskSlots, answerers, disconnected>>
 
 StepBoundary ==
   /\ fiber = "running_batch"
@@ -115,6 +127,7 @@ StepBoundary ==
   /\ checkpointGen' = NONE
   /\ diskSlots' = memSlots
   /\ fiber' = "running_next_step"
+  /\ activeSlot' = NONE
   /\ disconnected' = FALSE
   /\ UNCHANGED <<memSlots, execCount, answerers>>
 
@@ -124,6 +137,7 @@ SettleGenerated ==
   /\ checkpointGen' = NONE
   /\ diskSlots' = memSlots
   /\ fiber' = "idle"
+  /\ activeSlot' = NONE
   /\ disconnected' = FALSE
   /\ UNCHANGED <<memSlots, execCount, answerers>>
 
@@ -137,12 +151,14 @@ StopWhileSuspended ==
      /\ diskSlots' = aborted
      /\ memSlots' = aborted
      /\ fiber' = "idle"
+     /\ activeSlot' = NONE
      /\ disconnected' = FALSE
      /\ UNCHANGED <<execCount, answerers>>
 
 ProcessCrashAndSweep ==
   /\ fiber # "idle"
   /\ fiber' = "idle"
+  /\ activeSlot' = NONE
   /\ answerers' = 0
   /\ disconnected' = FALSE
   /\ nodeStatus' = IF nodeStatus = "pending" THEN "failed" ELSE nodeStatus
@@ -155,8 +171,9 @@ Next ==
   \/ Disconnect
   \/ HandleUnanswered
   \/ Reconnect
-  \/ \E s \in {2, 3} : LiveApprove(s)
-  \/ \E s \in {2, 3} : ColdResume(s)
+  \/ \E s \in {2, 3} : ClaimLiveApprove(s)
+  \/ \E s \in {2, 3} : ClaimColdResume(s)
+  \/ CompleteApproved
   \/ StepBoundary
   \/ SettleGenerated
   \/ StopWhileSuspended
@@ -170,7 +187,8 @@ TypeOK ==
   /\ diskSlots \in [Slots -> {"queued", "awaiting_input", "completed", "aborted"}]
   /\ memSlots \in [Slots -> {"queued", "awaiting_input", "completed", "aborted"}]
   /\ execCount \in [Slots -> 0..2]
-  /\ fiber \in {"idle", "running_batch", "waiting_ask", "running_next_step"}
+  /\ fiber \in {"idle", "running_batch", "waiting_ask", "executing_approved", "running_next_step"}
+  /\ activeSlot \in {NONE, 2, 3}
   /\ answerers \in 0..1
   /\ disconnected \in BOOLEAN
 

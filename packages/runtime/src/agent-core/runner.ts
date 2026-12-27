@@ -41,8 +41,20 @@ const minDefined = (...values: Array<number | undefined>): number | undefined =>
   return out
 }
 
-const boundaryThen = (mailbox: AgentMailbox, hadToolCalls: boolean, messages: Message[]) =>
-  Effect.sync(() => messages.push(...mailbox.takeBoundary(hadToolCalls)))
+const admitBoundary = (
+  mailbox: AgentMailbox,
+  hadToolCalls: boolean,
+  messages: Message[],
+  nextStep: number,
+  sink: AgentRunnerOptions["onEvent"],
+): readonly Message[] => {
+  const admitted = mailbox.takeBoundary(hadToolCalls)
+  if (admitted.length > 0) {
+    messages.push(...admitted)
+    emit(sink, { kind: "mailbox-admitted", step: nextStep, messages: admitted })
+  }
+  return admitted
+}
 
 /** Drive the one-step provider adapter and frozen tool surface until prose or the completion tool closes the run. */
 export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentOutcome<Out>, unknown> =>
@@ -272,9 +284,8 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
             previousStep = []
             identicalSteps = 0
             if (contract.kind === "text") {
-              const queued = mailbox.takeBoundary(false)
+              const queued = admitBoundary(mailbox, false, messages, steps, options.onEvent)
               if (queued.length > 0) {
-                messages.push(...queued)
                 const cp = serializableCheckpoint(checkpoint(currentStep, []))
                 if (options.checkpointStore) yield* options.checkpointStore.stepBoundary(cp)
                 return yield* loop
@@ -291,9 +302,9 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
               ),
             )
             if (reserve) return outcomeOf({ status: "did_not_commit" })
+            admitBoundary(mailbox, false, messages, steps, options.onEvent)
             const cp = serializableCheckpoint(checkpoint(currentStep, []))
             if (options.checkpointStore) yield* options.checkpointStore.stepBoundary(cp)
-            yield* boundaryThen(mailbox, false, messages)
             return yield* loop
           }
 
@@ -378,9 +389,9 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
             )
           }
           if (reserve) return outcomeOf({ status: "did_not_commit" })
+          admitBoundary(mailbox, true, messages, steps, options.onEvent)
           const cp = serializableCheckpoint(checkpoint(currentStep, settled.slots))
           if (options.checkpointStore) yield* options.checkpointStore.stepBoundary(cp)
-          yield* boundaryThen(mailbox, true, messages)
           return yield* loop
         }),
       )
@@ -452,9 +463,9 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
             if (completion?.state === "completed" && completion.result.ok) {
               return outcomeOf({ status: "completed", value: completion.result.value as Out })
             }
+            admitBoundary(mailbox, true, messages, steps, options.onEvent)
             const cp = serializableCheckpoint(checkpoint(saved.step, restored.slots))
             if (options.checkpointStore) yield* options.checkpointStore.stepBoundary(cp)
-            yield* boundaryThen(mailbox, true, messages)
             return yield* loop
           })
         : Effect.succeed(undefined)

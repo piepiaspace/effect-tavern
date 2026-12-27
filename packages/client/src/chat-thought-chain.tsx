@@ -7,6 +7,7 @@ import type { ChatLiveToolCall, ChatLiveTurn } from "@effect-tavern/runtime/src/
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { chatText } from "./attachment-wire.ts"
 import { groupTraceParts, now, type Now } from "./chat-activity.ts"
 import {
   segmentTurnParts,
@@ -14,6 +15,7 @@ import {
   type Chain,
   type Segment,
   type SegmentMemo,
+  type UserInputSegment,
 } from "./chat-segments.ts"
 import type { Ask } from "./chat-state.ts"
 import { useRunClock } from "./run-clock.ts"
@@ -37,6 +39,7 @@ import { ExternalMedia } from "./external-media.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Model } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
+import { Said } from "./said.tsx"
 
 export const ChatWaiting = () => <NowLine now={{ at: "asking" }} />
 
@@ -264,6 +267,9 @@ export const ThoughtChain = (props: {
           const last = () => i === lastIndex()
           return (
             <Switch>
+              <Match when={segment().type === "user-input" && (segment() as UserInputSegment)}>
+                {(admitted) => <Said input={admitted().input} canCopy load={chatText} />}
+              </Match>
               <Match when={segment().type === "text" && (segment() as { text: string }).text}>
                 {(text) => (
                   <Show when={live() && last()} fallback={<Prose text={text()} />}>

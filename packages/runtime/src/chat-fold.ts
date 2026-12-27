@@ -36,10 +36,11 @@ const withStep = (steps: readonly ChatLiveStep[], step: number, f: (s: ChatLiveS
 const atPart = (s: ChatLiveStep, i: number, f: (p: Live | undefined) => Live): ChatLiveStep => {
   const parts = [...s.parts]
   parts[Math.min(i, parts.length)] = f(parts[i])
-  return { parts }
+  return { ...s, parts }
 }
 /** The step with the call `toolCallId` changed, wherever it stands. */
 const atCall = (s: ChatLiveStep, toolCallId: string, f: (c: ChatLiveToolCall) => ChatLiveToolCall): ChatLiveStep => ({
+  ...s,
   parts: s.parts.map((p) =>
     p.type === "tool-call" && p.call.toolCallId === toolCallId ? { ...p, call: f(p.call) } : p,
   ),
@@ -62,6 +63,11 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
   switch (e.kind) {
     case "step":
       return steps((s) => s)
+    case "user-input":
+      return steps((s) => ({
+        ...s,
+        inputs: [...(s.inputs ?? []), { mode: e.mode, input: e.input }],
+      }))
     case "step-end": {
       const prev = turn.stats
       const stats = {
@@ -152,7 +158,7 @@ export const settleSteps = (steps: readonly ChatLiveStep[], abortedMessage?: str
       if (p.type === "text") return p.text ? [p] : []
       return p.text || p.providerOptions ? [p] : []
     })
-    return parts.length ? [{ parts }] : []
+    return parts.length || s.inputs?.length ? [{ ...(s.inputs?.length && { inputs: s.inputs }), parts }] : []
   })
 }
 
@@ -174,7 +180,7 @@ export const suspendSteps = (
       if (p.type === "text") return p.text ? [p] : []
       return p.text || p.providerOptions ? [p] : []
     })
-    return parts.length ? [{ parts }] : []
+    return parts.length || s.inputs?.length ? [{ ...(s.inputs?.length && { inputs: s.inputs }), parts }] : []
   })
 
 // ───────── Tool outputs, kept and sent back ─────────

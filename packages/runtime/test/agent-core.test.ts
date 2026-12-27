@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
+import { compileCache, markLoopBreakpoints, uncompileCache, zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
@@ -15,6 +16,7 @@ import {
   type InvocationSnapshot,
 } from "../src/agent-core/index.ts"
 import { argsFingerprint } from "../src/agent-core/checkpoint.ts"
+import { messageSourceOf, tagMessageSource } from "../src/agent-core/provenance.ts"
 
 const reverseObjectMembers = (value: unknown): unknown =>
   Array.isArray(value)
@@ -521,4 +523,17 @@ it("drains steering before follow-up messages at safe batch boundaries", () => {
     mailbox.takeBoundary(false).map((m) => m.content),
     ["later"],
   )
+})
+
+it("zoned, markLoopBreakpoints, compileCache, and uncompileCache preserve non-wire SourceRef provenance", () => {
+  const source = { kind: "runtime" as const, path: "agent.followUp", label: "Follow-up" }
+  const msg = tagMessageSource({ role: "user" as const, content: "follow up" }, source)
+  assert.deepEqual(msg, { role: "user", content: "follow up" })
+  assert.equal(JSON.stringify(msg), JSON.stringify({ role: "user", content: "follow up" }))
+  const marked = markLoopBreakpoints([zoned({ role: "user", content: "first" }, "static"), msg], 0, false)
+  assert.deepEqual(messageSourceOf(marked[1]), source)
+  const compiled = compileCache({ format: "anthropic", cadence: "session" }, marked)
+  assert.deepEqual(messageSourceOf(compiled.messages[1]), source)
+  const uncompiled = uncompileCache(compiled.messages)
+  assert.deepEqual(messageSourceOf(uncompiled[1]), source)
 })

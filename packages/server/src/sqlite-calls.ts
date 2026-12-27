@@ -71,7 +71,10 @@ export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story:
         ),
         rows(
           `with expired(node) as (
-             select node from call where story=?1 and node<>?2 group by node order by max(seq) desc limit -1 offset ?3
+             select node from call
+             where story=?1 and node<>?2
+               and not exists (select 1 from agent_checkpoint a where a.story=?1 and a.node=call.node)
+             group by node order by max(seq) desc limit -1 offset ?3
            )
            select distinct e.node, r.hash
            from expired e

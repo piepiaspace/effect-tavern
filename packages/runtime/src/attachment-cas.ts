@@ -20,24 +20,26 @@ export const chatBodies = (
   stored: ReadBodies,
 ) => {
   const held = new Map(
-    turns.flatMap(({ id, input }, turn) =>
-      (input.attachments ?? []).flatMap((a) =>
-        a.hash === undefined
-          ? []
-          : [
-              [
-                a.hash,
-                {
-                  hash: a.hash,
-                  name: a.name,
-                  mediaType: a.mediaType,
-                  bytes: attachmentBytes(a),
-                  preview: attachmentExcerpt(a),
-                  node: id,
-                  turn,
-                },
-              ] as const,
-            ],
+    turns.flatMap(({ id, input, steps }, turn) =>
+      [input, ...steps.flatMap((s) => (s.inputs ?? []).map((u) => u.input))].flatMap((entry) =>
+        (entry.attachments ?? []).flatMap((a) =>
+          a.hash === undefined
+            ? []
+            : [
+                [
+                  a.hash,
+                  {
+                    hash: a.hash,
+                    name: a.name,
+                    mediaType: a.mediaType,
+                    bytes: attachmentBytes(a),
+                    preview: attachmentExcerpt(a),
+                    node: id,
+                    turn,
+                  },
+                ] as const,
+              ],
+        ),
       ),
     ),
   )
@@ -50,6 +52,20 @@ export const chatBodies = (
     keepOutput: (hash: ObjectId, text: string) => {
       outputs.add(hash)
       pending.set(hash, text)
+    },
+    keepInput: (node: NodeId, turn: number, input: PromptInput) => {
+      for (const a of input.attachments ?? []) {
+        if (a.hash === undefined) continue
+        held.set(a.hash, {
+          hash: a.hash,
+          name: a.name,
+          mediaType: a.mediaType,
+          bytes: attachmentBytes(a),
+          preview: attachmentExcerpt(a),
+          node,
+          turn,
+        })
+      }
     },
   }
 }

@@ -2,7 +2,7 @@
 // it names: a story's notes (`note_ref`, #332), a chat's large tool outputs and long system prompts (`tool_ref`, #352),
 // and the attachments of either's lines (`attachment_ref`, runtime attachment-cas.ts). A body lands only in the write of
 // a node that names it, an edge goes with its node, and a body with the last edge to it (sqlite-queries.ts `unreachable`).
-import { chatTurnBlobHashes, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import { chatTurnAttachmentHashes, chatTurnBlobHashes, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import {
   turnNoteHashes,
   type NoteDeltaOp,
@@ -33,6 +33,10 @@ const ATTACHMENTS: Ref = {
   table: "attachment_ref",
   hashes: (node) => attachmentHashes((node as { readonly input?: PromptInput }).input),
 }
+const CHAT_ATTACHMENTS: Ref = {
+  table: "attachment_ref",
+  hashes: (node) => chatTurnAttachmentHashes(node as ChatTurn),
+}
 type NoteBearing = Noded & {
   readonly noteOps?: readonly NoteDeltaOp[]
   readonly recalledNotes?: readonly NoteRecallSnapshot[]
@@ -41,7 +45,7 @@ export type Kind = "story" | "chat"
 /** The edges a conversation of each kind keeps. */
 export const REFS: Record<Kind, readonly Ref[]> = {
   story: [{ table: "note_ref", hashes: (node) => turnNoteHashes(node as NoteBearing) }, ATTACHMENTS],
-  chat: [{ table: "tool_ref", hashes: (node) => chatTurnBlobHashes(node as ChatTurn) }, ATTACHMENTS],
+  chat: [{ table: "tool_ref", hashes: (node) => chatTurnBlobHashes(node as ChatTurn) }, CHAT_ATTACHMENTS],
 }
 
 /** The chat a batch has just created, before its id is known: the newest row (ids only grow). */

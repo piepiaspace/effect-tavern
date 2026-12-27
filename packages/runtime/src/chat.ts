@@ -5,7 +5,7 @@
 // one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
 // Browser-safe: the client reads these schemas without the AI SDK.
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
-import { PromptInput } from "./prompt-input.ts"
+import { attachmentHashes, PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
 import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
@@ -268,7 +268,17 @@ export const ChatStepPart = Schema.Union([
 ])
 export type ChatStepPart = typeof ChatStepPart.Type
 
+export const ChatInput = PromptInput
+export type ChatInput = typeof ChatInput.Type
+
+export const ChatStepInput = Schema.Struct({
+  mode: Schema.Literals(["steer", "followUp"]),
+  input: ChatInput,
+})
+export type ChatStepInput = typeof ChatStepInput.Type
+
 export const ChatStepFact = Schema.Struct({
+  inputs: Schema.optionalKey(Schema.Array(ChatStepInput)),
   parts: Schema.Array(ChatStepPart),
 })
 export type ChatStepFact = typeof ChatStepFact.Type
@@ -284,9 +294,6 @@ export const ChatTurnStatus = Schema.Literals([
   "truncated",
 ])
 export type ChatTurnStatus = typeof ChatTurnStatus.Type
-
-export const ChatInput = PromptInput
-export type ChatInput = typeof ChatInput.Type
 
 /** 自由对话日志树节点（满足 log.ts 的 `Noded` 约束：`{ id: NodeId; parent: NodeId | null }`）。 */
 export const ChatTurn = Schema.Struct({
@@ -342,6 +349,12 @@ export const chatTurnProse = (turn: {
 /** Whether a turn holds anything the model or the player wrote. */
 export const chatTurnWrote = (turn: Pick<ChatTurn, "steps">): boolean =>
   !!chatTurnProse(turn).trim() || turn.steps.some((s) => s.parts.some((p) => p.type === "tool-call"))
+
+/** All attachment hashes referenced by a chat turn's opening input and any admitted runtime steer/followUp inputs. */
+export const chatTurnAttachmentHashes = (turn: Pick<ChatTurn, "input" | "steps">): ObjectId[] => [
+  ...attachmentHashes(turn.input),
+  ...turn.steps.flatMap((step) => (step.inputs ?? []).flatMap((item) => attachmentHashes(item.input))),
+]
 
 /** The hashes a turn names for its large tool outputs and its long system prompt (the server's `tool_ref`). */
 export const chatTurnBlobHashes = (turn: Pick<ChatTurn, "steps" | "run">): ObjectId[] => {
