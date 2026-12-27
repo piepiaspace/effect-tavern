@@ -1,0 +1,357 @@
+/* The settings' Agent section (agent-settings.tsx): the roster's tiles, the posters, and a role's two columns, which
+   stand side by side where the detail is wide enough for both. */
+.agent-crest {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.agent-tile {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  &.lg {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius);
+  }
+}
+.agent-all > svg {
+  flex: none;
+  width: 24px;
+  height: 18px;
+  color: var(--ink-3);
+}
+.agent-group {
+  margin: 0;
+  padding: var(--space-4) var(--space-3) var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.agent-scroll {
+  container: agent / inline-size;
+}
+
+/* Every role */
+.agent-posters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr));
+  gap: var(--space-2);
+  margin-inline: calc(-1 * var(--space-3));
+}
+.agent-poster {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-3);
+  border-radius: var(--smooth-dialog);
+  corner-shape: var(--corner);
+  text-align: left;
+  transition: background var(--dur-2) var(--ease);
+  &:active {
+    background: var(--ghost-active);
+  }
+}
+.agent-print {
+  flex: none;
+  width: 8.5rem;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  overflow: hidden;
+}
+.agent-poster-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: var(--space-2);
+  gap: var(--space-1);
+}
+.agent-poster-name {
+  font-size: var(--text-title);
+  font-weight: 650;
+}
+.agent-poster-about {
+  color: var(--ink-2);
+  line-height: var(--leading-body);
+}
+.agent-poster-model {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: auto;
+  font-weight: 600;
+}
+.agent-poster-follow {
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
+.agent-decision {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+  &:active {
+    background: var(--alpha-2);
+  }
+  > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--ink-3);
+  }
+}
+
+/* One role */
+.agent-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5) var(--space-6);
+  @container agent (width >= 42rem) {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    /* the first heading stands level with the one beside it, whose line holds a menu */
+    > :first-child > :first-child > h3 {
+      margin-bottom: calc(-1 * var(--space-2));
+      line-height: var(--control);
+    }
+  }
+}
+.agent-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+section.agent-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  :is(h3, h4) {
+    margin: 0;
+    font-size: var(--text-footnote);
+    font-weight: 600;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+}
+.agent-part-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  .select.sm {
+    width: auto;
+    max-width: 60%;
+  }
+}
+.agent-hint {
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
+.agent-demands {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    svg {
+      width: 11px;
+      height: 11px;
+    }
+    &[data-met="false"] {
+      color: var(--ink-3);
+      &[data-needed] {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+    }
+  }
+}
+.agent-reach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--text-footnote);
+  > div {
+    display: flex;
+    gap: var(--space-1);
+  }
+  dt {
+    color: var(--ink-3);
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+  }
+  [data-verdict="deny"] dd {
+    color: var(--ink-3);
+  }
+}
+
+/* A server and the tools of it a role may call */
+.agent-server {
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+}
+.agent-server-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  .p-name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.agent-server .agent-grants {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-4) var(--space-2);
+  > li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-lg);
+  }
+}
+
+/* What it is told */
+.agent-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+  }
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    &[data-part]::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+    &.total {
+      margin-left: auto;
+      color: var(--ink-2);
+    }
+  }
+}
+.token-bar > [data-part="builtin"],
+.agent-tokens li[data-part="builtin"]::before {
+  background: var(--ink);
+}
+.token-bar > [data-part="knowledge"],
+.agent-tokens li[data-part="knowledge"]::before {
+  background: var(--crest-ochre);
+}
+.token-bar > [data-part="additions"],
+.agent-tokens li[data-part="additions"]::before {
+  background: var(--crest-cobalt);
+}
+/* A capsule a part, as wide as its tokens; the least of them is still a dot. */
+.token-bar {
+  display: flex;
+  gap: var(--space-half);
+  height: 8px;
+  > span {
+    flex-basis: 0;
+    min-width: 8px;
+    border-radius: var(--radius-pill);
+    @media (prefers-reduced-motion: no-preference) {
+      transition: flex-grow var(--dur-4) var(--ease);
+    }
+  }
+}
+.agent-builtin {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  background: var(--alpha-1);
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  line-height: 1.6;
+  text-align: left;
+  &:active {
+    background: var(--alpha-2);
+  }
+  > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+}
+.agent-page {
+  flex-wrap: nowrap;
+  > span {
+    min-width: 0;
+  }
+  > .select {
+    flex: none;
+    width: 7rem;
+  }
+}
+.agent-yours {
+  max-height: 24rem;
+}
+.agent-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) calc(var(--space-5) + var(--safe-bottom));
+  font-size: var(--text-footnote);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .agent-poster:hover {
+    background: var(--ghost-hover);
+  }
+  .agent-builtin:hover {
+    background: var(--alpha-2);
+  }
+  .agent-decision:hover {
+    background: var(--surface-3);
+    box-shadow: var(--shadow-2);
+  }
+}

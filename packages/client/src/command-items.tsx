@@ -9,18 +9,8 @@ import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CommandData, CommandDataItem } from "@ui-sdk/solid/command"
 import type { JSX } from "@solidjs/web"
 import { openImportCard } from "./cards.tsx"
-import {
-  HAT_NONE,
-  hatOptions,
-  modelOptions,
-  pairKey,
-  pairOf,
-  stageHatValue,
-  withDefaultPair,
-  withMainHat,
-  withStageHat,
-  withStagePair,
-} from "./connections.ts"
+import { AUTHOR, NARRATOR, roleOf, withHat, withModel } from "./agents.ts"
+import { hatOptions, modelOptions, pairKey, pairOf } from "./connections.ts"
 import { openPicker } from "./dialogs.tsx"
 import { BrandGlyph } from "./home.tsx"
 import { chooseLocale, localePick, t, type Key } from "./i18n.ts"
@@ -42,6 +32,7 @@ import {
   Stack,
   Sun,
   Template,
+  Tool,
   Tree,
   User,
   Workshop,
@@ -51,15 +42,15 @@ import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pag
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
 import { canPickPersona } from "./stories.ts"
-import { cardTitle, nameTable, type cards, type routing } from "./library.ts"
+import { cardTitle, nameTable, type agents, type cards } from "./library.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Id } from "./turn-state.ts"
 import type { Page } from "./tab-state.ts"
 import { add } from "./tabs.ts"
 import { choose as chooseTheme, pick as themePick } from "./theme.ts"
 import { notify } from "./toast.ts"
-import { narrationMode, policyWith, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
-import { putRouting } from "./wire.ts"
+import { narrates, storyPolicy } from "./policy-fields.tsx"
+import { putAgent } from "./agent-wire.ts"
 
 export type Scope = "all" | "context" | "actions" | "stories" | "cards" | "settings"
 export type IconFn = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
@@ -108,7 +99,7 @@ export interface BuildInput {
   allStories: readonly StoryRow[]
   providers: readonly Provider[]
   hats: readonly Hat[]
-  route: ReturnType<typeof routing>
+  roles: ReturnType<typeof agents>
   busy: boolean
   lastNode: Id | undefined
   cardView: CardView | null
@@ -141,37 +132,21 @@ export const buildCommandItems = (input: BuildInput) => {
     else if (tab && held && held.id === tab.chat)
       void chat.change(held.id, { settings }).catch(() => notify.error(t("chat.changeFailed")))
   }
-  const byStage = !!input.route.stages
   const models = modelOptions(input.providers, nameTable().names)
   const hats = hatOptions(input.hats)
-  const curPair = tab
-    ? (local?.model ?? input.route.default)
-    : byStage
-      ? (input.route.stages?.narrate ?? input.route.default)
-      : input.route.default
+  const agent = local?.mode === "agent"
+  const narrator = roleOf(input.roles, NARRATOR)
+  const curPair = tab ? (local?.model ?? roleOf(input.roles, agent ? AUTHOR : NARRATOR)?.model) : narrator?.model
   const curModelKey = curPair ? pairKey(curPair) : ""
-  const curHat = tab
-    ? (local?.hat ?? "")
-    : byStage
-      ? (stageHatValue(input.route, "narrate") ?? "")
-      : (input.route.hat ?? "")
+  const curHat = (tab ? local?.hat : narrator?.hat) ?? ""
   const story = !tab && input.activeStory?.card === input.cid ? input.activeStory : undefined
-  const policy = story && storyPolicy(story.id, story.policy)
-  const narration = narrationMode(input.cardView?.pipeline, policy)
-  const agent = tab ? local?.mode === "agent" : !!story && narration === "agent"
-  const narrationOff = !!story && narration === "off"
-  const failed = () => notify.error(t("common.saveFailed"))
-  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => void putRouting(edit).catch(failed)
-  const pickModel = (key: string) => () =>
-    tab
-      ? patch({ model: pairOf(key) })
-      : applyRoute(byStage ? withStagePair("narrate", pairOf(key)) : withDefaultPair(pairOf(key)))
-  const pickHat = (id: HatId | "") => () =>
-    tab
-      ? patch({ hat: id || null })
-      : applyRoute(byStage ? withStageHat("narrate", id || HAT_NONE) : withMainHat(id || undefined))
+  const narrationOff = !!story && !narrates(input.cardView?.pipeline, storyPolicy(story.id, story.policy))
+  const save = (edit: Parameters<typeof putAgent>[1]) =>
+    void putAgent(NARRATOR, edit).catch(() => notify.error(t("common.saveFailed")))
+  const pickModel = (key: string) => () => (tab ? patch({ model: pairOf(key) }) : save(withModel(pairOf(key))))
+  const pickHat = (id: HatId | "") => () => (tab ? patch({ hat: id || null }) : save(withHat(id || undefined)))
 
-  const kwRouting = words(t("command.kwRouting"))
+  const kwAgents = words(t("command.kwAgents"))
   const kwTemplates = words(t("command.kwTemplates"))
   const kwAppearance = words(t("command.kwAppearance"))
   const kwGeneral = words(t("command.kwGeneral"))
@@ -180,13 +155,13 @@ export const buildCommandItems = (input: BuildInput) => {
     put(
       `model:${o.value}`,
       { glyph: o.glyph, meta: o.detail, active: o.value === curModelKey, run: pickModel(o.value) },
-      { label: o.label, keywords: [o.value, o.provider?.name ?? "", ...kwRouting], disabled: input.busy },
+      { label: o.label, keywords: [o.value, o.provider?.name ?? "", ...kwAgents], disabled: input.busy },
     ),
   )
   const hatSubItems = [
     put(
       "hat:",
-      { icon: Template, active: curHat === "" || curHat === HAT_NONE, run: pickHat("") },
+      { icon: Template, active: curHat === "", run: pickHat("") },
       { label: t("settings.noHat"), keywords: kwTemplates, disabled: input.busy },
     ),
     ...hats.map((o) =>
@@ -235,7 +210,7 @@ export const buildCommandItems = (input: BuildInput) => {
       { icon: Model, sub: true, meta: models.find((o) => o.value === curModelKey)?.label },
       {
         label: t("command.switchModel"),
-        keywords: kwRouting,
+        keywords: kwAgents,
         disabled: input.busy || modelSubItems.length === 0,
         items: modelSubItems,
       },
@@ -255,26 +230,6 @@ export const buildCommandItems = (input: BuildInput) => {
           ),
         ]),
   ]
-  if (inPlayContext && story) {
-    for (const next of ["direct", "agent"] as const) {
-      if (next === narration) continue
-      contextItems.push(
-        put(
-          `ctx:narrate:${next}`,
-          {
-            icon: next === "direct" ? Write : Bot,
-            run: () => {
-              const updated = policyWith(policy, "narrate", next, input.cardView?.pipeline)
-              void saveStoryPolicy(story.id, updated ?? null).then((ok) => {
-                if (!ok) failed()
-              })
-            },
-          },
-          { label: `${t("policy.narrate")} · ${t(`policy.${next}`)}`, disabled: input.busy },
-        ),
-      )
-    }
-  }
   if (inPlayContext) {
     if (canPickPersona(input.cardView, input.cid)) {
       contextItems.push(
@@ -420,8 +375,9 @@ export const buildCommandItems = (input: BuildInput) => {
   ]
   const settingSections: readonly [Section, Key, IconFn, string[]][] = [
     ["providers", "settings.providers", Plugs, words(t("command.kwProviders"))],
-    ["routing", "settings.routing", Model, kwRouting],
+    ["agents", "settings.agents", Bot, kwAgents],
     ["templates", "settings.templates", Template, kwTemplates],
+    ["mcp", "settings.mcp", Tool, words(t("command.kwMcp"))],
     ["personas", "settings.personas", User, words(t("command.kwPersonas"))],
     ["packs", "settings.packs", Package, words(t("command.kwPacks"))],
     ["cards", "settings.cards", CardGlyph, kwCards],
@@ -454,7 +410,7 @@ export const buildCommandItems = (input: BuildInput) => {
           },
         ]
   const directModels: CommandData = modelSubItems.length
-    ? [{ type: "group", label: t("settings.mainModel"), items: modelSubItems }]
+    ? [{ type: "group", label: t("command.groupModels"), items: modelSubItems }]
     : []
   const directHats: CommandData =
     !agent && !narrationOff && hats.length

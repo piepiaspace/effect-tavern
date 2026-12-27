@@ -1,16 +1,13 @@
 import { checkProtocolCompatibility } from "@effect-tavern/provider/src/protocol.ts"
-import { EFFORTS } from "./effort.ts"
 import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // A provider's models (the settings page's 模型服务 section, providers.tsx): the writes to its list, and the dialogs
 // about one model, which take only the provider's id and an opener: one model's settings (a draft of its entry,
 // written when the dialog closes) and a model added by id. Every write goes through wire.ts and comes back as the list.
-import type { Effort } from "@effect-tavern/provider/src/call.ts"
 import { DEFAULTS, type Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
-import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { read } from "./bridge.ts"
 import { FORMAT, Menu, Modal, type Opener, Switch, dialogHandle } from "./controls.tsx"
 import {
@@ -24,6 +21,7 @@ import {
   withoutModels,
 } from "./connections.ts"
 import { Next } from "./icons.tsx"
+import { EffortSlider } from "./effort-slider.tsx"
 import { formatTokens, ModelFactsBar } from "./model-badges.tsx"
 import { nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
@@ -132,10 +130,12 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                   />
                 </div>
 
-                <Effort
+                <EffortSlider
                   value={c().m.effort}
-                  nonReasoning={known()?.reasoning === false}
-                  onPick={(v) => change((m) => without(m, "effort", v))}
+                  unsetLabel={
+                    known()?.reasoning === false ? t("models.effortNonReasoning") : t("models.effortUpstream")
+                  }
+                  onPick={(v) => void change((m) => without(m, "effort", v))}
                 />
 
                 <TokenField
@@ -321,93 +321,6 @@ const TokenField = (props: {
         }}
         onBlur={() => setDraft(null)}
       />
-    </div>
-  )
-}
-
-/** Effort horizontal slider built on @ui-sdk/solid/slider: five bounded levels on one rail; unset leaves the rail neutral. */
-const Effort = (props: {
-  value: Effort | undefined
-  nonReasoning?: boolean
-  onPick: (v: Effort | undefined) => void
-}) => {
-  const index = () => {
-    const i = EFFORTS.findIndex(([v]) => v === props.value)
-    return i < 0 ? undefined : i
-  }
-  const max = EFFORTS.length - 1
-  return (
-    <div class="field-group">
-      <div class="flex items-center justify-between gap-2 min-h-6">
-        <span class="text-footnote font-semibold">{t("models.effort")}</span>
-        <Show
-          when={props.value !== undefined}
-          fallback={
-            <span class="text-caption text-ink-3">
-              {props.nonReasoning ? t("models.effortNonReasoning") : t("models.effortUpstream")}
-            </span>
-          }
-        >
-          <button type="button" class="effort-reset" onClick={() => props.onPick(undefined)}>
-            {t("models.effortReset")}
-          </button>
-        </Show>
-      </div>
-      <Slider
-        class="effort-slider flex flex-col gap-1"
-        data-unset={index() === undefined ? "" : undefined}
-        min={0}
-        max={max}
-        step={1}
-        largeStep={1}
-        value={index() ?? 0}
-        format={(n) => (index() === undefined ? t("common.default") : t(EFFORTS[n]?.[1] ?? "models.effortOff"))}
-        onValueChange={(v) => {
-          const i = typeof v === "number" ? v : (v[0] ?? 0)
-          props.onPick(EFFORTS[i]?.[0])
-        }}
-      >
-        <SliderControl
-          class="effort-control flex items-center h-6 px-2 cursor-default"
-          style={{ "touch-action": "pan-y" }}
-          onClick={(e) => {
-            if (props.value !== undefined) return
-            const rect = e.currentTarget.getBoundingClientRect()
-            const pct = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0
-            props.onPick(EFFORTS[Math.round(pct * max)]?.[0])
-          }}
-        >
-          <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
-            <SliderIndicator class="effort-fill rounded-pill bg-ink" />
-            <For each={EFFORTS} keyed={false}>
-              {(_, i) => (
-                <span
-                  class="effort-dot absolute top-1/2 size-2 rounded-pill -translate-1/2 pointer-events-none"
-                  data-passed={index() !== undefined && i <= index()! ? "" : undefined}
-                  style={{ left: `${(i / max) * 100}%` }}
-                  aria-hidden="true"
-                />
-              )}
-            </For>
-            <SliderThumb class="effort-thumb size-4 rounded-pill bg-ink" aria-label={t("models.effort")} />
-          </SliderTrack>
-        </SliderControl>
-        <div class="relative h-5 mx-2">
-          <For each={EFFORTS} keyed={false}>
-            {(e, i) => (
-              <button
-                type="button"
-                class="effort-tick absolute top-0 p-0 text-caption whitespace-nowrap"
-                data-active={i === index() ? "" : undefined}
-                style={{ left: `${(i / max) * 100}%` }}
-                onClick={() => props.onPick(e()[0])}
-              >
-                {t(e()[1])}
-              </button>
-            )}
-          </For>
-        </div>
-      </Slider>
     </div>
   )
 }

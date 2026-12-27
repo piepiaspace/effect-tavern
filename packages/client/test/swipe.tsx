@@ -24,7 +24,8 @@ import { openManager } from "../src/dialogs.tsx"
 import { openLayers, stepBack } from "../src/back.ts"
 import { t } from "../src/i18n.ts"
 import { open as openPage, openStory } from "../src/pages.ts"
-import { cards, providers, routing, stories } from "../src/library.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { agents, cards, providers, stories } from "../src/library.ts"
 import { card } from "../src/card-view.ts"
 import { page, tabs, focus } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
@@ -32,7 +33,7 @@ import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { SWIPE, Swipe } from "../src/swipe.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesOn, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -86,7 +87,10 @@ registry.set(cards, [{ ...meta, origin: { via: "file" } }])
 registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
-registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+registry.set(
+  agents,
+  rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } } }),
+)
 registry.set(tabs, {
   list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,
@@ -98,7 +102,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   if (method === "GET" && path === "/card") return Response.json(viewOf())
-  if (method === "GET" && path === "/routing") return Response.json(registry.get(routing))
+  if (method === "GET" && path === "/agents") return Response.json(registry.get(agents))
   if (method === "GET" && path === "/providers") return Response.json([provider])
   if (method === "GET" && path === "/nodes") return Response.json(nodes)
   if (method === "PUT" && path === "/stories/10" && storyGate) {

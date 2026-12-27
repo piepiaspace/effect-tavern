@@ -24,7 +24,7 @@ export default {
     exclude: ["src/locales/**"],
     calls: [{ callee: "t" }, { callee: "phrase" }],
     // keys a table holds as data and `t()` reads where the word is drawn (the switches, the tabs, the stages, the
-    // phases, the card page's spec rows, the shelf query's facet words, the refused rows' and URLs' sentences by code,
+    // agents, the phases, the card page's spec rows, the shelf query's facet words, the refused rows' and URLs' sentences by code,
     // the kinds of a card's state fields, what the shelf or a card library refused by code and a library card's key by
     // its state, the workshop's notice by why a save did not go through, a failed turn's words by its fault code, the
     // theme key's name by its pick, what a tool call did and came back with by its tool, a finished passage of work by
@@ -37,7 +37,12 @@ export default {
       "settings.stage*",
       "settings.slot*",
       "settings.providers",
-      "settings.routing",
+      "settings.agents",
+      "agents.narrator*",
+      "agents.worldkeeper*",
+      "agents.author*",
+      "agents.sweep*",
+      "agents.*.*",
       "settings.templates",
       "settings.personas",
       "settings.packs",
@@ -150,9 +155,6 @@ export default {
     { term: "格式键", translations: { en: "format key" }, forms: { en: ["format key"] } },
     { term: "按需", translations: { en: "On demand" }, forms: { en: ["on-demand"] } },
     { term: "每轮", translations: { en: "Every turn" } },
-    { term: "默认模型", translations: { en: "Default model" } },
-    { term: "主模型", translations: { en: "Main model" }, forms: { en: ["main"] }, note: "跟随主模型 is Follow main" },
-    { term: "跟随主模型", translations: { en: "Follow main" } },
   ],
   checks: { "hard-string": "error", glossary: "error", "unused-key": "error", "missing-translation": "error" },
   extract: {

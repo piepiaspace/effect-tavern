@@ -10,7 +10,6 @@ import arrowLeft from "kubai-icons/line/icons/arrow-left"
 import arrowRight from "kubai-icons/line/icons/arrow-right"
 import arrowUp from "kubai-icons/line/icons/arrow-up"
 import arrowUpRight from "kubai-icons/line/icons/arrow-up-right"
-import ban from "kubai-icons/line/icons/ban"
 import bot from "kubai-icons/line/icons/bot"
 import bookOpen from "kubai-icons/line/icons/book-open"
 import braces from "kubai-icons/line/icons/braces"
@@ -191,7 +190,6 @@ export const Probe = /* @__PURE__ */ make(promptProbe) // custom: the Inspector 
 export const Reword = /* @__PURE__ */ make(wand)
 export const Polish = /* @__PURE__ */ make(sparkle) // the polished take of a turn's prose (take-switch.tsx)
 export const Edit = /* @__PURE__ */ make(squarePen)
-export const Ban = /* @__PURE__ */ make(ban)
 export const Bot = /* @__PURE__ */ make(bot)
 export const Write = /* @__PURE__ */ make(feather) // the Writing workbench (side.tsx, shell.tsx), distinct from Edit
 export const Clue = /* @__PURE__ */ make(search)
@@ -211,7 +209,7 @@ export const Sun = /* @__PURE__ */ make(sun) // the theme key pinned light
 export const Moon = /* @__PURE__ */ make(moon) // the theme key pinned dark
 export const Sliders = /* @__PURE__ */ make(sliders) // 通用 (settings.tsx general)
 export const Plugs = /* @__PURE__ */ make(plug)
-export const Model = /* @__PURE__ */ make(brain) // 默认模型 (settings.tsx routing)
+export const Model = /* @__PURE__ */ make(brain)
 export const Workshop = /* @__PURE__ */ make(pencilRuler) // 制卡工坊: its list and a card's manuscript
 export const Tag = /* @__PURE__ */ make(tag) // the player's filing words on a card (side.tsx)
 export const Expand = /* @__PURE__ */ make(maximize) // a text well opened full size (controls.tsx Well)

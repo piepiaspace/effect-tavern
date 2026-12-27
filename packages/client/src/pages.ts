@@ -317,7 +317,7 @@ export const boot = async (): Promise<void> => {
     wire.fetchPersonas(),
     fetchThemes(),
     wire.fetchPacks(),
-    wire.fetchRouting(),
+    wire.fetchAgents(),
     wire.fetchProviders(),
     wire.fetchHats(),
     wire.fetchNames(),

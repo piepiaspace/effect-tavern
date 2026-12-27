@@ -7,9 +7,11 @@ import { render } from "@solidjs/web"
 import { registry } from "../src/atom.ts"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
-import { providers, routing } from "../src/library.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { agents, providers } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
+import { rolesOn } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import type { InputCommand } from "./ui.ts"
 import "../src/app.css"
@@ -61,12 +63,8 @@ runBrowserFixture(async ({ check, post }) => {
       models: [{ id: ModelId.make(`${id}-large-preview-of-a-long-name-20261225`) }],
     })),
   )
-  registry.set(routing, {
-    default: {
-      provider: ProviderId.make("harbor"),
-      model: ModelId.make("harbor-large-preview-of-a-long-name-20261225"),
-    },
-  })
+  const model = ModelId.make("harbor-large-preview-of-a-long-name-20261225")
+  registry.set(agents, rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("harbor"), model } } }))
   await quiet()
 
   // A name too long for the foot gives way in its middle: its end and the caret stay, clear of Send.

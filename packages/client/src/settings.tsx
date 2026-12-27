@@ -1,6 +1,5 @@
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
-import type { RouteStage } from "@effect-tavern/runtime/src/session.ts"
-// Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
+// Install-wide settings layer (#33): providers, agent roles, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -23,21 +22,10 @@ import {
   type Pane,
 } from "./controls.tsx"
 import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Trash } from "./icons.tsx"
-import {
-  conflictText,
-  hatMounts,
-  hatTemplateConflicts,
-  hatTemplateNotes,
-  STAGE_KEYS,
-  STAGES,
-  toggleMainHat,
-  toggleSecondaryHat,
-  toggleStageHat,
-  uniqueAssetName,
-  validToolInput,
-  withDeliver,
-} from "./connections.ts"
+import { hatRoles, NARRATOR, notesOn, roleName, templateConflicts, wearing, withHat } from "./agents.ts"
+import { conflictText, type HatNote, noteText, uniqueAssetName, validToolInput, withDeliver } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
+import { Agents } from "./agent-settings.tsx"
 import { Appearance } from "./appearance.tsx"
 import { Cards } from "./cards.tsx"
 import { ExternalMcp } from "./external-mcp-settings.tsx"
@@ -46,23 +34,32 @@ import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
 import { Personas } from "./personas.tsx"
-import { DECISION, Providers } from "./providers.tsx"
-import { Routing, toastNewNotes } from "./routing-settings.tsx"
+import { Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
-import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
+import {
+  fromNav,
+  isSinglePane,
+  moveTo,
+  section,
+  pane,
+  setPane,
+  pickedAtom,
+  type Section,
+} from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
 import { notify } from "./toast.tsx"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
 import { activeOf, tabs } from "./tab-state.ts"
-import { hats, providers, routing } from "./library.ts"
+import { agents, hats, providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t, type Words, words } from "./i18n.ts"
 import { errorText } from "./response.ts"
-import { deleteHat, reloadAsset, putHat, putRouting, saveFile } from "./wire.ts"
+import { putAgent } from "./agent-wire.ts"
+import { deleteHat, reloadAsset, putHat, saveFile } from "./wire.ts"
 
 export const Settings = () => {
   const at = read(section)
@@ -74,7 +71,6 @@ export const Settings = () => {
     onPick: (id) => (registry.update(pickedAtom, (p) => ({ ...p, [s]: id })), setPane("detail")),
     onBack: () => setPane("list"),
   })
-  const switchTo = (s: Section) => (registry.set(section, s), setPane(isSinglePane(s) ? "detail" : "list"))
   const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const backToNav = () => activePane() !== "nav" && fromNav()
   return (
@@ -88,19 +84,14 @@ export const Settings = () => {
         at={at()}
         activePane={activePane()}
         backToNav={backToNav()}
-        onPick={switchTo}
+        onPick={moveTo}
         onBack={() => (backToNav() ? setPane("nav") : close())}
       />
       <Show when={wide() || activePane() !== "nav"}>
         <Show when={at() === "providers"} fallback={null}>
           <Providers {...paneOf("providers")} />
         </Show>
-        <Show when={at() === "routing"}>
-          <Routing
-            onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
-            onProviders={() => switchTo("providers")}
-          />
-        </Show>
+        {at() === "agents" && <Agents {...paneOf("agents")} />}
         {at() === "templates" && <Templates {...paneOf("templates")} />}
         {at() === "mcp" && <ExternalMcp {...paneOf("mcp")} />}
         {at() === "personas" && <Personas {...paneOf("personas")} />}
@@ -114,12 +105,11 @@ export const Settings = () => {
 }
 
 // ───────── 提示词模板 ─────────
-/** Where a template is mounted, in words. */
-const mountNames = (m: ReturnType<typeof hatMounts>): string[] => [
-  ...(m.main ? [t("settings.mainModel")] : []),
-  ...(m.secondary ? [t("settings.secondaryModel")] : []),
-  ...m.stages.map((s) => t(STAGE_KEYS[s])),
-]
+/** Which roles wear a template, in words. */
+const wearers = (hatId: string): string[] => wearing(agents(), hatId).map(roleName)
+const toastNotes = (notes: readonly HatNote[]) => {
+  for (const n of notes) notify.hint(`hat-note:${n}`, noteText(n))
+}
 type EntryRole = "system" | "user" | "assistant" | "tool"
 type Slot = "lead" | "head" | "turn" | "tail" | "review"
 interface MsgDraft {
@@ -226,7 +216,7 @@ type ToolDraft = { slot: Slot; index: number; raw: string }
 const Templates = (props: Pane) => {
   const list = read(hats)
   const providerList = read(providers)
-  const route = read(routing)
+  const roles = read(agents)
   const savedHat = () => list().find((h) => h.id === props.picked) ?? list()[0]
   const [draft, setDraft] = createSignal<Hat | null>(null)
   const [failure, setFailure] = createSignal<{ id: string; error: unknown } | null>(null)
@@ -315,12 +305,15 @@ const Templates = (props: Pane) => {
   }
   const saveDelivery = (next: Hat) => {
     const cur = hat()
-    const before = cur && cur.id === next.id ? hatTemplateNotes(providerList(), route(), cur) : []
-    const after = hatTemplateNotes(providerList(), route(), next)
+    const worn = roles().some((r) => r.definition.id === NARRATOR && r.hat === next.id)
+    // the wrap's facts are said once already, as its switch's explanation
+    const noted = (h: Hat | undefined) =>
+      worn && h?.id === next.id ? notesOn(providerList(), roles(), h).filter((n) => n !== "wrap") : []
+    const before = noted(cur)
     pin(next.id)
     setDraft(next)
     void save(next)
-    void saving.then((ok) => ok && toastNewNotes(before, after))
+    void saving.then((ok) => ok && toastNotes(noted(next).filter((n) => !before.includes(n))))
   }
   /** A rename onto another template's name keeps a numbered one (`uniqueAssetName`), which may be its own: no write then. */
   const rename = async (raw: string) => {
@@ -333,14 +326,10 @@ const Templates = (props: Pane) => {
     setDraft(next)
     return save(next)
   }
-  const toggleMount = (id: HatId, at?: RouteStage | "secondary") => {
-    const cur = route(),
-      h = hat(),
-      edit = (r: ReturnType<typeof route>) =>
-        at === "secondary" ? toggleSecondaryHat(r, id) : at ? toggleStageHat(r, at, id) : toggleMainHat(r, id)
-    const before = h?.id === id ? hatTemplateNotes(providerList(), cur, h) : []
-    const after = h?.id === id ? hatTemplateNotes(providerList(), edit(cur), h) : []
-    void putRouting(edit).then(() => toastNewNotes(before, after), saveFail)
+  const toggleMount = (id: HatId, role: string, on: boolean) => {
+    const h = hat()
+    const noted = h?.id === id && role === NARRATOR && on ? notesOn(providerList(), roles(), h) : []
+    void putAgent(role, withHat(on ? id : undefined)).then(() => toastNotes(noted), saveFail)
   }
   const openModal = (s: Slot, index: number | null) => {
     const h = hat()
@@ -459,7 +448,7 @@ const Templates = (props: Pane) => {
         <div class="master-list scroller top">
           <For each={list()} keyed={(h) => h.id}>
             {(h) => {
-              const targets = () => mountNames(hatMounts(route(), h().id))
+              const targets = () => wearers(h().id)
               return (
                 <button
                   type="button"
@@ -534,9 +523,8 @@ const Templates = (props: Pane) => {
                 onEdit={(f) => editSlot(s, f)}
               />
             )
-            const mounts = () => hatMounts(route(), h().id)
-            const mountTargets = createMemo(() => mountNames(mounts()), { equals: sameArray })
-            const conflicts = createMemo(() => hatTemplateConflicts(providerList(), route(), h()), {
+            const mountTargets = createMemo(() => wearers(h().id), { equals: sameArray })
+            const conflicts = createMemo(() => templateConflicts(providerList(), roles(), h()), {
               equals: sameArray,
             })
             const tailConflictIdx = createMemo(() => {
@@ -574,30 +562,17 @@ const Templates = (props: Pane) => {
                     </PopoverTrigger>
                     <PopoverContent class="popup-list hat-mount-pop" sideOffset={4} align="end">
                       <PopoverTitle class="sr-only">{t("settings.mountHat")}</PopoverTitle>
-                      <Tick class="item hat-mount-item" on={mounts().main} onFlip={() => toggleMount(h().id)}>
-                        <span>{t("settings.mainHat")}</span>
-                      </Tick>
-                      <Tick
-                        class="item hat-mount-item"
-                        on={mounts().secondary}
-                        onFlip={() => toggleMount(h().id, "secondary")}
-                      >
-                        <span>{t("settings.secondaryHat")}</span>
-                      </Tick>
-                      <div class="h-px m-1 bg-line" role="separator" />
-                      <div class="grid grid-flow-col grid-rows-3 gap-0.5">
-                        <For each={STAGES} keyed={(s) => s}>
-                          {(s) => (
-                            <Tick
-                              class="item hat-mount-item"
-                              on={mounts().stages.includes(s())}
-                              onFlip={() => toggleMount(h().id, s())}
-                            >
-                              <span>{t(STAGE_KEYS[s()])}</span>
-                            </Tick>
-                          )}
-                        </For>
-                      </div>
+                      <For each={hatRoles(roles())} keyed={(r) => r.definition.id}>
+                        {(r) => (
+                          <Tick
+                            class="item hat-mount-item"
+                            on={r().hat === h().id}
+                            onFlip={() => toggleMount(h().id, r().definition.id, r().hat !== h().id)}
+                          >
+                            <span>{roleName(r())}</span>
+                          </Tick>
+                        )}
+                      </For>
                     </PopoverContent>
                   </Popover>
                   <CheckpointControl kind="hat" id={h().id} watch={savedHat()} session={hatSession(h().id)} />

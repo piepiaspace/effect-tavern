@@ -184,13 +184,13 @@ test("a phone's settings: a record's detail returns to the list, then the page c
   assert.equal(registry.get(page), "reader", "then the settings close")
 })
 
-test("路由 is one pane: nothing to return to", async () => {
+test("通用 is one pane: nothing to return to", async () => {
   open("settings")
-  registry.set(section, "routing")
+  registry.set(section, "general")
   setPane("detail")
   stepBack()
   await rest()
-  assert.equal(registry.get(page), "reader", "路由 closes in one step")
+  assert.equal(registry.get(page), "reader", "通用 closes in one step")
 })
 
 test("under another page the detail is not on top: the page over it, the detail, the settings", async () => {

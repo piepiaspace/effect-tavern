@@ -51,7 +51,6 @@ import type { Ask } from "../src/chat-state.ts"
 import { ApprovalCard } from "../src/chat-surfaces.tsx"
 import { CompanionKey } from "../src/workshop-companion.tsx"
 import { externalMcp } from "../src/external-mcp.ts"
-import { ChatMounts } from "../src/external-mcp-mounts.tsx"
 import { ExternalMcp } from "../src/external-mcp-settings.tsx"
 import { ExternalMedia } from "../src/external-media.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
@@ -212,7 +211,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (url.endsWith("/models/names")) return Response.json({ version: "", names: {} })
     return Response.json([])
   }
-  if (url.endsWith("/routing")) return Response.json({})
   if (url.includes("/export."))
     return new Response("# 雨夜\n", {
       headers: { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent("雨夜.md")}` },
@@ -715,7 +713,7 @@ const run = async () => {
     "a legacy raw stage error stays out of the reader",
   )
   check(
-    footerButtons.has(t("app.goDefaultModel")) && footerButtons.has(t("app.goProviders")),
+    footerButtons.has(t("app.chooseModel")) && footerButtons.has(t("app.goProviders")),
     "stage failures route to model and provider settings",
   )
   for (const n of [3, 4])
@@ -1760,7 +1758,12 @@ const run = async () => {
             op: "config.apply",
             title: "Apply",
             because: "mutatesAsset",
-            input: { target: { kind: "routing", id: "routing" }, revision: "r", changes: [], summary: "换回默认模型" },
+            input: {
+              target: { kind: "agent", id: "builtin:narrator" },
+              revision: "r",
+              changes: [],
+              summary: "换回主笔模型",
+            },
           })}
         />
       </>
@@ -2319,7 +2322,7 @@ const run = async () => {
   closeTip()
   tipHost.remove()
 
-  // External MCP settings, chat/story mount switches, and generated media controls: unique accessible names and @ui-sdk agent actions.
+  // External MCP settings and generated media controls: unique accessible names and @ui-sdk agent actions.
   const prevSecrets = registry.get(secrets)
   const prevExternalMcp = registry.get(externalMcp)
   const mcpId = ExternalMcpId.make("studio")
@@ -2392,29 +2395,6 @@ const run = async () => {
   mcpHost.remove()
 
   const mountHost = document.body.appendChild(document.createElement("div"))
-  let pickedChatMounts: readonly ExternalMcpId[] | undefined
-  const [chatMounts, setChatMounts] = createSignal<readonly ExternalMcpId[] | undefined>(undefined)
-  const closeChatMounts = render(
-    () => (
-      <ChatMounts
-        mounts={chatMounts()}
-        onPick={(next) => {
-          pickedChatMounts = next ?? undefined
-          setChatMounts(pickedChatMounts)
-        }}
-      />
-    ),
-    mountHost,
-  )
-  await quiet()
-  checkAllNamed()
-  const chatMountAct = await agent.act({
-    steps: [{ ref: t("externalMcp.mount", { name: "Studio" }), action: "setChecked", args: [true] }],
-  })
-  await quiet()
-  check(chatMountAct.ok && pickedChatMounts?.[0] === mcpId, `ChatMounts toggles mount: ${chatMountAct.error?.message}`)
-  closeChatMounts()
-
   const closeMedia = render(
     () => <ExternalMedia tool="mcp__studio__paint" output={[`/__media/${HASH_A}.png`, `/__media/${HASH_B}.mp3`]} />,
     mountHost,

@@ -2,6 +2,7 @@ import { Dynamic, type JSX } from "@solidjs/web"
 import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
+import { InstallBudget } from "./budget-fields.tsx"
 import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
@@ -149,6 +150,9 @@ export const General = () => {
                     onPick={chooseTheme}
                   />
                 </div>
+              </div>
+              <div class="general-pref-row">
+                <InstallBudget />
               </div>
               <div class="general-pref-row">
                 <SavedProxy global inline value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />

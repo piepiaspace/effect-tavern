@@ -49,17 +49,17 @@ runBrowserFixture(async ({ check }) => {
       case "/outside":
         if (init?.method === "PUT") scope = payload().scope
         return Response.json({ scope })
-      case "/routing":
+      case "/agents":
         refreshes++
-        return Response.json({})
+        return Response.json([])
       case "/receipts/r1":
         return Response.json({
-          receipt: { summary: "update", targetKind: "routing", targetId: "routing" },
+          receipt: { summary: "update", targetKind: "agent", targetId: "builtin:narrator" },
           standing: undos ? "undone" : "undoable",
         })
       case "/receipts/r1/undo":
         undos++
-        return Response.json({ receipt: { targetKind: "routing", targetId: "routing" } })
+        return Response.json({ receipt: { targetKind: "agent", targetId: "builtin:narrator" } })
       case "/drafts/d1":
         return Response.json({ draft: { id: "d1" } })
       case "/drafts/d1/open":
@@ -87,7 +87,7 @@ runBrowserFixture(async ({ check }) => {
             name: "config_apply",
             toolCallId: "tool",
             status: "completed",
-            input: { target: { kind: "routing" } },
+            input: { target: { kind: "agent", id: "builtin:narrator" } },
           }}
         />
         <OpenDraft id="d1" />
@@ -116,8 +116,8 @@ runBrowserFixture(async ({ check }) => {
   check(await until(() => focus.at(-1)?.page === "settings"), "publishes changes of focus")
   button(t("outside.scope.workspace"))!.click()
   check(await until(() => scope === "workspace"), "scope change reaches the host")
-  push({ kind: "changed", changes: [{ kind: "routing", id: "routing" }] })
-  check(await until(() => refreshes === 1), "live changes refresh routing")
+  push({ kind: "changed", changes: [{ kind: "agent", id: "builtin:narrator" }] })
+  check(await until(() => refreshes === 1), "a live change to a role reads the roles again")
   const ask = (id: string) =>
     push({
       kind: "ask",
@@ -128,10 +128,10 @@ runBrowserFixture(async ({ check }) => {
         op: "config.apply",
         because: "mutatesAsset",
         input: {
-          target: { kind: "routing", id: "routing" },
+          target: { kind: "agent", id: "builtin:narrator" },
           revision: "a".repeat(64),
           summary: id,
-          changes: [{ path: "/default", from: "old", to: "new" }],
+          changes: [{ path: "/effort", from: "low", to: "high" }],
         },
       },
     })

@@ -347,7 +347,17 @@ const fixtures: FixtureEntry[] = [
     "test/proxy-page.tsx",
     () => "proxy validation, retry and clearing, and the model names' update, work through settings",
   ],
-  ["test/routing.tsx", (s) => `per-stage routing includes author, in ${s.length} writes`],
+  [
+    "test/agents.tsx",
+    (s) => `the roles are read and set in a list beside a detail, in ${s.length} writes`,
+    ["--window-size=1280,800", FINE],
+  ],
+  [
+    "test/agents.tsx",
+    (s) => `on a phone a role is one page under the list, in ${s.length} writes`,
+    ["--window-size=390,844", COARSE],
+  ],
+  ["test/templates.tsx", (s) => `a template is edited, worn by a role and named, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],
   ["test/timeline.tsx", () => "the selected node title and actions clear its details"],
   [
@@ -1066,7 +1076,8 @@ const HEAVY_ORDER = [
   "test/checkpoint-editors.tsx",
   "test/back.tsx",
   "test/inspector.tsx",
-  "test/routing.tsx",
+  "test/templates.tsx",
+  "test/agents.tsx",
   "test/writing-page.tsx",
   "test/cards.tsx",
   "test/view-shell.tsx",

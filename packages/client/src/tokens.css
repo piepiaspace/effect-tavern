@@ -134,6 +134,12 @@
   --info-soft: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));
   --violet: light-dark(#6d28d9, #c4b5fd);
   --violet-soft: light-dark(rgb(124 58 237 / 0.12), rgb(167 139 250 / 0.16));
+  /* the agent roles' crests (agent-crests.tsx), flat inks on paper: prints, so they keep their ink in the dark */
+  --crest-cream: #ece4d4;
+  --crest-brick: #c2492f;
+  --crest-cobalt: #3a57c4;
+  --crest-ochre: #d59b2f;
+  --crest-ink: #1c1b1a;
   --scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.5)); /* behind a sheet */
   --sheet-backdrop: var(--scrim);
   --lightbox-scrim: color-mix(in oklab, #000 72%, var(--scrim));

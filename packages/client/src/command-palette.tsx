@@ -31,7 +31,7 @@ import { leaveWithGuard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, focusCard, page, tabs } from "./tab-state.ts"
 import { card as cardAtom } from "./card-view.ts"
-import { cards, hats, providers, routing, stories } from "./library.ts"
+import { agents, cards, hats, providers, stories } from "./library.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
 
@@ -136,7 +136,7 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
   const [pages, setPages] = createSignal<string[]>([])
   const [scope, setScope] = createSignal<Scope>("all")
   const cmd = createCommandController()
-  const [shelf, lib, list, route, hatList] = [read(cards), read(stories), read(providers), read(routing), read(hats)]
+  const [shelf, lib, list, roles, hatList] = [read(cards), read(stories), read(providers), read(agents), read(hats)]
   const [busy, line, atCard, view, allTabs, pg] = [
     read(working),
     read(path),
@@ -176,7 +176,7 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
       allStories: lib()?.stories ?? [],
       providers: list(),
       hats: hatList(),
-      route: route(),
+      roles: roles(),
       busy: busy(),
       lastNode: line().at(-1)?.id,
       cardView: view(),

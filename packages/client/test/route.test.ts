@@ -1,9 +1,9 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import type { ApiRoute, RoutePayload, RouteQuery, RouteSuccess } from "@effect-tavern/runtime/src/api.ts"
+import type { AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Call } from "@effect-tavern/runtime/src/session.ts"
 import type { Persona } from "@effect-tavern/runtime/src/library.ts"
-import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { request, req } from "../src/route.ts"
 import { registry } from "../src/atom.ts"
@@ -20,7 +20,7 @@ is<Equal<RoutePayload<"POST /stop">, never>>()
 is<Equal<RouteQuery<"GET /personas">, never>>()
 is<Equal<RouteQuery<"GET /nodes/:id/note">, { readonly key: string }>>()
 is<Equal<RoutePayload<"POST /depots">, { readonly location: string }>>()
-is<Equal<RoutePayload<"PUT /routing">["hat"], HatId | undefined>>()
+is<Equal<RoutePayload<"PUT /agents/:id">["delta"], AgentDelta>>()
 // A call the contract does not allow does not compile; these are never sent.
 const refused = (): unknown[] => [
   // @ts-expect-error a route the contract does not have

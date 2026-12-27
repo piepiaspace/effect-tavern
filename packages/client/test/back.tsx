@@ -5,7 +5,7 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // leaving the page. The first touch (stood in for, settle.ts `touch`) pushes the entry held back, and `stepBack` then
 // goes through history. The reader's inline editor is cancelled by a back, and by the second one when a page covers
 // it. The window is 800px wide, a phone to the settings: a back from a record's detail returns to the list before the
-// page closes, 路由 closes in one, and a detail uncovered by the page over it closing gets its entry back by going
+// page closes, 通用 closes in one, and a detail uncovered by the page over it closing gets its entry back by going
 // forward, not by a push. A field in a dialog that takes Escape to leave itself keeps the dialog open for that back,
 // the history comes back in step without a push, in the back's own task, and the next back closes the dialog; a dialog
 // that closes with its field focused is not taken for one that stayed. An edit whose turn left the reading line gives
@@ -32,13 +32,14 @@ import { leaveArea } from "../src/layer-tabs.tsx"
 import { close as closePage, open as openPage, pageCode } from "../src/pages.ts"
 import { openSettings, pane, setPane } from "../src/settings-navigation.ts"
 import { card } from "../src/card-view.ts"
-import { cards, providers, routing, stories } from "../src/library.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { agents, cards, providers, stories } from "../src/library.ts"
 import { editing, log } from "../src/turn-state.ts"
 import { page, tabs } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesOn, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -90,7 +91,10 @@ registry.set(cards, [{ ...meta, origin: { via: "file" } }])
 registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
-registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+registry.set(
+  agents,
+  rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } } }),
+)
 // a cold start that lands on the card's page over the story's reader: one back from the bottom
 registry.set(tabs, {
   list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "card", under: [] }],
@@ -102,7 +106,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   if (method === "GET" && path === "/card") return Response.json(viewOf())
-  if (method === "GET" && path === "/routing") return Response.json(registry.get(routing))
+  if (method === "GET" && path === "/agents") return Response.json(registry.get(agents))
   if (method === "GET" && path === "/providers") return Response.json([provider])
   if (method === "GET" && path === "/nodes") return Response.json(nodes)
   if (path.startsWith("/stories")) return Response.json({ current: 10, stories: [storyRow] })
@@ -294,14 +298,14 @@ const run = async () => {
   check(at() === '"settings"', `with the settings still open: ${at()}`)
   history.back()
   check(await until(() => at() === '"reader"' && held() === 0), `the next back closes the settings: ${at()}`)
-  // 路由 has one pane: no step of its own
-  openSettings("routing")
+  // 通用 has one pane: no step of its own
+  openSettings("general")
   setPane("detail")
-  check(await until(() => at() === '"settings"' && held() === 1), "路由 opens")
+  check(await until(() => at() === '"settings"' && held() === 1), "通用 opens")
   await quiet()
-  check(held() === 1, `路由 holds one entry: ${JSON.stringify(history.state)}`)
+  check(held() === 1, `通用 holds one entry: ${JSON.stringify(history.state)}`)
   history.back()
-  check(await until(() => at() === '"reader"' && held() === 0), `路由 closes in one back: ${at()}`)
+  check(await until(() => at() === '"reader"' && held() === 0), `通用 closes in one back: ${at()}`)
   await quiet()
 
   // a detail uncovered by the page over it closing: its entry comes back by going forward, not by a push
