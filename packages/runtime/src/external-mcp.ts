@@ -51,6 +51,7 @@ export const ExternalMcpServer = Schema.Struct({
 export type ExternalMcpServer = typeof ExternalMcpServer.Type
 export interface ForeignTool {
   readonly server: Pick<ExternalMcpServer, "id" | "name" | "trusted">
+  readonly available?: () => boolean
   readonly configRevision: string
   readonly tool: ExternalMcpTool
   readonly wire: string
@@ -65,7 +66,9 @@ export interface ForeignTool {
 }
 export interface ExternalTools {
   /** Synchronous snapshot. Never opens a connection. */
-  readonly offer: (ids: readonly ExternalMcpId[]) => readonly ForeignTool[]
+  readonly offer: () => readonly ForeignTool[]
+  /** Reconstruct only the frozen descriptors, with execution still guarded by live grants. */
+  readonly restore?: (ids: readonly ExternalMcpId[], names: readonly string[]) => readonly ForeignTool[]
   readonly release: (lease: string) => void
 }
 

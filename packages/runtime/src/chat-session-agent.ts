@@ -15,7 +15,7 @@ import {
 } from "./agent-core/index.ts"
 import { messageSourceOf } from "./agent-core/provenance.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
-import { toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import { chatAllows, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
 import { ChatQuestion, type ChatRunView, type ChatStreamEvent } from "./chat-protocol.ts"
 import type { ChatSettings, ChatTurn, ChatTurnStatus } from "./chat.ts"
 import type { ChatStore } from "./chat-store.ts"
@@ -33,6 +33,7 @@ import type { MessageTrace } from "./trace.ts"
 
 type Signal = ChatSignal & { readonly aborted?: () => boolean }
 type Prepared = {
+  readonly invocation?: ReturnType<typeof import("./chat-session-plan.ts").prepareChat>["invocation"]
   readonly node: ChatTurn
   readonly model: Model
   readonly request: {
@@ -101,19 +102,22 @@ export const runChatAgent = (spec: {
       hasCheckpoint = false
       return null
     }
+    const liveScope = () => {
+      const current = spec.settings()
+      if (current.mode !== "agent") return "readonly"
+      return catalog?.author?.().delta.permission ?? (current.autoApply ? "admin" : "workspace")
+    }
     const tools: Readonly<Record<string, AgentTool>> = p.node.run?.activeTools?.length
       ? yield* chatAgentTools({
           enableAutoApply: () => spec.patchSettings({ autoApply: true }),
           foreign: p.foreign,
+          ask: p.node.run.activeTools.includes("ask_user"),
           lease,
           format: p.model.format,
           catalog,
           ops: p.ops,
           changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
-          scope: () => {
-            const current = spec.settings()
-            return current.mode !== "agent" ? "readonly" : current.autoApply ? "admin" : "workspace"
-          },
+          scope: liveScope,
           grant: p.grant,
           bodies,
         })
@@ -174,7 +178,7 @@ export const runChatAgent = (spec: {
         ...(p.node.run?.effort && { effort: p.node.run.effort }),
       },
       completion: { kind: "text" as const },
-      budget: { maxIdenticalToolSteps: 2 },
+      budget: { maxIdenticalToolSteps: p.invocation?.contract.budget.identicalToolSteps ?? 2 },
     }
     const step = (request: Parameters<typeof providerStep>[0], halt: AbortSignal): Effect.Effect<Streamed, unknown> => {
       const call = {
@@ -285,13 +289,14 @@ export const runChatAgent = (spec: {
       defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
       revalidate: (slot: import("./agent-core/index.ts").AgentToolSlot) =>
         Effect.sync(() => {
-          const current = spec.settings()
-          const scope = current.mode !== "agent" ? "readonly" : current.autoApply ? "admin" : "workspace"
+          const scope = liveScope()
           const op = p.ops.find((candidate) => wireToolName(candidate.name) === slot.name)
+          if (op && !chatAllows(catalog, "catalog")) return "unavailable" as const
           if (op) return verdictFor(op.effects, scope).verdict !== "deny"
           const remote = p.foreign.find((candidate) => candidate.wire === slot.name)
-          if (remote) return remote.server.trusted || verdictFor({ reachesOutside: true }, scope).verdict !== "deny"
-          return slot.name === "read_output" || slot.name === "ask_user"
+          if (remote?.available && !remote.available()) return "unavailable" as const
+          if (remote) return verdictFor({ reachesOutside: true }, scope).verdict !== "deny"
+          return slot.name === "read_output" || (slot.name === "ask_user" && chatAllows(catalog, "ask"))
         }),
     }
     const controller = new AbortController()
@@ -379,7 +384,7 @@ export const runChatAgent = (spec: {
         say(file(Log.replace(log(), { ...suspendNow(new Set()), status: "pending" }), clearCheckpoint()))
         return yield* drive({ checkpoint: result.checkpoint, resolution })
       })
-    const exit = yield* Effect.exit(
+    const work = Effect.exit(
       Effect.raceFirst(
         drive(spec.resume),
         signal.onStop.pipe(
@@ -387,7 +392,8 @@ export const runChatAgent = (spec: {
           Effect.andThen(Effect.never),
         ),
       ),
-    ).pipe(Effect.provideService(CallCadenceRef, "session"))
+    )
+    const exit = yield* Effect.provideService(p.invocation ? p.invocation.run(work) : work, CallCadenceRef, "session")
     if (Exit.isSuccess(exit) || signal.stopped()) return
     const found = Cause.findErrorOption(exit.cause)
     if (found._tag === "None") {

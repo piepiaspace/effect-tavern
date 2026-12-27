@@ -1,3 +1,4 @@
+import { capabilitiesFor } from "./agents/capabilities.ts"
 // Agent's tool catalog surface (#352/#379): selects the catalog operations exposed to a free chat, lists their wire
 // names (plus mounted external MCP tools, `read_output`, and `ask_user`), and projects settled AgentCore tool traces
 // into persisted `ChatToolCallFact` records using the single unified `ToolResultPolicy` output detail.
@@ -25,12 +26,19 @@ export type ChatSignal = Pick<
 /** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
  *  stores, and the services the operations run against (the models, the sandbox, the audit). */
 export interface ChatCatalog {
+  readonly author?: () => import("./agents/index.ts").ResolvedAgent
   readonly external?: ExternalTools
   readonly ops: readonly AnyOp[]
   readonly ports: OpPorts
   readonly services?: Context.Context<unknown>
   /** The conversation these tools are lent to, by the host: a receipt or a draft a call leaves names it. */
   readonly conversation?: StoryId | undefined
+}
+
+/** A frozen request can continue to name a tool after the player withdrew its pack. */
+export const chatAllows = (catalog: ChatCatalog | undefined, kind: "catalog" | "ask") => {
+  const role = catalog?.author?.()
+  return !role || capabilitiesFor(role, role.definition.works.chat).has(kind)
 }
 
 /** A single catalog for Agent and its sandbox. Playground has neither, even on a bound incident. */
@@ -47,9 +55,18 @@ export const chatOps = (
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
  *  the external tools mounted beside them, the paging tool and the player question tool. */
-export const chatToolNames = (ops: readonly GuardedOp<unknown>[], foreign: readonly ForeignTool[] = []): string[] =>
+export const chatToolNames = (
+  ops: readonly GuardedOp<unknown>[],
+  foreign: readonly ForeignTool[] = [],
+  ask = true,
+): string[] =>
   ops.length || foreign.length
-    ? [...ops.map((op) => wireToolName(op.name)), ...foreign.map((f) => f.wire), READ_OUTPUT, ASK_USER]
+    ? [
+        ...ops.map((op) => wireToolName(op.name)),
+        ...foreign.map((f) => f.wire),
+        READ_OUTPUT,
+        ...(ask ? [ASK_USER] : []),
+      ]
     : []
 
 /** What the unified `ToolResultPolicy` and catalog handlers leave on a result's `detail` for the fact. */

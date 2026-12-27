@@ -57,14 +57,13 @@ export type ChatMode = typeof ChatMode.Type
 /** 持久化在 story.chat 列上的会话当前可编辑 Run Settings（默认全空 `{}` 即裸主模型直通）。 */
 export const ChatSettings = Schema.Struct({
   mode: Schema.optionalKey(ChatMode),
-  /** 缺省或 null 表示跟随全局主模型（routing.default）；指定则单会话覆盖。 */
+  /** 缺省或 null 时沿用角色模型，指定则单会话覆盖。 */
   model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
   /** Playground instructions and writing pack. */
   systemPrompt: Schema.optionalKey(Schema.String),
   pack: Schema.optionalKey(PackId),
   /** Instructions appended to Agent's built-in prompt. Writes normally ask the player first. */
   agentPrompt: Schema.optionalKey(Schema.String),
-  externalMcp: Schema.optionalKey(Schema.Array(ExternalMcpId)),
   autoApply: Schema.optionalKey(Schema.Boolean),
   effort: Schema.optionalKey(EffortLevel),
   sampling: Schema.optionalKey(ChatSampling),
@@ -82,7 +81,7 @@ export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
     const { stopSequences: _stop, ...shared } = sampling ?? {}
     return Object.keys(shared).length ? { ...active, sampling: shared } : active
   }
-  const { agentPrompt: _prompt, autoApply: _apply, externalMcp: _external, ...active } = s
+  const { agentPrompt: _prompt, autoApply: _apply, ...active } = s
   return active
 }
 
@@ -100,7 +99,6 @@ export const ChatSettingsPatch = Schema.Struct({
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
   pack: Schema.optionalKey(Schema.NullOr(PackId)),
   agentPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  externalMcp: Schema.optionalKey(Schema.NullOr(Schema.Array(ExternalMcpId))),
   autoApply: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
@@ -115,7 +113,6 @@ export const CHAT_SETTING_KEYS = [
   "pack",
   "agentPrompt",
   "autoApply",
-  "externalMcp",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -137,7 +134,6 @@ export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.mode === "agent") out.mode = s.mode
   if (s.pack) out.pack = s.pack
   if (s.agentPrompt?.trim()) out.agentPrompt = s.agentPrompt
-  if (s.externalMcp?.length) out.externalMcp = [...new Set(s.externalMcp)]
   if (s.autoApply) out.autoApply = true
   return out
 }
@@ -165,7 +161,7 @@ export const filterChatSettingsPatch = (mode: ChatMode | undefined, patch: ChatS
     const { stopSequences: _stop, ...shared } = sampling
     return { ...rest, sampling: Object.keys(shared).length ? shared : null }
   }
-  const { agentPrompt: _prompt, autoApply: _apply, externalMcp: _external, ...rest } = patch
+  const { agentPrompt: _prompt, autoApply: _apply, ...rest } = patch
   return rest
 }
 

@@ -39,6 +39,7 @@ export const runSnapshot = (
   tools: readonly string[],
   blobs: Map<ObjectId, string>,
   toolSurfaceFingerprint?: ObjectId,
+  externalMcp?: ChatRunSnapshot["externalMcp"],
 ): ChatRunSnapshot => {
   const userPrompt = s.mode === "agent" ? s.agentPrompt : s.systemPrompt
   const prompt = userPrompt?.trim() ? userPrompt : undefined
@@ -54,7 +55,7 @@ export const runSnapshot = (
     format: model.format,
     mode: s.mode ?? "playground",
     ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
-    ...(s.externalMcp && { externalMcp: s.externalMcp }),
+    ...(externalMcp?.length && { externalMcp }),
     ...(s.pack && { pack: s.pack }),
     ...(hat && { hat: hat.id }),
     hasSystemPrompt: prompt !== undefined,

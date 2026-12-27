@@ -395,8 +395,9 @@ export const makeChatSession = ({
   /** What {} runs on now; none when no main model resolves. */
   const inherited = (): ChatInherited => {
     try {
-      const { pair, model } = models.resolve(undefined)
-      return { model: pair, ...inheritedOf(model) }
+      const author = settings.mode === "agent" ? catalog?.author?.() : undefined
+      const { pair, model } = models.resolve(author?.model)
+      return { model: pair, ...inheritedOf(model), ...(author?.effort && { effort: author.effort }) }
     } catch {
       return { model: null }
     }

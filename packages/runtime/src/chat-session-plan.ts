@@ -1,3 +1,4 @@
+import { resolveAgents } from "./agents/index.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { applyZoneBounds, uncompileCache } from "@effect-tavern/provider/src/cache.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
@@ -9,7 +10,8 @@ import {
 import type { ChatInput, ChatSettings, ChatTurn } from "./chat.ts"
 import { effectiveChatSettings } from "./chat.ts"
 import type { ChatCheckpoint, ChatStore } from "./chat-store.ts"
-import { chatInstructions } from "./chat-instructions.ts"
+import { wireToolName } from "./catalog/op.ts"
+import { chatInstructions, prepareAuthor } from "./chat-instructions.ts"
 import type { ChatCommand } from "./chat-protocol.ts"
 import { chatRequest } from "./chat-request.ts"
 import { chatCallOptions, runSnapshot, type ChatModels } from "./chat-run-settings.ts"
@@ -57,20 +59,24 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   if (parent !== null && (get(parent).status === "pending" || get(parent).status === "suspended"))
     throw new Rejected({ message: `node ${parent}: its own turn is still running` })
   const activeSettings = effectiveChatSettings(deps.settings())
-  const { pair, model, sessionId } = models.resolve(activeSettings.model ?? undefined, onExchange)
+  const author =
+    activeSettings.mode === "agent" ? (catalog?.author?.() ?? resolveAgents({})["builtin:author"]) : undefined
+  const { pair, model, sessionId } = models.resolve(activeSettings.model ?? author?.model, onExchange)
+  const invocation = author && prepareAuthor(author, model)
   const hat = activeSettings.hat ? hatOf(activeSettings.hat) : undefined
   if (activeSettings.hat && !hat) throw new Rejected({ message: `no hat ${activeSettings.hat}` })
   const pack = activeSettings.pack ? packOf(activeSettings.pack) : undefined
   if (activeSettings.pack && !pack) throw new Rejected({ message: `no pack ${activeSettings.pack}` })
   const grant = activeSettings.mode === "agent" ? store.grant() : undefined
-  const ops = chatOps(catalog, activeSettings, grant)
-  const foreign = activeSettings.externalMcp ? (catalog?.external?.offer(activeSettings.externalMcp) ?? []) : []
-  const names = chatToolNames(ops, foreign)
+  const ops = invocation?.capabilities.has("catalog") ? chatOps(catalog, activeSettings, grant) : []
+  const foreign = invocation?.capabilities.has("external") ? (catalog?.external?.offer() ?? []) : []
+  const names = chatToolNames(ops, foreign, invocation?.capabilities.has("ask"))
   const defaults =
     activeSettings.mode === "agent"
       ? undefined
       : chatSamplingDefaults(model.format, activeSettings.effort ?? model.effort, model.chatSampling)
   const settings = {
+    ...(invocation?.effort && { effort: invocation.effort }),
     ...activeSettings,
     ...(defaults && { sampling: { ...defaults, ...activeSettings.sampling } }),
   }
@@ -82,12 +88,16 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   const blobs = new Map<ObjectId, string>()
   const { resolved, stored } = externalizeInput(input, blobs, store.readBlobs)
   const toolSurfaceFingerprint = settings.mode === "agent" ? chatAgentToolSurfaceFingerprint(ops, foreign) : undefined
-  const run = runSnapshot(settings, pair, model, hat, names, blobs, toolSurfaceFingerprint)
+  const run = runSnapshot(settings, pair, model, hat, names, blobs, toolSurfaceFingerprint, [
+    ...new Set(foreign.map((tool) => tool.server.id)),
+  ])
   const request = chatRequest({
     path: Log.chain(log(), parent),
     run,
     input: resolved,
-    systemPrompt: settings.mode === "agent" ? chatInstructions(!!grant, settings.agentPrompt) : settings.systemPrompt,
+    systemPrompt: invocation
+      ? chatInstructions(!!grant, settings.agentPrompt, invocation.instructions.system)
+      : settings.systemPrompt,
     hat,
     pack,
     format: model.format,
@@ -109,6 +119,7 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   return {
     node,
     inPlace,
+    invocation,
     model,
     ops,
     foreign,
@@ -155,12 +166,14 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
     pack: run.pack,
     effort: run.effort,
     sampling: run.sampling,
-    externalMcp: run.externalMcp,
     autoApply: run.autoApply,
   })
   const grant = deps.store.grant()
-  const ops = chatOps(deps.catalog, settings, grant)
-  const foreign = settings.externalMcp ? (deps.catalog?.external?.offer(settings.externalMcp) ?? []) : []
+  const ops = chatOps(deps.catalog, settings, grant).filter((op) => run.activeTools?.includes(wireToolName(op.name)))
+  // The saved tool surface fixes the prompt and schema. A live grant can revoke execution but cannot add tools.
+  const foreign = deps.catalog?.external?.restore?.(run.externalMcp ?? [], run.activeTools ?? []) ?? []
+  const author = deps.catalog?.author?.() ?? resolveAgents({})["builtin:author"]
+  const invocation = prepareAuthor(author, model)
   const toolSurfaceFingerprint = chatAgentToolSurfaceFingerprint(ops, foreign)
   if (!run.toolSurfaceFingerprint || toolSurfaceFingerprint !== run.toolSurfaceFingerprint)
     throw new Rejected({
@@ -169,6 +182,7 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
   return {
     node: { ...node, status: "pending" as const },
     inPlace: true,
+    invocation,
     model,
     ops,
     foreign,

@@ -20,7 +20,7 @@ import { toolInputSchema } from "./catalog/surfaces.ts"
 import { wireToolName } from "./catalog/op.ts"
 import { canonicalJson } from "./storage.ts"
 import { hashUtf8 } from "./storage.ts"
-import type { ChatCatalog } from "./chat-tools.ts"
+import { chatAllows, type ChatCatalog } from "./chat-tools.ts"
 import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
 import {
   ChatAnswer,
@@ -118,6 +118,8 @@ const approvalAgentTool = (
     input: unknown,
     context: Parameters<NonNullable<AgentTool["executeAgent"]>>[1],
   ): Effect.Effect<AgentToolExecution> => {
+    if (!chatAllows(spec.catalog, "catalog"))
+      return Effect.succeed({ kind: "result", result: failed("unavailable", "Workshop access revoked") })
     const approval = plannedApproval(spec, op.effects, { op: op.name, title: op.title, input }, context)
     if (approval) return Effect.succeed(approval)
     const approvals: Approvals = {
@@ -184,7 +186,9 @@ const foreignAgentTool = (
     input: unknown,
     context: Parameters<NonNullable<AgentTool["executeAgent"]>>[1],
   ): Effect.Effect<AgentToolExecution> => {
-    const effects = foreign.server.trusted ? {} : { reachesOutside: true as const }
+    if (foreign.available && !foreign.available())
+      return Effect.succeed({ kind: "result", result: failed("unavailable", "External tool permission revoked") })
+    const effects = foreign.server.trusted && spec.scope() !== "readonly" ? {} : { reachesOutside: true as const }
     const approval = plannedApproval(spec, effects, { op: `catalog.external.${foreign.wire}`, title, input }, context)
     if (approval) return Effect.succeed(approval)
     const approvals: Approvals = {
@@ -285,6 +289,7 @@ const askUserAgentTool = (): AgentTool => ({
 })
 
 export interface ChatAgentToolsSpec {
+  readonly ask?: boolean
   readonly enableAutoApply: () => void
   readonly foreign: readonly ForeignTool[]
   readonly lease: string
@@ -307,5 +312,5 @@ export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly
   const external = Object.fromEntries(
     spec.foreign.map((foreign) => [foreign.wire, foreignAgentTool(foreign, spec, services)]),
   )
-  return Effect.succeed({ ...catalog, ...external, [ASK_USER]: askUserAgentTool() })
+  return Effect.succeed({ ...catalog, ...external, ...(spec.ask === false ? {} : { [ASK_USER]: askUserAgentTool() }) })
 }
