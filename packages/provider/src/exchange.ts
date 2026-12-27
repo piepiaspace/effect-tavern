@@ -1,6 +1,6 @@
 // One observer belongs to one stage invocation. The SDK can retry a fetch, and tools can run further steps.
 import type { Fetch } from "./connection.ts"
-import { causes, mask, rawError, readFault, type Fault } from "./fault.ts"
+import { causes, httpFacts, mask, rawError, readFault, type Fault } from "./fault.ts"
 
 export type Exchange =
   | { kind: "request"; url: string; body?: string }
@@ -26,6 +26,7 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
   let request: object = {}
   let at = 0
   let status: number | undefined
+  let headersBack: Record<string, string> = {}
   let requestId: string | undefined
   let active = false
   let fault: Fault | undefined
@@ -55,7 +56,13 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
       // the errno once: a message that already opens with it (Bun's `ECONNRESET: The socket …`) stands alone
       const coded = errno && !message.startsWith(errno) ? `${errno} ${message}` : message
       const error = clean(raw === undefined ? (f.body ?? coded) : rawError(raw))
-      fault = { code: "upstream", message, body: error, status, requestId, model, ...(errno && { errno }) }
+      // a refusal or a connection that failed says what it is; a reply that broke off after its 200, only as its error does
+      const { reason, isRetryable } = f
+      const facts =
+        status === undefined || status >= 400
+          ? httpFacts(status, headersBack)
+          : { ...(reason && { reason, isRetryable }) }
+      fault = { code: "upstream", message, body: error, status, ...facts, requestId, model, ...(errno && { errno }) }
       finish(partial, error)
     }
     return fault
@@ -67,6 +74,7 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
       active = true
       at = performance.now()
       status = undefined
+      headersBack = {}
       requestId = undefined
       fault = undefined
       const req = input instanceof Request ? input : undefined
@@ -79,6 +87,7 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
       try {
         const response = await inner(input, init)
         status = response.status
+        headersBack = Object.fromEntries(response.headers)
         const id = response.headers.get("request-id") ?? response.headers.get("x-request-id")
         requestId = id === null ? undefined : clean(id)
         if (!response.ok) {

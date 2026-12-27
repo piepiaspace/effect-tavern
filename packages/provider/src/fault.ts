@@ -99,6 +99,16 @@ const retryAfterOf = (headers: Fields): number | undefined => {
   return Number.isNaN(date) ? undefined : Math.max(0, (date - Date.now()) / 1000)
 }
 
+/** What an answer's status and headers say of a failure; no status, that the connection itself failed. */
+export const httpFacts = (
+  status: number | undefined,
+  headers: Fields = {},
+): Pick<Fault, "reason" | "isRetryable" | "retryAfter"> => {
+  const reason = reasonOf(status)
+  const retryAfter = retryAfterOf(headers)
+  return { reason, isRetryable: retryable(reason), ...(retryAfter !== undefined && { retryAfter }) }
+}
+
 const MASK = "****"
 
 /** Explicit credentials. A write checks these signatures directly, independently of diagnostic redaction. */
@@ -161,15 +171,11 @@ export const readFault = (error: unknown): Fault => {
       const headers = fields(cause.responseHeaders) ? cause.responseHeaders : {}
       const id = headers["request-id"] ?? headers["x-request-id"]
       const status = typeof cause.statusCode === "number" ? cause.statusCode : undefined
-      const reason = reasonOf(status)
-      const retryAfter = retryAfterOf(headers)
       return {
         code: "upstream",
         message: mask(rawError(cause.message ?? "")),
         ...(status !== undefined && { status }),
-        reason,
-        isRetryable: retryable(reason),
-        ...(retryAfter !== undefined && { retryAfter }),
+        ...httpFacts(status, headers),
         ...(body !== undefined && { body: mask(rawError(body)) }),
         ...(typeof id === "string" && { requestId: mask(id) }),
         ...(attempts && { attempts }),
