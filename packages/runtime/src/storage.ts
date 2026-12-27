@@ -16,7 +16,7 @@ const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes))
 export const revisionHash = (value: unknown) => digest(utf8ToBytes(canonicalJson(value)))
 /** The one shape an asset is hashed, compared and merged in: switches explicit, nothing of the install's own (a
  *  credential, the default mark). */
-export function normalizedAsset(kind: CheckpointKind | "provider" | "routing", value: unknown): Schema.Json {
+export function normalizedAsset(kind: CheckpointKind | "provider" | "agent", value: unknown): Schema.Json {
   const asset = { ...(value as Record<string, unknown>) }
   if (kind === "hat") return normalizeHatDelivery(asset as unknown as Hat)
   if (kind === "provider") for (const key of ["secret", "headers", "proxy"]) delete asset[key]

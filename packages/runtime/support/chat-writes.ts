@@ -10,18 +10,19 @@ import { it } from "@effect/vitest"
 import { fake, type FakeCall, type FakeReply, type Model, type Provider } from "@effect-tavern/provider"
 import { Effect, Fiber, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
+import type { AgentDelta } from "../src/agents/definition.ts"
 import type { ChatIncidentGrant, ChatModelPair, ChatSettings, ChatToolCallFact, ChatTurn } from "../src/chat.ts"
 import type { ChatFrame } from "../src/chat-protocol.ts"
 import { makeChatSession, type ChatSession } from "../src/chat-session.ts"
 import type { ChatStore } from "../src/chat-store.ts"
 import { freezeIncident } from "../src/catalog/incident.ts"
 import type { OpContext } from "../src/catalog/op.ts"
-import { ROUTING_ID, snapshotHash, type TargetRef } from "../src/catalog/receipt.ts"
+import { snapshotHash, type Change } from "../src/catalog/receipt.ts"
 import { catalog } from "../src/catalog/registry.ts"
 import { cardsDraftOp, openDraft } from "../src/catalog/drafts.ts"
-import { applyWrite, undoReceipt, type CardDraft, type WritePorts } from "../src/catalog/writes.ts"
+import { applyWrite, undoReceipt, type CardDraft, type PlannedWrite, type WritePorts } from "../src/catalog/writes.ts"
 import type { Hat } from "../src/fragment.ts"
-import { CardId, HatId, ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
+import { CardId, HatId, ModelId, NodeId, ProviderId, SecretId, StoryId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
 import { makeRunGate } from "../src/run-gate.ts"
 import type { Call } from "../src/session.ts"
@@ -30,23 +31,24 @@ const MAIN: ChatModelPair = { provider: ProviderId.make("vendor"), model: ModelI
 /** A key, its reference and a credential header: none may reach what the model reads. */
 const KEY_SHAPES = /sk-live-|Bearer|vault-7/
 
-export const VENDOR = {
-  id: ProviderId.make("vendor"),
+export const VENDOR: Provider = {
+  id: MAIN.provider,
   name: "Vendor",
   enabled: true,
   defaultFormat: "anthropic",
   endpoints: { anthropic: { url: "https://relay.example/v1" } },
-  secret: "vault-7",
+  secret: SecretId.make("vault-7"),
   headers: { authorization: "Bearer sk-live-abcdefghijkl" },
-  models: [{ id: ModelId.make("main"), capabilities: { prefill: false } }, { id: ModelId.make("spare") }],
-} as unknown as Provider
-export const TOOL_HAT = {
+  models: [{ id: MAIN.model, capabilities: { prefill: false } }, { id: ModelId.make("spare") }],
+}
+export const TOOL_HAT: Hat = {
   id: HatId.make("relay-hat"),
   name: "Relay hat",
   deliver: "tool",
   tool: { name: "narrative" },
-} as unknown as Hat
-export const ROUTING = { default: { provider: "vendor", model: "main" }, hat: "relay-hat" }
+}
+export const NARRATOR = { kind: "agent", id: "builtin:narrator" } as const
+export const NARRATOR_DELTA = { model: MAIN, hat: { kind: "use", id: TOOL_HAT.id } } as const satisfies AgentDelta
 
 const failedCall = {
   kind: "call",
@@ -76,12 +78,12 @@ export const incidentGrant = (conversation: StoryId): ChatIncidentGrant => ({
 })
 
 /** What a scenario runs on: a chat's store (bound to `grant` when one is given), the host's write ports over settings
- *  seeded with VENDOR, TOOL_HAT and ROUTING, the player's own hand on a setting, and the host's card install. */
+ *  seeded with VENDOR, TOOL_HAT and NARRATOR_DELTA, the player's own hand on a setting, and the host's card install. */
 export interface OpenedWrites {
   readonly store: ChatStore
   readonly conversation: StoryId
   readonly ports: WritePorts
-  readonly manual: (target: TargetRef, value: Schema.Json) => void
+  readonly manual: (target: typeof NARRATOR, value: AgentDelta) => void
   readonly install: (card: Schema.Json, draft: CardDraft, at: number) => Effect.Effect<string>
 }
 
@@ -148,28 +150,24 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
     `${where}: an incident chat reads, proposes, is approved, leaves a receipt; undo restores it, a later hand stands`,
     () =>
       Effect.gen(function* () {
-        let proposal: unknown
         const m = scripted((o, n) => {
           if (n === 0) return call("diagnostics_incident", {}, "i")
-          if (n === 1) return call("config_read", { ids: ["routing", "vendor"] }, "r")
+          if (n === 1) return call("config_read", { ids: [NARRATOR.id, VENDOR.id] }, "r")
           if (n === 2) {
-            const read = result(o, "r").value as { targets: { kind: string; revision: string }[] }
-            const routing = read.targets.find((t) => t.kind === "routing")!
+            const read = result(o, "r").value as { targets: { id: string; revision: string }[] }
+            const narrator = read.targets.find((t) => t.id === NARRATOR.id)!
             return call(
               "config_propose",
               {
-                target: { kind: "routing", id: ROUTING_ID },
-                revision: routing.revision,
-                set: [{ path: "/hat" }],
+                target: NARRATOR,
+                revision: narrator.revision,
+                set: [{ path: "/hat", value: { kind: "none" } }],
                 summary: "Take the tool-delivery hat off: this relay refuses tool_choice",
               },
               "p",
             )
           }
-          if (n === 3) {
-            proposal = result(o, "p").value.proposal
-            return call("config_apply", proposal, "a")
-          }
+          if (n === 3) return call("config_apply", result(o, "p").value.proposal, "a")
           return { text: `Done: ${result(o, "a").value.receipt.id}` }
         })
         const { S, ports, manual, ...opened } = session({ mode: "agent" }, true, m.model)
@@ -183,7 +181,9 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         // the approval card reads the write off the question alone: which setting, what it holds, what goes, why
         assert.equal(q.question.kind, "approval")
         assert.deepEqual(q.question.op, "config.apply")
-        assert.deepEqual((q.question.input as { changes: unknown }).changes, [{ path: "/hat", from: "relay-hat" }])
+        const write = q.question.input as PlannedWrite
+        assert.deepEqual(write.target, NARRATOR)
+        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat, to: { kind: "none" } }])
         gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
         yield* Fiber.join(fiber)
         yield* gate.close
@@ -200,36 +200,38 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         assert.ok(applied.receiptId)
         const [receipt] = yield* ports.receipts.list({ conversation: opened.conversation })
         assert.deepEqual(
-          [receipt.id, receipt.op, receipt.surface, receipt.callId, receipt.targetKind],
-          [applied.receiptId, "config.apply", "chat", "a", "routing"],
+          [receipt.id, receipt.op, receipt.surface, receipt.callId, receipt.targetKind, receipt.targetId],
+          [applied.receiptId, "config.apply", "chat", "a", NARRATOR.kind, NARRATOR.id],
         )
         // the fact's own output renders the diff with nothing fetched
-        assert.deepEqual((applied.output as unknown as { value: { changes: unknown } }).value.changes, [
-          { path: "/hat", before: "relay-hat" },
-        ])
-        const routing = () => Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => s?.value)
-        const repaired = yield* routing()
-        assert.deepEqual(repaired, { default: { provider: "vendor", model: "main" } })
+        const { changes } = (applied.output as unknown as { value: { changes: Change[] } }).value
+        assert.deepEqual(
+          changes.toSorted((a, b) => a.path.localeCompare(b.path)),
+          [
+            { path: "/hat/id", before: TOOL_HAT.id },
+            { path: "/hat/kind", before: "use", after: "none" },
+          ],
+        )
+        const narrator = () => Effect.map(ports.targets.read(NARRATOR), (s) => s!.value)
+        const repaired = yield* narrator()
+        assert.deepEqual(repaired, { model: MAIN, hat: { kind: "none" } })
 
         // the player's own undo, no model needed
         const undone = yield* undoReceipt("receipts.undo", owner(ports), receipt.id)
         assert.equal(undone.standing, "undone")
-        const restored = yield* routing()
-        assert.deepEqual(restored, ROUTING)
+        const restored = yield* narrator()
+        assert.deepEqual(restored, NARRATOR_DELTA)
         const again = yield* Effect.flip(undoReceipt("receipts.undo", owner(ports), receipt.id))
         assert.equal(again.code, "conflict")
 
-        // the same repair applied again, then the player changes the routing by hand: the undo keeps the new model
+        // The same repair applied again, then the player changes the model by hand. Undo keeps the new model.
         const ctx = owner(ports)
-        const fresh = yield* ports.targets.read({ kind: "routing", id: ROUTING_ID })
-        const second = yield* applyWrite("config.apply", ctx, {
-          ...(proposal as { target: TargetRef; summary: string; changes: never }),
-          revision: snapshotHash(fresh!.value),
-        })
-        manual({ kind: "routing", id: ROUTING_ID }, { default: { provider: "vendor", model: "spare" } })
+        const second = yield* applyWrite("config.apply", ctx, write)
+        const spare = { provider: VENDOR.id, model: ModelId.make("spare") }
+        manual(NARRATOR, { model: spare, hat: { kind: "none" } })
         yield* undoReceipt("receipts.undo", ctx, second.receipt.id)
-        const kept = yield* routing()
-        assert.deepEqual(kept, { default: { provider: "vendor", model: "spare" }, hat: TOOL_HAT.id })
+        const kept = yield* narrator()
+        assert.deepEqual(kept, { model: spare, hat: NARRATOR_DELTA.hat })
       }),
   )
 

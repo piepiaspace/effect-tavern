@@ -2,7 +2,7 @@
 // `TargetRef`) is read as its value (its face: for a provider, everything but its key, its headers and its proxy, which
 // no port lends); its revision on the catalog is that value's hash. A write names the revision it was decided on and,
 // change by change, what it found and what it leaves; the credential guard reads both full snapshots;
-// the value it would leave is checked as its kind (a routing pair names a model a provider lists, a hat's name is its
+// the value it would leave is checked as its kind (an agent pair names a model a provider lists, a hat's name is its
 // own, a card passes the shelf's gate); then the host lands it, the receipt and both values in its blob store in one
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
 // backwards, merged over subsequent independent edits. Browser-safe.
@@ -14,7 +14,8 @@ import { Hat, hatToolProblem } from "../fragment.ts"
 import { ObjectId, StoryId } from "../ids.ts"
 import { decodeStoredLayer } from "../layer.ts"
 import { Name } from "../names.ts"
-import { Routing } from "../session.ts"
+import { AgentDelta } from "../agents/definition.ts"
+import { sameValue } from "../same.ts"
 import { normalizedAsset } from "../storage.ts"
 import { threeWayMerge } from "./merge.ts"
 import type { OpContext } from "./op.ts"
@@ -24,7 +25,6 @@ import {
   diffValues,
   JsonPointer,
   putAll,
-  ROUTING_ID,
   snapshotHash,
   TargetRef,
   undoStanding,
@@ -81,8 +81,8 @@ export const CardDraft = Schema.Struct({
 })
 export type CardDraft = typeof CardDraft.Type
 
-/** The kinds a list reads (routing is one row; cards are the shelf's, read one by one). */
-export type ListedKind = Exclude<TargetKind, "routing" | "card">
+/** The kinds a list reads (cards are the shelf's, read one by one). */
+export type ListedKind = Exclude<TargetKind, "card">
 
 /** The host's writable stores, lent to the catalog per call (op.ts `OpPorts.writes`). No port reads a secret. */
 export interface WritePorts {
@@ -141,7 +141,7 @@ export const writePorts = (op: OpPath, ctx: OpContext): Effect.Effect<WritePorts
     ? Effect.succeed(ctx.ports.writes)
     : Effect.fail(fail(op, "unavailable", "this host lends no settings"))
 
-const nameOf = (t: TargetRef) => (t.kind === "routing" ? "the routing" : `${t.kind} ${t.id}`)
+const nameOf = (t: TargetRef) => `${t.kind} ${t.id}`
 
 /** A target's state; a missing one is refused, naming it. */
 export const readTarget = (op: OpPath, ports: WritePorts, target: TargetRef) =>
@@ -177,25 +177,14 @@ const decodeWith =
   ) =>
   (value: Schema.Json): Schema.Json =>
     Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(value)) as Schema.Json
-const decodeRouting = decodeWith(Routing)
+const decodeAgent = decodeWith(AgentDelta)
 const decodeHat = decodeWith(Hat)
 const decodeProvider = decodeWith(ProviderFace)
 const decodePersona = decodeWith(Schema.Struct({ id: Schema.String, name: Name, text: Schema.String }))
 
-type RoutingValue = typeof Routing.Type
-type Pair = { readonly provider: string; readonly model: string }
-const pairsOf = (r: RoutingValue): Pair[] => {
-  const staged: (Pair | undefined)[] = Object.values(r.stages ?? {})
-  return [r.default, r.secondary, ...staged].filter((p) => p !== undefined)
-}
-const hatsOf = (r: RoutingValue): string[] => {
-  const staged: (string | null | undefined)[] = Object.values(r.stageHats ?? {})
-  return [r.hat, r.secondaryHat, ...staged].filter((h) => typeof h === "string")
-}
-
 /** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what
- *  is hashed is what is written): its id its own, its references standing (a routing pair's provider listing its model,
- *  its hats present; a provider's models still holding the routing's pairs; a hat's name no other hat's), a card
+ *  is hashed is what is written): its id its own, its references standing (an agent pair's provider listing its model,
+ *  its hats present; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
  *  through the shelf's gate. The reasons it fails, each a line. */
 export const checkTarget = (
   ports: WritePorts,
@@ -216,29 +205,27 @@ export const checkTarget = (
       const id = (v as { id?: unknown } | undefined)?.id
       if (v !== undefined && id !== target.id) problems.push(`its id is ${String(id)}, not ${target.id}`)
     }
-    const routing = () =>
-      Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => (s?.value ?? {}) as RoutingValue)
     switch (target.kind) {
-      case "routing": {
-        const v = decoded(decodeRouting)
+      case "agent": {
+        const v = decoded(decodeAgent)
         if (!v) break
-        const r = v as RoutingValue
-        const pairs = pairsOf(r)
-        const providers = yield* Effect.forEach(pairs, (pair) =>
-          ports.targets.read({ kind: "provider", id: pair.provider }),
-        )
-        pairs.forEach((pair, i) => {
-          const p = providers[i]
+        // Compare the resulting values even for root replacements, nested pointers and undo.
+        const prior = (yield* ports.targets.read(target))?.value as AgentDelta | undefined
+        const next = v as AgentDelta
+        if (!prior) problems.push(`no agent ${target.id}`)
+        for (const key of ["permission", "externalMcp"] as const)
+          if (!sameValue(prior?.[key], next[key])) problems.push(`only the player may change ${key}`)
+        if (prior?.packs?.external !== next.packs?.external)
+          problems.push("only the player may change the external tool pack")
+        if (next.model) {
+          const { provider, model } = next.model
+          const p = yield* ports.targets.read({ kind: "provider", id: provider })
           const models = (p?.value as { models?: readonly { id: string }[] } | undefined)?.models
-          if (!p) problems.push(`no provider ${pair.provider}`)
-          else if (!models?.some((m) => m.id === pair.model))
-            problems.push(`provider ${pair.provider} lists no model ${pair.model}`)
-        })
-        const hats = [...new Set(hatsOf(r))]
-        const worn = yield* Effect.forEach(hats, (hat) => ports.targets.read({ kind: "hat", id: hat }))
-        hats.forEach((hat, i) => {
-          if (!worn[i]) problems.push(`no hat ${hat}`)
-        })
+          if (!p) problems.push(`no provider ${provider}`)
+          else if (!models?.some((m) => m.id === model)) problems.push(`provider ${provider} lists no model ${model}`)
+        }
+        if (next.hat?.kind === "use" && !(yield* ports.targets.read({ kind: "hat", id: next.hat.id })))
+          problems.push(`no hat ${next.hat.id}`)
         return { value: v, problems }
       }
       case "hat": {
@@ -259,10 +246,11 @@ export const checkTarget = (
         idOwn(v)
         if (!v) break
         const listed = new Set((v as { models: readonly { id: string }[] }).models.map((m) => m.id))
-        const routed = yield* routing()
-        for (const pair of pairsOf(routed))
-          if (pair.provider === target.id && !listed.has(pair.model))
-            problems.push(`the routing runs on ${pair.model}: change the routing before taking the model off`)
+        for (const { id, value } of yield* ports.targets.list("agent")) {
+          const pair = (value as AgentDelta).model
+          if (pair?.provider === target.id && !listed.has(pair.model))
+            problems.push(`agent ${id} runs on ${pair.model}: change the agent before taking the model off`)
+        }
         return { value: v, problems }
       }
       case "pack": {

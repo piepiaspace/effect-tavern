@@ -1,66 +1,93 @@
-// config.apply's from, as the receipt and its undo need it: a from left out says nothing is there, null is a value a
-// setting holds (a stage's hat set to none), and a from that is not what its place holds is refused with what it holds,
-// so the caller corrects it in one step.
+// An absent binding has no `from`. An explicit "none" is a value, and undo must restore it.
 import { it } from "@effect/vitest"
 import type { Provider } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import type { OpContext } from "../src/catalog/op.ts"
-import { ROUTING_ID, snapshotHash, type TargetRef } from "../src/catalog/receipt.ts"
-import { applyWrite, undoReceipt } from "../src/catalog/writes.ts"
+import { snapshotHash } from "../src/catalog/receipt.ts"
+import { applyWrite, undoReceipt, type PlannedChange } from "../src/catalog/writes.ts"
+import { HatId, ModelId, ProviderId } from "../src/ids.ts"
 import { settingsHost } from "../support/settings-host.ts"
 
 const VENDOR = {
-  id: "vendor",
+  id: ProviderId.make("vendor"),
   name: "Vendor",
   enabled: true,
   defaultFormat: "anthropic",
   endpoints: { anthropic: { url: "https://relay.example/v1" } },
-  models: [{ id: "main" }, { id: "spare" }],
-} as unknown as Provider
-const HAT = { id: "relay-hat", name: "Relay hat", deliver: "text" }
-const ROUTING = { default: { provider: "vendor", model: "main" }, hat: "relay-hat", stageHats: { polish: null } }
-const target: TargetRef = { kind: "routing", id: ROUTING_ID }
+  models: [{ id: ModelId.make("main") }, { id: ModelId.make("spare") }],
+} satisfies Provider
+const HAT = { id: HatId.make("relay-hat"), name: "Relay hat", deliver: "text" }
+const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: { kind: "none" } } as const
+const target = { kind: "agent", id: "builtin:narrator" } as const
 
-it.effect("a from names what its place holds: absent is left out, null is a value, a wrong one is told", () =>
+it.effect("checks each from against the agent delta and restores an explicit no-hat binding on undo", () =>
   Effect.gen(function* () {
-    const host = settingsHost({ routing: ROUTING, providers: [VENDOR], hats: [HAT] })
+    const host = settingsHost({ agents: { [target.id]: DELTA }, providers: [VENDOR], hats: [HAT] })
     const ctx: OpContext = { surface: "http", ports: { writes: host.ports } }
     const read = () => Effect.map(host.ports.targets.read(target), (s) => s!.value)
     const before = yield* read()
     const revision = snapshotHash(before)
-    const write = (changes: readonly { path: string; from?: unknown; to?: unknown }[]) =>
-      applyWrite("config.apply", ctx, { target, revision, changes: changes as never, summary: "Polish on the spare" })
+    const write = (changes: readonly PlannedChange[]) =>
+      applyWrite("config.apply", ctx, { target, revision, changes, summary: "Narrate on the spare" })
 
     const refused = yield* Effect.flip(
       write([
-        { path: "/stages/polish", from: null, to: { provider: "vendor", model: "spare" } },
-        { path: "/default/model", from: "spare", to: "spare" },
-        { path: "/stageHats/polish", to: "relay-hat" },
+        { path: "/effort", from: null, to: "low" },
+        { path: "/model/model", from: "spare", to: "spare" },
+        { path: "/hat" },
       ]),
     )
     assert.equal(refused.code, "rejected")
     assert.equal(
       refused.message,
-      'config.apply: /stages/polish holds nothing: leave its from out; /default/model holds "main", not what its from says: give that as its from; /stageHats/polish holds null: give that as its from',
+      'config.apply: /effort holds nothing: leave its from out; /model/model holds "main", not what its from says: give that as its from; /hat holds {"kind":"none"}: give that as its from',
     )
-    const now1 = yield* read()
-    assert.deepEqual(now1, ROUTING)
+    const unchanged = yield* read()
+    assert.deepEqual(unchanged, DELTA)
 
     const done = yield* write([
-      { path: "/stages/polish", to: { provider: "vendor", model: "spare" } },
-      { path: "/stageHats/polish", from: null },
+      { path: "/effort", to: "low" },
+      { path: "/model/model", from: "main", to: "spare" },
+      { path: "/hat", from: DELTA.hat },
     ])
-    const now2 = yield* read()
-    assert.deepEqual(now2, {
-      default: { provider: "vendor", model: "main" },
-      hat: "relay-hat",
-      stages: { polish: { provider: "vendor", model: "spare" } },
-      stageHats: {},
-    })
-    // the undo puts back exactly what was there: no stage of its own, and the stage's hat set to none
+    const changed = yield* read()
+    assert.deepEqual(changed, { model: { provider: "vendor", model: "spare" }, effort: "low" })
     yield* undoReceipt("receipts.undo", ctx, done.receipt.id)
-    const now3 = yield* read()
-    assert.deepEqual(now3, ROUTING)
+    const restored = yield* read()
+    assert.deepEqual(restored, DELTA)
+  }),
+)
+
+it.effect("rejects missing model and hat references and keeps providers' models while an agent uses them", () =>
+  Effect.gen(function* () {
+    const host = settingsHost({ agents: { [target.id]: DELTA }, providers: [VENDOR], hats: [HAT] })
+    const ctx: OpContext = { surface: "http", ports: { writes: host.ports } }
+    const attempts: [PlannedChange, string][] = [
+      [{ path: "/model/provider", from: "vendor", to: "gone" }, "no provider gone"],
+      [{ path: "/model/model", from: "main", to: "gone" }, "provider vendor lists no model gone"],
+      [{ path: "/hat", from: DELTA.hat, to: { kind: "use", id: "gone" } }, "no hat gone"],
+    ]
+    yield* Effect.forEach(attempts, ([change, problem]) =>
+      Effect.flip(
+        applyWrite("config.apply", ctx, {
+          target,
+          revision: snapshotHash(DELTA),
+          changes: [change],
+          summary: "Change the narrator",
+        }),
+      ).pipe(Effect.map((refused) => assert.equal(refused.message, `config.apply: ${problem}`))),
+    )
+    const refused = yield* Effect.flip(
+      applyWrite("config.apply", ctx, {
+        target: { kind: "provider", id: VENDOR.id },
+        revision: snapshotHash(VENDOR),
+        changes: [{ path: "/models/main", from: VENDOR.models[0] }],
+        summary: "Remove the main model",
+      }),
+    )
+    assert.match(refused.message, /agent builtin:narrator runs on main/)
+    const receipts = yield* host.ports.receipts.list({})
+    assert.deepEqual(receipts, [])
   }),
 )

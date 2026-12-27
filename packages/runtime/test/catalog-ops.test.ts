@@ -2,11 +2,12 @@
 // projection and what a model may read of an upstream's answer, and the write side's receipt and credential guard.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
+import type { AgentDelta } from "../src/agents/definition.ts"
 import { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
 import type { OpPorts } from "../src/catalog/op.ts"
 import { previewNarrate } from "../src/preview.ts"
-import { CardId, HatId } from "../src/ids.ts"
+import { CardId, ExternalMcpId, HatId } from "../src/ids.ts"
 import type { ChatIncidentGrant } from "../src/chat.ts"
 import type { Call, ChatCall } from "../src/session.ts"
 import { execute } from "../src/catalog/execute.ts"
@@ -15,6 +16,7 @@ import { freezeIncident, projectRequestShape } from "../src/catalog/incident.ts"
 import { IncidentEvidence } from "../src/catalog/evidence.ts"
 import { tokens } from "../src/catalog/docs.ts"
 import { ops } from "../src/catalog/registry.ts"
+import type { PlannedChange } from "../src/catalog/writes.ts"
 import {
   assertNoCredentialOverlap,
   putAll,
@@ -32,6 +34,7 @@ import {
   untrustedForModel,
   WIRE_ERROR_BYTES,
 } from "../src/catalog/untrusted.ts"
+import { settingsHost } from "../support/settings-host.ts"
 import { chat, plain } from "./cards/index.ts"
 
 const owner: CallContext = { surface: "chat", authority: { kind: "owner" }, ports: {} }
@@ -148,6 +151,84 @@ describe("the write side's pure parts", () => {
       yield* assertNoCredentialOverlap("cards.proposeDraft", { title: "m" }, { title: "n" })
       const refused = yield* Effect.flip(assertNoCredentialOverlap("cards.proposeDraft", { key: "k" }, undefined))
       expect(refused).toMatchObject({ code: "denied" })
+    }),
+  )
+})
+
+describe("agent settings under admin scope", () => {
+  const target = { kind: "agent", id: "builtin:author" } as const
+  const serverId = ExternalMcpId.make("archive")
+  const grants = {
+    permission: "workspace",
+    externalMcp: [{ serverId, tools: ["read"] }],
+  } as const satisfies AgentDelta
+  const setup = (delta: AgentDelta) => {
+    const host = settingsHost({ agents: { [target.id]: delta } })
+    const admin: CallContext = {
+      surface: "chat",
+      authority: { kind: "scope", scope: Effect.succeed("admin") },
+      ports: { writes: host.ports },
+    }
+    const write = { target, revision: snapshotHash(delta), summary: "Configure the author" }
+    return { host, admin, write }
+  }
+
+  type Attempt = readonly ["permission" | "externalMcp", PlannedChange]
+  const checkRefusals = (delta: AgentDelta, attempts: readonly Attempt[]) =>
+    Effect.gen(function* () {
+      const { host, admin, write } = setup(delta)
+      yield* Effect.forEach(attempts, ([field, change]) =>
+        Effect.gen(function* () {
+          const problem = `only the player may change ${field}`
+          const set = [{ path: change.path, value: change.to }]
+          const proposed = yield* run("config.propose", { ...write, set }, admin)
+          expect(proposed).toMatchObject({ ok: false, problems: [problem] })
+          expect(proposed).not.toHaveProperty("proposal")
+          // A caller can bypass the proposal by sending its own changes with valid prior values.
+          const refused = yield* refusal("config.apply", { ...write, changes: [change] }, admin)
+          expect(refused).toMatchObject({ code: "rejected", message: `config.apply: ${problem}` })
+        }),
+      )
+      expect(host.stored(target)).toEqual(delta)
+      const receipts = yield* host.ports.receipts.list({ target })
+      expect(receipts).toEqual([])
+    })
+
+  it.effect("refuses self-grants by field or by whole replacement", () =>
+    checkRefusals({}, [
+      ["permission", { path: "/permission", to: "admin" }],
+      ["permission", { path: "", from: {}, to: { permission: "admin" } }],
+      ["externalMcp", { path: "/externalMcp", to: grants.externalMcp }],
+      ["externalMcp", { path: "", from: {}, to: { externalMcp: grants.externalMcp } }],
+    ]),
+  )
+
+  it.effect("rejects changes to existing grants, including nested edits and omissions in a replacement", () =>
+    checkRefusals(grants, [
+      ["permission", { path: "/permission", from: "workspace", to: "admin" }],
+      ["permission", { path: "", from: grants, to: { externalMcp: grants.externalMcp } }],
+      ["externalMcp", { path: "", from: grants, to: { permission: grants.permission } }],
+      ["externalMcp", { path: "/externalMcp/0/tools/-", to: "publish" }],
+      ["externalMcp", { path: "/externalMcp/0/tools/0", from: "read", to: "publish" }],
+      ["externalMcp", { path: "/externalMcp/0/serverId", from: serverId, to: "other" }],
+    ]),
+  )
+
+  it.effect("allows a replacement retaining both grants and keeps later player edits on undo", () =>
+    Effect.gen(function* () {
+      const { host, admin, write } = setup(grants)
+      const next = { ...grants, effort: "low" } satisfies AgentDelta
+      const applied = yield* run<{ receipt: MutationReceipt; changes: unknown }>(
+        "config.apply",
+        { ...write, changes: [{ path: "", from: grants, to: next }] },
+        admin,
+      )
+      expect(applied.changes).toEqual([{ path: "/effort", after: "low" }])
+      expect(host.stored(target)).toEqual(next)
+      const updated = { permission: "readonly", externalMcp: [{ serverId, tools: ["search"] }] } satisfies AgentDelta
+      host.manual(target, { ...next, ...updated })
+      yield* run("receipts.undo", { id: applied.receipt.id }, admin)
+      expect(host.stored(target)).toEqual(updated)
     }),
   )
 })
@@ -365,7 +446,7 @@ describe("the workshop", () => {
     }),
   )
 
-  it.effect("previews a shelved card's first request as the routing sends it: its model, its hat, its wire", () =>
+  it.effect("previews a shelved card's first request with the narrator's model, hat and wire", () =>
     Effect.gen(function* () {
       const id = CardId.make("shelved")
       const hat: Hat = { id: HatId.make("relay"), name: "Relay", deliver: "tool", toolChoice: "force", wrap: true }
@@ -388,7 +469,7 @@ describe("the workshop", () => {
                   modelId: "main",
                   hatId: hat.id,
                   hatName: hat.name,
-                  routingSource: "stage",
+                  routingSource: "default",
                 },
                 input: { text: request.input },
               })
@@ -402,7 +483,7 @@ describe("the workshop", () => {
       }>("prompt.preview", { card: id, input: "Knock.", opening: 0 }, call)
       expect(asked).toEqual([{ card: id, input: "Knock.", opening: 0 }])
       expect(preview.narrator).toEqual({
-        routing: "stage",
+        routing: "default",
         provider: "vendor",
         model: "main",
         format: "anthropic",

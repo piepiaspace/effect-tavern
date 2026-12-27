@@ -12,11 +12,10 @@ import { diffValues, pointerOf, threeWayMerge } from "./merge.ts"
 import { Surface } from "./op.ts"
 import { credentialOverlap } from "./untrusted.ts"
 
-/** What a write may target. `routing` is the one row (its id `routing`); a `card` is written only by the player's hand
+/** An agent target uses its fully qualified id. A card is written only by the player's hand
  *  opening a draft (drafts.ts); a provider's value is its face without its key, headers or proxy (writes.ts). */
-export const TargetKind = Schema.Literals(["routing", "provider", "hat", "pack", "persona", "card"])
+export const TargetKind = Schema.Literals(["agent", "provider", "hat", "pack", "persona", "card"])
 export type TargetKind = typeof TargetKind.Type
-export const ROUTING_ID = "routing"
 export const TargetRef = Schema.Struct({ kind: TargetKind, id: Schema.String.check(Schema.isMinLength(1)) })
 export type TargetRef = typeof TargetRef.Type
 

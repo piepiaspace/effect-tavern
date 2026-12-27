@@ -1,4 +1,4 @@
-// A host's writable settings held in memory (runtime catalog/writes.ts `WritePorts`): the routing row, the providers as
+// A host's writable settings held in memory (runtime catalog/writes.ts `WritePorts`): agent deltas, the providers as
 // stored (keys, headers and proxies included, which no port lends), the hats, packs, personas and cards, the blob store a
 // receipt keeps both values in, the receipts and the drafts. What the server's SQLite does (server sqlite-writes.ts), so
 // the scenarios run on both: a write lands only while its target stands where it was read, a target keeps its newest
@@ -6,9 +6,11 @@
 // setting (the settings page), which leaves no receipt.
 import { Effect, type Schema } from "effect"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import { BUILTIN_AGENTS } from "../src/agents/builtin.ts"
+import type { AgentDeltas } from "../src/agents/definition.ts"
 import type { ObjectId } from "../src/ids.ts"
 import { normalizedAsset } from "../src/storage.ts"
-import { snapshotHash, ROUTING_ID, type MutationReceipt, type TargetRef } from "../src/catalog/receipt.ts"
+import { snapshotHash, type MutationReceipt, type TargetRef } from "../src/catalog/receipt.ts"
 import {
   LOOSE_DRAFTS,
   mergeProviderFace,
@@ -24,10 +26,10 @@ import {
 } from "../src/catalog/writes.ts"
 
 type Json = Schema.Json
-type Stored = Provider | ({ readonly id: string } & { readonly [k: string]: unknown })
+type Stored = Provider | Json
 
 export interface SettingsSeed {
-  readonly routing?: Json
+  readonly agents?: AgentDeltas
   readonly providers?: readonly Provider[]
   readonly hats?: readonly Json[]
   readonly packs?: readonly Json[]
@@ -36,13 +38,16 @@ export interface SettingsSeed {
 }
 
 export const settingsHost = (seed: SettingsSeed = {}) => {
-  let routing: Json = seed.routing ?? {}
-  const tables: Record<Exclude<TargetRef["kind"], "routing">, Map<string, Stored>> = {
+  // A built-in is addressable before the player has saved a delta for it.
+  const agents = new Map(Object.entries(seed.agents ?? {}))
+  for (const { id } of BUILTIN_AGENTS) if (!agents.has(id)) agents.set(id, {})
+  const tables: Record<TargetRef["kind"], Map<string, Stored>> = {
+    agent: agents,
     provider: new Map((seed.providers ?? []).map((p) => [p.id, p])),
-    hat: new Map((seed.hats ?? []).map((h) => [(h as { id: string }).id, h as Stored])),
-    pack: new Map((seed.packs ?? []).map((h) => [(h as { id: string }).id, h as Stored])),
-    persona: new Map((seed.personas ?? []).map((h) => [(h as { id: string }).id, h as Stored])),
-    card: new Map((seed.cards ?? []).map((h) => [(h as { id: string }).id, h as Stored])),
+    hat: new Map((seed.hats ?? []).map((h) => [(h as { id: string }).id, h])),
+    pack: new Map((seed.packs ?? []).map((h) => [(h as { id: string }).id, h])),
+    persona: new Map((seed.personas ?? []).map((h) => [(h as { id: string }).id, h])),
+    card: new Map((seed.cards ?? []).map((h) => [(h as { id: string }).id, h])),
   }
   const blobs = new Map<ObjectId, Json>()
   let receipts: MutationReceipt[] = []
@@ -53,7 +58,6 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
     drafts = drafts.map((d) => (d.id === id ? { ...d, openedAt: at, openedCard: card } : d))
   }
   const state = (t: TargetRef): TargetState | undefined => {
-    if (t.kind === "routing") return t.id === ROUTING_ID ? { value: routing } : undefined
     const row = tables[t.kind].get(t.id)
     if (!row) return undefined
     return t.kind === "provider"
@@ -61,10 +65,9 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
       : { value: normalizedAsset(t.kind, row) }
   }
   const put = (t: TargetRef, value: Json) => {
-    if (t.kind === "routing") routing = value
-    else if (t.kind === "provider")
+    if (t.kind === "provider")
       tables.provider.set(t.id, mergeProviderFace(tables.provider.get(t.id) as Provider, value))
-    else tables[t.kind].set(t.id, value as Stored)
+    else tables[t.kind].set(t.id, value)
   }
   const keep = (value: Json) => blobs.set(snapshotHash(value), value)
   const ports: WritePorts = {
@@ -142,7 +145,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
     /** The player's own hand on a setting, as the settings page writes it: no receipt. */
     manual: (t: TargetRef, value: Json) => put(t, value),
     /** A target's value as stored (a provider whole, its key reference with it). */
-    stored: (t: TargetRef): unknown => (t.kind === "routing" ? routing : tables[t.kind].get(t.id)),
+    stored: (t: TargetRef): unknown => tables[t.kind].get(t.id),
     /** A new card on the shelf (the host's install). */
     install: (card: Json, draft?: CardDraft, at = 0) =>
       Effect.sync(() => {

@@ -1,4 +1,4 @@
-// The player's settings through the catalog (M3, north-star task 2): read what a diagnosis needs (the routing, the hats,
+// The player's settings through the catalog (M3, north-star task 2): read what a diagnosis needs (agents, the hats,
 // the providers and their models, with every key, header and proxy structurally absent), propose a repair as a diff with
 // the writer's one line on why, apply it under a receipt, list the receipts and undo one. The split suits three callers:
 // a conversation's model proposes (no side effect) and applies (the scope allows or asks, the approval card reads the
@@ -14,20 +14,19 @@ import {
   JsonPointer,
   MutationReceipt,
   ReceiptView,
-  ROUTING_ID,
   snapshotHash as snapshot,
   TargetKind,
   TargetRef,
 } from "./receipt.ts"
-import { applyWrite, plan, PlannedWrite, readTarget, receiptView, undoReceipt, writePorts } from "./writes.ts"
+import { applyWrite, plan, PlannedWrite, receiptView, undoReceipt, writePorts } from "./writes.ts"
 
-const SettingKind = Schema.Literals(["routing", "provider", "hat", "pack", "persona"])
+const SettingKind = Schema.Literals(["agent", "provider", "hat", "pack", "persona"])
 const SettingRef = Schema.Struct({ kind: SettingKind, id: TargetRef.fields.id })
 
 /** A write of a setting (a card is written only by the player opening a draft, drafts.ts). */
 const SettingWrite = PlannedWrite.mapFields((f) => ({ ...f, target: SettingRef }))
 
-const LISTED = ["provider", "hat", "pack", "persona"] as const
+const LISTED = ["agent", "provider", "hat", "pack", "persona"] as const
 
 const Target = Schema.Struct({
   kind: TargetKind,
@@ -35,7 +34,7 @@ const Target = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   /** The target's revision: name it when proposing or applying a change of it. */
   revision: ObjectId,
-  /** The setting whole: the routing always, any other when named by id. */
+  /** The setting whole: when named by id. */
   value: Schema.optionalKey(Schema.Json),
   facts: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
@@ -53,7 +52,7 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "Read routing and list providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts. Keys, header values and proxy addresses stay private.",
+    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts. Keys, header values and proxy addresses stay private.",
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
@@ -61,7 +60,6 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   run: ({ ids }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("config.read", ctx)
-      const { value: routing } = yield* readTarget("config.read", ports, { kind: "routing", id: ROUTING_ID })
       const listed = (yield* Effect.forEach(LISTED, (kind) =>
         Effect.map(ports.targets.list(kind), (all) => all.map((t) => ({ kind, ...t }))),
       )).flat()
@@ -73,15 +71,11 @@ export const configReadOp = /* @__PURE__ */ defineOp({
         value,
         ...(facts && { facts }),
       })
-      const routed: Target = { kind: "routing", id: ROUTING_ID, revision: snapshot(routing), value: routing }
       if (ids === undefined)
         return {
-          targets: [
-            routed,
-            ...listed.map((t) => ({ kind: t.kind, id: t.id, ...nameIn(t.value), revision: snapshot(t.value) })),
-          ],
+          targets: listed.map((t) => ({ kind: t.kind, id: t.id, ...nameIn(t.value), revision: snapshot(t.value) })),
         }
-      const unknown = ids.filter((id) => id !== ROUTING_ID && !listed.some((t) => t.id === id))
+      const unknown = ids.filter((id) => !listed.some((t) => t.id === id))
       if (unknown.length)
         return yield* new CapabilityError({
           capability: "config",
@@ -89,9 +83,7 @@ export const configReadOp = /* @__PURE__ */ defineOp({
           message: `config.read: no setting ${unknown.join(", ")}: config.read with no ids lists them all`,
         })
       return {
-        targets: [...new Set(ids)].flatMap((id) =>
-          id === ROUTING_ID ? [routed] : listed.filter((t) => t.id === id).map(whole),
-        ),
+        targets: [...new Set(ids)].flatMap((id) => listed.filter((t) => t.id === id).map(whole)),
       }
     }),
 })
