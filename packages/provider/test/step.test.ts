@@ -45,10 +45,10 @@ test("the first-chunk clock stops a request whose provider never starts streamin
   if (result._tag === "Failure") assert.match(String(result.cause), /first chunk timeout/)
 })
 
-test("an OpenAI-compatible step carries its session prompt-cache key", async () => {
+test("an OpenAI-compatible step carries its session prompt-cache key by its name on the wire", async () => {
   let key: unknown
   const model = fake((request) => {
-    key = request.providerOptions?.compat?.promptCacheKey
+    key = request.providerOptions?.compat?.prompt_cache_key
     return { text: "ok" }
   })
   await Effect.runPromise(

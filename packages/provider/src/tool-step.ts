@@ -365,7 +365,8 @@ export const streamStep = (
                   ...callProviderOptions,
                   compat: {
                     ...callProviderOptions?.compat,
-                    promptCacheKey: promptCacheKey(request.sessionId),
+                    // the driver spreads the options it does not know into the body as they are named
+                    prompt_cache_key: promptCacheKey(request.sessionId),
                   },
                 },
               }
