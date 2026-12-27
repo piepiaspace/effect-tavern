@@ -161,7 +161,7 @@ export const runChatAgent = (spec: {
         }),
     }
     const snapshot = {
-      role: "chat",
+      task: "chat",
       model: p.model,
       messages: p.request.messages,
       tools,

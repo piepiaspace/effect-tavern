@@ -48,7 +48,7 @@ const drive = (model: Model, messages: Message[], spec: Spec, onEvent?: (e: Agen
     const stepStarted = new Map<number, number>()
     return runAgent({
       snapshot: {
-        role: "stage",
+        task: "stage",
         model,
         messages,
         tools: agentTools(spec.tools),

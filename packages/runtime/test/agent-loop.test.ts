@@ -59,7 +59,7 @@ const run = (
     const stepStarted = new Map<number, number>()
     const outcome = yield* runAgent({
       snapshot: {
-        role: "test",
+        task: "test",
         model,
         messages: input,
         tools: agentTools(spec.tools),

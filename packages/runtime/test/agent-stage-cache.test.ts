@@ -47,7 +47,7 @@ const runLoop = (cadence: CallCadence, cache?: CacheMode) => {
   return Effect.runPromise(
     runAgent({
       snapshot: {
-        role: "stage-cache",
+        task: "stage-cache",
         model,
         messages: document,
         tools: agentTools({

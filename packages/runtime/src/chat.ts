@@ -10,6 +10,13 @@ import { Schema } from "effect"
 import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
 import { Fault, Usage, traceUsage } from "@effect-tavern/provider/src/fault.ts"
+import { ToolOutputPayload } from "./agent-core/tool-output.ts"
+export {
+  EXCERPT_HEAD_CHARS,
+  EXCERPT_TAIL_CHARS,
+  INLINE_TOOL_RESULT_BYTES,
+  ToolOutputPayload,
+} from "./agent-core/tool-output.ts"
 import { IncidentEvidence } from "./catalog/evidence.ts"
 
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
@@ -200,10 +207,6 @@ export const ChatRunSnapshot = Schema.Struct({
 })
 export type ChatRunSnapshot = typeof ChatRunSnapshot.Type
 
-export const INLINE_TOOL_RESULT_BYTES = 16 * 1024 // 16 KiB UTF-8 内联阈值
-export const EXCERPT_HEAD_CHARS = 1_500
-export const EXCERPT_TAIL_CHARS = 1_000
-
 export const ProviderOptionsRecord = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json))
 
 export const ChatTextPart = Schema.Union([
@@ -217,25 +220,6 @@ export const ChatTextPart = Schema.Union([
   }),
 ])
 export type ChatTextPart = typeof ChatTextPart.Type
-
-/** 工具输出载荷：持久化边界统一收紧为 `Schema.Json` 保证跨 SQLite / SSE / CAS / MCP 可序列化；
- *  超过 16 KiB 自动将完整 UTF-8 正文写入 SQLite `blob` 表并登记 `tool_ref`，节点内只留头尾节选信封。 */
-export const ToolOutputPayload = Schema.Union([
-  Schema.Struct({
-    storage: Schema.Literal("inline"),
-    value: Schema.Json,
-  }),
-  Schema.Struct({
-    storage: Schema.Literal("blob"),
-    hash: ObjectId,
-    byteLength: Schema.Int.check(Schema.isGreaterThan(0)),
-    totalLines: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    head: Schema.String,
-    tail: Schema.String,
-    summary: Schema.optionalKey(Schema.String),
-  }),
-])
-export type ToolOutputPayload = typeof ToolOutputPayload.Type
 
 export const ChatToolCallStatus = Schema.Literals(["completed", "failed", "denied", "aborted"])
 export const ChatStoredToolCallStatus = Schema.Union([

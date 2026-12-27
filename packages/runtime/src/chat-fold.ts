@@ -4,19 +4,17 @@
 // in the run and by every later turn (switching branches never runs a tool again: its fact is on the node). Browser-safe.
 import { traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { utf8ToBytes } from "@noble/hashes/utils.js"
-import type { Schema } from "effect"
-import {
-  EXCERPT_HEAD_CHARS,
-  EXCERPT_TAIL_CHARS,
-  INLINE_TOOL_RESULT_BYTES,
-  type ChatStepFact,
-  type ChatStepPart,
-  type ChatToolCallFact,
-  type ToolOutputPayload,
-} from "./chat.ts"
+import { outputForModel } from "./agent-core/tool-output.ts"
+export {
+  head,
+  outputForModel,
+  READ_OUTPUT,
+  trimToolOutput,
+  wellFormed,
+  type BlobSink,
+} from "./agent-core/tool-output.ts"
+import type { ChatStepFact, ChatStepPart, ChatToolCallFact } from "./chat.ts"
 import type { ChatLivePart, ChatLiveStep, ChatLiveToolCall, ChatRunView, ChatStreamEvent } from "./chat-protocol.ts"
-import { hashUtf8, type ObjectId } from "./storage.ts"
 
 // ───────── The fold ─────────
 
@@ -182,76 +180,6 @@ export const suspendSteps = (
     })
     return parts.length || s.inputs?.length ? [{ ...(s.inputs?.length && { inputs: s.inputs }), parts }] : []
   })
-
-// ───────── Tool outputs, kept and sent back ─────────
-
-/** Where an output too large to keep inline goes whole, by its content hash (the store's blob CAS, filed with the node
- *  that names it: its `tool_ref`). */
-export interface BlobSink {
-  readonly put: (hash: ObjectId, text: string) => void
-}
-
-const lone = /\p{Surrogate}/gu
-/** Text a content hash can name: an unpaired surrogate (no UTF-8 has one) as U+FFFD. */
-export const wellFormed = (s: string): string => s.replace(lone, "\uFFFD")
-/** The first `n` characters, aligned to a line boundary in the second half when present and never splitting a surrogate pair. */
-export const alignedHeadEnd = (text: string, limit: number): number => {
-  let end = Math.min(limit, text.length)
-  if (end < text.length) {
-    const lineEnd = text.lastIndexOf("\n", end)
-    if (lineEnd > Math.floor(end / 2)) end = lineEnd
-    if (end > 0 && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--
-  }
-  return end
-}
-
-/** The last `keep` characters, aligned to a line boundary in the first half when present and never splitting a surrogate pair. */
-export const alignedTailStart = (text: string, keep: number): number => {
-  let start = Math.max(0, text.length - keep)
-  if (start > 0) {
-    const lineStart = text.indexOf("\n", start)
-    if (lineStart >= 0 && lineStart < start + Math.floor(keep / 2)) start = lineStart + 1
-    if (start < text.length && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start++
-  }
-  return start
-}
-
-/** The first `n` characters, a surrogate pair never split. */
-export const head = (s: string, n: number) =>
-  /[\uD800-\uDBFF]/.test(s[n - 1] ?? "") ? s.slice(0, n - 1) : s.slice(0, n)
-
-/** A tool's output as it is kept: inline up to `INLINE_TOOL_RESULT_BYTES` of UTF-8 (a string as itself, any other value
- *  as indented JSON), else whole in the blob sink and, on the node, its line/code-point-aligned head and tail with its
- *  size and hash. */
-export const trimToolOutput = (value: Schema.Json, sink: BlobSink): ToolOutputPayload => {
-  const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2)
-  const text = wellFormed(raw)
-  const byteLength = utf8ToBytes(text).length
-  if (byteLength <= INLINE_TOOL_RESULT_BYTES) return { storage: "inline", value }
-  const hash = hashUtf8(text)
-  sink.put(hash, text)
-  return {
-    storage: "blob",
-    hash,
-    byteLength,
-    totalLines: text.split("\n").length,
-    head: text.slice(0, alignedHeadEnd(text, EXCERPT_HEAD_CHARS)),
-    tail: text.slice(alignedTailStart(text, EXCERPT_TAIL_CHARS)),
-  }
-}
-
-/** The conversation's own tool that pages a kept-apart output back by its hash (chat-tools.ts). */
-export const READ_OUTPUT = "read_output"
-
-/** A tool's output as the model reads it: an inline value as itself; a kept-apart one as its head and tail around a line
- *  that says what was left out, where it is kept, and how to read it (`READ_OUTPUT`). */
-export const outputForModel = (out: ToolOutputPayload): Schema.Json =>
-  out.storage === "inline"
-    ? out.value
-    : `[output of ${out.byteLength} bytes in ${out.totalLines} lines, kept whole as blob ${out.hash}; ${READ_OUTPUT} pages ` +
-      `it back by that hash; its first ${out.head.length} and last ${out.tail.length} characters follow${
-        out.summary ? `. ${out.summary}` : ""
-      }]\n${out.head}\n[… the middle left out …]\n${out.tail}`
 
 /** A settled call's result as the loop answered it, rebuilt from its fact: a later turn sends the past's results in the
  *  same bytes (provider tool-result.ts `toolResultOutput`), so a cached prefix holds across turns. */

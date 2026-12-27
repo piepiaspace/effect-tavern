@@ -2,8 +2,14 @@ import { Effect, Option, Schema } from "effect"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { toolResultOutput, type ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { EXCERPT_HEAD_CHARS, EXCERPT_TAIL_CHARS, INLINE_TOOL_RESULT_BYTES, type ToolOutputPayload } from "../chat.ts"
-import { alignedHeadEnd, alignedTailStart, outputForModel, READ_OUTPUT, wellFormed } from "../chat-fold.ts"
+import {
+  INLINE_TOOL_RESULT_BYTES,
+  type ToolOutputPayload,
+  excerptOf,
+  excerptForModel,
+  READ_OUTPUT,
+  wellFormed,
+} from "./tool-output.ts"
 import { utf8End } from "../context-engine/evidence.ts"
 import { ObjectId } from "../ids.ts"
 import type { AgentTool, BlobCasPort } from "./types.ts"
@@ -50,24 +56,18 @@ export const applyToolResultPolicy = (
   }
   return cas.put(text).pipe(
     Effect.map((hash) => {
-      const head = text.slice(0, alignedHeadEnd(text, EXCERPT_HEAD_CHARS))
-      const tail = text.slice(alignedTailStart(text, EXCERPT_TAIL_CHARS))
-      const totalLines = text.split("\n").length
+      const excerpt = excerptOf(text, byteLength)
       const objectHash = Schema.decodeUnknownOption(ObjectId)(hash)
       const output: ToolOutputPayload | undefined = Option.isSome(objectHash)
-        ? { storage: "blob", hash: objectHash.value, byteLength, totalLines, head, tail }
+        ? { storage: "blob", hash: objectHash.value, ...excerpt }
         : undefined
-      const modelValue = output
-        ? outputForModel(output)
-        : `[output of ${byteLength} bytes in ${totalLines} lines, kept whole as blob ${hash}; ${READ_OUTPUT} pages ` +
-          `it back by that hash; its first ${head.length} and last ${tail.length} characters follow]\n${head}\n[… the middle left out …]\n${tail}`
       const existing =
         result.detail && typeof result.detail === "object" && !Array.isArray(result.detail)
           ? (result.detail as Record<string, unknown>)
           : {}
       return {
         ok: true as const,
-        value: modelValue,
+        value: excerptForModel(hash, excerpt),
         detail: { ...existing, storage: "cas", hash, bytes: byteLength, ...(output && { output }) },
       }
     }),

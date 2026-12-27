@@ -14,7 +14,7 @@ export class AgentProtocolError extends Schema.TaggedError<AgentProtocolError>()
 
 /** The keys that affect a multi-step provider prefix are frozen for one invocation. */
 export interface InvocationSnapshot {
-  readonly role: string
+  readonly task: string
   readonly model: Model
   readonly messages: readonly Message[]
   readonly tools: Readonly<Record<string, AgentTool>>
@@ -199,7 +199,7 @@ export interface AgentRunnerOptions {
   readonly checkpointStore?: AgentCheckpointStore
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
   /** Revalidate latest permission scope before an approved suspended call runs. */
-  readonly revalidate?: (slot: AgentToolSlot) => Effect.Effect<boolean, unknown>
+  readonly revalidate?: (slot: AgentToolSlot) => Effect.Effect<boolean | "unavailable", unknown>
 }
 
 export interface AgentMailbox {

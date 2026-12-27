@@ -161,6 +161,7 @@ export const providerStep: AgentRunnerOptions["step"] = (request, signal) => {
   const eff = effectiveOptions(request.snapshot.model, request.snapshot.call)
   const call = {
     ...request.snapshot.call,
+    name: request.snapshot.call.name ?? request.snapshot.task,
     ...(request.snapshot.call.deliver !== "tool" && { toolChoice: "auto" as const }),
     ...(request.snapshot.cacheKey.maxOutputTokens !== undefined && {
       maxOutputTokens: request.snapshot.cacheKey.maxOutputTokens,

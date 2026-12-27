@@ -241,23 +241,23 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
             stop: decision.stop,
           })
         }
-        const currentPermission = options.revalidate ? options.revalidate(slot) : Effect.succeed(true)
-        return currentPermission.pipe(
-          Effect.flatMap((allowed) =>
-            allowed
-              ? (options.onEvent?.({
-                  kind: "tool-start",
-                  step: options.step,
-                  toolCallId: slot.toolCallId,
-                  name: slot.name,
-                }),
-                executeSlot(decision.waitMs))
-              : recordResult(error("denied", "Permission changed while this tool was waiting for approval."), {
-                  waitMs: decision.waitMs,
-                  ms: 0,
-                }),
-          ),
-        )
+        return Effect.gen(function* () {
+          const allowed = options.revalidate ? yield* options.revalidate(slot) : true
+          if (allowed !== true) {
+            const reason =
+              allowed === "unavailable"
+                ? error("unavailable", "This tool was withdrawn while waiting for approval.")
+                : error("denied", "Permission changed while this tool was waiting for approval.")
+            return yield* recordResult(reason, { waitMs: decision.waitMs, ms: 0 })
+          }
+          options.onEvent?.({
+            kind: "tool-start",
+            step: options.step,
+            toolCallId: slot.toolCallId,
+            name: slot.name,
+          })
+          return yield* executeSlot(decision.waitMs)
+        })
       }
 
       const previous = options.seenCalls?.get(slot.toolCallId)

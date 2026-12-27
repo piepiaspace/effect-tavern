@@ -34,7 +34,7 @@ it.effect("180s slow tool execution never triggers 90s llmChunkIdleMs after stre
     const fiber = yield* Effect.forkChild(
       runAgent<string>({
         snapshot: {
-          role: "chat",
+          task: "chat",
           model,
           messages: [{ role: "user", content: "run slow work" }],
           tools: { slow_work: slowWork },
@@ -78,7 +78,7 @@ it.effect("10-minute human approval wait (waitMs) never counts toward maxActiveC
     }
     const base = {
       snapshot: {
-        role: "chat",
+        task: "chat",
         model,
         messages: [{ role: "user" as const, content: "apply change" }],
         tools: { gated_write: gated },
@@ -124,7 +124,7 @@ it.effect("hung upstream first chunk aborts at 45s llmFirstChunkMs under TestClo
     const fiber = yield* Effect.forkChild(
       runAgent<string>({
         snapshot: {
-          role: "chat",
+          task: "chat",
           model,
           messages: [{ role: "user", content: "hang" }],
           tools: {},
@@ -151,7 +151,7 @@ it.effect("hung upstream first chunk aborts at 45s llmFirstChunkMs under TestClo
         Stream.fromEffect(
           runAgent<string>({
             snapshot: {
-              role: "chat",
+              task: "chat",
               model,
               messages: [{ role: "user", content: "hang gate" }],
               tools: {},
@@ -207,7 +207,7 @@ it.effect("tool idleMs watchdog resets on every onUpdate progress report and abo
     const okFiber = yield* Effect.forkChild(
       runAgent<string>({
         snapshot: {
-          role: "chat",
+          task: "chat",
           model,
           messages: [{ role: "user", content: "run heartbeat tool" }],
           tools: { stream_tool: heartbeatTool },
@@ -252,7 +252,7 @@ it.effect("tool idleMs watchdog resets on every onUpdate progress report and abo
     const failFiber = yield* Effect.forkChild(
       runAgent<string>({
         snapshot: {
-          role: "chat",
+          task: "chat",
           model: silentModel,
           messages: [{ role: "user", content: "run silent tool" }],
           tools: { silent_tool: silentTool },

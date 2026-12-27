@@ -421,7 +421,7 @@ export const callsFor = (
       const cas = options.cas === false ? undefined : (options.cas ?? makeTurnCas())
       const agent = runAgent({
         snapshot: {
-          role: options.call?.name ?? phase,
+          task: askAbout.product ? "product" : (askAbout.task ?? phase),
           model: agentModel,
           messages: doc.messages,
           tools: agentTools(options.tools),
