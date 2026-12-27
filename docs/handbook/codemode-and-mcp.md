@@ -98,4 +98,8 @@ Pass the resulting `{ state, events, activeKnots }` as `scene` to `prompt.previe
 
 Configure a server and refresh its listing in MCP settings. In Agent settings, grant individual tools to Tavern Author or to Worldkeeper for lookup. Each grant names a server and the exact original tool names. Refreshing a listing never authorizes new tools. The global disabled list still applies.
 
+For Worldkeeper a grant is standing permission: lookup calls the tool without asking. Changing a server's URL revokes its grants. A new proxy, header or secret keeps them.
+
+With a tool granted, lookup runs whenever the turn has a line, a note or told text, even if no entry or note qualifies. A settled Decision pass then only stands in if the lookup model fails. Each result carries a `ref`, and `commit({ external })` picks at most `4`. The Narrator reads each pick as `<external_reference>` for that turn, credentials masked, tags defanged and cut to `8,192` bytes. The picks stay on the node as `Turn.externalEvidence`, so `retry`, `reword`, `edit` and export reuse them. They never become state, lore or notes. Media is named by its `/__media/` URI and lives as long as a node names it. An unpicked result's media goes when the run ends.
+
 A suspended call keeps its original tool definitions. Each execution checks the live grant again. Revoking a tool blocks its pending call, and granting another tool only affects a future run. Story and conversation settings cannot attach servers. The upgrade discards earlier local mounts, so the player must grant each needed tool explicitly.

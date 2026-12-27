@@ -24,9 +24,11 @@ import {
 import type { NodeId, ResourceId } from "../ids.ts"
 import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
-import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
+import { ExternalStageToolsRef, ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
+import type { ExternalEvidence } from "../external-evidence.ts"
 import type { State as Paths } from "../cond.ts"
 import { checkLeads, type LookupLeads } from "./leads.ts"
+import { lookupCommit } from "./lookup-commit.ts"
 import { hostApi } from "./prompts.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../stage-state.ts"
@@ -38,14 +40,8 @@ import type { CompiledState } from "../state.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import type { ExecutionMode } from "../plan.ts"
-import type { CommitCheck } from "../stage-execution.ts"
 import { dataStageFor } from "./data-stage.ts"
 import { lastScene, type ContextEngineDeps } from "./shared.ts"
-
-// Each combination has a stable schema for the provider's decoder cache.
-const deliver = Schema.Array(Schema.String)
-const entriesOnly = Schema.Struct({ deliver })
-const withNotes = Schema.Struct({ deliver, recallNotes: Schema.optionalKey(deliver) })
 
 /** What a turn reads before its lookup: what the player invoked (each a resource they may read), delivered frozen at
  *  what is resident; a rerun (`base`) keeps its own deliveries and adds what it newly invokes. */
@@ -103,6 +99,8 @@ export interface PrepareTurnInput {
   /** The turn's own prose when it already stands as lookup runs (its command set it down): the scene the turn is, read
    *  as the newest one, the told lines before it, the player's line beside it. */
   readonly turnProse?: string
+  /** Outside tools are at hand: with a line or told text, lookup runs even when nothing local qualifies. */
+  readonly external?: boolean
   readonly openState: Schema.Json
   readonly pre: Paths
   readonly resources: readonly Resource[]
@@ -131,11 +129,21 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
 }
 
 /** Freeze the same resource IDs for the decision pass, lookup model and sandbox. Player input admits entries
- *  and their unread sections. World narration alone admits only unheld judged faces. Both admit dormant notes. */
+ *  and their unread sections. World narration alone admits only unheld judged faces. Both admit dormant notes. With
+ *  outside tools at hand an empty scope is still worth a lookup. */
 export const recallable = (
   args: Pick<
     PrepareTurnInput,
-    "path" | "boundary" | "recall" | "input" | "turnNarrative" | "turnProse" | "resources" | "notes" | "activeWindowIds"
+    | "path"
+    | "boundary"
+    | "recall"
+    | "input"
+    | "turnNarrative"
+    | "turnProse"
+    | "external"
+    | "resources"
+    | "notes"
+    | "activeWindowIds"
   >,
   held: readonly DeliverySnapshot[],
 ) => {
@@ -160,7 +168,7 @@ export const recallable = (
     entries,
     notes: dormant,
     skipped:
-      entries.size || dormant.size
+      entries.size || dormant.size || args.external
         ? undefined
         : hasInput
           ? "No entry remains to read and no note is dormant outside the window."
@@ -226,6 +234,7 @@ const documentOf = (
           )
         : undefined,
       notes: noteDirectory(r.notes, { grouped: codeMode }),
+      external: args.external,
       catalog: catalogBlock(r.lookup.catalog(r.queryText, args.execution ?? "direct", r.leads?.suggested)),
     }),
   )
@@ -245,6 +254,8 @@ export interface PrepareTurnResult {
   readonly deliveries: DeliverySnapshot[]
   readonly recalledNotes: readonly NoteRecallSnapshot[]
   readonly recalledBodies: ReadonlyMap<ObjectId, string>
+  /** The outside results the commit picked, in its order. */
+  readonly externalEvidence: readonly ExternalEvidence[]
   readonly disclosures: readonly Disclosure[]
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
@@ -281,11 +292,14 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
    *  disclosed. None when the run was stopped first. A decision pass sends where the story stands only when a judge or a
-   *  note reads it (`needsScene`, then `exposure`); the lookup model always reads it. */
-  return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure, ModelRouter> =>
+   *  note reads it (`needsScene`, then `exposure`); the lookup model always reads it. With outside tools at hand only the
+   *  lookup model can tell whether they are needed: a settled decision pass is what stands if it fails. */
+  return (turn: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
       const signal = yield* TurnSignalRef
+      const { results: outside } = yield* ExternalStageToolsRef
+      const args = { ...turn, external: !!outside }
       const {
         path,
         anchorNodeId,
@@ -331,7 +345,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       }
 
       // All evaluation and slow-stage validation are pure. Only this exit delivers resources and notes.
-      const commitValidatedOnce = (selection: ValidatedSelection) =>
+      const commitValidatedOnce = (selection: ValidatedSelection, externalEvidence: readonly ExternalEvidence[] = []) =>
         Effect.sync(() => {
           if (signal.stopped()) return undefined
           if (selection.deliverIds.length) {
@@ -346,6 +360,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             deliveries: applyOffers(deliveries, gate.offered),
             recalledNotes: bound.recalledNotes,
             recalledBodies: bound.recalledBodies,
+            externalEvidence,
             disclosures: gate.disclosures,
             stages,
           }
@@ -391,14 +406,14 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           batch.questions,
           (answers) => {
             const plan = evaluateLookupPlan(answers, batch, lookup.planDeliveries)
-            if (plan.kind === "settled")
+            if (plan.kind === "settled" && !outside)
               return {
                 lines: [...plan.lines],
                 value: plan.selection,
                 delivered: labelsForSelection(batch, plan.selection),
               }
-            fastFallback = plan.fallback
-            const fallback = labelsForSelection(batch, plan.fallback)
+            fastFallback = plan.kind === "settled" ? plan.selection : plan.fallback
+            const fallback = labelsForSelection(batch, fastFallback)
             return { lines: [...plan.lines], ...(fallback.length && { fallback }) }
           },
           {
@@ -414,7 +429,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       if (Option.isNone(fast)) return undefined
       // A fast-path failure is traced on its decision call. The slow lookup still gets its chance to succeed.
       if (fast.value._tag === "Success" && fast.value.success) return yield* commitValidatedOnce(fast.value.success)
-      if (noQuestions) return yield* commitValidatedOnce(EMPTY_SELECTION)
+      if (noQuestions && !outside) return yield* commitValidatedOnce(EMPTY_SELECTION)
 
       const llmStep = Effect.gen(function* () {
         const model = yield* router.modelFor("lookup")
@@ -427,26 +442,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             !!caps?.has("sandbox"),
             caps,
           )
-        const validateCommit = (val: typeof withNotes.Type): CommitCheck<ValidatedSelection> => {
-          const deliver = [...new Set(val.deliver)]
-          const check = lookup.planDeliveries(deliver)
-          if (!check.ok) return { ok: false, message: check.message }
-          const keys = [...new Set((val.recallNotes ?? []).map(cleanKey))]
-          if (keys.length > TOP)
-            return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
-          for (const key of keys)
-            if (!recallNotes.has(key)) return { ok: false, message: `"${key}": not a note in <notes>` }
-          return {
-            ok: true,
-            value: {
-              _brand: "ValidatedSelection",
-              deliverIds: check.value.map((resource) => resource.resourceId),
-              noteKeys: keys,
-              markedIds: new Set(check.value.map((resource) => resource.resourceId)),
-              markedNotes: new Set(keys),
-            },
-          }
-        }
         return yield* runStage({
           execution: args.execution,
           phase: "lookup",
@@ -465,8 +460,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             lookup,
           },
           decided: decisionFailed ? "off" : decider,
-          schema: recallNotes.size ? withNotes : entriesOnly,
-          validateCommit,
+          ...lookupCommit(lookup, recallNotes, outside),
           direct: () => Effect.succeed(messages()),
         })
       })
@@ -479,6 +473,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         stages.lookup = failure
         return yield* commitValidatedOnce(fastFallback)
       }
-      return yield* commitValidatedOnce(done.value.success)
+      return yield* commitValidatedOnce(done.value.success.selection, done.value.success.external)
     })
 }

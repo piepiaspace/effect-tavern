@@ -633,38 +633,6 @@ test("a dream rewrites only the notes it read; a new note and a forget need no r
   assert.equal(forget.ops.length, 1)
 })
 
-test("host.notes.read records the notes it gave back whole, never a cut one", () => {
-  const { notes, bodies } = notesOf([
-    ["人物/林晚", "She hides the ledger."],
-    ["地点/雾港", "😀".repeat(20_000)],
-  ])
-  const readNotes = new Set<string>()
-  const { tools } = createOffstageHost({
-    capabilities: new Set(["notes", "history", "state"]),
-    view: stageView({
-      anchorNodeId: turn.id,
-      anchorPath: [turn],
-      evidence: {
-        searchHistory: () => assert.fail(),
-        readHistoryWindow: () => assert.fail(),
-        readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
-      },
-      notes,
-      state: {},
-      derived: {},
-    }),
-    readNotes,
-  })
-  const read = (keys: string[]) => (tools["notes.read"] as (a: readonly unknown[]) => { truncated?: boolean }[])([keys])
-  assert.deepEqual(
-    read(["地点/雾港", "人物/林晚"]).map((n) => !!n.truncated),
-    [true, false],
-  )
-  assert.deepEqual([...readNotes], ["人物/林晚"])
-  ;(tools["notes.list"] as (a: readonly unknown[]) => unknown)([])
-  assert.deepEqual([...readNotes], ["人物/林晚"], "listing reads no body")
-})
-
 test("the full host declaration keeps all five namespaces in order; a dream's names only state, history and notes", () => {
   const at = (s: string, re: RegExp) => s.search(re)
   const order = [
@@ -737,7 +705,7 @@ const commit = (input: unknown): FakeReply => ({ text: "", toolCalls: [{ name: "
 const readThen = (keys: string[], input: unknown): FakeReply => ({
   text: "",
   toolCalls: [
-    { name: "code_run", input: { code: `return await host.notes.read(${JSON.stringify(keys)})` } },
+    { name: "notes_read", input: { keys } },
     { name: "commit", input },
   ],
 })
@@ -834,7 +802,7 @@ test("hindsight: an old note read in one step is rewritten in the next, resting 
   let next = NodeId.make(0)
   const t = dreamer((_call, n) =>
     n === 0
-      ? runCode('return await host.notes.read(["人物/阿七"])')
+      ? { text: "", toolCalls: [{ name: "notes_read", input: { keys: ["人物/阿七"] } }] }
       : commit({ notes: [note("人物/阿七", "阿七不是船夫，是盐帮的眼线。", [t.root, next])] }),
   )
   wrote(

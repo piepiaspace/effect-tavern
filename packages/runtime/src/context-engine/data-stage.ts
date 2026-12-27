@@ -105,11 +105,10 @@ export const dataStageFor =
         const clone = s.validateClone
         tools.code_run = createRunCodeTool({
           runCodeModeEffect,
-          host: (readNotes) => createOffstageHost({ view, capabilities, decision, decideUsage, readNotes }),
+          host: () => createOffstageHost({ view, capabilities, decision, decideUsage }),
           signal: yield* TurnSignalRef,
           seed: s.seed,
           decideUsage,
-          ledger: invocation.evidence,
           ...(clone && {
             validateCommit: (value: unknown) => {
               const check = clone(value)

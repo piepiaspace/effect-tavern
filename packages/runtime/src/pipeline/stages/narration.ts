@@ -199,6 +199,7 @@ export const narrationFor = (
         read: [...opened.looked],
         deliveries: [...opened.deliveries],
         ...(reused && base!.recalledNotes?.length && { recalledNotes: base!.recalledNotes }),
+        ...(reused && base!.externalEvidence?.length && { externalEvidence: base!.externalEvidence }),
         ...(reused && { stages: { lookup: base!.stages?.lookup ?? LOOKED } }),
         reply: supplied?.reply ?? [],
         ...(sibling && { sibling }),
@@ -256,6 +257,7 @@ export const narrationFor = (
           deliveries: cur.deliveries,
           recalledNotes: kept,
           recalledBodies: contextEngine.recalled(kept).recalledBodies,
+          externalEvidence: cur.externalEvidence ?? [],
         }
       }
       // the lookup capability, on the story's handles
@@ -283,15 +285,21 @@ export const narrationFor = (
         bound(calls, emit, signal, { scene: { node: id, path }, ...(stages.lookup === "off" && { closed: "lookup" }) }),
       )
       if (!prepared) return undefined
-      const { deliveries, recalledNotes, recalledBodies, disclosures } = prepared
-      const { recalledNotes: _was, ...rest } = turnOf(id)
+      const { deliveries, recalledNotes, recalledBodies, externalEvidence, disclosures } = prepared
+      const { recalledNotes: _notes, externalEvidence: _outside, ...rest } = turnOf(id)
       const landed = setStage(
-        { ...rest, read: [...disclosures], deliveries, ...(recalledNotes.length && { recalledNotes }) },
+        {
+          ...rest,
+          read: [...disclosures],
+          deliveries,
+          ...(recalledNotes.length && { recalledNotes }),
+          ...(externalEvidence.length && { externalEvidence }),
+        },
         "lookup",
         prepared.stages.lookup ?? LOOKED,
       )
       yield* write(emit, landed, recalledBodies.size ? recalledBodies : undefined)
-      return { deliveries, recalledNotes, recalledBodies }
+      return { deliveries, recalledNotes, recalledBodies, externalEvidence }
     })
 
   /** The written node's lookup and, when its prose is pending, its narration, each written onto the node in place.
@@ -305,7 +313,7 @@ export const narrationFor = (
       backoff.begin(id)
       const looked = yield* lookedUp(emit, signal, f)
       if (!looked) return undefined
-      const { deliveries, recalledNotes, recalledBodies } = looked
+      const { deliveries, recalledNotes, recalledBodies, externalEvidence } = looked
       const frame: Frame = { from: f.from, input, pre }
       const landed: Landed = { id, frame, stages }
       if (turnOf(id).proseStatus !== "pending") return landed
@@ -329,6 +337,7 @@ export const narrationFor = (
         ...(told.length && { interlude: told }),
         told: latest([...here.resident(boundary), ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
+        ...(externalEvidence.length && { externalEvidence }),
         ...(activeStorybook.length && { storybook: activeStorybook }),
         stateText: compiledState.newsStateText(openState),
         ...(activeMotifs && { motifs: activeMotifs }),
@@ -354,7 +363,7 @@ export const narrationFor = (
       yield* write(emit, { ...setStage(turnOf(id), "narrate", cut), reply: n.parts, proseStatus: n.proseStatus })
       return n.proseStatus === "stopped" ? undefined : landed
     }).pipe(
-      // Only lookup can call external tools. Keep its staged media until the prose that cites it is filed.
+      // Only lookup can call external tools. The node owns the media its evidence names; the rest go when the run ends.
       (body) =>
         Effect.suspend(() => {
           const cur = turnOf(f.id)

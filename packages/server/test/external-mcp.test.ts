@@ -11,6 +11,7 @@ import { fake, type FakeCall } from "@effect-tavern/provider"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { ExternalMcpId, SecretId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashBytes } from "@effect-tavern/runtime/src/storage.ts"
+import { prose } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { run } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
@@ -223,21 +224,36 @@ test("external-mcp CLI add, list, refresh and remove", () =>
     assert.deepEqual(await cli("remove", id), [])
   }))
 
-test("Worldkeeper grants freeze on lookup only, protect pending media, persist trace and release on branch deletion", async () => {
+test("what Worldkeeper draws outside reaches the Narrator by its URI, is kept with the node and swept with it", async () => {
   using remote = mcpDouble({
-    tools: [{ name: "draw", call: () => ({ content: [{ type: "image", mimeType: "image/png", data: "YWJj" }] }) }],
+    tools: [
+      {
+        name: "draw",
+        call: (input) => ({
+          content: [
+            { type: "image", mimeType: "image/png", data: btoa(String((input as { subject: string }).subject)) },
+          ],
+        }),
+      },
+    ],
   })
   const data = open(":memory:")
   const media = memoryMediaCas()
-  const hash = hashBytes(new TextEncoder().encode("abc"))
-  const uri = "/__media/" + hash + ".png"
   const requests: FakeCall[] = []
+  const said = (o: FakeCall) => JSON.stringify(o.prompt)
   const model = fake((o) => {
-    if (requests.push(o) === 1) return call("mcp__lab__draw", {}, "image")
     data.media.sweep()
-    assert.equal(data.media.blobs()[0]?.hash, hash)
-    if (requests.length === 2) return call("commit", { deliver: [] }, "found")
-    return { text: uri }
+    switch (requests.push(o)) {
+      case 1:
+        return call("mcp__lab__draw", { subject: "harbour" }, "first")
+      case 2:
+        return call("mcp__lab__draw", { subject: "gull" }, "second")
+      case 3:
+        assert.equal(data.media.blobs().length, 2, "both drawings wait on the choice")
+        return call("commit", { deliver: [], external: ["ext-1"] }, "found")
+      default:
+        return { text: said(o).match(/\/__media\/[0-9a-f]{64}\.png/)?.[0] ?? "No picture was given." }
+    }
   })
   const lib = library({ data, media, model: () => model })
   try {
@@ -246,22 +262,29 @@ test("Worldkeeper grants freeze on lookup only, protect pending media, persist t
     await h.install(
       printCard({
         ...chat,
-        lore: [{ id: "illustration", title: "Illustration", summary: "Drawing", text: "A drawing" }],
+        lore: [],
         pipeline: { lookup: true, narrate: true, polish: false, theater: false, record: false, offstage: false },
       }),
     )
     const story = await h.create(chat.id)
     lib.agents.set("builtin:worldkeeper", { externalMcp: mount("draw") })
-    await h.submit(story, { kind: "advance", input: { text: "draw" } }, () => {})
+    await h.submit(story, { kind: "advance", input: { text: "draw the harbour" } }, () => {})
     const { head } = await h.timeline(story)
     const node = lib.session(story).log.nodes.get(head!)!
+    const [harbour, gull] = ["harbour", "gull"].map((s) => hashBytes(new TextEncoder().encode(s)))
+    const uri = "/__media/" + harbour + ".png"
+    assert.equal(node.proseStatus, "generated")
+    assert.equal(prose(node), uri)
+    assert.deepEqual(
+      node.externalEvidence?.map((e) => [e.serverId, e.tool, e.text.includes(uri)]),
+      [[id, "draw", true]],
+    )
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].stages, ["lookup"])
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].tools, ["mcp__lab__draw"])
     assert.ok(!JSON.stringify(node).includes(remote.url))
-    assert.equal(requests.length, 3)
-    assert.equal(node.proseStatus, "generated")
-    assert.ok(!requests[2].tools?.some((t) => t.name === "mcp__lab__draw"))
-    for (const request of requests.slice(0, 2)) {
+    assert.equal(requests.length, 4)
+    assert.ok(!requests[3].tools?.some((t) => t.name === "mcp__lab__draw"))
+    for (const request of requests.slice(0, 3)) {
       const tools = request.tools?.map((tool) => tool.name) ?? []
       assert.ok(tools.includes("mcp__lab__draw"), tools.join(", "))
       assert.ok(tools.includes("commit"), tools.join(", "))
@@ -271,13 +294,51 @@ test("Worldkeeper grants freeze on lookup only, protect pending media, persist t
       .get(head!)
       .flatMap((c) => c.trace ?? [])
       .flatMap((m) => (m.external ? [m.external] : []))
-    assert.deepEqual(trace, [{ serverId: id, tool: "draw", mediaHashes: [hash] }])
-    assert.equal(await media.has(hash), true)
-    await h.export(story, "json")
-    await h.timeline(story)
-    assert.equal(remote.of("tools/call").length, 1)
+    assert.deepEqual(
+      trace,
+      [harbour, gull].map((hash) => ({ serverId: id, tool: "draw", mediaHashes: [hash] })),
+    )
+    assert.deepEqual([await media.has(harbour), await media.has(gull)], [true, false])
+    assert.ok(JSON.stringify(await h.export(story, "json")).includes(uri))
+
+    await h.submit(story, { kind: "reword", node: head! }, () => {})
+    const reworded = (await h.timeline(story)).head!
+    assert.equal(prose(lib.session(story).log.nodes.get(reworded)!), uri)
+    assert.equal(remote.of("tools/call").length, 2)
     await h.submit(story, { kind: "drop", node: head! }, () => {})
-    assert.equal(await media.has(hash), false)
+    assert.equal(await media.has(harbour), true, "the reworded node still names it")
+    await h.submit(story, { kind: "drop", node: reworded }, () => {})
+    assert.equal(await media.has(harbour), false)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("role grants outlive a server's proxy, header and secret, and end with its URL", async () => {
+  using remote = mcpDouble({ tools: [echo] })
+  using moved = mcpDouble({ tools: [echo] })
+  const data = open(":memory:")
+  const lib = library({ data })
+  try {
+    const secret = SecretId.make("key")
+    data.secrets.put({ name: "test", id: secret, type: "api_key", value: "first-secret" })
+    const held = () =>
+      lib.externalMcp.forRole(() => data.agents.list()["builtin:worldkeeper"]?.externalMcp ?? [], owner)
+    let config: Parameters<typeof lib.externalMcp.put>[1] = { url: remote.url, name: "Lab" }
+    await lib.externalMcp.put(id, config)
+    lib.agents.set("builtin:worldkeeper", { externalMcp: mount("echo") })
+    for (const change of [{ secret }, { header: "x-key" }, { proxy: false as const }]) {
+      config = { ...config, ...change }
+      await lib.externalMcp.put(id, config)
+      const [tool] = held().offer()
+      assert.ok(tool, JSON.stringify(change))
+      assert.equal((await Effect.runPromise(tool.call({}, "run"))).value, "hello")
+    }
+    assert.equal(remote.of("tools/call").at(-1)!.headers["x-key"], "first-secret")
+    await lib.externalMcp.put(id, { ...config, url: moved.url })
+    assert.deepEqual(held().offer(), [])
+    assert.equal(data.agents.list()["builtin:worldkeeper"]?.externalMcp, undefined)
   } finally {
     await Effect.runPromise(lib.close)
     data.close()

@@ -38,8 +38,10 @@ const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  "./prompt": 171_000, // Surface-aware theater schemas and complete stage traces are part of layer validation.
-  "./prompt/effect": 171_000,
+  // Surface-aware theater schemas and complete stage traces are part of layer validation. Lookup's outside results add
+  // some 2 KB: their wording for both readers, their block and the commit that picks them.
+  "./prompt": 173_000,
+  "./prompt/effect": 173_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
   "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }

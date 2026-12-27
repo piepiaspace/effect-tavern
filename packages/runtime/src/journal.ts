@@ -1,6 +1,7 @@
 import type { JsonPatch, Schema } from "effect"
 import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
+import type { ExternalEvidence } from "./external-evidence.ts"
 import type { Part } from "./fragment.ts"
 import type { TurnInput } from "./prompt-input.ts"
 import type { NodeId } from "./ids.ts"
@@ -79,6 +80,7 @@ export interface Turn {
   actCount?: number // the seeds card.logic.act has drawn on this node: pre.act the first, each act amendment the next
   deliveries: readonly DeliverySnapshot[] // frozen context actually supplied this turn
   recalledNotes?: readonly NoteRecallSnapshot[] // dormant notes recalled into Zone 4 this turn (bodies in CAS)
+  externalEvidence?: readonly ExternalEvidence[] // outside results lookup picked for this turn's prose; never state or lore
   read: readonly Disclosure[] // lore disclosed through retrieval, invocation or an open offer
   boundary?: true // starts a new transcript window; state still folds over the full path
   passage?: true // automatic transition, never dispatches another passage on settlement

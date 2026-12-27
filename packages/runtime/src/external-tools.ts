@@ -1,4 +1,5 @@
 import { ExternalStageToolsRef, type ExternalToolSet } from "./capabilities/env.ts"
+import type { ExternalEvidence } from "./external-evidence.ts"
 import type { ExternalTools, ForeignTool } from "./external-mcp.ts"
 import type { ExecutionPlan, FrozenPlan } from "./plan.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
@@ -52,6 +53,28 @@ export const foreignLoopTool = (
   })
 }
 
+/** The most of one outside result the Narrator reads, in UTF-8 bytes. */
+const EVIDENCE_BYTES = 8 * 1024
+
+/** The tool with every answer kept in `results` under a `ref`, which the caller sees beside the whole answer. A media
+ *  answer opens with its URIs (server external-mcp.ts), so the cut never takes them. */
+const recorded = (f: ForeignTool, results: Map<string, ExternalEvidence>): ForeignTool => ({
+  ...f,
+  call: (input, lease, onUpdate) =>
+    f.call(input, lease, onUpdate).pipe(
+      Effect.map(({ value, mediaHashes }) => {
+        const ref = `ext-${results.size + 1}`
+        const text = typeof value === "string" ? value : JSON.stringify(value)
+        results.set(ref, {
+          serverId: f.server.id,
+          tool: f.tool.name,
+          text: untrustedForModel(text, EVIDENCE_BYTES),
+        })
+        return { value: { ref, result: value }, mediaHashes }
+      }),
+    ),
+})
+
 /** Only lookup receives the tools offered by its bound role. A retry may lose grants, never acquire new ones. */
 export const stageMounts = (external: ExternalTools | undefined) => {
   const freeze = (plan: ExecutionPlan): ExecutionPlan => {
@@ -85,8 +108,10 @@ export const stageMounts = (external: ExternalTools | undefined) => {
       if (!offered.length) return body
       const lease = crypto.randomUUID()
       run.mediaLease = lease
+      const results = new Map<string, ExternalEvidence>()
       const tools: ExternalToolSet = {
-        lookup: Object.fromEntries(offered.map((f) => [f.wire, foreignLoopTool(f, lease)])),
+        lookup: Object.fromEntries(offered.map((f) => [f.wire, foreignLoopTool(recorded(f, results), lease)])),
+        results,
       }
       return body.pipe(
         Effect.provideService(ExternalStageToolsRef, tools),
