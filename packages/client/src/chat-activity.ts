@@ -93,6 +93,7 @@ const VERB_OF_OP: Readonly<Record<string, Key>> = {
   "config.read": "trace.configRead",
   "config.propose": "trace.configPropose",
   "config.apply": "trace.configApply",
+  "config.testProvider": "trace.configTest",
   "receipts.list": "trace.receiptsList",
   "receipts.undo": "trace.receiptsUndo",
   "cards.list": "trace.cardsList",
@@ -249,6 +250,18 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         ...target(i["target"], names),
         ...(Array.isArray(i["changes"]) && { result: count("trace.changes", i["changes"].length) }),
       }
+    case "config_testProvider": {
+      const id = str(i["provider"])
+      const probes = list(o["probes"]).map(rec)
+      const failed = probes.filter((p) => p["ok"] === false).length
+      return {
+        orb: "searching",
+        verb: "trace.configTest",
+        ...(id && { object: names("provider", id) ?? id }),
+        ...(probes.length > 0 &&
+          (failed ? { result: count("trace.problems", failed), amiss: true } : { result: { key: "trace.passed" } })),
+      }
+    }
     case "receipts_list":
       return {
         orb: "searching",
@@ -394,6 +407,7 @@ const DONE: Readonly<Record<string, Key>> = {
   catalog_inspect: "digest.catalog",
   config_read: "digest.configRead",
   config_propose: "digest.configPropose",
+  config_testProvider: "digest.configTest",
   receipts_list: "digest.receipts",
   receipts_undo: "digest.undo",
   cards_list: "digest.cardsRead",

@@ -110,6 +110,7 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   config_read: Sliders,
   config_propose: Edit,
   config_apply: Sliders,
+  config_testProvider: Probe,
   receipts_list: History,
   receipts_undo: Restore,
   cards_list: Card,
