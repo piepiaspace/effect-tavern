@@ -828,9 +828,11 @@ const run = async () => {
   await setStage("lookup", false)
   check(await until(() => pipeline()?.lookup === false), "a stage turned off is written into the card")
   await setStage("lookup", true)
+  check(await until(() => pipeline()?.lookup === true), "back on it is the card's own word")
+  await press(`${t("policy.title")} · ${t("policy.lookup")} · ${t("policy.release")}`)
   check(
     await until(() => !pipeline() && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === false),
-    "back on, the default, it leaves the card, and a knot keeps its own",
+    "released, it leaves the card, and a knot keeps its own",
   )
   await setStage("narrate", false)
   check(await until(() => pipeline()?.narrate === false), "workshop closes narration")

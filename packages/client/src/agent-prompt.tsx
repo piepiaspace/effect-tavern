@@ -20,7 +20,7 @@ const MODES: readonly (readonly [KnowledgeMode, Key])[] = [
   ["on-demand", "agents.mode.onDemand"],
   ["off", "agents.mode.off"],
 ]
-const PARTS = ["builtin", "knowledge", "additions"] as const
+const PARTS = ["builtin", "hat", "knowledge", "additions"] as const
 type Part = (typeof PARTS)[number]
 const known = (table: Record<string, Key>, id: string) => (Object.hasOwn(table, id) ? t(table[id]) : id)
 
@@ -29,16 +29,26 @@ export const AgentPrompt = (props: { role: ResolvedAgent }) => {
   const works = () => worksOf(props.role)
   const [picked, setPicked] = createSignal<string>()
   const work = () => works().find((w) => w === picked()) ?? works()[0]
-  const [told, setTold] = createSignal<InstructionProjection | null>(null)
-  const [failed, setFailed] = createSignal(false)
+  // an answer is of the role and work it was asked for: another's is never shown, while its own is on the way or fails
+  const [answer, setAnswer] = createSignal<{ role: string; work: string; told: InstructionProjection | null } | null>(
+    null,
+  )
+  const mine = () => {
+    const a = answer()
+    return a?.role === id() && a.work === work() ? a : null
+  }
+  const told = () => mine()?.told ?? null
+  const failed = () => mine()?.told === null
   createEffect(
     () => [id(), work(), props.role.revision] as const,
     ([role, at]) => {
       const ctl = new AbortController()
       void fetchInstructions(role, at, ctl.signal).then(
-        (next) => (setTold(next), setFailed(false)),
+        (next) => {
+          if (!ctl.signal.aborted) setAnswer({ role, work: at, told: next })
+        },
         () => {
-          if (!ctl.signal.aborted) setFailed(true)
+          if (!ctl.signal.aborted) setAnswer({ role, work: at, told: null })
         },
       )
       return () => ctl.abort()
@@ -53,9 +63,15 @@ export const AgentPrompt = (props: { role: ResolvedAgent }) => {
   })
   const typing = () => yours.text() !== (props.role.delta.userAdditions ?? "")
   const ownCost = createMemo(() => tokens(told()?.builtin ?? ""))
+  const hatCost = createMemo(() => tokens(told()?.hat ?? ""))
   const pagesCost = createMemo(() => tokens(told()?.knowledge ?? ""))
   const addedCost = createMemo(() => tokens(typing() ? yours.text().trim() : (told()?.additions ?? "")))
-  const cost: Record<Part, () => number> = { builtin: ownCost, knowledge: pagesCost, additions: addedCost }
+  const cost: Record<Part, () => number> = {
+    builtin: ownCost,
+    hat: hatCost,
+    knowledge: pagesCost,
+    additions: addedCost,
+  }
   const total = () => PARTS.reduce((n, p) => n + cost[p](), 0)
   const costly = () => PARTS.filter((p) => cost[p]() > 0)
   const [reading, setReading] = createSignal<"builtin" | "system">("system")

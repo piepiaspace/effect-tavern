@@ -4,11 +4,13 @@ import {
   type AgentDelta,
   type AgentDeltas,
   BUILTIN_AGENTS,
+  type InstructionProjection,
   openHandle,
   type ResolvedAgent,
   resolveAgents,
 } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 
@@ -94,11 +96,12 @@ export const makeCardView = (
 /** The built-in roles under these changes, as `GET /agents` answers. */
 export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] => Object.values(resolveAgents(deltas))
 /** The roles' routes over one table of changes: `answer` is undefined for a request that is not theirs, `puts` what was
- *  written, in order; `pages` is the handbook a role may carry. */
+ *  written, in order; `pages` is the handbook a role may carry, `hats` the templates one may wear. */
 export const rolesHost = (
   start: AgentDeltas = {},
   definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
   pages: readonly DocPage[] = [],
+  hats: readonly Hat[] = [],
 ) => {
   let deltas = start
   const puts: { readonly id: string; readonly delta: AgentDelta }[] = []
@@ -116,7 +119,15 @@ export const rolesHost = (
       if (!id || !role) return undefined
       if (told) {
         const work = new URLSearchParams(query).get("work") ?? Object.keys(role.definition.works)[0]
-        return Response.json(openHandle(role).prepare(work, { pages }).instructions)
+        const { instructions } = openHandle(role).prepare(work, { pages })
+        const worn = hats.find((h) => h.id === role.hat)
+        const slots = [worn?.narrate?.lead, worn?.narrate?.head, worn?.narrate?.turn, worn?.narrate?.tail]
+        const hat = slots
+          .flatMap((s) => s ?? [])
+          .map((m) => m.text)
+          .join("\n\n")
+        const system = [hat, instructions.system].filter(Boolean).join("\n\n")
+        return Response.json({ ...instructions, hat, system } satisfies InstructionProjection)
       }
       if (method !== "PUT") return Response.json(role)
       const { delta, rev } = JSON.parse(body ?? "{}") as { delta: AgentDelta; rev?: string }

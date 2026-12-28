@@ -3,6 +3,7 @@
 import type { ChatMode as Mode, ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createSignal } from "solid-js"
+import { registry } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { inheritedHere } from "./chat-connection.ts"
 import { draftSettings, setDraftSettings } from "./chat-lines.ts"
@@ -13,6 +14,14 @@ import { activeOf, conversationOf, draftKeyOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
 
 const NONE: ChatSettings = {}
+
+/** The Run settings on the stage as they stand now, for a press to read. */
+export const settingsHere = (): ChatSettings => {
+  const tab = activeOf(registry.get(tabs))
+  return typeof conversationOf(tab) === "number"
+    ? (registry.get(held)?.settings ?? NONE)
+    : (registry.get(draftSettings)[draftKeyOf(tab)] ?? NONE)
+}
 
 /** The Run settings of the conversation on the stage and the writes to them: its own (the server's), or a draft's,
  *  Home's too, until the first line opens a conversation on them. */

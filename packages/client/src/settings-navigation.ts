@@ -33,20 +33,44 @@ export { fromNav }
 // so system Back steps out one level at a time before closing the settings layer (back.ts).
 // Direct deep links (`openSettings("general")`, `openSettings("agents", id)`) skip "nav" so Back returns straight
 // to the originating page once the target is left.
-const offDetail = closable({
-  steps: () => {
-    if (page() !== "settings" || wide()) return 0
-    const p = pane()
-    if (p === "nav") return 0
-    const inSub = fromNav() ? 1 : 0
-    const inDetail = p === "detail" && !isSinglePane(section()) ? 1 : 0
-    return inSub + inDetail
-  },
-  close: () => {
-    if (pane() === "detail" && !isSinglePane(section())) setPane("list")
-    else setPane("nav")
-  },
-})
+// A link followed inside the settings (`moveTo`) is a step of its own: Back leaves where it landed for the record it was
+// followed from.
+/** A place a link was followed from, and the pane the link opened. */
+interface Followed {
+  readonly at: Section
+  readonly id: string | undefined
+  readonly pane: SettingsPane
+  readonly opened: SettingsPane
+}
+const [trail, setTrail] = createSignal<readonly Followed[]>([])
+/** Whether a detail lies over its section's list, not over the page a link was followed from. */
+const overList = (at: Section, shown: SettingsPane, opened: SettingsPane | undefined) =>
+  shown === "detail" && !isSinglePane(at) && opened !== "detail"
+const steps = () => {
+  if (wide() || pane() === "nav") return 0
+  const links = trail()
+  const lists = [...links, { at: section(), pane: pane() }].filter((p, i) =>
+    overList(p.at, p.pane, links[i - 1]?.opened),
+  )
+  return lists.length + links.length + (fromNav() ? 1 : 0)
+}
+/** Whether a step out goes back along a link, rather than to the section's list. */
+export const followed = () => !!trail().length && !overList(section(), pane(), trail().at(-1)!.opened)
+/** One step out of what is shown; false with nothing in the settings to step out to. The desktop shows list and detail
+ *  at once, and its navigation is always there. */
+export const stepOut = (): boolean => {
+  const from = trail().at(-1)
+  if (wide() || overList(section(), pane(), from?.opened)) setPane("list")
+  else if (from) {
+    setTrail(trail().slice(0, -1))
+    registry.set(section, from.at)
+    registry.update(pickedAtom, (p) => ({ ...p, [from.at]: from.id ?? "" }))
+    setPane(from.pane)
+  } else if (fromNav() && pane() !== "nav") setPane("nav")
+  else return false
+  return true
+}
+const offDetail = closable({ steps: () => (page() === "settings" ? steps() : 0), close: () => void stepOut() })
 import.meta.hot?.dispose(offDetail) // a hot reload registers the new module's own
 export const pickedAtom = Atom.make<Partial<Record<Section, string>>>({}).pipe(Atom.keepAlive)
 export type PackTab = "prompts" | "products" | "inputs" | "lexicon"
@@ -69,13 +93,27 @@ export const openSettings = (at?: Section, id?: string, target?: PackTarget) => 
   if (pendingPackTarget) bumpPackNavigation((n) => n + 1)
   const toNav = !at && !wide()
   setFromNav(toNav)
+  setTrail([])
   setPane(toNav ? "nav" : id || isSinglePane(dest) ? "detail" : "list")
   registry.set(section, dest)
   if (id) registry.update(pickedAtom, (p) => ({ ...p, [dest]: id }))
   openSource("settings")
 }
-/** To another section from inside the settings, a record of it picked when named; Back's way out stays as it was. */
+/** A link inside the settings to another section, a record of it picked when named. Back returns to where it was
+ *  followed from. */
 export const moveTo = (at: Section, id?: string) => {
+  const from = registry.get(section)
+  const opened = id || isSinglePane(at) ? "detail" : "list"
+  const left = { at: from, id: registry.get(pickedAtom)[from], pane: pane(), opened } as const
+  setTrail((links) => [...links, left])
+  show(at, id)
+}
+/** A section picked in the settings' own navigation: the links followed before it are done with. */
+export const pickSection = (at: Section) => {
+  setTrail([])
+  show(at)
+}
+const show = (at: Section, id?: string) => {
   registry.set(section, at)
   if (id) registry.update(pickedAtom, (p) => ({ ...p, [at]: id }))
   setPane(id || isSinglePane(at) ? "detail" : "list")

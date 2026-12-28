@@ -7,13 +7,15 @@ import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { type AgentDefinition, BUILTIN_AGENTS, cardAgents } from "@effect-tavern/runtime/src/agents/index.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
-import { HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { AUTHOR, NARRATOR, SWEEP, WORLDKEEPER } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
+import { stepBack } from "../src/back.ts"
 import { externalMcp } from "../src/external-mcp.ts"
 import { Confirm } from "../src/controls.tsx"
 import { chooseLocale, t } from "../src/i18n.ts"
-import { agents, hats, providers } from "../src/library.ts"
+import { agents, cards, hats, providers } from "../src/library.ts"
 import { openSettings, pickedAtom, section } from "../src/settings-navigation.ts"
 import { Settings } from "../src/settings.tsx"
 import { AppToasts } from "../src/toast.tsx"
@@ -67,19 +69,48 @@ const arbiter: AgentDefinition = {
   },
 }
 const ARBITER = "card:ferry:arbiter"
+/** Another card's role of the same name, whose pack opens a loop. */
+const judge: AgentDefinition = {
+  ...arbiter,
+  capabilities: [
+    {
+      id: "evidence",
+      label: "核对公开事实",
+      enabled: "default",
+      capabilities: [{ kind: "history" }, { kind: "state" }],
+    },
+  ],
+  works: {
+    product: {
+      ...arbiter.works.product,
+      packs: ["evidence"],
+      completion: { kind: "json", exploration: { maxSteps: 40 } },
+    },
+  },
+}
+const JUDGE = "card:harbour:arbiter"
+const hatList: Hat[] = [
+  { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
+]
 const studio = ExternalMcpId.make("studio")
 const host = rolesHost(
   {
     [NARRATOR]: { model: pair("m-main") },
     [AUTHOR]: { externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
   },
-  [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter])],
+  [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge])],
   PAGES,
+  hatList,
 )
 registry.set(providers, [provider])
-registry.set(hats, [
-  { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
-])
+registry.set(hats, hatList)
+registry.set(
+  cards,
+  [
+    ["ferry", "渡口"],
+    ["harbour", "雾港"],
+  ].map(([id, title]) => ({ id: CardId.make(id), title, origin: { via: "file" } })),
+)
 registry.set(agents, host.list())
 registry.set(externalMcp, [
   {
@@ -100,11 +131,15 @@ registry.set(externalMcp, [
 ])
 const told: string[] = []
 let refuse = false
+let withheld: Promise<Response> | undefined
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
-  if (path.includes("/instructions")) told.push(decodeURIComponent(path))
+  if (path.includes("/instructions")) {
+    told.push(decodeURIComponent(path))
+    if (withheld) return withheld
+  }
   if (method === "PUT" && refuse) return Response.json({ message: "refused" }, { status: 500 })
   if (path.startsWith("/agents")) return host.answer(method, path, init?.body as string) ?? Response.json({})
   return (method === "GET" ? settingsRead(url) : undefined) ?? Response.json({})
@@ -113,7 +148,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)]
 const words = (sel: string) => all(sel).map((el) => el.textContent?.trim())
 const named = (label: string) => all(".detail-card [aria-label]").find((el) => el.getAttribute("aria-label") === label)
-const rosterRow = (name: string) => all(".master-list .p-row").find((el) => el.textContent?.trim() === name)
+const rosterRow = (name: string, nth = 0) =>
+  all(".master-list .p-row").filter((el) => el.textContent?.trim() === name)[nth]
 const heading = () => document.querySelector(".detail-card .detail-header h2")?.textContent
 const pressed = async (el: HTMLElement | undefined | null, what: string) => {
   check(el?.getClientRects().length, `no ${what} on screen`)
@@ -155,7 +191,7 @@ render(
 const overview = async () => {
   check(heading() === t("settings.agents"), `with nothing picked every role shows: ${heading()}`)
   check(
-    words(".agent-poster-name").join() === "主笔,世界书记,创作搭档,杂务,裁判",
+    words(".agent-poster-name").join() === "主笔,世界书记,创作搭档,杂务,裁判,裁判",
     `a poster a role, a card's own by its name: ${words(".agent-poster-name").join()}`,
   )
   check(
@@ -163,8 +199,16 @@ const overview = async () => {
     "each names the model it runs on",
   )
   check(
-    words(".agent-poster-follow").join() === "跟随主笔,跟随主笔,跟随世界书记,跟随世界书记",
+    words(".agent-poster-follow").join() === "跟随主笔,跟随主笔,跟随世界书记,跟随世界书记,跟随世界书记",
     `and the role it has it from: ${words(".agent-poster-follow").join()}`,
+  )
+  check(
+    words(".agent-poster-card").join() === "渡口,雾港",
+    `two roles of one name are told apart by their cards: ${words(".agent-poster-card").join()}`,
+  )
+  check(
+    words(".agent-poster-steps").join() === t("agents.steps", { n: 40 }),
+    `a card's loop is told before its role is opened: ${words(".agent-poster-steps").join()}`,
   )
   await pressed(document.querySelector<HTMLElement>(".agent-decision"), "decision row")
   check(registry.get(section) === "providers" && !!heading(), "the decision model is set up under its provider")
@@ -174,7 +218,7 @@ const overview = async () => {
 
 const desktop = async () => {
   await overview()
-  check(words(".master-list .agent-group").join() === "随卡 Agent", "a card's roles have a heading of their own")
+  check(words(".master-list .agent-group").join() === "渡口,雾港", "a card's roles stand under its name")
 
   // a poster and the list both open the role; its settings stand beside what it is told
   await pressed(
@@ -215,6 +259,25 @@ const desktop = async () => {
   await pick("工作", "结算")
   check(asked()?.endsWith("work=record"), `another piece of work is read for itself: ${asked()}`)
   check((document.querySelector(".agent-builtin")?.textContent?.length ?? 0) > 100, "its built-in instructions show")
+  // another work's words are gone as soon as it is not the one shown, and stay gone when the new ones do not come
+  const builtin = () => document.querySelector(".agent-builtin")
+  const readKey = () => named("查看完整指令") as HTMLButtonElement | undefined
+  const barred = () => readKey()?.disabled || readKey()?.ariaDisabled === "true"
+  const late = Promise.withResolvers<Response>()
+  withheld = late.promise
+  const picking = pick("工作", "检索")
+  check(await until(() => asked()?.endsWith("work=lookup") && !builtin()), "while it loads no other work's words show")
+  check(barred() && !document.querySelector(".token-bar"), "nor its weight, nor its whole text")
+  late.resolve(Response.json({ message: "down" }, { status: 500 }))
+  await picking
+  check(
+    await until(() => document.querySelector(".agent-column .warn")?.textContent === t("common.loadFailed")),
+    "a failure is said",
+  )
+  check(!builtin() && barred(), "and still shows no other work's words")
+  withheld = undefined
+  await pick("工作", "结算")
+  check(await until(() => builtin() && !barred()), "a work that answers is read again")
   await pressed(named("检索时逐步查证"), "recall switch")
   check(last()?.delta.packs?.["recall"] === false, `a pack is turned off: ${says()}`)
   await pressed(named("检索时逐步查证"), "recall switch")
@@ -229,6 +292,23 @@ const desktop = async () => {
   const warned = () => all(".agent-part > .warn").length
   const marked = () => !!rosterRow("主笔")?.querySelector(".p-mark")
   check(warned() === 1 && marked(), "a template the model refuses is said, and marked in the list")
+  const bar = () => all(".token-bar > [data-part]").map((el) => el.dataset["part"])
+  check(
+    await until(() => bar().join() === "hat"),
+    `a narrator told only by its template has its weight: ${bar().join()}`,
+  )
+  check(
+    document.querySelector<HTMLElement>('.token-bar > [data-part="hat"]')!.getBoundingClientRect().width > 0 &&
+      !barred(),
+    "which is drawn, with the key to read it open",
+  )
+  await pressed(named("查看完整指令"), "full instructions key")
+  check(await until(() => document.querySelector(".agent-text")?.textContent === "好的，"), "and its text to read")
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+  )
+  await until(() => !document.querySelector(".agent-text"))
+  await quiet()
   await pressed(named("写作时查阅资料"), "research switch")
   check(warned() === 0 && !marked(), "written between tool calls, the template goes without what the model refuses")
   check(demands()[0] === "最好有工具调用:true", `and tools are asked of the model: ${demands().join()}`)
@@ -262,6 +342,15 @@ const desktop = async () => {
   openSettings("agents", AUTHOR)
   await quiet()
   check(demands()[0] === "需要工具调用:true", `a conversation needs tools: ${demands().join()}`)
+  const lacking = () => !!rosterRow("创作搭档")?.querySelector(".p-mark")
+  check(!lacking(), "a need its model answers leaves the row plain")
+  await pick("模型", "m-plain")
+  check(
+    demands()[0] === "需要工具调用:false" && lacking(),
+    `one it does not is marked in the list: ${demands().join()}`,
+  )
+  await pick("模型", "跟随主笔（m-main）")
+  check(!lacking() && !last()?.delta.model, `and following again clears it: ${says()}`)
   const reach = () => all(".agent-reach > div").map((el) => el.dataset["verdict"])
   check(reach().join() === "allow,ask,ask", `the workspace tier: ${reach().join()}`)
   const tier = (name: string) =>
@@ -399,6 +488,22 @@ const desktop = async () => {
     "and has only the settings it has a use for",
   )
   check(document.querySelector(".agent-builtin")?.textContent === "Settle the dispute.", "with the card's instructions")
+  const from = () => document.querySelector(".detail-header .text-footnote")?.textContent
+  check(from()?.startsWith("渡口 · ") && !document.querySelector(".agent-steps"), `and the card it is of: ${from()}`)
+  openSettings("agents", JUDGE)
+  await quiet()
+  check(heading() === "裁判" && from()?.startsWith("雾港 · "), `the other card's is the other: ${from()}`)
+  check(
+    words(".agent-steps").join() === t("agents.steps", { n: 40 }) && !!named("核对公开事实"),
+    `the requests its card declares stand by the switch: ${words(".agent-steps").join()}`,
+  )
+  check(!named("恢复默认设置"), "and as the card made it there is nothing to reset")
+  await pressed(named("核对公开事实"), "evidence switch")
+  check(last()?.id === JUDGE && last()?.delta.packs?.["evidence"] === false, `the player turns it off: ${says()}`)
+  openSettings("agents")
+  registry.update(pickedAtom, (at) => ({ ...at, agents: "" }))
+  await quiet()
+  check(!document.querySelector(".agent-poster-steps"), "and with it off no loop is told")
   chooseLocale("en")
   openSettings("agents", AUTHOR)
   await quiet()
@@ -433,6 +538,27 @@ const phone = async () => {
   check(at() === "detail" && heading() === "创作搭档", "a link goes straight to the role")
   await pressed(named("Studio · Paint a scene · paint"), "paint switch")
   check(last()?.delta.externalMcp?.[0].tools.includes("paint"), `a tool is granted by a tap: ${says()}`)
+
+  // a link out of a role leads back to it, from a record and from a list, and from a record picked there
+  const arrow = () => all(".settings .icon").find((el) => el.getClientRects().length && el.closest("header"))
+  const back = async () => pressed(arrow(), "way back")
+  const home = () => registry.get(section) === "agents" && at() === "detail" && heading() === "创作搭档"
+  await pressed(named(t("agents.openServer", { name: "Studio" })), "server key")
+  check(registry.get(section) === "mcp" && at() === "detail", "a server opens from the role it is granted to")
+  check(arrow()?.ariaLabel === t("common.back"), `the way back is not to a list: ${arrow()?.ariaLabel}`)
+  await back()
+  check(home(), `and leads back to the role: ${registry.get(section)}, ${at()}, ${heading()}`)
+  stepBack()
+  await quiet()
+  check(at() === "list" && registry.get(section) === "agents", "from there it is the list, as before")
+  openSettings("agents", NARRATOR)
+  await quiet()
+  await pick("提示词模板", "Claude 续写")
+  await pressed(named(t("agents.openHat")), "template key")
+  check(registry.get(section) === "templates" && at() === "detail", "a template opens from the role wearing it")
+  stepBack()
+  await quiet()
+  check(registry.get(section) === "agents" && heading() === "主笔", "the system's back leads to the role too")
 }
 
 const run = async () => {
