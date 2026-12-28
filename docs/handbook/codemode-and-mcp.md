@@ -22,17 +22,17 @@ Keep the two QuickJS sandboxes distinct:
 1. `catalog.search({ query, limit? })` (`query: ""` with `limit: 50` lists all) returns `name`, direct `tool` name (if exposed on this surface), `script` path (`host.*` inside `code.run`), and `effects`.
 2. `catalog.inspect({ names, schemas? })` accepts op names, tool names, `host.*` paths, or `documents` type names (`Card`, `Storybook`, `Hat`, ...) and returns TypeScript signatures, examples, or JSON Schema (`schemas: true`), with Levenshtein suggestions for typos.
 
-| Operation                                            | MCP tool                         | Chat tool                        | `code.run` path                                | Boundary                                        |
-| ---------------------------------------------------- | -------------------------------- | -------------------------------- | ---------------------------------------------- | ----------------------------------------------- |
-| `docs.search`                                        | `docs.search`                    | `docs_search`                    | `host.docs.search`                             | Read-only (`tier: "direct"`)                    |
-| `prompt.narrate` / `prompt.offstage`                 | Via `code.run`                   | Via `code.run`                   | `host.prompt.narrate` / `host.prompt.offstage` | Pure compilers (`tier: "deferred"`)             |
-| `world.act` / `world.holds` / `world.story`          | `world.*`                        | `world_*`                        | `host.world.*`                                 | Deterministic world checks                      |
-| `cards.draft` / `cards.discard`                      | `cards.draft` / `cards.discard`  | `cards_draft` / `cards_discard`  | MCP `host.cards.*` only (direct-only in Chat)  | Stages/withdraws drafts (`Shelf` untouched)     |
-| `config.apply` / `receipts.undo`                     | `config.apply` / `receipts.undo` | `config_apply` / `receipts_undo` | **Absent**                                     | `mutatesAsset: true`; direct call + scope check |
-| `narrate` / `lookup` / `polish` / `record` / `dream` | `narrate` / ...                  | **Absent**                       | MCP `host.*` (non-streaming ops)               | `spendsModel: true`; outside scope              |
-| `diagnostics.incident` / `diagnostics.messages`      | Absent                           | `diagnostics_*` (incident chat)  | `host.diagnostics.*` (incident chat)           | `binding: "incident"`                           |
-| `attachments.list` / `attachments.read`              | Absent                           | `attachments_*`                  | `host.attachments.*` (Chat only)               | `binding: "conversation"`; the active branch    |
-| `cards.unroll`                                       | `cards.unroll`                   | `cards_unroll`                   | `host.cards.unroll`                            | Read-only; `hash` needs a conversation          |
+| Operation                                            | MCP tool                         | Chat tool                        | `code.run` path                                | Boundary                                                 |
+| ---------------------------------------------------- | -------------------------------- | -------------------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| `docs.search`                                        | `docs.search`                    | `docs_search`                    | `host.docs.search`                             | Read-only (`tier: "direct"`)                             |
+| `prompt.narrate` / `prompt.offstage`                 | Via `code.run`                   | Via `code.run`                   | `host.prompt.narrate` / `host.prompt.offstage` | Pure compilers (`tier: "deferred"`)                      |
+| `world.act` / `world.holds` / `world.story`          | `world.*`                        | `world_*`                        | `host.world.*`                                 | Deterministic world checks                               |
+| `cards.draft` / `cards.discard`                      | `cards.draft` / `cards.discard`  | `cards_draft` / `cards_discard`  | MCP `host.cards.*` only (direct-only in Chat)  | Stages/withdraws drafts (`Shelf` untouched)              |
+| `config.apply` / `receipts.undo`                     | `config.apply` / `receipts.undo` | `config_apply` / `receipts_undo` | **Absent**                                     | `mutatesAsset: true`; direct call (outside scope on MCP) |
+| `narrate` / `lookup` / `polish` / `record` / `dream` | `narrate` / ...                  | **Absent**                       | MCP `host.*` (non-streaming ops)               | `spendsModel: true`; outside scope                       |
+| `diagnostics.incident` / `diagnostics.messages`      | Absent                           | `diagnostics_*` (incident chat)  | `host.diagnostics.*` (incident chat)           | `binding: "incident"`                                    |
+| `attachments.list` / `attachments.read`              | Absent                           | `attachments_*`                  | `host.attachments.*` (Chat only)               | `binding: "conversation"`; the active branch             |
+| `cards.unroll`                                       | `cards.unroll`                   | `cards_unroll`                   | `host.cards.unroll`                            | Read-only; `hash` needs a conversation                   |
 
 ## QuickJS `code.run` contract
 
@@ -98,7 +98,7 @@ Pass the resulting `{ state, events, activeKnots }` as `scene` to `prompt.previe
 
 Configure a server and refresh its listing in MCP settings. In Agent settings, grant individual tools to Tavern Author or to Worldkeeper for lookup. Each grant names a server and the exact original tool names. Refreshing a listing never authorizes new tools. The global disabled list still applies.
 
-For Worldkeeper a grant is standing permission: lookup calls the tool without asking. Changing a server's URL revokes its grants. A new proxy, header or secret keeps them.
+A grant is standing consent: both Tavern Author in chat and Worldkeeper during lookup call granted tools without asking. Changing a server's URL revokes its grants. A new proxy, header or secret keeps them.
 
 With a tool granted, lookup runs whenever the turn has a line, a note or told text, even if no entry or note qualifies. A settled Decision pass then only stands in if the lookup model fails. Each result carries a `ref`, and `commit({ external })` picks at most `4`. The Narrator reads each pick as `<external_reference>` for that turn, credentials masked, tags defanged and cut to `8,192` bytes. The picks stay on the node as `Turn.externalEvidence`, so `retry`, `reword`, `edit` and export reuse them. They never become state, lore or notes. Media is named by its `/__media/` URI and lives as long as a node names it. An unpicked result's media goes when the run ends.
 

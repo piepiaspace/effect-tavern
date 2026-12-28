@@ -29,11 +29,11 @@ Open **Settings → Agents → Narrator** and select a model. That one choice co
 
 Roles share only the model they follow. Open a role to read the instructions for each task, choose a prompt template and tools, or add your own instructions. To try a model without role tools, select Playground in a free chat.
 
-In an Agent chat you can change the model for that conversation. Thinking effort, extra instructions and permission belong to **Tavern Author**. By default it asks before each change to a shared setting. Raise its **Permission** if you want those changes made without asking. After upgrading, automatic approval from earlier Agent chats is off, their own thinking effort and sampling settings are cleared, and instructions carry over to Tavern Author only if every chat that had any used the same text.
+In an Agent chat you can change the model for that conversation. Thinking effort, extra instructions and external tool grants belong to **Tavern Author**. It applies settings changes directly and leaves an undoable receipt in the conversation—only changing a provider to another host or changing external tool grants stays with the player. After upgrading, each Agent chat's own thinking effort and sampling settings are cleared, and instructions carry over to Tavern Author only if every chat that had any used the same text.
 
 A card can bring companions of its own. Each is listed under its card's title, and when one of its tools lets it work in a loop, the most requests a single run may send is shown beside that tool's switch and, while the tool is on, in the overview. The card sets that number.
 
-To connect external tools, add a server under **Settings → MCP tools**, then select individual tools under the role's **External tools**. Tavern Author can use them in chat and Worldkeeper can use them during lookup only, where it calls them without asking. The narrator reads the results it picks as reference for that turn. After upgrading, grant access again for any tools you previously enabled in a single story or chat. New tools discovered on refresh also need your approval.
+To connect external tools, add a server under **Settings → MCP tools**, then select individual tools under the role's **External tools**. Granting a tool lets the role call it directly without asking. Tavern Author can use them in chat and Worldkeeper can use them during lookup only; the narrator reads the results it picks as reference for that turn. After upgrading, grant access again for any tools you previously enabled in a single story or chat. New tools discovered on refresh also need to be granted explicitly.
 
 ## The decision model
 

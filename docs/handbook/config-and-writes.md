@@ -13,13 +13,13 @@ Settings, packs, hats, and cards belong to the person using the library. The wri
 
 Shared assets (`pack`, `hat`, `persona`, `provider`) affect every story using them on its next turn. Check `config.read({})` for blast radius before proposing an edit, and leave judgments of voice to the writer.
 
-## Player grants
+## Player boundaries
 
-Only the player can change a role's permission, its external tool allowlist or its external tool pack. Catalog edits, including undo, preserve these fields even under admin authority.
+Only the player can change a role's external tool allowlist (`externalMcp`) or point a provider endpoint at a different host (fixing a path or adding another format endpoint on the same host is allowed). Catalog edits, including undo, enforce these boundaries structurally.
 
-The Agent settings page, `tavern agent set` and `config.apply` accept the same role settings under the same revision check: the model and Hat exist, every pack and handbook page is one the role declares, a required pack stays on, and each external grant names a tool its server lists. Read the complete delta before replacing it.
+The Agent settings page, `tavern agent set` and `config.apply` accept the same role settings under the same revision check: the model and Hat exist, every pack and handbook page is one the role declares, required packs cannot be overridden, and each external grant names a tool its server lists. Read the complete delta before replacing it.
 
-Tavern Author's permission is the only standing authority over writes in Agent chat. Under `workspace` each write to a shared asset asks the player and one answer covers one call. Under `admin` it goes ahead. An Agent chat itself holds only a model override and a transcript window; effort, additions, packs and grants belong to the role. The current role is read again when a queued call starts, so lowering a permission or closing a pack applies to calls still waiting, `ask_user` included.
+In Agent chat, Tavern Author applies settings writes directly—every write leaves an undoable receipt in the conversation. An Agent chat itself holds only a model override and a transcript window; effort, additions, knowledge pages and external tool grants belong to the role.
 
 A handbook page set to `off` for Tavern Author is left out of `docs.list`, `docs.search` and `docs.read` in its chat and in the scripts it runs. MCP, HTTP and the CLI keep the whole handbook.
 
@@ -29,11 +29,11 @@ Writable kinds: `agent` (qualified role ID, e.g. `builtin:narrator`), `provider`
 
 1. **Read (`config.read`).** `config.read({})` returns `{ kind, id, name, revision }` for every agent, provider, hat, pack, and persona. `config.read({ ids: [...] })` loads complete `value` faces (and provider `facts`) at their current `revision`.
 2. **Preview (`config.propose`).** Pass `{ target: { kind, id }, revision, set, summary }` with a plain one-line reason. `config.propose` validates schema and cross-references (such as role model IDs and hat tool names) and returns `{ problems, changes, proposal? }` without writing. Stale revisions, validation errors, or empty diffs return no `proposal`.
-3. **Apply (`config.apply`).** When the player wants the change, pass `proposal` **unchanged** as the full input to `config.apply`. The host rechecks `expect === currentRevision` under the player's scope, commits the target and `before`/`after` blobs atomically, and returns a `MutationReceipt` (`RECEIPTS_PER_TARGET = 32`).
+3. **Apply (`config.apply`).** When the player wants the change, pass `proposal` **unchanged** as the full input to `config.apply`. The host rechecks `expect === currentRevision`, commits the target and `before`/`after` blobs atomically, and returns a `MutationReceipt` (`RECEIPTS_PER_TARGET = 32`).
 4. **Errors:**
    - `conflict`: Target changed since `revision`; reread via `config.read`, check what changed, and propose again.
-   - `rejected`: Bad pointer, schema mismatch, or broken cross-reference; fix `set` from `problems`.
-   - `denied`: Credential overlap, scope restriction, or declined approval; stop and leave it to the player.
+   - `rejected`: Bad pointer, schema mismatch, broken cross-reference, or a player-only change (such as `externalMcp` or a new provider host); fix `set` from `problems` or leave it to the player.
+   - `denied`: Credential overlap, or (for outside MCP clients) scope restriction or declined approval; stop and leave it to the player.
 
 `config.propose` reports display diffs (`before` / `after`); `config.apply` checks CAS diffs (`from` / `to`, omitting `from` for new keys and `to` for removals, with `null` as an explicit value). Passing `proposal` unchanged preserves this mapping.
 

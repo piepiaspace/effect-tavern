@@ -115,7 +115,7 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
   - `agentRef` names the role that writes this theater; omitted, Worldkeeper does. Use a companion's local id from `agents` (`archivist`) or a built-in id (`builtin:sweep`). The role must declare a `product` work completing as `json`, or the card is refused.
 - **`agents`**: `AgentDefinition[]`, companions this card brings for its theaters. Add one only when a theater needs its own standing instructions or its own model; otherwise the theater's `text` is enough. Each appears in Agent settings, where the player may give it a model, a Hat, effort and additions.
   - `id` is local (no colon, unique in the card) and is known outside it as `card:<card id>:<id>`. `follows` names another companion of this card or a built-in role and passes on only that role's model.
-  - A card grants no authority: `permission` is read as `readonly`, and `catalog`, `external` and `ask` are taken out of every pack. `lore`, `history`, `notes` and `state` let a `product` look things up before it answers, in what the turn has made public: lore delivered to the turn or still resident, notes recalled for it, turns since the last `boundary`, and the state without `x-hidden` or `derived` values. Give each pack `enabled: default` or `optional`; `required` is refused, since the player decides what a card's role may use.
+  - A card grants no library or network authority: `catalog`, `external` and `ask` are taken out of every pack. `lore`, `history`, `notes` and `state` let a `product` look things up before it answers, in what the turn has made public: lore delivered to the turn or still resident, notes recalled for it, turns since the last `boundary`, and the state without `x-hidden` or `derived` values. Give each pack `enabled: default` or `optional`; `required` is refused, since the player decides what a card's role may use.
   - `prompt.parts` is the order the companion reads its request in. Its `input` slots are `standing` (the setting), `reference` (the state), `scene`, and `task` (the theater's `text`, required); `base` holds words of your own (`text`), as a `literal` does. `{ kind: hat, slot: review.head }` is where the player's Hat goes; without it the companion wears none. Any other slot is refused.
 
     ```yaml
@@ -124,7 +124,6 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
         name: Archivist
         description: Writes the harbour office's nightly ledger.
         follows: builtin:worldkeeper
-        permission: readonly
         model: { needs: [], prefers: [structured], cost: balanced }
         knowledge: []
         capabilities:
