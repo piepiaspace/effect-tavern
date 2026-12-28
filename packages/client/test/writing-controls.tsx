@@ -591,7 +591,26 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     check(!on("record"), "a frozen turn cannot revert a saved pick")
     registry.set(runPlan, null)
     await act(stageRow("lookup"), "setChecked", false)
-    check(policy() === '{"record":false}', `matching the card releases just that stage: ${policy()}`)
+    check(policy() === '{"lookup":false,"record":false}', `a pick that matches the card is still one: ${policy()}`)
+    const free = (stage: PipelineStage) => `${stageRow(stage)} · ${t("policy.release")}`
+    const release = async (stage: PipelineStage) => {
+      host.querySelector<HTMLButtonElement>(`[aria-label="${free(stage)}"]`)!.click()
+      await quiet()
+    }
+    const released = (stage: PipelineStage) => !host.querySelector(`[aria-label="${free(stage)}"]`)
+    check(!released("lookup") && released("narrate"), "a declared stage alone offers its way back")
+    await release("lookup")
+    check(policy() === '{"record":false}' && released("lookup"), `which releases just that stage: ${policy()}`)
+    await act(stageRow("polish"), "setChecked", false)
+    await act(stageRow("polish"), "setChecked", true)
+    check(policy() === '{"record":false,"polish":true}', `polish can be asked for by name: ${policy()}`)
+    edit({ page: "reader", under: [] })
+    await quiet()
+    edit({ page: "writing", under: ["reader"] })
+    await quiet()
+    check(on("polish") && !released("polish"), "opened again it is still declared")
+    await release("polish")
+    check(on("polish") && policy() === '{"record":false}', `and released it is on by default: ${policy()}`)
     await act(stageRow("offstage"), "setChecked", false)
     check(
       row("offstage").dataset.from === "story" && row("dream").dataset.from === "unmet" && on("dream"),
@@ -599,11 +618,18 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     )
     await act(stageRow("dream"), "setChecked", false)
     await act(stageRow("offstage"), "setChecked", true)
-    check(!on("dream") && policy() === '{"record":false,"dream":false}', `and dream could be set there: ${policy()}`)
+    check(
+      !on("dream") && policy() === '{"record":false,"offstage":true,"dream":false}',
+      `and dream could be set there: ${policy()}`,
+    )
     await act(stageRow("narrate"), "setChecked", false)
     check(!on("record"), "a stage without its ground still shows what it is set to")
     await act(stageRow("record"), "setChecked", true)
-    check(on("record") && storyRow.policy?.record === undefined, "and can be set")
+    check(on("record") && storyRow.policy?.record === true, "and can be set")
+    await act(stageRow("lookup"), "setChecked", true)
+    await act(stageRow("lookup"), "setChecked", false)
+    await release("lookup")
+    check(storyRow.policy?.lookup === undefined, "with narration off a lookup set and unset can be let go")
     await act(t("policy.reset"), "press")
     check(storyRow.policy === null && !reset() && !on("lookup"), "one reset releases the full policy")
     const items = await openPicker()

@@ -92,7 +92,7 @@ export const ExternalMcp = (props: Pane) => {
         <Show when={current()?.id} keyed fallback={<div class="empty">{t("externalMcp.none")}</div>}>
           {(id) => (
             <Show when={servers().find((s) => s.id === id)}>
-              {(s) => <Detail server={s()} onBack={props.onBack} />}
+              {(s) => <Detail server={s()} backLabel={props.backLabel} onBack={props.onBack} />}
             </Show>
           )}
         </Show>
@@ -102,7 +102,7 @@ export const ExternalMcp = (props: Pane) => {
   )
 }
 
-const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
+const Detail = (props: { server: ExternalMcpServer; backLabel: string | undefined; onBack: () => void }) => {
   const vault = read(secrets)
   const [vaultOpen, setVaultOpen] = createSignal(false)
   const [reqOpen, setReqOpen] = createSignal(false)
@@ -157,7 +157,7 @@ const Detail = (props: { server: ExternalMcpServer; onBack: () => void }) => {
   return (
     <>
       <header class="detail-header">
-        <ToList onBack={props.onBack} />
+        <ToList label={props.backLabel} onBack={props.onBack} />
         <Name
           record={id()}
           value={props.server.name}

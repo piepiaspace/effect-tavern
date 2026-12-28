@@ -188,6 +188,14 @@ test("tools are granted by name: another server's stay, and one granted twice is
   })
 })
 
+test("a change that says what the default says is none", () => {
+  const at = (id: string, delta: AgentDelta) => isChanged(role(id, { [id]: delta }))
+  assert.equal(at(WORLDKEEPER, { packs: { recall: true, inspect: false }, externalMcp: [], userAdditions: " " }), false)
+  assert.equal(at(WORLDKEEPER, { packs: { inspect: true } }), true)
+  assert.equal(at(AUTHOR, { permission: "workspace", knowledge: { "handbook/runtime": "on-demand" } }), false)
+  assert.equal(at(AUTHOR, { knowledge: { "handbook/runtime": "off" } }), true)
+})
+
 test("a reset keeps the model, and only a role changed beyond it has one", () => {
   const changed: AgentDelta = { model: pair("able"), effort: "high", userAdditions: "x" }
   assert.deepEqual(reset(changed), { model: pair("able") })

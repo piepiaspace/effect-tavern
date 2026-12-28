@@ -22,7 +22,7 @@ import {
   type Pane,
 } from "./controls.tsx"
 import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Trash } from "./icons.tsx"
-import { hatRoles, NARRATOR, notesOn, roleName, templateConflicts, wearing, withHat } from "./agents.ts"
+import { hatRoles, NARRATOR, notesOn, roleLabel, templateConflicts, wearing, withHat } from "./agents.ts"
 import { conflictText, type HatNote, noteText, uniqueAssetName, validToolInput, withDeliver } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
 import { Agents } from "./agent-settings.tsx"
@@ -38,13 +38,15 @@ import { Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
 import {
+  followed,
   fromNav,
   isSinglePane,
-  moveTo,
   section,
   pane,
   setPane,
   pickedAtom,
+  pickSection,
+  stepOut,
   type Section,
 } from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
@@ -69,7 +71,10 @@ export const Settings = () => {
       return picked()[s]
     },
     onPick: (id) => (registry.update(pickedAtom, (p) => ({ ...p, [s]: id })), setPane("detail")),
-    onBack: () => setPane("list"),
+    onBack: () => void stepOut(),
+    get backLabel() {
+      return followed() ? t("common.back") : undefined
+    },
   })
   const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const backToNav = () => activePane() !== "nav" && fromNav()
@@ -83,9 +88,9 @@ export const Settings = () => {
       <SettingsNav
         at={at()}
         activePane={activePane()}
-        backToNav={backToNav()}
-        onPick={moveTo}
-        onBack={() => (backToNav() ? setPane("nav") : close())}
+        backLabel={t(followed() ? "common.back" : backToNav() ? "common.settings" : "settings.close")}
+        onPick={pickSection}
+        onBack={() => stepOut() || close()}
       />
       <Show when={wide() || activePane() !== "nav"}>
         <Show when={at() === "providers"} fallback={null}>
@@ -106,7 +111,7 @@ export const Settings = () => {
 
 // ───────── 提示词模板 ─────────
 /** Which roles wear a template, in words. */
-const wearers = (hatId: string): string[] => wearing(agents(), hatId).map(roleName)
+const wearers = (hatId: string): string[] => wearing(agents(), hatId).map(roleLabel)
 const toastNotes = (notes: readonly HatNote[]) => {
   for (const n of notes) notify.hint(`hat-note:${n}`, noteText(n))
 }
@@ -537,7 +542,7 @@ const Templates = (props: Pane) => {
             return (
               <>
                 <header class="detail-header hat-detail-header flex-wrap">
-                  <ToList onBack={props.onBack} />
+                  <ToList label={props.backLabel} onBack={props.onBack} />
                   <Name
                     record={`${h().id}:${resetSeq()}`}
                     value={savedHat()?.name ?? ""}
@@ -569,7 +574,7 @@ const Templates = (props: Pane) => {
                             on={r().hat === h().id}
                             onFlip={() => toggleMount(h().id, r().definition.id, r().hat !== h().id)}
                           >
-                            <span>{roleName(r())}</span>
+                            <span>{roleLabel(r())}</span>
                           </Tick>
                         )}
                       </For>

@@ -21,7 +21,7 @@ const SECTION_META: Record<Section, [Key, (p: JSX.SvgSVGAttributes<SVGSVGElement
 export const SettingsNav = (props: {
   at: Section
   activePane: "nav" | "list" | "detail"
-  backToNav: boolean
+  backLabel: string
   onPick: (s: Section) => void
   onBack: () => void
 }) => {
@@ -29,12 +29,7 @@ export const SettingsNav = (props: {
   return (
     <>
       <header class="phone-bar">
-        <button
-          type="button"
-          class="icon"
-          aria-label={props.backToNav ? t("common.settings") : t("settings.close")}
-          onClick={() => props.onBack()}
-        >
+        <button type="button" class="icon" aria-label={props.backLabel} onClick={() => props.onBack()}>
           <Back />
         </button>
         <span class="flex-1 min-w-0 text-heading font-semibold truncate">{title()}</span>

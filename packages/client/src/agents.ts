@@ -13,6 +13,7 @@ import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { capOf, type HatConflict, hatConflicts, type HatNote, hatNotes, pairLabel } from "./connections.ts"
 import { type Key, t } from "./i18n.ts"
+import { cards } from "./library.ts"
 import { pairedModel } from "./pairs.ts"
 
 export type Permission = ResolvedAgent["permission"]
@@ -78,6 +79,15 @@ export const roleAbout = (r: ResolvedAgent): string => {
   const own = BUILTIN[r.definition.id]
   return own ? t(own.about) : r.definition.description
 }
+/** The card a role came with, by its title (its id once the shelf no longer has it); none for a built-in one. */
+export const cardOf = (r: ResolvedAgent): string | undefined => {
+  const { id } = r.definition
+  if (isBuiltin(r) || !id.startsWith("card:")) return undefined
+  const card = id.slice("card:".length, id.lastIndexOf(":"))
+  return cards().find((c) => c.id === card)?.title || card
+}
+/** A role named where nothing beside it says whose it is: two cards may each bring an Arbiter. */
+export const roleLabel = (r: ResolvedAgent): string => [roleName(r), cardOf(r)].filter(Boolean).join(" · ")
 /** The role whose model this one runs on while it has none of its own; none for the one the rest follow. */
 export const followed = (roles: readonly ResolvedAgent[], r: ResolvedAgent) => roleOf(roles, r.definition.follows)
 /** The model left to a role, as a menu says it: the role and what it runs on. */
@@ -99,6 +109,23 @@ const packWith = (r: ResolvedAgent, kind: Pack["capabilities"][number]["kind"]) 
 export const optionalPacks = (r: ResolvedAgent): readonly Pack[] =>
   r.definition.capabilities.filter((p) => p.enabled !== "required" && !holds(p, "external"))
 export const packOn = (r: ResolvedAgent, p: Pack): boolean => r.delta.packs?.[p.id] ?? p.enabled !== "optional"
+/** The most requests one piece of a card's work may send with this pack on, as the card declares it; none for a
+ *  built-in role's pack, or one that opens no loop. */
+export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
+  if (isBuiltin(r) || !p.capabilities.length) return undefined
+  const steps = Object.values(r.definition.works).flatMap(({ packs, completion }) =>
+    packs.includes(p.id) && "exploration" in completion && completion.exploration
+      ? [completion.exploration.maxSteps]
+      : [],
+  )
+  return steps.length ? Math.max(...steps) : undefined
+}
+/** The same over the packs that are on: what the role may send as it stands. */
+export const roleSteps = (r: ResolvedAgent): number | undefined =>
+  r.definition.capabilities
+    .filter((p) => packOn(r, p))
+    .map((p) => packSteps(r, p))
+    .reduce((a, b) => (a === undefined || (b !== undefined && b > a) ? b : a), undefined)
 const tells = (r: ResolvedAgent, kind: "hat" | "additions") =>
   Object.values(r.definition.works).some((w) => w.prompt.parts.some((p) => p.kind === kind))
 /** Which settings a role has. One it has no use for is not drawn. */
@@ -194,7 +221,12 @@ export const withGrant =
   }
 /** Everything the player changed but the model it runs on. */
 export const reset: Edit = (d) => (d.model ? { model: d.model } : {})
-export const isChanged = (r: ResolvedAgent): boolean => Object.keys(r.delta).some((k) => k !== "model")
+/** Whether a control of the role stands off its default: a change that says what the default says is none. */
+export const isChanged = (r: ResolvedAgent): boolean =>
+  !!(r.hat || r.effort || r.userAdditions?.trim() || r.externalMcp.length) ||
+  r.permission !== r.definition.permission ||
+  r.definition.capabilities.some((p) => packOn(r, p) !== (p.enabled !== "optional")) ||
+  r.definition.knowledge.some((k) => r.knowledge[k.id] !== k.defaultMode)
 
 // ───────── Templates on roles ─────────
 const proseOf = (r: ResolvedAgent) => Object.values(r.definition.works).find((w) => w.completion.kind === "prose")

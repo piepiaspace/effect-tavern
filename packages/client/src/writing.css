@@ -306,6 +306,10 @@
   text-overflow: ellipsis;
   user-select: none;
 }
+.policy-stage > .icon {
+  margin-inline-start: auto;
+  color: var(--ink-3);
+}
 @container policy (inline-size >= 24rem) {
   .policy-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));

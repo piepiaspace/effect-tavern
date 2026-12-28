@@ -2,7 +2,8 @@ import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.t
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Show } from "solid-js"
-import { NARRATOR } from "./agents.ts"
+import { roleOfChat } from "./chat-connection.ts"
+import { settingsHere } from "./chat-settings.ts"
 import { chatFailure } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -60,7 +61,7 @@ export const ChatFault = (props: { fault: Fault | ChatFailure; onAnalyze?: (() =
           <button
             class="btn sm"
             type="button"
-            onClick={() => openSettings(to(), to() === "agents" ? NARRATOR : undefined)}
+            onClick={() => openSettings(to(), to() === "agents" ? roleOfChat(settingsHere()) : undefined)}
           >
             {t(to() === "agents" ? "app.chooseModel" : "app.goProviders")}
           </button>

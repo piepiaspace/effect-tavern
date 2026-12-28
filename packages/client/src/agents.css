@@ -88,7 +88,7 @@
   margin-top: auto;
   font-weight: 600;
 }
-.agent-poster-follow {
+:is(.agent-poster-card, .agent-poster-steps, .agent-poster-follow) {
   color: var(--ink-3);
   font-size: var(--text-footnote);
 }
@@ -275,6 +275,10 @@ section.agent-part {
 .agent-tokens li[data-part="builtin"]::before {
   background: var(--ink);
 }
+.token-bar > [data-part="hat"],
+.agent-tokens li[data-part="hat"]::before {
+  background: var(--crest-brick);
+}
 .token-bar > [data-part="knowledge"],
 .agent-tokens li[data-part="knowledge"]::before {
   background: var(--crest-ochre);
@@ -318,6 +322,11 @@ section.agent-part {
     white-space: pre-line;
     overflow-wrap: anywhere;
   }
+}
+.agent-steps {
+  margin-inline-start: auto;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
 }
 .agent-page {
   flex-wrap: nowrap;

@@ -474,12 +474,15 @@ export const Providers = (props: Pane) => {
         {/* keyed by id: another provider is a fresh detail (key, probe, search, drawer start over), a save is not */}
         <Show
           when={!onDecision()}
-          fallback={<DecisionDetail onBack={props.onBack} onVault={() => openVault(undefined)} />}
+          fallback={
+            <DecisionDetail backLabel={props.backLabel} onBack={props.onBack} onVault={() => openVault(undefined)} />
+          }
         >
           <Show when={current()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
             {(id) => (
               <ProviderDetail
                 id={id}
+                backLabel={props.backLabel}
                 onBack={props.onBack}
                 onVault={() => openVault(id)}
                 isEnabled={isEnabled}
@@ -509,7 +512,7 @@ const without = (c: DecisionConfig, k: "url" | "secret" | "proxy"): DecisionConf
 /** The decision model's connection (provider decision.ts): which service, its key from the vault, the model id, the
  *  address and proxy, and one real request to test it. Every edit is one write of the whole config; nothing is saved
  *  until the first edit. A custom proxy is saved once its address is typed. */
-const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
+const DecisionDetail = (props: { backLabel: string | undefined; onBack: () => void; onVault: () => void }) => {
   const saved = read(decision)
   const vault = read(secrets)
   const config = () => saved() ?? BLANK
@@ -570,7 +573,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   return (
     <>
       <header class="detail-header">
-        <ToList onBack={props.onBack} />
+        <ToList label={props.backLabel} onBack={props.onBack} />
         <h2>{t("decision.title")}</h2>
       </header>
       <div class="detail-scroll scroller">
@@ -681,6 +684,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
 
 const ProviderDetail = (props: {
   id: string
+  backLabel: string | undefined
   onBack: () => void
   onVault: () => void
   isEnabled: (p: Provider) => boolean
@@ -767,7 +771,7 @@ const ProviderDetail = (props: {
       {(x) => (
         <>
           <header class="detail-header">
-            <ToList onBack={props.onBack} />
+            <ToList label={props.backLabel} onBack={props.onBack} />
             <Name
               record={x().id}
               value={x().name}

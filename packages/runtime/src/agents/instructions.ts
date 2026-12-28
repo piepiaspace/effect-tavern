@@ -10,6 +10,8 @@ import type { ResolvedAgent } from "./resolve.ts"
 
 export interface InstructionProjection {
   readonly builtin: string
+  /** The worn Hat's fixed text; empty with none. */
+  readonly hat: string
   readonly knowledge: string
   /** Unmodified editor text. Only the final prompt includes the delimiters. */
   readonly additions: string
@@ -103,6 +105,7 @@ export const instructionsOf = (role: ResolvedAgent, layout: PromptLayout, hat?: 
   const told = (of: "knowledge" | "additions") => layoutText(layout.filter((p) => p.kind === "text" && p.of === of))
   return {
     builtin: layoutText(layout.filter((p) => p.kind === "slot" || p.of === "builtin")),
+    hat: "",
     knowledge: told("knowledge"),
     additions: layout.some((p) => p.kind === "text" && p.of === "additions") ? (role.userAdditions ?? "") : "",
     hat: layoutText(

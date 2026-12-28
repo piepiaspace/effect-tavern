@@ -294,8 +294,13 @@ export const SearchField = (props: {
 )
 
 /** The phone's way from a detail back to its list (hidden on desktop, where both show). */
-export const ToList = (props: { onBack: () => void }) => (
-  <button type="button" class="icon back-pane" aria-label={t("controls.backToList")} onClick={() => props.onBack()}>
+export const ToList = (props: { label?: string | undefined; onBack: () => void }) => (
+  <button
+    type="button"
+    class="icon back-pane"
+    aria-label={props.label ?? t("controls.backToList")}
+    onClick={() => props.onBack()}
+  >
     <Back />
   </button>
 )
@@ -305,6 +310,8 @@ export interface Pane {
   picked: string | undefined
   onPick: (id: string) => void
   onBack: () => void
+  /** What the way back is called where it does not lead to the list. */
+  readonly backLabel?: string | undefined
 }
 
 // ───────── Shells ─────────

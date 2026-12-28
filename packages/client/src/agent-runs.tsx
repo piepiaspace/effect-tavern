@@ -14,6 +14,7 @@ import {
   notesOn,
   optionalPacks,
   packOn,
+  packSteps,
   PACKS,
   type Permission,
   roleConflicts,
@@ -183,6 +184,9 @@ export const AgentRuns = (props: { role: ResolvedAgent }) => {
                   <div class="general-pref-row">
                     <div class="general-pref-line">
                       <span class="text-body">{label()}</span>
+                      <Show when={packSteps(props.role, pack())}>
+                        {(n) => <span class="agent-steps tabular-nums">{t("agents.steps", { n: n() })}</span>}
+                      </Show>
                       <Switch
                         label={label()}
                         on={packOn(props.role, pack())}

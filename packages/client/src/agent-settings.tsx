@@ -8,7 +8,18 @@ import { AgentCrest } from "./agent-crests.tsx"
 import { AgentOverview } from "./agent-overview.tsx"
 import { AgentPrompt } from "./agent-prompt.tsx"
 import { AgentRuns } from "./agent-runs.tsx"
-import { isBuiltin, isChanged, reset, roleAbout, roleConflicts, roleName, roleOf } from "./agents.ts"
+import {
+  cardOf,
+  demandsOf,
+  isBuiltin,
+  isChanged,
+  reset,
+  roleAbout,
+  roleConflicts,
+  roleLabel,
+  roleName,
+  roleOf,
+} from "./agents.ts"
 import { read } from "./bridge.ts"
 import { ask, blurField, type Pane, ToList } from "./controls.tsx"
 import { t } from "./i18n.ts"
@@ -22,7 +33,12 @@ import { putAgent } from "./agent-wire.ts"
 export const Agents = (props: Pane) => {
   const roles = read(agents)
   const builtin = createMemo(() => roles().filter(isBuiltin))
-  const carded = createMemo(() => roles().filter((r) => !isBuiltin(r)))
+  /** The roles the cards brought, under the card each came with. */
+  const carded = createMemo(() => {
+    const cards = new Map<string, ResolvedAgent[]>()
+    for (const r of roles()) if (!isBuiltin(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
+    return [...cards]
+  })
   const current = () => roleOf(roles(), props.picked)
   const pick = (id: string) => (blurField(), props.onPick(id))
   return (
@@ -39,10 +55,14 @@ export const Agents = (props: Pane) => {
             <span class="p-name">{t("agents.all")}</span>
           </button>
           <Roster roles={builtin()} picked={current()?.definition.id} onPick={pick} />
-          <Show when={carded().length}>
-            <h4 class="agent-group">{t("agents.carded")}</h4>
-            <Roster roles={carded()} picked={current()?.definition.id} onPick={pick} />
-          </Show>
+          <For each={carded()} keyed={([card]) => card}>
+            {(group) => (
+              <>
+                <h4 class="agent-group truncate">{cardOf(group()[1][0])}</h4>
+                <Roster roles={group()[1]} picked={current()?.definition.id} onPick={pick} />
+              </>
+            )}
+          </For>
         </div>
       </aside>
       <section class="detail-card" aria-label={t(current() ? "agents.detail" : "agents.all")}>
@@ -55,6 +75,9 @@ export const Agents = (props: Pane) => {
   )
 }
 
+/** A card's roles share all of their id but their own name in it. */
+const cardKey = (r: ResolvedAgent) => r.definition.id.slice(0, r.definition.id.lastIndexOf(":"))
+
 const Roster = (props: {
   roles: readonly ResolvedAgent[]
   picked: string | undefined
@@ -66,7 +89,10 @@ const Roster = (props: {
     <For each={props.roles} keyed={(r) => r.definition.id}>
       {(role) => {
         const id = () => role().definition.id
-        const faulty = () => !!stalePair(list(), role().model) || roleConflicts(list(), hatList(), role()).length > 0
+        const faulty = () =>
+          !!stalePair(list(), role().model) ||
+          demandsOf(list(), role()).some((d) => d.needed && d.met === false) ||
+          roleConflicts(list(), hatList(), role()).length > 0
         return (
           <button
             type="button"
@@ -93,7 +119,7 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
   const restore = () => {
     const at = id()
     const undo = () => void putAgent(at, reset).catch(() => notify.error(t("common.saveFailed")))
-    ask(t("agents.confirmReset", { name: roleName(props.role) }), undo, "agents.reset")
+    ask(t("agents.confirmReset", { name: roleLabel(props.role) }), undo, "agents.reset")
   }
   return (
     <>
@@ -104,7 +130,9 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
         </span>
         <div class="flex flex-col min-w-0">
           <h2 class="truncate">{roleName(props.role)}</h2>
-          <span class="text-footnote text-ink-3 truncate">{roleAbout(props.role)}</span>
+          <span class="text-footnote text-ink-3 truncate">
+            {[cardOf(props.role), roleAbout(props.role)].filter(Boolean).join(" · ")}
+          </span>
         </div>
         <span class="spacer" />
         <Show when={isChanged(props.role)}>

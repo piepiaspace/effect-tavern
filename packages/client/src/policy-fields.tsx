@@ -6,12 +6,14 @@ import {
   type PipelineStage,
   type StandingPlan,
 } from "@effect-tavern/runtime/src/plan.ts"
-import { createMemo, For } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { pendingTable } from "./pending.ts"
 import { setStoryPolicy } from "./wire.ts"
 import { Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
+import { Restore } from "./icons.tsx"
+import { Tip } from "./tooltip.tsx"
 
 /** All policy controls edit the same whole declaration, including picks still in flight. */
 const pendingPolicies = pendingTable<PipelinePolicy | null>()
@@ -32,20 +34,10 @@ const runs = (state: boolean | FrozenStageState): boolean => state !== false && 
 export const narrates = (baseline?: PipelinePolicy, policy?: PipelinePolicy | null): boolean =>
   runs(resolvePolicy({ card: baseline, story: policy }).stages.narrate)
 
-/** Picking the underlying card and active knot value (or the default in the workshop) releases just that stage. */
-const policyWith = (
-  policy: PipelinePolicy | null | undefined,
-  stage: PipelineStage,
-  value: boolean,
-  baseline?: PipelinePolicy,
-): PipelinePolicy | undefined => {
-  const next = { ...policy }
-  delete next[stage]
-  const inherited = resolvePolicy({ card: baseline, story: next })
-  // An undeclared lookup idles without narration. Turning it on there explicitly requests recall.
-  const explicit = stage === "lookup" && inherited.from.lookup === "default" && !runs(inherited.stages.narrate)
-  if (explicit || runs(inherited.stages[stage]) !== value) return { ...next, [stage]: value }
-  return Object.keys(next).length ? next : undefined
+/** The declaration with one stage taken out, back to what it inherits; none left is no declaration. */
+const released = (policy: PipelinePolicy | null | undefined, stage: PipelineStage): PipelinePolicy | undefined => {
+  const { [stage]: _, ...rest } = policy ?? {}
+  return Object.keys(rest).length ? rest : undefined
 }
 
 export const PolicyRows = (props: {
@@ -68,16 +60,23 @@ export const PolicyRows = (props: {
     }
     // idling by default reads as off, so one press asks for it; wanted without what it works on, a stage stays on
     const on = () => runs(policy().stages[stage]) && from() !== "unasked"
+    // a declaration that says what it would inherit is one still: a polish asked for by name runs where the default idles
+    const declared = () => props.policy?.[stage] !== undefined
     return (
       <li class="policy-stage" data-from={from()} data-runs={String(on())}>
         <span class={["policy-stage-label", at() ? "text-warn" : on() ? "text-ink" : "text-ink-2"]}>
           {t(`policy.${stage}`)}
         </span>
-        <Switch
-          label={label()}
-          on={on()}
-          onFlip={() => props.onPick(policyWith(props.policy, stage, !on(), props.baseline))}
-        />
+        <Show when={declared()}>
+          <Tip
+            class="icon sm"
+            label={`${label()} · ${t("policy.release")}`}
+            onClick={() => props.onPick(released(props.policy, stage))}
+          >
+            <Restore />
+          </Tip>
+        </Show>
+        <Switch label={label()} on={on()} onFlip={() => props.onPick({ ...props.policy, [stage]: !on() })} />
       </li>
     )
   }
