@@ -1,4 +1,5 @@
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
+import { replaceKnownSecretsInJson } from "@effect-tavern/provider/src/redact.ts"
 import {
   ExternalMcpId,
   ExternalMcpTool,
@@ -44,16 +45,8 @@ const problem = ({ reason: r }: McpClientError): typeof ExternalMcpProblemCode.T
   return "not-mcp"
 }
 const failure = (code: string, message = code) => ({ code, message })
-const redact = (value: Schema.Json, secret: string | undefined): Schema.Json => {
-  if (!secret) return value
-  if (typeof value === "string") return value.replaceAll(secret, "[secret]")
-  if (Array.isArray(value)) return value.map((v) => redact(v, secret))
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k.replaceAll(secret, "[secret]"), redact(v, secret)]),
-    )
-  return value
-}
+const redact = (value: Schema.Json, secret: string | undefined): Schema.Json =>
+  replaceKnownSecretsInJson(value, [secret])
 
 export type MediaOwner = { readonly story: () => StoryId | undefined }
 type Mount = { readonly serverId: ExternalMcpId; readonly tools: readonly string[] }

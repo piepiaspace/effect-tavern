@@ -127,12 +127,26 @@ it.effect("on SQLite: a write that lost to another one in between lands nothing"
   }),
 )
 
-it.effect("on SQLite: a provider's key, headers and proxy are not on the face, and a write keeps them", () =>
+it.effect("on SQLite: a provider's endpoints, key, headers and proxy are not on the face, and a write keeps them", () =>
   Effect.gen(function* () {
     seed()
     const p = yield* ports.targets.read({ kind: "provider", id: VENDOR.id })
     assert.doesNotMatch(JSON.stringify(p), /vault-7|sk-live|authorization"\s*:\s*"/)
-    assert.deepEqual(p!.facts, { hasKey: true, headerNames: ["authorization"], proxy: "install" })
+    assert.equal("endpoints" in (p!.value as Record<string, unknown>), false)
+    assert.deepEqual(p!.facts, {
+      hasKey: true,
+      headerNames: ["authorization"],
+      proxy: "install",
+      defaultFormat: "anthropic",
+      endpoints: {
+        anthropic: {
+          url: "https://relay.example/v1",
+          request: "https://relay.example/v1/messages",
+          models: "https://relay.example/v1/models",
+        },
+      },
+      modelFormats: { main: "anthropic", spare: "anthropic" },
+    })
     yield* applyWrite("config.apply", owner, {
       target: { kind: "provider", id: VENDOR.id },
       revision: snapshotHash(p!.value),
@@ -140,7 +154,10 @@ it.effect("on SQLite: a provider's key, headers and proxy are not on the face, a
       summary: "Name the relay",
     })
     const stored = data.providers.get(VENDOR.id)!
-    assert.deepEqual([stored.name, stored.secret, stored.headers], ["Vendor relay", VENDOR.secret, VENDOR.headers])
+    assert.deepEqual(
+      [stored.name, stored.endpoints, stored.secret, stored.headers],
+      ["Vendor relay", VENDOR.endpoints, VENDOR.secret, VENDOR.headers],
+    )
     const touching = yield* Effect.flip(
       applyWrite("config.apply", owner, {
         target: { kind: "provider", id: VENDOR.id },

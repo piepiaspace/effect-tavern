@@ -28,7 +28,7 @@ import { compact, storageStats, stripAttachments } from "./sqlite-storage.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
 import { targetGoneSteps, writeStore } from "./sqlite-writes.ts"
-import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
+import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
 /** Open the SQLite store after its host has claimed the file. A library stamped by a newer program (`user_version` past
@@ -103,7 +103,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             json?: string
           } | null
           const stored = current && { ...JSON.parse(current.json!), id, name: current.name }
-          if (!stored || revisionHash(stored) !== rev)
+          if (!stored || (revisionHash(stored) !== rev && revisionHash(normalizedAsset("provider", stored)) !== rev))
             throw new Refused({
               code: "asset-changed",
               message: `provider ${id} has changed since it was read`,

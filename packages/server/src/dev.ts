@@ -93,7 +93,11 @@ const live = async () => {
   return (_phase: string, onExchange?: CompileOptions["onExchange"]) =>
     bind(
       { ...conn, effort: "low" },
-      { onExchange, fetch: (input, init) => outbound(input, init, conn.proxy ?? data.network.read() ?? undefined) },
+      {
+        onExchange,
+        fetch: (input, init) => outbound(input, init, conn.proxy ?? data.network.read() ?? undefined),
+        secrets: () => data.secrets.list().map((s) => s.value),
+      },
     )
 }
 const scripted = Bun.env["MODEL"] === "fake"

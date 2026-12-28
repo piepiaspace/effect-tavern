@@ -217,11 +217,11 @@ test("an incident from a chat's own failed turn binds one chat to it, on the con
       assert.deepEqual([grant.source, grant.conversationId, grant.nodeId, grant.phase], ["chat", source, node, "chat"])
       const { request, route, hat: worn } = grant.frozenEvidence
       assert.deepEqual([route?.provider, route?.model, route?.host], ["relay", "some-model", relay.url.host])
+      assert.equal(route?.url, `${relay.url.origin}/v1/tenant/chat/completions`)
       assert.deepEqual([worn?.name, worn?.slots], ["素帽", ["narrate.head"]])
       assert.deepEqual([request.phase, request.upstream?.status, request.wrap], ["chat", 400, false])
       const evidence = JSON.stringify(grant)
-      for (const kept of [SECRET_LINE, "HAT WORDS", KEY, "zzzz", "</system>", "/v1/tenant"])
-        assert.ok(!evidence.includes(kept), kept)
+      for (const kept of [SECRET_LINE, "HAT WORDS", KEY, "zzzz", "</system>"]) assert.ok(!evidence.includes(kept), kept)
 
       const run = sse(
         await post(`${base}/chats/${chat.id}/commands`, { kind: "send", input: { text: "为什么失败？" } }),

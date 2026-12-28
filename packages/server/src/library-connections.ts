@@ -8,7 +8,9 @@ import {
   capabilities,
   connection,
   ConnectionError,
+  headerSecrets,
   probeDecision,
+  replaceKnownSecrets,
   type CompileOptions,
   type DecisionConfig,
   type BoundDecision,
@@ -40,7 +42,7 @@ import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema } from "effect"
 import { decodeStoredHat } from "./checkpoint.ts"
-import { decisionConnection, modelEntry } from "./connections.ts"
+import { decisionConnection, modelEntry, providerForFormatTest } from "./connections.ts"
 import type { Data } from "./data.ts"
 import { InvalidRequest } from "./errors.ts"
 import { outbound } from "./proxy-host.ts"
@@ -68,6 +70,19 @@ export const connections = ({
     const value = data.network.read() ?? undefined
     networkCache = { version, value }
     return value
+  }
+  let secretCache: { version: number; values: readonly string[] } | undefined
+  /** All vault secrets and sensitive custom header values, cached per `configVersion` for outbound body redaction. */
+  const vaultSecrets = (): readonly string[] => {
+    const version = data.configVersion()
+    if (secretCache && secretCache.version === version) return secretCache.values
+    const values = [
+      ...data.secrets.list().map((s) => s.value),
+      ...data.providers.list().flatMap((p) => headerSecrets(p.headers)),
+      ...headerSecrets(decision()?.headers),
+    ]
+    secretCache = { version, values }
+    return values
   }
   /** The fetch a connection goes out through: its own proxy, else the install's (proxy-host.ts). */
   const network =
@@ -105,7 +120,7 @@ export const connections = ({
   const roles = agentLibrary(data, sandbox, takesTools, hat)
   const { agents, roleFor, roster } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
-    decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
+    decisionConnection(config, secretOf(config.secret), { fetch: network(config), secrets: vaultSecrets, ...options })
   /** A pair as the session runs it: the flattened connection, bound. `session`: the conversation a story's calls name
    *  upstream (provider connection.ts `SESSION_HEADER`). */
   const resolve = (pair: Pair, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
@@ -114,6 +129,7 @@ export const connections = ({
     const bound = bind(conn, {
       onExchange,
       fetch: network(conn),
+      secrets: vaultSecrets,
       ...(session !== undefined && { session }),
     })
     return { ...bound, provider: pair.provider }
@@ -250,15 +266,17 @@ export const connections = ({
       }
     }
     const { url: sent, method, status, ms } = trace ?? { url, method: "GET", status: 0, ms: 0 }
+    const secrets = vaultSecrets()
+    const clean = (s: string) => mask(replaceKnownSecrets(s, secrets))
     return {
       formats,
-      url: sent,
+      url: clean(sent),
       method,
       status,
       ms,
       ok: error === undefined,
-      ...(code && { code }),
-      ...(error !== undefined && { error }),
+      ...(code && { code: clean(code) }),
+      ...(error !== undefined && { error: clean(error) }),
     }
   }
   /** The format a listed model goes under, when the listing says it is not on the provider's default protocol and an
@@ -390,21 +408,47 @@ export const connections = ({
        *  configuration: no key, no endpoint, a bad URL). With a model, one single-shot `utilityText` request for a
        *  short answer using the model's format and lowest safe reasoning effort (no ceiling beyond the entry's own).
        *  Without, the listing from every endpoint the provider has: one request per distinct listing URL (two formats
-       *  on one address share a probe, sent under the default format's auth), the default's first. */
-      test: async (id: string, model?: string): Promise<Probe[]> => {
+       *  on one address share a probe, sent under the default format's auth), the default's first. Optional `format` /
+       *  `endpoint` test a different wire protocol on one of the provider's saved endpoints without accepting any
+       *  caller-supplied URL. */
+      test: async (
+        id: string,
+        model?: string,
+        options?: { readonly format?: Format; readonly endpoint?: Format },
+      ): Promise<Probe[]> => {
         const p = providerOf(id)
+        const probeModel = (c: Connection) =>
+          probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
+            const failed = await Effect.runPromise(
+              utilityText(
+                bind(c, { onTrace, fetch: network(c), secrets: vaultSecrets }),
+                [{ role: "user", content: "Hi" }],
+                { name: "probe" },
+              ).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
+            )
+            if (failed) throw failed
+          })
+        if (options?.format !== undefined || options?.endpoint !== undefined) {
+          const { provider: testProvider, format: targetFormat } = providerForFormatTest(p, model, options)
+          if (model !== undefined) {
+            const entry = p.models.find((m) => m.id === model)
+            const c = connection(
+              testProvider,
+              entry ? { ...entry, format: targetFormat } : { id: ModelId.make(model), format: targetFormat },
+              secretOf(p.secret),
+            )
+            return [await probeModel(c)]
+          }
+          const c = connection(testProvider, { id: ModelId.make(""), format: targetFormat }, secretOf(p.secret))
+          return [
+            await probed([targetFormat], plan(c.format, c.endpoint).models, (onTrace) =>
+              listModels(c, { onTrace, fetch: network(c) }),
+            ),
+          ]
+        }
         if (model !== undefined) {
           const c = probe(id, p.models.find((m) => m.id === model) ?? { id: ModelId.make(model) })
-          return [
-            await probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
-              const failed = await Effect.runPromise(
-                utilityText(bind(c, { onTrace, fetch: network(c) }), [{ role: "user", content: "Hi" }], {
-                  name: "probe",
-                }).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
-              )
-              if (failed) throw failed
-            }),
-          ]
+          return [await probeModel(c)]
         }
         return Promise.all(
           listings(id).map((g) =>

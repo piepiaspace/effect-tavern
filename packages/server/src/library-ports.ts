@@ -3,6 +3,7 @@
 // an opening or simulated scene would send as the Prompt Tree previews it (library-preview.ts); the settings and assets as the
 // targets of a write, their receipts and the card drafts (sqlite-writes.ts), a card's write through the shelf so its
 // prepared form follows. No port reads a secret.
+import { ConnectionError, type Format, type Probe } from "@effect-tavern/provider"
 import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
@@ -18,10 +19,16 @@ import { Refused, type Shelf } from "./shelf.ts"
 import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
 
 type RoleProblems = (...args: Parameters<WritePorts["roleProblems"]>) => readonly string[]
+type TestProvider = (
+  id: string,
+  model?: string,
+  options?: { readonly format?: Format; readonly endpoint?: Format },
+) => Promise<Probe[]>
 const writePorts = (
   store: WriteStore,
   cards: Pick<Shelf, "catalogWrite" | "media">,
   roleProblems: RoleProblems,
+  testProvider?: TestProvider,
 ): WritePorts => {
   const refused = (target: Parameters<WriteStore["read"]>[0]) => {
     const now = store.read(target)
@@ -30,6 +37,23 @@ const writePorts = (
   return {
     mediaPaths: (id) => Effect.sync(() => cards.media(CardId.make(id)).map((m) => m.path)),
     roleProblems: (id, delta) => Effect.sync(() => roleProblems(id, delta)),
+    ...(testProvider && {
+      testProvider: ({ provider, model, format, endpoint }) =>
+        Effect.tryPromise({
+          try: () =>
+            testProvider(
+              provider,
+              model,
+              format !== undefined || endpoint !== undefined ? { format, endpoint } : undefined,
+            ),
+          catch: (e) =>
+            new CapabilityError({
+              capability: "config",
+              code: e instanceof ConnectionError ? "rejected" : "model-fault",
+              message: `config.testProvider: ${e instanceof Error ? e.message : String(e)}`,
+            }),
+        }),
+    }),
     targets: {
       read: (t) => Effect.sync(() => store.read(t)?.state),
       list: (kind) => Effect.sync(() => store.list(kind)),
@@ -77,6 +101,7 @@ export const catalogPorts = (
   writes: WriteStore,
   preview: (request: unknown) => PreviewNarrateResult,
   roleProblems: RoleProblems,
+  testProvider?: TestProvider,
 ): OpPorts => ({
   cards: {
     list: () => Effect.sync(() => cards.index()),
@@ -113,5 +138,5 @@ export const catalogPorts = (
         }
       }),
   },
-  writes: writePorts(writes, cards, roleProblems),
+  writes: writePorts(writes, cards, roleProblems, testProvider),
 })
