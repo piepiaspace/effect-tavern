@@ -961,3 +961,13 @@ test("bind attaches connection id and spyGenerate preserves outputTokens.reasoni
   assert.equal(res._tag, "Failure")
   assert.equal(res.failure.usage?.reasoning, 11)
 })
+
+test("a request's total clock ends a stream that keeps talking, and a stream inside it is untouched", async () => {
+  const model = fake(() => ({ text: "The rain goes on. ".repeat(10), delay: 10 }))
+  await assert.rejects(runStream(model, { timeout: { totalMs: 60 } }), /total timeout after 60ms/)
+  assert.match((await runStream(model, { timeout: { totalMs: 5_000 } })).reply.text, /^The rain/)
+  const hung = fake(
+    (o) => new Promise((_, reject) => o.abortSignal!.addEventListener("abort", () => reject(new Error("aborted")))),
+  )
+  await assert.rejects(Effect.runPromise(text(hung, msgs, { timeout: { totalMs: 20 } })), /request timeout after 20ms/)
+})

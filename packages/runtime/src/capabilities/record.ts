@@ -140,6 +140,7 @@ export const recordDocument = (input: RecordInput, codeMode = false, capabilitie
                 capabilities,
               )
             : undefined,
+          clone: codeMode && capabilities?.has("state") !== false,
           agent: true,
         })
       : recordAsk({ state, schema, prose }),

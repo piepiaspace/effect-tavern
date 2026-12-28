@@ -245,8 +245,54 @@ it("a companion is refused for what no product request could honour", () => {
   assert.throws(() => decodeCard(of(parts({ kind: "delivery" }))), /has no delivery/)
   assert.throws(() => decodeCard(of({ prompt: { parts: [input("scene")] } })), /never asks/)
   assert.throws(() => decodeCard({ ...chat, agents: [{ ...arbiter, works: { rule: product } }] }), /cannot do "rule"/)
+  const required = arbiter.capabilities.map((pack) => ({ ...pack, enabled: "required" }))
+  assert.throws(
+    () => decodeCard(of({}, { capabilities: required })),
+    /cannot require its pack "look": the player decides/,
+  )
   assert.ok(decodeCard(of({})))
 })
+
+// A thinking model's reasoning counts against the limit, so the loop's own defaults never become one.
+it.effect("a request carries an output limit only when its work declares one, alone or inside a loop", () =>
+  Effect.forEach(
+    [undefined, 777].flatMap((outputTokens) => [false, true].map((loop) => ({ outputTokens, loop }))),
+    ({ outputTokens, loop }) =>
+      Effect.gen(function* () {
+        const budget = outputTokens ? { outputTokens } : {}
+        const p = play({
+          card: { state, pipeline: { ...quiet, record: true } },
+          agents: { [NARRATOR]: { packs: { narrate: loop } } },
+          definitions: BUILTIN_AGENTS.map((d) => ({
+            ...d,
+            works: Object.fromEntries(Object.entries(d.works).map(([work, c]) => [work, { ...c, budget }])),
+          })),
+        })
+        const turn = yield* p.perform({ kind: "advance", input: { text: "The sail tore." } })
+        assert.equal(turn.frozenPlan?.narrate, loop ? "agent" : "direct")
+        assert.equal(turn.frozenPlan?.record, "agent")
+        assert.ok(p.sent.length >= 2)
+        assert.deepEqual([...new Set(p.sent.map((o) => o.maxOutputTokens))], [outputTokens])
+      }),
+    { discard: true },
+  ),
+)
+
+it.live("a role's time limit covers the whole of a streamed request, not the wait for its first word", () =>
+  Effect.gen(function* () {
+    const p = play({
+      definitions: BUILTIN_AGENTS.map((d) =>
+        d.id === NARRATOR
+          ? { ...d, works: { ...d.works, narrate: { ...d.works.narrate, budget: { activeMs: 60 } } } }
+          : d,
+      ),
+      reply: () => ({ text: "The rain goes on. ".repeat(20), delay: 10 }),
+    })
+    const turn = yield* p.perform({ kind: "advance", input: { text: "On." } })
+    assert.equal(turn.proseStatus, "truncated")
+    assert.ok(textOf(turn.reply).length < 360)
+  }),
+)
 
 it.effect("a companion's product runs in the form its turn froze, and is compiled offline as it was asked", () =>
   Effect.gen(function* () {

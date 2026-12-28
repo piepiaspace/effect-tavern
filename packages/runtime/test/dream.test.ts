@@ -642,23 +642,23 @@ test("the full host declaration keeps all five namespaces in order; a dream's na
     /namespace notes \{/,
     /function decide\(/,
   ]
-  const where = order.map((re) => at(hostApi("lookup"), re))
+  const where = order.map((re) => at(hostApi("lookup")!, re))
   assert.ok(where.every((i) => i > 0))
   assert.deepEqual(
     where,
     [...where].sort((x, y) => x - y),
   )
-  assert.match(hostApi("lookup"), /^declare namespace host \{\n[\s\S]*\n\}$/)
-  assert.match(hostApi("dream"), /^declare namespace host \{\n[\s\S]*\n\}$/)
+  assert.match(hostApi("lookup")!, /^declare namespace host \{\n[\s\S]*\n\}$/)
+  assert.match(hostApi("dream")!, /^declare namespace host \{\n[\s\S]*\n\}$/)
   const dream = [/namespace state \{/, /namespace history \{/, /namespace notes \{/].map((re) =>
-    at(hostApi("dream"), re),
+    at(hostApi("dream")!, re),
   )
   assert.ok(dream.every((i) => i > 0))
   assert.deepEqual(
     dream,
     [...dream].sort((x, y) => x - y),
   )
-  assert.doesNotMatch(hostApi("dream"), /namespace lore|decide/)
+  assert.doesNotMatch(hostApi("dream")!, /namespace lore|decide/)
 })
 
 // --- keepNotes: in the sandbox, or by what it is shown
@@ -1129,7 +1129,7 @@ test("lookup can read dormant notes in the sandbox and commit recallNotes", asyn
 test("dream directories describe whether every key is listed", () => {
   for (const count of [0, 64, 65]) {
     const { notes } = notesOf(Array.from({ length: count }, (_, i) => [`人物/${i}`, "body"] as const))
-    const ref = dreamReference([turn], notes, { hostApi: hostApi("dream") }).join("\n")
+    const ref = dreamReference([turn], notes, { hostApi: hostApi("dream")! }).join("\n")
     assert.ok(ref.includes(`<notes count="${count}" complete="${count <= 64}"`))
     assert.equal(ref.includes("人物/63 —"), count === 64)
     assert.ok(dreamReference([turn], notes).join("\n").includes(`<notes count="${count}" complete="true"`))

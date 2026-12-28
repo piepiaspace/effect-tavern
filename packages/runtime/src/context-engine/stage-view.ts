@@ -63,6 +63,8 @@ export type TurnSettler = (prev: Schema.Json, turn: Turn) => { readonly state: S
 export interface StageViewOptions {
   readonly anchorNodeId?: NodeId | null
   readonly anchorPath?: readonly Turn[]
+  /** The turns of `anchorPath` whose text may be read; all of them when absent. State still settles over the path. */
+  readonly transcript?: readonly Turn[]
   readonly evidence?: StoryContextPort
   readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly notes?: Notes
@@ -80,6 +82,7 @@ export const stageView = (opts: StageViewOptions) => {
   const end = anchorNodeId === null ? -1 : path.findIndex((t) => t.id === anchorNodeId)
   if (anchorNodeId !== null && end < 0) throw new RangeError("anchor is not on this branch")
   const anchorPath = path.slice(0, end + 1)
+  const transcript = opts.transcript ?? anchorPath
   const project = compiled?.visibleState ?? ((s: Schema.Json) => s)
   const state = project(opts.state ?? {})
   const initialState = compiled?.initial
@@ -144,7 +147,7 @@ export const stageView = (opts: StageViewOptions) => {
     const limit = Math.max(1, Math.min(10, requested))
     const turnOf = getTurnOf()
     return packRecentTurns(
-      tailModelTranscript(anchorPath, limit).map((e) => {
+      tailModelTranscript(transcript, limit).map((e) => {
         if (e.kind === "interlude")
           return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
         const { node, turn } = turnOf.get(e.nodeId)!
@@ -162,16 +165,17 @@ export const stageView = (opts: StageViewOptions) => {
     )
   }
 
-  const ids = new Set(anchorPath.map((t) => t.id))
+  const ids = new Set(transcript.map((t) => t.id))
   const window = (aroundNodeId: NodeId, options: { before?: number; after?: number; maxBytes?: number } = {}) => {
     if (!ids.has(aroundNodeId)) throw new RangeError(`node #${aroundNodeId} is not on this branch`)
-    return evidence!.readHistoryWindow({ ...options, anchorNodeId, aroundNodeId })
+    const read = evidence!.readHistoryWindow({ ...options, anchorNodeId, aroundNodeId })
+    return { ...read, turns: read.turns.filter((t) => ids.has(t.nodeId)) }
   }
   return {
     anchorNodeId,
     lore: opts.lookup?.snapshot(),
     history:
-      opts.anchorPath && evidence
+      opts.anchorPath && evidence && (!opts.transcript || transcript.length)
         ? {
             recent: recentTurns,
             window,
@@ -185,18 +189,21 @@ export const stageView = (opts: StageViewOptions) => {
               query: string,
               options: { limit?: number; cursor?: string; maxBytes?: number; outsideWindowOnly?: boolean } = {},
             ) => {
-              const result = evidence.searchHistory({ ...options, query, anchorNodeId })
+              const { nextCursor, ...result } = evidence.searchHistory({ ...options, query, anchorNodeId })
+              // hits come newest first: past the oldest readable turn there is nothing more to page to
+              const over = result.hits.some((h) => !ids.has(h.nodeId))
               return {
                 ...result,
+                ...(over ? { truncated: false } : nextCursor !== undefined && { nextCursor }),
                 hits: result.hits.filter(
                   (h) => ids.has(h.nodeId) && !(options.outsideWindowOnly && activeWindowIds?.has(h.nodeId)),
                 ),
               }
             },
             windowInfo: () => ({
-              totalTurns: anchorPath.length,
-              activeFromNodeId: anchorPath.find((t) => activeWindowIds?.has(t.id))?.id ?? null,
-              outsideTurnCount: anchorPath.filter((t) => !activeWindowIds?.has(t.id)).length,
+              totalTurns: transcript.length,
+              activeFromNodeId: transcript.find((t) => activeWindowIds?.has(t.id))?.id ?? null,
+              outsideTurnCount: transcript.filter((t) => !activeWindowIds?.has(t.id)).length,
             }),
           }
         : undefined,

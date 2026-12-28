@@ -132,6 +132,7 @@ export type Ask =
       prose: string
       agent?: boolean
       hostApi?: string
+      clone?: boolean // a script may read the state from the host and commit it whole
     }
 
 /** Shared stage Ask builders for both the live pipeline and offline `card view --stage`. */

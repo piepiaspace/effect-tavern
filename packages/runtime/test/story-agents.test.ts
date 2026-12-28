@@ -7,6 +7,7 @@ import { observeInput } from "../src/capabilities/observation.ts"
 import { decodeCard } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
 import { hostApi } from "../src/context-engine/prompts.ts"
+import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { storyExecution } from "../src/pipeline/plans.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { stageTools } from "../src/stage-tools/index.ts"
@@ -98,7 +99,7 @@ it("host grants restrict native probes, QuickJS bridges, sync state and the adve
   assert.ok(host.tools["history.search"])
   assert.ok(Object.keys(host.tools).every((k) => k.startsWith("history.")))
   assert.deepEqual(Object.keys(stageTools("lookup", view, capabilities)).sort(), ["history_read", "history_search"])
-  const api = hostApi("lookup", { state: true, history: true, notes: true }, capabilities)
+  const api = hostApi("lookup", { state: true, history: true, notes: true }, capabilities)!
   assert.match(api, /history/)
   assert.doesNotMatch(api, /host\.(?:state|lore|notes|decide)/)
 })
@@ -187,4 +188,50 @@ it.effect("a stateless card skips even the record model binding", () =>
     assert.equal(turn.record, undefined)
     assert.ok(!bound.includes("record"))
   }),
+)
+
+it.effect("a Record script is told of the state, and may commit it, only where the state is mounted", () =>
+  Effect.forEach(
+    [["sandbox"], ["sandbox", "history"], ["sandbox", "state"]] as const,
+    (kinds) =>
+      Effect.gen(function* () {
+        const requests: { prompt: string; script: string }[] = []
+        const session = makeSession({
+          card: { ...chat, state, pipeline: { record: true, offstage: false } },
+          rows: () => ({}),
+          runCodeModeEffect: bunRunCodeModeEffect,
+          agents: () =>
+            resolveAgents(
+              {},
+              BUILTIN_AGENTS.map((d) =>
+                d.id === worldkeeper.id
+                  ? {
+                      ...d,
+                      capabilities: d.capabilities.map((pack) =>
+                        pack.id === "settlement" ? { ...pack, capabilities: kinds.map((kind) => ({ kind })) } : pack,
+                      ),
+                    }
+                  : d,
+              ),
+            ),
+          model: () =>
+            fake((o) => {
+              requests.push({
+                prompt: o.prompt.map(fakeText).join("\n"),
+                script: JSON.stringify(o.tools?.find((x) => x.name === "code_run")),
+              })
+              return { text: "", toolCalls: [{ name: "commit", input: { state: { sail: "torn" } } }] }
+            }),
+        })
+        const turn = yield* outcome(session.perform({ kind: "advance", prose: "The sail tore." }))
+        assert.equal(turn.stages?.record?.status, "committed")
+        const [{ prompt, script }] = requests
+        const mounted = (kinds as readonly string[]).includes("state")
+        assert.equal(/host\.state\.get/.test(prompt), mounted)
+        assert.equal(/namespace state/.test(prompt), mounted)
+        assert.equal(/<host_api>/.test(prompt), kinds.length > 1)
+        assert.equal(/commit\W+, value|to validate and finish/.test(script), mounted)
+      }),
+    { discard: true },
+  ),
 )

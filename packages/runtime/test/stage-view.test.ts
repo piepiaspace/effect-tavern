@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
+import { createOffstageHost } from "../src/context-engine/host.ts"
+import { publicMaterial } from "../src/context-engine/public-view.ts"
+import { stageTools } from "../src/stage-tools/index.ts"
 import { stageView } from "../src/context-engine/stage-view.ts"
 import { historyOf } from "../src/capabilities/engine.ts"
 import { NodeId } from "../src/ids.ts"
@@ -64,4 +67,39 @@ test("a lookup's candidate scope and deliveries stay local, with no new authorit
   )
   assert.deepEqual(view.peek(["card:door"]), { ok: true, value: { "card:door": "Knock." } })
   assert.equal(stageView({ lookup: contextLookup(resources, []) }).lore!.peek(["card:chart"]).ok, true)
+})
+
+test("a companion's search, read, recent and window all stop at the passage boundary", async () => {
+  const { path, evidence } = historyOf([
+    { id: 3, prose: "Dock at dawn." },
+    { id: 6, prose: "Dock at dusk." },
+    { id: 8, prose: "Dock at noon." },
+    { id: 9, prose: "Dock at midnight." },
+  ])
+  const turns = path.map((t) => (t.id === 8 ? { ...t, boundary: true as const } : t))
+  const view = stageView(publicMaterial({ anchorPath: turns, evidence }, {}))
+  const capabilities = new Set(["history"] as const)
+  const host = createOffstageHost({ view, capabilities }).tools
+  const call = async (name: string, ...args: unknown[]) => {
+    const tool = host[name]
+    assert.ok(typeof tool === "function")
+    return JSON.stringify(await tool(args as never, new AbortController().signal))
+  }
+  const seen = {
+    search: await call("history.search", "dock"),
+    page: await call("history.search", "dock", { limit: 3 }),
+    recent: await call("history.recent", 10),
+    window: await call("history.window", 8, { before: 5, after: 5 }),
+    read: JSON.stringify(view.history!.read([NodeId.make(8), NodeId.make(9)])),
+  }
+  for (const [name, text] of Object.entries(seen)) {
+    assert.match(text, /noon[\s\S]*midnight|midnight[\s\S]*noon/, name)
+    assert.doesNotMatch(text, /dawn|dusk/, name)
+  }
+  assert.doesNotMatch(seen.page, /nextCursor/)
+  assert.throws(() => view.history!.read([NodeId.make(6)]), /not on this branch/)
+  await assert.rejects(call("history.window", 6), /not on this branch/)
+  assert.deepEqual(view.history!.windowInfo(), { totalTurns: 2, activeFromNodeId: null, outsideTurnCount: 2 })
+  assert.deepEqual(Object.keys(stageTools("theater", view, capabilities)).sort(), ["history_read", "history_search"])
+  assert.equal(stageView(publicMaterial({ anchorPath: turns, evidence }, { boundary: true })).history, undefined)
 })

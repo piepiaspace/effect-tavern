@@ -102,12 +102,13 @@ export const dataStageFor =
         }
       const decideUsage = emptyDecideUsage()
       let committed: { readonly value: T } | undefined
+      // a script commits by returning the state it cloned, so only where it is given one
+      const clone = capabilities.has("state") ? s.validateClone : undefined
       if (runCodeModeEffect && capabilities.has("sandbox")) {
         const decided = capabilities.has("decide")
           ? (s.decided ?? (yield* Effect.result(router.decision(s.phase))))
           : "off"
         const decision = decided !== "off" && decided._tag === "Success" ? decided.success : undefined
-        const clone = s.validateClone
         tools.code_run = createRunCodeTool({
           runCodeModeEffect,
           host: () => createOffstageHost({ view, capabilities, decision, decideUsage }),
@@ -132,7 +133,7 @@ export const dataStageFor =
         commitSchema: s.schema,
         validateCommit: validate,
         externalCommitted: () => committed,
-        ...(tools.code_run && s.validateClone && { also: { tool: "code_run", when: isRunCodeCommit } }),
+        ...(tools.code_run && clone && { also: { tool: "code_run", when: isRunCodeCommit } }),
         about: { ...about, extraUsage: () => decideUsageValue(decideUsage) },
       })
     })

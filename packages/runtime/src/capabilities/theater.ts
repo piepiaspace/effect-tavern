@@ -1,4 +1,4 @@
-import { openHandle } from "../agents/index.ts"
+import { isCompanion, openHandle } from "../agents/index.ts"
 import { agentIdOf, decisionAgent, openWork, roleForWork } from "../story-agents.ts"
 import { toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
@@ -38,7 +38,8 @@ export const TheaterInput = Schema.Struct({
 })
 export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
   readonly context: Paths
-  readonly view?: StageView
+  /** What the story lets the role that writes this read, built only when it runs as a loop. */
+  readonly view?: (companion: boolean) => StageView
   /** How the call reports the products it asked (a story's carry where each came from, session.ts `Asked`). */
   readonly asks?: CallAbout["asks"]
 }
@@ -112,13 +113,15 @@ export const executeTheater = (input: TheaterInput) =>
       ...(input.asks && { asks: input.asks }),
       mode,
     }
+    const role = yield* productRole(input, router)
     const { invocation, about: ran } = yield* openWork(router, "product", {
       slot: "record",
       about,
       execution: input.execution,
-      role: yield* productRole(input, router),
+      role,
     })
     const messages = call.document(invocation.execution === "agent")
+    const companion = isCompanion(role)
     const out =
       invocation.execution === "agent"
         ? yield* runCommittedAgentStage({
@@ -129,7 +132,7 @@ export const executeTheater = (input: TheaterInput) =>
             commitSchema: call.schema,
             tools: stageTools(
               "theater",
-              input.view ?? observeInput(input, { state: input.visibleState }),
+              input.view?.(companion) ?? observeInput(input, { state: input.visibleState }, companion),
               invocation.capabilities,
             ),
             validateCommit: (value) => ({ ok: true, value }),

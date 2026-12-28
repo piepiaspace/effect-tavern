@@ -382,7 +382,7 @@ export const object = <S extends ObjectSchema>(
     return Effect.tryPromise({
       try: (outerSignal) => {
         const eff = effectiveOptions(m, o)
-        const limitMs = eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
         return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
           const modelId = modelIdOf(m.model)
           const wired = wireForModel(m, cache.messages)
@@ -622,7 +622,7 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
     Effect.tryPromise({
       try: (outerSignal) => {
         const eff = effectiveOptions(m, o)
-        const limitMs = eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
         return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
           const { modelId, tool, call } = prepareNarrative(m, cache.messages, o, cache.off)
           const spy = tool ? spyGenerate(m.model) : undefined
@@ -662,25 +662,35 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
  *  what `text` would have returned, resolved once `parts` is drained. Interrupting `parts` aborts the request, and the
  *  drain runs on to the `abort` part (drain.ts), which is dropped. */
 export const streamed = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.all([cacheFor(m, messages, o), makeClockWatchdog()]).pipe(
-    Effect.flatMap(([cache, watchdog]) =>
+  Effect.all([cacheFor(m, messages, o), makeClockWatchdog(), makeClockWatchdog()]).pipe(
+    Effect.flatMap(([cache, watchdog, deadline]) =>
       Effect.try({
-        try: () => ({ ...prepareNarrative(m, cache.messages, o, cache.off), eff: effectiveOptions(m, o), watchdog }),
+        try: () => ({
+          ...prepareNarrative(m, cache.messages, o, cache.off),
+          eff: effectiveOptions(m, o),
+          watchdog,
+          deadline,
+        }),
         catch: modelError,
       }),
     ),
-    Effect.map(({ modelId, tool, call, eff, watchdog }) => {
+    Effect.map(({ modelId, tool, call, eff, watchdog, deadline }) => {
       const ac = new AbortController()
       const firstChunkMs = eff.timeout?.firstChunkMs ?? defaultFirstChunkMs(eff.effort)
       const chunkIdleMs = eff.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS
       let timeoutFailure: Error | undefined
-      const arm = (ms: number | undefined, label: string) =>
-        watchdog.arm(ms, () => {
-          timeoutFailure = new Error(`model stream ${label} timeout after ${ms}ms`)
+      const arm = (ms: number | undefined, label: string, clock = watchdog) =>
+        clock.arm(ms, () => {
+          timeoutFailure ??= new Error(`model stream ${label} timeout after ${ms}ms`)
           ac.abort()
         })
+      const clear = () => {
+        watchdog.clear()
+        deadline.clear()
+      }
       // Start only after parts owns the abort finalizer. An interruption can win before the stream opens.
       const start = () => {
+        arm(eff.timeout?.totalMs, "total", deadline)
         arm(firstChunkMs, "first chunk")
         return streamText({
           model: m.model,
@@ -707,7 +717,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
             const emit = (part: Part) => Queue.offerUnsafe(queue, part)
             yield* Effect.addFinalizer(() =>
               Effect.sync(() => {
-                watchdog.clear()
+                clear()
                 m.exchange?.finish(partial)
                 ac.abort()
               }),
@@ -772,7 +782,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                     }
                     if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
                     if (p.type === "finish" || p.type === "abort") {
-                      watchdog.clear()
+                      clear()
                       m.exchange?.finish(partial)
                     }
                     if (p.type === "finish" || p.type === "finish-step") {
@@ -789,12 +799,12 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                     if (p.type !== "abort") emit(p)
                   },
                 })
-                watchdog.clear()
+                clear()
                 if (timeoutFailure)
                   Queue.failCauseUnsafe(queue, Cause.fail(observedError(timeoutFailure, m.exchange, partial)))
                 else if (!failed) Queue.endUnsafe(queue)
               } catch (e) {
-                watchdog.clear()
+                clear()
                 Queue.failCauseUnsafe(queue, Cause.fail(observedError(timeoutFailure ?? e, m.exchange, partial)))
               }
             })

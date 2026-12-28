@@ -12,6 +12,8 @@ export const DEFAULT_REQUEST_MS = 120_000
 export const DEFAULT_REASONING_REQUEST_MS = 300_000
 
 export interface StreamTimeout {
+  /** The whole request, however it is answered; the clocks below still watch a stream within it. */
+  readonly totalMs?: number
   readonly firstChunkMs?: number
   readonly chunkIdleMs?: number
 }

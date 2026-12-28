@@ -18,6 +18,10 @@ export interface ResolvedAgent {
   readonly revision: string
 }
 
+/** A role a card brought with it. What it may read is decided by this origin, never by what its card declares. */
+export const isCompanion = (role: Pick<ResolvedAgent, "definition"> | undefined): boolean =>
+  !!role?.definition.id.startsWith("card:")
+
 /** What a theater's request can put in a companion's prompt (request.ts, the `record` stage). */
 const PRODUCT_SLOTS = ["base", "standing", "reference", "scene", "task"] as const
 
@@ -27,6 +31,11 @@ const checkCompanion = (d: AgentDefinition) => {
     throw new Rejected({ message: `Companion "${d.id}" ${why}` })
   }
   if (d.knowledge.length) refuse("cannot carry handbook pages")
+  for (const pack of d.capabilities)
+    if (pack.enabled === "required")
+      refuse(
+        `cannot require its pack "${pack.id}": the player decides what a card's role may use ("default" or "optional")`,
+      )
   for (const [name, work] of Object.entries(d.works)) {
     if (name !== "product") refuse(`cannot do "${name}": a companion's work is "product"`)
     if (work.completion.kind !== "json") refuse("answers its theater's schema, so its product completes as json")

@@ -450,8 +450,8 @@ test("context lookup keeps excerpts out of catalog and search results", () => {
   assert.doesNotMatch(JSON.stringify(lookup.search("North ledger")), /North ledger records|Dock tax paid/)
   assert.match(lookup.retrievalUnits()[0].excerpt ?? "", /North ledger records/)
   assert.match(lookup.retrievalUnits()[0].sections?.[0].excerpt ?? "", /Dock tax paid/)
-  assert.match(hostApi("lookup"), /judge\?: string/)
-  assert.doesNotMatch(hostApi("lookup"), /excerpt/)
+  assert.match(hostApi("lookup")!, /judge\?: string/)
+  assert.doesNotMatch(hostApi("lookup")!, /excerpt/)
 })
 
 test("slow lookup prompts preserve subject context and the parent judge contract", () => {

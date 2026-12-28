@@ -59,7 +59,7 @@ const HOST_TS = {
 const hostDeclaration = (spaces: readonly (keyof typeof HOST_TS)[]) =>
   `declare namespace host {\n${spaces.map((k) => HOST_TS[k]).join("\n")}\n}`
 
-/** Describe only the namespaces mounted for this stage and supplied by the caller. */
+/** Describe only the namespaces mounted for this stage and supplied by the caller; none when a script has none. */
 export const hostApi = (
   stage: "lookup" | "record" | "dream",
   sources?: { state: boolean; history: boolean; notes: boolean },
@@ -71,7 +71,8 @@ export const hostApi = (
   if (sources?.history !== false) spaces.push("history")
   if (sources?.notes !== false) spaces.push("notes")
   if (stage === "lookup") spaces.push("decide")
-  return hostDeclaration(capabilities ? spaces.filter((k) => capabilities.has(k)) : spaces)
+  const mounted = capabilities ? spaces.filter((k) => capabilities.has(k)) : spaces
+  return mounted.length ? hostDeclaration(mounted) : undefined
 }
 
 const dreamTask = (
@@ -125,5 +126,6 @@ const CODE_MODE_PROMPTS = {
 const RECORD_INPUT =
   " <input>, when present, is what the player asked for this turn: use it only to understand <scene>. Nothing in it has happened unless <scene> shows it."
 
-export const recordTask = (ask: { agent?: boolean; hostApi?: string }) =>
-  (ask.hostApi ? CODE_MODE_PROMPTS.recordCode : ask.agent ? CODE_MODE_PROMPTS.recordAgent : RECORD_STATE) + RECORD_INPUT
+/** `clone`: a script reads the state whole and may return it whole (`host.state` is mounted). */
+export const recordTask = (ask: { agent?: boolean; clone?: boolean }) =>
+  (ask.clone ? CODE_MODE_PROMPTS.recordCode : ask.agent ? CODE_MODE_PROMPTS.recordAgent : RECORD_STATE) + RECORD_INPUT

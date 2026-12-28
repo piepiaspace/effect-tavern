@@ -9,6 +9,7 @@ export const loopBudget = <D extends ToolLoopBudget>(
   ...defaults,
   ...("exploration" in completion && completion.exploration && { maxSteps: completion.exploration.maxSteps }),
   ...(budget.activeMs && { maxActiveComputeMs: budget.activeMs }),
-  ...(budget.outputTokens && { maxTotalOutputTokens: budget.outputTokens }),
+  // each request is held to it as well as their sum. Only a declared one: reasoning counts against a request's limit
+  ...(budget.outputTokens && { maxOutputTokens: budget.outputTokens, maxTotalOutputTokens: budget.outputTokens }),
   ...(budget.identicalToolSteps && { maxIdenticalToolSteps: budget.identicalToolSteps }),
 })

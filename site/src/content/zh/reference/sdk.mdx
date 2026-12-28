@@ -23,7 +23,7 @@ cd packages/sdk && bun run build
 
 - `@effect-tavern/sdk/polish`（默认子路径）使用标准 Promise 与异步迭代器，**无需任何 Effect 知识即可调用**。
 - `@effect-tavern/sdk/polish/effect` 返回 Effect 与 Stream，供本身基于 Effect 的程序直接组合。
-- 每个阶段都按酒馆里对应角色的方式运行：由角色设置和模型是否支持工具决定单次请求还是多步查阅，`execution: "direct" | "agent"` 可以只改这一次调用。传入 `roles: { settings, hats, card }`，就能使用自己的角色设置、提示词模板和卡片自带角色。连接酒馆时使用酒馆里配置的角色。Agent 通过原生工具查阅调用方提供的材料，正文用 `deliver` 交付，结构化结果用 `commit` 提交。无需 WASM。提供沙箱后，查阅、记录和做梦还可使用 `code_run`。
+- 每个阶段都按酒馆里对应角色的方式运行：由角色设置和模型是否支持工具决定单次请求还是多步查阅，`execution: "direct" | "agent"` 可以只改这一次调用。传入 `roles: { settings, hats, card }`，就能使用自己的角色设置、提示词模板和卡片自带角色。卡片自带角色只读传入的 `turns` 和可见状态，不读 `notes`。连接酒馆时使用酒馆里配置的角色。Agent 通过原生工具查阅调用方提供的材料，正文用 `deliver` 交付，结构化结果用 `commit` 提交。无需 WASM。提供沙箱后，查阅、记录和做梦还可使用 `code_run`。
 - `quickjs-wasi` 仅在你通过 `@effect-tavern/sdk/sandbox` 加载 `quickjs-wasi/quickjs.wasm` 运行卡片代码（`card.logic` 或 Code Mode）时才需要；其余子路径均不打包 QuickJS。
 
 ## 在哪里运行与浏览器边界

@@ -92,7 +92,7 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
         instructions: instructionsOf(role, layout),
         evidence,
         call: {
-          ...(activeMs && { timeout: { firstChunkMs: activeMs } }),
+          ...(activeMs && { timeout: { totalMs: activeMs } }),
           ...(outputTokens && { maxOutputTokens: outputTokens }),
         },
         ...(codec && {

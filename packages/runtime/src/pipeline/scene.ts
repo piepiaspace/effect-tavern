@@ -1,6 +1,7 @@
 import { hydrateInput } from "../attachment-cas.ts"
 import { contextLookup, latest } from "../context.ts"
-import { stageView } from "../context-engine/stage-view.ts"
+import { publicMaterial } from "../context-engine/public-view.ts"
+import { stageView, type StageViewOptions } from "../context-engine/stage-view.ts"
 import type { FrozenPlan, FrozenStageState } from "../plan.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
@@ -112,10 +113,12 @@ export const sceneFor = (
     }
   }
 
-  /** The literary stages may inspect the branch and the turn’s deliveries without adding disclosures. */
-  const observation = (path: readonly Turn[], state: Schema.Json, node: Turn) => {
+  /** The literary stages may inspect the branch and the turn’s deliveries without adding disclosures. `companion`: a
+   *  card's own role reads only what the turn made public. */
+  const observation = (path: readonly Turn[], state: Schema.Json, node: Turn, companion = false) => {
     const here = derived.at(path)
-    return stageView({
+    const told = latest([...here.resident(node.boundary), ...node.deliveries])
+    const material: StageViewOptions = {
       state,
       compiled: compiledState,
       settleTurn: derived.settleTurn,
@@ -124,11 +127,12 @@ export const sceneFor = (
       anchorPath: path,
       activeWindowIds: new Set(node.boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
       evidence: contextEngine.evidence,
-      lookup: contextLookup(
-        here.resources(state, node.read),
-        latest([...here.resident(node.boundary), ...node.deliveries]),
-      ),
-    })
+    }
+    return stageView(
+      companion
+        ? publicMaterial(material, { boundary: node.boundary, told, recalledNotes: node.recalledNotes })
+        : { ...material, lookup: contextLookup(here.resources(state, node.read), told) },
+    )
   }
   const record = (
     emit: Emit,
@@ -193,7 +197,7 @@ export const sceneFor = (
     const execution = t.agentRef ? forms.products?.[t.id] : forms.theater === "agent" ? "agent" : "direct"
     return executeTheater({
       execution,
-      ...(execution !== "direct" && { view: observation(view, context.state as Schema.Json, node) }),
+      view: (companion) => observation(view, context.state as Schema.Json, node, companion),
       theater: t,
       scene,
       mode,
