@@ -231,9 +231,15 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
           kind === "agent"
             ? listing.find((v: { definition: { id: string } }) => v.definition.id === target.id).delta
             : listing.find((v: { id: string }) => v.id === target.id)
-        const rev = revisionHash(data.writes.read(target)!.state.value)
-        assert.equal(revisionHash(normalizedAsset(kind, row)), rev, kind)
+        const catalogRev = revisionHash(data.writes.read(target)!.state.value)
+        assert.equal(revisionHash(normalizedAsset(kind, row)), catalogRev, kind)
+        // Provider PUT carries full connection settings (endpoints/secret/headers/proxy), so its rev hashes the full row.
+        const rev = kind === "provider" ? revisionHash(row) : catalogRev
         if (kind === "agent") assert.equal((await (await fetch(url)).json()).revision, rev)
+        if (kind === "provider") {
+          const catalogOnly = await send({ ...initial, name: "stale-face", rev: catalogRev })
+          assert.equal(catalogOnly.status, 409, await catalogOnly.text())
+        }
         const changed = await send({
           ...initial,
           ...(kind === "agent" ? { delta: { hat: TOOL_HAT.id } } : { name: "new" }),

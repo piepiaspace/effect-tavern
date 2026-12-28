@@ -284,13 +284,18 @@ describe("an incident", () => {
     const evidence = freezeIncident({
       call: {
         ...failed,
-        fault: { ...failed.fault!, url: "https://u:p@old-relay.example/v1/chat/completions" },
+        fault: {
+          ...failed.fault!,
+          format: "openai-compatible",
+          url: "https://u:p@old-relay.example/v1/chat/completions",
+        },
       },
       hat,
-      route: { provider: "relay", model: "m-1", host: "new-relay.example" },
+      route: { provider: "relay", model: "m-1", format: "anthropic", host: "new-relay.example" },
     })
     expect(Schema.is(IncidentEvidence)(evidence)).toBe(true)
     expect(evidence.route).toMatchObject({
+      format: "openai-compatible",
       host: "old-relay.example",
       url: "https://****@old-relay.example/v1/chat/completions",
     })

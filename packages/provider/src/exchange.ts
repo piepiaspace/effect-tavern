@@ -14,6 +14,7 @@ export function observe(
   credential: string,
   headers?: Record<string, string>,
   extraSecrets?: () => readonly string[],
+  format?: string,
 ) {
   const fixedCredentials = [credential, ...headerSecrets(headers)]
   const emit = (event: Exchange) => {
@@ -73,6 +74,7 @@ export function observe(
         ...facts,
         requestId,
         model,
+        ...(format && { format }),
         ...(lastUrl && { url: lastUrl }),
         ...(errno && { errno }),
       }

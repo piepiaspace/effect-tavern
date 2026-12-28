@@ -74,6 +74,7 @@ test("an upstream refusal keeps its status, id, url and body in every format", a
     await failure("openai-compatible", answer(404, { error: "not found" }), "text", (e) => observedEvents.push(e)),
   )
   assert.equal(observedFault.status, 404)
+  assert.equal(observedFault.format, "openai-compatible")
   assert.equal(observedFault.url, "https://api.openai.com/v1/chat/completions")
   const sse = [
     { choices: [{ index: 0, delta: { role: "assistant", content: "some text\n\nand more" }, finish_reason: null }] },

@@ -185,7 +185,7 @@ export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel =>
  *  unset stays unset. */
 export const bind = (c: Connection, o?: CompileOptions): Model => {
   const caps = capabilities(c)
-  const exchange = o?.onExchange && observe(o.onExchange, c.model, secret(c.credential), c.headers, o.secrets)
+  const exchange = o?.onExchange && observe(o.onExchange, c.model, secret(c.credential), c.headers, o.secrets, c.format)
   return {
     connection: c.id,
     format: c.format,

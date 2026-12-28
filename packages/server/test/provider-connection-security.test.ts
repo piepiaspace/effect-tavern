@@ -179,6 +179,7 @@ test("incident snapshot freezes the exact URL that failed even if the player edi
     const expectedUrl = `${server.url}/wrong-prefix/chat/completions`
     assert.equal(grant.frozenEvidence.route?.url, expectedUrl)
     assert.equal(grant.frozenEvidence.route?.host, new URL(server.url).host)
+    assert.equal(grant.frozenEvidence.route?.format, "openai-compatible")
     assert.equal(grant.frozenEvidence.request.upstream?.url, expectedUrl)
   } finally {
     await Effect.runPromise(lib.close)

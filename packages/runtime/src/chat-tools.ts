@@ -39,6 +39,9 @@ export interface ChatCatalog {
 export const chatAuthor = (catalog: ChatCatalog | undefined): ResolvedAgent =>
   catalog?.author?.() ?? resolveAgents({})["builtin:author"]
 
+/** Minimal diagnostic probes that may issue a model request yet stay available directly to Tavern Author in chat. */
+const CHAT_ALLOWED_SPENDS_MODEL = new Set(["config.testProvider"])
+
 /** A single catalog for Agent and its sandbox. Playground has neither, even on a bound incident. */
 export const chatOps = (
   catalog: ChatCatalog | undefined,
@@ -47,7 +50,9 @@ export const chatOps = (
 ): GuardedOp<unknown>[] => {
   if (!catalog || settings.mode !== "agent") return []
   const within: Binding[] = ["conversation", ...(grant ? ["incident" as const] : [])]
-  const ops = opsFor(catalog.ops, { surface: "codemode", within }).filter((op) => !op.effects.spendsModel)
+  const ops = opsFor(catalog.ops, { surface: "codemode", within }).filter(
+    (op) => !op.effects.spendsModel || CHAT_ALLOWED_SPENDS_MODEL.has(op.name),
+  )
   return [...opsFor(ops, { surface: "chat", within }), ...catalogDoors(ops, "chat")]
 }
 

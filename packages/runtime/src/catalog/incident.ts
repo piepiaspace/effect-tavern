@@ -127,8 +127,9 @@ const hostOf = (url: string): string | undefined => {
   }
 }
 
-/** What a grant freezes: the call's shape, and the route and hat it ran under. The failed request's own URL (from
- *  `call.fault.url`) takes precedence over current settings so edits made after the failure cannot rewrite history. */
+/** What a grant freezes: the call's shape, and the route and hat it ran under. The failed request's own URL and wire
+ *  format (from `call.fault`) take precedence over current settings so edits made after the failure cannot rewrite
+ *  history. */
 export const freezeIncident = (input: {
   readonly call: FiledCall
   readonly route?: RouteFacts
@@ -137,11 +138,13 @@ export const freezeIncident = (input: {
   const rawUrl = input.call.fault?.url ?? input.route?.url
   const url = rawUrl ? maskText(rawUrl) : undefined
   const host = (url && hostOf(url)) || (input.route?.host ? maskText(input.route.host) : undefined)
+  const format = input.call.fault?.format ?? input.route?.format
   return {
     request: projectRequestShape(input.call),
     ...(input.route && {
       route: {
         ...input.route,
+        ...(format !== undefined && { format }),
         ...(host !== undefined && { host }),
         ...(url !== undefined && { url }),
       },

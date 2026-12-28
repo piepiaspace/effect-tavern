@@ -163,7 +163,7 @@ export const compileNativeDecision = (
     modelId: c.model.trim(),
     decide: (state, questions, options) =>
       Effect.suspend(() => {
-        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers, o.secrets)
+        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers, o.secrets, c.driver)
         return Effect.tryPromise({
           try: async (abortSignal) => {
             const wire = wireQuestions(questions)

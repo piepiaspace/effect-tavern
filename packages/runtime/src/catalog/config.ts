@@ -168,7 +168,7 @@ export const configTestProviderOp = /* @__PURE__ */ defineOp({
     endpoint: Schema.optionalKey(FormatSchema),
   }),
   output: Schema.Struct({ probes: Schema.Array(ProbeResult) }),
-  effects: {},
+  effects: { spendsModel: true },
   tier: "direct",
   run: (input, ctx) =>
     Effect.gen(function* () {

@@ -147,8 +147,20 @@ it.effect("the incident's operations are a bound chat's alone, and read what the
     const available = { ops: catalog, ports: {} }
     assert.deepEqual(chatOps(available, {}, grant), [])
     const plain = chatOps(available, settings, undefined)
-    assert.ok(!plain.some((op) => op.effects.spendsModel || op.name.startsWith("diagnostics.")))
-    for (const name of ["config.read", "receipts.undo", "cards.validate", "code.run", "docs.read", "world.act"])
+    assert.ok(
+      !plain.some(
+        (op) => (op.effects.spendsModel && op.name !== "config.testProvider") || op.name.startsWith("diagnostics."),
+      ),
+    )
+    for (const name of [
+      "config.read",
+      "config.testProvider",
+      "receipts.undo",
+      "cards.validate",
+      "code.run",
+      "docs.read",
+      "world.act",
+    ])
       assert.ok(
         plain.some((op) => op.name === name),
         name,

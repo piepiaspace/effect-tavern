@@ -273,6 +273,19 @@ it.effect("config.testProvider refuses caller-supplied URLs and sanitizes probe 
       execute(configTestProviderOp, { provider: "vendor", url: "https://attacker.example" }, call),
     )
     assert.equal(excess.code, "rejected")
+    // External readonly scope must ask (fail closed without approvals) because testing sends a model request.
+    const readonlyDenied = yield* Effect.flip(
+      execute(
+        configTestProviderOp,
+        { provider: "vendor", format: "anthropic" },
+        {
+          surface: "mcp",
+          authority: { kind: "scope", scope: Effect.succeed("readonly") },
+          ports: { writes: host.ports },
+        },
+      ),
+    )
+    assert.equal(readonlyDenied.code, "denied")
     const out = yield* execute(configTestProviderOp, { provider: "vendor", format: "anthropic" }, call)
     assert.deepEqual(out.output, {
       probes: [

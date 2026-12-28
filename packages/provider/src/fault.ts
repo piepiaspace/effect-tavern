@@ -53,6 +53,7 @@ export const Fault = Schema.Struct({
   attempts: Schema.mutableKey(Schema.optional(Schema.Number)),
   stack: Schema.mutableKey(Schema.optional(Schema.String)),
   model: Schema.mutableKey(Schema.optional(Schema.String)),
+  format: Schema.mutableKey(Schema.optional(Schema.String)),
   host: Schema.mutableKey(Schema.optional(Schema.String)),
   url: Schema.mutableKey(Schema.optional(Schema.String)),
   errno: Schema.mutableKey(Schema.optional(Schema.String)),
