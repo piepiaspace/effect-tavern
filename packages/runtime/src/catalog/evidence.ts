@@ -21,6 +21,7 @@ export const UpstreamError = Schema.Struct({
   code: Schema.String,
   status: Schema.optionalKey(Schema.Int),
   requestId: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
   message: Schema.String,
   body: Schema.optionalKey(Schema.String),
   attempts: Schema.optionalKey(Count),
@@ -76,12 +77,14 @@ export const RequestShape = Schema.Struct({
 })
 export type RequestShape = typeof RequestShape.Type
 
-/** The connection the call ran on, as facts: never its key, its headers, or its URL beyond the host. */
+/** The connection the call ran on, as facts: never its key or headers; `url` is the actual masked URL the failed
+ *  request hit, never reconstructed from current settings. */
 export const RouteFacts = Schema.Struct({
   provider: Schema.String,
   model: Schema.String,
   format: Schema.optionalKey(Schema.String),
   host: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
   prefill: Schema.optionalKey(Schema.Boolean),
   tools: Schema.optionalKey(Schema.Boolean),
   reasoningBack: Schema.optionalKey(Schema.Boolean),

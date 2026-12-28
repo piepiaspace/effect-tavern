@@ -282,11 +282,19 @@ describe("an incident", () => {
     })
     expect(shape.messages[2]).toMatchObject({ role: "assistant", parts: ["reasoning", "tool-call:narrative"] })
     const evidence = freezeIncident({
-      call: failed,
+      call: {
+        ...failed,
+        fault: { ...failed.fault!, url: "https://u:p@old-relay.example/v1/chat/completions" },
+      },
       hat,
-      route: { provider: "relay", model: "m-1", host: "https://u:p@relay.example" },
+      route: { provider: "relay", model: "m-1", host: "new-relay.example" },
     })
     expect(Schema.is(IncidentEvidence)(evidence)).toBe(true)
+    expect(evidence.route).toMatchObject({
+      host: "old-relay.example",
+      url: "https://****@old-relay.example/v1/chat/completions",
+    })
+    expect(evidence.request.upstream?.url).toBe("https://****@old-relay.example/v1/chat/completions")
     expect(evidence.hat).toMatchObject({ name: "Prefill hat", slots: ["narrate.head"] })
     expect(JSON.stringify(evidence)).not.toContain("my own words")
   })

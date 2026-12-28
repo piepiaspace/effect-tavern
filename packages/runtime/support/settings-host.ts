@@ -36,6 +36,7 @@ export interface SettingsSeed {
   readonly cards?: readonly Json[]
   /** The MCP servers a role may be granted, each with the tools it lists. */
   readonly externalTools?: Readonly<Record<string, readonly string[]>>
+  readonly testProvider?: WritePorts["testProvider"]
 }
 
 export const settingsHost = (seed: SettingsSeed = {}) => {
@@ -80,6 +81,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
           externalTools: (server) => seed.externalTools?.[server],
         }),
       ),
+    ...(seed.testProvider && { testProvider: seed.testProvider }),
     targets: {
       read: (t) => Effect.sync(() => state(t)),
       list: (kind: ListedKind) =>

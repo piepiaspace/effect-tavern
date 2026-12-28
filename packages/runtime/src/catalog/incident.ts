@@ -66,6 +66,7 @@ export const projectRequestShape = (call: FiledCall): RequestShape => {
     code: fault.code,
     ...(fault.status !== undefined && { status: fault.status }),
     ...(fault.requestId !== undefined && { requestId: maskText(fault.requestId) }),
+    ...(fault.url !== undefined && { url: maskText(fault.url) }),
     message: untrustedForModel(fault.message, 1024),
     ...(fault.body !== undefined && { body: untrustedForModel(fault.body) }),
     ...(fault.attempts !== undefined && { attempts: fault.attempts }),
@@ -118,17 +119,36 @@ const hatFacts = (hat: Hat): HatFacts => ({
   ],
 })
 
-/** What a grant freezes: the call's shape, and the route and hat it ran under (the host reads those off the call's
- *  connection; a host name masked like any other text). */
+const hostOf = (url: string): string | undefined => {
+  try {
+    return new URL(url).host || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** What a grant freezes: the call's shape, and the route and hat it ran under. The failed request's own URL (from
+ *  `call.fault.url`) takes precedence over current settings so edits made after the failure cannot rewrite history. */
 export const freezeIncident = (input: {
   readonly call: FiledCall
   readonly route?: RouteFacts
   readonly hat?: Hat
-}): IncidentEvidence => ({
-  request: projectRequestShape(input.call),
-  ...(input.route && { route: { ...input.route, ...(input.route.host && { host: maskText(input.route.host) }) } }),
-  ...(input.hat && { hat: hatFacts(input.hat) }),
-})
+}): IncidentEvidence => {
+  const rawUrl = input.call.fault?.url ?? input.route?.url
+  const url = rawUrl ? maskText(rawUrl) : undefined
+  const host = (url && hostOf(url)) || (input.route?.host ? maskText(input.route.host) : undefined)
+  return {
+    request: projectRequestShape(input.call),
+    ...(input.route && {
+      route: {
+        ...input.route,
+        ...(host !== undefined && { host }),
+        ...(url !== undefined && { url }),
+      },
+    }),
+    ...(input.hat && { hat: hatFacts(input.hat) }),
+  }
+}
 
 /** The evidence of the incident the conversation is bound to; execute.ts refuses an incident op without one first. */
 const frozen = (ctx: OpContext) =>

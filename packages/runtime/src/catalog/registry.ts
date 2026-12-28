@@ -13,7 +13,14 @@ import { theaterGenerateOp, theaterJudgeOp } from "../capabilities/theater.ts"
 import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world-ops.ts"
 import { attachmentsListOp, attachmentsReadOp } from "./attachments.ts"
 import { cardsUnrollOp, cardsValidateOp, promptPreviewOp } from "./cards.ts"
-import { configApplyOp, configProposeOp, configReadOp, receiptsListOp, receiptsUndoOp } from "./config.ts"
+import {
+  configApplyOp,
+  configProposeOp,
+  configReadOp,
+  configTestProviderOp,
+  receiptsListOp,
+  receiptsUndoOp,
+} from "./config.ts"
 import { cardsDiscardOp, cardsDraftOp, cardsListOp, cardsReadOp } from "./drafts.ts"
 import { docsListOp, docsReadOp, docsSearchOp } from "./docs.ts"
 import { diagnosticsIncidentOp, diagnosticsMessagesOp } from "./incident.ts"
@@ -42,6 +49,7 @@ export const ops = byName(
   configReadOp,
   configProposeOp,
   configApplyOp,
+  configTestProviderOp,
   receiptsListOp,
   receiptsUndoOp,
   worldActOp,

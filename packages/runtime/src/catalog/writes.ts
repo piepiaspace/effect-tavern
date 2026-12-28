@@ -7,8 +7,9 @@
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
 // backwards, merged over subsequent independent edits. Browser-safe.
 import { Clock, Effect, Option, Schema, Struct } from "effect"
+import { mask } from "@effect-tavern/provider/src/fault.ts"
 import { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { normalize, type Format } from "@effect-tavern/provider/src/url.ts"
+import { normalize, plan as planUrl, type Format } from "@effect-tavern/provider/src/url.ts"
 import { validateCard } from "../author.ts"
 import { CapabilityError, capabilityOf, CodeSandbox, type OpPath } from "../capabilities/env.ts"
 import { Hat, hatToolProblem } from "../fragment.ts"
@@ -85,11 +86,30 @@ export type CardDraft = typeof CardDraft.Type
 /** The kinds a list reads (cards are the shelf's, read one by one). */
 export type ListedKind = Exclude<TargetKind, "card">
 
+/** One connection probe result (mirrors `@effect-tavern/provider` `Probe`, browser-safe). */
+export interface ProviderProbe {
+  readonly formats: readonly Format[]
+  readonly url: string
+  readonly method: string
+  readonly status: number
+  readonly ms: number
+  readonly ok: boolean
+  readonly code?: string
+  readonly error?: string
+}
+
 /** The host's writable stores, lent to the catalog per call (op.ts `OpPorts.writes`). No port reads a secret. */
 export interface WritePorts {
   readonly mediaPaths?: (id: string) => Effect.Effect<readonly string[]>
   /** Why a role cannot take these settings (agents/check.ts `deltaProblems`, over the host's library). */
   readonly roleProblems: (id: string, delta: AgentDelta) => Effect.Effect<readonly string[]>
+  /** Minimal connection probe against a saved provider's stored endpoint and key (never a caller-supplied URL). */
+  readonly testProvider?: (input: {
+    readonly provider: string
+    readonly model?: string
+    readonly format?: Format
+    readonly endpoint?: Format
+  }) => Effect.Effect<readonly ProviderProbe[], CapabilityError>
   readonly targets: {
     readonly read: (target: TargetRef) => Effect.Effect<TargetState | undefined>
     readonly list: (kind: ListedKind) => Effect.Effect<readonly (TargetState & { readonly id: string })[]>
@@ -154,17 +174,31 @@ export const readTarget = (op: OpPath, ports: WritePorts, target: TargetRef) =>
 
 // ── Faces ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const HIDDEN = ["secret", "headers", "proxy"] as const
-/** A provider as the catalog sees and writes it: every field but the key it names, its headers and its proxy, which
- *  are structurally absent (never masked: not there). */
+const HIDDEN = ["endpoints", "secret", "headers", "proxy"] as const
+const FORMATS = ["anthropic", "openai-compatible", "gemini"] as const satisfies readonly Format[]
+/** A provider as the catalog sees and writes it: connection settings (endpoints, secret, headers, proxy) are absent. */
 export const ProviderFace = Provider.mapFields(Struct.omit(HIDDEN))
 type StoredProvider = typeof Provider.Encoded
 export const providerFace = (p: StoredProvider): Schema.Json => normalizedAsset("provider", p)
-/** What the face leaves out, as facts with no value in them. */
+const endpointFact = (format: Format, ep: { readonly url: string; readonly exactPrefix?: boolean }): Schema.Json => {
+  const base = { url: mask(ep.url), ...(ep.exactPrefix ? { exactPrefix: true } : {}) }
+  try {
+    const planned = planUrl(format, normalize(format, ep.url, ep.exactPrefix ? "exact-prefix" : "infer"))
+    return { ...base, request: mask(planned.generate), models: mask(planned.models) }
+  } catch (e) {
+    return { ...base, error: mask(e instanceof Error ? e.message : String(e)) }
+  }
+}
+/** Read-only connection facts for a provider: never exposes keys, header values, or proxy URLs. */
 export const providerFacts = (p: StoredProvider): { readonly [k: string]: Schema.Json } => ({
   hasKey: p.secret !== undefined,
   headerNames: Object.keys(p.headers ?? {}),
   proxy: p.proxy === undefined ? "install" : p.proxy === false ? "none" : p.proxy === "system" ? "system" : "own",
+  defaultFormat: p.defaultFormat,
+  endpoints: Object.fromEntries(
+    FORMATS.flatMap((f) => (p.endpoints[f] ? [[f, endpointFact(f, p.endpoints[f])] as const] : [])),
+  ),
+  modelFormats: Object.fromEntries(p.models.map((m) => [m.id, m.format ?? p.defaultFormat])),
 })
 /** A face written back over the stored provider: what it leaves out stays as stored. */
 export const mergeProviderFace = (stored: StoredProvider, face: Schema.Json): StoredProvider => {
@@ -185,39 +219,11 @@ const decodeHat = decodeWith(Hat)
 const decodeProvider = decodeWith(ProviderFace)
 const decodePersona = decodeWith(Schema.Struct({ id: Schema.String, name: Name, text: Schema.String }))
 
-const FORMATS = ["anthropic", "openai-compatible", "gemini"] as const satisfies readonly Format[]
-const originOf = (format: Format, ep: { readonly url: string; readonly exactPrefix?: boolean }) => {
-  try {
-    return { origin: new URL(normalize(format, ep.url, ep.exactPrefix ? "exact-prefix" : "infer").url).origin }
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) }
-  }
-}
-const providerHostProblems = (prior: typeof ProviderFace.Type | undefined, next: typeof ProviderFace.Type) => {
-  const byFormat = new Map(
-    FORMATS.flatMap((f) => {
-      const parsed = prior?.endpoints[f] && originOf(f, prior.endpoints[f])
-      return parsed && "origin" in parsed ? [[f, parsed.origin] as const] : []
-    }),
-  )
-  const known = new Set(byFormat.values())
-  return FORMATS.flatMap((f) => {
-    const ep = next.endpoints[f],
-      prev = prior?.endpoints[f]
-    if (!ep || (prev && prev.url === ep.url && prev.exactPrefix === ep.exactPrefix)) return []
-    const parsed = originOf(f, ep)
-    if ("error" in parsed) return [`endpoints.${f}: ${parsed.error}`]
-    return (byFormat.has(f) ? parsed.origin === byFormat.get(f) : known.has(parsed.origin))
-      ? []
-      : [`only the player may point endpoints.${f} at another host (${parsed.origin})`]
-  })
-}
-
 /** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what
  *  is hashed is what is written): its id its own, its references standing (a role's settings all things its role and the
  *  library have, the ones only the player may change left as they were; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
  *  through the shelf's gate. The reasons it fails, each a line. */
-export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.Json, undo = false) =>
+export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.Json) =>
   Effect.gen(function* () {
     const problems: string[] = []
     const decoded = (f: (v: Schema.Json) => Schema.Json): Schema.Json | undefined => {
@@ -261,10 +267,6 @@ export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.
         idOwn(v)
         if (!v) break
         const next = v as unknown as typeof ProviderFace.Type
-        if (!undo) {
-          const prior = (yield* ports.targets.read(target))?.value as typeof ProviderFace.Type | undefined
-          problems.push(...providerHostProblems(prior, next))
-        }
         const listed = new Set(next.models.map((m) => m.id))
         for (const { id, value } of yield* ports.targets.list("agent")) {
           const pair = (value as AgentDelta).model
@@ -477,7 +479,7 @@ export const undoReceipt = (
         `${nameOf(target)} has changed since this write: ${merged.conflicts.map((c) => c.path).join(", ")}`,
       )
     yield* assertNoCredentialOverlap(op, merged.value, state.value, target.kind === "provider")
-    const checked = yield* checkTarget(ports, target, merged.value, true)
+    const checked = yield* checkTarget(ports, target, merged.value)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(
         op,

@@ -19,6 +19,19 @@ import {
   TargetRef,
 } from "./receipt.ts"
 import { applyWrite, plan, PlannedWrite, receiptView, undoReceipt, writePorts } from "./writes.ts"
+import { maskText, untrustedForModel } from "./untrusted.ts"
+
+const FormatSchema = Schema.Literals(["anthropic", "openai-compatible", "gemini"])
+const ProbeResult = Schema.Struct({
+  formats: Schema.Array(FormatSchema),
+  url: Schema.String,
+  method: Schema.String,
+  status: Schema.Int,
+  ms: Schema.Finite,
+  ok: Schema.Boolean,
+  code: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+})
 
 const SettingKind = Schema.Literals(["agent", "provider", "hat", "pack", "persona"])
 const SettingRef = Schema.Struct({ kind: SettingKind, id: TargetRef.fields.id })
@@ -52,7 +65,7 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts. Keys, header values and proxy addresses stay private.",
+    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts (read-only endpoints, default/model formats, header names, proxy mode). Connection settings cannot be written; keys, header values and proxy addresses stay private.",
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
@@ -141,6 +154,41 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   receipt: (o) => o.receipt.id,
   changes: ({ receipt }) => [{ kind: receipt.targetKind, id: receipt.targetId }],
   run: (write, ctx) => applyWrite("config.apply", ctx, write),
+})
+
+export const configTestProviderOp = /* @__PURE__ */ defineOp({
+  name: "config.testProvider",
+  title: "Test a provider connection",
+  description:
+    "Send a minimal test request against a saved provider's stored endpoint and key (never a caller-supplied URL). Pass model to test a short completion, or omit it to test model listing. Pass format (and optionally endpoint) to try another protocol format on a saved endpoint.",
+  input: Schema.Struct({
+    provider: Schema.String,
+    model: Schema.optionalKey(Schema.String),
+    format: Schema.optionalKey(FormatSchema),
+    endpoint: Schema.optionalKey(FormatSchema),
+  }),
+  output: Schema.Struct({ probes: Schema.Array(ProbeResult) }),
+  effects: {},
+  tier: "direct",
+  run: (input, ctx) =>
+    Effect.gen(function* () {
+      const ports = yield* writePorts("config.testProvider", ctx)
+      if (!ports.testProvider)
+        return yield* new CapabilityError({
+          capability: "config",
+          code: "unavailable",
+          message: "config.testProvider: this host cannot test provider connections",
+        })
+      const probes = yield* ports.testProvider(input)
+      return {
+        probes: probes.map((p) => ({
+          ...p,
+          url: maskText(p.url),
+          ...(p.code !== undefined && { code: maskText(p.code) }),
+          ...(p.error !== undefined && { error: untrustedForModel(p.error, 1024) }),
+        })),
+      }
+    }),
 })
 
 export const receiptsListOp = /* @__PURE__ */ defineOp({

@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import assert from "node:assert/strict"
 import type { OpContext } from "../src/catalog/op.ts"
 import { snapshotHash } from "../src/catalog/receipt.ts"
-import { applyWrite, undoReceipt, type PlannedChange } from "../src/catalog/writes.ts"
+import { applyWrite, providerFace, undoReceipt, type PlannedChange } from "../src/catalog/writes.ts"
 import { HatId, ModelId, ProviderId } from "../src/ids.ts"
 import { settingsHost } from "../support/settings-host.ts"
 
@@ -81,7 +81,7 @@ it.effect("rejects missing model and hat references and keeps providers' models 
     const refused = yield* Effect.flip(
       applyWrite("config.apply", ctx, {
         target: { kind: "provider", id: VENDOR.id },
-        revision: snapshotHash(VENDOR),
+        revision: snapshotHash(providerFace(VENDOR)),
         changes: [{ path: "/models/main", from: VENDOR.models[0] }],
         summary: "Remove the main model",
       }),
@@ -119,109 +119,40 @@ it.effect("takes only settings the role has, and leaves external grants and requ
   }),
 )
 
-it.effect("allows same-host provider URL fixes and additions while refusing changes to another host", () =>
-  Effect.gen(function* () {
-    const empty: Provider = { ...VENDOR, id: ProviderId.make("empty"), endpoints: {} }
-    const multi: Provider = {
-      ...VENDOR,
-      id: ProviderId.make("multi"),
-      endpoints: {
-        anthropic: { url: "https://relay.example/v1" },
-        gemini: { url: "https://google-proxy.example/v1beta" },
-      },
-    }
-    const host = settingsHost({ providers: [VENDOR, empty, multi] })
-    const ctx: OpContext = { surface: "chat", ports: { writes: host.ports } }
-    const providerTarget = { kind: "provider", id: VENDOR.id } as const
-    const read = (id: string) => Effect.map(host.ports.targets.read({ kind: "provider", id }), (s) => s!.value)
-    const write = (id: string, changes: readonly PlannedChange[]) =>
-      Effect.flatMap(read(id), (current) =>
-        applyWrite("config.apply", ctx, {
-          target: { kind: "provider", id },
-          revision: snapshotHash(current),
-          changes,
-          summary: "Adjust endpoint",
-        }),
+it.effect(
+  "omits provider endpoints from the writable face while allowing model list edits and keeping endpoints intact",
+  () =>
+    Effect.gen(function* () {
+      const host = settingsHost({ providers: [VENDOR] })
+      const ctx: OpContext = { surface: "chat", ports: { writes: host.ports } }
+      const read = () => Effect.map(host.ports.targets.read({ kind: "provider", id: VENDOR.id }), (s) => s!.value)
+      const write = (changes: readonly PlannedChange[]) =>
+        Effect.flatMap(read(), (current) =>
+          applyWrite("config.apply", ctx, {
+            target: { kind: "provider", id: VENDOR.id },
+            revision: snapshotHash(current),
+            changes,
+            summary: "Update provider",
+          }),
+        )
+
+      const face = (yield* read()) as Record<string, unknown>
+      assert.equal("endpoints" in face, false)
+
+      // Any attempt to write endpoints (or secret/headers/proxy) is rejected structurally by ProviderFace.
+      const refused = yield* Effect.flip(
+        write([{ path: "/endpoints", to: { anthropic: { url: "https://relay.example/api/v1" } } }]),
       )
+      assert.equal(refused.code, "rejected")
+      assert.deepEqual((host.stored({ kind: "provider", id: VENDOR.id }) as Provider).endpoints, VENDOR.endpoints)
 
-    // Same host: path fix, exactPrefix toggle, and adding another format on the same host all pass.
-    yield* write(VENDOR.id, [
-      {
-        path: "/endpoints/anthropic",
-        from: VENDOR.endpoints.anthropic,
-        to: { url: "https://relay.example/api/v1", exactPrefix: true },
-      },
-      { path: "/endpoints/gemini", to: { url: "https://relay.example/v1beta" } },
-    ])
-    const updated = (yield* read(VENDOR.id)) as Provider
-    assert.deepEqual(updated.endpoints, {
-      anthropic: { url: "https://relay.example/api/v1", exactPrefix: true },
-      gemini: { url: "https://relay.example/v1beta" },
-    })
-
-    // Different host, different port, scheme downgrade, or new host on a provider with no endpoints: all refused.
-    const refused: [string, PlannedChange, RegExp][] = [
-      [
-        VENDOR.id,
-        {
-          path: "/endpoints/anthropic",
-          from: updated.endpoints.anthropic,
-          to: { url: "https://other.example/api/v1" },
-        },
-        /another host \(https:\/\/other\.example\)/,
-      ],
-      [
-        VENDOR.id,
-        {
-          path: "/endpoints/anthropic",
-          from: updated.endpoints.anthropic,
-          to: { url: "https://relay.example:8443/api/v1" },
-        },
-        /another host \(https:\/\/relay\.example:8443\)/,
-      ],
-      [
-        VENDOR.id,
-        {
-          path: "/endpoints/anthropic",
-          from: updated.endpoints.anthropic,
-          to: { url: "http://relay.example/api/v1" },
-        },
-        /another host \(http:\/\/relay\.example\)/,
-      ],
-      [
-        VENDOR.id,
-        { path: "/endpoints/openai-compatible", to: { url: "https://other.example/v1" } },
-        /another host \(https:\/\/other\.example\)/,
-      ],
-      [
-        empty.id,
-        { path: "/endpoints/anthropic", to: { url: "https://relay.example/v1" } },
-        /another host \(https:\/\/relay\.example\)/,
-      ],
-    ]
-    yield* Effect.forEach(refused, ([id, change, pattern]) =>
-      Effect.map(Effect.flip(write(id, [change])), ({ message }) => assert.match(message, pattern)),
-    )
-
-    // Removing an endpoint is safe and allowed — and undoing it restores the original endpoint even when it was the
-    // sole endpoint or pointed at a different host than the remaining endpoints.
-    const removedGemini = yield* write(VENDOR.id, [{ path: "/endpoints/gemini", from: updated.endpoints.gemini }])
-    assert.deepEqual(((yield* read(providerTarget.id)) as Provider).endpoints.gemini, undefined)
-
-    // Sole endpoint removed, then undone: restores the host even though the provider currently has zero endpoints.
-    const removedSole = yield* write(VENDOR.id, [{ path: "/endpoints/anthropic", from: updated.endpoints.anthropic }])
-    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, {})
-    yield* undoReceipt("config.undo", ctx, removedSole.receipt.id)
-    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, { anthropic: updated.endpoints.anthropic })
-    yield* undoReceipt("config.undo", ctx, removedGemini.receipt.id)
-    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, updated.endpoints)
-
-    // Multi-host provider: removing an endpoint on a second host and undoing it restores that host.
-    const removedOther = yield* write(multi.id, [{ path: "/endpoints/gemini", from: multi.endpoints.gemini }])
-    assert.deepEqual(((yield* read(multi.id)) as Provider).endpoints, {
-      anthropic: multi.endpoints.anthropic,
-    })
-    yield* undoReceipt("config.undo", ctx, removedOther.receipt.id)
-    assert.deepEqual(((yield* read(multi.id)) as Provider).endpoints, multi.endpoints)
-  }),
+      // Non-connection provider fields (models, defaultFormat, name) remain writable and preserve stored endpoints.
+      yield* write([{ path: "/models/-", to: { id: "third" } }])
+      const stored = host.stored({ kind: "provider", id: VENDOR.id }) as Provider
+      assert.deepEqual(stored.endpoints, VENDOR.endpoints)
+      assert.deepEqual(
+        stored.models.map((m) => m.id),
+        ["main", "spare", "third"],
+      )
+    }),
 )
