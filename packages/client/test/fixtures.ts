@@ -4,7 +4,6 @@ import {
   type AgentDelta,
   type AgentDeltas,
   BUILTIN_AGENTS,
-  type InstructionProjection,
   openHandle,
   type ResolvedAgent,
   resolveAgents,
@@ -119,15 +118,8 @@ export const rolesHost = (
       if (!id || !role) return undefined
       if (told) {
         const work = new URLSearchParams(query).get("work") ?? Object.keys(role.definition.works)[0]
-        const { instructions } = openHandle(role).prepare(work, { pages })
-        const worn = hats.find((h) => h.id === role.hat)
-        const slots = [worn?.narrate?.lead, worn?.narrate?.head, worn?.narrate?.turn, worn?.narrate?.tail]
-        const hat = slots
-          .flatMap((s) => s ?? [])
-          .map((m) => m.text)
-          .join("\n\n")
-        const system = [hat, instructions.system].filter(Boolean).join("\n\n")
-        return Response.json({ ...instructions, hat, system } satisfies InstructionProjection)
+        const hat = hats.find((h) => h.id === role.hat)
+        return Response.json(openHandle(role).prepare(work, { pages, ...(hat && { hat }) }).instructions)
       }
       if (method !== "PUT") return Response.json(role)
       const { delta, rev } = JSON.parse(body ?? "{}") as { delta: AgentDelta; rev?: string }

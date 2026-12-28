@@ -528,3 +528,27 @@ it.effect("only a turn that narrates meets the narrator's conflict: supplied pro
     assert.deepEqual([step.proseStatus, step.pre?.events, p.sent.length], ["omitted", ["gust"], asked])
   }),
 )
+
+it.effect("a polish asked for by hand looks things up as its role says, though its card polishes nothing", () =>
+  Effect.gen(function* () {
+    const p = play({
+      card: { lexicon: [{ id: "slow", pattern: "缓缓" }] },
+      agents: { [NARRATOR]: { packs: { revision: true } } },
+      reply: (o) => {
+        const { targets } = readStage(o)
+        return {
+          text: "",
+          toolCalls: [{ name: "commit", input: Object.fromEntries(targets.map(([id]) => [id, "灯亮了。"])) }],
+        }
+      },
+    })
+    const turn = yield* p.perform({ kind: "advance", prose: "他缓缓转身。她微微点头。".repeat(50) })
+    assert.deepEqual([turn.frozenPlan!.polish, p.sent.length], ["off", 0])
+    const next = yield* p.perform({ kind: "runStage", node: turn.id, stage: "polish" })
+    assert.equal(next.stages?.polish?.status, "committed")
+    assert.deepEqual(
+      callsOf(p.events).map((c) => [c.phase, c.execution]),
+      [["polish", "agent"]],
+    )
+  }),
+)

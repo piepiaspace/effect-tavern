@@ -673,7 +673,12 @@ const SHELF = ["账本/一", "账本/二", "账本/三"]
 const dreamer = (
   script: (call: FakeCall, n: number) => unknown,
   /** `shelf`: notes too many to show whole, so a model with tools reads what it needs. */
-  { model = {}, sandbox = true, shelf = true }: { model?: Partial<Model>; sandbox?: boolean; shelf?: boolean } = {},
+  {
+    model = {},
+    sandbox = true,
+    shelf = true,
+    dream = true,
+  }: { model?: Partial<Model>; sandbox?: boolean; shelf?: boolean; dream?: boolean } = {},
 ) => {
   const dreams: FakeCall[] = []
   const bound: Model = {
@@ -689,7 +694,7 @@ const dreamer = (
     ...model,
   }
   const s = makeSession({
-    card: { ...chat, pipeline: { dream: true } },
+    card: { ...chat, pipeline: { dream } },
     rows: () => ({}),
     model: () => bound,
     ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
@@ -890,6 +895,17 @@ test("notes that fit are all shown in one answer, whatever the model and the hos
     )
     assert.equal(t.s.note(next, "人物/林晚").body, "She knows.")
   }
+})
+
+test("a dream asked for by hand loops as an automatic one would, though its card dreams of nothing", async () => {
+  const t = dreamer(() => commit(keep("人物/林晚", "She counts exits.", [0])), { dream: false })
+  const next = laid(t.s, { text: "林晚 counts the exits." }, t.root).node!.id
+  assert.equal(t.s.prepareDream(next), undefined)
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.deepEqual(
+    calls.map((c) => [c.task, c.execution]),
+    [["dream", "agent"]],
+  )
 })
 
 test("notes past the budget are read with tools and no sandbox", async () => {
