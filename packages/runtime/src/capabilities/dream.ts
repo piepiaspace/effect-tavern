@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { freshTurns, oldestTurns, planDream } from "../context-engine/dream.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
-import { dreamStageDocument } from "../context-engine/post-turn.ts"
+import { dreamForm, dreamStageDocument } from "../context-engine/post-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import type { Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
@@ -22,6 +22,7 @@ import { OffstageContext, offstageFor } from "./prompt.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
 
 export const DreamInput = Schema.Struct({
+  /** Unset, the notes decide: one request when every body fits, else a loop on a model with tools. */
   execution: Schema.optionalKey(ExecutionMode),
   /** The branch, oldest first, up to the newest turn there is. */
   turns: Schema.Array(TranscriptTurn),
@@ -110,9 +111,18 @@ const compileDream = (input: DreamInput) =>
       ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line })(ask),
       evidence: historyPort(slice.path, bodies),
     }
-    const scope: DreamScope = { execution: input.execution, pre: { state, derived }, state, derived, notes }
+    const scope: DreamScope = {
+      execution: dreamForm(deps, { execution: input.execution, notes }),
+      pre: { state, derived },
+      state,
+      derived,
+      notes,
+    }
     return { deps, slice, scope }
   })
+
+/** The form a caller's notes leave the dream, for a compiler that must know it before the role is prepared. */
+export const dreamExecution = (input: DreamInput) => Effect.map(compileDream(input), ({ scope }) => scope.execution)
 
 /** The first document the dream sends for a caller's JSON. */
 export const dreamDocument = (input: DreamInput, codeMode: boolean) =>

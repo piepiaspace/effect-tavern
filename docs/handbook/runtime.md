@@ -45,9 +45,9 @@ Four rules hold across every run:
 
 ## Plan precedence and two-pass freeze (`plan.ts`)
 
-Each stage accepts only a boolean. Omit the key to inherit, use `true` to enable it or `false` to close it. Only the frozen history records `"off" | "direct" | "agent"`. A retry keeps the shape it originally ran with. `offstage` gates background model calls (dream and motifs).
+Each stage accepts only a boolean. Omit the key to inherit, use `true` to enable it or `false` to close it. Only the frozen history records `"off" | "direct" | "agent"`. A retry keeps the shape it originally ran with, except that a JSON stage whose model has lost tools since is asked for in one request. A stage run by hand while its automatic run is off takes the shape its role has now. `offstage` gates background model calls (dream and motifs).
 
-Worldkeeper can use tools for lookup and record. With no state to record, the stage makes zero requests. Otherwise a tools-capable model gets up to three steps and can commit immediately. A model without tools submits one structured answer. Both paths see the same visible state and pass the same checks. Narrator defaults to direct prose. Its tool loop is a role setting.
+Worldkeeper can use tools for lookup and record. With no state to record, the stage makes zero requests. Otherwise a tools-capable model gets up to three steps and can commit immediately. A model without tools submits one structured answer. Both paths see the same visible state and pass the same checks. Narrator defaults to direct prose. Its tool loop is a role setting and has no one-request form: on a model without tools, a turn that would narrate is refused before its lookup (preview: `agent_needs_tools`). A turn that writes no prose of its own, such as a logic step or supplied prose, goes through.
 
 After pre-turn `logic.act` and pure `when` storybook diverts settle, `resolvePlan` runs two passes:
 

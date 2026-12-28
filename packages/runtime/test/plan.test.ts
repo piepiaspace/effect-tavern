@@ -151,7 +151,7 @@ test("lookup asked for on its own is honoured; from defaults alone it runs only 
 })
 
 test("dream is a stage of its own, on by default and closed with offstage", () => {
-  assert.deepEqual([planned({}).stages.dream, planned({ card: { dream: false } }).stages.dream], ["direct", "off"])
+  assert.deepEqual([planned({}).stages.dream, planned({ card: { dream: false } }).stages.dream], ["agent", "off"])
   const closed = planned({ story: { offstage: false } })
   assert.deepEqual([closed.stages.dream, closed.from.dream, closed.from.offstage], ["off", "unmet", "story"])
   assert.deepEqual(planned({ card: { offstage: false }, story: { dream: true } }).stages.dream, "off")

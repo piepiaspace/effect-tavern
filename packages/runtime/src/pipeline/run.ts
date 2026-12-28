@@ -57,10 +57,22 @@ export const pipelineFor = (
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const { freeze, withExternal } = stageMounts(runtime.external)
-  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, { ...runtime, freeze, models })
+  const { planOf, planAt, askedAt, clamped, standing, unwritable, ahead } = plansFor(scene, story, derived, {
+    ...runtime,
+    freeze,
+    models,
+  })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
-  const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf, withExternal)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt)
+  const { pend, fill, compose, retry } = narrationFor(
+    scene,
+    story,
+    calls,
+    contextEngine,
+    planOf,
+    withExternal,
+    unwritable,
+  )
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -385,20 +397,11 @@ export const pipelineFor = (
           return run((emit) =>
             Effect.gen(function* () {
               const reading = yield* readScene(a.node, () => scene.readingOf(t))
-              yield* polishStage(emit, signal, a.node, reading, planAt(a.node).polish, true)
+              yield* polishStage(emit, signal, a.node, reading, askedAt(a.node, "polish").polish, true)
             }),
           )
         case "record":
-          return run((emit) => {
-            const plan = planAt(a.node)
-            return settle(
-              emit,
-              signal,
-              a.node,
-              { ...plan, record: plan.record === "off" ? (runtime.execution().record ?? "agent") : plan.record },
-              true,
-            )
-          })
+          return run((emit) => settle(emit, signal, a.node, askedAt(a.node, "record"), true))
         case "passage": {
           if (Log.children(held.log, a.node).length) return refuse("passage requires a leaf node")
           return run((emit) =>
@@ -413,14 +416,15 @@ export const pipelineFor = (
           return run((emit) =>
             Effect.gen(function* () {
               const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
-              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work, planAt(a.node))
+              const forms = askedAt(a.node, "theater")
+              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work, forms)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
               const g = yield* guard(
                 signal,
                 a.node,
                 "theater",
-                theater(emit, signal, p, scene.established(t)!, work, "demand", t, planAt(a.node)),
+                theater(emit, signal, p, scene.established(t)!, work, "demand", t, forms),
               )
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))

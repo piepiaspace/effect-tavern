@@ -33,6 +33,8 @@ export const dreamerFor = (
   contextEngine: ReturnType<typeof createContextEngine>,
   /** The plan at a node (run.ts `planAt`): its `dream` opens the story's own dreams. */
   planAt: (id: NodeId) => ExecutionPlan["stages"],
+  /** The same for a dream the player asks for, open whatever the plan says (plans.ts `askedAt`). */
+  askedAt: (id: NodeId, stage: "dream") => ExecutionPlan["stages"],
 ) => {
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
    *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
@@ -75,7 +77,10 @@ export const dreamerFor = (
             contextEngine,
             slice,
             {
-              execution: planAt(base).dream === "agent" ? "agent" : "direct",
+              // a plan's "agent" lets it loop; whether it does, the size of the notes says (post-turn.ts)
+              ...((asked ? askedAt(base, "dream") : planAt(base)).dream !== "agent" && {
+                execution: "direct" as const,
+              }),
               pre: here.context(),
               state: here.state,
               derived: here.derived,

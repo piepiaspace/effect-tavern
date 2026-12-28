@@ -47,16 +47,24 @@ export const invocationCadence = (contract: CallCadence, outer: CallCadence, exe
   return requested === "oneshot" && execution === "agent" ? "burst" : requested
 }
 
-function executionFor(work: WorkContract, tools: boolean, capabilities: ReadonlySet<CapabilityPack>): Execution {
-  const end = work.completion
+/** The one place a work's form is decided. A JSON answer is held to the same contract in one request, so without tool
+ *  calls it is asked for in one. Prose written in a loop is not the prose of one request: it stays a loop, and a model
+ *  that cannot run it is refused (story-agents.ts `loopRefusal`). */
+function executionFor(
+  { completion: end }: WorkContract,
+  asked: Execution | undefined,
+  tools: boolean,
+  capabilities: ReadonlySet<CapabilityPack>,
+): Execution {
   switch (end.kind) {
     case "decision":
-      return "direct"
+      return asked ?? "direct"
     case "text":
-      return end.tools ? "agent" : "direct"
+      return asked ?? (end.tools ? "agent" : "direct")
     case "json":
     case "prose":
-      return tools && end.exploration && capabilities.size ? "agent" : "direct"
+      if (asked) return asked
+      return end.exploration && capabilities.size && (tools || end.kind === "prose") ? "agent" : "direct"
   }
 }
 
@@ -71,7 +79,7 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
       // a caller that asks for the loop where nothing is on to explore with means the work's optional packs
       const available =
         question.execution === "agent" && !enabled.size ? capabilitiesFor(role, contract, grants, true) : enabled
-      const execution = question.execution ?? executionFor(contract, model?.tools !== false, available)
+      const execution = executionFor(contract, question.execution, question.tools ?? model?.tools !== false, available)
       const capabilities = execution === "agent" ? available : new Set<CapabilityPack>()
       const worn = contract.prompt.parts.some((p) => p.kind === "hat") ? question.hat : undefined
       const { hat, omitted } = execution === "agent" ? projectHatForAgent(worn) : { hat: worn, omitted: [] }

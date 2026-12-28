@@ -527,7 +527,7 @@ test("the story's policy stands over its card's pipeline; a stage it leaves out 
     const root = laid(t.s, { text: "Fog." }).node!.id
     const first = await t.act("Wait.", root)
     assert.equal(!!t.s.prepareDream(first), dreams, JSON.stringify([card.pipeline, story]))
-    assert.equal(t.s.planAt(first).dream, dreams ? "direct" : "off")
+    assert.equal(t.s.planAt(first).dream, dreams ? "agent" : "off")
   }
   // read on every trigger: a policy changed between turns is in force at the next one
   let policy: PipelinePolicy | undefined = { dream: false }
@@ -668,10 +668,12 @@ const isPick = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM_
 const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "code_run", input: { code } }] })
 const asText = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
 
+const SHELF = ["账本/一", "账本/二", "账本/三"]
 /** A story whose dream answers come from `script` (the n-th dream call, from 0), every other stage the default. */
 const dreamer = (
   script: (call: FakeCall, n: number) => unknown,
-  { model = {}, sandbox = true }: { model?: Partial<Model>; sandbox?: boolean } = {},
+  /** `shelf`: notes too many to show whole, so a model with tools reads what it needs. */
+  { model = {}, sandbox = true, shelf = true }: { model?: Partial<Model>; sandbox?: boolean; shelf?: boolean } = {},
 ) => {
   const dreams: FakeCall[] = []
   const bound: Model = {
@@ -693,6 +695,9 @@ const dreamer = (
     ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
   })
   const root = laid(s, { text: "Fog over the harbour." }).node!.id
+  if (shelf)
+    for (const key of SHELF)
+      wrote(s.perform({ kind: "setNote", node: root, key, summary: "a ledger", body: "x".repeat(12_000) }))
   return { s, root, dreams }
 }
 const note = (key: string, body: string, turnRefs: readonly number[]) => ({
@@ -736,7 +741,7 @@ test("in the sandbox a dream reads a note, then rewrites it", async () => {
   for (const space of ["state", "history", "notes"]) assert.match(ask, new RegExp(`namespace ${space} \\{`))
   assert.doesNotMatch(ask, /namespace lore|function decide/)
   assert.doesNotMatch(ask, /<note_bodies>/, "the sandbox reads bodies; none are shown")
-  assert.match(ask, /<notes count="1" complete="true">\n人物\/林晚 — trusting/)
+  assert.match(ask, /<notes count="4" complete="true">\n[\s\S]*人物\/林晚 — trusting/)
   assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "code_run"))
 })
 
@@ -792,7 +797,10 @@ test("a sandbox dream merges two notes on one subject into one key", async () =>
   next = laid(t.s, { text: "青玉扣碎开，原来正是白玉小剑符。" }, t.root).node!.id
   await drain(t.s.prepareDream(next, true))
   assert.deepEqual(
-    t.s.detail(next).notes.map((n) => n.key),
+    t.s
+      .detail(next)
+      .notes.map((n) => n.key)
+      .filter((k) => !SHELF.includes(k)),
     ["姜小白/保命法宝"],
   )
   assert.match(t.s.note(next, "姜小白/保命法宝").body, /白玉小剑符/)
@@ -827,13 +835,13 @@ test("a sandbox dream that commits {} is kept with no note changes", async () =>
   for (const c of calls) assert.deepEqual([c.phase, c.task], ["direct", "dream"])
 })
 
-test("a first dream can commit on step one without starting QuickJS", async () => {
+test("a dream over more notes than it can be shown can commit on step one without starting QuickJS", async () => {
   const t = dreamer(() => commit(keep("人物/林晚", "She counts exits.", [0])))
   const next = laid(t.s, { text: "林晚 counts the exits." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 1)
   assert.ok(isDreamCode(t.dreams[0]))
-  assert.match(asText(t.dreams[0]), /<notes count="0" complete="true" \/>/)
+  assert.match(asText(t.dreams[0]), /<notes count="3" complete="true">/)
   assert.deepEqual(
     t.dreams[0].tools?.map((t) => t.name),
     ["code_run", "commit", "history_read", "history_search", "notes_read", "read_output", "state_diff"],
@@ -858,10 +866,10 @@ test("a first dream can commit on step one without starting QuickJS", async () =
   assert.equal(t.s.note(next, "人物/林晚").body, "She counts exits.")
 })
 
-test("without tools, notes that fit are all shown in one answer", async () => {
-  for (const opts of [{ model: { tools: false } }, { sandbox: false }]) {
+test("notes that fit are all shown in one answer, whatever the model and the host could do", async () => {
+  for (const opts of [{}, { model: { tools: false } }, { sandbox: false }]) {
     let next = NodeId.make(0)
-    const t = dreamer(() => keep("人物/林晚", "She knows.", [next]), opts)
+    const t = dreamer(() => keep("人物/林晚", "She knows.", [next]), { ...opts, shelf: false })
     wrote(
       t.s.perform({ kind: "setNote", node: t.root, key: "人物/林晚", summary: "guarded", body: "She counts exits." }),
     )
@@ -877,11 +885,30 @@ test("without tools, notes that fit are all shown in one answer", async () => {
     )
     assert.doesNotMatch(ask, /<host_api>/)
     assert.deepEqual(
-      calls.map((c) => [c.phase, c.task]),
-      [["direct", "dream"]],
+      calls.map((c) => [c.phase, c.task, c.execution]),
+      [["direct", "dream", undefined]],
     )
     assert.equal(t.s.note(next, "人物/林晚").body, "She knows.")
   }
+})
+
+test("notes past the budget are read with tools and no sandbox", async () => {
+  let next = NodeId.make(0)
+  const t = dreamer(() => readThen(["账本/一"], { notes: [note("账本/一", "The debt is paid.", [next])] }), {
+    sandbox: false,
+  })
+  next = laid(t.s, { text: "He pays." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.deepEqual(
+    t.dreams.map((o) => o.tools?.map((x) => x.name)),
+    [["commit", "history_read", "history_search", "notes_read", "read_output", "state_diff"]],
+  )
+  assert.doesNotMatch(asText(t.dreams[0]), /<host_api>|<note_bodies>/)
+  assert.deepEqual(
+    calls.map((c) => [c.phase, c.task, c.execution]),
+    [["direct", "dream", "agent"]],
+  )
+  assert.equal(t.s.note(next, "账本/一").body, "The debt is paid.")
 })
 
 test("without tools, notes past the budget are picked first; rewriting an unpicked note is refused cleanly", async () => {
@@ -893,7 +920,7 @@ test("without tools, notes past the budget are picked first; rewriting an unpick
         : {
             notes: [note("地点/雾港", "It floods twice a year.", [next]), note("人物/林晚", "Unseen rewrite.", [next])],
           },
-    { model: { tools: false } },
+    { model: { tools: false }, shelf: false },
   )
   for (const [key, ch] of [
     ["人物/林晚", "x"],
@@ -915,7 +942,7 @@ test("without tools, notes past the budget are picked first; rewriting an unpick
         : {
             notes: [note("地点/雾港", "It floods twice a year.", [next2])],
           },
-    { model: { tools: false } },
+    { model: { tools: false }, shelf: false },
   )
   for (const [key, ch] of [
     ["人物/林晚", "x"],

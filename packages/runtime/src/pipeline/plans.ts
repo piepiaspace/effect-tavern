@@ -1,5 +1,4 @@
-import { openHandle } from "../agents/index.ts"
-import { agentIdOf, roleForWork, storyGrants, type ResolvedAgents } from "../story-agents.ts"
+import { agentIdOf, loopRefusal, roleForWork, storyForm, type ResolvedAgents } from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
@@ -9,6 +8,7 @@ import type { NodeId } from "../ids.ts"
 import { suppliedBy } from "../journal.ts"
 import {
   closedBy,
+  DEFAULT_FROZEN_PLAN,
   EXECUTABLE_STAGES,
   type ExecutableStage,
   type StageExecution,
@@ -34,18 +34,15 @@ export const storyExecution = ({
   sandbox,
   agents,
 }: {
-  readonly tools: Partial<Record<ExecutableStage, boolean>>
+  /** Whether a stage's model takes tools; asked only of a stage that would use them. */
+  readonly tools: (stage: ExecutableStage) => boolean
   readonly sandbox: boolean
   readonly agents?: ResolvedAgents
 }): StageExecution =>
   Object.fromEntries(
     EXECUTABLE_STAGES.map((stage) => {
       const work = stage === "theater" ? "product" : stage
-      const handle = openHandle(roleForWork(work, agents), storyGrants(work, sandbox))
-      const { execution } = handle.prepare(work, {
-        execution: tools[stage] === false || (work === "dream" && !sandbox) ? "direct" : undefined,
-      })
-      return [stage, execution]
+      return [stage, storyForm(work, roleForWork(work, agents), { sandbox, tools: () => tools(stage) })]
     }),
   )
 
@@ -56,15 +53,18 @@ export const executionOf = (
   sandbox: boolean,
   agents: ResolvedAgents,
   hasState: boolean,
-): StageExecution => {
-  const modes = storyExecution({ tools: {}, sandbox, agents })
-  const selected = { ...modes }
-  for (const stage of EXECUTABLE_STAGES) {
-    if (modes[stage] !== "agent" || (stage === "record" && !hasState)) continue
-    const slot = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
-    if (!takesTools(model, slot, stage === "theater" ? "product" : stage)) selected[stage] = "direct"
-  }
-  return selected
+): StageExecution =>
+  storyExecution({
+    sandbox,
+    agents,
+    tools: (stage) => {
+      return (stage === "record" && !hasState) || stageTakesTools(model, stage)
+    },
+  })
+
+const stageTakesTools = (model: ModelServices["model"], stage: ExecutableStage) => {
+  const slot = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
+  return takesTools(model, slot, stage === "theater" ? "product" : stage)
 }
 
 /** The form each theater with a role of its own runs in: that role's, on that role's model. */
@@ -75,10 +75,8 @@ const productForms = (
   const forms = theaters.flatMap((t) => {
     if (t.agentRef === undefined) return []
     const id = agentIdOf(t.agentRef, cardId)
-    const { execution } = openHandle(roleForWork("product", agents?.(), id), storyGrants("product", false)).prepare(
-      "product",
-    )
-    return [[t.id, execution === "agent" && takesTools(model, "record", "product", id) ? "agent" : "direct"] as const]
+    const tools = () => takesTools(model, "record", "product", id)
+    return [[t.id, storyForm("product", roleForWork("product", agents?.(), id), { tools })] as const]
   })
   return forms.length ? Object.fromEntries(forms) : undefined
 }
@@ -117,10 +115,11 @@ export const plansFor = (
     readonly models: Pick<ModelServices, "model" | "agents" | "cardId">
   },
 ) => {
-  const freeze = (plan: ExecutionPlan): ExecutionPlan => {
-    const products = plan.stages.theater === "off" ? undefined : productForms(scene.theaters, runtime.models)
-    return runtime.freeze(products ? { ...plan, stages: { ...plan.stages, products } } : plan)
+  const withProducts = (stages: ExecutionPlan["stages"]): ExecutionPlan["stages"] => {
+    const products = stages.theater === "off" ? undefined : productForms(scene.theaters, runtime.models)
+    return products ? { ...stages, products } : stages
   }
+  const freeze = (plan: ExecutionPlan) => runtime.freeze({ ...plan, stages: withProducts(plan.stages) })
   /** The card's layer as it stands now under the story's policy `story`. */
   const layersOf = (story: PipelinePolicy | undefined): { card?: PipelinePolicy; story?: PipelinePolicy } => {
     const card = runtime.card().pipeline
@@ -146,6 +145,14 @@ export const plansFor = (
       execution: runtime.execution(),
       supplied,
     }).pipe(Result.map(freeze))
+  /** Why the narration a run is about to ask for cannot be written: a loop, on a model that takes no tools. Asked before
+   *  the run's lookup, of a plan that narrates; a plan itself never fails for it, and a turn that writes no prose of its
+   *  own goes through (narration.ts). */
+  const unwritable = (stages: ExecutionPlan["stages"]): Rejected | undefined => {
+    const { model, agents } = runtime.models
+    if (stages.narrate !== "agent" || takesTools(model, "narrate", "narrate")) return undefined
+    return loopRefusal(roleForWork("narrate", agents?.()), "narrate")
+  }
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
    *  run again): its command's stages over the knots active there and the layers as they are now, so
    *  the player's switch, closed since, closes it at once. A plan the knots there refuse closes everything. */
@@ -161,14 +168,31 @@ export const plansFor = (
     })
     return Result.isSuccess(r) ? r.success.stages : CLOSED
   }
+  /** `planAt` for a stage a player asks for there: closed for the turns that pass, it still runs in the form it has now. */
+  const askedAt = (id: NodeId, stage: "polish" | "record" | "theater" | "dream"): ExecutionPlan["stages"] => {
+    const stages = planAt(id)
+    if (stages[stage] !== "off") return stages
+    return withProducts({ ...stages, [stage]: runtime.execution()[stage] ?? DEFAULT_FROZEN_PLAN[stage] })
+  }
   /** The story's own `false` for a stage a player asks to run on a node: the outer clamp holds there too. */
   const clamped = (stage: "narrate" | "polish" | "record" | "theater") =>
     layers().story?.[stage] === false ? new Rejected({ message: `the story's policy closes ${stage}` }) : undefined
   /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): the story's closing pass
    *  over it (plan.ts `closedBy`), so what the story's policy has closed since is closed, with what stood on it;
-   *  nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
-  const standing = (frozen: ExecutionPlan["stages"]): ExecutionPlan["stages"] =>
-    closedBy({ stages: frozen, from: FROZEN }, layers().story).stages
+   *  and a loop whose model has lost its tool calls since is asked for in one request (its prose is refused instead: `unwritable`).
+   *  Nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
+  const standing = (frozen: ExecutionPlan["stages"]): ExecutionPlan["stages"] => {
+    const { model, cardId } = runtime.models
+    const stages = { ...closedBy({ stages: frozen, from: FROZEN }, layers().story).stages }
+    for (const stage of EXECUTABLE_STAGES)
+      if (stage !== "narrate" && stages[stage] === "agent" && !stageTakesTools(model, stage)) stages[stage] = "direct"
+    const products = Object.entries(stages.products ?? {}).map(([id, form]) => {
+      const ref = scene.theaters.find((t) => t.id === id)?.agentRef
+      const loops = form === "agent" && takesTools(model, "record", "product", ref && agentIdOf(ref, cardId))
+      return [id, loops ? "agent" : "direct"] as const
+    })
+    return products.length ? { ...stages, products: Object.fromEntries(products) } : stages
+  }
   /** The plan a player's line at `id` (the head; null, an empty story) would freeze now, before its pre moves
    *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
    *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */
@@ -178,5 +202,5 @@ export const plansFor = (
       ...layersOf(policy),
       execution: runtime.execution(),
     })
-  return { planOf, planAt, clamped, standing, ahead }
+  return { planOf, planAt, askedAt, clamped, standing, unwritable, ahead }
 }

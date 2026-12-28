@@ -203,8 +203,12 @@ test("what a role needs and prefers is read off the model it runs on, its own or
   }
   assert.deepEqual(on(NARRATOR, "able"), [["prefill", false, true]])
   assert.deepEqual(on(NARRATOR, "plain"), [["prefill", false, false]])
-  // researching while it writes takes tools; without them it writes in one request
+  // researching while it writes cannot go without tools; a revision is then answered in one request
   assert.deepEqual(on(NARRATOR, "plain", { packs: { narrate: true } }), [
+    ["tools", true, false],
+    ["prefill", false, false],
+  ])
+  assert.deepEqual(on(NARRATOR, "plain", { packs: { revision: true } }), [
     ["tools", false, false],
     ["prefill", false, false],
   ])
@@ -261,11 +265,7 @@ test("prose written between tool calls goes without the template's delivery, and
     roleConflicts(providers, [tool], roleOf(worn(NARRATOR, model, delta), NARRATOR)!)
   assert.deepEqual(of("able"), ["deliver_prefill"])
   assert.deepEqual(of("able", reads), [])
-  assert.deepEqual(
-    of("plain", reads),
-    ["deliver_prefill", "deliver_tools"],
-    "no tools: written in one request after all",
-  )
+  assert.deepEqual(of("plain", reads), [], "no tools: it is the role that conflicts there, not its template")
   assert.deepEqual(notesOn(providers, worn(NARRATOR, "flash"), tool), ["gemini_unstreamed"])
   assert.deepEqual(notesOn(providers, worn(NARRATOR, "flash", reads), tool), [])
 })

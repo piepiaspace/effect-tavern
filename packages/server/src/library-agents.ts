@@ -70,13 +70,14 @@ export const agentLibrary = (
   const execution = (): StageExecution => {
     const current = config()
     if (current.execution) return current.execution
-    const stages = { ...storyExecution({ tools: {}, sandbox, agents: current.agents }) }
-    for (const stage of EXECUTABLE_STAGES) {
-      if (stages[stage] !== "agent") continue
-      const phase = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
-      if (!takesTools(phase, roleFor(phase).model)) stages[stage] = "direct"
-    }
-    return (current.execution = stages)
+    return (current.execution = storyExecution({
+      sandbox,
+      agents: current.agents,
+      tools: (stage) => {
+        const phase = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
+        return takesTools(phase, roleFor(phase).model)
+      },
+    }))
   }
   const all = () => {
     const current = config()

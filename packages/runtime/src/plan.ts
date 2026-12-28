@@ -60,7 +60,7 @@ export const DEFAULT_FROZEN_PLAN = {
   record: "agent",
   theater: "direct",
   offstage: true,
-  dream: "direct",
+  dream: "agent",
 } as const satisfies FrozenPlan
 
 export type PlanSource = "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked"

@@ -11,7 +11,7 @@ import {
 } from "@effect-tavern/provider"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
-import { HatId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect } from "effect"
 import { test } from "vite-plus/test"
@@ -32,7 +32,7 @@ const answerFor = (o: FakeCall): Answer => {
   const notes = { notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }] }
   if (doc.tools.includes("commit") && doc.phase === "direct") {
     // a note the story keeps already is read whole before it is rewritten (dream.ts `planDream`), as a model told so does
-    const kept = o.prompt.some((m) => /<notes count="[1-9]/.test(fakeText(m)))
+    const kept = o.prompt.some((m) => /^地点\/雾港 — /m.test(fakeText(m)))
     const readKeptNote = o.prompt.some((m) => m.role === "tool")
     if (kept && !readKeptNote)
       return {
@@ -238,6 +238,18 @@ const scenario = async (
   try {
     const story = lib.stories.create(full.id)
     await collect(lib.submit(story, { kind: "greet" }))
+    // more notes than a dream can be shown whole: with tools it loops, and reads what it needs
+    if (sandbox)
+      for (const n of [1, 2, 3])
+        await collect(
+          lib.submit(story, {
+            kind: "setNote",
+            node: NodeId.make(0),
+            key: `账本/${n}`,
+            summary: "a ledger",
+            body: "x".repeat(12_000),
+          }),
+        )
     for (const text of ["Wait.", "Go on.", "Look around."]) {
       await collect(lib.submit(story, { kind: "advance", input: { text } }))
       await Effect.runPromise(lib.drain)

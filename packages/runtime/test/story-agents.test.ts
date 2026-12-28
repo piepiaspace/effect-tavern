@@ -106,7 +106,7 @@ it("host grants restrict native probes, QuickJS bridges, sync state and the adve
 
 it("tool availability and role packs select the protocol independently for each work", () => {
   const agents = resolveAgents({ "builtin:narrator": { packs: { narrate: true } } })
-  assert.deepEqual(storyExecution({ tools: {}, sandbox: true, agents }), {
+  assert.deepEqual(storyExecution({ tools: () => true, sandbox: true, agents }), {
     lookup: "agent",
     narrate: "agent",
     record: "agent",
@@ -114,14 +114,23 @@ it("tool availability and role packs select the protocol independently for each 
     theater: "direct",
     dream: "agent",
   })
-  assert.deepEqual(storyExecution({ tools: { lookup: false, record: false }, sandbox: false }), {
+  const asked: string[] = []
+  const tools = (stage: string) => (asked.push(stage), stage === "dream")
+  assert.deepEqual(storyExecution({ tools, sandbox: false }), {
     lookup: "direct",
     narrate: "direct",
     record: "direct",
     polish: "direct",
     theater: "direct",
-    dream: "direct",
+    dream: "agent", // it reads notes with its own tools; no sandbox is needed
   })
+  assert.deepEqual(
+    asked.toSorted(),
+    ["dream", "lookup", "record"],
+    "a model is asked about only where a role would loop",
+  )
+  // prose written in a loop is not the prose of one request: without tools it stays a loop, for its caller to refuse
+  assert.equal(storyExecution({ tools: () => false, sandbox: true, agents }).narrate, "agent")
 })
 
 const state = {
