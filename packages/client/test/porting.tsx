@@ -291,8 +291,12 @@ runBrowserFixture(async ({ check, post }) => {
   await say("再问一遍")
   check(await until(() => one(".chat-choice")), "asked again")
   await quiet()
-  const wait = all(".chat-main .state").at(-1)?.textContent
-  check(wait === t("chain.choosing"), `the call says it waits for a choice, not for leave: ${wait}`)
+  const wait = () => all(".chat-main .state").at(-1)?.textContent
+  // the card can come a moment before the call's own row says so
+  check(
+    await until(() => wait() === t("chain.choosing")),
+    `the call says it waits for a choice, not for leave: ${wait()}`,
+  )
   for (const _ of QUESTIONS.items) await key("skip")
   reads([SKIPPED, SKIPPED, SKIPPED, SKIPPED], "the review says that all are skipped")
   check(count() === t("chat.choice.allSkipped") && sent.length === 2, `and waits for a word: ${count()}`)
