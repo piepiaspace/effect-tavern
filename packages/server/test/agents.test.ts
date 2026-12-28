@@ -81,7 +81,7 @@ test("story instructions follow the execution available to the bound model", asy
       const narrator = "builtin:narrator"
       lib.agents.set(narrator, { packs: { narrate: true }, userAdditions: "Keep the wind." })
       const preview = lib.agents.instructions(narrator, "narrate")
-      assert.equal(!!preview.builtin, tools)
+      assert.ok(preview.builtin, "prose that looks things up stays that way on any model")
       assert.match(preview.system, /Keep the wind\./)
       const keeper = "builtin:worldkeeper"
       const record = lib.agents.instructions(keeper, "record")

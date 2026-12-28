@@ -118,6 +118,32 @@ const checkDemands = (role: ResolvedAgent, work: StoryWork, model: Model) => {
     throw new Rejected({ message: `${definition.name} needs a model with ${[...new Set(missing)].join(", ")}` })
 }
 
+/** The form a story work takes: its role's, in one request where its answer allows that and `tools` says its model takes
+ *  none. The model is asked about only when the role would loop. */
+export const storyForm = (
+  work: StoryWork,
+  role: ResolvedAgent,
+  { sandbox = false, tools }: { readonly sandbox?: boolean; readonly tools: () => boolean },
+): ExecutionMode => {
+  const handle = openHandle(role, storyGrants(work, sandbox))
+  const form = handle.prepare(work, { tools: true }).execution
+  return form === "agent" && !tools() ? handle.prepare(work, { tools: false }).execution : form
+}
+
+/** Why a loop cannot run on a model without tool calls: only prose gets here, the rest is answered in one request. */
+export const loopRefusal = ({ definition, delta }: ResolvedAgent, work: StoryWork) => {
+  const packs = definition.capabilities
+    .filter((p) => definition.works[work].packs.includes(p.id) && (delta.packs?.[p.id] ?? p.enabled !== "optional"))
+    .map((p) => `"${p.label}"`)
+  if (!packs.length)
+    return new Rejected({
+      message: `This turn looks things up as it is written, and ${definition.name}'s model takes no tool calls. Choose a model that does in Settings → Agent, or reword the turn.`,
+    })
+  return new Rejected({
+    message: `${definition.name} has ${packs.join(", ")} on, and its model takes no tool calls. Choose a model that does, or turn it off in Settings → Agent.`,
+  })
+}
+
 interface WorkOptions<Raw = unknown, Accepted = Raw> {
   readonly execution?: ExecutionMode | undefined
   readonly sandbox?: boolean
@@ -145,10 +171,12 @@ export const storyInvocation = <Raw = unknown, Accepted = Raw>(
   const invocation = openHandle(role, storyGrants(work, !!options.sandbox)).prepare(work, {
     model,
     hat: options.hat ?? (hatId === undefined ? undefined : router.hat(hatId)),
-    execution: options.execution ?? (work === "dream" && !options.sandbox ? "direct" : undefined),
+    execution: options.execution,
     codec: options.codec,
     evidence: options.evidence,
   })
+  // a form the caller named itself is held to by the protocol check of the call (provider conflicts)
+  if (!options.execution && invocation.execution === "agent" && model.tools === false) throw loopRefusal(role, work)
   const resolved = invocation.effort ? { ...model, effort: invocation.effort } : model
   const agent = {
     id: role.definition.id,

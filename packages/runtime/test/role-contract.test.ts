@@ -3,7 +3,7 @@
 import { it } from "@effect/vitest"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
-import { Effect, Exit, Stream } from "effect"
+import { Cause, Effect, Exit, Stream } from "effect"
 import assert from "node:assert/strict"
 import {
   BUILTIN_AGENTS,
@@ -21,6 +21,7 @@ import { HatId, type NodeId, ProductId, ProviderId } from "../src/ids.ts"
 import { textOf } from "../src/journal.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
+import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -43,6 +44,7 @@ const play = (
     definitions?: readonly AgentDefinition[]
     model?: Partial<Model>
     hats?: readonly Hat[]
+    logic?: boolean
     reply?: (o: FakeCall) => FakeReply
   } = {},
 ) => {
@@ -53,6 +55,7 @@ const play = (
   const session = makeSession({
     card,
     rows: () => ({}),
+    ...(o.logic && { preparePure: bunPreparePure }),
     agents: () => roles,
     hat: (id) => o.hats?.find((h) => h.id === id),
     model: () => ({
@@ -314,5 +317,164 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
     p.events.length = 0
     const next = yield* p.perform({ kind: "advance", input: { text: "On." } })
     assert.deepEqual([next.frozenPlan?.products, formOf(p.events)], [{ witness: "direct" }, undefined])
+  }),
+)
+
+const reads = { packs: { narrate: true } }
+it.effect(
+  "prose that looks things up is refused on a model without tools before anything is asked, and so is its retry",
+  () =>
+    Effect.gen(function* () {
+      const model: { tools: boolean } = { tools: false }
+      let refuse = false
+      const p = play({
+        card: { state, pipeline: { ...quiet, lookup: true, record: true } },
+        agents: { [NARRATOR]: reads },
+        model,
+        reply: (o) => {
+          const doc = readStage(o)
+          return refuse && doc.phase === "narrate" ? { text: "" } : defaultAnswer(doc)
+        },
+      })
+      const line = { kind: "advance", input: { text: "On." } } as const
+      const refused = (command: Parameters<typeof p.perform>[0], why: RegExp) =>
+        Effect.map(Effect.exit(p.perform(command)), (e) =>
+          assert.match(Exit.isFailure(e) ? Cause.pretty(e.cause) : "", why),
+        )
+      yield* refused(line, /"Research while writing" on, .*no tool calls/)
+      assert.deepEqual([p.sent.length, p.session.log.nodes.size], [0, 0])
+
+      // a turn frozen with tools, its prose failed, and the model changed since
+      model.tools = true
+      refuse = true
+      const cut = yield* Effect.exit(p.perform(line))
+      assert.ok(Exit.isFailure(cut))
+      const failed = p.session.log.head!
+      assert.equal(p.session.log.nodes.get(failed)!.frozenPlan!.narrate, "agent")
+      model.tools = false
+      refuse = false
+      p.sent.length = 0
+      const again = { kind: "runStage", node: failed, stage: "narrate" } as const
+      yield* refused(again, /no tool calls/)
+      p.become(resolveAgents({}))
+      yield* refused(again, /reword the turn/)
+      assert.equal(p.sent.length, 0)
+      // where nothing is looked up, the same model writes and records in one request each
+      const turn = yield* p.perform(line)
+      assert.deepEqual([turn.frozenPlan!.narrate, turn.frozenPlan!.record], ["direct", "direct"])
+    }),
+)
+
+it.effect("a retry asks a frozen loop in one request when its model has lost tools since", () =>
+  Effect.gen(function* () {
+    const model: { tools: boolean } = { tools: true }
+    let refuse = true
+    const p = play({
+      card: { state, pipeline: { ...quiet, record: true } },
+      model,
+      reply: (o) => {
+        const doc = readStage(o)
+        if (doc.phase === "narrate") return { text: refuse ? "" : "It tore." }
+        return o.tools?.length ? defaultAnswer(doc) : { text: JSON.stringify({ state: { sail: "torn" } }) }
+      },
+    })
+    const cut = yield* Effect.exit(p.perform({ kind: "advance", input: { text: "On." } }))
+    assert.ok(Exit.isFailure(cut))
+    const node = p.session.log.head!
+    assert.equal(p.session.log.nodes.get(node)!.frozenPlan!.record, "agent")
+    model.tools = false
+    refuse = false
+    const turn = yield* p.perform({ kind: "runStage", node, stage: "narrate" })
+    assert.equal(turn.stages?.record?.status, "committed")
+    assert.deepEqual(
+      callsOf(p.events).flatMap((c) => (c.phase === "record" ? [c.execution] : [])),
+      [undefined],
+    )
+  }),
+)
+
+it.effect("a stage asked for by hand runs in its own form though its turns leave it closed", () =>
+  Effect.gen(function* () {
+    const witness = { id: "witness", text: "A witness statement.", agentRef: "arbiter" }
+    const p = play({
+      card: {
+        state,
+        agents: [arbiter],
+        theaters: [witness, { id: "aside", text: "A quiet aside." }],
+        pipeline: quiet,
+      },
+      agents: { [NARRATOR]: { packs: { revision: true } }, [WORLDKEEPER]: { packs: { inspect: true } } },
+      definitions: [...BUILTIN_AGENTS, ...cardAgents(chat.id, [arbiter])],
+      reply: (o) => {
+        const id = said(o).join().includes("Only the witness") ? "witness" : "aside"
+        const input =
+          readStage(o).phase === "record" && o.tools?.some((t) => t.name === "state_validate")
+            ? { state: { sail: "torn" } }
+            : { [id]: "Hush." }
+        return { text: "", toolCalls: [{ name: "commit", input }] }
+      },
+    })
+    const turn = yield* p.perform({ kind: "advance", prose: "The sail tore." })
+    assert.deepEqual([turn.frozenPlan!.theater, turn.frozenPlan!.record, p.sent.length], ["off", "off", 0])
+    const ran = (command: Parameters<typeof p.perform>[0], ...stages: readonly string[]) =>
+      Effect.gen(function* () {
+        p.events.length = 0
+        yield* p.perform(command)
+        const forms = callsOf(p.events).map((c) => `${c.product ?? c.phase} ${c.execution}`)
+        assert.deepEqual(new Set(forms), new Set(stages.map((s) => `${s} agent`)))
+      })
+    const run = { kind: "runStage", node: turn.id } as const
+    yield* ran({ ...run, stage: "record" }, "record")
+    yield* Effect.forEach(["aside", "witness"], (id) =>
+      ran({ ...run, stage: "theater", product: ProductId.make(id) }, id),
+    )
+    const bare = yield* p.perform({ kind: "advance", prose: "The mast held." })
+    yield* ran({ ...run, node: bare.id, stage: "theater" }, "aside", "witness")
+  }),
+)
+
+it.effect("a dream compiled offline takes the form its notes leave it", () =>
+  Effect.gen(function* () {
+    const compiled = (size: number) =>
+      offstageCompiler.run({
+        stage: "dream",
+        input: {
+          turns: [{ id: 1, prose: "The sail tore." }],
+          notes: ["a", "b", "c"].map((key) => ({ key, summary: key, text: "x".repeat(size), turnRefs: [] })),
+        },
+      })
+    const [fits, crowded] = [yield* compiled(10), yield* compiled(12_000)]
+    const text = (c: typeof fits) => JSON.stringify(c.messages)
+    assert.deepEqual([fits.execution, crowded.execution], ["direct", "agent"])
+    assert.match(text(fits), /<note_bodies>/)
+    assert.match(text(crowded), /notes_read/)
+  }),
+)
+
+it.effect("only a turn that narrates meets the narrator's conflict: supplied prose and a logic step go through", () =>
+  Effect.gen(function* () {
+    const p = play({
+      card: {
+        state,
+        logic: "export function act(s) { return { state: { ...s, sail: 'torn' }, events: ['gust'] } }",
+        pipeline: { ...quiet, record: true },
+      },
+      logic: true,
+      agents: { [NARRATOR]: reads },
+      model: { tools: false },
+      reply: () => ({ text: JSON.stringify({ state: { sail: "torn" } }) }),
+    })
+    const supplied = yield* p.perform({ kind: "advance", prose: "The sail tore." })
+    assert.deepEqual([supplied.frozenPlan!.narrate, supplied.stages?.record?.status], ["off", "committed"])
+    yield* p.perform({ kind: "runStage", node: supplied.id, stage: "record" })
+    const told = yield* p.perform({ kind: "advance", facts: "A gust.", stages: { narrate: false } })
+    assert.equal(told.stages?.record?.status, "committed")
+    const asked = p.sent.length
+    const step = yield* p.perform({
+      kind: "advance",
+      action: { type: "wait" },
+      stages: { narrate: false, record: false },
+    })
+    assert.deepEqual([step.proseStatus, step.pre?.events, p.sent.length], ["omitted", ["gust"], asked])
   }),
 )

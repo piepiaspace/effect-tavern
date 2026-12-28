@@ -97,6 +97,8 @@ export const narrationFor = (
     readonly supplied: { readonly prose?: "caller" | "player"; readonly facts?: boolean }
   }) => Result.Result<ExecutionPlan, Rejected>,
   withExternal: ReturnType<typeof stageMounts>["withExternal"],
+  /** Why the narration about to be asked for cannot be written (plans.ts). */
+  unwritable: (stages: ExecutionPlan["stages"]) => Rejected | undefined,
 ) => {
   const { card, compiledState, logic, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
@@ -181,6 +183,8 @@ export const narrationFor = (
       const plan = planned.success
       if (from === "narrate" && plan.stages.narrate === "off")
         return yield* new Rejected({ message: `node ${base!.id}: nothing to reword, its turn writes no prose` })
+      const conflict = unwritable(plan.stages)
+      if (conflict) return yield* conflict
       const reused = from !== "lookup"
       const opened = openTurn(here.resources(openState), here.resident(boundary), input, reused ? base : undefined)
       if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
@@ -417,6 +421,8 @@ export const narrationFor = (
       if (!t.frozenPlan) return yield* new Rejected({ message: `node ${nodeId}: no frozen plan to narrate on` })
       const stages = standing(t.frozenPlan)
       if (stages.narrate === "off") return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
+      const conflict = unwritable(stages)
+      if (conflict) return yield* conflict
       const path = chain(t.parent)
       const here = derived.at(path)
       const resolvedInput = hydrateInput(t.input, contextEngine.evidence.readNoteBodies)

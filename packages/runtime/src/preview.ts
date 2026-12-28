@@ -389,7 +389,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     story: story?.policy,
     knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
     execution:
-      opts.execution ?? storyExecution({ tools: { narrate: connection.tools }, agents: opts.agents, sandbox: false }),
+      opts.execution ??
+      storyExecution({
+        // the connection is the narrator's, which polishes too; the other roles' are not known here
+        tools: (stage) => connection.tools || (stage !== "narrate" && stage !== "polish"),
+        agents: opts.agents,
+        sandbox: false,
+      }),
   })
 
   // Resources + residency + simulation (session.ts exact delivery semantics)

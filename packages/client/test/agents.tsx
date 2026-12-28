@@ -231,7 +231,7 @@ const desktop = async () => {
   check(warned() === 1 && marked(), "a template the model refuses is said, and marked in the list")
   await pressed(named("写作时查阅资料"), "research switch")
   check(warned() === 0 && !marked(), "written between tool calls, the template goes without what the model refuses")
-  check(demands()[0] === "最好有工具调用:true", `and tools are asked of the model: ${demands().join()}`)
+  check(demands()[0] === "需要工具调用:true", `and tools are asked of the model: ${demands().join()}`)
   await pressed(named("写作时查阅资料"), "research switch")
 
   // thinking effort: unset until set, one write a press, and unset again

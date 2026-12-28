@@ -11,7 +11,7 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { projectHatForAgent } from "@effect-tavern/runtime/src/hat-projection.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
-import { capOf, type HatConflict, hatConflicts, type HatNote, hatNotes, pairLabel, takesTools } from "./connections.ts"
+import { capOf, type HatConflict, hatConflicts, type HatNote, hatNotes, pairLabel } from "./connections.ts"
 import { type Key, t } from "./i18n.ts"
 import { pairedModel } from "./pairs.ts"
 
@@ -114,6 +114,11 @@ export const worksOf = (r: ResolvedAgent): readonly string[] =>
   Object.entries(r.definition.works).flatMap(([id, w]) => (w.prompt.parts.length ? [id] : []))
 
 // ───────── What its model answers ─────────
+/** Whether a work runs as a loop: it may, and a pack it reads with is on. */
+const explores = (r: ResolvedAgent, w: Definition["works"][string]): boolean =>
+  "exploration" in w.completion &&
+  !!w.completion.exploration &&
+  r.definition.capabilities.some((p) => w.packs.includes(p.id) && packOn(r, p))
 export interface Demand {
   readonly feature: Feature
   readonly needed: boolean
@@ -128,8 +133,13 @@ export const demandsOf = (providers: readonly Provider[], r: ResolvedAgent): Dem
     on && (feature === "structured" ? capOf(on.p, on.m, "structured") !== "json" : capOf(on.p, on.m, feature))
   const { model, works, capabilities } = r.definition
   const asked = Object.values(works).map((w) => w.demands)
-  const needs = new Set<Feature>([...model.needs, ...asked.flatMap((d) => d?.needs ?? [])])
-  // without tool calls the work of a pack turned on is answered in one request
+  // prose that looks things up as it is written needs tool calls; any other work is then answered in one request
+  const writes = Object.values(works).some((w) => w.completion.kind === "prose" && explores(r, w))
+  const needs = new Set<Feature>([
+    ...model.needs,
+    ...(writes ? (["tools"] as const) : []),
+    ...asked.flatMap((d) => d?.needs ?? []),
+  ])
   const probes = capabilities.some((p) => p.enabled === "optional" && !holds(p, "external") && packOn(r, p))
   const wants: Feature[] = [...(probes ? (["tools"] as const) : []), ...model.prefers]
   const prefers = new Set([...wants, ...asked.flatMap((d) => d?.prefers ?? [])].filter((f) => !needs.has(f)))
@@ -189,9 +199,9 @@ export const isChanged = (r: ResolvedAgent): boolean => Object.keys(r.delta).som
 // ───────── Templates on roles ─────────
 const proseOf = (r: ResolvedAgent) => Object.values(r.definition.works).find((w) => w.completion.kind === "prose")
 /** The template as the role's prose sends it: written between tool calls, without its delivery and its ending prefill. */
-const narrated = (providers: readonly Provider[], r: ResolvedAgent, hat: Hat): Hat => {
-  const reads = r.definition.capabilities.some((p) => proseOf(r)?.packs.includes(p.id) && packOn(r, p))
-  return (reads && takesTools(providers, r.model) && projectHatForAgent(hat).hat) || hat
+const narrated = (r: ResolvedAgent, hat: Hat): Hat => {
+  const prose = proseOf(r)
+  return (prose && explores(r, prose) && projectHatForAgent(hat).hat) || hat
 }
 /** The roles that wear a template at all, and those wearing this one. */
 export const hatRoles = (roles: readonly ResolvedAgent[]) => roles.filter((r) => facesOf(r).hat)
@@ -207,7 +217,7 @@ export const roleConflicts = (
   const review = hatConflicts(providers, [hat], r.model, hat.id, "review")
   if (!proseOf(r)) return review
   // the narrator sends both parts: its narration's own, and the revision's
-  return [...new Set([...hatConflicts(providers, [narrated(providers, r, hat)], r.model, hat.id), ...review])]
+  return [...new Set([...hatConflicts(providers, [narrated(r, hat)], r.model, hat.id), ...review])]
 }
 /** A template's conflicts while it is edited: its own, and those on every role wearing it. */
 export const templateConflicts = (
@@ -227,5 +237,5 @@ export const notesOn = (
   hat: Hat | undefined,
 ): HatNote[] => {
   const narrator = roleOf(roles, NARRATOR)
-  return hat && narrator ? hatNotes(providers, [narrated(providers, narrator, hat)], narrator.model, hat.id) : []
+  return hat && narrator ? hatNotes(providers, [narrated(narrator, hat)], narrator.model, hat.id) : []
 }

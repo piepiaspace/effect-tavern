@@ -61,7 +61,7 @@ Sections are separately addressable retrieval candidates. A section under a nonr
 
 ## Dreaming: Verify → Enrich → Organize (`dream.ts`)
 
-Worldkeeper runs `Dream` off-stage (`direct` vs `agent` set by `FrozenPlan.dream`). Given `<state>`, the `<notes count="…" complete="…">` directory, and fresh `<turns>`, it works in three moves without forcing premature certainty:
+Worldkeeper runs `Dream` off-stage. When every note body fits the evidence budget (32 KiB), it is shown them and answers in one request. Otherwise a model with tools reads what it needs in a loop, with or without a sandbox, and a model without tools first picks which notes to open. A plan's `dream: "agent"` allows the loop; each call records the form it ran in. Given `<state>`, the `<notes count="…" complete="…">` directory, and fresh `<turns>`, it works in three moves without forcing premature certainty:
 
 1. **Verify (full-read guard).** Read an existing note whole before rewriting it (`notes_read` in `agent` mode, or `<note_bodies>` in `direct` mode). A read inside `code_run` does not count: the model may never see what the script read. `planDream` rejects any update to an existing key absent from `readNotes` (`"rewritten without reading it whole first"`), and `tool-budget.ts` refuses `> 16,384`-byte results with `result_too_large` so truncated reads never count as full reads. Keep a witness's claim distinct from observed fact, and cite both turns when a later scene reframes an earlier one.
 2. **Enrich.** Keep what later scenes will need once these turns leave the window. Leave unresolved questions open; commit `{}` when nothing durable changed.

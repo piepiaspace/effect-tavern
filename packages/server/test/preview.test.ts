@@ -385,3 +385,28 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
     assert.match(await candBad.text(), /is not one every model accepts/)
   })
 })
+
+test("a narrator that looks things up on a model without tools is told so in the preview", async () => {
+  for (const tools of [true, false]) {
+    const data = open(":memory:")
+    shelf(data).install(chat, { via: "file" })
+    const lib = library({ data, model: () => ({ ...fake(() => ({ text: "" })), tools }) })
+    await withServer(lib, async (base) => {
+      lib.agents.set("builtin:narrator", { packs: { narrate: true } })
+      const res = (await (
+        await post(base, "/preview", { facet: "card", cardId: chat.id })
+      ).json()) as PreviewNarrateResult
+      assert.equal(res.connection.execution, "agent")
+      assert.equal(
+        res.diagnostics.some((d) => d.code === "agent_needs_tools" && d.level === "error"),
+        !tools,
+      )
+      // a card that does not narrate asks nothing of its narrator
+      const candidateCard = { ...chat, pipeline: { narrate: false } }
+      const quiet = (await (
+        await post(base, "/preview", { facet: "card", cardId: chat.id, candidateCard })
+      ).json()) as PreviewNarrateResult
+      assert.ok(!quiet.diagnostics.some((d) => d.code === "agent_needs_tools"))
+    })
+  }
+})

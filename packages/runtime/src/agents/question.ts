@@ -32,6 +32,8 @@ export interface AnswerCodec<Raw, Accepted> {
 export interface Question<Raw = unknown, Accepted = Raw> {
   readonly model?: Model
   readonly hat?: Hat
+  /** Whether the model takes tools, asked with no model in hand (a plan's, a preview's); the model's own otherwise. */
+  readonly tools?: boolean
   /** The low-level caller may already have frozen the protocol for a replay. */
   readonly execution?: "direct" | "agent"
   readonly pages?: readonly DocPage[]

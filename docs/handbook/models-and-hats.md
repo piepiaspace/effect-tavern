@@ -42,7 +42,7 @@ Set the model for a role in Settings → Agent or use `tavern agent list`, `tave
 Each work of a role declares what its requests are made of (`agents/definition.ts`), and every entry reads the same declaration: a story's turn, a capability over HTTP or MCP, `tavern capability`, the SDK, `prompt.preview`, the settings view and the offline compilers.
 
 - `prompt.parts` is the order of the request: `literal`, `knowledge`, `additions` (the player's own), `hat` slots, `delivery`, and `input` slots the work's compiler fills. Cache zones follow from where each part lands. A slot the compiler does not know is refused.
-- `packs` with `completion.exploration` turn the work into a loop when the model takes tools; otherwise it is one request. An explicit `execution: "agent"` also opens the packs the player left at their optional default.
+- `packs` with `completion.exploration` turn the work into a loop. Without tool calls, a `json` work is answered in one request under the same checks, and a `prose` work is refused. An explicit `execution: "agent"` also opens the packs the player left at their optional default.
 - `budget` (`activeMs`, `outputTokens`, `identicalToolSteps`) limits one request or the whole loop. The harness adds no cap to what a role declares.
 - `demands.needs` and `model.needs` refuse a model that cannot meet them before anything is sent.
 - A card's companion does `product` work alone. It answers its theater's schema, so it completes as `json` and declares none of its own; its `input` slots are `base`, `standing`, `reference`, `scene` and `task` (required), and the one Hat slot it can wear is `review.head`.

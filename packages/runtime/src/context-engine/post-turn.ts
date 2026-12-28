@@ -25,6 +25,7 @@ export interface PrepareMotifsInput {
 }
 
 export interface RunDreamInput {
+  /** Fixed by a caller that has a form in mind. Unset, the notes decide: one request when every body fits. */
   readonly execution?: ExecutionMode
   /** The branch up to the node the dream stands on. */
   readonly path: readonly Turn[]
@@ -38,8 +39,14 @@ export interface RunDreamInput {
   readonly derived: Readonly<Record<string, Schema.Json>>
 }
 
-/** A dream's documents: in the sandbox, the one it probes from; without, the one showing every body when they fit the
- *  evidence budget, the one asking which to open when they do not, and the one over the bodies it opened. */
+/** Every note's body, when they fit the evidence budget together. */
+const wholeNotes = (notes: Notes, evidence: ContextEngineDeps["evidence"]) => {
+  const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
+  return all.shown.size < notes.size ? undefined : all
+}
+
+/** A dream's documents: the one showing every body when they fit the evidence budget; when they do not, the one a loop
+ *  reads on from, or the one asking which to open and the one over the bodies it opened. */
 const dreamDocuments =
   ({
     compiledState,
@@ -72,14 +79,17 @@ const dreamDocuments =
           true,
         ),
       /** Every body, when they fit. */
-      whole: () => {
-        const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
-        return all.shown.size < notes.size ? undefined : all
-      },
+      whole: () => wholeNotes(notes, evidence),
       pick: ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
       shown,
     }
   }
+
+/** The form the notes leave a dream: one request when every body fits what it may be shown, else its role's. */
+export const dreamForm = (
+  { evidence }: Pick<ContextEngineDeps, "evidence">,
+  { execution, notes }: Pick<RunDreamInput, "execution" | "notes">,
+): ExecutionMode | undefined => execution ?? (wholeNotes(notes, evidence) ? "direct" : undefined)
 
 /** The first document a dream sends (the prompt compiler's): it needs no engine. */
 export const dreamStageDocument =
@@ -109,9 +119,9 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
 
-  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools, the sandbox: it opens what it
-   *  judges worth checking. Without, the notes it is shown: every body when they fit the evidence budget, else first the
-   *  ones it picks from the directory. */
+  /** A dream's answer, and the notes it read whole (all it may rewrite). When every body fits the evidence budget it is
+   *  shown them and answers once. Otherwise a model with tools opens what it judges worth checking, and one without
+   *  first picks from the directory what it is then shown. */
   const runDream = (
     args: RunDreamInput,
   ): Effect.Effect<
@@ -140,7 +150,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           return d.shown(opened)
         })
       const out = yield* runStage({
-        execution: args.execution,
+        execution: dreamForm(deps, args),
         phase: "direct",
         messages: (caps) => d.agent(caps.has("sandbox"), caps),
         defaults: DREAM_BUDGET,

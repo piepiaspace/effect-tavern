@@ -11,7 +11,7 @@ import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected, toRejected } from "../rejected.ts"
 import { compilingRoles, RolesInput, storyInvocation } from "../story-agents.ts"
 import type { MessageTrace, OmittedItem } from "../trace.ts"
-import { DreamInput, dreamDocument } from "./dream.ts"
+import { DreamInput, dreamDocument, dreamExecution } from "./dream.ts"
 import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
@@ -72,9 +72,9 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     const work = input.stage === "theater" ? "product" : input.stage
     const roles = yield* compilingRoles(input.roles)
     const role = input.stage === "theater" ? yield* productRole(input.input, roles) : undefined
+    const asked = input.stage === "dream" ? yield* dreamExecution(input.input) : input.input.execution
     const { invocation } = yield* Effect.try({
-      try: () =>
-        storyInvocation(roles, work, model, { execution: input.input.execution, sandbox, role, hat: input.hat }),
+      try: () => storyInvocation(roles, work, model, { execution: asked, sandbox, role, hat: input.hat }),
       catch: toRejected,
     })
     const { execution, capabilities } = invocation

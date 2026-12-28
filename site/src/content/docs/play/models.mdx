@@ -53,7 +53,7 @@ Some models need a particular message format to continue a story well. A `Hat` h
 | `narrate.tail` | At the very end of the narration request |
 | `review.head` | After the shared setting in every other stage, card authoring included. Motif checks use Worldkeeper's template, and chat titles use none |
 
-A slot can hold role messages or a tool handshake. When Narrator uses tools to research while writing, it keeps the messages and completed handshakes, skipping any final `assistant` prefill and the template's delivery settings. Direct narration can end with an `assistant` message only when the connection supports prefill.
+A slot can hold role messages or a tool handshake. When Narrator uses tools to research while writing, it keeps the messages and completed handshakes, skipping any final `assistant` prefill and the template's delivery settings. Researching while writing needs a model with tool calling. On any other model, a turn that writes prose is refused before anything is sent. Direct narration can end with an `assistant` message only when the connection supports prefill.
 
 ## Deliver prose through a tool
 

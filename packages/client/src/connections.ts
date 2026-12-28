@@ -122,7 +122,7 @@ export const validToolInput = (raw: string): boolean => {
   }
 }
 /** Whether a pair's model can call tools; a pair not found counts as able. */
-export const takesTools = (providers: readonly Provider[], pair: Pair | undefined): boolean => {
+const takesTools = (providers: readonly Provider[], pair: Pair | undefined): boolean => {
   const on = pairedModel(providers, pair)
   return !on || capOf(on.p, on.m, "tools")
 }
