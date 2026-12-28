@@ -3,7 +3,8 @@
 import { it } from "@effect/vitest"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
-import { Cause, Effect, Exit, Stream } from "effect"
+import { Cause, Effect, Exit, Fiber, Stream } from "effect"
+import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import {
   BUILTIN_AGENTS,
@@ -285,7 +286,7 @@ it.effect("a request carries an output limit only when its work declares one, al
   ),
 )
 
-it.live("a role's time limit covers the whole of a streamed request, not the wait for its first word", () =>
+it.effect("a role's time limit covers the whole of a streamed request, not the wait for its first word", () =>
   Effect.gen(function* () {
     const p = play({
       definitions: BUILTIN_AGENTS.map((d) =>
@@ -293,9 +294,15 @@ it.live("a role's time limit covers the whole of a streamed request, not the wai
           ? { ...d, works: { ...d.works, narrate: { ...d.works.narrate, budget: { activeMs: 60 } } } }
           : d,
       ),
-      reply: () => ({ text: "The rain goes on. ".repeat(20), delay: 10 }),
+      reply: () => ({ text: "The rain goes on. ".repeat(20), delay: 100 }),
     })
-    const turn = yield* p.perform({ kind: "advance", input: { text: "On." } })
+    const running = yield* Effect.forkChild(p.perform({ kind: "advance", input: { text: "On." } }))
+    // the words arrive in real time, the limit passes on the test's clock: only once the first ones are in
+    yield* Effect.promise(async () => {
+      while (!p.events.some((e) => e.kind === "delta")) await new Promise((next) => setTimeout(next, 5))
+    })
+    yield* TestClock.adjust(60)
+    const turn = yield* Fiber.join(running)
     assert.equal(turn.proseStatus, "truncated")
     assert.ok(textOf(turn.reply).length < 360)
   }),
