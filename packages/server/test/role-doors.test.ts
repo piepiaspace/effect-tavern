@@ -141,7 +141,6 @@ test("a card's companion is one role through a story, a capability alone and the
     description: "Speaks for the witness.",
     follows: "builtin:worldkeeper",
     model: { needs: [], prefers: [], cost: "balanced" },
-    permission: "readonly",
     knowledge: [],
     capabilities: [],
     works: {

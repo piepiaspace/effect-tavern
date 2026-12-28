@@ -8,9 +8,8 @@ import { test } from "vite-plus/test"
 import { bind, type Connection, type Model } from "@effect-tavern/provider"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
-import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { post, sse } from "./chat-driver.ts"
@@ -93,17 +92,7 @@ const geminiReply = (url: string, text: string) => {
 const hasCacheControl = (body: string): boolean => body.includes('"cache_control"')
 const isTitleRequest = (body: string): boolean => body.includes(TITLE_TASK.slice(0, 24))
 
-const stamp = defineOp({
-  name: "cards.stamp",
-  title: "Stamp a card",
-  description: "Mutating op requiring approval.",
-  input: Schema.Struct({ mark: Schema.String }),
-  output: Schema.Struct({ stamped: Schema.String }),
-  effects: { mutatesAsset: true },
-  tier: "direct",
-  run: ({ mark }) => Effect.succeed({ stamped: mark }),
-})
-const ops: readonly AnyOp[] = [...catalog, stamp as AnyOp]
+const askItems = [{ id: "q", question: "Continue?", options: [{ id: "yes", label: "Yes" }] }]
 
 test("/chats Playground & Agent (including post-cold-resume step) emit Anthropic cache_control breakpoints", () =>
   withTempDir("chat-cache-ant-", async (dir) => {
@@ -127,16 +116,16 @@ test("/chats Playground & Agent (including post-cold-resume step) emit Anthropic
           const step = turn++
           if (step === 0) return anthropicReply(parsed, "Playground hello.")
           if (step === 1)
-            return anthropicReply(parsed, "", [{ id: "tool_approve", name: "cards_stamp", input: { mark: "A" } }])
-          return anthropicReply(parsed, "Stamped after cold resume.")
+            return anthropicReply(parsed, "", [{ id: "tool_ask", name: "ask_user", input: { items: askItems } }])
+          return anthropicReply(parsed, "Answered after cold resume.")
         },
       })
     }
 
-    // 1. Playground turn + Agent turn that suspends on approval
+    // 1. Playground turn + Agent turn that suspends on ask_user
     let agentConv: number | undefined
     const firstData = open(file)
-    const firstLib = library({ data: firstData, chatOps: ops, model: () => makeModel() })
+    const firstLib = library({ data: firstData, chatOps: catalog, model: () => makeModel() })
     try {
       await withServer(firstLib, async (base) => {
         const pg = sse(
@@ -169,7 +158,7 @@ test("/chats Playground & Agent (including post-cold-resume step) emit Anthropic
     // 2. Cold restart + resume?answers=1 -> Step 1 must retain zoneBounds and emit cache_control breakpoints!
     assert.ok(agentConv !== undefined)
     const secondData = open(file)
-    const secondLib = library({ data: secondData, chatOps: ops, model: () => makeModel() })
+    const secondLib = library({ data: secondData, chatOps: catalog, model: () => makeModel() })
     try {
       await withServer(secondLib, async (base) => {
         const view = (await (await fetch(`${base}/chats/${agentConv}`)).json()) as ChatView
@@ -179,8 +168,8 @@ test("/chats Playground & Agent (including post-cold-resume step) emit Anthropic
           await post(`${base}/chats/${agentConv}/resume?answers=1`, {
             runId: pending.runId,
             ask: pending.ask,
-            kind: "approval",
-            approve: true,
+            kind: "choice",
+            answers: { q: { selected: ["yes"] } },
           }),
         )
         await resumed.rest()
@@ -219,7 +208,7 @@ test("/chats Playground & Agent on Gemini never send cache_control mode off", ()
       })
     }
     const data = open(file)
-    const lib = library({ data, chatOps: ops, model: () => makeModel() })
+    const lib = library({ data, chatOps: catalog, model: () => makeModel() })
     try {
       await withServer(lib, async (base) => {
         await sse(

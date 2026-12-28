@@ -54,7 +54,8 @@ export function checkV48(send: (body: string) => string) {
     db.exec(`insert into routing values(1,'{"default":{"provider":"p","model":"m"},"budget":{"ceiling":null}}')`)
     modes.length = 0
     upgrade(db, 47)
-    assert.deepEqual(modes, ["exec", "exec", "rows", "run", "exec", "exec"])
+    // v48 crosses 6 times, v49 crosses 3 times (begin, single exec, pragma user_version = 49; commit).
+    assert.deepEqual(modes, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(
       db

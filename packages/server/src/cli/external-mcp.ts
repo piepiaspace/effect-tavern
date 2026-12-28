@@ -20,7 +20,6 @@ export const externalMcpCommand = <R>(world: World, hosted: Hosted<R>) => {
           s.url,
           s.problem?.code ?? s.listing?.protocol,
           tools.filter((t) => !s.off?.includes(t.name)).length + "/" + tools.length + " tools",
-          s.trusted ? "trusted" : "",
         ]
           .join("  ")
           .trimEnd() + "\n",
@@ -37,7 +36,6 @@ export const externalMcpCommand = <R>(world: World, hosted: Hosted<R>) => {
       secret: Flag.String("secret").pipe(Flag.withDescription("Vault secret ID"), Flag.optional),
       header: Flag.String("header").pipe(Flag.optional),
       proxy: Flag.String("proxy").pipe(Flag.withDescription("Proxy URL, system or false"), Flag.optional),
-      trusted: Flag.Boolean("trusted"),
       off: Flag.String("off").pipe(Flag.atLeast(0)),
     },
     (o) =>
@@ -49,7 +47,6 @@ export const externalMcpCommand = <R>(world: World, hosted: Hosted<R>) => {
           ...(Option.isSome(o.secret) && { secret: o.secret.value }),
           ...(Option.isSome(o.header) && { header: o.header.value }),
           ...(proxy !== undefined && { proxy: proxy === "false" ? false : proxy }),
-          ...(o.trusted && { trusted: true }),
           ...(o.off.length && { off: o.off }),
         }
         if (!Schema.is(ExternalMcpPayload)(input))

@@ -59,18 +59,6 @@ test("chat CLI opens, continues and removes one conversation and validates answe
     assert.deepEqual(await ok("list"), [[]])
   }))
 
-test("a terminal approval takes one call at a time", async () => {
-  const q = { kind: "approval", toolCallId: "a", op: "x", title: "X", because: "mutatesAsset", input: {} } as const
-  const typed = (line: string) =>
-    terminalAnswer(
-      q,
-      async () => line,
-      () => {},
-    )
-  assert.deepEqual(await typed("y"), { kind: "approval", approve: true })
-  assert.deepEqual(await typed("auto"), { kind: "approval", approve: false })
-})
-
 test("terminal questions retry invalid choices and support multi-select, free text and skips", async () => {
   const options = [
     { id: "a", label: "A", recommended: true },

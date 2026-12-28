@@ -158,7 +158,6 @@ it.effect("on SQLite: admin cannot add an MCP tool alongside an allowed edit to 
   Effect.gen(function* () {
     const target = { kind: "agent", id: "builtin:author" } as const
     const grants = {
-      permission: "admin",
       externalMcp: [{ serverId: ExternalMcpId.make("archive"), tools: ["read"] }],
     } as const
     data.externalMcp.put({

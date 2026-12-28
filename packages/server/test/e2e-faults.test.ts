@@ -27,8 +27,8 @@ const stamping = () => {
 }
 const stamp = (id: string, mark: string) => ({ toolCalls: [{ id, name: "cards_stamp", arguments: { mark } }] })
 const agent = (format: Format) => ({ mode: "agent", model: pair(format) })
-/** Author thinks hard and writes without asking. */
-const unattended = (lib: Library) => lib.agents.set("builtin:author", { permission: "admin", effort: "high" })
+/** Author thinks hard. */
+const unattended = (lib: Library) => lib.agents.set("builtin:author", { effort: "high" })
 
 for (const format of FORMATS)
   test(`${format}: calls cut at the output cap never run, and the model asks again in fewer words`, () =>

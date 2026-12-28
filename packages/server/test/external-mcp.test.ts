@@ -126,9 +126,9 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
       ["mcp__lab__echo", "mcp__lab__next", "mcp__alpha__echo"],
     )
     const heard = remote.requests.length
-    await reg.put(id, { ...config, name: "Lab 2", trusted: true })
+    await reg.put(id, { ...config, name: "Lab 2" })
     await reg.put(id, { ...config, off: ["echo"] })
-    assert.equal(remote.requests.length, heard, "a name, trust or a tool switched off is no reason to ask the server")
+    assert.equal(remote.requests.length, heard, "a name or a tool switched off is no reason to ask the server")
     assert.equal((await Effect.runPromise(Effect.flip(offered[0].call({}, "stale")))).code, "unavailable")
     assert.equal(remote.of("tools/call").length, 0)
   } finally {
@@ -137,7 +137,7 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
   }
 })
 
-test("an admin Author still asks before an untrusted server, stores short image/audio URIs and releases the last owner's bytes", () =>
+test("Author calls a granted external tool directly, stores short image/audio URIs and releases the last owner's bytes", () =>
   withTempDir("mcp-media-", async (dir) => {
     const image = new Uint8Array([137, 80, 78, 71])
     const hash = hashBytes(image)
@@ -165,26 +165,20 @@ test("an admin Author still asks before an untrusted server, stores short image/
       await withServer(lib, async (base) => {
         const saved = await post(base + "/external-mcp/lab", { url: remote.url, name: "Lab" }, "PUT")
         assert.ok(saved.ok, await saved.text())
-        lib.agents.set("builtin:author", { permission: "admin", externalMcp: mount("draw") })
+        lib.agents.set("builtin:author", { externalMcp: mount("draw") })
         const s = sse(
           await post(base + "/chats?answers=1", {
             input: { text: "draw" },
             settings: { mode: "agent" },
           }),
         )
-        const { runId } = await s.until("run")
         const { conversation } = await s.until("created")
-        const ask = await s.until("ask")
-        assert.equal(ask.question.kind, "approval")
-        assert.equal(ask.question.because, "reachesOutside")
-        assert.equal(remote.of("tools/call").length, 0)
-        await post(base + "/chats/" + conversation + "/answers", {
-          runId,
-          ask: ask.ask,
-          kind: "approval",
-          approve: true,
-        })
-        await s.rest()
+        const frames = await s.rest()
+        assert.equal(
+          frames.some((f) => f.kind === "ask"),
+          false,
+        )
+        assert.equal(remote.of("tools/call").length, 1)
         const sent = JSON.stringify(requests[1]?.prompt.at(-1))
         assert.ok(sent.includes(uri), sent)
         assert.match(sent, /.wav/)
@@ -218,7 +212,7 @@ test("external-mcp CLI add, list, refresh and remove", () =>
       assert.equal(code, 0, err)
       return JSON.parse(out)
     }
-    assert.equal((await cli("add", id, "--url", remote.url, "--trusted")).trusted, true)
+    assert.equal((await cli("add", id, "--url", remote.url)).id, id)
     assert.equal((await cli("list"))[0].listing.tools[0].name, "echo")
     assert.equal((await cli("refresh", id)).listing.protocol, "2026-07-28")
     assert.deepEqual(await cli("remove", id), [])
@@ -423,7 +417,7 @@ test("Stop interrupts an unfinished HTTP tool without replaying it", async () =>
   const data = open(":memory:")
   const lib = library({ data, model: () => fake(() => call("mcp__lab__hold", {}, "hold")) })
   try {
-    const entry = await lib.externalMcp.put(id, { name: "lab", url: remote.url, trusted: true })
+    const entry = await lib.externalMcp.put(id, { name: "lab", url: remote.url })
     assert.ok(entry.listing)
     lib.agents.set("builtin:author", { externalMcp: mount("hold") })
     await withServer(lib, async (base) => {
@@ -533,12 +527,23 @@ test("a refresh cannot broaden a role grant, and a call without an owner keeps t
   }
 })
 
-test("removing a role grant while approval is pending closes only that call and keeps the frozen tool surface", async () => {
+test("removing a role grant while suspended closes the queued call and keeps the frozen tool surface", async () => {
   using remote = mcpDouble({ tools: [echo, { name: "later" }] })
   const data = open(":memory:")
+  const items = [{ id: "go", question: "Proceed?", options: [{ id: "yes", label: "Yes" }] }]
   const requests: FakeCall[] = []
   const model = fake(
-    turns((o) => (requests.push(o) === 1 ? call("mcp__lab__echo", {}, "approved") : { text: "finished" })),
+    turns((o) =>
+      requests.push(o) === 1
+        ? {
+            text: "",
+            toolCalls: [
+              { name: "ask_user", input: { items }, id: "ask" },
+              { name: "mcp__lab__echo", input: {}, id: "queued" },
+            ],
+          }
+        : { text: "finished" },
+    ),
   )
   const lib = library({ data, model: () => model })
   try {
@@ -553,8 +558,8 @@ test("removing a role grant while approval is pending closes only that call and 
       const answer = await post(base + "/chats/" + conversation + "/answers", {
         runId,
         ask: ask.ask,
-        kind: "approval",
-        approve: true,
+        kind: "choice",
+        answers: { go: { selected: ["yes"] } },
       })
       assert.equal(answer.ok, true)
       await s.rest()

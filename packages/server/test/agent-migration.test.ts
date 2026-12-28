@@ -224,3 +224,46 @@ test("v48 moves every card reference together, deduplicates equal revisions and 
       data.close()
     }
   }))
+
+test("v49 strips role permission, required pack overrides (workshop/external), and external MCP trusted", () => {
+  const db = new Database(":memory:")
+  try {
+    upgrade(db, 0)
+    db.exec("pragma user_version = 48")
+    db.query("insert into agent_role(card,role,json) values ('',?,?)").run(
+      "builtin:author",
+      JSON.stringify({ permission: "admin", packs: { workshop: false, external: true }, effort: "high" }),
+    )
+    db.query("insert into agent_role(card,role,json) values ('',?,?)").run(
+      "builtin:narrator",
+      JSON.stringify({ permission: "readonly", hat: { kind: "none" }, packs: { external: false } }),
+    )
+    db.query("insert into agent_role(card,role,json) values ('',?,?)").run(
+      "builtin:worldkeeper",
+      JSON.stringify({ hat: { kind: "use", id: "hat-1" }, packs: { external: false, recall: false } }),
+    )
+    db.query("insert into external_mcp(id,name,json) values (?,?,?)").run(
+      "lab",
+      "Lab",
+      JSON.stringify({ url: "https://lab.example/mcp", trusted: true, off: ["echo"] }),
+    )
+    upgrade(db, 48)
+    assert.equal(db.query<{ user_version: number }, []>("pragma user_version").get()?.user_version, latest)
+    const roles = Object.fromEntries(
+      db
+        .query<{ role: string; json: string }, []>("select role,json from agent_role where card=''")
+        .all()
+        .map(({ role, json }) => [role, JSON.parse(json)]),
+    )
+    assert.deepEqual(roles, {
+      "builtin:author": { effort: "high" },
+      "builtin:worldkeeper": { hat: "hat-1", packs: { recall: false } },
+    })
+    const mcp = JSON.parse(
+      db.query<{ json: string }, [string]>("select json from external_mcp where id=?").get("lab")!.json,
+    )
+    assert.deepEqual(mcp, { url: "https://lab.example/mcp", off: ["echo"] })
+  } finally {
+    db.close()
+  }
+})

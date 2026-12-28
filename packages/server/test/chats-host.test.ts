@@ -106,17 +106,16 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       const evidence = JSON.stringify(view.grant)
       assert.ok(evidence.includes("400"))
       assert.ok(!evidence.includes(SECRET_LINE) && !evidence.includes(KEY))
-      // the bound chat reads the incident through its tool
+      // the bound chat reads the incident through its tool and applies the fix directly
       const run = sse(
         await post(`${base}/chats/${chat.id}/commands?answers=1`, { kind: "send", input: { text: "为什么失败？" } }),
       )
-      const { ask, runId, question } = await run.until("ask")
-      assert.equal(question.kind, "approval")
-      assert.equal(question.op, "config.apply")
-      assert.deepEqual(lib.agents.get(target.id).delta, before)
-      const yes = { ask, runId, kind: "approval", approve: true }
-      assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, yes)).json(), { answered: true })
-      const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
+      const frames = await run.rest()
+      assert.equal(
+        frames.some((f) => f.kind === "ask"),
+        false,
+      )
+      const facts = frames.flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
       assert.deepEqual(
         facts.map((f) => f.name),
         ["diagnostics_incident", "config_read", "config_propose", "config_apply"],

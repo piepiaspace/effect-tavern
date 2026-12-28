@@ -158,10 +158,10 @@ test("a changed or removed companion loses its delta and receipts even after und
         { id: first, value: {} },
         { id: second, value: {} },
       ])
-      data.agents.write(first, { permission: "readonly" }, empty)
+      data.agents.write(first, { effort: "low" }, empty)
       const a = await edit(first)
       const b = await edit(second)
-      assert.deepEqual(data.agents.read(first), { permission: "readonly", userAdditions: first })
+      assert.deepEqual(data.agents.read(first), { effort: "low", userAdditions: first })
       lib.cards.save(id, { ...card, title: "Second edition", agents: [two, one] })
       const { standing, rev } = lib.checkpoints.get("card", id)
       assert.equal(standing.status, "drifted")

@@ -1,7 +1,8 @@
 // One Agent turn over real wires, killed and resumed: the model asks for three tools at once, A an outside MCP server's
-// (its output over the inline limit), B and C the player's to approve. The app dies at B's question; opened again on the
-// same file, B is approved, C refused with a word, and the model reads the rest of A, asks for C again as it was told and
-// ends. Claude's own thinking comes back byte for byte in every later request: aimock, strict, refuses it otherwise.
+// (its output over the inline limit), B and C questions to the player (`ask_user`). The app dies at B's question;
+// opened again on the same file, B and C are answered, and the model reads the rest of A, stamps directly with the
+// player's chosen mark and ends. Claude's own thinking comes back byte for byte in every later request: aimock, strict,
+// refuses it otherwise.
 import assert from "node:assert/strict"
 import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
@@ -14,33 +15,33 @@ import { breakpoints, outline } from "./wire-contract.ts"
 import { chatOf, say, withLab } from "./wire-lab.ts"
 
 const SIGNATURE = "sig_step0_immutable"
-const THOUGHT = "三件事可以一起做：先查卷宗，再盖两枚印。"
-const FEEDBACK = "印文太重，改用朱砂小印。"
+const THOUGHT = "三件事可以一起做：先查卷宗，再请教玩家两个取舍。"
+const FEEDBACK = "改用朱砂小印。"
 /** Over 16 KiB of UTF-8 in many lines, Chinese and Latin. */
 const archive = Array.from(
   { length: 420 },
   (_, i) => `第 ${i + 1} 卷 · The lantern at the bridge went out ${i} times · 桥头的灯笼灭了`,
 ).join("\n")
 
+const askB = { items: [{ id: "style", question: "用哪种印风？", options: [{ id: "big", label: "大印" }] }] }
+const askC = { items: [{ id: "ink", question: "印泥怎么选？", options: [{ id: "heavy", label: "重墨" }] }] }
+
 const stamps = () => {
-  const run = { b: [] as string[], c: [] as string[] }
-  const stamp = (key: "b" | "c") => {
-    const op = defineOp({
-      name: `cards.stamp${key}`,
-      title: `Stamp ${key}`,
-      description: "Stamp a card.",
-      input: Schema.Struct({ mark: Schema.String }),
-      output: Schema.Struct({ stamped: Schema.String }),
-      effects: { mutatesAsset: true },
-      tier: "direct",
-      run: ({ mark }) => Effect.sync(() => (run[key].push(mark), { stamped: mark })),
-    })
-    return op as AnyOp
-  }
-  return { run, ops: [stamp("b"), stamp("c")] }
+  const run = { c: [] as string[] }
+  const op = defineOp({
+    name: "cards.stampc",
+    title: "Stamp c",
+    description: "Stamp a card.",
+    input: Schema.Struct({ mark: Schema.String }),
+    output: Schema.Struct({ stamped: Schema.String }),
+    effects: { mutatesAsset: true },
+    tier: "direct",
+    run: ({ mark }) => Effect.sync(() => (run.c.push(mark), { stamped: mark })),
+  })
+  return { run, ops: [op as AnyOp] }
 }
 
-test("a parallel batch survives a cold restart, a refusal and a paged output, its signed thinking untouched", () =>
+test("a parallel batch survives a cold restart, two questions and a paged output, its signed thinking untouched", () =>
   withLab("suspend", async (lab) => {
     const { run, ops } = stamps()
     const hash = hashUtf8(archive)
@@ -68,8 +69,8 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
         reasoningSignature: SIGNATURE,
         toolCalls: [
           { id: "slot_a", name: "mcp__archive__archive", arguments: {} },
-          { id: "slot_b", name: "cards_stampb", arguments: { mark: "大印" } },
-          { id: "slot_c", name: "cards_stampc", arguments: { mark: "重印" } },
+          { id: "slot_b", name: "ask_user", arguments: askB },
+          { id: "slot_c", name: "ask_user", arguments: askC },
         ],
       },
     )
@@ -79,11 +80,7 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
 
     let chat = 0
     await lab.boot(ops, async (base) => {
-      const saved = await post(
-        `${base}/external-mcp/archive`,
-        { url: lab.mcpUrl(), name: "Archive", trusted: true },
-        "PUT",
-      )
+      const saved = await post(`${base}/external-mcp/archive`, { url: lab.mcpUrl(), name: "Archive" }, "PUT")
       assert.ok(saved.ok, await saved.text())
       const grant = await post(
         `${base}/agents/builtin:author`,
@@ -113,7 +110,7 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
       await s.close()
     })
     assert.equal(ran(), 1)
-    assert.deepEqual(run, { b: [], c: [] })
+    assert.deepEqual(run, { c: [] })
 
     await lab.boot(ops, async (base) => {
       const [open] = (await chatOf(base, chat)).resumable ?? []
@@ -121,23 +118,24 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
       const s = await say(`${base}/chats/${chat}/resume`, {
         runId: open.runId,
         ask: open.ask,
-        kind: "approval",
-        approve: true,
+        kind: "choice",
+        answers: { style: { selected: ["big"] } },
       })
-      const answered = async (toolCallId: string, reply: object) => {
-        const { runId, ask, question } = await s.until("ask")
-        assert.equal(question.toolCallId, toolCallId)
-        const res = await post(`${base}/chats/${chat}/answers`, { runId, ask, kind: "approval", ...reply })
-        assert.ok(res.ok, await res.text())
-      }
-      await answered("slot_c", { approve: false, feedback: FEEDBACK })
-      await answered("fix_c", { approve: true })
+      const { runId, ask, question } = await s.until("ask")
+      assert.equal(question.toolCallId, "slot_c")
+      const res = await post(`${base}/chats/${chat}/answers`, {
+        runId,
+        ask,
+        kind: "choice",
+        answers: { ink: { selected: [], freeText: FEEDBACK } },
+      })
+      assert.ok(res.ok, await res.text())
       await s.rest()
       const [turn] = (await chatOf(base, chat)).nodes
       assert.equal(turn.status, "generated", JSON.stringify(turn.fault))
     })
     assert.equal(ran(), 1, "A ran once across the restart")
-    assert.deepEqual(run, { b: ["大印"], c: ["朱砂小印"] })
+    assert.deepEqual(run, { c: ["朱砂小印"] })
 
     // ── the wire ──
     const sent = lab.turns()
@@ -158,7 +156,7 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
       assert.ok(breakpoints(body) > 1, "the prefix is still read back after the restart")
     }
     const [a, b, c] = sent[1].body.messages[2].content
-    assert.deepEqual([a.is_error, b.is_error, c.is_error].map(Boolean), [false, false, true])
+    assert.deepEqual([a.is_error, b.is_error, c.is_error].map(Boolean), [false, false, false])
     const excerpt = JSON.stringify(a.content)
     assert.ok(excerpt.includes(hash) && excerpt.includes("第 1 卷") && excerpt.includes("第 420 卷"))
     assert.ok(Buffer.byteLength(excerpt) < PAGE_BYTES)
@@ -179,8 +177,8 @@ test("a parallel batch survives a cold restart, a refusal and a paged output, it
       node.steps.filter((s: { kind: string }) => s.kind === "tool").map((s: any) => [s.name, s.status]),
       [
         ["mcp__archive__archive", "completed"],
-        ["cards_stampb", "completed"],
-        ["cards_stampc", "denied"],
+        ["ask_user", "completed"],
+        ["ask_user", "completed"],
         ["read_output", "completed"],
         ["cards_stampc", "completed"],
       ],

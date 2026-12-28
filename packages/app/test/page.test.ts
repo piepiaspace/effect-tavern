@@ -793,7 +793,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const mcp = await api("/external-mcp/art", {
     method: "PUT",
     headers: json,
-    body: JSON.stringify({ url: endpoint, name: "Art", trusted: true, secret: key.id, header: "X-Api-Token" }),
+    body: JSON.stringify({ url: endpoint, name: "Art", secret: key.id, header: "X-Api-Token" }),
   })
   const listing = await mcp.text()
   assert.match(listing, /illustrate/)

@@ -17,7 +17,7 @@ export const agentCommand = <R>(world: World, hosted: Hosted<R>) => {
       if (c.json) return print(agents, true)
       for (const a of agents) {
         const model = a.model ? a.model.provider + "/" + a.model.model : "env"
-        world.out.write([a.definition.id, model, a.modelSource ?? "", a.permission].join("\t") + "\n")
+        world.out.write([a.definition.id, model, a.modelSource ?? ""].join("\t") + "\n")
       }
     }),
   )

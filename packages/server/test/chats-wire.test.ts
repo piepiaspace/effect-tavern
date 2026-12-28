@@ -120,33 +120,32 @@ test("POST /chats opens a conversation by its first line; the same requestId att
     })
   }))
 
-test("a tool turn's write the scope asks about is asked over SSE, answered by its run, and the turn goes on", () =>
+test("a tool turn's question is asked over SSE, answered by its run, and the turn goes on", () =>
   withTempDir("chats-wire-", async (dir) => {
-    stamped.length = 0
-    const { lib, asked } = opened(dir, (o, n) =>
+    const items = [{ id: "seal", question: "用哪枚印？", options: [{ id: "star", label: "星印" }] }]
+    const { lib, asked } = opened(dir, (_o, n) =>
       n === 0
         ? call("docs_search", { query: "风格" }, "c1")
         : n === 1
-          ? call("cards_stamp", { mark: "★" }, "c2")
+          ? call("ask_user", { items }, "c2")
           : { text: "盖好了。" },
     )
     await withServer(lib, async (base) => {
       const settings = { mode: "agent" }
-      // a reader that does not answer is never asked: the question is refused at once
+      // a reader that does not answer is never asked: the question fails closed at once
       const unheard = sse(await post(`${base}/chats`, { input: { text: "盖个章" }, settings }))
       const { conversation: quiet } = await unheard.until("created")
       await unheard.rest()
       assert.ok(!unheard.seen.some((f) => f.kind === "ask"))
-      assert.deepEqual(stamped, [])
       const denied = (await (await fetch(`${base}/chats/${quiet}`)).json()) as ChatView
       const facts = denied.nodes[0].steps.flatMap((s) =>
         s.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])),
       )
       assert.deepEqual(
-        facts.map((c) => [c.name, c.status]),
+        facts.map((c) => [c.name, c.status, c.error?.code]),
         [
-          ["docs_search", "completed"],
-          ["cards_stamp", "denied"],
+          ["docs_search", "completed", undefined],
+          ["ask_user", "failed", "unavailable"],
         ],
       )
       // the player's client answers
@@ -155,27 +154,25 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
       const { runId } = await s.until("run")
       const { conversation } = await s.until("created")
       const ask = await s.until("ask")
-      assert.equal(ask.question.kind, "approval")
-      assert.equal(ask.question.op, "cards.stamp")
-      assert.equal(ask.question.because, "mutatesAsset")
+      assert.equal(ask.question.kind, "choice")
+      assert.deepEqual(ask.question.items, items)
       // an answer naming another run reaches nothing
       const wrong = await post(`${base}/chats/${conversation}/answers`, {
         runId: crypto.randomUUID(),
         ask: ask.ask,
-        kind: "approval",
-        approve: true,
+        kind: "choice",
+        answers: { seal: { selected: ["star"] } },
       })
       assert.deepEqual(await wrong.json(), { answered: false })
       const right = await post(`${base}/chats/${conversation}/answers`, {
         runId,
         ask: ask.ask,
-        kind: "approval",
-        approve: true,
+        kind: "choice",
+        answers: { seal: { selected: ["star"] } },
       })
       assert.deepEqual(await right.json(), { answered: true })
       await s.rest()
       assert.ok(s.seen.some((f) => f.kind === "answered" && f.answered))
-      assert.deepEqual(stamped, ["★"])
       const view = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
       assert.equal(prose(view.nodes[0]), "盖好了。")
       assert.equal(view.nodes[0].steps.length, 3)
@@ -193,81 +190,6 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
       assert.ok(calls[0]?.trace?.some((trace) => trace.source?.label === "input"))
       // no exchange or call of the logbook's reaches a reader
       assert.ok(!s.seen.some((f) => (f.kind as string) === "exchange" || (f.kind as string) === "call"))
-    })
-  }))
-
-test("a bare denial stops the turn before another model step", () =>
-  withTempDir("chats-deny-stop-", async (dir) => {
-    stamped.length = 0
-    const { lib, asked } = opened(dir, (_o, n) =>
-      n === 0 ? call("cards_stamp", { mark: "★" }, "deny-stop") : { text: "This step must not run." },
-    )
-    await withServer(lib, async (base) => {
-      const stream = sse(
-        await post(`${base}/chats?answers=1`, {
-          input: { text: "盖个章" },
-          settings: { mode: "agent" },
-        }),
-      )
-      const { runId } = await stream.until("run")
-      const { conversation } = await stream.until("created")
-      const ask = await stream.until("ask")
-      const answer = await post(`${base}/chats/${conversation}/answers`, {
-        runId,
-        ask: ask.ask,
-        kind: "approval",
-        approve: false,
-      })
-      assert.deepEqual(await answer.json(), { answered: true })
-      await stream.rest()
-
-      assert.equal(asked.length, 1, "a bare denial must not call the model again")
-      assert.deepEqual(stamped, [])
-      const view = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
-      assert.equal(view.nodes[0].status, "stopped")
-      const calls = view.nodes[0].steps.flatMap((step) =>
-        step.parts.flatMap((part) => (part.type === "tool-call" ? [part.call] : [])),
-      )
-      assert.deepEqual(
-        calls.map((call) => [call.name, call.status]),
-        [["cards_stamp", "denied"]],
-      )
-    })
-  }))
-
-test("a denial with feedback returns the reason to the model for a correction", () =>
-  withTempDir("chats-deny-feedback-", async (dir) => {
-    stamped.length = 0
-    const feedback = "Use a safer alternative."
-    const { lib, asked } = opened(dir, (_o, n) =>
-      n === 0 ? call("cards_stamp", { mark: "★" }, "deny-feedback") : { text: "I'll revise that." },
-    )
-    await withServer(lib, async (base) => {
-      const stream = sse(
-        await post(`${base}/chats?answers=1`, {
-          input: { text: "盖个章" },
-          settings: { mode: "agent" },
-        }),
-      )
-      const { runId } = await stream.until("run")
-      const { conversation } = await stream.until("created")
-      const ask = await stream.until("ask")
-      const answer = await post(`${base}/chats/${conversation}/answers`, {
-        runId,
-        ask: ask.ask,
-        kind: "approval",
-        approve: false,
-        feedback,
-      })
-      assert.deepEqual(await answer.json(), { answered: true })
-      await stream.rest()
-
-      assert.equal(asked.length, 2, "feedback denial should continue through a model correction step")
-      assert.match(JSON.stringify(asked[1]?.prompt), /Use a safer alternative\./)
-      assert.deepEqual(stamped, [])
-      const view = (await (await fetch(`${base}/chats/${conversation}`)).json()) as ChatView
-      assert.equal(view.nodes[0].status, "generated")
-      assert.equal(prose(view.nodes[0]), "I'll revise that.")
     })
   }))
 
@@ -349,14 +271,15 @@ test("a persisted Agent question resumes after its chat holder restarts", () =>
     }
   }))
 
-test("reading just an attach or retried open prefix does not leave a phantom approver", () =>
+test("reading just an attach or retried open prefix does not leave a phantom answerer", () =>
   withTempDir("chats-wire-", async (dir) => {
+    const items = [{ id: "q", question: "Which?", options: [{ id: "a", label: "A" }] }]
     const held = gate()
     const { lib } = opened(dir, async (_o, n) => {
       if (n) return { text: "done" }
       held.enter()
       await held.wait
-      return call("cards_stamp", { mark: "x" }, "write")
+      return call("ask_user", { items }, "ask")
     })
     await withServer(lib, async (base) => {
       const input = { input: { text: "go" }, settings: { mode: "agent" }, requestId: "short-read" }
@@ -372,19 +295,19 @@ test("reading just an attach or retried open prefix does not leave a phantom app
       for (let f = await first.next(); f; f = await first.next()) {
         if (f.kind === "ask") {
           lib.chats.stop(conversation)
-          assert.fail("a reader that left was counted as an approver")
+          assert.fail("a reader that left was counted as an answerer")
         }
       }
-      assert.ok(first.seen.some((f) => f.kind === "tool-end" && f.call.status === "denied"))
+      assert.ok(first.seen.some((f) => f.kind === "tool-end" && f.call.error?.code === "unavailable"))
     })
   }))
 
 test("a late reader attaches mid-run with the snapshot and the question open, answers it, and a stop names its run", () =>
   withTempDir("chats-wire-", async (dir) => {
-    stamped.length = 0
+    const items = [{ id: "seal", question: "用哪枚印？", options: [{ id: "star", label: "星印" }] }]
     const held = gate()
     const { lib } = opened(dir, async (_o, n) => {
-      if (n === 0) return call("cards_stamp", { mark: "☆" }, "c1")
+      if (n === 0) return call("ask_user", { items }, "c1")
       held.enter()
       await held.wait
       return { text: "写了一半", cut: true }
@@ -402,11 +325,16 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
       const attach = await late.until("attach")
       assert.equal(attach.runId, runId)
       assert.deepEqual(
-        attach.asks.map((a) => [a.ask, a.question.kind === "approval" && a.question.op]),
-        [[ask.ask, "cards.stamp"]],
+        attach.asks.map((a) => [a.ask, a.question.toolCallId]),
+        [[ask.ask, "c1"]],
       )
       assert.equal(attach.turn?.status, "suspended")
-      await post(`${base}/chats/${id}/answers`, { runId, ask: ask.ask, kind: "approval", approve: true })
+      await post(`${base}/chats/${id}/answers`, {
+        runId,
+        ask: ask.ask,
+        kind: "choice",
+        answers: { seal: { selected: ["star"] } },
+      })
       await held.entered
       // a command while the run holds the chat is refused, and so is its deletion
       assert.equal(
@@ -414,7 +342,7 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
         409,
       )
       assert.equal((await fetch(`${base}/chats/${id}`, { method: "DELETE" })).status, 409)
-      // a stop naming another run reaches nothing; naming this one halts it after its first write
+      // a stop naming another run reaches nothing; naming this one halts it after its first step
       const other = await post(`${base}/chats/${id}/stop`, { runId: crypto.randomUUID() })
       assert.deepEqual(await other.json(), { stopped: null })
       assert.deepEqual(await (await post(`${base}/chats/${id}/stop`, { runId })).json(), { stopped: "halted" })
@@ -422,7 +350,6 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
       await late.rest()
       const view = (await (await fetch(`${base}/chats/${id}`)).json()) as ChatView
       assert.equal(view.nodes[0].status, "stopped")
-      assert.deepEqual(stamped, ["☆"])
       // idle: nothing to attach to
       assert.equal((await fetch(`${base}/chats/${id}/run`)).status, 204)
     })
@@ -558,7 +485,7 @@ const items = [
   { id: "what", question: "What else?", options: [], placeholder: "Your idea" },
 ]
 
-test("CLI answers choices and each write in turn, preserving step and wait facts", () =>
+test("CLI answers choices and writes run directly, preserving step and wait facts", () =>
   withTempDir("chat-ask-", async (dir) => {
     stamped.length = 0
     const { lib, asked } = opened(dir, (_, n) =>
@@ -593,18 +520,11 @@ test("CLI answers choices and each write in turn, preserving step and wait facts
         what: { selected: [], freeText: "星空" },
       }
       const choice = { kind: "choice", answers }
-      assert.equal(await answer(ask, "yes"), false)
       assert.equal(
         await answer(ask, JSON.stringify({ ...choice, answers: { ...answers, tone: { selected: ["a", "b"] } } })),
         false,
       )
       assert.equal(await answer(ask, JSON.stringify(choice)), true)
-      const next = await s.until("ask")
-      assert.equal(next.question.kind, "approval")
-      assert.equal(await answer(next.ask, "yes"), true)
-      const last = await s.until("ask")
-      assert.equal(last.question.toolCallId, "stamp2")
-      assert.equal(await answer(last.ask, "yes"), true)
       await s.rest()
       assert.deepEqual(stamped, ["1", "2"])
       assert.match(JSON.stringify(asked[1].prompt), /星空/)
@@ -613,8 +533,8 @@ test("CLI answers choices and each write in turn, preserving step and wait facts
       assert.deepEqual(t.input, input)
       const calls = t.steps.flatMap((step) => step.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
       assert.deepEqual(calls[0].output, { storage: "inline", value: choice })
-      assert.ok(calls[0].waitMs && calls[1].waitMs && calls[2].waitMs)
-      assert.equal(t.stats?.waitMs, calls[0].waitMs + calls[1].waitMs + calls[2].waitMs)
+      assert.ok(calls[0].waitMs)
+      assert.equal(t.stats?.waitMs, calls[0].waitMs)
       const steps = s.seen.filter((f) => f.kind === "step-end")
       assert.deepEqual(
         steps.map((f) => [f.step, f.finishReason]),

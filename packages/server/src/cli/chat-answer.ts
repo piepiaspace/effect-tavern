@@ -3,7 +3,6 @@ import { Option, Schema } from "effect"
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ChatAnswer))
 export const parseChatAnswer = (raw: string): Option.Option<ChatAnswer> => {
-  if (raw === "yes" || raw === "no") return Option.some({ kind: "approval", approve: raw === "yes" })
   if (raw === "dismiss") return Option.some({ kind: "choice", answers: {} })
   return decode(raw)
 }
@@ -13,11 +12,6 @@ export const terminalAnswer = async (
   ask: () => Promise<string | undefined>,
   write: (s: string) => void,
 ): Promise<ChatAnswer> => {
-  if (q.kind === "approval") {
-    write(`${q.title} (${q.op}, ${q.because}) ${JSON.stringify(q.input)} — allow? [y/N] `)
-    const typed = ((await ask()) ?? "").trim().toLowerCase()
-    return { kind: "approval", approve: ["y", "yes", "是"].includes(typed) }
-  }
   const answers: Record<string, ChoiceAnswer["answers"][string]> = {}
   for (const item of q.items) {
     write(JSON.stringify(item.question) + "\n")

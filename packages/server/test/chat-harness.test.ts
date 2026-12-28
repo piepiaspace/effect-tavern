@@ -132,7 +132,7 @@ test("after a prefix change only fresh reasoning travels, while the archived tur
   })
 })
 
-test("a mid-run downgrade stops the denied write, while length and HTTP errors survive the wire", async () => {
+test("a mid-run role edit keeps the frozen tool prefix, while length and HTTP errors survive the wire", async () => {
   const asked: FakeCall[] = []
   const paused = Promise.withResolvers<void>()
   const model = fake(
@@ -144,6 +144,8 @@ test("a mid-run downgrade stops the denied write, while length and HTTP errors s
           await paused.promise
           return call("receipts_undo", { id: "not-applied" }, "write")
         case 3:
+          return { text: "done" }
+        case 4:
           return { text: "cut", cut: true }
         default:
           throw Object.assign(new Error("invalid request"), {
@@ -156,7 +158,7 @@ test("a mid-run downgrade stops the denied write, while length and HTTP errors s
     }),
   )
   const lib = library({ data: open(":memory:"), model: () => model })
-  lib.agents.set("builtin:author", { permission: "admin" })
+  lib.agents.set("builtin:author", { effort: "low" })
   await withServer(lib, async (base) => {
     const input = { text: "go" }
     const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent" } }))
@@ -164,12 +166,12 @@ test("a mid-run downgrade stops the denied write, while length and HTTP errors s
     const url = `${base}/chats/${conversation}`
     await run.until("tool-end")
     try {
-      lib.agents.set("builtin:author", {})
+      lib.agents.set("builtin:author", { userAdditions: "changed mid-run" })
     } finally {
       paused.resolve()
     }
     const write = await run.until("tool-end")
-    assert.equal(write.call.status, "denied")
+    assert.equal(write.call.status, "failed")
     await run.rest()
     for (const o of asked.slice(1)) {
       assert.deepEqual(o.tools, asked[0].tools)
@@ -180,7 +182,7 @@ test("a mid-run downgrade stops the denied write, while length and HTTP errors s
     }
     await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
     const { nodes } = (await (await fetch(url)).json()) as ChatView
-    assert.deepEqual([nodes[0].status, nodes[0].truncation, nodes[0].fault], ["stopped", undefined, undefined])
+    assert.deepEqual([nodes[0].status, nodes[0].truncation, nodes[0].fault], ["generated", undefined, undefined])
     assert.deepEqual([nodes[1].status, nodes[1].truncation, nodes[1].fault], ["truncated", "output_tokens", undefined])
     await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
     const { nodes: afterError } = (await (await fetch(url)).json()) as ChatView

@@ -39,8 +39,10 @@ test("role edits and install budget use independent revisions and reject stale o
       const change = (delta: unknown) => post(url, { delta, rev }, "PUT")
       for (const bad of [
         { extra: true },
-        { permission: "root" },
+        { permission: "admin" },
         { packs: { absent: true } },
+        { packs: { workshop: false } },
+        { packs: { external: false } },
         { knowledge: { missing: "off" } },
         { externalMcp: [{ serverId: "missing", tools: ["read"] }] },
         { model: { provider: "gone", model: "m" } },
@@ -49,18 +51,14 @@ test("role edits and install budget use independent revisions and reject stale o
       ]) {
         assert.equal((await change(bad)).status, 400, JSON.stringify(bad))
       }
-      assert.equal(
-        (await post(base + "/agents/builtin:narrator", { delta: { permission: "admin" } }, "PUT")).status,
-        400,
-      )
       assert.equal((await post(base + "/agents/builtin:unknown", { delta: {} }, "PUT")).status, 400)
       const budget = base + "/budget"
       const budgetRev = revisionHash({})
       assert.equal((await post(budget, { budget: { ceiling: 12000 }, rev: budgetRev }, "PUT")).status, 200)
-      assert.equal((await change({ permission: "readonly" })).status, 200)
-      assert.equal((await change({ permission: "admin" })).status, 409)
+      assert.equal((await change({ effort: "low" })).status, 200)
+      assert.equal((await change({ effort: "high" })).status, 409)
       assert.equal((await post(budget, { rev: budgetRev }, "PUT")).status, 409)
-      assert.equal(lib.agents.get(author).permission, "readonly")
+      assert.equal(lib.agents.get(author).effort, "low")
       assert.equal(lib.budget().ceiling, 12000)
       assert.equal((await post(budget, { rev: revisionHash({ ceiling: 12000 }) }, "PUT")).status, 200)
       assert.equal(lib.budget().from, "default")
@@ -120,7 +118,6 @@ test("a product's instructions take the form its own role's model runs it in, wi
         description: "Speaks for the witness.",
         follows: "builtin:worldkeeper",
         model: { needs: [], prefers: [], cost: "economy" },
-        permission: "readonly",
         knowledge: [],
         capabilities: [
           { id: "inspect", label: "Check the story", enabled: "default", capabilities: [{ kind: "history" }] },

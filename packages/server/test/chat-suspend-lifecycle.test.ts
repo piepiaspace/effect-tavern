@@ -73,7 +73,10 @@ const gate = () => {
   }
 }
 
-test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 calls never re-run A or corrupt B/C to aborted", () =>
+const askB = { items: [{ id: "b", question: "Pick B?", options: [{ id: "yes", label: "Yes" }] }] }
+const askC = { items: [{ id: "c", question: "Pick C?", options: [{ id: "yes", label: "Yes" }] }] }
+
+test("[A(done), B(ask1), C(ask2)] cold restart + two resume?answers=1 calls never re-run A or corrupt B/C to aborted", () =>
   withTempDir("chat-suspend-2x-", async (dir) => {
     const { counts, ops } = makeOps()
     let conv: number | undefined
@@ -81,8 +84,8 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
       text: "",
       toolCalls: [
         { name: "docs_probe", input: { tag: "A" }, id: "slot-a" },
-        { name: "cards_stampb", input: { mark: "B" }, id: "slot-b" },
-        { name: "cards_stampc", input: { mark: "C" }, id: "slot-c" },
+        { name: "ask_user", input: askB, id: "slot-b" },
+        { name: "ask_user", input: askC, id: "slot-c" },
       ],
     }))
     try {
@@ -91,9 +94,9 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
           await post(`${base}/chats?answers=1`, { input: { text: "run ABC" }, settings: { mode: "agent" } }),
         )
         conv = (await s.until("created")).conversation
-        const askB = await s.until("ask")
-        assert.equal(askB.question.kind, "approval")
-        assert.equal(askB.question.toolCallId, "slot-b")
+        const qB = await s.until("ask")
+        assert.equal(qB.question.kind, "choice")
+        assert.equal(qB.question.toolCallId, "slot-b")
         // Persisted suspended node must keep A=completed, B=awaiting_input, C=called (NEVER aborted!).
         const mid = (await (await fetch(`${base}/chats/${conv}`)).json()) as ChatView
         assert.equal(mid.nodes[0].status, "suspended")
@@ -114,7 +117,7 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
     }
     assert.deepEqual(counts, { read: 1, stampB: 0, stampC: 0 })
 
-    // Cold restart #1: resume B with ?answers=1 -> executes B, then suspends on C and asks C live over SSE!
+    // Cold restart #1: resume B with ?answers=1 -> completes B, then suspends on C and asks C live over SSE!
     const h2 = openHost(dir, ops, () => ({ text: "All ABC done." }))
     try {
       await withServer(h2.lib, async (base) => {
@@ -125,13 +128,13 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
           await post(`${base}/chats/${conv}/resume?answers=1`, {
             runId: p1.runId,
             ask: p1.ask,
-            kind: "approval",
-            approve: true,
+            kind: "choice",
+            answers: { b: { selected: ["yes"] } },
           }),
         )
-        const askC = await r1.until("ask")
-        assert.equal(askC.question.kind, "approval")
-        assert.equal(askC.question.toolCallId, "slot-c")
+        const qC = await r1.until("ask")
+        assert.equal(qC.question.kind, "choice")
+        assert.equal(qC.question.toolCallId, "slot-c")
         // Close stream without answering C to force a SECOND cold restart & resume!
         await r1.close()
       })
@@ -139,9 +142,9 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
       await Effect.runPromise(h2.lib.close)
       h2.data.close()
     }
-    assert.deepEqual(counts, { read: 1, stampB: 1, stampC: 0 })
+    assert.deepEqual(counts, { read: 1, stampB: 0, stampC: 0 })
 
-    // Cold restart #2: resume C with ?answers=1 -> executes C, finishes step 1, A was NEVER re-run!
+    // Cold restart #2: resume C with ?answers=1 -> completes C, finishes step 1, A was NEVER re-run!
     const h3 = openHost(dir, ops, () => ({ text: "All ABC done." }))
     try {
       await withServer(h3.lib, async (base) => {
@@ -154,8 +157,8 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
           await post(`${base}/chats/${conv}/resume?answers=1`, {
             runId: p2.runId,
             ask: p2.ask,
-            kind: "approval",
-            approve: true,
+            kind: "choice",
+            answers: { c: { selected: ["yes"] } },
           }),
         )
         await r2.rest()
@@ -167,7 +170,7 @@ test("[A(done), B(approval1), C(approval2)] cold restart + two resume?answers=1 
       await Effect.runPromise(h3.lib.close)
       h3.data.close()
     }
-    assert.deepEqual(counts, { read: 1, stampB: 1, stampC: 1 })
+    assert.deepEqual(counts, { read: 1, stampB: 0, stampC: 0 })
   }))
 
 test("interactive disconnect before ask preserves SQLite suspended + checkpoint; cold stop unlocks conversation", () =>
@@ -178,7 +181,7 @@ test("interactive disconnect before ask preserves SQLite suspended + checkpoint;
       if (n === 0) {
         hold.enter()
         await hold.wait
-        return call("cards_stampb", { mark: "B" }, "slot-b")
+        return call("ask_user", askB, "slot-b")
       }
       return { text: "Next turn succeeded." }
     })
@@ -226,13 +229,13 @@ test("interactive disconnect before ask preserves SQLite suspended + checkpoint;
     }
   }))
 
-test("online approval transitions SQLite suspended -> pending so crash during Step 1 is swept to failed (zero zombie suspended)", () =>
+test("online answer transitions SQLite suspended -> pending so crash during Step 1 is swept to failed (zero zombie suspended)", () =>
   withTempDir("chat-online-crash-", async (dir) => {
     const { ops } = makeOps()
     const step1Hold = gate()
     let conv: number | undefined
     const h1 = openHost(dir, ops, async (_o, n) => {
-      if (n === 0) return call("cards_stampb", { mark: "B" }, "slot-b")
+      if (n === 0) return call("ask_user", askB, "slot-b")
       step1Hold.enter()
       await step1Hold.wait
       return { text: "unreachable" }
@@ -248,8 +251,8 @@ test("online approval transitions SQLite suspended -> pending so crash during St
         await post(`${base}/chats/${conv}/answers`, {
           runId,
           ask: ask.ask,
-          kind: "approval",
-          approve: true,
+          kind: "choice",
+          answers: { b: { selected: ["yes"] } },
         })
         await step1Hold.entered
         // Verify SQLite ALREADY has status="pending" and 0 checkpoint rows while Step 1 is in flight!

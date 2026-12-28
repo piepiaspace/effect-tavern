@@ -27,8 +27,7 @@ type McpClientError = Errors.McpClientError
 // @effect-diagnostics-next-line experimentalApiUsage:off
 type Session = McpClient.McpClient
 const protocols = [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26]
-const revision = (s: ExternalMcpServer) =>
-  hashUtf8(JSON.stringify([endpointKey(s), s.off, s.trusted, s.listing?.tools]))
+const revision = (s: ExternalMcpServer) => hashUtf8(JSON.stringify([endpointKey(s), s.off, s.listing?.tools]))
 const canNegotiate = ({ reason: r }: McpClientError) =>
   r._tag === "ProtocolError" ||
   r._tag === "UnsupportedError" ||
@@ -177,7 +176,7 @@ export const externalMcpRegistry = (
         Effect.result,
       ),
     )
-    // No await between the compare and write. Preserve edits to name, trust and disabled tools.
+    // No await between the compare and write. Preserve edits to name and disabled tools.
     const current = known(id)
     if (endpointKey(current) !== endpointKey(s)) return current
     const { problem: _problem, ...clean } = current
@@ -267,7 +266,7 @@ export const externalMcpRegistry = (
           const available = () => allowed(id, tool.name) && servers().get(id)?.configRevision === configRevision
           return [
             {
-              server: { id, name: s.name, ...(s.trusted && { trusted: s.trusted }) },
+              server: { id, name: s.name },
               tool,
               wire,
               configRevision,

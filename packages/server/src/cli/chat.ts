@@ -1,8 +1,8 @@
 // `tavern chat`: the free chats (#352) on the tavern the command reaches (src/reach.ts), the same routes as a client's and
 // the SDK's (cli-host-chats.ts): `new` opens one by its first line and `send` adds a line, each printing the reply as
 // it is written; `list` (or `--search`), `show`, `branches` (and a checkout), `retry`, `settings` (shown, or
-// `key=value` set), `stop`, `answer`, `rename`, `star`, `remove`, `export`. A tool call the chat's scope asks
-// about is asked of the person at a terminal (y/n on stderr); with no terminal nobody is asked and the call is refused
+// `key=value` set), `stop`, `answer`, `rename`, `star`, `remove`, `export`. A question (`ask_user`) is asked of the
+// person at a terminal; with no terminal nobody is asked and the call gets no answer
 // (fail-closed): `tavern chat answer` answers from elsewhere, a run another reader holds. `--json` prints a run's frames
 // as JSON lines (runtime chat-protocol.ts `ChatFrame`) and every other answer as one JSON value.
 import {
@@ -388,10 +388,8 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
           run: Argument.String("run").pipe(Argument.withDescription("the run, as its ask frame names it")),
           ask: Argument.String("ask").pipe(Argument.withDescription("the question, as its ask frame names it")),
           answer: Argument.String("answer").pipe(
-            Argument.filterMap(parseChatAnswer, () => "expected yes, no, dismiss or a ChatAnswer JSON object"),
-            Argument.withDescription(
-              'yes, no, dismiss or JSON e.g. {"kind":"choice","answers":{"q":{"selected":["a"]}}}',
-            ),
+            Argument.filterMap(parseChatAnswer, () => "expected dismiss or a ChatAnswer JSON object"),
+            Argument.withDescription('dismiss or JSON e.g. {"kind":"choice","answers":{"q":{"selected":["a"]}}}'),
           ),
         },
         ({ id, run, ask, answer }) =>

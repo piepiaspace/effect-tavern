@@ -205,6 +205,24 @@ const steps: readonly UpgradeStep[] = [
   { run: (db) => db.exec(AGENT_CHECKPOINT_SQL) },
   // v47 -> v48 (#380): role deltas and a standalone window budget, boolean stage policies on cards and stories.
   { run: migrateAgentRoles },
+  // v48 -> v49 (#388): drop in-tavern role permissions, required pack overrides (workshop/external) and MCP server trust;
+  // also normalize pre-9068f9fe object-form `$.hat` (`{kind:"none"}` / `{kind:"use",id}`) left on early v48 dev libraries.
+  {
+    run: (db) =>
+      db.exec(`
+      update agent_role set json = json_remove(json, '$.permission', '$.packs.workshop', '$.packs.external');
+      update agent_role set json = case
+        when json->>'$.hat.kind' = 'use' and json_type(json, '$.hat.id') = 'text'
+          then json_set(json, '$.hat', json->>'$.hat.id')
+        else json_remove(json, '$.hat')
+      end
+        where json_type(json, '$.hat') = 'object';
+      update agent_role set json = json_remove(json, '$.packs')
+        where json_type(json, '$.packs') = 'object'
+          and not exists (select 1 from json_each(agent_role.json, '$.packs'));
+      delete from agent_role where json = '{}';
+      update external_mcp set json = json_remove(json, '$.trusted');`),
+  },
 ]
 
 export const latest = baseline + steps.length
