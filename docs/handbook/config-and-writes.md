@@ -8,14 +8,16 @@ description: Optimistic CAS writes, structural credential exclusion, JSON Pointe
 Settings, packs, hats, and cards belong to the person using the library. The write tools are built so an agent can prepare exact, verified work without overstepping:
 
 1. **Explicit target and revision (`TargetRef` + `ObjectId` CAS).** Every write names `{ kind, id }` and the `revision` (`snapshotHash` of the target's face) read from `config.read` or `cards.read`. Client focus (`tavern://ui/active`) tells you what the player is looking at; it is never an implicit write target.
-2. **Credentials absent by construction (`ProviderFace`).** `secret`, `headers`, and `proxy` do not exist on `ProviderFace`. `config.read` reports only safe metadata in `facts` (`hasKey`, `headerNames`, `proxy: "install" | "none" | "system" | "own"`). `mergeProviderFace` keeps stored secrets intact on write, and `assertNoCredentialOverlap` rejects secret values with `denied`.
+2. **Connection settings absent by construction (`ProviderFace`).** `endpoints`, `secret`, `headers`, and `proxy` do not exist on `ProviderFace`. `config.read` reports read-only metadata in `facts`: `hasKey`, `headerNames`, `proxy: "install" | "none" | "system" | "own"`, `defaultFormat`, per-format `endpoints` (masked raw `url`, plus completed `request` and `models` URLs, or `error` when invalid), and `modelFormats`. `mergeProviderFace` keeps stored connection settings intact on write, and `assertNoCredentialOverlap` rejects secret values with `denied`.
 3. **Drafts separate from the shelf (`CardDraft ⊥ Shelf`).** Catalog calls never overwrite shelf cards directly. `cards.draft` validates a card through `validateCard` (including QuickJS compilation of `card.logic`) and stores a candidate in `blob`. The shelf changes only when the player opens that draft in the Workshop.
 
 Shared assets (`pack`, `hat`, `persona`, `provider`) affect every story using them on its next turn. Check `config.read({})` for blast radius before proposing an edit, and leave judgments of voice to the writer.
 
 ## Player boundaries
 
-Only the player can change a role's external tool allowlist (`externalMcp`) or point a provider endpoint at a different host (fixing a path or adding another format endpoint on the same host is allowed). Catalog edits, including undo, enforce these boundaries structurally.
+Only the player can change a role's external tool allowlist (`externalMcp`) or a provider's connection settings (`endpoints`, `secret`, `headers`, `proxy`). Catalog edits, including undo, enforce these boundaries structurally.
+
+To troubleshoot a provider connection, read `facts` from `config.read` and run `config.testProvider` against a saved provider (optionally passing `model`, `format`, and `endpoint` to try another wire protocol on an already-saved address—never a caller-supplied URL). Tell the player the exact setting to change rather than editing connection settings.
 
 The Agent settings page, `tavern agent set` and `config.apply` accept the same role settings under the same revision check: the model and Hat exist, every pack and handbook page is one the role declares, required packs cannot be overridden, and each external grant names a tool its server lists. Read the complete delta before replacing it.
 
@@ -32,7 +34,7 @@ Writable kinds: `agent` (qualified role ID, e.g. `builtin:narrator`), `provider`
 3. **Apply (`config.apply`).** When the player wants the change, pass `proposal` **unchanged** as the full input to `config.apply`. The host rechecks `expect === currentRevision`, commits the target and `before`/`after` blobs atomically, and returns a `MutationReceipt` (`RECEIPTS_PER_TARGET = 32`).
 4. **Errors:**
    - `conflict`: Target changed since `revision`; reread via `config.read`, check what changed, and propose again.
-   - `rejected`: Bad pointer, schema mismatch, broken cross-reference, or a player-only change (such as `externalMcp` or a new provider host); fix `set` from `problems` or leave it to the player.
+   - `rejected`: Bad pointer, schema mismatch, broken cross-reference, or a player-only change (such as `externalMcp` or a provider's `endpoints`); fix `set` from `problems` or leave it to the player.
    - `denied`: Credential overlap, or (for outside MCP clients) scope restriction or declined approval; stop and leave it to the player.
 
 `config.propose` reports display diffs (`before` / `after`); `config.apply` checks CAS diffs (`from` / `to`, omitting `from` for new keys and `to` for removals, with `null` as an explicit value). Passing `proposal` unchanged preserves this mapping.

@@ -29,7 +29,7 @@ A `CardDraft` (`cards.draft`) stands apart from all five: a staged candidate in 
 - `card` and `pack`: Writes default switches out (`enabled: true` on `lore`, `fiction`, `entries`, `lexicon`; `on: true` on `theaters`).
 - `hat`: Runs `normalizeHatDelivery` (keeping `toolChoice`, `tool`, and `wrap` only when `deliver === "tool"`).
 - `persona`: Projects `{ id, name, text }`.
-- `provider`: Leaves out `secret`, `headers` and `proxy`.
+- `provider`: Leaves out `endpoints`, `secret`, `headers` and `proxy`.
 
 `deriveStanding` compares `working.hash` with `anchor.hash` (`clean` vs `drifted`). `decideCheckpoint` checks `(expectedWorkingHash, expectedAnchorHash, rev)` optimistically:
 
