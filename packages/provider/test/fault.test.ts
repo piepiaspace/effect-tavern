@@ -60,14 +60,21 @@ const answer =
       headers: { "content-type": typeof body === "string" ? "text/html" : "application/json", ...headers },
     })
 const body = JSON.stringify({ error: { code: "group_model_denied", message: "分组没有此模型权限".repeat(400) } })
-test("an upstream refusal keeps its status, id and body in every format", async () => {
+test("an upstream refusal keeps its status, id, url and body in every format", async () => {
   for (const format of ["anthropic", "openai-compatible", "gemini"] as const) {
     const f = readFault(await failure(format, answer(403, body, { "x-request-id": "req-123" })))
     assert.equal(f.code, "upstream")
     assert.equal(f.status, 403)
     assert.equal(f.requestId, "req-123")
     assert.equal(f.body, body)
+    assert.ok(f.url?.startsWith(HOST[format]), `${format}: expected url starting with ${HOST[format]}, got ${f.url}`)
   }
+  const observedEvents: Exchange[] = []
+  const observedFault = readFault(
+    await failure("openai-compatible", answer(404, { error: "not found" }), "text", (e) => observedEvents.push(e)),
+  )
+  assert.equal(observedFault.status, 404)
+  assert.equal(observedFault.url, "https://api.openai.com/v1/chat/completions")
   const sse = [
     { choices: [{ index: 0, delta: { role: "assistant", content: "some text\n\nand more" }, finish_reason: null }] },
     upstreamEvent,

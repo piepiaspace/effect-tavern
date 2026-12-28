@@ -11,6 +11,7 @@ import { capabilities, type Capabilities } from "./capabilities.ts"
 import { formatsOf, plan, type Endpoint, type Format } from "./url.ts"
 
 import { observe, type OnExchange } from "./exchange.ts"
+import { headerSecrets, redactOutboundBody } from "./redact.ts"
 
 export { capabilities, DEFAULTS, type Capabilities } from "./capabilities.ts"
 export type { Endpoint, Format } from "./url.ts"
@@ -112,6 +113,17 @@ export interface CompileOptions {
   onTrace?: (t: Trace) => void
   traceBody?: boolean
   fetch?: Fetch
+  /** Live vault secrets redacted from outbound request bodies before leaving the tavern (headers stay untouched). */
+  secrets?: () => readonly string[]
+}
+
+const combinedSecrets = (
+  credential: string,
+  headers?: Record<string, string>,
+  extra?: () => readonly string[],
+): (() => readonly string[]) => {
+  const fixed = [credential, ...headerSecrets(headers)]
+  return extra ? () => [...fixed, ...extra()] : () => fixed
 }
 
 /** The header a request names its conversation in. No vendor's own API reads it; gateways route and keep cache affinity
@@ -131,12 +143,17 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
     headers.set(SESSION_HEADER, session)
     return inner(input, { ...init, timeout: false, headers } as BunFetchRequestInit)
   }
-  return o.onTrace ? traced(o.onTrace, o.traceBody ?? false, send) : send
+  const tracedSend = o.onTrace ? traced(o.onTrace, o.traceBody ?? false, send) : send
+  return (input, init) => {
+    if (typeof init?.body !== "string") return tracedSend(input, init)
+    const body = redactOutboundBody(init.body, o.secrets?.() ?? [])
+    return tracedSend(input, body === init.body ? init : { ...init, body })
+  }
 }
 
 export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => {
   const { base } = plan(c.format, c.endpoint, c.model)
-  const baseFetch = providerFetch(c, o)
+  const baseFetch = providerFetch(c, { ...o, secrets: combinedSecrets(secret(c.credential), c.headers, o.secrets) })
   const fetch = c.format === "gemini" ? geminiFetch(baseFetch) : baseFetch
   const common = { baseURL: base, headers: c.headers, fetch }
   const cred = c.credential
@@ -168,7 +185,7 @@ export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel =>
  *  unset stays unset. */
 export const bind = (c: Connection, o?: CompileOptions): Model => {
   const caps = capabilities(c)
-  const exchange = o?.onExchange && observe(o.onExchange, c.model, secret(c.credential), c.headers)
+  const exchange = o?.onExchange && observe(o.onExchange, c.model, secret(c.credential), c.headers, o.secrets)
   return {
     connection: c.id,
     format: c.format,

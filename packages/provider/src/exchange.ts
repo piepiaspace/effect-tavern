@@ -1,19 +1,21 @@
 // One observer belongs to one stage invocation. The SDK can retry a fetch, and tools can run further steps.
 import type { Fetch } from "./connection.ts"
 import { causes, httpFacts, mask, rawError, readFault, type Fault } from "./fault.ts"
+import { headerSecrets, replaceKnownSecrets } from "./redact.ts"
 
 export type Exchange =
   | { kind: "request"; url: string; body?: string }
   | { kind: "response"; status?: number; ms: number; requestId?: string; body?: string; error?: string }
 export type OnExchange = (event: Exchange, model: string, request?: object) => void
 
-export function observe(onExchange: OnExchange, model: string, credential: string, headers?: Record<string, string>) {
-  const credentials = [
-    credential,
-    ...Object.entries(headers ?? {})
-      .filter(([key]) => /(?:^|-)(?:authorization|key|token|secret|cookie)(?:$|-)/i.test(key))
-      .flatMap(([, v]) => [v, v.replace(/^Bearer\s+/i, "")]),
-  ]
+export function observe(
+  onExchange: OnExchange,
+  model: string,
+  credential: string,
+  headers?: Record<string, string>,
+  extraSecrets?: () => readonly string[],
+) {
+  const fixedCredentials = [credential, ...headerSecrets(headers)]
   const emit = (event: Exchange) => {
     try {
       onExchange(event, model, request)
@@ -22,12 +24,13 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
     }
   }
   const clean = (text: string) =>
-    mask(credentials.reduce((s, secret) => (secret ? s.replaceAll(secret, "****") : s), text))
+    mask(replaceKnownSecrets(text, extraSecrets ? [...fixedCredentials, ...extraSecrets()] : fixedCredentials))
   let request: object = {}
   let at = 0
   let status: number | undefined
   let headersBack: Record<string, string> = {}
   let requestId: string | undefined
+  let lastUrl: string | undefined
   let active = false
   let fault: Fault | undefined
   const finish = (body?: string, error?: string) => {
@@ -62,7 +65,17 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
         status === undefined || status >= 400
           ? httpFacts(status, headersBack)
           : { ...(reason && { reason, isRetryable }) }
-      fault = { code: "upstream", message, body: error, status, ...facts, requestId, model, ...(errno && { errno }) }
+      fault = {
+        code: "upstream",
+        message,
+        body: error,
+        status,
+        ...facts,
+        requestId,
+        model,
+        ...(lastUrl && { url: lastUrl }),
+        ...(errno && { errno }),
+      }
       finish(partial, error)
     }
     return fault
@@ -76,12 +89,14 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
       status = undefined
       headersBack = {}
       requestId = undefined
+      lastUrl = undefined
       fault = undefined
       const req = input instanceof Request ? input : undefined
       const body = typeof init?.body === "string" ? init.body : req?.body ? await req.clone().text() : undefined
+      lastUrl = clean(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
       emit({
         kind: "request",
-        url: clean(typeof input === "string" ? input : input instanceof URL ? input.href : input.url),
+        url: lastUrl,
         ...(body !== undefined && { body: clean(body) }),
       })
       try {

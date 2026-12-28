@@ -9,6 +9,7 @@ import type { DecisionConfig } from "./decision.ts"
 import { causes, modelError, readFault, type ModelError, type Usage } from "./fault.ts"
 import { observe } from "./exchange.ts"
 import { ConnectionError, type Secret } from "./providers.ts"
+import { headerSecrets } from "./redact.ts"
 
 export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [k: string]: JsonValue }
 export type DecisionStatePart =
@@ -155,12 +156,14 @@ export const compileNativeDecision = (
 ): BoundDecision => {
   if (!s) throw new ConnectionError({ code: "provider-no-key", message: "decision model: no key" })
   if (!c.model.trim()) throw new ConnectionError({ code: "provider-no-model", message: "decision model: no model" })
-  const fetch = providerFetch(c, o)
+  const fixed = [s.value, ...headerSecrets(c.headers)]
+  const secrets = o.secrets ? () => [...fixed, ...o.secrets!()] : () => fixed
+  const fetch = providerFetch(c, { ...o, secrets })
   return {
     modelId: c.model.trim(),
     decide: (state, questions, options) =>
       Effect.suspend(() => {
-        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers)
+        const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers, o.secrets)
         return Effect.tryPromise({
           try: async (abortSignal) => {
             const wire = wireQuestions(questions)

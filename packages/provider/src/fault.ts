@@ -54,6 +54,7 @@ export const Fault = Schema.Struct({
   stack: Schema.mutableKey(Schema.optional(Schema.String)),
   model: Schema.mutableKey(Schema.optional(Schema.String)),
   host: Schema.mutableKey(Schema.optional(Schema.String)),
+  url: Schema.mutableKey(Schema.optional(Schema.String)),
   errno: Schema.mutableKey(Schema.optional(Schema.String)),
 })
 export type Fault = typeof Fault.Type
@@ -171,6 +172,7 @@ export const readFault = (error: unknown): Fault => {
       const headers = fields(cause.responseHeaders) ? cause.responseHeaders : {}
       const id = headers["request-id"] ?? headers["x-request-id"]
       const status = typeof cause.statusCode === "number" ? cause.statusCode : undefined
+      const url = typeof cause.url === "string" && cause.url ? mask(cause.url) : undefined
       return {
         code: "upstream",
         message: mask(rawError(cause.message ?? "")),
@@ -178,6 +180,7 @@ export const readFault = (error: unknown): Fault => {
         ...httpFacts(status, headers),
         ...(body !== undefined && { body: mask(rawError(body)) }),
         ...(typeof id === "string" && { requestId: mask(id) }),
+        ...(url !== undefined && { url }),
         ...(attempts && { attempts }),
       }
     }
