@@ -1,4 +1,5 @@
-// Roles resolve their own model, effort and Hat. The host binds a connection only when the task runs.
+// A role names its model here and nothing else: its effort and Hat go on where its work is opened (story-agents.ts
+// `roleInvocation`). The host binds a connection only when the task runs.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { agentLibrary } from "./library-agents.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
@@ -105,17 +106,12 @@ export const connections = ({
   const { agents, roleFor, roster } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), ...options })
-  /** A pair as the session runs it: the flattened connection, bound, wearing the role's hat. `session`: the
-   *  conversation a story's calls name upstream (provider connection.ts `SESSION_HEADER`). */
-  const resolve = (
-    pair: Pair,
-    hatId: string | undefined,
-    onExchange?: CompileOptions["onExchange"],
-    session?: string,
-  ): Model => {
+  /** A pair as the session runs it: the flattened connection, bound. `session`: the conversation a story's calls name
+   *  upstream (provider connection.ts `SESSION_HEADER`). */
+  const resolve = (pair: Pair, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
     const { p, m } = routedEntry(pair)
     const conn = connection(p, m, secretOf(p.secret))
-    const bound = bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, {
+    const bound = bind(conn, {
       onExchange,
       fetch: network(conn),
       ...(session !== undefined && { session }),
@@ -155,7 +151,7 @@ export const connections = ({
       agents: roster,
       model: (phase, task, ref) =>
         pair
-          ? resolve(pair, undefined)
+          ? resolve(pair)
           : route
             ? model(route)
             : model(phase, undefined, undefined, task, ref === undefined ? undefined : roster()[ref]),
@@ -163,7 +159,7 @@ export const connections = ({
       hat,
     }
   }
-  /** A session override or role model. Playground follows Narrator without its Hat. */
+  /** A session override or role model. Playground follows Narrator's. */
   const chatModel = (
     asked: Pair | undefined,
     onExchange?: CompileOptions["onExchange"],
@@ -177,7 +173,7 @@ export const connections = ({
       if (pair.model !== ModelId.make(id || "env")) throw new NoModel()
       return { pair, model }
     }
-    if (pair) return { pair, model: resolve(pair, undefined, onExchange, session) }
+    if (pair) return { pair, model: resolve(pair, onExchange, session) }
     if (!env) throw new NoModel()
     const model = env("direct", onExchange)
     const id = typeof model.model === "string" ? model.model : model.model.modelId
@@ -218,26 +214,10 @@ export const connections = ({
     task?: string,
     override?: ResolvedAgent,
   ): Model => {
-    const role = override ?? roleFor(phase, task)
-    const pair = pinned ? undefined : role.model
-    if (!pair && !env) throw new NoModel()
-    const bound = pair
-      ? resolve(pair, role.hat, onExchange, session)
-      : env!(phase === "author" ? "record" : phase, onExchange)
-    if (!role.effort && (pinned || pair || !role.hat)) return bound
-    return {
-      ...bound,
-      ...(!pinned && !pair && role.hat && { hat: role.hat }),
-      ...(role.effort && { effort: role.effort }),
-    }
-  }
-  const prune = (keep: (pair: Pair) => boolean) => {
-    for (const [id, { model, ...rest }] of Object.entries(data.agents.list()))
-      if (model && !keep(model)) data.agents.write(id, rest)
-  }
-  const pruneHat = (id: string) => {
-    for (const [key, { hat, ...rest }] of Object.entries(data.agents.list()))
-      if (hat?.kind === "use" && hat.id === id) data.agents.write(key, rest)
+    const pair = pinned ? undefined : (override ?? roleFor(phase, task)).model
+    if (pair) return resolve(pair, onExchange, session)
+    if (!env) throw new NoModel()
+    return env(phase === "author" ? "record" : phase, onExchange)
   }
   /** A provider probed whether or not it is enabled (the player tests before switching it on), on a model entry of its
    *  own or a bare id, with the one fetch traced. */
@@ -343,10 +323,8 @@ export const connections = ({
           .putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }, rev)
           .map(normalizeHatDelivery)
       },
-      del: (id: string) => {
-        data.hats.del(id)
-        pruneHat(id)
-      },
+      /** Gone, off every role that wore it too. */
+      del: data.hats.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
     secrets: {
@@ -374,15 +352,9 @@ export const connections = ({
       get: data.providers.get,
       /** Written; a model binding on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
        *  switched back on). */
-      put: (p: Provider, rev?: string) => {
-        data.providers.put(p, rev)
-        prune((pair) => pair.provider !== p.id || p.models.some((m) => m.id === pair.model))
-      },
+      put: data.providers.put,
       /** Gone from all roles: a role that ran on it follows the default again, or the environment's model. */
-      del: (id: ProviderId) => {
-        data.providers.del(id)
-        prune((pair) => pair.provider !== id)
-      },
+      del: data.providers.del,
       /** The provider's model list from every endpoint it has (`listings`), merged by id in listing order, each with
        *  the format it goes under when it is off the default (`formatFor`). A model's formats are what its listing
        *  says (`supported_endpoints`), else the formats of the endpoint that listed it: a model only the OpenAI host

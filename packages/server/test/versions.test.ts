@@ -236,13 +236,13 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
         if (kind === "agent") assert.equal((await (await fetch(url)).json()).revision, rev)
         const changed = await send({
           ...initial,
-          ...(kind === "agent" ? { delta: { hat: { kind: "use", id: TOOL_HAT.id } } } : { name: "new" }),
+          ...(kind === "agent" ? { delta: { hat: TOOL_HAT.id } } : { name: "new" }),
           rev,
         })
         assert.equal(changed.status, 200, await changed.text())
         const refused = await send({ ...initial, rev })
         assert.equal(refused.status, 409, await refused.text())
-        if (kind === "agent") assert.deepEqual(data.agents.read(target.id), { hat: { kind: "use", id: TOOL_HAT.id } })
+        if (kind === "agent") assert.deepEqual(data.agents.read(target.id), { hat: TOOL_HAT.id })
       }
     })
   }))

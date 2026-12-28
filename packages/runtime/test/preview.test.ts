@@ -1,3 +1,4 @@
+import { wearing } from "../support/wearing.ts"
 import { test } from "vite-plus/test"
 import { CardId, HatId, NodeId, PackId, ProductId, ResourceId, StoryId } from "../src/ids.ts"
 // Verification for Prompt Tree assembly: spans, omitted items, shared path parity with `makeSession`,
@@ -321,6 +322,7 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
       card,
       rows: () => rows,
       hat: (id) => (id === hat.id ? hat : undefined),
+      agents: () => wearing(hat.id),
       budget: () => windowBudget(),
       model: (phase) => {
         const m = fake((o) => {
@@ -336,7 +338,6 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
             prefill: format !== "anthropic",
             reasoningBack: format !== "anthropic",
             cache: format === "anthropic" ? ("1h" as const) : undefined,
-            hat: hat.id,
           }
         }
         return m
@@ -883,6 +884,7 @@ test('Hat.deliver === "tool": lead span attribution, session parity, `deliver_ne
     card,
     rows: () => ({}),
     hat: (id) => (id === toolHat.id ? toolHat : undefined),
+    agents: () => wearing(toolHat.id),
     model: (phase) => ({
       ...fake((o) => {
         if (phase === "narrate") assertSdkPrompt(o.prompt, pv.wiredMessages ?? pv.messages)
@@ -892,7 +894,6 @@ test('Hat.deliver === "tool": lead span attribution, session parity, `deliver_ne
       prefill: false,
       tools: true,
       reasoningBack: true,
-      hat: toolHat.id,
     }),
   })
   await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
@@ -1062,6 +1063,7 @@ test("Protocol-shell Hat: all 4 narrate slots, paired tool handshakes, assistant
       card,
       rows: () => rows,
       hat: (id) => (id === shellHat.id ? shellHat : undefined),
+      agents: () => wearing(shellHat.id),
       model: (phase) => ({
         ...fake((o) => {
           if (phase === "narrate") assertSdkPrompt(o.prompt, pv.wiredMessages ?? pv.messages)
@@ -1072,7 +1074,6 @@ test("Protocol-shell Hat: all 4 narrate slots, paired tool handshakes, assistant
         tools: true,
         reasoningBack: true,
         cache: "5m",
-        hat: shellHat.id,
       }),
     })
     await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
@@ -1317,6 +1318,7 @@ test("The delivery tool (#221) and the hat's wrap (#220) through preview: `{{too
     card,
     rows: () => ({}),
     hat: (id) => (id === wrapHat.id ? wrapHat : undefined),
+    agents: () => wearing(wrapHat.id),
     model: (phase) => ({
       ...fake((o) => {
         if (phase !== "narrate") return { text: "{}" }
@@ -1329,7 +1331,6 @@ test("The delivery tool (#221) and the hat's wrap (#220) through preview: `{{too
       tools: true,
       reasoningBack: true,
       cache: "1h",
-      hat: wrapHat.id,
     }),
   })
   const events: Event[] = []

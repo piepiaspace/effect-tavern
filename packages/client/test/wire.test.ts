@@ -446,7 +446,7 @@ test("a role's edits go one after another, each on what the last one left; one c
   await Promise.all([putAgent(NARRATOR, withHat(HatId.make("h"))), putAgent(NARRATOR, withModel(model))])
   assert.deepEqual(
     host.puts.map((p) => p.delta),
-    [{ hat: { kind: "use", id: "h" } }, { hat: { kind: "use", id: "h" }, model }],
+    [{ hat: "h" }, { hat: "h", model }],
   )
   const keeper = registry.get(agents).find((r) => r.definition.id === WORLDKEEPER)!
   assert.deepEqual([keeper.model, keeper.modelSource, keeper.hat], [model, NARRATOR, undefined], "a follower moves too")

@@ -27,7 +27,7 @@ export function deltaProblems(
     if (!models) problems.push(`no provider ${provider}`)
     else if (!models.includes(model)) problems.push(`provider ${provider} lists no model ${model}`)
   }
-  if (delta.hat?.kind === "use" && !library.hat(delta.hat.id)) problems.push(`no hat ${delta.hat.id}`)
+  if (delta.hat !== undefined && !library.hat(delta.hat)) problems.push(`no hat ${delta.hat}`)
   if (delta.permission && delta.permission !== definition.permission && !allows("catalog"))
     problems.push(`${definition.id} is ${definition.permission}`)
   for (const [id, on] of Object.entries(delta.packs ?? {})) {

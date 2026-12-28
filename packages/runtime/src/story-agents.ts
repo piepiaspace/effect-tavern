@@ -9,6 +9,7 @@ import {
   openHandle,
   resolveAgents,
   type CapabilityPack,
+  type InvocationGrants,
   type PromptLayout,
   type Question,
   type ResolvedAgent,
@@ -97,15 +98,12 @@ export const storyGrants = (work: StoryWork, sandbox: boolean) => {
   return { capabilities }
 }
 
-/** The Hat a work wears: its role's, unless the player took it off, else its model's. Motifs are part of keeping the
- *  world and wear the Worldkeeper's. */
-const hatOf = (work: StoryWork, role: ResolvedAgent, agents: ResolvedAgents | undefined, model: Model) => {
-  const wearer = work === "motifs" ? roleForWork("record", agents) : role
-  return wearer.delta.hat?.kind === "none" ? undefined : (wearer.hat ?? model.hat)
-}
+/** The Hat a work wears: its role's. Motifs are part of keeping the world and wear the Worldkeeper's. */
+export const hatOfWork = (work: string, role: ResolvedAgent, agents?: ResolvedAgents) =>
+  (work === "motifs" ? roleForWork("record", agents) : role).hat
 
 /** A model that cannot do what the role says it must is refused before anything is sent. */
-const checkDemands = (role: ResolvedAgent, work: StoryWork, model: Model) => {
+const checkDemands = (role: ResolvedAgent, work: string, model: Model) => {
   const { definition } = role
   const can = {
     tools: model.tools !== false,
@@ -130,25 +128,17 @@ interface WorkOptions<Raw = unknown, Accepted = Raw> {
 
 type Roles = Pick<ModelRouter["Service"], "agents" | "hat">
 
-/** A story work on the model it was given: the role's invocation, the model at the role's effort, and what each of its
- *  calls carries (the role as it ran, and the limits it declares). */
-export const storyInvocation = <Raw = unknown, Accepted = Raw>(
-  router: Roles,
-  work: StoryWork,
+/** A role's work on the model it was given: its invocation, the model at the role's effort, and what each of its calls
+ *  carries (the role as it ran, and the limits it declares). A story's works and the workshop's are both opened here. */
+export const roleInvocation = <Raw = unknown, Accepted = Raw>(
+  role: ResolvedAgent,
+  work: string,
   model: Model,
-  options: WorkOptions<Raw, Accepted> = {},
+  question: Omit<Question<Raw, Accepted>, "model"> = {},
+  grants?: InvocationGrants,
 ) => {
-  const agents = router.agents?.()
-  const role = options.role ?? roleForWork(work, agents)
   checkDemands(role, work, model)
-  const hatId = options.hat ? undefined : hatOf(work, role, agents, model)
-  const invocation = openHandle(role, storyGrants(work, !!options.sandbox)).prepare(work, {
-    model,
-    hat: options.hat ?? (hatId === undefined ? undefined : router.hat(hatId)),
-    execution: options.execution ?? (work === "dream" && !options.sandbox ? "direct" : undefined),
-    codec: options.codec,
-    evidence: options.evidence,
-  })
+  const invocation = openHandle(role, grants).prepare(work, { ...question, model })
   const resolved = invocation.effort ? { ...model, effort: invocation.effort } : model
   const agent = {
     id: role.definition.id,
@@ -158,6 +148,30 @@ export const storyInvocation = <Raw = unknown, Accepted = Raw>(
     ...(resolved.effort && { effort: resolved.effort }),
   }
   return { invocation, resolved, about: { resolved, agent, call: invocation.call } }
+}
+
+/** A story work on the model it was given, under what a story lends it and the Hat its role wears. */
+export const storyInvocation = <Raw = unknown, Accepted = Raw>(
+  router: Roles,
+  work: StoryWork,
+  model: Model,
+  options: WorkOptions<Raw, Accepted> = {},
+) => {
+  const agents = router.agents?.()
+  const role = options.role ?? roleForWork(work, agents)
+  const hatId = options.hat ? undefined : hatOfWork(work, role, agents)
+  return roleInvocation<Raw, Accepted>(
+    role,
+    work,
+    model,
+    {
+      hat: options.hat ?? (hatId === undefined ? undefined : router.hat(hatId)),
+      execution: options.execution ?? (work === "dream" && !options.sandbox ? "direct" : undefined),
+      codec: options.codec,
+      evidence: options.evidence,
+    },
+    storyGrants(work, !!options.sandbox),
+  )
 }
 
 /** A story work opened on the router's own model for its role. */

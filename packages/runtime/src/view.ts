@@ -288,7 +288,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     format: "openai-compatible",
     model: "",
     prefill: true,
-    ...(o.hat && { hat: o.hat.id }),
   }
   const narrated = stage === "narrate" ? narrateView(card, rows, o, overridePatch) : undefined
   const document = (): Message[] => {

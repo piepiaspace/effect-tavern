@@ -46,7 +46,7 @@ it("round trips every contract without a registry and rejects an unbound pack or
 it("follows only a model, with its source, and hashes only local settings", () => {
   const own = delta({
     model: { provider: "a", model: "b" },
-    hat: { kind: "use", id: "cap" },
+    hat: "cap",
     effort: "max",
     userAdditions: "A",
   })

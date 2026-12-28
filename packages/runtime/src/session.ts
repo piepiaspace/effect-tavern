@@ -196,7 +196,7 @@ export const makeSession = ({
   /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
-  hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
+  hat?: (id: string) => Hat | undefined // a role's hat by id, read per request (library.ts); none = no hat
   // the recent transcript's budget, read on every request (library.ts: the player's ceiling, so an edit is in force
   // from the next request); none: no ceiling, the whole epoch kept. Tests pass a small ceiling to cut short prose
   budget?: () => WindowBudget

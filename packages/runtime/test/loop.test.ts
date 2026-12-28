@@ -1,3 +1,4 @@
+import { wearing } from "../support/wearing.ts"
 import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, ProductId, type NodeId } from "../src/ids.ts"
@@ -450,7 +451,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       .map((e) => e.phase)
     assert.deepEqual([light, phases.filter((p) => p === "lookup").length], [1, 1])
     assert.ok(phases.includes("narrate") && phases.includes("record")) // unnamed: the default answered them
-    // ───────── The connection's hat, resolved per request by id; a tail-placed player fragment ─────────
+    // ───────── The role's hat, resolved per request by id; a tail-placed player fragment ─────────
     const H = makeSession({
       card: full,
       rows: () => ({
@@ -459,7 +460,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
           entries: [...player.pack!.entries!, { activation: "always", id: "taste", text: "TASTE-TAIL", at: "tail" }],
         },
       }),
-      model: () => ({ ...scripted, hat: "h" }),
+      model: () => scripted,
+      agents: () => wearing("h"),
       hat: (id) =>
         id === "h"
           ? { id: HatId.make(id), name: "h", narrate: { tail: [{ role: "user", text: "HAT-TAIL" }] } }

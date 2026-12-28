@@ -179,7 +179,6 @@ export interface Model {
   maxOutputTokens?: number
   chatSampling?: Pick<Sampling, "temperature" | "topP">
   cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off"); cache.ts `compileCache` reads it
-  hat?: string // the connection's hat, a library id (`Connection.hat`), read per request through makeSession's `hat`
 }
 
 const modelIdOf = (model: LanguageModel): string | undefined => {

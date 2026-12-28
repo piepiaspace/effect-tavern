@@ -140,7 +140,7 @@ test("an edit back to what the role comes with leaves nothing behind", () => {
   const art = ExternalMcpId.make("art")
   const there: [(d: AgentDelta) => AgentDelta, (d: AgentDelta) => AgentDelta, AgentDelta][] = [
     [withModel(pair("able")), withModel(undefined), { model: pair("able") }],
-    [withHat(HatId.make("h")), withHat(undefined), { hat: { kind: "use", id: HatId.make("h") } }],
+    [withHat(HatId.make("h")), withHat(undefined), { hat: HatId.make("h") }],
     [withEffort("high"), withEffort(undefined), { effort: "high" }],
     [withPermission(author, "admin"), withPermission(author, "workspace"), { permission: "admin" }],
     [
@@ -229,8 +229,8 @@ test("what a role needs and prefers is read off the model it runs on, its own or
 const hat = (over: Partial<Hat>): Hat => ({ id: HatId.make("h"), name: "Wave", ...over })
 const worn = (id: string, model: string, delta: AgentDelta = {}) =>
   rolesOn({
-    [NARRATOR]: { model: pair(model), ...(id === NARRATOR && { hat: { kind: "use", id: HatId.make("h") }, ...delta }) },
-    ...(id !== NARRATOR && { [id]: { hat: { kind: "use" as const, id: HatId.make("h") }, ...delta } }),
+    [NARRATOR]: { model: pair(model), ...(id === NARRATOR && { hat: HatId.make("h"), ...delta }) },
+    ...(id !== NARRATOR && { [id]: { hat: HatId.make("h"), ...delta } }),
   })
 
 test("a template's conflicts are those of the roles wearing it, each by the part it sends", () => {

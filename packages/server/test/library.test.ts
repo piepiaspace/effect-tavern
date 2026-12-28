@@ -613,22 +613,16 @@ test("model assignments follow the narrator, then the environment, and leave the
   // A stray legacy model hat is ignored. Removing a provider leaves each role's hat selection intact.
   const legacy = { id: ModelId.make("m"), hat: "legacy" }
   lib.providers.put({ ...relay, models: [legacy, { id: ModelId.make("n") }] })
-  const main = { kind: "use", id: HatId.make("h-main") } as const
-  const own = { kind: "use", id: HatId.make("h-own") } as const
-  lib.hats.put({ id: main.id, name: "Main" })
-  lib.hats.put({ id: own.id, name: "Own" })
+  const main = HatId.make("h-main")
+  const own = HatId.make("h-own")
+  lib.hats.put({ id: main, name: "Main" })
+  lib.hats.put({ id: own, name: "Own" })
   lib.agents.set(narrator, { model: pair("m"), hat: main })
   lib.agents.set(keeper, { model: pair("n"), hat: own })
-  lib.agents.set("builtin:author", { hat: { kind: "none" } })
-  assert.deepEqual(
-    (["narrate", "polish", "record", "lookup", "direct", "author"] as const).map((p) => lib.model(p).hat),
-    [main.id, main.id, own.id, own.id, own.id, undefined],
-  )
-  lib.hats.del(own.id)
+  lib.hats.del(own)
   assert.deepEqual(assignments(), [{ model: pair("m"), hat: main }, { model: pair("n") }])
   lib.providers.del(relay.id)
   assert.deepEqual(assignments(), [{ hat: main }, {}])
-  assert.deepEqual(lib.agents.get("builtin:author").delta, { hat: { kind: "none" } })
 })
 
 test("Worldkeeper, Author and Sweep override their models independently and follow again after pruning", () => {
@@ -645,16 +639,13 @@ test("Worldkeeper, Author and Sweep override their models independently and foll
   const pair = (id: string) => ({ provider: relay.id, model: ModelId.make(id) })
   const stages = ["narrate", "polish", "author", "lookup", "record", "direct"] as const
   const runs = () => stages.map((p) => (lib.model(p).model as { modelId: string }).modelId)
-  const wears = () => stages.map((p) => lib.model(p).hat)
-  const main = { kind: "use", id: HatId.make("h-main") } as const
-  const second = { kind: "use", id: HatId.make("h-second") } as const
+  const main = HatId.make("h-main")
+  const second = HatId.make("h-second")
   lib.providers.put(relay)
-  for (const { id } of [main, second]) lib.hats.put({ id, name: id })
+  for (const id of [main, second]) lib.hats.put({ id, name: id })
   lib.agents.set("builtin:narrator", { model: pair("m"), hat: main, effort: "high" })
   assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
-  assert.deepEqual(wears(), [main.id, main.id, undefined, undefined, undefined, undefined])
-  assert.equal(lib.model("narrate").effort, "high")
-  assert.equal(lib.model("lookup").effort, undefined)
+  assert.equal(lib.model("narrate").effort, undefined, "a route is a model; its role's effort is its work's")
   const sweep = lib.agents.get("builtin:sweep")
   assert.equal(sweep.modelSource, "builtin:narrator")
   lib.agents.set("builtin:worldkeeper", { model: pair("s"), hat: second })
@@ -665,11 +656,10 @@ test("Worldkeeper, Author and Sweep override their models independently and foll
   assert.equal(followed.revision, sweep.revision)
   assert.equal(followed.hat, undefined)
   lib.agents.set("builtin:sweep", { model: pair("own") })
-  lib.agents.set("builtin:author", { model: pair("own"), hat: { kind: "none" } })
+  lib.agents.set("builtin:author", { model: pair("own") })
   assert.deepEqual(runs(), ["m", "m", "own", "s", "s", "s"])
-  assert.deepEqual(wears(), [main.id, main.id, undefined, second.id, second.id, second.id])
   assert.deepEqual(lib.agents.get("builtin:sweep").model, pair("own"))
-  lib.hats.del(second.id)
+  lib.hats.del(second)
   assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, { model: pair("s") })
   lib.providers.put({ ...relay, models: [{ id: ModelId.make("m") }] })
   assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, {})

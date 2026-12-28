@@ -83,7 +83,7 @@ export class ModelRouter extends Context.Service<
     /** The decision model a slot's pre-checks run on, when one is bound. */
     readonly decision: (slot: ModelRouteSlot) => Effect.Effect<BoundDecision | undefined, ModelFailure>
     readonly hasDecision: () => boolean
-    /** A connection's hat by id. */
+    /** A role's hat by id. */
     readonly hat: (id: string) => Hat | undefined
     /** A structured answer from the slot's model, announced before and reported after. */
     readonly object: <S extends ObjectSchema>(

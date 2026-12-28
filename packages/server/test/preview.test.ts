@@ -121,7 +121,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       name: "Saved Hat",
       narrate: { tail: [{ role: "user", text: "SAVED-HAT-TAIL" }] },
     })
-    lib.agents.set("builtin:narrator", { model, hat: { kind: "use", id: HatId.make("saved-hat") } })
+    lib.agents.set("builtin:narrator", { model, hat: HatId.make("saved-hat") })
     lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。" })
     lib.packs.put({
       id: "tone-pack",
@@ -201,7 +201,7 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
     name: "Story Hat",
     narrate: { tail: [{ role: "user", text: "HAT-V1" }] },
   })
-  lib.agents.set("builtin:narrator", { hat: { kind: "use", id: HatId.make("story-hat") } })
+  lib.agents.set("builtin:narrator", { hat: HatId.make("story-hat") })
   const storyId = lib.stories.create(chat.id)
   await withServer(lib, async (base) => {
     const act = async (body: unknown) => {

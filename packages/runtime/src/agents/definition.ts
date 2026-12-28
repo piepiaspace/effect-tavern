@@ -12,12 +12,8 @@ export type KnowledgeMode = typeof KnowledgeMode.Type
 
 export const AgentDelta = Schema.Struct({
   model: optional(Schema.Struct({ provider: ProviderId, model: ModelId })),
-  hat: optional(
-    Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("none") }),
-      Schema.Struct({ kind: Schema.Literal("use"), id: HatId }),
-    ]),
-  ),
+  /** The Hat it wears. Nothing hands a role one, so a role without the key wears none. */
+  hat: optional(HatId),
   effort: optional(Schema.Literals(["off", "low", "medium", "high", "max"])),
   permission: optional(Permission),
   packs: optional(Schema.Record(key, Schema.Boolean)),

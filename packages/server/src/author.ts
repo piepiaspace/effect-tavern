@@ -1,4 +1,5 @@
-import { openHandle, resolveAgents, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { resolveAgents, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { roleInvocation } from "@effect-tavern/runtime/src/story-agents.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { readInput } from "./request-input.ts"
 import { InvalidRequest } from "./errors.ts"
@@ -24,7 +25,7 @@ import { selectedText, cardPaths } from "@effect-tavern/runtime/src/paths.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { Effect, Schema } from "effect"
 
-/** `model`: what the author stage runs on, read at each request; `hatOf`: the hat it names, whose `review.head` stands
+/** `model`: what the author stage runs on, read at each request; `hatOf`: the Hat the role wears, whose `review.head` stands
  *  after the operation's own instruction, filled from the card's names. */
 export const author = (
   model: () => Model,
@@ -38,9 +39,11 @@ export const author = (
     card: Card,
     input: unknown,
   ) => {
-    const M = model()
-    const hat = M.hat === undefined ? undefined : hatOf(M.hat)
-    const invocation = openHandle(role()).prepare(operation, { model: M, hat, pages: PAGES })
+    const by = role()
+    const { invocation, resolved } = roleInvocation(by, operation, model(), {
+      hat: by.hat === undefined ? undefined : hatOf(by.hat),
+      pages: PAGES,
+    })
     const { messages } = layOut(invocation.layout, {
       base: (text = "") => [
         textMessage(
@@ -68,7 +71,7 @@ export const author = (
       ],
     })
     const result = await Effect.runPromise(
-      invocation.run(object(M, schema, messages, { ...invocation.call, name: operation })),
+      invocation.run(object(resolved, schema, messages, { ...invocation.call, name: operation })),
     )
     return Schema.decodeUnknownSync(schema)(result.value)
   }

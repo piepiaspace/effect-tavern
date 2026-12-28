@@ -12,7 +12,7 @@ import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
 import { LibraryNewer, LibraryOlder, Refused } from "./errors.ts"
-import { agentStores } from "./sqlite-agents.ts"
+import { agentStores, revokedSteps, unboundSteps } from "./sqlite-agents.ts"
 import { assetStores, named } from "./sqlite-assets.ts"
 import { batch, run } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
@@ -77,7 +77,22 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     file,
     ...assetStores(db, bumpConfig),
     themes: themesStore(db),
-    externalMcp: named<ExternalMcpServer>(db, "external_mcp", ExternalMcpId, bumpConfig),
+    externalMcp: {
+      ...named<ExternalMcpServer>(db, "external_mcp", ExternalMcpId, bumpConfig),
+      /** `revoke`: what roles were granted of it goes in the same write. */
+      put: ({ id, name, ...rest }: ExternalMcpServer, revoke = false) => {
+        batch(db, [
+          ...(revoke ? revokedSteps(id) : []),
+          run("insert or replace into external_mcp(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest)),
+        ])
+        bumpConfig()
+      },
+      /** Gone, with every grant of its tools. */
+      del: (id: string) => {
+        batch(db, [...revokedSteps(id), run("delete from external_mcp where id=?", id)])
+        bumpConfig()
+      },
+    },
     secrets: named<Secret>(db, "secret", SecretId, bumpConfig),
     providers: {
       ...named<Provider>(db, "provider", ProviderId, bumpConfig),
@@ -95,14 +110,21 @@ export const openSqlite = (file: string, onClose?: () => void) => {
               status: 409,
             })
         }
-        batch(db, [run("insert or replace into provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest))])
+        batch(db, [
+          run("insert or replace into provider(id,name,json) values(?,?,?)", id, name, JSON.stringify(rest)),
+          ...unboundSteps(
+            id,
+            rest.models.map((m) => m.id),
+          ),
+        ])
         bumpConfig()
       },
-      /** Gone with its write receipts. */
+      /** Gone with its write receipts and the roles' bindings to it. */
       del: (id: string) => {
         batch(db, [
           ...gcCollectSteps([gcTargetCollector("provider", id)]),
           run("delete from provider where id = ?", id),
+          ...unboundSteps(id),
           ...targetGoneSteps("provider", id),
           ...gcFinishSteps(),
         ])

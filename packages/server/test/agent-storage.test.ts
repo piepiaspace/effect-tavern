@@ -6,7 +6,7 @@ import { test } from "vite-plus/test"
 import { BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/builtin.ts"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { applyWrite, undoReceipt } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ExternalMcpId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { open } from "../src/data.ts"
 import { Refused } from "../src/errors.ts"
@@ -49,6 +49,81 @@ test("the catalog includes unset roles while the store persists only nonempty de
     data.close()
   }
 })
+
+test("what a role names goes from every role in the write that takes it away: one batch, one version", () =>
+  withTempDir("role-references-", async (dir) => {
+    const file = join(dir, "tavern.db")
+    const data = open(file)
+    const db = new Database(file)
+    const [relay, other] = ["relay", "other"].map((id) => ProviderId.make(id))
+    const provider = (id: typeof relay, ...models: string[]) => ({
+      id,
+      name: id,
+      enabled: true,
+      defaultFormat: "openai-compatible" as const,
+      endpoints: {},
+      models: models.map((m) => ({ id: ModelId.make(m) })),
+    })
+    const pair = (provider: typeof relay, model: string) => ({ provider, model: ModelId.make(model) })
+    const [hat, kept] = ["h", "kept"].map((id) => HatId.make(id))
+    const [lab, desk] = ["lab", "desk"].map((id) => ExternalMcpId.make(id))
+    const [, keeper, author, sweep] = BUILTIN_AGENTS.map((a) => a.id)
+    /** The one write `change` is: undone whole when a role's row cannot follow it, else one version on. */
+    const once = (gone: () => boolean, change: () => void) => {
+      const before = data.agents.list()
+      db.run("create trigger held before update on agent_role begin select raise(abort,'held'); end")
+      assert.throws(change, /held/)
+      assert.deepEqual([gone(), data.agents.list()], [false, before])
+      db.run("drop trigger held")
+      const version = data.configVersion()
+      change()
+      assert.deepEqual([gone(), data.configVersion()], [true, version + 1])
+    }
+    try {
+      data.providers.put(provider(relay, "a", "b"))
+      data.providers.put(provider(other, "a"))
+      for (const id of [hat, kept]) data.hats.put({ id, name: id })
+      for (const id of [lab, desk]) data.externalMcp.put({ id, name: id, url: "http://localhost:1" })
+      const grant = (serverId: typeof lab) => ({ serverId, tools: ["draw"] })
+      data.agents.write(narrator, { model: pair(relay, "a"), hat, userAdditions: "记下回声。" })
+      data.agents.write(keeper, { model: pair(relay, "b"), externalMcp: [grant(lab), grant(desk)] })
+      data.agents.write(author, { model: pair(other, "a"), hat: kept })
+      data.agents.write(sweep, { externalMcp: [grant(lab)] })
+
+      once(
+        () => data.providers.get(relay)!.models.length === 1,
+        () => data.providers.put(provider(relay, "a")),
+      )
+      once(
+        () => !data.hats.get(hat),
+        () => data.hats.del(hat),
+      )
+      once(
+        () => !data.externalMcp.get(lab),
+        () => data.externalMcp.del(lab),
+      )
+      assert.deepEqual(data.agents.list(), {
+        [narrator]: { model: pair(relay, "a"), userAdditions: "记下回声。" },
+        [keeper]: { externalMcp: [grant(desk)] },
+        [author]: { model: pair(other, "a"), hat: kept },
+      })
+      once(
+        () => !data.providers.get(relay),
+        () => data.providers.del(relay),
+      )
+      once(
+        () => data.externalMcp.get(desk)?.url === "http://localhost:2",
+        () => data.externalMcp.put({ id: desk, name: "desk", url: "http://localhost:2" }, true),
+      )
+      assert.deepEqual(data.agents.list(), {
+        [narrator]: { userAdditions: "记下回声。" },
+        [author]: { model: pair(other, "a"), hat: kept },
+      })
+    } finally {
+      db.close()
+      data.close()
+    }
+  }))
 
 test("a changed or removed companion loses its delta and receipts even after undo. A sibling keeps both", () =>
   withTempDir("companion-settings-", async (dir) => {

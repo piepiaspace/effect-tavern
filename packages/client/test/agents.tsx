@@ -225,7 +225,7 @@ const desktop = async () => {
   await quiet()
   await pick("模型", "m-main")
   await pick("提示词模板", "Claude 续写")
-  check(JSON.stringify(last()?.delta.hat) === '{"kind":"use","id":"hat-claude"}', `its template: ${says()}`)
+  check(JSON.stringify(last()?.delta.hat) === '"hat-claude"', `its template: ${says()}`)
   const warned = () => all(".agent-part > .warn").length
   const marked = () => !!rosterRow("主笔")?.querySelector(".p-mark")
   check(warned() === 1 && marked(), "a template the model refuses is said, and marked in the list")

@@ -13,7 +13,6 @@ import { asked } from "./inspect-files.ts"
 import { asV47 } from "./v34.ts"
 
 const pair = (model: string) => ({ provider: "p", model })
-const hat = (id: string) => ({ kind: "use", id })
 
 test("v48 keeps the effective narrate and record routes, chat default and title pair. Dormant Hat overrides stay off", () => {
   const migrate = (routing: object) => {
@@ -39,8 +38,8 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       stageHats: { narrate: "pen", record: null, lookup: "other", author: "other" },
     }),
     {
-      "builtin:narrator": { model: pair("pen"), hat: hat("pen") },
-      "builtin:worldkeeper": { model: pair("state"), hat: { kind: "none" } },
+      "builtin:narrator": { model: pair("pen"), hat: "pen" },
+      "builtin:worldkeeper": { model: pair("state") },
       "builtin:author": { model: pair("chat") },
       "builtin:sweep": { model: pair("title") },
     },
@@ -54,14 +53,12 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       stageHats: { narrate: "dormant", record: null },
     }),
     {
-      "builtin:narrator": { model: pair("same"), hat: hat("main") },
-      "builtin:worldkeeper": { hat: hat("second") },
+      "builtin:narrator": { model: pair("same"), hat: "main" },
+      "builtin:worldkeeper": { hat: "second" },
     },
   )
-  assert.deepEqual(migrate({ hat: "main", secondaryHat: null, stages: {}, stageHats: { narrate: null } }), {
-    "builtin:narrator": { hat: { kind: "none" } },
-    "builtin:worldkeeper": { hat: { kind: "none" } },
-  })
+  // A stage that wore none is a role with no Hat, and a role with nothing set has no row.
+  assert.deepEqual(migrate({ hat: "main", secondaryHat: null, stages: {}, stageHats: { narrate: null } }), {})
   assert.deepEqual(migrate({ budget: { ceiling: null }, stageHats: { record: "dormant" } }), {})
 })
 

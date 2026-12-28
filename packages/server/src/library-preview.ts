@@ -170,8 +170,7 @@ export const previewer =
       wornHat = hat(req.hatId)
       if (!wornHat) throw new PreviewError({ status: 404, message: `no hat ${req.hatId}` })
     } else {
-      const routedHatId = narrator.delta.hat?.kind === "none" ? undefined : (narrator.hat ?? envModel?.hat)
-      wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
+      wornHat = narrator.hat === undefined ? undefined : hat(narrator.hat)
     }
 
     const deliver = wornHat?.deliver ?? "text"

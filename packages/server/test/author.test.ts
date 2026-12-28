@@ -4,6 +4,10 @@ import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
+import { Effect } from "effect"
+import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
+import { resolveAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import { author } from "../src/author.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { handle } from "../src/serve.ts"
@@ -27,6 +31,38 @@ const good = { state, theaters: [{ id: "close" }], bindings: [] }
 const missing = { ...good, over: { path: "missing", is: 0 } }
 const blank = (c: { theaters?: readonly { id: string; text: string }[] }) =>
   c.theaters?.find((t) => t.id === "close")?.text
+
+test("a card operation runs as the Author on the one pinned model too, and refuses a model its role cannot use", async () => {
+  const data = open(":memory:")
+  const sent: FakeCall[] = []
+  const model = fake((o) => {
+    sent.push(o)
+    return { text: "[]" }
+  })
+  const lib = library({ data, model: () => model, pinned: true })
+  try {
+    const hat = HatId.make("h")
+    data.hats.put({ id: hat, name: "H", review: { head: [{ role: "user", text: "Read closely." }] } })
+    lib.agents.set("builtin:author", { hat, effort: "low" })
+    await lib.author.review({ card })
+    assert.ok(sent[0].prompt.some((m) => fakeText(m) === "Read closely."))
+    const { compat } = sent[0].providerOptions as { compat?: { reasoningEffort?: string } }
+    assert.equal(compat?.reasoningEffort, "low")
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+  const role = resolveAgents({})["builtin:author"]
+  const needy = { ...role, definition: { ...role.definition, model: { ...role.definition.model, needs: ["tools"] } } }
+  const alone = author(
+    () => ({ ...model, tools: false }),
+    () => undefined,
+    {},
+    () => needy as typeof role,
+  )
+  await assert.rejects(alone.review({ card }), /needs a model with tools/)
+  assert.equal(sent.length, 1, "refused before anything is sent")
+})
 
 test("the workshop compiles, sorts and reviews a card through the host", async () => {
   const mock = new LLMock({ port: 0 })
@@ -103,7 +139,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       name: "H",
       review: { head: [{ role: "assistant", text: "Ready for {{char}}." }] },
     })
-    const hat = { kind: "use", id: HatId.make("h") } as const
+    const hat = HatId.make("h")
     const named = { ...card, names: { char: "Lin" } }
     lib.agents.set("builtin:narrator", { model })
     for (const delta of [{ model, hat }, { hat }]) {
@@ -114,10 +150,11 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       assert.ok(JSON.stringify(mock.getRequests()).includes("Ready for Lin."))
     }
     lib.agents.set("builtin:narrator", { model, hat })
-    lib.agents.set("builtin:author", { hat: { kind: "none" } })
+    lib.agents.set("builtin:author", { effort: "low" })
     fixture(good)
     await lib.author.compile({ ...input, card: named })
-    assert.deepEqual(rolesSent(), bareRoles)
+    assert.deepEqual(rolesSent(), bareRoles, "the Narrator's Hat is not the Author's")
+    assert.equal((mock.getRequests().at(-1)!.body as { reasoning_effort?: string }).reasoning_effort, "low")
     lib.agents.set("builtin:narrator", {})
     lib.agents.set("builtin:author", { model })
     // the model never writes a theater's text

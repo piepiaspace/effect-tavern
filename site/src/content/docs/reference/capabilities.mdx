@@ -49,7 +49,7 @@ Choose either `scene` or `opening`. Supply the full `scene.state` and optionally
 
 Send the input to `POST /api/capabilities/<name>` on a running tavern. The answer is the output as JSON. `narrate` answers with server-sent events instead: `delta` events as the prose is written, then one `output` (or `error`), then `end`.
 
-A call uses the model of the role responsible for that task by default. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs`, `cards`, `config` and `receipts` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
+A call uses the model of the role responsible for that task by default. Add `?route=<stage>` to run every call on that stage's model (the prompt template and thinking effort stay those of the role responsible), `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs`, `cards`, `config` and `receipts` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
 
 Closing the connection stops the call, along with its model request.
 

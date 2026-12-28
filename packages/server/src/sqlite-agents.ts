@@ -66,6 +66,38 @@ export function agentStep(id: string, value: unknown) {
     : run("insert or replace into agent_role(card,role,json) values(?,?,?)", key.card, key.role, json)
 }
 
+// What goes from every role with the row it names, in the batch that takes or changes that row: two statements whatever
+// the library holds. A role left with nothing set keeps no row.
+const clearedRoles = (update: Step): Step[] => [update, run("delete from agent_role where json='{}'")]
+/** A Hat gone, off the roles that wore it. */
+export const unwornSteps = (hat: string) =>
+  clearedRoles(run("update agent_role set json=json_remove(json,'$.hat') where json->>'$.hat'=?", hat))
+/** The bindings to a provider's models it no longer lists; all of them once it is gone. */
+export const unboundSteps = (provider: string, listed: readonly string[] = []) =>
+  clearedRoles(
+    run(
+      `update agent_role set json=json_remove(json,'$.model') where json->>'$.model.provider'=?
+        and json->>'$.model.model' not in (select value from json_each(?))`,
+      provider,
+      JSON.stringify(listed),
+    ),
+  )
+/** Every tool granted of an MCP server, taken back. */
+export const revokedSteps = (server: string) =>
+  clearedRoles(
+    run(
+      `with kept(card,role,list) as (
+        select card, role, (select json_group_array(json(value)) from json_each(a.json,'$.externalMcp') where value->>'serverId'<>?1)
+        from agent_role a
+        where exists (select 1 from json_each(a.json,'$.externalMcp') where value->>'serverId'=?1)
+      )
+      update agent_role set json=case when list='[]' then json_remove(json,'$.externalMcp')
+        else json_set(json,'$.externalMcp',json(list)) end
+      from kept where kept.card=agent_role.card and kept.role=agent_role.role`,
+      server,
+    ),
+  )
+
 const changed = (name: string) =>
   new Refused({ code: "asset-changed", message: `${name} has changed since it was read`, status: 409 })
 

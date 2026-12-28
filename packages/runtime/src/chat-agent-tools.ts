@@ -37,11 +37,15 @@ const result = (value: unknown): ToolResult => ({ ok: true, value: value as Sche
 const CHAT_AGENT_TOOL_ADAPTER_VERSION = 1
 
 /** Fingerprint a suspended chat's executable contract. Bump the adapter version when tool execution semantics change. */
-export const chatAgentToolSurfaceFingerprint = (ops: readonly GuardedOp<unknown>[], foreign: readonly ForeignTool[]) =>
+export const chatAgentToolSurfaceFingerprint = (
+  ops: readonly GuardedOp<unknown>[],
+  foreign: readonly ForeignTool[],
+  ask: boolean,
+) =>
   hashUtf8(
     canonicalJson({
       adapterVersion: CHAT_AGENT_TOOL_ADAPTER_VERSION,
-      builtins: { read_output: 1, ask_user: 1 },
+      builtins: { read_output: 1, ...(ask && { ask_user: 1 }) },
       ops: ops
         .map((op) => ({
           name: wireToolName(op.name),

@@ -15,6 +15,7 @@ import { assembleNarrate, compileNarrate } from "../src/capabilities/prompt.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { Hat, Msg } from "../src/fragment.ts"
 import { HatId } from "../src/ids.ts"
+import { wearing } from "../support/wearing.ts"
 import { chat } from "./cards/index.ts"
 
 const LONG = "The tide rose over the pier and she counted the exits. ".repeat(60)
@@ -54,7 +55,6 @@ const narrate = (
         endpoint: { url: "https://api.example", resolution: "format-default" },
         credential: { type: "api_key", key: "k" },
         model: "claude-sonnet-5",
-        ...(o.hat && { hat: o.hat.id }),
       },
       { fetch: wire.fetch },
     ),
@@ -70,7 +70,10 @@ const narrate = (
           {
             model,
             cadence: "session",
-            ...(o.hat && { hat: (id: string) => (id === o.hat!.id ? o.hat : undefined) }),
+            ...(o.hat && {
+              hat: (id: string) => (id === o.hat!.id ? o.hat : undefined),
+              agents: () => wearing(o.hat!.id),
+            }),
           },
         ),
       { discard: true },

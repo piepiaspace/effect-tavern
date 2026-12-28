@@ -8,6 +8,7 @@ import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { unwornSteps } from "./sqlite-agents.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { initialAnchor } from "./sqlite-checkpoints.ts"
 import { editPacks, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
@@ -234,7 +235,7 @@ export const assetStores = (db: Database, onConfigWrite?: () => void) => {
         bump()
         return objects(list).map(hatRow)
       },
-      del: (id: string) => removeAsset("hat", id),
+      del: (id: string) => removeAsset("hat", id, unwornSteps(id)),
     },
     packs: {
       edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) => {

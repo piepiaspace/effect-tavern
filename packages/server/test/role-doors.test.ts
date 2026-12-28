@@ -30,7 +30,7 @@ const plain = {
   lore: [],
   guard: [],
 }
-const worn = { kind: "use" as const, id: hat.id }
+const worn = hat.id
 const effortOf = (o: FakeCall) =>
   (o.providerOptions as { compat?: { reasoningEffort?: string } } | undefined)?.compat?.reasoningEffort
 /** What the provider was given: its prompt, its tools, its effort. */
@@ -42,7 +42,7 @@ const received = (o: FakeCall) => ({
 const document = (messages: readonly { readonly role: string; readonly content: unknown }[]) =>
   messages.map((m) => [m.role, m.content])
 
-const host = (card: Card, agents: Record<string, AgentDelta>, asks: string) => {
+const host = (card: Card, agents: Record<string, AgentDelta>, asks: string, pinned = true) => {
   const data = open(":memory:")
   const sent: FakeCall[] = []
   const model = {
@@ -58,7 +58,7 @@ const host = (card: Card, agents: Record<string, AgentDelta>, asks: string) => {
     }),
     effort: "high" as const,
   }
-  const running = tavern({ data, model: () => model, pinned: true })
+  const running = tavern({ data, model: () => model, pinned })
   data.hats.put(hat)
   shelf(data).install(card, { via: "file" }, { replace: true })
   for (const [id, delta] of Object.entries(agents)) running.lib.agents.set(id, delta)
@@ -201,5 +201,34 @@ test("a card's companion is one role through a story, a capability alone and the
     assert.equal(offline.effort, turn.effort)
   } finally {
     await h.close()
+  }
+})
+
+test("a door's route picks the model alone: the work keeps its own role's Hat and effort", async () => {
+  const card: Card = {
+    ...plain,
+    theaters: [],
+    pipeline: { lookup: false, polish: false, record: false, theater: false, offstage: false },
+  }
+  const keeper = { "builtin:worldkeeper": { hat: worn, effort: "low" as const } }
+  for (const [narrator, wears, effort] of [
+    [{}, false, "high"],
+    [{ hat: worn, effort: "medium" }, true, "medium"],
+  ] as const) {
+    const h = host(card, { [NARRATOR]: narrator, ...keeper }, "Knock.", false)
+    try {
+      const call = { card, rows: {}, turns: [], notes: [], input: { text: "Knock." } }
+      const plainly = await h.asked(() => h.post("narrate", call).then((r) => r.text()))
+      const routed = await h.asked(() => h.post("narrate?route=record", call).then((r) => r.text()))
+      assert.deepEqual(routed, plainly)
+      assert.equal(routed.effort, effort)
+      assert.equal(
+        routed.prompt.some(([, text]) => text === "Plain words."),
+        wears,
+      )
+      assert.ok(!routed.prompt.some(([, text]) => text === "Read closely."))
+    } finally {
+      await h.close()
+    }
   }
 })

@@ -18,11 +18,10 @@ const stagePair = (r: Routing, stage: Stage) =>
   r.stages?.[stage] ?? (stage === "record" ? r.secondary : undefined) ?? r.default
 
 const stageHat = (r: Routing, stage: Stage) => {
-  // A per-stage Hat was dormant while stages were off. An explicit null overrode even the main Hat.
+  // A per-stage Hat was dormant while stages were off. An explicit null overrode even the main Hat: none, so no key.
   const own = r.stages && r.stageHats?.[stage]
   const worn = own === undefined && stage === "record" ? r.secondaryHat : own
-  const id = worn === undefined ? r.hat : worn
-  return id === null ? { kind: "none" } : id === undefined ? undefined : { kind: "use", id }
+  return (worn === undefined ? r.hat : worn) ?? undefined
 }
 
 const distinct = (pair: Pair | undefined, parent: Pair | undefined) =>

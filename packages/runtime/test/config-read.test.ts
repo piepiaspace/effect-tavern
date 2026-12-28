@@ -21,7 +21,7 @@ const VENDOR = {
 } satisfies Provider
 const HAT = { id: HatId.make("relay-hat"), name: "Relay hat", deliver: "text" }
 const PACK = { id: "pack-1", name: "基础写作包", entries: [] }
-const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: { kind: "use", id: HAT.id } } as const
+const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } as const
 const narrator = { kind: "agent", id: "builtin:narrator" } as const
 const provider = { kind: "provider", id: "vendor" } as const
 

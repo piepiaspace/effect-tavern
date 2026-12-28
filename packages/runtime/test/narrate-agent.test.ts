@@ -32,7 +32,9 @@ const card = {
   fiction: [{ id: "place", text: "CARD_FICTION" }],
   pipeline: { lookup: false, narrate: true, record: false, theater: false, polish: false, offstage: false },
 } as const
-const agents = resolveAgents({ "builtin:narrator": { packs: { narrate: true }, userAdditions: "AUTHOR_MARK" } })
+const agents = resolveAgents({
+  "builtin:narrator": { hat: hat.id, packs: { narrate: true }, userAdditions: "AUTHOR_MARK" },
+})
 const connection = { prefill: false, tools: true, reasoningBack: false, hatId: hat.id }
 it.effect("a prefill hat stays out of Agent preview and play while fiction and the writing pack stay in", () =>
   Effect.gen(function* () {
@@ -47,14 +49,12 @@ it.effect("a prefill hat stays out of Agent preview and play while fiction and t
       agents: () => agents,
       card,
       rows: () => rows,
-      hat: () => hat,
-      model: () => ({
-        ...fake((o) => {
+      hat: (id) => (id === hat.id ? hat : undefined),
+      model: () =>
+        fake((o) => {
           sent = o.prompt.map(fakeText).join(" ")
           return { text: "checking", toolCalls: [{ name: "deliver", input: { text: "Rain." } }] }
         }),
-        hat: hat.id,
-      }),
     })
     const root = yield* outcome(s.perform({ kind: "greet", greeting: 0 }))
     const t = yield* outcome(s.perform({ kind: "advance", parent: root.id, input: { text: "Look." } }))
