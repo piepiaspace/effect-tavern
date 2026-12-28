@@ -3,13 +3,14 @@
 // external MCP tools execute directly.
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
-import { Context, Effect, Schema } from "effect"
+import { Cause, Clock, Context, Effect, Exit, Schema } from "effect"
 import { DEFAULT_TOOL_EXEC_MS } from "./agent-core/budget.ts"
 import type { AgentTool } from "./agent-core/types.ts"
 import type { ForeignTool } from "./external-mcp.ts"
 import { foreignLoopTool } from "./external-tools.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
+import { AuditRef } from "./catalog/authorize.ts"
 import { ChangesRef, execute, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
 import { toolInputSchema } from "./catalog/surfaces.ts"
 import { wireToolName } from "./catalog/op.ts"
@@ -152,6 +153,44 @@ export interface ChatAgentToolsSpec {
   readonly bodies: ChatBodies
 }
 
+const auditedForeignTool = (foreign: ForeignTool, lease: string, services: Context.Context<unknown>): AgentTool => {
+  const base = foreignLoopTool(foreign, lease)
+  return {
+    ...base,
+    execute: (input, context) =>
+      Effect.gen(function* () {
+        const audit = yield* AuditRef
+        const at = yield* Clock.currentTimeMillis
+        const run = base.execute(input, context)
+        const eff: Effect.Effect<ToolResult, unknown> = Effect.isEffect(run) ? run : Effect.promise(() => run)
+        return yield* eff.pipe(
+          Effect.onExit((exit) =>
+            Effect.flatMap(Clock.currentTimeMillis, (now) => {
+              const out = Exit.isSuccess(exit) ? exit.value : undefined
+              const status = out
+                ? out.ok
+                  ? "completed"
+                  : "failed"
+                : Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+                  ? "aborted"
+                  : "failed"
+              return audit.record({
+                op: `catalog.external.${foreign.wire}`,
+                surface: "chat",
+                verdict: "allow",
+                status,
+                ...(out && !out.ok && { code: out.code }),
+                callId: context.toolCallId,
+                at,
+                ms: now - at,
+              })
+            }),
+          ),
+        )
+      }).pipe(Effect.provideContext(services)),
+  }
+}
+
 /** Tools for AgentCore. `ask_user` returns a planned suspension that the runner checkpoints before publish.
  *  `read_output` is injected uniformly by AgentCore's frozen snapshot whenever a `BlobCasPort` is provided. */
 export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly<Record<string, AgentTool>>> => {
@@ -160,7 +199,7 @@ export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly
     spec.ops.map((op) => [wireToolName(op.name), catalogAgentTool(op, spec, services)]),
   )
   const external = Object.fromEntries(
-    spec.foreign.map((foreign) => [foreign.wire, foreignLoopTool(foreign, spec.lease)]),
+    spec.foreign.map((foreign) => [foreign.wire, auditedForeignTool(foreign, spec.lease, services)]),
   )
   return Effect.succeed({
     ...catalog,

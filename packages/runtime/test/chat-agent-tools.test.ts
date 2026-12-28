@@ -1,10 +1,12 @@
 import { it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Context, Effect } from "effect"
 import assert from "node:assert/strict"
 import { makeReadOutputTool } from "../src/agent-core/tool-policy.ts"
 import { chatBodies } from "../src/attachment-cas.ts"
+import { AuditRef, type AuditEntry } from "../src/catalog/authorize.ts"
 import { chatAgentTools } from "../src/chat-agent-tools.ts"
 import type { AgentResolution } from "../src/agent-core/types.ts"
+import { ExternalMcpId, type ForeignTool } from "../src/external-mcp.ts"
 
 const tools = () =>
   chatAgentTools({
@@ -71,4 +73,72 @@ it("read_output is owned solely by AgentCore's ToolResultPolicy CAS surface", as
     code: "not_found",
     message: "No output or attachment is kept under 000000000000000000000000.",
   })
+})
+
+it("external tools in chat record audit entries on both completion and failure", async () => {
+  const entries: AuditEntry[] = []
+  let failNext = false
+  const foreign: ForeignTool = {
+    wire: "mcp__lab__ping",
+    configRevision: "rev-1",
+    server: { id: ExternalMcpId.make("lab"), name: "Lab" },
+    tool: { name: "ping", inputSchema: { type: "object" } },
+    call: () =>
+      failNext
+        ? Effect.fail({ code: "upstream", message: "timed out" })
+        : Effect.succeed({ value: { pong: true }, mediaHashes: [] }),
+  }
+  const services = Context.make(AuditRef, {
+    record: (entry) =>
+      Effect.sync(() => {
+        entries.push(entry)
+      }),
+  })
+  const surface = await Effect.runPromise(
+    chatAgentTools({
+      foreign: [foreign],
+      lease: "lease",
+      format: "openai-compatible",
+      changes: { announce: () => Effect.void },
+      catalog: { ops: [], author: () => undefined as never, ports: {}, services: services as Context.Context<unknown> },
+      ops: [],
+      grant: undefined,
+      bodies: chatBodies([], new Map(), () => new Map()),
+    }),
+  )
+  const ping = surface.mcp__lab__ping
+  assert.ok(ping)
+  const ok = await evaluate(ping.execute({}, context("ext-ok")))
+  assert.equal(ok.ok, true)
+  failNext = true
+  const bad = await evaluate(ping.execute({}, context("ext-fail")))
+  assert.equal(bad.ok, false)
+  assert.deepEqual(
+    entries.map(({ op, surface: s, verdict, status, code, callId }) => ({
+      op,
+      surface: s,
+      verdict,
+      status,
+      code,
+      callId,
+    })),
+    [
+      {
+        op: "catalog.external.mcp__lab__ping",
+        surface: "chat",
+        verdict: "allow",
+        status: "completed",
+        code: undefined,
+        callId: "ext-ok",
+      },
+      {
+        op: "catalog.external.mcp__lab__ping",
+        surface: "chat",
+        verdict: "allow",
+        status: "failed",
+        code: "upstream",
+        callId: "ext-fail",
+      },
+    ],
+  )
 })

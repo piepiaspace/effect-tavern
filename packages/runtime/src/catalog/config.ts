@@ -1,9 +1,9 @@
 // The player's settings through the catalog (M3, north-star task 2): read what a diagnosis needs (agents, the hats,
 // the providers and their models, with every key, header and proxy structurally absent), propose a repair as a diff with
 // the writer's one line on why, apply it under a receipt, list the receipts and undo one. The split suits three callers:
-// a conversation's model proposes (no side effect) and applies (the scope allows or asks, the approval card reads the
-// diff off the call's own input); an outside agent applies with the explicit target and revision it read; Code Mode only
-// reads and proposes (its asks are refusals), the write left to a direct call. The mechanism is writes.ts.
+// a conversation's model proposes (no side effect) and applies directly under a receipt; an outside agent applies with
+// the explicit target and revision it read (gated by its outside-access scope); Code Mode only reads and proposes, the
+// write left to a direct call. The mechanism is writes.ts.
 import { Effect, Schema } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
 import { ObjectId } from "../ids.ts"

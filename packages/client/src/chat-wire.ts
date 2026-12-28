@@ -30,7 +30,7 @@ export const chatIncident = async (id: StoryId, node: NodeId): Promise<StoryId> 
 
 type Emit = (frame: ChatFrame) => void
 
-/** Every browser reader can answer tool approvals, including one reattaching after a reload. */
+/** Every browser reader can answer `ask_user` questions, including one reattaching after a reload. */
 const frames = async (
   path: string,
   payload: ChatOpen | ChatWireCommand | ChatWireAnswer | undefined,

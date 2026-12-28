@@ -1,5 +1,5 @@
 // What an agent's tool call is, in a reader's words (#352): the verb, the thing it touches and what came of it, read
-// from the call's own input and output. The trace's rows, the live status beside the orb and an approval's title all
+// from the call's own input and output. The trace's rows, the live status beside the orb and a receipt's title all
 // say a call through `describe`, so one call reads the same wherever it shows. No DOM and no words here: verbs,
 // errors and results are dictionary keys, objects are the model's own text or a name the library / conversation gives
 // for an id (`Names`).

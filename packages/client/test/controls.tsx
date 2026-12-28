@@ -55,6 +55,7 @@ import { ExternalMedia } from "../src/external-media.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts, notify } from "../src/toast.tsx"
+import { Changes, changesOf } from "../src/chat-diff.tsx"
 import { KeepTail } from "../src/keep-tail.tsx"
 import { AppTooltip, Tip } from "../src/tooltip.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
@@ -2292,6 +2293,23 @@ const run = async () => {
   await quiet()
   closeCut()
   cutHost.remove()
+  // Changes with 2+ entries refreshed with new object instances does not trigger UNSTABLE_LIST_IDENTITY.
+  const [rawDiff, setRawDiff] = createSignal([
+    { path: "/models/0/effort", from: "low", to: "high" },
+    { path: "/name", from: "Old", to: "New" },
+  ])
+  const diffHost = document.createElement("div")
+  document.body.append(diffHost)
+  const closeDiff = render(() => <Changes changes={changesOf(rawDiff())} />, diffHost)
+  await quiet()
+  setRawDiff([
+    { path: "/models/0/effort", from: "low", to: "high" },
+    { path: "/name", from: "Old", to: "New" },
+  ])
+  await quiet()
+  check(diffHost.querySelectorAll(".change").length === 2, "multi-change diff refreshes cleanly without list rebuild")
+  closeDiff()
+  diffHost.remove()
   // press.ts: keyboard activation on .select targets its .select-face child.
   const stopPress = installPress(document)
   const selectFace = selectProbe?.querySelector<HTMLElement>(".select-face")

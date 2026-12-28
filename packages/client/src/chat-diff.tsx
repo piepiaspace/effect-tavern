@@ -1,6 +1,6 @@
 // What a write changes, drawn (#352): each changed path with the value it had and the value it gets. Two short values
-// sit on one line, the old struck through; anything longer is a line diff with the unchanged runs left out. An approval
-// shows the changes it asks for, a receipt the ones it made, a draft the ones it would make: one drawing for the three.
+// sit on one line, the old struck through; anything longer is a line diff with the unchanged runs left out. A receipt
+// shows the changes it made, a draft the ones it would make, an outside approval the ones it asks for: one drawing for all three.
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { createMemo, For, Show } from "solid-js"
 import { hunks, lineDiff, tally } from "./diff.ts"
@@ -26,7 +26,9 @@ const One = (props: { change: Change }) => {
     <div class="change">
       <Show when={trail(props.change.path).length}>
         <span class="path">
-          <For each={trail(props.change.path)}>{(name) => <span>{name}</span>}</For>
+          <For each={trail(props.change.path)} keyed={false}>
+            {(name) => <span>{name()}</span>}
+          </For>
         </span>
       </Show>
       <Show
@@ -54,9 +56,9 @@ const One = (props: { change: Change }) => {
               <del>−{tally(all()).del}</del>
             </span>
             <pre class="lines" data-selectable>
-              <For each={hunks(all())}>
+              <For each={hunks(all())} keyed={false}>
                 {(line) => (
-                  <Show when={line} fallback={<span class="gap">⋯{"\n"}</span>}>
+                  <Show when={line()} fallback={<span class="gap">⋯{"\n"}</span>}>
                     {(l) => <span class={l().kind}>{l().text + "\n"}</span>}
                   </Show>
                 )}
@@ -71,7 +73,9 @@ const One = (props: { change: Change }) => {
 
 export const Changes = (props: { changes: readonly Change[] }) => (
   <div class="changes" data-selectable>
-    <For each={props.changes}>{(change) => <One change={change} />}</For>
+    <For each={props.changes} keyed={false}>
+      {(change) => <One change={change()} />}
+    </For>
   </div>
 )
 

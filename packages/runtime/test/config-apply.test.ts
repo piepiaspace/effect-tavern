@@ -122,7 +122,15 @@ it.effect("takes only settings the role has, and leaves external grants and requ
 it.effect("allows same-host provider URL fixes and additions while refusing changes to another host", () =>
   Effect.gen(function* () {
     const empty: Provider = { ...VENDOR, id: ProviderId.make("empty"), endpoints: {} }
-    const host = settingsHost({ providers: [VENDOR, empty] })
+    const multi: Provider = {
+      ...VENDOR,
+      id: ProviderId.make("multi"),
+      endpoints: {
+        anthropic: { url: "https://relay.example/v1" },
+        gemini: { url: "https://google-proxy.example/v1beta" },
+      },
+    }
+    const host = settingsHost({ providers: [VENDOR, empty, multi] })
     const ctx: OpContext = { surface: "chat", ports: { writes: host.ports } }
     const providerTarget = { kind: "provider", id: VENDOR.id } as const
     const read = (id: string) => Effect.map(host.ports.targets.read({ kind: "provider", id }), (s) => s!.value)
@@ -195,8 +203,25 @@ it.effect("allows same-host provider URL fixes and additions while refusing chan
       Effect.map(Effect.flip(write(id, [change])), ({ message }) => assert.match(message, pattern)),
     )
 
-    // Removing an endpoint is safe and allowed.
-    yield* write(VENDOR.id, [{ path: "/endpoints/gemini", from: updated.endpoints.gemini }])
+    // Removing an endpoint is safe and allowed — and undoing it restores the original endpoint even when it was the
+    // sole endpoint or pointed at a different host than the remaining endpoints.
+    const removedGemini = yield* write(VENDOR.id, [{ path: "/endpoints/gemini", from: updated.endpoints.gemini }])
     assert.deepEqual(((yield* read(providerTarget.id)) as Provider).endpoints.gemini, undefined)
+
+    // Sole endpoint removed, then undone: restores the host even though the provider currently has zero endpoints.
+    const removedSole = yield* write(VENDOR.id, [{ path: "/endpoints/anthropic", from: updated.endpoints.anthropic }])
+    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, {})
+    yield* undoReceipt("config.undo", ctx, removedSole.receipt.id)
+    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, { anthropic: updated.endpoints.anthropic })
+    yield* undoReceipt("config.undo", ctx, removedGemini.receipt.id)
+    assert.deepEqual(((yield* read(VENDOR.id)) as Provider).endpoints, updated.endpoints)
+
+    // Multi-host provider: removing an endpoint on a second host and undoing it restores that host.
+    const removedOther = yield* write(multi.id, [{ path: "/endpoints/gemini", from: multi.endpoints.gemini }])
+    assert.deepEqual(((yield* read(multi.id)) as Provider).endpoints, {
+      anthropic: multi.endpoints.anthropic,
+    })
+    yield* undoReceipt("config.undo", ctx, removedOther.receipt.id)
+    assert.deepEqual(((yield* read(multi.id)) as Provider).endpoints, multi.endpoints)
   }),
 )

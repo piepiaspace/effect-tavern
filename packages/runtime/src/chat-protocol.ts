@@ -5,8 +5,8 @@
 // snapshot of the run in flight, and the conversation is read whole as its timeline. The shapes stay isomorphic to a
 // story's where that is honest (log.ts: siblings under one parent are the versions of a turn, one head; `change` events;
 // `run`/`attach`/`error` frames; `expectedRevision`), and they already carry what later milestones stand on: tool
-// calls live and settled, approvals awaiting the player, the incident grant the host holds (read here, never written
-// through any of these), so tools and approvals need no second protocol. Browser-safe.
+// calls live and settled, questions awaiting the player, the incident grant the host holds (read here, never written
+// through any of these), so tools and questions need no second protocol. Browser-safe.
 import { ModelError, readFault, Usage } from "@effect-tavern/provider/src/fault.ts"
 import { LibraryChanged } from "./outside.ts"
 import { Cause, Schema } from "effect"
@@ -169,7 +169,7 @@ export const ChatToolProgress = Schema.Struct({
 export type ChatToolProgress = typeof ChatToolProgress.Type
 
 /** A tool call as a live reader sees it: its arguments still streaming (`input`, the input null), whole and waiting its
- *  turn (`called`), awaiting human approval/choice (`awaiting_input`), `running`, or settled (`ChatToolCallFact`). */
+ *  turn (`called`), awaiting the player's answer (`awaiting_input`), `running`, or settled (`ChatToolCallFact`). */
 export const ChatLiveToolCall = Schema.Struct({
   ...ChatToolCallFact.fields,
   status: Schema.Union([ChatStoredToolCallStatus, Schema.Literals(["input", "running"])]),

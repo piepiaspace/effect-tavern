@@ -217,11 +217,7 @@ const providerHostProblems = (prior: typeof ProviderFace.Type | undefined, next:
  *  is hashed is what is written): its id its own, its references standing (a role's settings all things its role and the
  *  library have, the ones only the player may change left as they were; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
  *  through the shelf's gate. The reasons it fails, each a line. */
-export const checkTarget = (
-  ports: WritePorts,
-  target: TargetRef,
-  value: Schema.Json,
-): Effect.Effect<{ readonly value?: Schema.Json; readonly problems: readonly string[] }> =>
+export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.Json, undo = false) =>
   Effect.gen(function* () {
     const problems: string[] = []
     const decoded = (f: (v: Schema.Json) => Schema.Json): Schema.Json | undefined => {
@@ -265,8 +261,10 @@ export const checkTarget = (
         idOwn(v)
         if (!v) break
         const next = v as unknown as typeof ProviderFace.Type
-        const prior = (yield* ports.targets.read(target))?.value as typeof ProviderFace.Type | undefined
-        problems.push(...providerHostProblems(prior, next))
+        if (!undo) {
+          const prior = (yield* ports.targets.read(target))?.value as typeof ProviderFace.Type | undefined
+          problems.push(...providerHostProblems(prior, next))
+        }
         const listed = new Set(next.models.map((m) => m.id))
         for (const { id, value } of yield* ports.targets.list("agent")) {
           const pair = (value as AgentDelta).model
@@ -303,8 +301,7 @@ export const checkTarget = (
 
 /** One place a write changes, as a caller names it: the value it found there (`from`; absent: nothing there, which
  *  `null` is not: null is a value a setting may hold) and the value it leaves (`to`; absent: taken out). The receipt
- *  keeps both whole values, so an undo puts back exactly what was there, absence included. A person asked to approve reads
- *  the write off these alone. */
+ *  keeps both whole values, so an undo puts back exactly what was there, absence included. */
 export const PlannedChange = Schema.Struct({
   path: JsonPointer,
   from: Schema.optionalKey(Schema.Json),
@@ -480,7 +477,7 @@ export const undoReceipt = (
         `${nameOf(target)} has changed since this write: ${merged.conflicts.map((c) => c.path).join(", ")}`,
       )
     yield* assertNoCredentialOverlap(op, merged.value, state.value, target.kind === "provider")
-    const checked = yield* checkTarget(ports, target, merged.value)
+    const checked = yield* checkTarget(ports, target, merged.value, true)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(
         op,

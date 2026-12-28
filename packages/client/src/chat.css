@@ -1,5 +1,5 @@
-/* Free chat (#352): the sidebar's chat space and its entry on the shelf, the chat reader (turns, steps, tool calls, an
-   approval in place, versions side by side) and its Run settings in a drawer. Quiet by default: no boxes
+/* Free chat (#352): the sidebar's chat space and its entry on the shelf, the chat reader (turns, steps, tool calls,
+   receipts and drafts in place, versions side by side) and its Run settings in a drawer. Quiet by default: no boxes
    around turns, tool calls as one line until opened, empty states airy. */
 
 /* The sidebar's third space shares the track's second place with a card's workspace. */
@@ -1781,14 +1781,34 @@ main.chat-flow {
   font-variant-numeric: tabular-nums;
 }
 .chat-receipt {
+  .title {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+    > :is(.btn, .state) {
+      flex: none;
+      margin-inline-start: auto;
+    }
+  }
+  .lead {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
   :is(.target, .heading) {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
     font-weight: 600;
     text-align: start;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    .tag {
+      flex: none;
+      white-space: nowrap;
+    }
   }
   .target {
     .jump {

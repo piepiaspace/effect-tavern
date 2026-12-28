@@ -71,8 +71,8 @@ export const ChatSettings = Schema.Struct({
 })
 export type ChatSettings = typeof ChatSettings.Type
 
-/** The settings the conversation's mode takes. Agent keeps its model and window here; its effort, instructions,
- *  permission and tools are the Author role's (agents/resolve.ts), the same in every conversation. */
+/** The settings the conversation's mode takes. Agent keeps its model and window here; its effort, instructions and
+ *  tools are the Author role's (agents/resolve.ts), the same in every conversation. */
 export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.mode === "agent") {
     const { mode, model, window } = s

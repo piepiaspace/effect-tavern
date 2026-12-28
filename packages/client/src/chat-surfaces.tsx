@@ -1,6 +1,7 @@
 import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall, ChoiceAnswer, ChoiceQuestion } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { useContext, createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
@@ -135,7 +136,7 @@ export const ReceiptCard = (props: Artifact) => {
     return describe({ name: "config_apply", input: t ? { target: { kind: t.kind, id: t.id } } : {} }, names)
   })
   const written = createMemo(() => plan().changes ?? loaded()?.changes)
-  const changes = createMemo(() => changesOf(written()))
+  const changes = createMemo(() => changesOf(written()), { equals: sameValue })
   const kind = () => line().kinds?.[0]
   const object = () => line().object
   const title = () => named(line()) ?? t(line().verb)
@@ -143,31 +144,32 @@ export const ReceiptCard = (props: Artifact) => {
   return (
     <div class="chat-receipt" data-standing={state()}>
       <div class="row title">
-        <span class="glyph">
-          <ToolIcon name="config_apply" />
-        </span>
-        <Show
-          when={wayTo(target())}
-          fallback={
-            <span class="heading" data-selectable>
-              <Show when={kind() && object()}>
-                <span class="tag">{t(kind()!)}</span>
-              </Show>
-              <strong>{object() ?? title()}</strong>
-            </span>
-          }
-        >
-          {(go) => (
-            <button type="button" class="target" onClick={() => go()()}>
-              <Show when={kind() && object()}>
-                <span class="tag">{t(kind()!)}</span>
-              </Show>
-              <span>{object() ?? title()}</span>
-              <Jump class="jump" aria-hidden="true" />
-            </button>
-          )}
-        </Show>
-        <span class="spacer" />
+        <div class="lead">
+          <span class="glyph">
+            <ToolIcon name="config_apply" />
+          </span>
+          <Show
+            when={wayTo(target())}
+            fallback={
+              <span class="heading" data-selectable>
+                <Show when={kind() && object()}>
+                  <span class="tag">{t(kind()!)}</span>
+                </Show>
+                <strong>{object() ?? title()}</strong>
+              </span>
+            }
+          >
+            {(go) => (
+              <button type="button" class="target" onClick={() => go()()}>
+                <Show when={kind() && object()}>
+                  <span class="tag">{t(kind()!)}</span>
+                </Show>
+                <span class="name">{object() ?? title()}</span>
+                <Jump class="jump" aria-hidden="true" />
+              </button>
+            )}
+          </Show>
+        </div>
         <Switch>
           <Match when={state() === "undoable"}>
             <Button class="btn sm" pendingAnnouncement={t("common.loading")} onClick={undo}>

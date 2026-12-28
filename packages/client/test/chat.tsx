@@ -354,6 +354,15 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await putPersona(approved.id, () => approved)
   check(await until(() => action(t("chat.undo"))), "restoring the target re-enables undo")
+  await resize(390)
+  await quiet()
+  const receiptName = document.querySelector<HTMLElement>(".chat-compare .chat-receipt .target .name")
+  check(
+    receiptName && receiptName.offsetHeight < 2 * parseFloat(getComputedStyle(receiptName).lineHeight),
+    "receipt target title stays intact in 390px compare view without mid-word breaks",
+  )
+  await resize(1280)
+  await quiet()
   action(t("chat.undo"))!.click()
   check(await until(() => registry.get(personas)[0]?.name === "Keeper"), "undo restores and reloads the persona")
   check(await until(() => document.querySelector(".chat-compare")), "retry from settings opens comparison")
@@ -413,7 +422,7 @@ runBrowserFixture(async ({ check, post }) => {
   action(t("chat.openDraft"))!.click()
   check(await until(() => registry.get(page) === "manuscript"), "the draft opens in the workshop")
   for (const path of ["", `/${id}/commands`, `/${id}/run`])
-    check(requests.includes(`/api/chats${path}?answers=1`), `the browser answers approvals on ${path}`)
+    check(requests.includes(`/api/chats${path}?answers=1`), `the browser answers questions on ${path}`)
   close()
   await quiet()
   // A sent line is revised in the composer, as a story's is (composer-box.tsx).
