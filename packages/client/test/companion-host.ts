@@ -1,6 +1,7 @@
 // The tavern behind test/companion.tsx: a real library whose one connection is a relay on this machine, so an incident
 // is one the server froze off a real refusal and nothing leaves the machine. The relay turns the storyteller down as the
-// fixture says (`refuse`) and answers the assistant with the next reply queued for it (`/__fixture/script`).
+// fixture says (`refuse`) and answers the assistant with the next reply queued for it (`/__fixture/script`); what the
+// assistant was sent last is there to read (`/__fixture/heard`). test/porting.tsx stands on it too.
 import { fake } from "@effect-tavern/provider"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "@effect-tavern/runtime/support/sandbox.ts"
@@ -47,12 +48,19 @@ export const companionHost = () => {
   const media = memoryMediaCas()
   const replies: Reply[] = []
   let refuse = 400
+  let heard: unknown = null
   const relay = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (req) => {
-      const { tools = [] } = (await req.json()) as { tools?: { function: { name: string } }[] }
-      if (tools.some((tool) => tool.function.name === "ask_user")) return spoken(replies.shift() ?? { text: "好了。" })
+      const { tools = [], messages } = (await req.json()) as {
+        tools?: { function: { name: string } }[]
+        messages: unknown
+      }
+      if (tools.some((tool) => tool.function.name === "ask_user")) {
+        heard = messages
+        return spoken(replies.shift() ?? { text: "好了。" })
+      }
       return Response.json({ error: { message: REASONS[refuse] } }, { status: refuse })
     },
   })
@@ -81,6 +89,7 @@ export const companionHost = () => {
     api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
     media,
     routes: {
+      "/__fixture/heard": () => Response.json(heard),
       "/__fixture/script": async (req: Request) => {
         const script = (await req.json()) as Script
         refuse = script.refuse ?? refuse

@@ -310,6 +310,13 @@ const fixtures: FixtureEntry[] = [
     ["--window-size=1280,800", FINE],
     companionHost,
   ],
+  [
+    "test/porting.tsx",
+    () =>
+      "notes and a card's picture are dropped on the line, Agent's four questions are picked, written, skipped and changed from their review, and the model hears just what it said",
+    ["--window-size=1280,800", FINE],
+    companionHost,
+  ],
   ["test/controls.tsx", (s) => `the controls and dialogs answer the agent bridge, ${s.length} still on the page`],
   [
     "test/code.tsx",
