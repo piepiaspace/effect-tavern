@@ -53,11 +53,11 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     const applied = await call("POST", "/capabilities/config.apply", {
       target: NARRATOR,
       revision: read.body.targets[0].revision,
-      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat, to: { kind: "none" } }],
+      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat }],
       summary: "Take the hat off",
     })
     assert.equal(applied.status, 200, JSON.stringify(applied.body))
-    assert.deepEqual(lib.agents.get(NARRATOR.id).delta.hat, { kind: "none" })
+    assert.deepEqual(lib.agents.get(NARRATOR.id).delta.hat, undefined)
     const listed = await call("GET", "/receipts?target=agent/builtin:narrator")
     assert.equal(listed.status, 200, JSON.stringify(listed.body))
     const [view] = listed.body.receipts as ReceiptView[]
@@ -67,10 +67,7 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     )
     assert.deepEqual(
       view.changes.toSorted((a, b) => a.path.localeCompare(b.path)),
-      [
-        { path: "/hat/id", before: TOOL_HAT.id },
-        { path: "/hat/kind", before: "use", after: "none" },
-      ],
+      [{ path: "/hat", before: TOOL_HAT.id }],
     )
     assert.deepEqual((await call("GET", "/receipts?target=agent/builtin:author")).body.receipts, [])
     assert.equal((await call("GET", "/receipts?target=nowhere/x")).status, 400)

@@ -121,7 +121,7 @@ export function resolveAgents(
           definition,
           delta,
           ...binding(definition),
-          ...(delta.hat?.kind === "use" && { hat: delta.hat.id }),
+          ...(delta.hat !== undefined && { hat: delta.hat }),
           ...(delta.effort && { effort: delta.effort }),
           permission: allows("catalog") ? (delta.permission ?? definition.permission) : definition.permission,
           knowledge,

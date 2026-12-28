@@ -162,7 +162,7 @@ const filled = <T extends object>(o: T): T | undefined => (Object.keys(o).length
 
 /** Its own model, or (undefined) back to the one it follows. */
 export const withModel = (pair: Pair | undefined) => set("model", pair)
-export const withHat = (id: HatId | undefined) => set("hat", id && { kind: "use", id })
+export const withHat = (id: HatId | undefined) => set("hat", id)
 export const withEffort = (effort: Effort | undefined) => set("effort", effort)
 export const withPermission = (r: ResolvedAgent, permission: Permission) =>
   set("permission", permission === r.definition.permission ? undefined : permission)

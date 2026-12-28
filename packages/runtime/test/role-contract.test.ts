@@ -138,7 +138,7 @@ it.effect("the declared parts decide the order a request goes out in, and an unk
   }),
 )
 
-it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
+const motifsTold = (agents: AgentDeltas) =>
   Effect.gen(function* () {
     const hat = (id: string): Hat => ({
       id: HatId.make(id),
@@ -149,11 +149,7 @@ it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
     const session = makeSession({
       card: { ...chat, state: undefined, theaters: [] },
       rows: () => ({ pack: { ...createStarterPack(), theaters: [], lexicon: [], polish: { echo: true } } }),
-      agents: () =>
-        resolveAgents({
-          [WORLDKEEPER]: { hat: { kind: "use", id: HatId.make("keeper") } },
-          "builtin:sweep": { hat: { kind: "use", id: HatId.make("sweep") } },
-        }),
+      agents: () => resolveAgents(agents),
       hat,
       decision: () => fakeDecision(() => ({})),
       model: () =>
@@ -168,9 +164,17 @@ it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
       Effect.map(outcome(session.perform({ kind: "advance", parent, input: { text: "On." } })), (t) => t.id)
     const third = yield* on(null).pipe(Effect.flatMap(on), Effect.flatMap(on))
     yield* Stream.runDrain(session.prepareMotifs(third, () => true)!)
-    const told = said(sent.at(-1)!).join("\n")
+    return said(sent.at(-1)!).join("\n")
+  })
+
+it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
+  Effect.gen(function* () {
+    const sweep = { "builtin:sweep": { hat: HatId.make("sweep") } }
+    const told = yield* motifsTold({ [WORLDKEEPER]: { hat: HatId.make("keeper") }, ...sweep })
     assert.match(told, /Hat of keeper\./)
     assert.doesNotMatch(told, /Hat of sweep\./)
+    const bare = yield* motifsTold(sweep)
+    assert.doesNotMatch(bare, /Hat of /, "a bare Worldkeeper's motifs wear none")
   }),
 )
 

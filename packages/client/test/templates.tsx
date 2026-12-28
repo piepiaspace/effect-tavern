@@ -51,7 +51,7 @@ registry.set(agents, host.list())
 const hatOf = (id: string) => roleOf(registry.get(agents), id)?.hat
 /** The narrator on another model, wearing the template at hand. */
 const narratorOn = (model: string) => {
-  host.put(NARRATOR, { model: pair(model), hat: { kind: "use", id: HatId.make("hat-gemini") } })
+  host.put(NARRATOR, { model: pair(model), hat: HatId.make("hat-gemini") })
   registry.set(agents, host.list())
 }
 

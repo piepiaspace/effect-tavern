@@ -392,13 +392,12 @@ export const callsFor = (
       }
       const signal = new AbortController()
       if (options.stop?.stopped()) signal.abort()
-      const { hat: _hat, ...agentModel } = M
       const eff = effectiveOptions(M, options.call ?? {})
       const cas = options.cas === false ? undefined : (options.cas ?? makeTurnCas())
       const agent = runAgent({
         snapshot: {
           task: askAbout.product ? "product" : (askAbout.task ?? phase),
-          model: agentModel,
+          model: M,
           messages: doc.messages,
           tools: agentTools(options.tools),
           call: options.call ?? {},
@@ -464,7 +463,7 @@ export const callsFor = (
         Effect.map((outcome) => ({ ...outcome, trace, usage: traceUsage(trace) })),
       )
     })
-  /** A connection's hat by id, as the request that wears it reads it. */
+  /** A role's hat by id, as the request that wears it reads it. */
   const hatOf = (id: string): Hat | undefined => hat?.(id)
   return { agents, cardId, resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
 }

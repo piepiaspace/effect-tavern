@@ -38,9 +38,6 @@ export interface Connection {
   headers?: Record<string, string>
   /** Unset inherits the install default, "system" follows the host, false connects directly, a URL selects a proxy. */
   proxy?: string | false
-  /** The hat this connection wears (a library id, `/hats`): the routing's for the stage, put on by the library per
-   *  request (the resolved role’s Hat); a model entry names none. */
-  hat?: string
   /** The model entry's call settings (providers.ts `ModelEntry`), carried through to `bind`. */
   effort?: Effort
   maxOutputTokens?: number
@@ -185,7 +182,6 @@ export const bind = (c: Connection, o?: CompileOptions): Model => {
     ...(c.maxOutputTokens !== undefined && { maxOutputTokens: c.maxOutputTokens }),
     ...(c.chatSampling && { chatSampling: c.chatSampling }),
     ...(c.cache !== undefined && { cache: c.cache }),
-    ...(c.hat !== undefined && { hat: c.hat }),
   }
 }
 

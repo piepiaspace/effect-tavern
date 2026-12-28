@@ -2,7 +2,7 @@
 // carries, what the player adds) or a place for what the work's compiler supplies. Requests, previews, the settings view
 // and the offline compilers all read this one list (prompt-layout.ts puts the material in).
 import type { DocPage } from "../catalog/docs.ts"
-import type { Hat } from "../fragment.ts"
+import type { Hat, HatEntry } from "../fragment.ts"
 import { deliverLine } from "../hat-messages.ts"
 import type { SourceRef } from "../trace.ts"
 import type { CapabilityPack, WorkContract } from "./definition.ts"
@@ -13,6 +13,8 @@ export interface InstructionProjection {
   readonly knowledge: string
   /** Unmodified editor text. Only the final prompt includes the delimiters. */
   readonly additions: string
+  /** What the worn Hat says at every request, its holes as written; empty with no Hat. */
+  readonly hat: string
   readonly system: string
 }
 
@@ -89,12 +91,24 @@ export function layoutFor(
 export const layoutText = (layout: PromptLayout, supplied: Readonly<Record<string, string | undefined>> = {}): string =>
   join(layout.map((part) => (part.kind === "slot" ? (supplied[part.slot] ?? part.text ?? "") : part.text)))
 
-export const instructionsOf = (role: ResolvedAgent, layout: PromptLayout): InstructionProjection => {
+const entryText = (m: HatEntry) =>
+  join([("reasoning" in m && m.reasoning) || "", (m.role === "tool" && m.toolInput) || "", m.text])
+
+/** `hat`: the one worn, as this work's requests carry it (hat-projection.ts). */
+export const instructionsOf = (role: ResolvedAgent, layout: PromptLayout, hat?: Hat): InstructionProjection => {
+  const slots = { ...hat?.narrate, "review.head": hat?.review?.head }
+  const worn = Object.fromEntries(
+    Object.entries(slots).map(([slot, entries]) => [`hat.${slot}`, join((entries ?? []).map(entryText))]),
+  )
   const told = (of: "knowledge" | "additions") => layoutText(layout.filter((p) => p.kind === "text" && p.of === of))
   return {
     builtin: layoutText(layout.filter((p) => p.kind === "slot" || p.of === "builtin")),
     knowledge: told("knowledge"),
     additions: layout.some((p) => p.kind === "text" && p.of === "additions") ? (role.userAdditions ?? "") : "",
-    system: layoutText(layout),
+    hat: layoutText(
+      layout.filter((p) => p.kind === "slot" && p.slot.startsWith("hat.")),
+      worn,
+    ),
+    system: layoutText(layout, worn),
   }
 }

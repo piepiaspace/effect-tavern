@@ -1,3 +1,4 @@
+import { wearing } from "../support/wearing.ts"
 import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, NodeId, ProductId } from "../src/ids.ts"
@@ -201,13 +202,11 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     doStream?: (o: FakeCall) => Promise<{ stream: ReadableStream<unknown> }>
     prefill?: boolean
     tools?: boolean
-    hat?: string
   }): Model => ({
     ...baseFake,
     format: "gemini",
     prefill: spec.prefill ?? false,
     ...(spec.tools !== undefined && { tools: spec.tools }),
-    ...(spec.hat !== undefined && { hat: spec.hat }),
     model: Object.assign(Object.create(Object.getPrototypeOf(baseFake.model)), baseFake.model, {
       modelId: "gemini-2.5-pro",
       ...(spec.doStream && { doStream: spec.doStream }),
@@ -399,7 +398,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       customNarrateModel({
         prefill: true,
         tools: toolsCap,
-        hat: activeHat,
         doStream: async () => {
           upstreamCalls++
           return {
@@ -417,6 +415,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       card: chat,
       rows: () => theatersOff,
       hat: (id) => hats[id],
+      agents: () => wearing(activeHat),
       model: (phase) => (phase === "narrate" ? M() : scripted()),
     })
     const root = laid(S, { text: "Opening." }).node!
@@ -462,7 +461,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const toolModel = customNarrateModel({
       prefill: false,
       tools: true,
-      hat: "tool-ok",
       doStream: async (o) => {
         assert.deepEqual(o.toolChoice, { type: "auto" })
         sawStreamNarrativeTool = Boolean(o.tools?.some((t) => t.name === "narrative"))
@@ -486,6 +484,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       card: chat,
       rows: () => theatersOff,
       hat: (id) => hats[id],
+      agents: () => wearing("tool-ok"),
       model: (phase) => (phase === "narrate" ? toolModel : scripted()),
     })
     const toolRoot = laid(toolSession, { text: "Opening." }).node!
@@ -507,7 +506,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const malformedToolModel = customNarrateModel({
       prefill: false,
       tools: true,
-      hat: "tool-ok",
       doStream: async () => ({
         stream: streamFrom([
           { type: "stream-start", warnings: [] },
@@ -528,6 +526,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       card: chat,
       rows: () => theatersOff,
       hat: (id) => hats[id],
+      agents: () => wearing("tool-ok"),
       model: (phase) => (phase === "narrate" ? malformedToolModel : scripted()),
     })
     const malRoot = laid(malformedSession, { text: "Opening." }).node!
@@ -569,7 +568,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       customNarrateModel({
         prefill: true,
         tools: true,
-        hat: wrapHat,
         doStream: async (o) => {
           seen.push(o)
           return {
@@ -587,6 +585,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       card: chat,
       rows: () => theatersOff,
       hat: (id) => wrapHats[id],
+      agents: () => wearing(wrapHat),
       model: (phase) => (phase === "narrate" ? wrapModel() : scripted()),
     })
     const wrapRoot = laid(wrapSession, { text: "Opening." }).node!
@@ -705,6 +704,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       card: richCard,
       rows: () => theatersOff,
       hat: (id) => (id === handshakeHat.id ? handshakeHat : undefined),
+      agents: () => wearing(handshakeHat.id),
       model: (phase) => ({
         ...fake((o) => {
           const doc = readStage(o)
@@ -713,7 +713,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
           return defaultAnswer(doc, { notes: "Recorded." })
         }),
         tools: phase === "polish" ? polishToolsEnabled : toolsEnabled,
-        hat: handshakeHat.id,
       }),
     })
     const root = laid(S, { text: "Opening." }).node!

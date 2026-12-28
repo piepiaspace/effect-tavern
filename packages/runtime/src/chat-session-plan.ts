@@ -25,6 +25,7 @@ import * as Log from "./log.ts"
 import { Rejected } from "./rejected.ts"
 import { externalizeInput } from "./attachment-cas.ts"
 import { chatAgentToolSurfaceFingerprint } from "./chat-agent-tools.ts"
+import { ASK_USER } from "./chat-ask.ts"
 
 export type PublicRunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
 export type ResumeCommand = {
@@ -85,7 +86,8 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
   if (conflicts.length) throw new ProtocolConflict({ conflicts })
   const blobs = new Map<ObjectId, string>()
   const { resolved, stored } = externalizeInput(input, blobs, store.readBlobs)
-  const toolSurfaceFingerprint = settings.mode === "agent" ? chatAgentToolSurfaceFingerprint(ops, foreign) : undefined
+  const toolSurfaceFingerprint =
+    settings.mode === "agent" ? chatAgentToolSurfaceFingerprint(ops, foreign, names.includes(ASK_USER)) : undefined
   const run = runSnapshot(
     settings,
     author ? author.userAdditions : settings.systemPrompt,
@@ -172,7 +174,7 @@ export const restoreChat = (deps: PlanDeps, command: ResumeCommand, onExchange: 
   // The saved tool surface fixes the prompt and schema. A live grant can revoke execution but cannot add tools.
   const foreign = deps.catalog?.external?.restore?.(run.externalMcp ?? [], run.activeTools ?? []) ?? []
   const invocation = prepareAuthor(chatAuthor(deps.catalog), model)
-  const toolSurfaceFingerprint = chatAgentToolSurfaceFingerprint(ops, foreign)
+  const toolSurfaceFingerprint = chatAgentToolSurfaceFingerprint(ops, foreign, !!run.activeTools?.includes(ASK_USER))
   if (!run.toolSurfaceFingerprint || toolSurfaceFingerprint !== run.toolSurfaceFingerprint)
     throw new Rejected({
       message: `node ${node.id}: the Agent tool schema or implementation version changed while suspended`,

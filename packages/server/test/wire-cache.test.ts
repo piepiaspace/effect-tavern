@@ -166,6 +166,7 @@ const models = { anthropic: "claude-haiku-4-5", gemini: "gemini-2.5-flash", "ope
 
 const WRAP = HatId.make("wrap")
 const REVIEW = HatId.make("review")
+const review = { head: [{ role: "system" as const, text: "Review head." }] }
 const hats = [
   {
     id: WRAP,
@@ -174,8 +175,9 @@ const hats = [
     toolChoice: "auto" as const,
     wrap: true,
     narrate: { lead: [{ role: "system" as const, text: "Lead." }], tail: [{ role: "user" as const, text: "Go." }] },
+    review,
   },
-  { id: REVIEW, name: "Review", review: { head: [{ role: "system" as const, text: "Review head." }] } },
+  { id: REVIEW, name: "Review", review },
 ]
 
 const scenario = async (
@@ -201,7 +203,6 @@ const scenario = async (
     ...(cache && { cache }),
   }
   const model = (phase: string, onExchange?: any): Model => {
-    const hat = phase !== "narrate" ? REVIEW : variant === "hats" ? WRAP : undefined
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
       const headers = new Headers(init?.headers)
@@ -210,7 +211,7 @@ const scenario = async (
       captured.push({ phase, body })
       return respond(format, url, JSON.parse(body), a)
     }
-    const real = bind(hat ? { ...conn, hat } : conn, { onExchange, fetch })
+    const real = bind(conn, { onExchange, fetch })
     const sdk = real.model as any
     const tag = (o: any) => ({
       ...o,
@@ -229,7 +230,9 @@ const scenario = async (
     { replace: true },
   )
   data.packs.put(player.pack!)
+  data.agents.write("builtin:narrator", { hat: variant === "hats" ? WRAP : REVIEW })
   data.agents.write("builtin:worldkeeper", {
+    hat: REVIEW,
     packs: { memory: variant === "sandbox", recall: variant === "sandbox" },
   })
   for (const h of hats) data.hats.put(h)

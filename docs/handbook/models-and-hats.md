@@ -51,7 +51,7 @@ Each work of a role declares what its requests are made of (`agents/definition.t
 
 ## Hat and continuation framing
 
-The player selects a Hat on a role. `hat: { kind: "use", id }` selects a specific template and `hat: { kind: "none" }` clears inherited framing. Direct narration supports prefill and tool delivery. Narration with a tool loop keeps only compatible Hat material. Preview applies the same projection as a live request.
+The player selects a Hat on a role: `hat: "<id>"` in its settings. A role without the key wears none; no model, provider or other role hands it one. Motifs, which the Sweep's schedule runs, wear the Worldkeeper's. A capability called with `?route=<stage>` takes that stage's model alone and keeps the Hat and effort of the role whose work it is. Direct narration supports prefill and tool delivery. Narration with a tool loop keeps only compatible Hat material. Preview applies the same projection as a live request.
 
 - **Five slots:**
   - `narrate.lead` — First in the request, before harness framing.

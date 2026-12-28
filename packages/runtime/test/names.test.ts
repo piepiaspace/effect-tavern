@@ -1,3 +1,4 @@
+import { wearing } from "../support/wearing.ts"
 import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, PackId, ProductId } from "../src/ids.ts"
@@ -111,7 +112,8 @@ test("A session: known and unknown names at each entry point", async () => {
     makeSession({
       card,
       rows: () => rows,
-      model: () => ({ ...scripted, hat: "h" }),
+      model: () => scripted,
+      agents: () => wearing("h", ["narrator", "worldkeeper"]),
       hat: (id) => ({
         id: HatId.make(id),
         name: id,

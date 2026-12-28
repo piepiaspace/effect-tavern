@@ -50,16 +50,13 @@ import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/
 process.env.NO_PROXY = "localhost,127.0.0.1"
 
 const canned = { options: ["A", "B", "C", "D"], state: { scene: { place: "P", present: [] } } }
-const scripted = {
-  ...fake((o) => {
-    const doc = readStage(o)
-    const lastUser = o.prompt.findLast((m) => m.role === "user")
-    return doc.phase === "narrate" && lastUser && /slow/.test(fakeText(lastUser))
-      ? { text: "hello world ".repeat(20), delay: 20 }
-      : defaultAnswer(doc, canned)
-  }),
-  hat: "h",
-}
+const scripted = fake((o) => {
+  const doc = readStage(o)
+  const lastUser = o.prompt.findLast((m) => m.role === "user")
+  return doc.phase === "narrate" && lastUser && /slow/.test(fakeText(lastUser))
+    ? { text: "hello world ".repeat(20), delay: 20 }
+    : defaultAnswer(doc, canned)
+})
 const model = () => scripted
 /** `data` with `cards` on its shelf: a test installs what it plays, the program comes with none. Its default pack is
  *  the recording one (notes on). */
@@ -770,7 +767,7 @@ test("the HTTP API over a real listener", () =>
     story = first
     assert.deepEqual(await (await persona("monk")).json(), []) // the pick goes with it (test/library.test.ts)
 
-    // A hat is a library row the connection names by id (`scripted.hat` is "h" here): absent, the connection is bare; put,
+    // A hat is a library row a role wears by id: put and worn by the Narrator,
     // its narrate tail ends the next request; deleted, gone again. A bad body is a 400.
     const hat = (v?: unknown) =>
       fetch(`${base}/hats/h`, {
@@ -782,9 +779,12 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await (await hat(h)).json(), [{ id: "h", ...h }])
     assert.equal((await hat({ name: "x", narrate: { tail: [{ role: "tool", text: "" }] } })).status, 400)
     assert.deepEqual(await (await fetch(`${base}/hats`)).json(), [{ id: "h", ...h }])
+    const dressed = { method: "PUT", body: JSON.stringify({ delta: { hat: "h" } }) }
+    assert.equal((await fetch(`${base}/agents/builtin:narrator`, dressed)).status, 200)
     assert.ok((await headOf("worn")).includes("HAT-TAIL"))
     assert.deepEqual(await (await hat()).json(), [])
     assert.equal((await headOf("gone")).includes("HAT-TAIL"), false)
+    assert.equal(lib.agents.get("builtin:narrator").delta.hat, undefined)
 
     // A pack is a library row a story names: put and picked, its fragment is in the next head; a bad body is a 400;
     // deleted, gone from the list, the story and the head. `when` and `role` do not get through the boundary.

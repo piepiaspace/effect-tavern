@@ -48,7 +48,7 @@ export const TOOL_HAT: Hat = {
   tool: { name: "narrative" },
 }
 export const NARRATOR = { kind: "agent", id: "builtin:narrator" } as const
-export const NARRATOR_DELTA = { model: MAIN, hat: { kind: "use", id: TOOL_HAT.id } } as const satisfies AgentDelta
+export const NARRATOR_DELTA = { model: MAIN, hat: TOOL_HAT.id } as const satisfies AgentDelta
 
 const failedCall = {
   kind: "call",
@@ -161,7 +161,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
               {
                 target: NARRATOR,
                 revision: narrator.revision,
-                set: [{ path: "/hat", value: { kind: "none" } }],
+                set: [{ path: "/hat" }],
                 summary: "Take the tool-delivery hat off: this relay refuses tool_choice",
               },
               "p",
@@ -183,7 +183,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         assert.deepEqual(q.question.op, "config.apply")
         const write = q.question.input as PlannedWrite
         assert.deepEqual(write.target, NARRATOR)
-        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat, to: { kind: "none" } }])
+        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat }])
         gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
         yield* Fiber.join(fiber)
         yield* gate.close
@@ -207,14 +207,11 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const { changes } = (applied.output as unknown as { value: { changes: Change[] } }).value
         assert.deepEqual(
           changes.toSorted((a, b) => a.path.localeCompare(b.path)),
-          [
-            { path: "/hat/id", before: TOOL_HAT.id },
-            { path: "/hat/kind", before: "use", after: "none" },
-          ],
+          [{ path: "/hat", before: TOOL_HAT.id }],
         )
         const narrator = () => Effect.map(ports.targets.read(NARRATOR), (s) => s!.value)
         const repaired = yield* narrator()
-        assert.deepEqual(repaired, { model: MAIN, hat: { kind: "none" } })
+        assert.deepEqual(repaired, { model: MAIN })
 
         // the player's own undo, no model needed
         const undone = yield* undoReceipt("receipts.undo", owner(ports), receipt.id)
@@ -228,7 +225,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const ctx = owner(ports)
         const second = yield* applyWrite("config.apply", ctx, write)
         const spare = { provider: VENDOR.id, model: ModelId.make("spare") }
-        manual(NARRATOR, { model: spare, hat: { kind: "none" } })
+        manual(NARRATOR, { model: spare })
         yield* undoReceipt("receipts.undo", ctx, second.receipt.id)
         const kept = yield* narrator()
         assert.deepEqual(kept, { model: spare, hat: NARRATOR_DELTA.hat })

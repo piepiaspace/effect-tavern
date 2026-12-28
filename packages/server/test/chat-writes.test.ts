@@ -112,7 +112,7 @@ it.effect("on SQLite: a write that lost to another one in between lands nothing"
     const write = {
       target: NARRATOR,
       revision: snapshotHash(r!.value),
-      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat, to: { kind: "none" } }],
+      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat }],
       summary: "Take the hat off",
     }
     const newer = { ...NARRATOR_DELTA, model: { provider: VENDOR.id, model: ModelId.make("spare") } }

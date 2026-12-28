@@ -21,7 +21,13 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
 import { EXECUTABLE_STAGES, type StageExecution } from "@effect-tavern/runtime/src/plan.ts"
-import { isStoryWork, roleForWork, type ResolvedAgents } from "@effect-tavern/runtime/src/story-agents.ts"
+import {
+  hatOfWork,
+  isStoryWork,
+  roleForWork,
+  storyGrants,
+  type ResolvedAgents,
+} from "@effect-tavern/runtime/src/story-agents.ts"
 import { storyExecution } from "@effect-tavern/runtime/src/pipeline/plans.ts"
 import { InvalidRequest } from "./errors.ts"
 
@@ -100,10 +106,13 @@ export const agentLibrary = (
     const works = role.definition.works
     const key = work ?? (Object.hasOwn(works, "chat") ? "chat" : Object.keys(works)[0])
     if (!Object.hasOwn(works, key)) throw new InvalidRequest({ message: `Unknown work ${key} on ${id}` })
-    const stage = EXECUTABLE_STAGES.find((s) => (s === "theater" ? "product" : s) === key)
-    return openHandle(role).prepare(key, {
-      execution: stage && id.startsWith("builtin:") ? execution()[stage] : undefined,
-      hat: role.hat === undefined ? undefined : hatOf(role.hat),
+    // A product runs in the form of the role that writes it, on that role's model. The other stages have one role each.
+    const stage = EXECUTABLE_STAGES.find((s) => s === key)
+    const product = key === "product" && !takesTools("record", role.model) ? "direct" : undefined
+    const hatId = hatOfWork(key, role, all())
+    return openHandle(role, isStoryWork(key) ? storyGrants(key, sandbox) : undefined).prepare(key, {
+      execution: stage ? execution()[stage] : product,
+      hat: hatId === undefined ? undefined : hatOf(hatId),
       pages: PAGES,
     }).instructions
   }

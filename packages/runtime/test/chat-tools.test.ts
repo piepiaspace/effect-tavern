@@ -40,8 +40,10 @@ it("a suspended tool fingerprint changes with the offered external schema", () =
       inputSchema: { type: "object", properties: { path: { type: "integer" } }, required: ["path"] },
     },
   }
-  assert.equal(chatAgentToolSurfaceFingerprint([], [tool]), chatAgentToolSurfaceFingerprint([], [tool]))
-  assert.notEqual(chatAgentToolSurfaceFingerprint([], [tool]), chatAgentToolSurfaceFingerprint([], [changed]))
+  const surface = chatAgentToolSurfaceFingerprint
+  assert.equal(surface([], [tool], true), surface([], [tool], true))
+  assert.notEqual(surface([], [tool], true), surface([], [changed], true))
+  assert.notEqual(surface([], [tool], true), surface([], [tool], false), "the question tool is part of the surface")
 })
 
 chatToolScenarios("in memory", (settings) => {

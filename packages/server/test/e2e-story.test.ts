@@ -64,10 +64,10 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
       data.hats.put(HAT)
       lib.agents.set("builtin:narrator", {
         model: pair("anthropic"),
-        hat: { kind: "use", id: HAT.id },
+        hat: HAT.id,
         packs: { narrate: true },
       })
-      lib.agents.set("builtin:worldkeeper", { hat: { kind: "use", id: HAT.id } })
+      lib.agents.set("builtin:worldkeeper", { hat: HAT.id })
       const { id } = lib.cards.create()
       lib.cards.save(id, {
         ...lib.cards.get(id),

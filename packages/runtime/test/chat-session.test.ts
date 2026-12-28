@@ -74,7 +74,7 @@ it.effect("a naked chat sends the line alone: no system message, no RP material,
   Effect.gen(function* () {
     const main = recording()
     const store = createChatStore()
-    const S = makeChatSession({ store, models: models({ [key(MAIN)]: { ...main.model, hat: "routing-hat" } }) })
+    const S = makeChatSession({ store, models: models({ [key(MAIN)]: main.model }) })
     yield* send(S, "Hi there.")
     const [o] = main.asked
     assert.deepEqual(

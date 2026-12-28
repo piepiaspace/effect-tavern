@@ -213,8 +213,7 @@ const run = async () => {
   check(sheet()?.hasAttribute("data-open"), "a pick leaves the sheet open")
   await pick(hat, "Claude 续写")
   check(
-    JSON.stringify(wrote()?.delta.hat) === '{"kind":"use","id":"hat-claude"}' &&
-      wrote()?.delta.model?.model === "m-main",
+    JSON.stringify(wrote()?.delta.hat) === '"hat-claude"' && wrote()?.delta.model?.model === "m-main",
     `主笔模板 writes the role's template beside its model: ${says()}`,
   )
 

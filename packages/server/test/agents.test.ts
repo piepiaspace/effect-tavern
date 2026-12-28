@@ -2,10 +2,14 @@ import assert from "node:assert/strict"
 import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { fake, type FakeCall } from "@effect-tavern/provider"
-import type { InstructionProjection, ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import {
+  resolveAgents,
+  type InstructionProjection,
+  type ResolvedAgent,
+} from "@effect-tavern/runtime/src/agents/index.ts"
 import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { withChatServer } from "./chat-driver.ts"
-import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { run } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
@@ -41,7 +45,7 @@ test("role edits and install budget use independent revisions and reject stale o
         { externalMcp: [{ serverId: "missing", tools: ["read"] }] },
         { model: { provider: "gone", model: "m" } },
         { model: { provider: "relay", model: "unlisted" } },
-        { hat: { kind: "use", id: "gone" } },
+        { hat: "gone" },
       ]) {
         assert.equal((await change(bad)).status, 400, JSON.stringify(bad))
       }
@@ -92,6 +96,82 @@ test("story instructions follow the execution available to the bound model", asy
       await Effect.runPromise(lib.close)
       data.close()
     }
+  }
+})
+
+test("a product's instructions take the form its own role's model runs it in, with the worn Hat where the request has it", async () => {
+  const data = open(":memory:")
+  data.providers.put({
+    id: ProviderId.make("relay"),
+    name: "Relay",
+    enabled: true,
+    defaultFormat: "openai-compatible",
+    endpoints: { "openai-compatible": { url: "http://localhost:1" } },
+    models: [{ id: ModelId.make("plain"), capabilities: { tools: false } }, { id: ModelId.make("able") }],
+  })
+  const pair = (model: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(model) })
+  const lib = library({ data })
+  try {
+    const works = resolveAgents({})["builtin:sweep"].definition.works
+    const agents = [
+      {
+        id: "witness",
+        name: "Witness",
+        description: "Speaks for the witness.",
+        follows: "builtin:worldkeeper",
+        model: { needs: [], prefers: [], cost: "economy" },
+        permission: "readonly",
+        knowledge: [],
+        capabilities: [
+          { id: "inspect", label: "Check the story", enabled: "default", capabilities: [{ kind: "history" }] },
+        ],
+        works: {
+          product: {
+            ...works.product,
+            prompt: {
+              parts: [
+                { kind: "input", slot: "base", text: "Say what was seen.", withTools: "Read back, then say it." },
+                { kind: "hat", slot: "review.head" },
+                { kind: "input", slot: "scene" },
+                { kind: "input", slot: "task" },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    lib.cards.install({ id: "bell", fiction: [], greetings: [], lore: [], guard: [], agents }, { via: "file" })
+    const witness = "card:bell:witness"
+    const hat = HatId.make("h")
+    const text = () => lib.agents.instructions(witness, "product")
+    lib.agents.set("builtin:narrator", { model: pair("able") })
+    assert.equal(text().builtin, "Read back, then say it.")
+    lib.agents.set("builtin:worldkeeper", { model: pair("plain") })
+    assert.equal(text().builtin, "Say what was seen.", "it follows the Worldkeeper's model")
+    lib.agents.set(witness, { model: pair("able") })
+    assert.equal(text().builtin, "Read back, then say it.")
+    lib.agents.set("builtin:worldkeeper", { model: pair("able") })
+    lib.agents.set(witness, { model: pair("plain") })
+    assert.equal(text().builtin, "Say what was seen.")
+
+    data.hats.put({
+      id: hat,
+      name: "H",
+      narrate: { head: [{ role: "system", text: "Plain words." }], tail: [{ role: "assistant", text: "Once" }] },
+      review: { head: [{ role: "user", text: "Read closely." }] },
+    })
+    assert.equal(text().hat, "")
+    lib.agents.set(witness, { model: pair("plain"), hat })
+    const worn = text()
+    assert.equal(worn.hat, "Read closely.")
+    assert.ok(worn.system.includes("Read closely.") && !worn.builtin.includes("Read closely."))
+    lib.agents.set("builtin:narrator", { model: pair("able"), hat, packs: { narrate: true } })
+    assert.equal(lib.agents.instructions("builtin:narrator", "narrate").hat, "Plain words.", "a loop sends no prefill")
+    lib.agents.set("builtin:narrator", { model: pair("able"), hat })
+    assert.match(lib.agents.instructions("builtin:narrator", "narrate").hat, /Plain words\.[^]*Once/)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
   }
 })
 
@@ -176,7 +256,7 @@ test("tavern agent list, show and set share persisted role deltas, instruction p
     await assert.rejects(cli("set", author, "{}", "--rev", before.revision), /asset-changed/)
     for (const [bad, problem] of [
       [{ model: { provider: "gone", model: "m" } }, /no provider gone/],
-      [{ hat: { kind: "use", id: "gone" } }, /no hat gone/],
+      [{ hat: "gone" }, /no hat gone/],
       [{ knowledge: { missing: "off" } }, /no knowledge page missing/],
     ] as const)
       await assert.rejects(cli("set", author, JSON.stringify(bad)), problem)

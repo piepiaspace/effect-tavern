@@ -304,14 +304,6 @@ export const externalMcpRegistry = (
       restore: select,
     }
   }
-  const revoke = (id: ExternalMcpId) => {
-    for (const [role, delta] of Object.entries(data.agents.list())) {
-      const { externalMcp, ...rest } = delta
-      if (!externalMcp?.some((m) => m.serverId === id)) continue
-      const kept = externalMcp.filter((m) => m.serverId !== id)
-      data.agents.write(role, kept.length ? { ...rest, externalMcp: kept } : rest)
-    }
-  }
   return {
     list: store.list,
     refresh,
@@ -325,22 +317,20 @@ export const externalMcpRegistry = (
       const next = { ...payload, id: raw }
       if (old && endpointKey(old) !== endpointKey(next)) versions.delete(endpointKey(old))
       // a grant trusts the server at its address; how it is reached or signed into changes nothing the player granted
-      if (old && old.url !== next.url) revoke(raw)
+      const moved = !!old && old.url !== next.url
       if (old && !asksForTools(old, next)) {
-        store.put({
-          ...next,
-          ...(old.listing && { listing: old.listing }),
-          ...(old.problem && { problem: old.problem }),
-        })
+        store.put(
+          { ...next, ...(old.listing && { listing: old.listing }), ...(old.problem && { problem: old.problem }) },
+          moved,
+        )
         return store.get(raw)!
       }
-      store.put(next)
+      store.put(next, moved)
       return refresh(raw)
     },
     remove: (id: string) => {
       const endpoint = known(id)
       versions.delete(endpointKey(endpoint))
-      revoke(endpoint.id)
       store.del(endpoint.id)
       return store.list()
     },

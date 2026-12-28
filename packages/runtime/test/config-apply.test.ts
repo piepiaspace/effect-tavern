@@ -1,4 +1,4 @@
-// An absent binding has no `from`. An explicit "none" is a value, and undo must restore it.
+// An absent binding has no `from`, and undo restores the value a change took away.
 import { it } from "@effect/vitest"
 import type { Provider } from "@effect-tavern/provider"
 import { Effect } from "effect"
@@ -18,10 +18,10 @@ const VENDOR = {
   models: [{ id: ModelId.make("main") }, { id: ModelId.make("spare") }],
 } satisfies Provider
 const HAT = { id: HatId.make("relay-hat"), name: "Relay hat", deliver: "text" }
-const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: { kind: "none" } } as const
+const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } as const
 const target = { kind: "agent", id: "builtin:narrator" } as const
 
-it.effect("checks each from against the agent delta and restores an explicit no-hat binding on undo", () =>
+it.effect("checks each from against the agent delta and restores the Hat taken off on undo", () =>
   Effect.gen(function* () {
     const host = settingsHost({ agents: { [target.id]: DELTA }, providers: [VENDOR], hats: [HAT] })
     const ctx: OpContext = { surface: "http", ports: { writes: host.ports } }
@@ -41,7 +41,7 @@ it.effect("checks each from against the agent delta and restores an explicit no-
     assert.equal(refused.code, "rejected")
     assert.equal(
       refused.message,
-      'config.apply: /effort holds nothing: leave its from out; /model/model holds "main", not what its from says: give that as its from; /hat holds {"kind":"none"}: give that as its from',
+      'config.apply: /effort holds nothing: leave its from out; /model/model holds "main", not what its from says: give that as its from; /hat holds "relay-hat": give that as its from',
     )
     const unchanged = yield* read()
     assert.deepEqual(unchanged, DELTA)
@@ -66,7 +66,7 @@ it.effect("rejects missing model and hat references and keeps providers' models 
     const attempts: [PlannedChange, string][] = [
       [{ path: "/model/provider", from: "vendor", to: "gone" }, "no provider gone"],
       [{ path: "/model/model", from: "main", to: "gone" }, "provider vendor lists no model gone"],
-      [{ path: "/hat", from: DELTA.hat, to: { kind: "use", id: "gone" } }, "no hat gone"],
+      [{ path: "/hat", from: DELTA.hat, to: "gone" }, "no hat gone"],
     ]
     yield* Effect.forEach(attempts, ([change, problem]) =>
       Effect.flip(

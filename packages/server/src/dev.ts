@@ -13,6 +13,7 @@ import { bind, fake, fakeText, type FakeCall, type CompileOptions } from "@effec
 import { localAnthropic, localAnthropicKey } from "@effect-tavern/provider/src/dev.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { prepareSandboxSync, type RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
+import { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -36,6 +37,12 @@ const dir =
   (import.meta.url.includes("$bunfs") ? `${process.cwd()}/.dev` : resolve(import.meta.dirname, "../../../.dev"))
 mkdirSync(dir, { recursive: true })
 const data = open(`${dir}/tavern.db`)
+// HAT=<id> puts a library Hat on the Narrator, as Settings → Agents would
+if (Bun.env["HAT"])
+  data.agents.write("builtin:narrator", {
+    ...data.agents.read("builtin:narrator"),
+    hat: HatId.make(Bun.env["HAT"]),
+  })
 void refresh(data) // the model-name table, in the background: startup never waits on models.dev
 /** The library's pool of card files beside it, as the host keeps it (host.ts): Vite answers /__media/ from it. */
 export const media = fsMediaCas(join(dir, "cas"))
@@ -85,12 +92,12 @@ const live = async () => {
   if (!conn) return undefined
   return (_phase: string, onExchange?: CompileOptions["onExchange"]) =>
     bind(
-      { ...conn, effort: "low", hat: Bun.env["HAT"] ?? conn.hat },
+      { ...conn, effort: "low" },
       { onExchange, fetch: (input, init) => outbound(input, init, conn.proxy ?? data.network.read() ?? undefined) },
-    ) // HAT=<id> puts a library hat on it
+    )
 }
 const scripted = Bun.env["MODEL"] === "fake"
-const scriptedModel = scripted && { ...fake(answer), hat: Bun.env["HAT"] }
+const scriptedModel = scripted && fake(answer)
 const model = scriptedModel ? () => scriptedModel : await live()
 
 let devSandbox: ReturnType<typeof prepareSandboxSync> | undefined

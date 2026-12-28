@@ -38,7 +38,6 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
       },
       key,
     ),
-    hat: "h",
   })
   assert.deepEqual(full, {
     connection: "relay/claude",
@@ -51,7 +50,6 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
     maxOutputTokens: 2048,
     chatSampling: { temperature: 0 },
     cache: "1h",
-    hat: "h",
   })
 })
 
