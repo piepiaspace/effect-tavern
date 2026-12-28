@@ -92,7 +92,7 @@ it.effect("rejects missing model and hat references and keeps providers' models 
   }),
 )
 
-it.effect("takes only settings the role has, and leaves permission and external grants to the player", () =>
+it.effect("takes only settings the role has, and leaves external grants and required packs alone", () =>
   Effect.gen(function* () {
     const id = "builtin:author"
     const host = settingsHost({ providers: [VENDOR], hats: [HAT] })
@@ -106,9 +106,9 @@ it.effect("takes only settings the role has, and leaves permission and external 
       })
     const refused: [string, PlannedChange["to"], RegExp][] = [
       ["/packs", { absent: true }, /no capability pack absent on builtin:author/],
+      ["/packs", { workshop: false }, /always keeps its pack workshop/],
+      ["/packs", { external: false }, /always keeps its pack external/],
       ["/knowledge", { missing: "off" }, /no knowledge page missing on builtin:author/],
-      ["/permission", "admin", /only the player may change permission/],
-      ["/packs", { external: false }, /only the player may change the external tool pack/],
       ["/externalMcp", [{ serverId: "lab", tools: ["draw"] }], /only the player may change externalMcp/],
     ]
     yield* Effect.forEach(refused, ([path, to, problem]) =>
@@ -116,5 +116,87 @@ it.effect("takes only settings the role has, and leaves permission and external 
     )
     yield* apply("/knowledge", { "handbook/storage": "off" })
     assert.deepEqual(host.stored({ kind: "agent", id }), { knowledge: { "handbook/storage": "off" } })
+  }),
+)
+
+it.effect("allows same-host provider URL fixes and additions while refusing changes to another host", () =>
+  Effect.gen(function* () {
+    const empty: Provider = { ...VENDOR, id: ProviderId.make("empty"), endpoints: {} }
+    const host = settingsHost({ providers: [VENDOR, empty] })
+    const ctx: OpContext = { surface: "chat", ports: { writes: host.ports } }
+    const providerTarget = { kind: "provider", id: VENDOR.id } as const
+    const read = (id: string) => Effect.map(host.ports.targets.read({ kind: "provider", id }), (s) => s!.value)
+    const write = (id: string, changes: readonly PlannedChange[]) =>
+      Effect.flatMap(read(id), (current) =>
+        applyWrite("config.apply", ctx, {
+          target: { kind: "provider", id },
+          revision: snapshotHash(current),
+          changes,
+          summary: "Adjust endpoint",
+        }),
+      )
+
+    // Same host: path fix, exactPrefix toggle, and adding another format on the same host all pass.
+    yield* write(VENDOR.id, [
+      {
+        path: "/endpoints/anthropic",
+        from: VENDOR.endpoints.anthropic,
+        to: { url: "https://relay.example/api/v1", exactPrefix: true },
+      },
+      { path: "/endpoints/gemini", to: { url: "https://relay.example/v1beta" } },
+    ])
+    const updated = (yield* read(VENDOR.id)) as Provider
+    assert.deepEqual(updated.endpoints, {
+      anthropic: { url: "https://relay.example/api/v1", exactPrefix: true },
+      gemini: { url: "https://relay.example/v1beta" },
+    })
+
+    // Different host, different port, scheme downgrade, or new host on a provider with no endpoints: all refused.
+    const refused: [string, PlannedChange, RegExp][] = [
+      [
+        VENDOR.id,
+        {
+          path: "/endpoints/anthropic",
+          from: updated.endpoints.anthropic,
+          to: { url: "https://other.example/api/v1" },
+        },
+        /another host \(https:\/\/other\.example\)/,
+      ],
+      [
+        VENDOR.id,
+        {
+          path: "/endpoints/anthropic",
+          from: updated.endpoints.anthropic,
+          to: { url: "https://relay.example:8443/api/v1" },
+        },
+        /another host \(https:\/\/relay\.example:8443\)/,
+      ],
+      [
+        VENDOR.id,
+        {
+          path: "/endpoints/anthropic",
+          from: updated.endpoints.anthropic,
+          to: { url: "http://relay.example/api/v1" },
+        },
+        /another host \(http:\/\/relay\.example\)/,
+      ],
+      [
+        VENDOR.id,
+        { path: "/endpoints/openai-compatible", to: { url: "https://other.example/v1" } },
+        /another host \(https:\/\/other\.example\)/,
+      ],
+      [
+        empty.id,
+        { path: "/endpoints/anthropic", to: { url: "https://relay.example/v1" } },
+        /another host \(https:\/\/relay\.example\)/,
+      ],
+    ]
+    yield* Effect.forEach(refused, ([id, change, pattern]) =>
+      Effect.map(Effect.flip(write(id, [change])), ({ message }) => assert.match(message, pattern)),
+    )
+
+    // Removing an endpoint is safe and allowed.
+    yield* write(VENDOR.id, [{ path: "/endpoints/gemini", from: updated.endpoints.gemini }])
+    assert.deepEqual(((yield* read(providerTarget.id)) as Provider).endpoints.gemini, undefined)
   }),
 )

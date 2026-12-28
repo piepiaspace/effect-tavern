@@ -1,7 +1,6 @@
 // Agent's tool catalog surface (#352/#379): selects the catalog operations exposed to a free chat, lists their wire
 // names (plus mounted external MCP tools, `read_output`, and `ask_user`), and projects settled AgentCore tool traces
 // into persisted `ChatToolCallFact` records using the single unified `ToolResultPolicy` output detail.
-import { capabilitiesFor } from "./agents/capabilities.ts"
 import { resolveAgents, type ResolvedAgent } from "./agents/resolve.ts"
 import type { ForeignTool } from "./external-mcp.ts"
 import type { ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
@@ -18,7 +17,7 @@ import type { StoryId } from "./ids.ts"
 import type { RunSignal } from "./run-signal.ts"
 import type { ExternalTools } from "./external-mcp.ts"
 
-/** A run can ask for approval or choices. An unattended run gets no answer to either. */
+/** A run can ask the player questions (`ask_user`). An unattended run gets no answer. */
 export type ChatSignal = Pick<
   RunSignal<ChatQuestion, ChatAnswer>,
   "waitMs" | "interactive" | "stopped" | "onStop" | "ask"
@@ -39,12 +38,6 @@ export interface ChatCatalog {
 /** Author as it stands now. A host that lends none runs the built-in role as it ships. */
 export const chatAuthor = (catalog: ChatCatalog | undefined): ResolvedAgent =>
   catalog?.author?.() ?? resolveAgents({})["builtin:author"]
-
-/** A frozen request can continue to name a tool after the player withdrew its pack. */
-export const chatAllows = (catalog: ChatCatalog | undefined, kind: "catalog" | "ask") => {
-  const role = chatAuthor(catalog)
-  return capabilitiesFor(role, role.definition.works.chat).has(kind)
-}
 
 /** A single catalog for Agent and its sandbox. Playground has neither, even on a bound incident. */
 export const chatOps = (

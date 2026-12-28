@@ -20,6 +20,7 @@ const arbiter: AgentDefinition = {
   id: "arbiter",
   name: "Arbiter",
   follows: worldkeeper.id,
+  capabilities: worldkeeper.capabilities.filter((p) => p.enabled !== "required"),
   works: {
     product: {
       ...worldkeeper.works.product,

@@ -1,5 +1,5 @@
 // What a role may be set to, checked the same from every door: HTTP, the command line and the catalog. What a door
-// narrows further is its own (catalog/writes.ts keeps permission and external grants for the player). Browser-safe.
+// narrows further is its own (catalog/writes.ts keeps external grants for the player). Browser-safe.
 import type { AgentDelta } from "./definition.ts"
 import type { ResolvedAgent } from "./resolve.ts"
 
@@ -19,8 +19,7 @@ export function deltaProblems(
   library: RoleReferences,
 ): readonly string[] {
   const problems: string[] = []
-  const allows = (kind: "external" | "catalog") =>
-    definition.capabilities.some((pack) => pack.capabilities.some((c) => c.kind === kind))
+  const allowsExternal = definition.capabilities.some((pack) => pack.capabilities.some((c) => c.kind === "external"))
   if (delta.model) {
     const { provider, model } = delta.model
     const models = library.models(provider)
@@ -28,17 +27,15 @@ export function deltaProblems(
     else if (!models.includes(model)) problems.push(`provider ${provider} lists no model ${model}`)
   }
   if (delta.hat !== undefined && !library.hat(delta.hat)) problems.push(`no hat ${delta.hat}`)
-  if (delta.permission && delta.permission !== definition.permission && !allows("catalog"))
-    problems.push(`${definition.id} is ${definition.permission}`)
-  for (const [id, on] of Object.entries(delta.packs ?? {})) {
+  for (const id of Object.keys(delta.packs ?? {})) {
     const pack = definition.capabilities.find((p) => p.id === id)
     if (!pack) problems.push(`no capability pack ${id} on ${definition.id}`)
-    else if (!on && pack.enabled === "required") problems.push(`${definition.id} needs its pack ${id}`)
+    else if (pack.enabled === "required") problems.push(`${definition.id} always keeps its pack ${id}`)
   }
   for (const id of Object.keys(delta.knowledge ?? {}))
     if (!definition.knowledge.some((page) => page.id === id))
       problems.push(`no knowledge page ${id} on ${definition.id}`)
-  if (delta.externalMcp?.length && !allows("external")) problems.push(`${definition.id} takes no external tools`)
+  if (delta.externalMcp?.length && !allowsExternal) problems.push(`${definition.id} takes no external tools`)
   const mounted = new Set<string>()
   for (const { serverId, tools } of delta.externalMcp ?? []) {
     const listed = library.externalTools(serverId)

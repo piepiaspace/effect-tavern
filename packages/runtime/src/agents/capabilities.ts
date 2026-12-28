@@ -29,7 +29,7 @@ export function capabilitiesFor(
     for (const { kind } of pack.capabilities) {
       if (grants.capabilities && !grants.capabilities.has(kind)) continue
       if (kind === "external") {
-        if (!external || on === false) continue
+        if (!external) continue
       } else if (pack.enabled !== "required" && !(on ?? (optional || pack.enabled === "default"))) continue
       result.add(kind)
     }

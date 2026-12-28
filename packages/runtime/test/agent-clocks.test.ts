@@ -100,7 +100,7 @@ it.effect("10-minute human approval wait (waitMs) never counts toward maxActiveC
       ...base,
       resume: {
         checkpoint: suspended.checkpoint,
-        resolution: { toolCallId: "gate-1", approve: true, waitMs: 600_000 },
+        resolution: { toolCallId: "gate-1", answered: true, answer: "ok", waitMs: 600_000 },
       },
     })
     assert.equal(resumed.status, "completed")

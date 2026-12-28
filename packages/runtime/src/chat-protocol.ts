@@ -135,29 +135,14 @@ export const ChoiceItem = Schema.Struct({
   placeholder: Schema.optionalKey(Schema.String),
 })
 export type ChoiceItem = typeof ChoiceItem.Type
-export const ApprovalQuestion = Schema.Struct({
-  kind: Schema.Literal("approval"),
-  toolCallId: Schema.String,
-  op: Schema.String,
-  title: Schema.String,
-  because: Schema.Literals(["spendsModel", "mutatesAsset", "reachesOutside"]),
-  input: Schema.Json,
-})
-export type ApprovalQuestion = typeof ApprovalQuestion.Type
 export const ChoiceQuestion = Schema.Struct({
   kind: Schema.Literal("choice"),
   toolCallId: Schema.String,
   items: Schema.Array(ChoiceItem).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
 })
 export type ChoiceQuestion = typeof ChoiceQuestion.Type
-export const ChatQuestion = Schema.Union([ApprovalQuestion, ChoiceQuestion])
-export type ChatQuestion = typeof ChatQuestion.Type
-export const ApprovalAnswer = Schema.Struct({
-  kind: Schema.Literal("approval"),
-  approve: Schema.Boolean,
-  feedback: Schema.optionalKey(Schema.String),
-})
-export type ApprovalAnswer = typeof ApprovalAnswer.Type
+export const ChatQuestion = ChoiceQuestion
+export type ChatQuestion = ChoiceQuestion
 /** What the player answered, by question. A question left out is one they skipped. */
 export const ChoiceAnswer = Schema.Struct({
   kind: Schema.Literal("choice"),
@@ -167,15 +152,12 @@ export const ChoiceAnswer = Schema.Struct({
   ),
 })
 export type ChoiceAnswer = typeof ChoiceAnswer.Type
-export const ChatAnswer = Schema.Union([ApprovalAnswer, ChoiceAnswer])
-export type ChatAnswer = typeof ChatAnswer.Type
+export const ChatAnswer = ChoiceAnswer
+export type ChatAnswer = ChoiceAnswer
 
 /** Only the HTTP envelope names the open question. Its address never reaches the model. */
 const address = { runId: RunId, ask: Schema.String }
-export const ChatWireAnswer = Schema.Union([
-  Schema.Struct({ ...address, ...ApprovalAnswer.fields }),
-  Schema.Struct({ ...address, ...ChoiceAnswer.fields }),
-])
+export const ChatWireAnswer = Schema.Struct({ ...address, ...ChoiceAnswer.fields })
 export type ChatWireAnswer = typeof ChatWireAnswer.Type
 
 export const ChatToolProgress = Schema.Struct({

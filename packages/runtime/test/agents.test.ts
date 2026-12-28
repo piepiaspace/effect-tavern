@@ -83,10 +83,12 @@ it("uses the minimum effort on Sweep only when the role has no override", () => 
 })
 
 it("a renamed work and a card companion use the same preparation and cannot gain library authority", () => {
+  const nonRequired = (caps: typeof world.definition.capabilities) => caps.filter((p) => p.enabled !== "required")
   const arbiter = decode({
     ...world.definition,
     id: "arbiter",
     name: "Arbiter",
+    capabilities: nonRequired(world.definition.capabilities),
     works: { product: { ...world.definition.works.product, packs: ["settlement"] } },
   })
   const other = decode({
@@ -94,11 +96,12 @@ it("a renamed work and a card companion use the same preparation and cannot gain
     id: "helper",
     follows: "arbiter",
     knowledge: [],
+    capabilities: author.definition.capabilities.map((p) => ({ ...p, enabled: "optional" })),
     works: { product: { ...world.definition.works.product, packs: ["workshop", "external"] } },
   })
   const companions = cardAgents("game", [arbiter, other])
   assert.equal(companions[1].follows, "card:game:arbiter")
-  const grants = delta({ permission: "admin", externalMcp: [{ serverId: "ref", tools: ["peek"] }] })
+  const grants = delta({ externalMcp: [{ serverId: "ref", tools: ["peek"] }] })
   const all = resolveAgents({ "card:game:helper": grants }, [...BUILTIN_AGENTS, ...companions])
   const builtIn = openHandle(resolveAgents({}, [{ ...arbiter, follows: undefined }]).arbiter).prepare("product")
   const card = openHandle(all["card:game:arbiter"]).prepare("product")
@@ -106,7 +109,6 @@ it("a renamed work and a card companion use the same preparation and cannot gain
   assert.deepEqual(card.capabilities, builtIn.capabilities)
   assert.equal(card.execution, builtIn.execution)
   const helper = all["card:game:helper"]
-  assert.equal(helper.permission, "readonly")
   assert.deepEqual(helper.externalMcp, [])
   assert.equal(openHandle(helper).prepare("product").capabilities.size, 0)
   assert.throws(() => cardAgents("game", [world.definition]))
@@ -134,13 +136,9 @@ it.prop(
   },
 )
 
-it("an external pack alone grants nothing and a whitelist reaches only declared work", () => {
+it("an external whitelist reaches only declared work and grants nothing when empty", () => {
   const writable = delta({ externalMcp: [{ serverId: "server", tools: ["peek"] }] })
-  assert.ok(
-    !openHandle(role({ packs: { external: true } }))
-      .prepare("lookup")
-      .capabilities.has("external"),
-  )
+  assert.ok(!openHandle(world).prepare("lookup").capabilities.has("external"))
   const enabled = openHandle(role(writable))
   assert.ok(enabled.prepare("lookup").capabilities.has("external"))
   for (const task of ["record", "dream", "product"]) assert.ok(!enabled.prepare(task).capabilities.has("external"))

@@ -5,8 +5,6 @@ import { ExternalMcpId, HatId, ModelId, ProviderId } from "../ids.ts"
 const key = Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1))
 const positive = Schema.Int.check(Schema.isGreaterThan(0))
 const optional = Schema.optionalKey
-const Permission = Schema.Literals(["readonly", "workspace", "admin"])
-export type Permission = typeof Permission.Type
 export const KnowledgeMode = Schema.Literals(["always", "on-demand", "off"])
 export type KnowledgeMode = typeof KnowledgeMode.Type
 
@@ -15,7 +13,6 @@ export const AgentDelta = Schema.Struct({
   /** The Hat it wears. Nothing hands a role one, so a role without the key wears none. */
   hat: optional(HatId),
   effort: optional(Schema.Literals(["off", "low", "medium", "high", "max"])),
-  permission: optional(Permission),
   packs: optional(Schema.Record(key, Schema.Boolean)),
   knowledge: optional(Schema.Record(key, KnowledgeMode)),
   externalMcp: optional(
@@ -115,7 +112,6 @@ export const AgentDefinition = Schema.Struct({
   description: Schema.String,
   follows: optional(key),
   model: Schema.Struct({ needs: features, prefers: features, cost: costs }),
-  permission: Permission,
   capabilities: Schema.Array(Pack),
   knowledge: Schema.Array(Schema.Struct({ id: key, defaultMode: KnowledgeMode })),
   works: Schema.Record(key, WorkContract),

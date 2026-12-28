@@ -16,7 +16,7 @@ import {
 } from "./agent-core/index.ts"
 import { messageSourceOf } from "./agent-core/provenance.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
-import { chatAllows, chatAuthor, toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
+import { toolFact, type ChatCatalog, type ChatSignal } from "./chat-tools.ts"
 import { ChatQuestion, type ChatRunView, type ChatStreamEvent } from "./chat-protocol.ts"
 import type { ChatTurn, ChatTurnStatus } from "./chat.ts"
 import type { ChatStore } from "./chat-store.ts"
@@ -24,8 +24,6 @@ import { NodeId, ObjectId } from "./ids.ts"
 import * as Log from "./log.ts"
 import { Rejected } from "./rejected.ts"
 import { hashUtf8 } from "./storage.ts"
-import { verdictFor } from "./catalog/authorize.ts"
-import { wireToolName } from "./catalog/op.ts"
 import type { GuardedOp } from "./catalog/execute.ts"
 import { chatAgentTools } from "./chat-agent-tools.ts"
 import { chatTurnProse } from "./chat.ts"
@@ -100,8 +98,6 @@ export const runChatAgent = (spec: {
       hasCheckpoint = false
       return null
     }
-    // The role's permission as it stands at each call: lowered between two steps, it binds the second.
-    const liveScope = () => chatAuthor(catalog).permission
     const tools: Readonly<Record<string, AgentTool>> = p.node.run?.activeTools?.length
       ? yield* chatAgentTools({
           foreign: p.foreign,
@@ -111,7 +107,6 @@ export const runChatAgent = (spec: {
           catalog,
           ops: p.ops,
           changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
-          scope: liveScope,
           grant: p.grant,
           bodies,
         })
@@ -281,17 +276,6 @@ export const runChatAgent = (spec: {
       llmFirstChunkMs: defaultFirstChunkMs(effective.effort),
       llmChunkIdleMs: DEFAULT_CHUNK_IDLE_MS,
       defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
-      revalidate: (slot: import("./agent-core/index.ts").AgentToolSlot) =>
-        Effect.sync(() => {
-          const scope = liveScope()
-          const op = p.ops.find((candidate) => wireToolName(candidate.name) === slot.name)
-          if (op && !chatAllows(catalog, "catalog")) return "unavailable" as const
-          if (op) return verdictFor(op.effects, scope).verdict !== "deny"
-          const remote = p.foreign.find((candidate) => candidate.wire === slot.name)
-          if (remote?.available && !remote.available()) return "unavailable" as const
-          if (remote) return verdictFor({ reachesOutside: true }, scope).verdict !== "deny"
-          return slot.name === "read_output" || (slot.name === "ask_user" && chatAllows(catalog, "ask"))
-        }),
     }
     const controller = new AbortController()
     const drive = (resume?: {
@@ -351,30 +335,21 @@ export const runChatAgent = (spec: {
             checkpoint: result.checkpoint,
             resolution: {
               toolCallId: waiting.toolCallId,
-              approve: false,
-              feedback: question.kind === "choice" ? "Nobody is available to answer." : "nobody answered",
+              answered: false,
+              message: "Nobody is available to answer.",
+              code: "unavailable",
               stop: true,
-              ...(question.kind === "choice" && { code: "unavailable" }),
               ...(elapsed > 0 && { waitMs: elapsed }),
             },
           })
         }
-        const reply = answer.value
-        const resolution: AgentResolution =
-          reply.kind === "approval"
-            ? {
-                toolCallId: waiting.toolCallId,
-                approve: reply.approve,
-                ...(!reply.approve && {
-                  ...(reply.feedback?.trim() && { feedback: reply.feedback.trim() }),
-                  stop: !reply.feedback?.trim(),
-                }),
-                answer: reply,
-                ...(elapsed > 0 && { waitMs: elapsed }),
-              }
-            : { toolCallId: waiting.toolCallId, approve: true, answer: reply, ...(elapsed > 0 && { waitMs: elapsed }) }
-        // Transition SQLite suspended -> pending and consume the checkpoint atomically before executing the approved slot
-        // so a crash during execution never leaves a stale checkpoint that could re-execute a mutating tool.
+        const resolution: AgentResolution = {
+          toolCallId: waiting.toolCallId,
+          answered: true,
+          answer: answer.value,
+          ...(elapsed > 0 && { waitMs: elapsed }),
+        }
+        // Transition SQLite suspended -> pending and consume the checkpoint atomically before resuming.
         say(file(Log.replace(log(), { ...suspendNow(new Set()), status: "pending" }), clearCheckpoint()))
         return yield* drive({ checkpoint: result.checkpoint, resolution })
       })

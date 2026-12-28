@@ -12,7 +12,6 @@ import {
   makeAgentMailbox,
   runAgent,
   type AgentResolution,
-  type AgentOutcome,
   type AgentRunnerOptions,
   type InvocationSnapshot,
 } from "../src/agent-core/index.ts"
@@ -312,7 +311,7 @@ it.effect("resumes an approved suspended slot without repeating its sealed model
       ...base,
       resume: {
         checkpoint: suspended.checkpoint,
-        resolution: { toolCallId: "a", approve: true, answer: "yes" },
+        resolution: { toolCallId: "a", answered: true, answer: "yes" },
       },
     })
     assert.equal(completed.status, "completed")
@@ -538,58 +537,3 @@ it("zoned, markLoopBreakpoints, compileCache, and uncompileCache preserve non-wi
   const uncompiled = uncompileCache(compiled.messages)
   assert.deepEqual(messageSourceOf(uncompiled[1]), source)
 })
-
-it.effect("an approval cannot revive a tool withdrawn during suspension", () =>
-  Effect.gen(function* () {
-    let executions = 0
-    const spec: AgentRunnerOptions = {
-      snapshot: snapshot({
-        tools: {
-          remote: {
-            description: "External request",
-            inputSchema: {},
-            execute: () => assert.fail("unexpected execution"),
-            executeAgent: () => {
-              executions++
-              return Effect.succeed({ kind: "suspend", question: { prompt: "Approve?" } })
-            },
-          },
-        },
-      }),
-      step: ({ step }) => {
-        const call = { toolCallId: "r", toolName: "remote", input: {} }
-        return Effect.succeed(
-          step
-            ? response({ text: "finished" })
-            : response({
-                response: [{ role: "assistant", content: [{ type: "tool-call", ...call }] }],
-                toolCalls: [call],
-              }),
-        )
-      },
-    }
-    const pending = yield* runAgent(spec)
-    assert.equal(pending.status, "suspended")
-    if (pending.status !== "suspended") return
-    yield* Effect.forEach([false, "unavailable"] as const, (permission) =>
-      Effect.gen(function* () {
-        const events: string[] = []
-        const done: AgentOutcome = yield* runAgent({
-          ...spec,
-          resume: { checkpoint: pending.checkpoint, resolution: { toolCallId: "r", approve: true, waitMs: 90 } },
-          revalidate: () => Effect.succeed(permission),
-          onEvent: (event) => {
-            if (event.kind === "tool-start") events.push(event.kind)
-            if (event.kind === "tool-end" && !event.result.ok) {
-              assert.equal(event.waitMs, 90)
-              events.push(event.result.code)
-            }
-          },
-        })
-        assert.equal(done.status, "completed")
-        assert.deepEqual(events, [permission === false ? "denied" : "unavailable"])
-        assert.equal(executions, 1)
-      }),
-    )
-  }),
-)

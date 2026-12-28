@@ -161,7 +161,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       assert.deepEqual(signatures(1), [])
       assert.match(fakeText(m.asked[1].prompt[0]), /Keep it short\./)
       assert.equal(node(S, 1).run?.systemPromptPreview, "Keep it short.")
-      setAuthor({ userAdditions: "Keep it short.", permission: "admin" })
+      setAuthor({ userAdditions: "Keep it short.", effort: "low" })
       yield* send(S, "Three")
       assert.deepEqual(signatures(2), ["sig-1"])
       S.patchSettings({ window: { ceiling: 1000 } })
@@ -228,53 +228,57 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     }),
   )
 
-  it.live(`${where}: a write the scope asks about: approved, denied, asked of nobody, open across a detach`, () =>
+  it.live(`${where}: ask_user: answered, skipped, asked of nobody, and left open across a detach`, () =>
     Effect.gen(function* () {
-      // each turn stamps once, then says what the stamp answered
+      const items = [
+        {
+          id: "tone",
+          question: "Which tone?",
+          options: [
+            { id: "warm", label: "Warm" },
+            { id: "spare", label: "Spare" },
+          ],
+        },
+      ]
       const m = scripted((o, n) =>
         o.prompt.at(-1)?.role === "user"
-          ? call("cards_stamp", { mark: `m${n}` }, `c${n}`)
+          ? call("ask_user", { items }, `c${n}`)
           : { text: `said ${resultText(o, `c${n - 1}`)}` },
       )
-      const { S, stamped } = session({ mode: "agent" }, m.model)
+      const { S } = session({ mode: "agent" }, m.model)
       const { gate, read } = gated(S)
 
-      // approved: the question carries the op, why, and the input
-      const yes = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp it." } }), { answers: true }))
+      // answered: the question carries its choice items, and the model reads the chosen answer
+      const yes = read(gate.begin(S.command({ kind: "send", input: { text: "Choose." } }), { answers: true }))
       yield* until("asked", () => !!asked(yes.seen))
       const q = asked(yes.seen)!
       assert.ok(q.kind === "ask")
-      assert.deepEqual(q.question, {
-        kind: "approval",
-        toolCallId: "c0",
-        op: "cards.stamp",
-        title: "Stamp a card",
-        because: "mutatesAsset",
-        input: { mark: "m0" },
-      })
-      assert.equal(gate.answer(q.ask, { kind: "approval", approve: true }, q.runId), true)
+      assert.deepEqual(q.question, { kind: "choice", toolCallId: "c0", items })
+      assert.equal(gate.answer(q.ask, { kind: "choice", answers: { tone: { selected: ["warm"] } } }, q.runId), true)
       yield* yes.done
-      assert.deepEqual([facts(node(S, 0))[0].status, stamped], ["completed", ["m0"]])
+      assert.deepEqual([facts(node(S, 0))[0].status], ["completed"])
+      assert.match(prose(node(S, 0)), /"warm"/)
 
-      // denied: the model reads the refusal and answers
-      const no = read(gate.begin(S.command({ kind: "send", input: { text: "Again." } }), { answers: true }))
-      yield* until("asked", () => !!asked(no.seen))
-      const q2 = asked(no.seen)!
+      // skipped: the model reads the skipped id
+      const skipped = read(gate.begin(S.command({ kind: "send", input: { text: "Skip." } }), { answers: true }))
+      yield* until("asked", () => !!asked(skipped.seen))
+      const q2 = asked(skipped.seen)!
       assert.ok(q2.kind === "ask")
-      gate.answer(q2.ask, { kind: "approval", approve: false, feedback: "player said no" }, q2.runId)
-      yield* no.done
-      const denied = facts(node(S, 1))[0]
-      assert.deepEqual([denied.status, denied.error?.code, stamped], ["denied", "denied", ["m0"]])
-      assert.match(prose(node(S, 1)), /said .*player said no/)
+      gate.answer(q2.ask, { kind: "choice", answers: {} }, q2.runId)
+      yield* skipped.done
+      assert.equal(facts(node(S, 1))[0].status, "completed")
+      assert.match(prose(node(S, 1)), /"skipped":\["tone"\]/)
 
-      // asked with nobody who answers subscribed: refused at once
+      // asked with nobody who answers subscribed: fails closed at once
       const headless = read(gate.begin(S.command({ kind: "send", input: { text: "Once more." } })))
       yield* headless.done
-      assert.deepEqual([facts(node(S, 2))[0].status, asked(headless.seen)], ["denied", undefined])
+      assert.deepEqual(
+        [facts(node(S, 2))[0].status, facts(node(S, 2))[0].error?.code, asked(headless.seen)],
+        ["failed", "unavailable", undefined],
+      )
 
       // open while the player's stream drops: the next attach carries it, and its answer reaches the run
       const dropped = read(gate.begin(S.command({ kind: "send", input: { text: "Last." } }), { answers: true }))
-      // Questions travel through the gate directly. The tool-start frame arrives through the model stream.
       yield* until(
         "asked and running",
         () => !!asked(dropped.seen) && dropped.seen.some((e) => e.kind === "tool-start"),
@@ -289,102 +293,29 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         ["awaiting_input"],
       )
       const resumed = read(back.events)
-      gate.answer(back.asks[0].ask, { kind: "approval", approve: true }, back.runId!)
+      gate.answer(back.asks[0].ask, { kind: "choice", answers: { tone: { selected: ["spare"] } } }, back.runId!)
       yield* resumed.done
-      assert.deepEqual([node(S, 3).status, facts(node(S, 3))[0].status, stamped.length], ["generated", "completed", 2])
-      assert.ok(stamped.includes("m0"))
+      assert.deepEqual([node(S, 3).status, facts(node(S, 3))[0].status], ["generated", "completed"])
+      assert.match(prose(node(S, 3)), /"spare"/)
       yield* gate.close
     }),
   )
 
-  it.live(`${where}: a bare denial stops before another model request`, () =>
+  it.effect(`${where}: a catalog write executes directly without asking`, () =>
     Effect.gen(function* () {
-      const m = scripted((_, n) => call("cards_stamp", { mark: `m${n}` }, `c${n}`))
-      const { S } = session({ mode: "agent" }, m.model)
-      const { gate, read } = gated(S)
-      const run = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp it." } }), { answers: true }))
-
-      yield* until("approval asked", () => !!asked(run.seen))
-      const q = asked(run.seen)!
-      assert.ok(q.kind === "ask")
-      gate.answer(q.ask, { kind: "approval", approve: false }, q.runId)
-      yield* run.done
-
-      assert.equal(node(S, 0).status, "stopped")
-      assert.equal(facts(node(S, 0))[0].status, "denied")
-      assert.equal(m.asked.length, 1)
-      yield* gate.close
-    }),
-  )
-
-  it.effect(`${where}: the scope lowered between two steps binds the second`, () =>
-    Effect.gen(function* () {
-      const m = scripted((_, n) => {
-        if (n === 1) opened.setAuthor({})
-        return n === 0
-          ? call("cards_stamp", { mark: "a" }, "a")
-          : n === 1
-            ? call("cards_stamp", { mark: "b" }, "b")
-            : { text: "Done." }
-      })
-      const opened = session({ mode: "agent" }, m.model, { permission: "admin" })
-      const { S } = opened
-      const { gate, read } = gated(S)
-      const run = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp twice." } }), { answers: true }))
-      yield* until("second stamp asks once Author's permission is lowered", () => !!asked(run.seen))
-      const q = asked(run.seen)
-      assert.ok(q && q.kind === "ask")
-      gate.answer(q.ask, { kind: "approval", approve: false, feedback: "player declined the second stamp" }, q.runId)
-      yield* run.done
+      const m = scripted((_, n) => (n === 0 ? call("cards_stamp", { mark: "direct" }, "a") : { text: "Done." }))
+      const { S, stamped } = session({ mode: "agent" }, m.model)
+      yield* send(S, "Stamp it.")
       assert.deepEqual(
         facts(node(S, 0)).map((f) => [f.input, f.status]),
-        [
-          [{ mark: "a" }, "completed"],
-          [{ mark: "b" }, "denied"],
-        ],
+        [[{ mark: "direct" }, "completed"]],
       )
-      assert.deepEqual(opened.stamped, ["a"])
-      assert.match(resultText(m.asked[2], "b"), /declined|denied|confirm|approval/i)
-      const prefix = (o: FakeCall) => JSON.stringify([o.tools, o.prompt.filter((p) => p.role === "system")])
-      assert.equal(prefix(m.asked[0]), prefix(m.asked[2]))
+      assert.deepEqual(stamped, ["direct"])
       const instructions = fakeText(m.asked[0].prompt[0])
       assert.match(instructions, /skill\/card-author/)
-      yield* gate.close
       assert.match(instructions, /code_run/)
       assert.doesNotMatch(instructions, /admin|readonly|workspace/)
       assert.equal(node(S, 0).run?.systemPromptPreview, undefined)
-    }),
-  )
-
-  it.live(`${where}: a question queued behind a call that outlives its grant is never asked`, () =>
-    Effect.gen(function* () {
-      const items = [{ id: "tone", question: "Which tone?", options: [{ id: "warm", label: "Warm" }] }]
-      const m = scripted((_, n) =>
-        n === 0
-          ? {
-              text: "",
-              toolCalls: [
-                { name: "cards_stamp", input: { mark: "a" }, id: "a" },
-                { name: "ask_user", input: { items }, id: "q" },
-              ],
-            }
-          : { text: "Done." },
-      )
-      const opened = session({ mode: "agent" }, m.model)
-      const { gate, read } = gated(opened.S)
-      const run = read(gate.begin(opened.S.command({ kind: "send", input: { text: "Go." } }), { answers: true }))
-      yield* until("the stamp asks", () => !!asked(run.seen))
-      const q = asked(run.seen)!
-      assert.ok(q.kind === "ask" && q.question.kind === "approval")
-      // the player allows the stamp, and by then the question's own grant is gone
-      const stamped = opened.stamped.push.bind(opened.stamped)
-      opened.stamped.push = (...marks) => (opened.setAuthor({ packs: { workshop: false } }), stamped(...marks))
-      gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
-      yield* run.done
-      assert.equal(run.seen.filter((e) => e.kind === "ask").length, 1)
-      assert.match(resultText(m.asked[1], "a"), /"stamped":"a"/)
-      assert.match(resultText(m.asked[1], "q"), /unavailable/)
-      yield* gate.close
     }),
   )
 
@@ -456,7 +387,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
   it.effect(`${where}: a branch switch runs no tool again; the past goes back in the bytes the loop sent`, () =>
     Effect.gen(function* () {
       const m = scripted((o, n) => (n === 0 ? call("cards_stamp", { mark: "once" }, "s") : { text: `turn ${n}` }))
-      const { S, stamped } = session({ mode: "agent" }, m.model, { permission: "admin" })
+      const { S, stamped } = session({ mode: "agent" }, m.model)
       const perform = (command: Parameters<ChatSession["perform"]>[0]) =>
         Stream.runDrain(S.perform(command, makeRunSignal<ChatQuestion, ChatAnswer>().signal))
       yield* send(S, "Stamp.")

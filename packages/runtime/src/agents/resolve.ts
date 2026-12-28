@@ -1,7 +1,7 @@
 import { Rejected } from "../rejected.ts"
 import { revisionHash } from "../storage.ts"
 import type { HatId } from "../ids.ts"
-import type { AgentDefinition, AgentDelta, AgentDeltas, KnowledgeMode, Permission } from "./definition.ts"
+import type { AgentDefinition, AgentDelta, AgentDeltas, KnowledgeMode } from "./definition.ts"
 import { BUILTIN_AGENTS } from "./builtin.ts"
 
 export interface ResolvedAgent {
@@ -11,7 +11,6 @@ export interface ResolvedAgent {
   readonly modelSource?: string
   readonly hat?: HatId
   readonly effort?: AgentDelta["effort"]
-  readonly permission: Permission
   readonly knowledge: Readonly<Record<string, KnowledgeMode>>
   readonly externalMcp: NonNullable<AgentDelta["externalMcp"]>
   readonly userAdditions?: string
@@ -67,7 +66,6 @@ export function cardAgents(cardId: string, definitions: readonly AgentDefinition
       ...d,
       id: qualify(d.id),
       ...(follows && { follows }),
-      permission: "readonly",
       capabilities: d.capabilities.map((pack) => ({
         ...pack,
         capabilities: pack.capabilities.filter(
@@ -113,8 +111,7 @@ export function resolveAgents(
       const knowledge = Object.fromEntries(
         definition.knowledge.map(({ id, defaultMode }) => [id, own(delta.knowledge ?? {}, id) ?? defaultMode]),
       )
-      const allows = (kind: "catalog" | "external") =>
-        definition.capabilities.some((p) => p.capabilities.some((c) => c.kind === kind))
+      const allowsExternal = definition.capabilities.some((p) => p.capabilities.some((c) => c.kind === "external"))
       return [
         definition.id,
         {
@@ -123,9 +120,8 @@ export function resolveAgents(
           ...binding(definition),
           ...(delta.hat !== undefined && { hat: delta.hat }),
           ...(delta.effort && { effort: delta.effort }),
-          permission: allows("catalog") ? (delta.permission ?? definition.permission) : definition.permission,
           knowledge,
-          externalMcp: allows("external") ? (delta.externalMcp ?? []) : [],
+          externalMcp: allowsExternal ? (delta.externalMcp ?? []) : [],
           ...(delta.userAdditions && { userAdditions: delta.userAdditions }),
           revision: revisionHash(delta),
         } satisfies ResolvedAgent,

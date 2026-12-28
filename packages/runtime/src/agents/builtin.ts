@@ -65,7 +65,6 @@ const narrator: AgentDefinition = {
   name: "Narrator",
   description: "Write the scene and revise its prose.",
   model: { needs: [], prefers: ["prefill"], cost: "quality" },
-  permission: "readonly",
   knowledge: [],
   capabilities: [
     pack("narrate", "Research while writing", "optional", "lore", "history", "notes", "state"),
@@ -103,13 +102,12 @@ const worldkeeper: AgentDefinition = {
   description: "Look up evidence, settle world state, maintain notes and generate scene products.",
   follows: narrator.id,
   model: { needs: [], prefers: ["tools", "structured"], cost: "balanced" },
-  permission: "readonly",
   knowledge: [],
   capabilities: [
     pack("recall", "Look up evidence", "default", "lore", "history", "notes", "state", "sandbox", "decide"),
     pack("settlement", "Verify state changes", "default", "history", "notes", "state", "validate", "sandbox"),
     pack("memory", "Check memories", "default", "history", "notes", "state", "sandbox"),
-    pack("external", "External evidence", "optional", "external"),
+    pack("external", "External evidence", "required", "external"),
     inspect,
   ],
   works: {
@@ -145,7 +143,6 @@ const author: AgentDefinition = {
   description: "Help write and test cards, diagnose calls and manage tavern settings.",
   follows: narrator.id,
   model: { needs: [], prefers: ["tools", "structured"], cost: "quality" },
-  permission: "workspace",
   knowledge: [
     "handbook/runtime",
     "handbook/context-engine",
@@ -157,8 +154,8 @@ const author: AgentDefinition = {
     "skill/card-author",
   ].map((id) => ({ id, defaultMode: "on-demand" })),
   capabilities: [
-    pack("workshop", "Workshop", "default", "catalog", "ask"),
-    pack("external", "External tools", "optional", "external"),
+    pack("workshop", "Workshop", "required", "catalog", "ask"),
+    pack("external", "External tools", "required", "external"),
   ],
   works: {
     chat: {
@@ -198,7 +195,6 @@ const sweep: AgentDefinition = {
   description: "Name conversations, identify motifs and make short decisions.",
   follows: worldkeeper.id,
   model: { needs: [], prefers: ["structured"], cost: "economy" },
-  permission: "readonly",
   knowledge: [],
   capabilities: [inspect],
   works: {

@@ -110,13 +110,6 @@ const read = (events: Stream.Stream<unknown>) => {
   const fiber = Effect.runFork(Stream.runForEach(events, (e) => Effect.sync(() => void seen.push(e as ChatFrame))))
   return { seen, fiber }
 }
-const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
-const until = (what: string, ok: () => boolean, left = 1000): Effect.Effect<void> =>
-  ok()
-    ? Effect.void
-    : left === 0
-      ? Effect.sync(() => assert.fail(`never: ${what}`))
-      : tick.pipe(Effect.andThen(Effect.suspend(() => until(what, ok, left - 1))))
 
 const VALID = {
   id: "lantern",
@@ -147,9 +140,10 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
   const owner = (ports: WritePorts): OpContext => ({ surface: "http", ports: { writes: ports } })
 
   it.live(
-    `${where}: an incident chat reads, proposes, is approved, leaves a receipt; undo restores it, a later hand stands`,
+    `${where}: an incident chat reads, proposes, applies directly, leaves a receipt; undo restores it, a later hand stands`,
     () =>
       Effect.gen(function* () {
+        let write!: PlannedWrite
         const m = scripted((o, n) => {
           if (n === 0) return call("diagnostics_incident", {}, "i")
           if (n === 1) return call("config_read", { ids: [NARRATOR.id, VENDOR.id] }, "r")
@@ -167,7 +161,10 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
               "p",
             )
           }
-          if (n === 3) return call("config_apply", result(o, "p").value.proposal, "a")
+          if (n === 3) {
+            write = result(o, "p").value.proposal as PlannedWrite
+            return call("config_apply", write, "a")
+          }
           return { text: `Done: ${result(o, "a").value.receipt.id}` }
         })
         const { S, ports, manual, ...opened } = session({ mode: "agent" }, true, m.model)
@@ -175,18 +172,14 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const { seen, fiber } = read(
           gate.begin(S.command({ kind: "send", input: { text: "Why did narrate fail?" } }), { answers: true }),
         )
-        yield* until("asked", () => seen.some((e) => e.kind === "ask"))
-        const q = seen.find((e) => e.kind === "ask")!
-        assert.ok(q.kind === "ask")
-        // the approval card reads the write off the question alone: which setting, what it holds, what goes, why
-        assert.equal(q.question.kind, "approval")
-        assert.deepEqual(q.question.op, "config.apply")
-        const write = q.question.input as PlannedWrite
-        assert.deepEqual(write.target, NARRATOR)
-        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat }])
-        gate.answer(q.ask, { kind: "approval", approve: true }, q.runId)
         yield* Fiber.join(fiber)
         yield* gate.close
+        assert.equal(
+          seen.some((e) => e.kind === "ask"),
+          false,
+        )
+        assert.deepEqual(write.target, NARRATOR)
+        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat }])
 
         // nothing of a key reached the model: not the incident, not the settings it read
         const prompts = JSON.stringify(m.asked.map((o) => o.prompt))

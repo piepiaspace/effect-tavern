@@ -230,12 +230,9 @@ test("the wire's doors: an opening, a stop, a question, a failure", () => {
   const failure = Schema.decodeUnknownSync(ChatFailure)({ code: "upstream", message: "overloaded" })
   assert.deepEqual(decodeChatFrame({ kind: "error", ...failure }), { kind: "error", ...failure })
   const question = {
-    kind: "approval",
+    kind: "choice",
     toolCallId: "c1",
-    op: "cards.save",
-    title: "Save a card",
-    because: "mutatesAsset",
-    input: { q: 1 },
+    items: [{ id: "q", question: "Pick one?", options: [{ id: "a", label: "A" }] }],
   }
   const attach = { kind: "attach", runId: "r1", turn: null, asks: [{ ask: "1", question }] }
   assert.deepEqual(decodeChatFrame(attach), attach)

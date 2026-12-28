@@ -159,7 +159,6 @@ describe("agent settings under admin scope", () => {
   const target = { kind: "agent", id: "builtin:author" } as const
   const serverId = ExternalMcpId.make("archive")
   const grants = {
-    permission: "workspace",
     externalMcp: [{ serverId, tools: ["read"] }],
   } as const satisfies AgentDelta
   const setup = (delta: AgentDelta) => {
@@ -176,13 +175,12 @@ describe("agent settings under admin scope", () => {
     return { host, admin, write }
   }
 
-  type Attempt = readonly ["permission" | "externalMcp", PlannedChange]
-  const checkRefusals = (delta: AgentDelta, attempts: readonly Attempt[]) =>
+  const checkRefusals = (delta: AgentDelta, attempts: readonly PlannedChange[]) =>
     Effect.gen(function* () {
       const { host, admin, write } = setup(delta)
-      yield* Effect.forEach(attempts, ([field, change]) =>
+      const problem = "only the player may change externalMcp"
+      yield* Effect.forEach(attempts, (change) =>
         Effect.gen(function* () {
-          const problem = `only the player may change ${field}`
           const set = [{ path: change.path, value: change.to }]
           const proposed = yield* run("config.propose", { ...write, set }, admin)
           expect(proposed).toMatchObject({ ok: false, problems: [problem] })
@@ -199,25 +197,21 @@ describe("agent settings under admin scope", () => {
 
   it.effect("refuses self-grants by field or by whole replacement", () =>
     checkRefusals({}, [
-      ["permission", { path: "/permission", to: "admin" }],
-      ["permission", { path: "", from: {}, to: { permission: "admin" } }],
-      ["externalMcp", { path: "/externalMcp", to: grants.externalMcp }],
-      ["externalMcp", { path: "", from: {}, to: { externalMcp: grants.externalMcp } }],
+      { path: "/externalMcp", to: grants.externalMcp },
+      { path: "", from: {}, to: { externalMcp: grants.externalMcp } },
     ]),
   )
 
   it.effect("rejects changes to existing grants, including nested edits and omissions in a replacement", () =>
     checkRefusals(grants, [
-      ["permission", { path: "/permission", from: "workspace", to: "admin" }],
-      ["permission", { path: "", from: grants, to: { externalMcp: grants.externalMcp } }],
-      ["externalMcp", { path: "", from: grants, to: { permission: grants.permission } }],
-      ["externalMcp", { path: "/externalMcp/0/tools/-", to: "publish" }],
-      ["externalMcp", { path: "/externalMcp/0/tools/0", from: "read", to: "publish" }],
-      ["externalMcp", { path: "/externalMcp/0/serverId", from: serverId, to: "other" }],
+      { path: "", from: grants, to: {} },
+      { path: "/externalMcp/0/tools/-", to: "publish" },
+      { path: "/externalMcp/0/tools/0", from: "read", to: "publish" },
+      { path: "/externalMcp/0/serverId", from: serverId, to: "other" },
     ]),
   )
 
-  it.effect("allows a replacement retaining both grants and keeps later player edits on undo", () =>
+  it.effect("allows a replacement retaining grants and keeps later player edits on undo", () =>
     Effect.gen(function* () {
       const { host, admin, write } = setup(grants)
       const next = { ...grants, effort: "low" } satisfies AgentDelta
@@ -228,7 +222,7 @@ describe("agent settings under admin scope", () => {
       )
       expect(applied.changes).toEqual([{ path: "/effort", after: "low" }])
       expect(host.stored(target)).toEqual(next)
-      const updated = { permission: "readonly", externalMcp: [{ serverId, tools: ["search"] }] } satisfies AgentDelta
+      const updated = { externalMcp: [{ serverId, tools: ["search"] }] } satisfies AgentDelta
       host.manual(target, { ...next, ...updated })
       yield* run("receipts.undo", { id: applied.receipt.id }, admin)
       expect(host.stored(target)).toEqual(updated)

@@ -9,8 +9,8 @@ import { DEFAULT_EXTERNAL_TOOL_EXEC_MS, DEFAULT_EXTERNAL_TOOL_IDLE_MS } from "./
 import { untrustedForModel } from "./catalog/untrusted.ts"
 import { inlineToolRefs } from "./partial-json-schema.ts"
 
-/** An outside tool as a stage's loop calls it: the player's grant is its leave. Agent chat asks per call instead
- *  (chat-agent-tools.ts). */
+/** An outside tool as any agent loop calls it (Worldkeeper lookup or Tavern Author chat): the player's grant is its
+ *  leave, and revoking it stops calls still waiting to run. */
 export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
   jsonTool({
     description: untrustedForModel(

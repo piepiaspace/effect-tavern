@@ -90,11 +90,11 @@ export interface AgentCheckpoint {
 }
 
 export type AgentResolution =
-  | { readonly toolCallId: string; readonly approve: true; readonly answer?: unknown; readonly waitMs?: number }
+  | { readonly toolCallId: string; readonly answered: true; readonly answer: unknown; readonly waitMs?: number }
   | {
       readonly toolCallId: string
-      readonly approve: false
-      readonly feedback?: string
+      readonly answered: false
+      readonly message?: string
       readonly code?: string
       readonly stop?: boolean
       readonly waitMs?: number
@@ -198,8 +198,6 @@ export interface AgentRunnerOptions {
   readonly runId?: string
   readonly checkpointStore?: AgentCheckpointStore
   readonly resume?: { readonly checkpoint: AgentCheckpoint; readonly resolution: AgentResolution }
-  /** Revalidate latest permission scope before an approved suspended call runs. */
-  readonly revalidate?: (slot: AgentToolSlot) => Effect.Effect<boolean | "unavailable", unknown>
 }
 
 export interface AgentMailbox {

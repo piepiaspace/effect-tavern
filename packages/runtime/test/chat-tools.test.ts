@@ -22,7 +22,7 @@ import { chatToolScenarios } from "../support/chat-tools.ts"
 
 it("a suspended tool fingerprint changes with the offered external schema", () => {
   const tool: ForeignTool = {
-    server: { id: ExternalMcpId.make("books"), name: "Books", trusted: true },
+    server: { id: ExternalMcpId.make("books"), name: "Books" },
     configRevision: "r1",
     tool: {
       name: "read",

@@ -42,7 +42,6 @@ export interface BatchOptions {
   readonly budgetTimeoutMs?: () => Effect.Effect<number | undefined>
   readonly resumeSlots?: readonly AgentToolSlot[]
   readonly resolution?: AgentResolution
-  readonly revalidate?: AgentRunnerOptions["revalidate"]
 }
 
 export type BatchResult =
@@ -234,30 +233,20 @@ export const runToolBatch = (options: BatchOptions): Effect.Effect<BatchResult, 
         if (!decision || decision.toolCallId !== slot.toolCallId) {
           return Effect.succeed({ status: "suspended", slots, waitMs: totalWaitMs })
         }
-        if (!decision.approve) {
-          return recordResult(error(decision.code ?? "denied", decision.feedback ?? "The player declined."), {
+        if (!decision.answered) {
+          return recordResult(error(decision.code ?? "unavailable", decision.message ?? "Nobody answered."), {
             waitMs: decision.waitMs,
             ms: 0,
             stop: decision.stop,
           })
         }
-        return Effect.gen(function* () {
-          const allowed = options.revalidate ? yield* options.revalidate(slot) : true
-          if (allowed !== true) {
-            const reason =
-              allowed === "unavailable"
-                ? error("unavailable", "This tool was withdrawn while waiting for approval.")
-                : error("denied", "Permission changed while this tool was waiting for approval.")
-            return yield* recordResult(reason, { waitMs: decision.waitMs, ms: 0 })
-          }
-          options.onEvent?.({
-            kind: "tool-start",
-            step: options.step,
-            toolCallId: slot.toolCallId,
-            name: slot.name,
-          })
-          return yield* executeSlot(decision.waitMs)
+        options.onEvent?.({
+          kind: "tool-start",
+          step: options.step,
+          toolCallId: slot.toolCallId,
+          name: slot.name,
         })
+        return executeSlot(decision.waitMs)
       }
 
       const previous = options.seenCalls?.get(slot.toolCallId)

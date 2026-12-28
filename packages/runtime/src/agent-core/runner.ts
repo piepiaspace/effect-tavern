@@ -443,7 +443,6 @@ export const runAgent = <Out>(options: AgentRunnerOptions): Effect.Effect<AgentO
                   : undefined,
               resumeSlots: saved.slots,
               resolution: options.resume!.resolution,
-              revalidate: options.revalidate,
             })
             const restoredElapsed = Math.max(0, (yield* Clock.currentTimeMillis) - batchStart)
             if (restored.status !== "suspended") {

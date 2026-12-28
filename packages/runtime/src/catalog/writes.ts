@@ -8,6 +8,7 @@
 // backwards, merged over subsequent independent edits. Browser-safe.
 import { Clock, Effect, Option, Schema, Struct } from "effect"
 import { Provider } from "@effect-tavern/provider/src/providers.ts"
+import { normalize, type Format } from "@effect-tavern/provider/src/url.ts"
 import { validateCard } from "../author.ts"
 import { CapabilityError, capabilityOf, CodeSandbox, type OpPath } from "../capabilities/env.ts"
 import { Hat, hatToolProblem } from "../fragment.ts"
@@ -184,6 +185,34 @@ const decodeHat = decodeWith(Hat)
 const decodeProvider = decodeWith(ProviderFace)
 const decodePersona = decodeWith(Schema.Struct({ id: Schema.String, name: Name, text: Schema.String }))
 
+const FORMATS = ["anthropic", "openai-compatible", "gemini"] as const satisfies readonly Format[]
+const originOf = (format: Format, ep: { readonly url: string; readonly exactPrefix?: boolean }) => {
+  try {
+    return { origin: new URL(normalize(format, ep.url, ep.exactPrefix ? "exact-prefix" : "infer").url).origin }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+const providerHostProblems = (prior: typeof ProviderFace.Type | undefined, next: typeof ProviderFace.Type) => {
+  const byFormat = new Map(
+    FORMATS.flatMap((f) => {
+      const parsed = prior?.endpoints[f] && originOf(f, prior.endpoints[f])
+      return parsed && "origin" in parsed ? [[f, parsed.origin] as const] : []
+    }),
+  )
+  const known = new Set(byFormat.values())
+  return FORMATS.flatMap((f) => {
+    const ep = next.endpoints[f],
+      prev = prior?.endpoints[f]
+    if (!ep || (prev && prev.url === ep.url && prev.exactPrefix === ep.exactPrefix)) return []
+    const parsed = originOf(f, ep)
+    if ("error" in parsed) return [`endpoints.${f}: ${parsed.error}`]
+    return (byFormat.has(f) ? parsed.origin === byFormat.get(f) : known.has(parsed.origin))
+      ? []
+      : [`only the player may point endpoints.${f} at another host (${parsed.origin})`]
+  })
+}
+
 /** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what
  *  is hashed is what is written): its id its own, its references standing (a role's settings all things its role and the
  *  library have, the ones only the player may change left as they were; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
@@ -214,10 +243,7 @@ export const checkTarget = (
         // Compare the resulting values even for root replacements, nested pointers and undo.
         const prior = (yield* ports.targets.read(target))?.value as AgentDelta | undefined
         const next = v as AgentDelta
-        for (const key of ["permission", "externalMcp"] as const)
-          if (!sameValue(prior?.[key], next[key])) problems.push(`only the player may change ${key}`)
-        if (prior?.packs?.external !== next.packs?.external)
-          problems.push("only the player may change the external tool pack")
+        if (!sameValue(prior?.externalMcp, next.externalMcp)) problems.push("only the player may change externalMcp")
         problems.push(...(yield* ports.roleProblems(target.id, next)))
         return { value: v, problems }
       }
@@ -238,7 +264,10 @@ export const checkTarget = (
         const v = decoded(decodeProvider)
         idOwn(v)
         if (!v) break
-        const listed = new Set((v as { models: readonly { id: string }[] }).models.map((m) => m.id))
+        const next = v as unknown as typeof ProviderFace.Type
+        const prior = (yield* ports.targets.read(target))?.value as typeof ProviderFace.Type | undefined
+        problems.push(...providerHostProblems(prior, next))
+        const listed = new Set(next.models.map((m) => m.id))
         for (const { id, value } of yield* ports.targets.list("agent")) {
           const pair = (value as AgentDelta).model
           if (pair?.provider === target.id && !listed.has(pair.model))

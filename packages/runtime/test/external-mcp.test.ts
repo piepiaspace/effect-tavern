@@ -12,7 +12,6 @@ import assert from "node:assert/strict"
 import { ExternalStageToolsRef, ModelRouter } from "../src/capabilities/env.ts"
 import { narrateDocument } from "../src/capabilities/narrate-request.ts"
 import { decodeCard } from "../src/card.ts"
-import { verdictFor } from "../src/catalog/authorize.ts"
 import { openHandle, resolveAgents } from "../src/agents/index.ts"
 import { ChatSettings, ChatSettingsPatch } from "../src/chat.ts"
 import { ExternalMcpId, foreignToolName, type ForeignTool } from "../src/external-mcp.ts"
@@ -34,12 +33,9 @@ const tool: ForeignTool = {
   call: () => Effect.succeed({ value: "ok", mediaHashes: [] }),
 }
 
-it("rejects legacy per-chat mounts and checks live approval scope", () => {
+it("rejects legacy per-chat mounts", () => {
   for (const schema of [ChatSettings, ChatSettingsPatch])
     assert.throws(() => Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })({ externalMcp: [id] }))
-  assert.equal(verdictFor({ reachesOutside: true }, "readonly").verdict, "deny")
-  for (const scope of ["workspace", "admin"] as const)
-    assert.equal(verdictFor({ reachesOutside: true }, scope).verdict, "ask")
 })
 
 it("inlines draft-07 definitions through escaped pointers", () => {

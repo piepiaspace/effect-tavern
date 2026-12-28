@@ -27,7 +27,6 @@ export const ExternalMcpPayload = Schema.Struct({
   secret: Schema.optionalKey(SecretId),
   header: Schema.optionalKey(HeaderName),
   proxy: Schema.optionalKey(ProxySetting),
-  trusted: Schema.optionalKey(Schema.Literal(true)),
   off: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ExternalMcpPayload = typeof ExternalMcpPayload.Type
@@ -50,7 +49,7 @@ export const ExternalMcpServer = Schema.Struct({
 })
 export type ExternalMcpServer = typeof ExternalMcpServer.Type
 export interface ForeignTool {
-  readonly server: Pick<ExternalMcpServer, "id" | "name" | "trusted">
+  readonly server: Pick<ExternalMcpServer, "id" | "name">
   readonly available?: () => boolean
   readonly configRevision: string
   readonly tool: ExternalMcpTool

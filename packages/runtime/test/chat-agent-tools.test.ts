@@ -14,7 +14,6 @@ const tools = () =>
     changes: { announce: () => Effect.void },
     catalog: undefined,
     ops: [],
-    scope: () => "readonly",
     grant: undefined,
     bodies: chatBodies([], new Map(), () => new Map()),
   })
@@ -47,7 +46,7 @@ it("ask_user plans suspension and consumes a validated answer on resume", async 
       input,
       context("ask-1", {
         toolCallId: "ask-1",
-        approve: true,
+        answered: true,
         answer: { kind: "choice", answers: { tone: { selected: ["warm"] } } },
       }),
     ),

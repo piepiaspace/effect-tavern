@@ -167,18 +167,7 @@ export const chatSessionApi = <P>(spec: {
       throw new Rejected({ message: `run ${answer.runId}: answer does not fit question ${answer.ask}` })
     const normalized = { ...checkpoint, generation: saved.generation }
     const aligned: ChatCheckpoint = { ...saved, json: normalized as unknown as Schema.Json }
-    const resolution: AgentResolution =
-      reply.kind === "approval"
-        ? {
-            toolCallId: waiting.toolCallId,
-            approve: reply.approve,
-            ...(!reply.approve && {
-              ...(reply.feedback?.trim() && { feedback: reply.feedback.trim() }),
-              stop: !reply.feedback?.trim(),
-            }),
-            answer: reply,
-          }
-        : { toolCallId: waiting.toolCallId, approve: true, answer: reply }
+    const resolution: AgentResolution = { toolCallId: waiting.toolCallId, answered: true, answer: reply }
     const command: ResumeCommand = { kind: "resume", checkpoint: aligned, resolution }
     spec.resumed.add(command)
     return command as unknown as ChatCommand

@@ -30,7 +30,6 @@ it("previews the same system prompt as chat, with only the root docs offered on 
   for (const page of pages) assert.ok(preview.knowledge.includes(`- ${page.id} — ${page.description || page.title}`))
   assert.ok(!preview.knowledge.includes("skill/card-author/"))
   assert.equal(told(role, "review").knowledge, "")
-  assert.equal(told(author({ packs: { workshop: false } }), "chat").knowledge, "")
 })
 
 it("reads resident sections in full, removes their pointers and ends on the player's additions", () => {
