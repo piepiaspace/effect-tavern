@@ -19,6 +19,7 @@ import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
+import { saidTo } from "./chat-choice-card.tsx"
 import { describe } from "./chat-activity.ts"
 import { Changes, changesOf, Write, type Change } from "./chat-diff.tsx"
 import { ChatHistory, named, ToolIcon, useNames } from "./chat-trace.tsx"
@@ -41,15 +42,12 @@ const verdict = (call: ChatLiveToolCall): string | undefined => {
   if (call.name === "ask_user") {
     const reply = call.output?.storage === "inline" ? (call.output.value as ChoiceAnswer | null) : undefined
     if (!reply) return undefined
-    if (reply.dismissed) return t("chat.choice.dismissed")
+    if (!Object.keys(reply.answers).length) return t("chat.choice.dismissed")
     const { items } = call.input as Pick<ChoiceQuestion, "items">
     return items
-      .flatMap(({ id, options }) => {
-        if (!Object.hasOwn(reply.answers, id)) return []
-        const { selected, freeText } = reply.answers[id]
-        const labels = selected.map((s) => options.find((o) => o.id === s)?.label ?? s)
-        const said = [...labels, ...(freeText ? [freeText] : [])].join(t("trace.sep"))
-        return said ? [said] : []
+      .map((item) => {
+        const said = saidTo(item, reply)
+        return said ? [said.labels, said.own].filter(Boolean).join(t("trace.sep")) : t("chat.choice.skipped")
       })
       .join(t("chat.sum.sep"))
   }

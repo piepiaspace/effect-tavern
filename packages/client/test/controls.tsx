@@ -1792,6 +1792,23 @@ const run = async () => {
     both.ok && askHost.querySelectorAll('.chat-choice [aria-checked="true"]').length === 2,
     `several options stand checked: ${JSON.stringify(both)}`,
   )
+  const summed = await agent.act({ steps: [{ ref: t("chat.choice.review"), action: "press" }] })
+  await quiet()
+  checkAllNamed()
+  const row = t("chat.choice.change", { n: 1, question: "用第几人称？" })
+  check(
+    summed.ok &&
+      [row, t("chat.choice.sendAll")].every((label) =>
+        agent.snapshot().some((e) => e.label === label && e.actions.includes("press")),
+      ),
+    `the review answers the bridge: ${JSON.stringify(summed)}`,
+  )
+  const backTo = await agent.act({ steps: [{ ref: row, action: "press" }] })
+  await quiet()
+  check(
+    backTo.ok && askHost.querySelector<HTMLInputElement>(".chat-choice .own")?.value === "贴近她",
+    `and a row leads back to its question: ${JSON.stringify(backTo)}`,
+  )
   const denyFeedback = `${t("trace.configApply")} — ${t("chat.denyFeedback")} (apply)`
   const feedbackSet = await agent.act({
     steps: [{ ref: denyFeedback, action: "setValue", args: ["Use a safer alternative."] }],

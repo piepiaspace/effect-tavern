@@ -4,7 +4,7 @@ import { Option, Schema } from "effect"
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ChatAnswer))
 export const parseChatAnswer = (raw: string): Option.Option<ChatAnswer> => {
   if (raw === "yes" || raw === "no") return Option.some({ kind: "approval", approve: raw === "yes" })
-  if (raw === "dismiss") return Option.some({ kind: "choice", dismissed: true, answers: {} })
+  if (raw === "dismiss") return Option.some({ kind: "choice", answers: {} })
   return decode(raw)
 }
 
@@ -26,9 +26,11 @@ export const terminalAnswer = async (
         `${i + 1}. ${JSON.stringify(o.label)}${o.recommended ? " *" : ""}${o.description ? " " + JSON.stringify(o.description) : ""}\n`,
       )
     while (true) {
-      write(`${item.multiSelect ? "Numbers (1,2)" : "Number"} or :free text (blank dismisses) > `)
-      const line = (await ask())?.trim()
-      if (!line) return { kind: "choice", dismissed: true, answers: {} }
+      write(`${item.multiSelect ? "Numbers (1,2)" : "Number"} or :free text (blank skips) > `)
+      const typed = await ask()
+      if (typed === undefined) return { kind: "choice", answers }
+      const line = typed.trim()
+      if (!line) break
       if (line.startsWith(":")) {
         if (!line.slice(1).trim()) continue
         answers[item.id] = { selected: [], freeText: line.slice(1) }

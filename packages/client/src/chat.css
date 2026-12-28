@@ -1535,9 +1535,64 @@ main.chat-flow {
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-gutter: auto;
+  }
+  .page {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        opacity var(--dur-2) var(--ease),
+        translate var(--dur-2) var(--ease);
+      @starting-style {
+        opacity: 0;
+        translate: 0 var(--space-1);
+      }
+    }
+  }
+  /* the review: a tile a question, all of one height, so the four a batch may have (chat-protocol.ts) stand whole and
+     no question or answer, however long, moves the rest; the whole of one is read on its own page */
+  &:has(.summary) {
+    max-height: min(26rem, 60dvh);
+  }
+  .summary {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-1) var(--space-1) var(--space-2); /* the tiles' shadows, which the scroller would cut */
+    list-style: none;
+  }
+  .answer {
+    width: 100%;
+    display: grid;
+    grid-template: auto auto / auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    color: var(--ink);
+    font-size: inherit;
+    text-align: start;
+    > .n {
+      grid-row: span 2;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+    :is(.asked, .given) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .asked {
+      color: var(--ink-2);
+    }
+    .given {
+      font-weight: 600;
+      &[data-skipped] {
+        color: var(--ink-3);
+        font-weight: inherit;
+      }
+    }
   }
   .question {
     margin: 0;
@@ -1621,14 +1676,18 @@ main.chat-flow {
   .own {
     flex: none;
     width: 100%;
+    field-sizing: content;
     min-height: var(--control);
-    padding: 0 var(--space-2);
+    max-height: 8em;
+    padding: calc((var(--control) - 1.5em) / 2) var(--space-2);
     border: 0;
     border-radius: var(--radius);
     background: var(--alpha-1);
     color: var(--ink);
     font: inherit;
     font-size: var(--text-body);
+    line-height: 1.5;
+    resize: none;
   }
   > .row {
     flex: none;
@@ -1642,6 +1701,12 @@ main.chat-flow {
       color: var(--ink-3);
       font-size: var(--text-caption);
       font-variant-numeric: tabular-nums;
+    }
+    @media (pointer: coarse) {
+      .btn {
+        min-height: var(--control);
+        padding-inline: var(--space-3);
+      }
     }
   }
 }

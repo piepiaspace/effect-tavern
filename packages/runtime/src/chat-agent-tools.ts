@@ -21,7 +21,7 @@ import { wireToolName } from "./catalog/op.ts"
 import { canonicalJson } from "./storage.ts"
 import { hashUtf8 } from "./storage.ts"
 import { chatAllows, chatAuthor, type ChatCatalog } from "./chat-tools.ts"
-import { ASK_USER, AskInput, acceptsAnswer } from "./chat-ask.ts"
+import { ASK_USER, AskInput, acceptsAnswer, toldAnswer } from "./chat-ask.ts"
 import {
   ChatAnswer,
   ChatQuestion,
@@ -255,7 +255,7 @@ const foreignAgentTool = (
 
 const askUserAgentTool = (spec: ChatAgentToolsSpec): AgentTool => ({
   description:
-    "Ask the player 1–4 questions when their preferences would change your next step. Give distinct item and option ids. Mark recommended options and allow multiple selections with multiSelect when appropriate. The player can always write a free-text answer or dismiss the questions.",
+    "Ask the player 1–4 questions when their preferences would change your next step. Keep each question to one short sentence and put what it needs explained in the option descriptions. Give distinct item and option ids. Mark recommended options and allow multiple selections with multiSelect when appropriate. The player can always write a free-text answer, alone or beside a pick, or skip any question: skipped lists the ids left unanswered.",
   inputSchema: loopTool(AskInput, "Ask the player a question.", () =>
     Effect.succeed(failed("unavailable", "AgentCore owns execution.")),
   ).inputSchema,
@@ -287,7 +287,7 @@ const askUserAgentTool = (spec: ChatAgentToolsSpec): AgentTool => ({
         kind: "result",
         result: failed("invalid_answer", "The player's answer does not match the question."),
       })
-    return Effect.succeed({ kind: "result", result: result(answer) })
+    return Effect.succeed({ kind: "result", result: result(toldAnswer(valid, answer)) })
   },
 })
 

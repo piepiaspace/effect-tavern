@@ -275,13 +275,19 @@ runBrowserFixture(async ({ check, post }) => {
   press("1")
   press("3")
   await quiet()
-  const own = one<HTMLInputElement>(".chat-choice input.own")!
+  const own = one<HTMLTextAreaElement>(".chat-choice .own")!
   own.focus()
   type(own, "第 2 章的")
   press("2")
   await quiet()
   press("Enter")
-  check(await rested(), "the answer lets the run finish")
+  await quiet()
+  check(
+    !answers.length && all(".chat-choice .answer").length === 2 && document.activeElement === card(),
+    `the last leads to the review, with the focus, and nothing is sent yet: ${JSON.stringify(answers)}`,
+  )
+  press("Enter")
+  check(await rested(), "confirmed, the answer lets the run finish")
   await quiet()
   check(
     JSON.stringify(answers.at(-1)?.answers) ===

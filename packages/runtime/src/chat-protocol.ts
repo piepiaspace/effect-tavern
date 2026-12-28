@@ -158,9 +158,9 @@ export const ApprovalAnswer = Schema.Struct({
   feedback: Schema.optionalKey(Schema.String),
 })
 export type ApprovalAnswer = typeof ApprovalAnswer.Type
+/** What the player answered, by question. A question left out is one they skipped. */
 export const ChoiceAnswer = Schema.Struct({
   kind: Schema.Literal("choice"),
-  dismissed: Schema.optionalKey(Schema.Boolean),
   answers: Schema.Record(
     Schema.String,
     Schema.Struct({ selected: Schema.Array(Schema.String), freeText: Schema.optionalKey(Schema.String) }),

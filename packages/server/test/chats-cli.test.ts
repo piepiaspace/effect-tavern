@@ -71,7 +71,7 @@ test("a terminal approval takes one call at a time", async () => {
   assert.deepEqual(await typed("auto"), { kind: "approval", approve: false })
 })
 
-test("terminal questions retry invalid choices and support multi-select, free text and dismissal", async () => {
+test("terminal questions retry invalid choices and support multi-select, free text and skips", async () => {
   const options = [
     { id: "a", label: "A", recommended: true },
     { id: "b", label: "B" },
@@ -107,6 +107,16 @@ test("terminal questions retry invalid choices and support multi-select, free te
       async () => undefined,
       () => {},
     ),
-    { kind: "choice", dismissed: true, answers: {} },
+    { kind: "choice", answers: {} },
+  )
+  // a blank line skips its question alone; the end of input leaves out the rest
+  const some = ["", "1"]
+  assert.deepEqual(
+    await terminalAnswer(
+      q,
+      async () => some.shift(),
+      () => {},
+    ),
+    { kind: "choice", answers: { many: { selected: ["a"] } } },
   )
 })

@@ -236,6 +236,7 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
   const line = createMemo(() => describe(props.call, props.names), { equals: sameLine })
   const live = () =>
     !props.held && (props.call.status === "input" || props.call.status === "called" || props.call.status === "running")
+  const waits = () => t(props.call.name === "ask_user" ? "chain.choosing" : "chain.confirmation")
   const outcome = (): string | undefined => {
     switch (props.call.status) {
       case "failed":
@@ -245,9 +246,9 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
       case "aborted":
         return t("chat.call.aborted")
       case "awaiting_input":
-        return t("chain.confirmation")
+        return waits()
       default:
-        if (props.held) return t("chain.confirmation")
+        if (props.held) return waits()
         if (live() && props.call.progress?.label) return props.call.progress.label
         return line().result && phrase(line().result!)
     }
