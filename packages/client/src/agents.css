@@ -189,27 +189,6 @@ section.agent-part {
     }
   }
 }
-.agent-reach {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  font-size: var(--text-footnote);
-  > div {
-    display: flex;
-    gap: var(--space-1);
-  }
-  dt {
-    color: var(--ink-3);
-  }
-  dd {
-    margin: 0;
-    font-weight: 600;
-  }
-  [data-verdict="deny"] dd {
-    color: var(--ink-3);
-  }
-}
 
 /* A server and the tools of it a role may call */
 .agent-server {

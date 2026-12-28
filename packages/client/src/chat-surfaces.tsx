@@ -1,13 +1,7 @@
 import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import type {
-  ApprovalQuestion,
-  ChatLiveToolCall,
-  ChoiceAnswer,
-  ChoiceQuestion,
-} from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatLiveToolCall, ChoiceAnswer, ChoiceQuestion } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { Input } from "@ui-sdk/solid/input"
 import { useContext, createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { manuscriptTab } from "./manuscript.ts"
@@ -18,184 +12,45 @@ import { edit } from "./tabs.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
-import { answer, type Ask } from "./chat-state.ts"
 import { saidTo } from "./chat-choice-card.tsx"
 import { describe } from "./chat-activity.ts"
-import { Changes, changesOf, Write, type Change } from "./chat-diff.tsx"
+import { Changes, changesOf, type Change } from "./chat-diff.tsx"
 import { ChatHistory, named, ToolIcon, useNames } from "./chat-trace.tsx"
 import { Code } from "./code.tsx"
 import { outline } from "./outline.ts"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Caret, Close } from "./icons.tsx"
+import { Close, Jump, Restore } from "./icons.tsx"
 import { roleOf } from "./agents.ts"
 import { agents, cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
+import { notify } from "./toast.tsx"
 
-import { notify } from "./toast.ts"
-
-type ApprovalAsk = Ask & { readonly question: ApprovalQuestion }
-export const isApproval = (a: Ask): a is ApprovalAsk => a.question.kind === "approval"
-
-/** What the player answered to a call that waited on them, one quiet line where it was asked, for as long as the turn
- *  is there: the call's own record says it (its wait, what came of it), so it is the same after a reload. */
+/** What the player answered to a question (`ask_user`), one quiet line where it was asked, for as long as the turn is
+ *  there: the call's own record says it, so it is the same after a reload. */
 const verdict = (call: ChatLiveToolCall): string | undefined => {
-  if (call.name === "ask_user") {
-    const reply = call.output?.storage === "inline" ? (call.output.value as ChoiceAnswer | null) : undefined
-    if (!reply) return undefined
-    if (!Object.keys(reply.answers).length) return t("chat.choice.dismissed")
-    const { items } = call.input as Pick<ChoiceQuestion, "items">
-    return items
-      .map((item) => {
-        const said = saidTo(item, reply)
-        return said ? [said.labels, said.own].filter(Boolean).join(t("trace.sep")) : t("chat.choice.skipped")
-      })
-      .join(t("chat.sum.sep"))
-  }
-  return call.waitMs === undefined ? undefined : t(call.status === "denied" ? "chat.denied" : "chat.approved")
+  if (call.name !== "ask_user") return undefined
+  const reply = call.output?.storage === "inline" ? (call.output.value as ChoiceAnswer | null) : undefined
+  if (!reply) return undefined
+  if (!Object.keys(reply.answers).length) return t("chat.choice.dismissed")
+  const { items } = call.input as Pick<ChoiceQuestion, "items">
+  return items
+    .map((item) => {
+      const said = saidTo(item, reply)
+      return said ? [said.labels, said.own].filter(Boolean).join(t("trace.sep")) : t("chat.choice.skipped")
+    })
+    .join(t("chat.sum.sep"))
 }
-export const Decided = (props: { calls: readonly ChatLiveToolCall[]; alone: boolean }) => {
-  const names = useNames()
-  // a refused call that is a row of its own has said so already
-  const calls = () => props.calls.filter((c) => verdict(c) && !(props.alone && c.status === "denied"))
+export const Decided = (props: { calls: readonly ChatLiveToolCall[] }) => {
+  const calls = () => props.calls.filter((c) => verdict(c))
   return (
     <For each={calls()} keyed={(c) => c.toolCallId}>
       {(call) => (
         <p class="chat-decided" data-selectable>
           <ToolIcon name={call().name} />
-          <span>
-            {[call().name !== "ask_user" && t(describe(call(), names).verb), verdict(call())]
-              .filter(Boolean)
-              .join(t("chat.sum.sep"))}
-          </span>
+          <span>{verdict(call())}</span>
         </p>
       )}
     </For>
-  )
-}
-
-/** A call held for the player's word. It says the call as its row in the trace does, why the conversation asks, and
- *  what would change; set aside, it is one key that brings it back. Escape on the card declines. */
-export const ApprovalCard = (props: { ask: ApprovalAsk; call?: ChatLiveToolCall }) => {
-  const [sent, setSent] = createSignal(false)
-  const [folded, setFolded] = createSignal(false)
-  const [feedback, setFeedback] = createSignal("")
-  const names = useNames()
-  const question = () => props.ask.question
-  /** The call's wire name; without the call, the one its operation stands for (`catalog.external.<wire>`). */
-  const toolName = () =>
-    props.call?.name ??
-    question()
-      .op.replace(/^catalog\.external\./, "")
-      .replace(".", "_")
-  // The catalog validates the input before asking. Only config.apply carries a PlannedWrite.
-  const plan = () => question().op === "config.apply" && (question().input as PlannedWrite)
-  const line = createMemo(() => describe({ name: toolName(), input: question().input }, names))
-  const known = () => line().verb !== "trace.tool"
-  const title = () => (known() ? t(line().verb) : question().title)
-  // An undo names only a receipt: what it would take back is read off the receipt, as its own card reads it.
-  const [undone, setUndone] = createSignal<ReceiptView>()
-  createEffect(
-    () => (question().op === "receipts.undo" ? (question().input as { id?: unknown } | null)?.id : undefined),
-    (id) => {
-      if (typeof id !== "string") return
-      const ctl = new AbortController()
-      void readReceipt(id, ctl.signal).then(setUndone, () => {})
-      return () => ctl.abort()
-    },
-  )
-  const back = createMemo(() => {
-    const view = undone()
-    if (!view) return undefined
-    const { targetKind: kind, targetId: id, summary } = view.receipt
-    return {
-      what: named(describe({ name: "config_apply", input: { target: { kind, id } } }, names)),
-      summary,
-      // an undo is the same write backwards
-      changes: changesOf(view.changes.map((c) => ({ path: c.path, before: c.after, after: c.before }))),
-    }
-  })
-  const reply = (approve: boolean) => {
-    if (sent()) return
-    setSent(true)
-    const note = feedback().trim()
-    void answer(props.ask, {
-      kind: "approval",
-      approve,
-      ...(!approve && note && { feedback: note }),
-    }).catch(() => {
-      setSent(false)
-      notify.error(t("chat.answerFailed"))
-    })
-  }
-  return (
-    <div
-      class={["chat-ask", { "gate-stub": folded() }]}
-      role="group"
-      aria-label={title()}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.isComposing && !e.repeat && !folded()) {
-          e.preventDefault()
-          e.stopPropagation()
-          reply(false)
-        }
-      }}
-    >
-      <Show
-        when={!folded()}
-        fallback={
-          <Button class="btn ghost sm" onClick={() => setFolded(false)}>
-            {t("chain.review")}
-          </Button>
-        }
-      >
-        <div class="row title">
-          <span class="glyph">
-            <ToolIcon name={toolName()} />
-          </span>
-          <strong>{title()}</strong>
-          <Show when={known() && (back()?.what ?? named(line()))}>{(what) => <span class="what">{what()}</span>}</Show>
-          <span class="spacer" />
-          <Button class="icon sm" aria-label={t("chain.minimize")} onClick={() => setFolded(true)}>
-            <Caret />
-          </Button>
-        </div>
-        <p class="why" data-selectable>
-          {t(`chat.risk.${question().because}`)}
-        </p>
-        <Switch
-          fallback={
-            <Show when={!undone() && question().input !== null && Object.keys(question().input as object).length}>
-              <Code class="io" chrome={false} lang="yaml" text={outline(question().input)} />
-            </Show>
-          }
-        >
-          <Match when={plan()}>{(p) => <Write plan={p()} />}</Match>
-          <Match when={back()}>
-            {(b) => (
-              <div class="plan">
-                <p data-selectable>{b().summary}</p>
-                <Changes changes={b().changes} />
-              </div>
-            )}
-          </Match>
-        </Switch>
-        <Input
-          class="deny-feedback"
-          aria-label={`${title()} — ${t("chat.denyFeedback")} (${question().toolCallId})`}
-          value={feedback()}
-          disabled={sent()}
-          onValueChange={setFeedback}
-        />
-        <div class="row choices">
-          <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
-            {t("chat.deny")}
-          </Button>
-          <Button class="btn sm primary" disabled={sent()} onClick={() => reply(true)}>
-            {t("chat.approve")}
-          </Button>
-        </div>
-      </Show>
-    </div>
   )
 }
 
@@ -281,24 +136,43 @@ export const ReceiptCard = (props: Artifact) => {
   })
   const written = createMemo(() => plan().changes ?? loaded()?.changes)
   const changes = createMemo(() => changesOf(written()))
+  const kind = () => line().kinds?.[0]
+  const object = () => line().object
+  const title = () => named(line()) ?? t(line().verb)
+  const summary = () => loaded()?.receipt.summary ?? plan().summary
   return (
     <div class="chat-receipt" data-standing={state()}>
       <div class="row title">
         <span class="glyph">
           <ToolIcon name="config_apply" />
         </span>
-        <Show when={wayTo(target())} fallback={<strong data-selectable>{named(line()) ?? t(line().verb)}</strong>}>
+        <Show
+          when={wayTo(target())}
+          fallback={
+            <span class="heading" data-selectable>
+              <Show when={kind() && object()}>
+                <span class="tag">{t(kind()!)}</span>
+              </Show>
+              <strong>{object() ?? title()}</strong>
+            </span>
+          }
+        >
           {(go) => (
             <button type="button" class="target" onClick={() => go()()}>
-              {named(line()) ?? t(line().verb)}
+              <Show when={kind() && object()}>
+                <span class="tag">{t(kind()!)}</span>
+              </Show>
+              <span>{object() ?? title()}</span>
+              <Jump class="jump" aria-hidden="true" />
             </button>
           )}
         </Show>
         <span class="spacer" />
         <Switch>
           <Match when={state() === "undoable"}>
-            <Button class="btn sm ghost" pendingAnnouncement={t("common.loading")} onClick={undo}>
-              {t("chat.undo")}
+            <Button class="btn sm" pendingAnnouncement={t("common.loading")} onClick={undo}>
+              <Restore aria-hidden="true" />
+              <span>{t("chat.undo")}</span>
             </Button>
           </Match>
           <Match when={state() === "failed"}>
@@ -317,7 +191,13 @@ export const ReceiptCard = (props: Artifact) => {
           </Match>
         </Switch>
       </div>
-      <p data-selectable>{loaded()?.receipt.summary ?? plan().summary}</p>
+      <Show when={summary()}>
+        {(text) => (
+          <p class="summary" data-selectable>
+            {text()}
+          </p>
+        )}
+      </Show>
       <Changes changes={changes()} />
     </div>
   )

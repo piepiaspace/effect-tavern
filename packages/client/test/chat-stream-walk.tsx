@@ -66,16 +66,13 @@ const ask: Ask = {
   ask: "review",
   runId,
   question: {
-    kind: "approval",
+    kind: "choice",
     toolCallId: "tool",
-    op: "cards.draft",
-    title: "Save draft",
-    because: "mutatesAsset",
-    input: {},
+    items: [{ id: "style", question: "Pick a style?", options: [{ id: "a", label: "Warm" }] }],
   },
 }
 const at = { node, step: 0 }
-const tool = { ...at, part: 1, toolCallId: "tool", name: "cards_draft" }
+const tool = { ...at, part: 1, toolCallId: "tool", name: "ask_user" }
 const frame = () => new Promise(requestAnimationFrame)
 const element = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const key = (label: string) => element(`button[aria-label="${label}"]`)
@@ -83,8 +80,10 @@ runBrowserFixture(async ({ check }) => {
   const answers: boolean[] = []
   let firstLine: string | undefined
   globalThis.fetch = tracked(async (input, init) => {
-    if (typeof input === "string" && input.endsWith("/answers") && typeof init?.body === "string")
-      answers.push(JSON.parse(init.body).approve)
+    if (typeof input === "string" && input.endsWith("/answers") && typeof init?.body === "string") {
+      const parsed = JSON.parse(init.body) as { answers?: Record<string, unknown> }
+      answers.push(Object.keys(parsed.answers ?? {}).length > 0)
+    }
     if (typeof input === "string" && input.includes("/commands?") && typeof init?.body === "string") {
       firstLine = JSON.parse(init.body).input.text
       return Response.json({ code: "no-model", message: "missing" }, { status: 409 })
@@ -225,32 +224,41 @@ runBrowserFixture(async ({ check }) => {
     }
     push({ ...tool, kind: "tool-input" })
     browse()
-    push({ ...tool, kind: "tool-call", input: {} })
+    push({ ...tool, kind: "tool-call", input: { items: ask.question.items } })
     push({ ...at, kind: "tool-start", toolCallId: "tool" }, [ask])
     await frame()
-    if (seed === 1) check(liveHead().ariaExpanded === "true", "approval preserves expanded reasoning")
-    check(!element(".turn-status-text") && element(".chat-ask"), `seed ${seed} waits quietly`)
-    if (random() < 0.65) {
-      element(".chat-ask .icon").click()
+    if (seed === 1) check(liveHead().ariaExpanded === "true", "question preserves expanded reasoning")
+    check(!element(".turn-status-text") && element(".chat-choice"), `seed ${seed} waits quietly`)
+    const pick = random() < 0.5
+    if (pick) {
+      element(".chat-choice .option").click()
       flush()
-      element(".gate-stub button").click()
-      flush()
+      element(".chat-choice .primary").click()
+    } else {
+      element(".chat-choice .ghost").click()
     }
-    const approve = random() < 0.5
-    element(approve ? ".chat-ask .primary" : ".chat-ask .deny").click()
     await frame()
-    check(answers.at(-1) === approve, `seed ${seed} sends the chosen decision`)
+    check(answers.at(-1) === pick, `seed ${seed} sends the chosen decision`)
     push({
       ...at,
       kind: "tool-end",
-      call: { name: tool.name, toolCallId: "tool", input: {}, status: approve ? "completed" : "denied" },
+      call: {
+        name: tool.name,
+        toolCallId: "tool",
+        input: { items: ask.question.items },
+        status: "completed",
+        output: {
+          storage: "inline",
+          value: { kind: "choice", answers: pick ? { style: { selected: ["a"] } } : {} },
+        },
+      },
     })
     raise()
     const original = viewport.scrollTop
     push({ node, step: 1, kind: "text", part: 0, text: "Reply\n\n".repeat(12) })
     await frame()
     check(
-      !element(".chat-ask, .chat-status") && viewport.scrollTop === original,
+      !element(".chat-choice, .chat-status") && viewport.scrollTop === original,
       `seed ${seed} leaves the reader in place`,
     )
     if (seed === 1) {
@@ -265,7 +273,7 @@ runBrowserFixture(async ({ check }) => {
   const save = (id: string, prior?: string) => ({
     type: "tool-call" as const,
     call: {
-      name: tool.name,
+      name: "cards_draft",
       toolCallId: id,
       status: "completed" as const,
       draftId: id,

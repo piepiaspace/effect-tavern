@@ -33,7 +33,7 @@ export const ensureExternalMcp = (): Promise<void> =>
 
 const payloadOf = ({ id: _id, listing: _listing, problem: _problem, ...payload }: ExternalMcpServer) => payload
 /** `payload` without its optional `key`. */
-export const without = <K extends "secret" | "header" | "proxy" | "trusted" | "off">(
+export const without = <K extends "secret" | "header" | "proxy" | "off">(
   payload: ExternalMcpPayload,
   ...keys: K[]
 ): ExternalMcpPayload => {

@@ -50,7 +50,6 @@ const arbiter: AgentDefinition = {
   description: "裁定船客与摆渡人的争议",
   follows: WORLDKEEPER,
   model: { needs: ["structured"], prefers: [], cost: "balanced" },
-  permission: "readonly",
   knowledge: [],
   capabilities: [],
   works: {
@@ -251,8 +250,6 @@ const desktop = async () => {
   await pick("模型", "跟随主笔（m-able）")
   check(!last()?.delta.model, `and back to following: ${says()}`)
 
-  check(words(".agent-hint").includes(t("agents.externalUnasked")), "lookup's tools are said to run unasked")
-
   // the instructions, by the work they are for
   const asked = () => told.at(-1)
   check(asked() === `/agents/${WORLDKEEPER}/instructions?work=lookup`, `what it is told is the server's: ${asked()}`)
@@ -338,7 +335,7 @@ const desktop = async () => {
   await pressed(document.querySelector<HTMLElement>(".effort-reset"), "Sweep effort reset")
   check(last()?.id === SWEEP && last()?.delta.effort === undefined && economy(), "Sweep returns to minimum effort")
 
-  // the author: how far it goes unasked, the handbook it carries, what the player adds
+  // the author: the handbook it carries, what the player adds, and no permission section
   openSettings("agents", AUTHOR)
   await quiet()
   check(demands()[0] === "需要工具调用:true", `a conversation needs tools: ${demands().join()}`)
@@ -351,12 +348,7 @@ const desktop = async () => {
   )
   await pick("模型", "跟随主笔（m-main）")
   check(!lacking() && !last()?.delta.model, `and following again clears it: ${says()}`)
-  const reach = () => all(".agent-reach > div").map((el) => el.dataset["verdict"])
-  check(reach().join() === "allow,ask,ask", `the workspace tier: ${reach().join()}`)
-  const tier = (name: string) =>
-    [...(named("权限")?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])].find((el) => el.textContent === name)
-  await pressed(tier("只读"), "read-only tier")
-  check(last()?.delta.permission === "readonly" && reach().join() === "ask,deny,deny", `read only: ${says()}`)
+  check(!named("权限") && !document.querySelector(".agent-reach"), "Author has no permission section")
   const parts = () => all(".token-bar > [data-part]").map((el) => el.dataset["part"])
   const share = () =>
     Number(document.querySelector<HTMLElement>('.token-bar > [data-part="knowledge"]')?.style.flexGrow)
@@ -396,7 +388,6 @@ const desktop = async () => {
     "a tool that is off is not on offer",
   )
   await pressed(toolSwitch("Paint a scene · paint"), "paint switch")
-  check(!words(".agent-hint").includes(t("agents.externalUnasked")), "a conversation's are not")
   check(tools() === '[["dropped","paint"]]', `one tool is granted: ${tools()}`)
   await pressed(toolSwitch("dropped"), "dropped tool's switch")
   check(tools() === '[["paint"]]' && !toolSwitch("dropped"), `one the server no longer has is taken back: ${tools()}`)

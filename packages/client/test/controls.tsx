@@ -48,7 +48,6 @@ import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
 import { LoopbackPrefs } from "../src/loopback.tsx"
 import { ChatChoiceCard } from "../src/chat-choice-card.tsx"
 import type { Ask } from "../src/chat-state.ts"
-import { ApprovalCard } from "../src/chat-surfaces.tsx"
 import { CompanionKey } from "../src/workshop-companion.tsx"
 import { externalMcp } from "../src/external-mcp.ts"
 import { ExternalMcp } from "../src/external-mcp-settings.tsx"
@@ -1751,21 +1750,6 @@ const run = async () => {
             ],
           })}
         />
-        <ApprovalCard
-          ask={asking({
-            kind: "approval",
-            toolCallId: "apply",
-            op: "config.apply",
-            title: "Apply",
-            because: "mutatesAsset",
-            input: {
-              target: { kind: "agent", id: "builtin:narrator" },
-              revision: "r",
-              changes: [],
-              summary: "换回主笔模型",
-            },
-          })}
-        />
       </>
     ),
     askHost,
@@ -1809,21 +1793,10 @@ const run = async () => {
     backTo.ok && askHost.querySelector<HTMLInputElement>(".chat-choice .own")?.value === "贴近她",
     `and a row leads back to its question: ${JSON.stringify(backTo)}`,
   )
-  const denyFeedback = `${t("trace.configApply")} — ${t("chat.denyFeedback")} (apply)`
-  const feedbackSet = await agent.act({
-    steps: [{ ref: denyFeedback, action: "setValue", args: ["Use a safer alternative."] }],
-  })
-  await quiet()
   check(
-    feedbackSet.ok &&
-      askHost.querySelector<HTMLInputElement>(".chat-ask .deny-feedback")?.value === "Use a safer alternative.",
-    `approval feedback is named and editable: ${JSON.stringify(feedbackSet)}`,
+    agent.snapshot().some((e) => e.label === t("chat.mode.agent") && e.actions.includes("press")),
+    "chat.mode.agent answers the bridge",
   )
-  for (const label of ["chat.mode.agent", "chat.deny", "chat.approve"] as const)
-    check(
-      agent.snapshot().some((e) => e.label === t(label) && e.actions.includes("press")),
-      `${label} answers the bridge`,
-    )
   closeAsks()
   askHost.remove()
   inpHost.remove()
@@ -2366,7 +2339,6 @@ const run = async () => {
   checkAllNamed()
   const mcpTrust = await agent.act({
     steps: [
-      { ref: t("externalMcp.trusted"), action: "setChecked", args: [true] },
       { ref: "mute", action: "setChecked", args: [false] },
       { ref: t("externalMcp.key"), action: "setValue", args: ["Studio Token · ••••1234"] },
     ],
@@ -2376,8 +2348,7 @@ const run = async () => {
   const mcpUpdated = registry.get(externalMcp)[0]
   check(
     mcpTrust.ok &&
-      mcpUpdated?.trusted === true &&
-      mcpUpdated.off?.includes("mute") &&
+      mcpUpdated?.off?.includes("mute") &&
       mcpUpdated.secret === "sec-mcp" &&
       !mcpHost.querySelector('input[placeholder="Authorization"]'),
     `ExternalMcp controls update server declaration via @ui-sdk: ${mcpTrust.error?.message}`,

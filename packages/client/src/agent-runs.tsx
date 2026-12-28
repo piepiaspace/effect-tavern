@@ -1,5 +1,5 @@
 // What a role runs on: its model, or the one it follows, against what its work asks of a model; its thinking effort and
-// template; the tools it may be given; and for the one that edits the tavern, how far it may go unasked.
+// template; and the tools it may be given.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createMemo, For, Show } from "solid-js"
 import { AgentMcp } from "./agent-mcp.tsx"
@@ -16,14 +16,12 @@ import {
   packOn,
   packSteps,
   PACKS,
-  type Permission,
   roleConflicts,
   roleOf,
   withEffort,
   withHat,
   withModel,
   withPack,
-  withPermission,
 } from "./agents.ts"
 import { read } from "./bridge.ts"
 import {
@@ -36,7 +34,7 @@ import {
   staleHatOption,
   staleModelOption,
 } from "./connections.ts"
-import { Menu, Segment, Switch } from "./controls.tsx"
+import { Menu, Switch } from "./controls.tsx"
 import { EffortSlider } from "./effort-slider.tsx"
 import { type Key, t } from "./i18n.ts"
 import { Check, Close, Jump, Template } from "./icons.tsx"
@@ -61,25 +59,6 @@ const FEATURES: Record<Feature, { readonly name: Key; readonly lost: Key; readon
     refused: "agents.refused.reasoningBack",
   },
 }
-/** What each permission does with what a tool would do (runtime catalog/authorize.ts `SCOPES`). */
-const REACH: Record<Permission, readonly (readonly [Key, "allow" | "ask" | "deny"])[]> = {
-  readonly: [
-    ["agents.reach.model", "ask"],
-    ["agents.reach.assets", "deny"],
-    ["agents.reach.outside", "deny"],
-  ],
-  workspace: [
-    ["agents.reach.model", "allow"],
-    ["agents.reach.assets", "ask"],
-    ["agents.reach.outside", "ask"],
-  ],
-  admin: [
-    ["agents.reach.model", "allow"],
-    ["agents.reach.assets", "allow"],
-    ["agents.reach.outside", "ask"],
-  ],
-}
-const TIERS = ["readonly", "workspace", "admin"] as const satisfies readonly Permission[]
 
 export const AgentRuns = (props: { role: ResolvedAgent }) => {
   const roles = read(agents)
@@ -198,28 +177,6 @@ export const AgentRuns = (props: { role: ResolvedAgent }) => {
               }}
             </For>
           </div>
-        </section>
-      </Show>
-      <Show when={faces().permission}>
-        <section class="agent-part">
-          <h3>{t("agents.permission")}</h3>
-          <Segment
-            full
-            label={t("agents.permission")}
-            value={props.role.permission}
-            options={TIERS.map((value) => ({ value, label: t(`outside.scope.${value}`) }))}
-            onPick={(v) => void save(withPermission(props.role, v))}
-          />
-          <dl class="agent-reach">
-            <For each={REACH[props.role.permission]} keyed={([what]) => what}>
-              {(row) => (
-                <div data-verdict={row()[1]}>
-                  <dt>{t(row()[0])}</dt>
-                  <dd>{t(`agents.verdict.${row()[1]}`)}</dd>
-                </div>
-              )}
-            </For>
-          </dl>
         </section>
       </Show>
       <Show when={faces().external}>

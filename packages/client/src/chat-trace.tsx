@@ -191,9 +191,7 @@ export const NowLine = (props: { now: Now; ms?: number }) => {
             more: n.more || undefined,
           }
         case "gated":
-          return n.line.verb === "trace.askUser"
-            ? { orb: "listening", verb: t("chain.choosing"), still: true }
-            : { orb: "listening", verb: t("chain.confirmation"), what: t(n.line.verb), still: true }
+          return { orb: "listening", verb: t("chain.choosing"), still: true }
         case "digesting": {
           const what = firstChip(n.line)
           return {
@@ -236,7 +234,7 @@ export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: bo
   const line = createMemo(() => describe(props.call, props.names), { equals: sameLine })
   const live = () =>
     !props.held && (props.call.status === "input" || props.call.status === "called" || props.call.status === "running")
-  const waits = () => t(props.call.name === "ask_user" ? "chain.choosing" : "chain.confirmation")
+  const waits = () => t("chain.choosing")
   const outcome = (): string | undefined => {
     switch (props.call.status) {
       case "failed":

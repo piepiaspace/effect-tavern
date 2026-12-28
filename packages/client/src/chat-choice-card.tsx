@@ -6,7 +6,7 @@
 // its question. From there on, going on from any question leads back to the review. Only the review sends, all in one
 // reply; a lone question has nothing to sum up and is sent as it is answered.
 // The card's keys work while the focus is in it, and a line being typed in the composer keeps the focus.
-import type { ChoiceAnswer, ChoiceItem, ChoiceQuestion } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChoiceAnswer, ChoiceItem } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/solid/radio"
 import { Textarea } from "@ui-sdk/solid/textarea"
@@ -17,9 +17,6 @@ import { t } from "./i18n.ts"
 import { Back } from "./icons.tsx"
 import { notify } from "./toast.ts"
 import { coarse } from "./viewport.ts"
-
-type ChoiceAsk = Ask & { readonly question: ChoiceQuestion }
-export const isChoice = (a: Ask): a is ChoiceAsk => a.question.kind === "choice"
 
 type Picked = { readonly selected: readonly string[]; readonly text: string }
 const NONE: Picked = { selected: [], text: "" }
@@ -36,7 +33,7 @@ export const saidTo = ({ id, options }: Pick<ChoiceItem, "id" | "options">, { an
   }
 }
 
-export const ChatChoiceCard = (props: { ask: ChoiceAsk; under?: (el: HTMLElement) => () => void }) => {
+export const ChatChoiceCard = (props: { ask: Ask; under?: (el: HTMLElement) => () => void }) => {
   let card!: HTMLDivElement
   let pane!: HTMLDivElement
   let reviewTop = 0

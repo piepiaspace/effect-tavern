@@ -148,7 +148,7 @@ const Approval = (props: { ask: OutsideAsk; dismiss: () => void }) => {
           {(client) => <p class="break-all">{t("outside.client", { name: client() })}</p>}
         </Show>
         <p>
-          {props.ask.op} · {t(`chat.risk.${props.ask.because}`)}
+          {props.ask.op} · {t(`outside.risk.${props.ask.because}`)}
         </p>
         <div class="max-h-[40dvh] overflow-auto">
           <Show
@@ -164,10 +164,10 @@ const Approval = (props: { ask: OutsideAsk; dismiss: () => void }) => {
         </div>
         <div class="row">
           <button type="button" class="btn" disabled={busy()} onClick={() => void answer(false)}>
-            {t("chat.deny")}
+            {t("outside.deny")}
           </button>
           <button type="button" class="btn primary" disabled={busy()} onClick={() => void answer(true)}>
-            {t("chat.approve")}
+            {t("outside.approve")}
           </button>
         </div>
       </AlertDialogContent>

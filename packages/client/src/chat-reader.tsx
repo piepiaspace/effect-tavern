@@ -12,7 +12,7 @@ import { ChatComposer } from "./chat-composer.tsx"
 import { inputOf } from "./prompt-draft.ts"
 import { Said } from "./said.tsx"
 import { openChat } from "./chat-pages.ts"
-import { ChatChoiceCard, isChoice } from "./chat-choice-card.tsx"
+import { ChatChoiceCard } from "./chat-choice-card.tsx"
 import { Incident } from "./chat-incident.tsx"
 import { chatPlace, CompanionClose, companionLayer, companionOpen, CompanionResizer } from "./workshop-companion.tsx"
 import { SidebarKey } from "./shell.tsx"
@@ -36,7 +36,6 @@ import {
 import { chatRows } from "./chat-rows.ts"
 import { TurnView } from "./chat-turn.tsx"
 import { ChatFault } from "./chat-fault.tsx"
-import { isApproval } from "./chat-surfaces.tsx"
 import { chatFollow } from "./chat-follow.ts"
 import { ChatWaiting } from "./chat-thought-chain.tsx"
 import { ChatHistory } from "./chat-trace.tsx"
@@ -174,7 +173,6 @@ export const ChatPage = () => {
   // the conversation's bond to a failed turn, one Incident for as long as it is the one open
   const incident = createMemo(() => (ready() && h()?.grant ? h()!.id : undefined))
   const asks = createMemo(() => lv()?.asks ?? emptyAsks, { equals: (a, b) => a === b || (!a.length && !b.length) })
-  const approving = () => asks().some(isApproval)
   createEffect(
     () => h()?.id,
     () => scroll.follow(),
@@ -320,17 +318,11 @@ export const ChatPage = () => {
           </div>
           <Show when={ready()}>
             <Show when={scroll.away()}>
-              <button
-                type="button"
-                class={{ latest: true, btn: approving(), icon: !approving() }}
-                onClick={scroll.jump}
-                aria-label={t(approving() ? "chat.pendingAction" : "app.jumpToLatest")}
-              >
+              <button type="button" class="latest icon" onClick={scroll.jump} aria-label={t("app.jumpToLatest")}>
                 <Down />
-                <Show when={approving()}>{t("chat.pendingAction")}</Show>
               </button>
             </Show>
-            <For each={asks().filter(isChoice)} keyed={(a) => a.ask}>
+            <For each={asks()} keyed={(a) => a.ask}>
               {(a) => <ChatChoiceCard ask={a()} under={scroll.under} />}
             </For>
             <Composer under={scroll.under} />

@@ -38,9 +38,6 @@ export const AgentMcp = (props: { role: ResolvedAgent; save: Save }) => {
         <For each={servers()} keyed={(s) => s.id}>
           {(s) => <Server role={props.role} server={s()} save={props.save} />}
         </For>
-        <Show when={Object.hasOwn(props.role.definition.works, "lookup")}>
-          <p class="agent-hint">{t("agents.externalUnasked")}</p>
-        </Show>
       </Show>
     </section>
   )

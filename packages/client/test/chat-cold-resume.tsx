@@ -1,7 +1,6 @@
 // Cold-start suspended chat browser fixture: mounts <ChatPage /> against a cold-restarted SQLite conversation
-// with [A(completed), B(awaiting_input), C(called)], verifying ApprovalCard renders visibly on screen, has a unique
-// accessible name, has no instructional placeholder, passes corner checks, resumes B -> C via resume?answers=1,
-// and cleanly unlocks when Stop is clicked while suspended.
+// with [A(completed), B(awaiting_input), C(called)], verifying ChatChoiceCard renders visibly on screen,
+// passes corner checks, resumes B -> C via resume?answers=1, and cleanly unlocks when Stop is clicked while suspended.
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
@@ -37,34 +36,30 @@ runBrowserFixture(async ({ check }) => {
   const id = rows[0].id
   await openChat(id)
 
-  const askCard = () => document.querySelector<HTMLElement>(".chat-ask")
-  check(await until(() => askCard() !== null), "cold-resumed ApprovalCard must mount visibly in <ChatPage />")
+  const choiceCard = () => document.querySelector<HTMLElement>(".chat-choice")
+  check(await until(() => choiceCard() !== null), "cold-resumed ChatChoiceCard must mount visibly in <ChatPage />")
   await quiet()
 
-  const input = askCard()!.querySelector<HTMLInputElement>(".deny-feedback")!
-  check(input !== null, "ApprovalCard feedback input must exist")
-  check(!input.getAttribute("placeholder"), "ApprovalCard feedback input must have no instructional placeholder")
-  const labelB = input.getAttribute("aria-label") ?? ""
-  check(labelB.includes("slot-b"), `ApprovalCard input must carry unique accessible name, got: ${labelB}`)
+  check(
+    choiceCard()!.querySelector(".question")?.textContent === "Choose step B?",
+    `ChatChoiceCard must show step B's question, got: ${choiceCard()!.querySelector(".question")?.textContent}`,
+  )
   check(registry.get(live)?.view.turn?.id === 0, "resumableLive must bind view.turn to the suspended node")
 
-  const corners = strayCorners(askCard()!)
-  check(corners.length === 0, `ApprovalCard nested corners must obey ruler: ${corners.join("; ")}`)
+  const corners = strayCorners(choiceCard()!)
+  check(corners.length === 0, `ChatChoiceCard nested corners must obey ruler: ${corners.join("; ")}`)
 
-  // Approve B -> resumes via POST /api/chats/:id/resume?answers=1 and immediately displays ApprovalCard for C!
-  const approveBtn = askCard()!.querySelector<HTMLButtonElement>("button.primary")!
-  approveBtn.click()
+  // Answer B -> resumes via POST /api/chats/:id/resume?answers=1 and immediately displays ChatChoiceCard for C!
+  choiceCard()!.querySelector<HTMLElement>(".option")!.click()
+  await quiet()
+  choiceCard()!.querySelector<HTMLButtonElement>("button.primary")!.click()
   check(
-    await until(() =>
-      (askCard()?.querySelector<HTMLInputElement>(".deny-feedback")?.getAttribute("aria-label") ?? "").includes(
-        "slot-c",
-      ),
-    ),
-    "approving B over cold resume must immediately bring up C's ApprovalCard",
+    await until(() => choiceCard()?.querySelector(".question")?.textContent === "Choose step C?"),
+    "answering B over cold resume must immediately bring up C's ChatChoiceCard",
   )
   await quiet()
 
-  // Click Stop while suspended on C -> settles node to stopped, removes ApprovalCard, unlocks composer!
+  // Click Stop while suspended on C -> settles node to stopped, removes ChatChoiceCard, unlocks composer!
   const stopBtn = document.querySelector<HTMLButtonElement>(
     ".chat-composer button.stop, .composer button[aria-label*='Stop'], .composer button.send",
   )
@@ -74,7 +69,7 @@ runBrowserFixture(async ({ check }) => {
     await until(
       () =>
         !registry.get(running) &&
-        askCard() === null &&
+        choiceCard() === null &&
         registry.get(held)?.log.nodes.get(NodeId.make(0))?.status === "stopped",
     ),
     "Stop on suspended turn must settle node to stopped and unlock UI",

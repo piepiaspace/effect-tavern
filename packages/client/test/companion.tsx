@@ -505,10 +505,7 @@ runBrowserFixture(async ({ check, post }) => {
     ],
   })
   await say("把船客改名。")
-  check(await until(() => keyed(t("chat.approve"), ".chat-ask")), "a write waits for a word")
-  await quiet()
-  keyed(t("chat.approve"), ".chat-ask")!.click()
-  check(await rested(), "allowed, the turn ends")
+  check(await rested(), "a write goes straight through and the turn ends")
   await quiet()
   one(".chat-receipt .target")!.click()
   check(

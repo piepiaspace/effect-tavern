@@ -65,15 +65,15 @@ runBrowserFixture(async ({ check, post }) => {
   box.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))
-  const deny = () => document.querySelector<HTMLButtonElement>(".chat-ask .deny")
-  if (!(await until(deny))) throw new Error(`missing approval: ${document.body.innerText} ${requests.join(", ")}`)
+  const choice = () => document.querySelector<HTMLElement>(".chat-choice")
+  if (!(await until(choice))) throw new Error(`missing question: ${document.body.innerText} ${requests.join(", ")}`)
   const id = registry.get(held)!.id
   check(registry.get(page) === "chat", "Home opened the chat page")
   // Simulate a dropped connection after "run", before the node's pending change.
   registry.update(held, (h) => h && { ...h, log: L.of<ChatTurn>() })
   registry.set(outgoing, { line: lineOf("chatneedle"), revising: null })
   const reconnect = reattach()
-  check(await until(() => deny() && !registry.get(outgoing)), "reattach restores the missed turn and its approval")
+  check(await until(() => choice() && !registry.get(outgoing)), "reattach restores the missed turn and its question")
   check(document.querySelectorAll(".chat-turn").length === 1, "the pending line appears only once")
   const resize = (width: number) =>
     post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
@@ -117,24 +117,17 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   await deleteChats([id])
   check(
-    registry.get(held)?.id === id && deny(),
-    "a deletion refused by the server leaves the chat and approval in place",
+    registry.get(held)?.id === id && choice(),
+    "a deletion refused by the server leaves the chat and question in place",
   )
-  const approval = () => document.querySelector<HTMLElement>(".chat-ask")
-  approval()!.querySelector<HTMLButtonElement>(".icon")!.click()
+  const own = choice()!.querySelector<HTMLTextAreaElement>(".own")!
+  own.value = "Suggest a gentler alternative."
+  own.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
-  check(!deny() && approval()?.matches(".gate-stub"), "the pending request can be set aside")
-  approval()!.querySelector<HTMLButtonElement>("button")!.click()
-  await quiet()
-  const feedback = approval()!.querySelector<HTMLInputElement>(".deny-feedback")!
-  feedback.value = "Suggest a gentler alternative."
-  feedback.dispatchEvent(new Event("input", { bubbles: true }))
-  await quiet()
-  deny()!.focus()
-  deny()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+  choice()!.querySelector<HTMLButtonElement>(".primary")!.click()
   check(
     await until(() => !registry.get(running) && document.body.innerText.includes("First answer")),
-    "denial feedback lets the model revise before the run finishes",
+    "answering the question lets the run finish",
   )
   await quiet()
   await reconnect
@@ -143,7 +136,7 @@ runBrowserFixture(async ({ check, post }) => {
   check(inspection.length === 2, "Inspector sees both model calls")
   check(
     JSON.stringify(inspection[1]?.msgs).includes("Suggest a gentler alternative."),
-    "Inspector sees denial feedback",
+    "Inspector sees the player's answer",
   )
   interrupt = `/api/chats/${id}/run?answers=1`
   await reattach()
@@ -341,17 +334,18 @@ runBrowserFixture(async ({ check, post }) => {
   document.querySelector<HTMLButtonElement>(".drawer-foot .primary")!.click()
   const action = (label: string) =>
     Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === label)
-  if (!(await until(() => action(t("chat.approve")))))
-    throw new Error(`missing write approval: ${document.body.innerText}`)
-  check(approval()?.querySelector(".plan")?.textContent?.includes("Harbor keeper"), "approval shows the proposed edit")
-  action(t("chat.approve"))!.click()
-  check(await until(() => button(t("chat.compare")) && !registry.get(running)), "retry creates a sibling")
-  check((await req("GET /personas"))[0]?.name === "Harbor keeper", "approved write changed the persona")
+  check(await until(() => button(t("chat.compare")) && !registry.get(running)), "retry creates a sibling directly")
+  check((await req("GET /personas"))[0]?.name === "Harbor keeper", "direct write changed the persona")
   check(
     await until(() => registry.get(personas)[0]?.name === "Harbor keeper"),
-    "the chat stream refreshes the approved write without MCP",
+    "the chat stream refreshes the write without MCP",
   )
   check(await until(() => action(t("chat.undo"))), "the receipt can be undone")
+  check(
+    document.querySelector(".chat-receipt")?.textContent?.includes("Harbor keeper") &&
+      document.querySelector(".chat-receipt")?.textContent?.includes("Rename the keeper"),
+    "receipt shows what changed and why",
+  )
   const approved = registry.get(personas)[0]
   await putPersona(approved.id, (p) => ({ ...p, name: "New keeper" }))
   check(

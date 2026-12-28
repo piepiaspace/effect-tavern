@@ -16,7 +16,6 @@ import { type Key, t } from "./i18n.ts"
 import { cards } from "./library.ts"
 import { pairedModel } from "./pairs.ts"
 
-export type Permission = ResolvedAgent["permission"]
 export type KnowledgeMode = ResolvedAgent["knowledge"][string]
 type Definition = ResolvedAgent["definition"]
 type Pack = Definition["capabilities"][number]
@@ -41,7 +40,6 @@ export const PACKS: Record<string, Key> = {
   memory: "agents.pack.memory",
   revision: "agents.pack.revision",
   inspect: "agents.pack.inspect",
-  workshop: "agents.pack.workshop",
 }
 export const WORKS: Record<string, Key> = {
   narrate: "agents.does.narrate",
@@ -105,10 +103,11 @@ export const followOn = (
 const holds = (p: Pack, kind: Pack["capabilities"][number]["kind"]) => p.capabilities.some((c) => c.kind === kind)
 const packWith = (r: ResolvedAgent, kind: Pack["capabilities"][number]["kind"]) =>
   r.definition.capabilities.find((p) => holds(p, kind))
-/** The packs the player may turn on or off, but the external tools', which are granted one by one. */
+/** The packs the player may turn on or off; required packs stay always on. */
 export const optionalPacks = (r: ResolvedAgent): readonly Pack[] =>
-  r.definition.capabilities.filter((p) => p.enabled !== "required" && !holds(p, "external"))
-export const packOn = (r: ResolvedAgent, p: Pack): boolean => r.delta.packs?.[p.id] ?? p.enabled !== "optional"
+  r.definition.capabilities.filter((p) => p.enabled !== "required")
+export const packOn = (r: ResolvedAgent, p: Pack): boolean =>
+  p.enabled === "required" || (r.delta.packs?.[p.id] ?? p.enabled !== "optional")
 /** The most requests one piece of a card's work may send with this pack on, as the card declares it; none for a
  *  built-in role's pack, or one that opens no loop. */
 export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
@@ -132,7 +131,6 @@ const tells = (r: ResolvedAgent, kind: "hat" | "additions") =>
 export const facesOf = (r: ResolvedAgent) => ({
   hat: tells(r, "hat"),
   additions: tells(r, "additions"),
-  permission: !!packWith(r, "catalog"),
   external: !!packWith(r, "external"),
 })
 
@@ -167,7 +165,7 @@ export const demandsOf = (providers: readonly Provider[], r: ResolvedAgent): Dem
     ...(writes ? (["tools"] as const) : []),
     ...asked.flatMap((d) => d?.needs ?? []),
   ])
-  const probes = capabilities.some((p) => p.enabled === "optional" && !holds(p, "external") && packOn(r, p))
+  const probes = capabilities.some((p) => p.enabled === "optional" && packOn(r, p))
   const wants: Feature[] = [...(probes ? (["tools"] as const) : []), ...model.prefers]
   const prefers = new Set([...wants, ...asked.flatMap((d) => d?.prefers ?? [])].filter((f) => !needs.has(f)))
   return [
@@ -191,8 +189,6 @@ const filled = <T extends object>(o: T): T | undefined => (Object.keys(o).length
 export const withModel = (pair: Pair | undefined) => set("model", pair)
 export const withHat = (id: HatId | undefined) => set("hat", id)
 export const withEffort = (effort: Effort | undefined) => set("effort", effort)
-export const withPermission = (r: ResolvedAgent, permission: Permission) =>
-  set("permission", permission === r.definition.permission ? undefined : permission)
 export const withPack =
   (pack: Pack, on: boolean): Edit =>
   (d) => {
@@ -224,8 +220,7 @@ export const reset: Edit = (d) => (d.model ? { model: d.model } : {})
 /** Whether a control of the role stands off its default: a change that says what the default says is none. */
 export const isChanged = (r: ResolvedAgent): boolean =>
   !!(r.hat || r.effort || r.userAdditions?.trim() || r.externalMcp.length) ||
-  r.permission !== r.definition.permission ||
-  r.definition.capabilities.some((p) => packOn(r, p) !== (p.enabled !== "optional")) ||
+  optionalPacks(r).some((p) => packOn(r, p) !== (p.enabled !== "optional")) ||
   r.definition.knowledge.some((k) => r.knowledge[k.id] !== k.defaultMode)
 
 // ───────── Templates on roles ─────────

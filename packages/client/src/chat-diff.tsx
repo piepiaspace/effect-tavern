@@ -36,6 +36,11 @@ const One = (props: { change: Change }) => {
             <Show when={from() !== undefined}>
               <del>{from() || "\u00a0"}</del>
             </Show>
+            <Show when={from() !== undefined && to() !== undefined}>
+              <span class="arrow" aria-hidden="true">
+                →
+              </span>
+            </Show>
             <Show when={to() !== undefined}>
               <ins>{to() || "\u00a0"}</ins>
             </Show>

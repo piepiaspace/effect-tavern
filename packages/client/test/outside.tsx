@@ -137,10 +137,10 @@ runBrowserFixture(async ({ check }) => {
     })
   ask("first")
   ask("second")
-  check(await until(() => button(t("chat.deny"))), "first approval appears")
-  button(t("chat.deny"))!.click()
+  check(await until(() => button(t("outside.deny"))), "first approval appears")
+  button(t("outside.deny"))!.click()
   check(await until(() => document.querySelector(".plan")?.textContent?.includes("second")), "second approval appears")
-  button(t("chat.approve"))!.click()
+  button(t("outside.approve"))!.click()
   check(await until(() => answers.length === 2), "both answers reach host")
   check(
     JSON.stringify(answers) ===
@@ -153,7 +153,7 @@ runBrowserFixture(async ({ check }) => {
   ask("withdrawn")
   push({ kind: "settled", id: "withdrawn" })
   await quiet()
-  check(!button(t("chat.approve")) && answers.length === 2, "withdrawal dismisses without answering")
+  check(!button(t("outside.approve")) && answers.length === 2, "withdrawal dismisses without answering")
   listenerChanged({ available: true, enabled: false, listening: false })
   check(
     await until(() => cancelled && !button(t("outside.scope.workspace"))),

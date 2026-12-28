@@ -43,7 +43,6 @@ import {
   withKnowledge,
   withModel,
   withPack,
-  withPermission,
   WORKS,
   worksOf,
   WORLDKEEPER,
@@ -86,15 +85,16 @@ test("every built-in role, pack, piece of work and page has words of its own", (
 
 test("a role shows only what it has a use for", () => {
   const faces = (id: string) => facesOf(role(id))
-  assert.deepEqual(faces(NARRATOR), { hat: true, additions: true, permission: false, external: false })
-  assert.deepEqual(faces(WORLDKEEPER), { hat: true, additions: true, permission: false, external: true })
-  assert.deepEqual(faces(AUTHOR), { hat: true, additions: true, permission: true, external: true })
-  assert.deepEqual(faces(SWEEP), { hat: true, additions: true, permission: false, external: false })
+  assert.deepEqual(faces(NARRATOR), { hat: true, additions: true, external: false })
+  assert.deepEqual(faces(WORLDKEEPER), { hat: true, additions: true, external: true })
+  assert.deepEqual(faces(AUTHOR), { hat: true, additions: true, external: true })
+  assert.deepEqual(faces(SWEEP), { hat: true, additions: true, external: false })
   assert.deepEqual(
     optionalPacks(role(WORLDKEEPER)).map((p) => p.id),
     ["recall", "settlement", "memory", "inspect"],
     "external tools are granted one by one",
   )
+  assert.deepEqual(optionalPacks(role(AUTHOR)), [], "Author's workshop and external packs are always required")
   assert.equal(followed(rolesOn(), role(NARRATOR)), undefined)
   assert.equal(followed(rolesOn(), role(SWEEP))?.definition.id, WORLDKEEPER)
 })
@@ -106,7 +106,6 @@ test("a card's role reads by its own words and is drawn from its definition", ()
     description: "裁定争议",
     follows: WORLDKEEPER,
     model: { needs: ["structured"], prefers: [], cost: "balanced" },
-    permission: "admin",
     knowledge: [],
     capabilities: [],
     works: {
@@ -128,8 +127,8 @@ test("a card's role reads by its own words and is drawn from its definition", ()
     resolveAgents({ [NARRATOR]: { model: pair("plain") } }, [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter])]),
   )
   const r = roleOf(all, "card:ferry:arbiter")!
-  assert.deepEqual([roleName(r), r.permission, r.model], ["裁判", "readonly", pair("plain")])
-  assert.deepEqual(facesOf(r), { hat: false, additions: false, permission: false, external: false })
+  assert.deepEqual([roleName(r), r.model], ["裁判", pair("plain")])
+  assert.deepEqual(facesOf(r), { hat: false, additions: false, external: false })
   assert.deepEqual(demandsOf(providers, r), [{ feature: "structured", needed: true, met: false }])
 })
 
@@ -142,7 +141,6 @@ test("an edit back to what the role comes with leaves nothing behind", () => {
     [withModel(pair("able")), withModel(undefined), { model: pair("able") }],
     [withHat(HatId.make("h")), withHat(undefined), { hat: HatId.make("h") }],
     [withEffort("high"), withEffort(undefined), { effort: "high" }],
-    [withPermission(author, "admin"), withPermission(author, "workspace"), { permission: "admin" }],
     [
       withPack(pack("narrate", NARRATOR), true),
       withPack(pack("narrate", NARRATOR), false),
@@ -192,7 +190,7 @@ test("a change that says what the default says is none", () => {
   const at = (id: string, delta: AgentDelta) => isChanged(role(id, { [id]: delta }))
   assert.equal(at(WORLDKEEPER, { packs: { recall: true, inspect: false }, externalMcp: [], userAdditions: " " }), false)
   assert.equal(at(WORLDKEEPER, { packs: { inspect: true } }), true)
-  assert.equal(at(AUTHOR, { permission: "workspace", knowledge: { "handbook/runtime": "on-demand" } }), false)
+  assert.equal(at(AUTHOR, { knowledge: { "handbook/runtime": "on-demand" } }), false)
   assert.equal(at(AUTHOR, { knowledge: { "handbook/runtime": "off" } }), true)
 })
 

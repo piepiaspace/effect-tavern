@@ -429,7 +429,8 @@ const fixtures: FixtureEntry[] = [
   ["test/swipe.tsx", () => "a swipe steps back, opens the drawer and leaves a workspace, and yields where it should"],
   [
     "test/chat.tsx",
-    () => "free chat opens from home, asks before writing and compares branches against SQLite",
+    () =>
+      "free chat opens from home, asks questions, writes directly with receipts, and compares branches against SQLite",
     [FINE],
     () => {
       const data = openData(":memory:")
@@ -440,6 +441,7 @@ const fixtures: FixtureEntry[] = [
         changes: [{ path: "/name", from: persona.name, to: "Harbor keeper" }],
         summary: "Rename the keeper",
       }
+      const askItems = [{ id: "tone", question: "Pick a tone?", options: [{ id: "gentle", label: "Gentle" }] }]
       const draft = {
         card: {
           id: "lantern",
@@ -462,7 +464,7 @@ const fixtures: FixtureEntry[] = [
         }
         switch (step++) {
           case 0:
-            return { text: "", toolCalls: [{ name: "receipts_undo", input: { id: "demo" }, id: "undo" }] }
+            return { text: "", toolCalls: [{ name: "ask_user", input: { items: askItems }, id: "ask-tone" }] }
           case 1:
             return { text: "First answer" }
           case 2:
@@ -485,37 +487,24 @@ const fixtures: FixtureEntry[] = [
   [
     "test/chat-cold-resume.tsx",
     () =>
-      "cold-restarted suspended chat mounts ApprovalCard visibly, resumes B -> C via ?answers=1, and unlocks on Stop",
+      "cold-restarted suspended chat mounts ChatChoiceCard visibly, resumes B -> C via ?answers=1, and unlocks on Stop",
     ["--window-size=1280,800", FINE],
     async () => {
       const dir = mkdtempSync(join(tmpdir(), "ui-cold-resume-"))
       const file = join(dir, "t.db")
-      const { snapshotHash: snap } = await import("@effect-tavern/runtime/src/catalog/receipt.ts")
-      const persona = { id: PersonaId.make("keeper"), name: "Keeper", text: "At the harbor." }
-      const writeB = {
-        target: { kind: "persona", id: persona.id },
-        revision: snap(persona),
-        changes: [{ path: "/name", from: persona.name, to: "Harbor keeper" }],
-        summary: "Rename keeper (step B)",
-      }
-      const writeC = {
-        target: { kind: "persona", id: persona.id },
-        revision: snap({ ...persona, name: "Harbor keeper" }),
-        changes: [{ path: "/text", from: persona.text, to: "At the lighthouse." }],
-        summary: "Move keeper (step C)",
-      }
+      const askB = { items: [{ id: "b", question: "Choose step B?", options: [{ id: "yes", label: "Yes B" }] }] }
+      const askC = { items: [{ id: "c", question: "Choose step C?", options: [{ id: "yes", label: "Yes C" }] }] }
       // Seed suspended chat in first tavern instance, then close it to simulate cold process restart!
       const seedData = openData(file)
       const seedModel = fake(() => ({
         text: "",
         toolCalls: [
           { name: "config_read", input: {}, id: "slot-a" },
-          { name: "config_apply", input: writeB, id: "slot-b" },
-          { name: "config_apply", input: writeC, id: "slot-c" },
+          { name: "ask_user", input: askB, id: "slot-b" },
+          { name: "ask_user", input: askC, id: "slot-c" },
         ],
       }))
       const seed = tavern({ data: seedData, model: () => seedModel })
-      seed.lib.personas.put(persona)
       const seedStream = seed.lib.chats.open({ input: { text: "Update keeper" }, settings: { mode: "agent" } }, true)
       const reader = seedStream
       await Effect.runPromise(

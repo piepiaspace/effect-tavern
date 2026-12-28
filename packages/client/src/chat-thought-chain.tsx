@@ -19,7 +19,7 @@ import {
 } from "./chat-segments.ts"
 import type { Ask } from "./chat-state.ts"
 import { useRunClock } from "./run-clock.ts"
-import { ApprovalCard, Decided, DraftCard, isApproval, ReceiptCard } from "./chat-surfaces.tsx"
+import { Decided, DraftCard, ReceiptCard } from "./chat-surfaces.tsx"
 import {
   amiss,
   BatchRow,
@@ -288,7 +288,7 @@ export const ThoughtChain = (props: {
                       ms={live() && last() ? clock() : undefined}
                       onExpand={props.onExpand}
                     />
-                    <Decided calls={chain().calls} alone={chain().parts.length === 1} />
+                    <Decided calls={chain().calls} />
                     <Artifacts calls={chain().calls.filter((c) => left().has(c.toolCallId))} />
                   </>
                 )}
@@ -299,13 +299,10 @@ export const ThoughtChain = (props: {
       </For>
       <Show when={live() && !segments().length}>
         <NowLine
-          now={asks().length ? { at: "gated", line: { orb: "listening", verb: "trace.tool" } } : { at: "asking" }}
+          now={asks().length ? { at: "gated", line: { orb: "listening", verb: "trace.askUser" } } : { at: "asking" }}
           ms={clock()}
         />
       </Show>
-      <For each={asks().filter(isApproval)} keyed={(a) => a.ask}>
-        {(a) => <ApprovalCard ask={a()} call={calls().find((c) => c.toolCallId === a().question.toolCallId)} />}
-      </For>
     </>
   )
 }

@@ -135,29 +135,29 @@ test("edits made while one is out go as one later declaration, shown at once and
   }) as typeof fetch
   const turn = () => new Promise((resolve) => setTimeout(resolve))
 
-  const first = editExternalMcp(art, (p) => ({ ...p, trusted: true }))
+  const first = editExternalMcp(art, (p) => ({ ...p, name: "画室一" }))
   await turn()
   const second = editExternalMcp(art, (p) => ({ ...p, name: "新画室" }))
   const third = editExternalMcp(art, (p) => withTools(p, ["paint.scene"], false))
   await turn()
   const shown = registry.get(shownServers)[0]
-  assert.deepEqual([shown.trusted, shown.name, shown.off], [true, "新画室", ["paint.scene"]])
+  assert.deepEqual([shown.name, shown.off], ["新画室", ["paint.scene"]])
   gates.shift()!()
   await turn()
   gates.shift()!()
   assert.deepEqual(await Promise.all([first, second, third]), [true, true, true])
   assert.deepEqual(sent, [
-    { name: "画室", url: "http://127.0.0.1:9000/mcp", trusted: true },
-    { name: "新画室", url: "http://127.0.0.1:9000/mcp", trusted: true, off: ["paint.scene"] },
+    { name: "画室一", url: "http://127.0.0.1:9000/mcp" },
+    { name: "新画室", url: "http://127.0.0.1:9000/mcp", off: ["paint.scene"] },
   ])
   assert.deepEqual(registry.get(externalMcp)[0].off, ["paint.scene"])
 })
 
 test("a refused edit shows what the server keeps, and a removed server is not written back", async () => {
-  registry.set(externalMcp, [server(art, { trusted: true })])
+  registry.set(externalMcp, [server(art, { off: ["paint.scene"] })])
   globalThis.fetch = (async () => Response.json({ message: "no" }, { status: 400 })) as unknown as typeof fetch
-  assert.equal(await editExternalMcp(art, (p) => without(p, "trusted")), false)
-  assert.equal(registry.get(shownServers)[0].trusted, true)
+  assert.equal(await editExternalMcp(art, (p) => without(p, "off")), false)
+  assert.deepEqual(registry.get(shownServers)[0].off, ["paint.scene"])
 
   const calls: string[] = []
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {

@@ -102,13 +102,7 @@ export const chatFollow = () => {
     under,
     follow,
     pause,
-    jump: () => {
-      const ask = viewport.querySelector(".chat-ask")
-      if (ask) {
-        pause()
-        ask.scrollIntoView({ block: "center" })
-      } else follow()
-    },
+    jump: follow,
     events: {
       ref: (el: HTMLDivElement) => {
         viewport = el
