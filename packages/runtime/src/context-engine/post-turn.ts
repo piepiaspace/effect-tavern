@@ -15,7 +15,7 @@ import { dataStageFor } from "./data-stage.ts"
 import { recentScenes, type ContextEngineDeps } from "./shared.ts"
 
 /** A dream is no one's wait: it reads and writes more than a foreground stage. */
-const DREAM_BUDGET = { maxActiveComputeMs: 300_000, maxTotalOutputTokens: 24_576 }
+const DREAM_BUDGET = { maxTotalOutputTokens: 24_576 }
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 export interface PrepareMotifsInput {

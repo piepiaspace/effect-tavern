@@ -5,7 +5,6 @@ import { effectiveOptions, object, type CallOptions, type Model } from "@effect-
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs } from "@effect-tavern/provider/src/stream-timeout.ts"
 import { traceUsage, type LoopStep } from "@effect-tavern/provider/src/tool-events.ts"
 import { Effect, Result, Schema } from "effect"
 import { DEFAULT_TOOL_EXEC_MS, runAgent, type AgentEvent } from "../agent-core/index.ts"
@@ -411,8 +410,8 @@ export const callsFor = (
         },
         ...(sessionId && { sessionId }),
         ...(cas && { cas }),
-        llmFirstChunkMs: options.llmFirstChunkMs ?? defaultFirstChunkMs(eff.effort),
-        llmChunkIdleMs: options.llmChunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS,
+        ...(options.llmFirstChunkMs !== undefined && { llmFirstChunkMs: options.llmFirstChunkMs }),
+        ...(options.llmChunkIdleMs !== undefined && { llmChunkIdleMs: options.llmChunkIdleMs }),
         defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
         ...(options.stop?.waitMs && { waitMs: options.stop.waitMs }),
         step: observedStep((index, sent) => {

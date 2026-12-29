@@ -31,15 +31,7 @@ import {
 } from "./deliver.ts"
 import { ModelError, modelError, Usage } from "./fault.ts"
 import { wire } from "./messages.ts"
-import {
-  DEFAULT_CHUNK_IDLE_MS,
-  defaultFirstChunkMs,
-  defaultRequestMs,
-  isActivityChunk,
-  makeClockWatchdog,
-  withRequestTimeout,
-  type StreamTimeout,
-} from "./stream-timeout.ts"
+import { isActivityChunk, makeClockWatchdog, withRequestTimeout, type StreamTimeout } from "./stream-timeout.ts"
 import type { Format } from "./url.ts"
 
 export type Message = ModelMessage
@@ -64,7 +56,7 @@ export interface CallOptions extends SendOptions {
   providerOptions?: Record<string, Record<string, unknown>>
   /** Sampling knobs exactly as a caller set them (free chat's run settings); an unset knob is never sent. */
   sampling?: Sampling
-  /** Orthogonal stream/request timeouts (Effect-Clock backed; overrides defaults for this call). */
+  /** Clocks on this call (Effect-Clock backed). Unset, it runs until it answers, breaks or is stopped. */
   timeout?: StreamTimeout
 }
 export interface Sampling {
@@ -381,7 +373,7 @@ export const object = <S extends ObjectSchema>(
     return Effect.tryPromise({
       try: (outerSignal) => {
         const eff = effectiveOptions(m, o)
-        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs
         return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
           const modelId = modelIdOf(m.model)
           const wired = wireForModel(m, cache.messages)
@@ -621,7 +613,7 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
     Effect.tryPromise({
       try: (outerSignal) => {
         const eff = effectiveOptions(m, o)
-        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs ?? defaultRequestMs(eff.effort)
+        const limitMs = eff.timeout?.totalMs ?? eff.timeout?.firstChunkMs
         return withRequestTimeout(watchdog, outerSignal, limitMs, async (abortSignal, timedOut) => {
           const { modelId, tool, call } = prepareNarrative(m, cache.messages, o, cache.off)
           const spy = tool ? spyGenerate(m.model) : undefined
@@ -675,8 +667,6 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
     ),
     Effect.map(({ modelId, tool, call, eff, watchdog, deadline }) => {
       const ac = new AbortController()
-      const firstChunkMs = eff.timeout?.firstChunkMs ?? defaultFirstChunkMs(eff.effort)
-      const chunkIdleMs = eff.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS
       let timeoutFailure: Error | undefined
       const arm = (ms: number | undefined, label: string, clock = watchdog) =>
         clock.arm(ms, () => {
@@ -690,7 +680,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
       // Start only after parts owns the abort finalizer. An interruption can win before the stream opens.
       const start = () => {
         arm(eff.timeout?.totalMs, "total", deadline)
-        arm(firstChunkMs, "first chunk")
+        arm(eff.timeout?.firstChunkMs, "first chunk")
         return streamText({
           model: m.model,
           abortSignal: ac.signal,
@@ -700,7 +690,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
           includeRawChunks: !!m.exchange,
           ...call,
           onChunk: ({ chunk }) => {
-            if (isActivityChunk(chunk.type)) arm(chunkIdleMs, "chunk idle")
+            if (isActivityChunk(chunk.type)) arm(eff.timeout?.chunkIdleMs, "chunk idle")
           },
         })
       }

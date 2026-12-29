@@ -1,6 +1,5 @@
 import { Effect } from "effect"
-import { effectiveOptions, type Message } from "@effect-tavern/provider/src/call.ts"
-import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs } from "@effect-tavern/provider/src/stream-timeout.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { deliveredStep } from "@effect-tavern/provider/src/tool-deliver.ts"
 import { toolResultOutput, type ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { streamStep, type StepToolCall } from "@effect-tavern/provider/src/tool-step.ts"
@@ -158,7 +157,6 @@ export const validateCheckpointSlots = (saved: AgentCheckpoint): Effect.Effect<v
 
 /** Bind the provider's pure single-step wire driver (or hat delivery step) to the frozen invocation. */
 export const providerStep: AgentRunnerOptions["step"] = (request, signal) => {
-  const eff = effectiveOptions(request.snapshot.model, request.snapshot.call)
   const call = {
     ...request.snapshot.call,
     name: request.snapshot.call.name ?? request.snapshot.task,
@@ -168,8 +166,9 @@ export const providerStep: AgentRunnerOptions["step"] = (request, signal) => {
     }),
     ...(request.snapshot.cacheKey.effort !== undefined && { effort: request.snapshot.cacheKey.effort as never }),
     timeout: {
-      firstChunkMs: request.timeout?.firstChunkMs ?? defaultFirstChunkMs(eff.effort),
-      chunkIdleMs: request.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS,
+      ...request.snapshot.call.timeout,
+      ...(request.timeout?.firstChunkMs !== undefined && { firstChunkMs: request.timeout.firstChunkMs }),
+      ...(request.timeout?.chunkIdleMs !== undefined && { chunkIdleMs: request.timeout.chunkIdleMs }),
     },
   }
   if (call.deliver === "tool") {

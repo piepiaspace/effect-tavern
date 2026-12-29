@@ -95,13 +95,15 @@ export function createSystemProxyResolver(
 
 const system = createSystemProxyResolver(lookupSystemProxyAsync)
 
-const direct = new Agent()
+/** A silent connection is probed this often, so a NAT keeps it open while a model thinks and a dead peer is noticed. */
+const probing = { keepAliveInitialDelay: 30_000 }
+const direct = new Agent({ connect: probing })
 // Most installations use one HTTP proxy. Keep its connections warm; switching
 // proxies lets in-flight responses on the previous route finish.
 let httpProxy: { href: string; agent: ProxyAgent } | undefined
 function httpAgent(url: URL) {
   if (httpProxy?.href !== url.href) {
-    const agent = new ProxyAgent({ uri: url.href, proxyTunnel: false })
+    const agent = new ProxyAgent({ uri: url.href, proxyTunnel: false, proxyTls: probing, requestTls: probing })
     if (httpProxy) void httpProxy.agent.close().catch(() => {})
     httpProxy = { href: url.href, agent }
   }
@@ -146,6 +148,8 @@ function socksAgent(url: URL) {
         const socket = connect({
           host: hostname.replace(/^\[|\]$/g, ""),
           port: Number(port),
+          keepAlive: true,
+          ...probing,
         })
         const onAbort = () => socket.destroy()
         const release = () => {
@@ -190,7 +194,10 @@ class Routes extends Dispatcher {
   ) {
     super()
   }
-  override dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) {
+  override dispatch(asked: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) {
+    // undici ends a request whose headers, or whose next bytes, take five minutes. A model may think for longer: the
+    // caller's signal ends a request here, nothing else
+    const options = { ...asked, headersTimeout: 0, bodyTimeout: 0 }
     const send = async () => {
       const proxy = await this.route(new URL(options.path, options.origin))
       this.signal?.throwIfAborted()

@@ -20,6 +20,7 @@ export const over = (url: string): Wire => {
   // reads the environment's proxy unless told `proxy: false`.
   const direct = loopback(new URL(base).hostname) && { proxy: false }
   return async (request) => {
+    // Bun's fetch gives up on an answer after five minutes unless told not to: a model behind it may think for longer
     const u = new URL(request.url)
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer()
     try {
@@ -28,6 +29,7 @@ export const over = (url: string): Wire => {
         headers: request.headers,
         ...(body && { body }),
         signal: request.signal,
+        timeout: false,
         ...direct,
       } as RequestInit)
     } catch (e) {

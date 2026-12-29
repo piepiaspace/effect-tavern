@@ -52,6 +52,9 @@ export const decodeHat = Schema.decodeUnknownSync(Hat)
 /** The environment's model for a stage the role does not name (dev.ts). */
 export type EnvModel = (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
 
+/** How long a model has to answer a connection test. */
+const PROBE_MS = 120_000
+
 export const connections = ({
   data,
   env,
@@ -423,7 +426,7 @@ export const connections = ({
               utilityText(
                 bind(c, { onTrace, fetch: network(c), secrets: vaultSecrets }),
                 [{ role: "user", content: "Hi" }],
-                { name: "probe" },
+                { name: "probe", timeout: { totalMs: PROBE_MS } }, // a test has no Stop: it says itself when nothing answers
               ).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
             )
             if (failed) throw failed
@@ -476,7 +479,10 @@ export const connections = ({
         const result = await probed([], url, async (onTrace) => {
           trace = onTrace
           const failed = await Effect.runPromise(
-            probeDecision(model).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
+            probeDecision(model).pipe(
+              Effect.timeout(PROBE_MS),
+              Effect.match({ onFailure: (e) => e, onSuccess: () => undefined }),
+            ),
           )
           if (failed) throw failed
         })

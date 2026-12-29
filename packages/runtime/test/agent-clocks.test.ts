@@ -1,7 +1,7 @@
 // Orthogonal 4D clock invariants under Effect TestClock:
 // 1. A 180s slow tool never triggers the 90s llmChunkIdleMs watchdog (stream watchdog is destroyed at EOF).
 // 2. A 10-minute human approval wait (waitMs) never counts toward maxActiveComputeMs.
-// 3. A hung upstream first chunk aborts cleanly at llmFirstChunkMs (45s under TestClock) and releases RunGate.
+// 3. A hung upstream first chunk aborts cleanly at llmFirstChunkMs (set to 45s here; unset, there is none: long-thought.test.ts) and releases RunGate.
 // 4. A tool with idleMs resets its idle watchdog on every onUpdate progress report and aborts when silent.
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"

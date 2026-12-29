@@ -18,7 +18,7 @@ import {
 } from "./call.ts"
 import { drain } from "./drain.ts"
 import { modelError, type ModelError, type Usage, readFault } from "./fault.ts"
-import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs, makeClockWatchdog, type StreamTimeout } from "./stream-timeout.ts"
+import { makeClockWatchdog, type StreamTimeout } from "./stream-timeout.ts"
 import type { LoopTool } from "./tools.ts"
 import { promptCacheKey, safeId } from "./transform.ts"
 
@@ -374,10 +374,6 @@ export const streamStep = (
               }
             : {}),
         }
-        const timeout: StreamTimeout = {
-          firstChunkMs: request.timeout?.firstChunkMs ?? defaultFirstChunkMs(effective.effort),
-          chunkIdleMs: request.timeout?.chunkIdleMs ?? DEFAULT_CHUNK_IDLE_MS,
-        }
         return yield* streamStepOnce(
           {
             model: request.model,
@@ -385,7 +381,7 @@ export const streamStep = (
             messages,
             tools: Object.keys(declarations).length ? declarations : undefined,
             call,
-            timeout,
+            ...(request.timeout && { timeout: request.timeout }),
           },
           emit,
           halt,

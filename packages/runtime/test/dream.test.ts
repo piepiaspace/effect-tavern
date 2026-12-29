@@ -858,7 +858,6 @@ test("a dream over more notes than it can be shown can commit on step one withou
   )
   assert.deepEqual(out.budget, {
     maxSteps: 8,
-    maxActiveComputeMs: 300000,
     maxTotalOutputTokens: 24576,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,

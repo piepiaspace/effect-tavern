@@ -211,12 +211,16 @@ export interface Listed {
   id: string
   formats?: Format[]
 }
+const LISTING_MS = 60_000
 /** GET {base}/models with the format's auth. Ids, each with its formats where the listing names them; a 404 means the
  *  endpoint does not list, not that it is down, and a 2xx that is not JSON (a reverse proxy's index page) fails as
  *  "not a listing". `onTrace` sees the one fetch, as on `compile`. */
 export const listModels = async (c: Connection, o: CompileOptions = {}): Promise<Listed[]> => {
   const fetch = providerFetch(c, o)
-  const res = await fetch(plan(c.format, c.endpoint).models, { headers: { ...c.headers, ...authHeaders(c) } })
+  const res = await fetch(plan(c.format, c.endpoint).models, {
+    headers: { ...c.headers, ...authHeaders(c) },
+    signal: AbortSignal.timeout(LISTING_MS), // a list, no model's thought: nobody waits on it with a Stop
+  })
   if (!res.ok) throw new Error(`model listing failed: HTTP ${res.status}`)
   let body: { data?: Array<{ id?: string; supported_endpoints?: unknown }>; models?: Array<{ name?: string }> }
   try {

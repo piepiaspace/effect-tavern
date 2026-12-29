@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Duration, Effect, Exit, Fiber, Queue, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
+import { readTurnEvents, TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import type { PublicEvent } from "../src/library.ts"
 import { noDevice } from "../src/cli/device.ts"
 import { servingEffect, waitForExitEffect } from "../src/cli/lifecycle.ts"
@@ -44,6 +44,37 @@ it.effect("SSE keepalive: silent at 14,999ms, first frame at 15,000ms, stops on 
 
     yield* TestClock.adjust(Duration.millis(KEEPALIVE_MS * 3))
     assert.equal(chunks.length, countAfterEnd)
+  }),
+)
+
+it.effect("SSE keepalive: an hour of silence is kept alive throughout, and its reader hears only the events", () =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<PublicEvent, Cause.Done>()
+    const chunks: Uint8Array[] = []
+    const fiber = yield* Stream.runForEach(sseFrames(Stream.fromQueue(queue)), (chunk) =>
+      Effect.sync(() => void chunks.push(chunk)),
+    ).pipe(Effect.forkChild)
+    const beats = () => chunks.filter((c) => decoder.decode(c) === ": keepalive\n\n").length
+
+    yield* TestClock.adjust("60 minutes")
+    assert.equal(beats(), 3_600_000 / KEEPALIVE_MS)
+    const said = { kind: "stage", phase: "narrate" } as const
+    yield* Queue.offer(queue, said)
+    yield* TestClock.adjust("20 minutes")
+    assert.equal(beats(), 4_800_000 / KEEPALIVE_MS)
+    yield* Queue.end(queue)
+    yield* Fiber.join(fiber)
+
+    const heard: unknown[] = []
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const chunk of chunks) c.enqueue(chunk)
+        c.close()
+      },
+    })
+    const ended = yield* Effect.promise(() => readTurnEvents(body, (e) => heard.push(e)))
+    assert.equal(ended, true)
+    assert.deepEqual(heard, [said])
   }),
 )
 

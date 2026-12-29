@@ -652,7 +652,6 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   const recCall = calls.find((c) => c.phase === "record")!
   assert.deepEqual((recCall.out as { budget: unknown }).budget, {
     maxSteps: 3,
-    maxActiveComputeMs: 90000,
     maxTotalOutputTokens: 8192,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,

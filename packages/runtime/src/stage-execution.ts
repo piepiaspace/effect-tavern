@@ -24,7 +24,6 @@ const STAGE_BUDGET = {
   maxStepInputTokens: 131_072,
   maxTotalInputTokens: 524_288,
   maxSteps: 4,
-  maxActiveComputeMs: 90_000,
   maxTotalOutputTokens: 8_192,
 }
 

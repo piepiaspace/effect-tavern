@@ -97,7 +97,6 @@ const NARRATE_BUDGET = {
   maxSteps: 8,
   maxStepInputTokens: 131_072,
   maxTotalInputTokens: 524_288,
-  maxActiveComputeMs: 300_000,
 }
 const DeliverProseInput = Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) })
 

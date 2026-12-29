@@ -1,8 +1,7 @@
 import { loopBudget } from "./agents/index.ts"
 import { CallCadenceRef, type CompiledCache } from "@effect-tavern/provider/src/cache.ts"
-import { effectiveOptions, type CallOptions, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
-import { DEFAULT_CHUNK_IDLE_MS, defaultFirstChunkMs } from "@effect-tavern/provider/src/stream-timeout.ts"
 import type { Streamed } from "@effect-tavern/provider/src/tool-step.ts"
 import { Cause, Effect, Exit, Option, Schema } from "effect"
 import {
@@ -263,7 +262,6 @@ export const runChatAgent = (spec: {
           read: (hash: string) => Effect.sync(() => bodies.read(ObjectId.make(hash))),
         }
       : undefined
-    const effective = effectiveOptions(p.model, p.options)
     const runOptions = {
       snapshot,
       ...(p.sessionId && { sessionId: p.sessionId }),
@@ -272,8 +270,6 @@ export const runChatAgent = (spec: {
       ...(cas && { cas }),
       checkpointStore,
       onEvent,
-      llmFirstChunkMs: defaultFirstChunkMs(effective.effort),
-      llmChunkIdleMs: DEFAULT_CHUNK_IDLE_MS,
       defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
     }
     const controller = new AbortController()

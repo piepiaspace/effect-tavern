@@ -202,7 +202,7 @@ const sweep: AgentDefinition = {
       prompt: prompt(input("base", TITLE_TASK), additions, input("conversation")),
       packs: [],
       completion: { kind: "text", tools: false },
-      budget: { activeMs: 15_000 },
+      budget: {},
       cadence: "oneshot",
     },
     // the scenes alone: what repeats is judged without the story's standing context

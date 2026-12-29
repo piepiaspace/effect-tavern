@@ -171,6 +171,6 @@ export const streamResponse = <E extends { readonly kind: string } = PublicEvent
   )
   return HttpServerResponse.raw(body, {
     status: 200,
-    headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+    headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no" },
   })
 }

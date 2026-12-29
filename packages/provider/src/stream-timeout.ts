@@ -1,28 +1,13 @@
 import { Effect, Fiber } from "effect"
-import type { Effort } from "./call.ts"
 
-/** Default wait for the first visible/tool/reasoning chunk on a streaming call. */
-export const DEFAULT_FIRST_CHUNK_MS = 45_000
-/** Reasoning models can think before emitting their first chunk. */
-export const DEFAULT_REASONING_FIRST_CHUNK_MS = 120_000
-/** Default maximum silence between chunks before the stream is treated as stalled. */
-export const DEFAULT_CHUNK_IDLE_MS = 90_000
-/** Default ceiling for non-streaming single requests (`object` / `text`). */
-export const DEFAULT_REQUEST_MS = 120_000
-export const DEFAULT_REASONING_REQUEST_MS = 300_000
-
+/** The clocks a caller puts on a request of its own accord. None is there by default: a model may think in silence for as
+ *  long as it likes, and what ends it is its answer, a broken connection or the player's Stop. */
 export interface StreamTimeout {
   /** The whole request, however it is answered; the clocks below still watch a stream within it. */
   readonly totalMs?: number
   readonly firstChunkMs?: number
   readonly chunkIdleMs?: number
 }
-
-export const defaultFirstChunkMs = (effort?: Effort): number =>
-  effort && effort !== "off" ? DEFAULT_REASONING_FIRST_CHUNK_MS : DEFAULT_FIRST_CHUNK_MS
-
-export const defaultRequestMs = (effort?: Effort): number =>
-  effort && effort !== "off" ? DEFAULT_REASONING_REQUEST_MS : DEFAULT_REQUEST_MS
 
 const ACTIVITY_CHUNKS = new Set([
   "text-delta",
@@ -65,11 +50,12 @@ export const makeClockWatchdog = () =>
     return { arm, clear }
   })
 
-/** Run a promise-returning request under an Effect-Clock timeout, cleanly forwarding aborts and clearing timers. */
+/** Run a promise-returning request under an Effect-Clock timeout (none when `limitMs` is not given), cleanly forwarding
+ *  aborts and clearing timers. */
 export const withRequestTimeout = async <A>(
   watchdog: { readonly arm: (ms: number | undefined, onTimeout: () => void) => void; readonly clear: () => void },
   outerSignal: AbortSignal,
-  limitMs: number,
+  limitMs: number | undefined,
   run: (signal: AbortSignal, timedOut: () => Error | undefined) => Promise<A>,
 ): Promise<A> => {
   const ac = new AbortController()

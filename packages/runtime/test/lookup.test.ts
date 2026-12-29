@@ -492,7 +492,6 @@ test("lookup can commit directly against the native schema even with a complete 
   assert.deepEqual(out["value"], { committed: true })
   assert.deepEqual(out["budget"], {
     maxSteps: 4,
-    maxActiveComputeMs: 90000,
     maxTotalOutputTokens: 8192,
     maxStepInputTokens: 131072,
     maxTotalInputTokens: 524288,

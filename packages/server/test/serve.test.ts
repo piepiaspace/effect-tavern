@@ -1396,6 +1396,8 @@ test("Cancelling an attached `/turn` SSE response leaves the turn finishing clea
     assert.equal(r.status, 200)
     const attachRes = await fetch(`${base}/turn`, { headers: { "x-tavern-story": String(storyId) } })
     assert.equal(attachRes.status, 200)
+    // a reverse proxy in front passes each frame on as it comes, keepalives too
+    for (const res of [r, attachRes]) assert.equal(res.headers.get("x-accel-buffering"), "no")
     const attachReader = attachRes.body!.getReader()
     const first = await attachReader.read()
     assert.equal(first.done, false)
