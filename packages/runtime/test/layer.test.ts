@@ -716,4 +716,21 @@ test("The delivery tool and the wrap on a hat (#220, #221): one stored shape, a 
   assert.equal(hatToolProblem({}), undefined)
   assert.match(hatToolProblem({ tool: { name: "9 lives" } }) ?? "", /is not one every model accepts/)
   assert.match(hatToolProblem({ tool: { name: "x".repeat(65) } }) ?? "", /at most 64/)
+  // a handshake's name is a function's too, wherever the hat writes it; a blank row is none
+  const shake = (toolName: string, toolCallId?: string) =>
+    ({ role: "tool", toolName, text: "ok", ...(toolCallId && { toolCallId }) }) as const
+  assert.match(hatToolProblem({ narrate: { turn: [shake("look"), shake("查 灯")] } }) ?? "", /handshake.*查 灯/)
+  assert.match(hatToolProblem({ review: { head: [shake("a.b")] } }) ?? "", /handshake.*a\.b/)
+  assert.equal(hatToolProblem({ narrate: { head: [shake(" look "), shake("  ")] } }), undefined)
+  // a request holds a call id once: a repeat goes by its place, and the review head is another request
+  const twice = { lead: [shake("look", "a")], tail: [shake("look", "b"), shake("look", " a ")] }
+  assert.deepEqual(
+    normalizeHatDelivery({ id: "w", name: "W", narrate: twice, review: { head: [shake("look", "a")] } }),
+    {
+      id: "w",
+      name: "W",
+      narrate: { lead: [shake("look", "a")], tail: [shake("look", "b"), shake("look")] },
+      review: { head: [shake("look", "a")] },
+    },
+  )
 })

@@ -255,7 +255,7 @@ export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.
         if (!v) break
         const hat = v as unknown as typeof Hat.Type
         const tool = hatToolProblem(hat)
-        if (tool) problems.push(`its delivery tool: ${tool}`)
+        if (tool) problems.push(tool)
         const others = yield* ports.targets.list("hat")
         const name = hat.name.trim()
         if (name && others.some((o) => o.id !== target.id && (o.value as { name?: string }).name?.trim() === name))

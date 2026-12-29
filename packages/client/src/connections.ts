@@ -103,7 +103,8 @@ export const withWrap = (h: Hat, on: boolean): Hat => {
   const { wrap: _, ...rest } = h
   return on && h.deliver === "tool" ? { ...rest, wrap: true } : rest
 }
-/** Whether a typed delivery tool name can be sent: blank (the default, `narrative`) or one every vendor accepts. */
+/** Whether a typed tool name can be sent: blank (a delivery tool's is then `narrative`, a handshake is left out) or one
+ *  every vendor accepts. */
 export const toolNameOk = (raw: string): boolean => !raw.trim() || isToolName(raw.trim())
 export type HatConflict = "prefill" | "deliver_prefill" | "deliver_tools" | "handshake_tools" | "reasoning_unsigned"
 /** What a template does that the player should know and that is no fault (a conflict is one: the request fails or

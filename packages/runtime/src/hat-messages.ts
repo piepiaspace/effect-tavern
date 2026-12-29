@@ -5,6 +5,7 @@
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { NARRATIVE_TOOL } from "@effect-tavern/provider/src/deliver.ts"
 import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
+import { safeId } from "@effect-tavern/provider/src/transform.ts"
 import { hatHasToolHandshake, hatToolName, type Hat, type HatEntry } from "./fragment.ts"
 import { expand } from "./names.ts"
 
@@ -29,13 +30,14 @@ const parseToolInput = (raw: string | undefined): Record<string, unknown> => {
   }
 }
 
-/** One entry of a hat slot as it goes out (none when blank). A handshake's call id is its own, else one named by the
- *  slot and the entry's index there, so the same hat sends the same bytes every request. */
+/** One entry of a hat slot as it goes out (none when blank). A handshake's call id is its own, as every vendor takes it
+ *  (Chat Completions' rule is the narrowest), else one named by the slot and the entry's index there, so the same hat
+ *  sends the same bytes every request. */
 export const hatEntryMessages = (m: HatEntry, slot: string, index: number): Message[] => {
   if (m.role === "tool") {
     const toolName = m.toolName.trim()
     if (!toolName) return []
-    const toolCallId = m.toolCallId?.trim() || `hat_call_${slot}_${index}`
+    const toolCallId = safeId(m.toolCallId?.trim() || `hat_call_${slot}_${index}`, "openai-compatible")
     return [
       {
         role: "assistant",

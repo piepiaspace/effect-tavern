@@ -1,11 +1,33 @@
-import type { Hat, HatEntry } from "./fragment.ts"
+import type { Hat, HatEntry, HatToolHandshake } from "./fragment.ts"
 import { isToolName, NARRATIVE_TOOL, toolNameProblem } from "@effect-tavern/provider/src/deliver.ts"
 
 export const HAT_NARRATE_SLOTS = ["lead", "head", "turn", "tail"] as const
 
+/** A request's handshakes each under an id of their own (Anthropic refuses one used twice): the first keeps the id it
+ *  writes, a repeat goes by its place (hat-messages.ts). */
+const ownCallIds = <T extends Omit<Hat, "id">>(hat: T): T => {
+  const seen = new Set<string>()
+  const own = (entries: readonly HatEntry[] | undefined) =>
+    entries?.map((entry) => {
+      const id = entry.role === "tool" ? entry.toolCallId?.trim() : undefined
+      if (!id) return entry
+      if (!seen.has(id)) return (seen.add(id), entry)
+      const { toolCallId: _, ...rest } = entry as HatToolHandshake
+      return rest
+    })
+  const narrate =
+    hat.narrate &&
+    Object.fromEntries(HAT_NARRATE_SLOTS.flatMap((s) => (hat.narrate![s] ? [[s, own(hat.narrate![s])]] : [])))
+  seen.clear() // the review head is another request's
+  const head = own(hat.review?.head)
+  return { ...hat, ...(narrate && { narrate }), ...(head && { review: { head } }) }
+}
+
 /** The hat in its one stored shape: `toolChoice`, `tool` and `wrap` only under `deliver: "tool"` (toolChoice defaulting
- *  to `auto`); a blank `tool` field, an empty `tool` and `wrap: false` dropped. Never contradictory. */
-export const normalizeHatDelivery = <T extends Omit<Hat, "id">>({ toolChoice, tool, wrap, ...hat }: T): T => {
+ *  to `auto`); a blank `tool` field, an empty `tool` and `wrap: false` dropped; no handshake id written twice. Never
+ *  contradictory. */
+export const normalizeHatDelivery = <T extends Omit<Hat, "id">>({ toolChoice, tool, wrap, ...rest }: T): T => {
+  const hat = ownCallIds(rest)
   if (hat.deliver !== "tool") return hat as T
   const kept = Object.fromEntries(
     Object.entries(tool ?? {}).filter(([, v]) => typeof v === "string" && v.trim() !== ""),
@@ -26,10 +48,15 @@ export const hatWraps = (hat: Pick<Hat, "deliver" | "wrap"> | undefined): boolea
 export const hatToolName = (hat: Pick<Hat, "deliver" | "tool"> | undefined): string | undefined =>
   hat?.deliver === "tool" ? hat.tool?.name?.trim() || NARRATIVE_TOOL : undefined
 
-/** Plain words for why the hat's delivery tool name cannot be sent, or undefined when it can or names none. */
-export const hatToolProblem = (hat: Pick<Hat, "tool">): string | undefined => {
+/** Plain words for why a tool name the hat writes, its delivery tool's or a handshake's, cannot be sent; undefined when
+ *  every one can or it names none. */
+export const hatToolProblem = (hat: Pick<Hat, "tool" | "narrate" | "review">): string | undefined => {
   const name = hat.tool?.name
-  return name === undefined || name.trim() === "" || isToolName(name) ? undefined : toolNameProblem(name)
+  if (name?.trim() && !isToolName(name)) return toolNameProblem(name)
+  const bad = [...HAT_NARRATE_SLOTS.flatMap((slot) => hat.narrate?.[slot] ?? []), ...(hat.review?.head ?? [])].find(
+    (e): e is HatToolHandshake => e.role === "tool" && !!e.toolName.trim() && !isToolName(e.toolName.trim()),
+  )
+  return bad && toolNameProblem(bad.toolName.trim(), "handshake's tool")
 }
 
 /** Whether a HatEntry carries non-blank content (skipping empty editor rows). */

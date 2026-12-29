@@ -113,6 +113,11 @@ export const DeliveryToolBadge = (props: { hat: Hat; onSave: (next: Hat) => void
   )
 }
 
+/** Under tool delivery: the wrap (#220), then the delivery tool (#221) as the model receives it, a writable capsule
+ *  like the messages below, folded under its name. Every field shows the wording in force as
+ *  text to edit, the default included; text equal to that default, or none, is stored blank (the default follows).
+ *  Fields stage as typed and write on change (or by the page's `commitPending` before a tap elsewhere: touch WebKit
+ *  fires no change then); a name no vendor accepts is shown with why and never staged. */
 export const DeliveryTool = (props: { hat: Hat; onSave: (next: Hat) => void }) => {
   const wraps = () => hatWraps(props.hat)
   return (

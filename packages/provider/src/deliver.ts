@@ -11,11 +11,11 @@ export const NARRATIVE_PARAM_DESCRIPTION = "The full reply, nothing omitted."
 export const TOOL_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/
 export const isToolName = (name: string): boolean => TOOL_NAME_RE.test(name)
 
-/** Plain words for why `name` cannot be a tool name, or undefined when it can. */
-export const toolNameProblem = (name: string): string | undefined =>
+/** Plain words for why `name`, `what`'s, cannot be a tool name, or undefined when it can. */
+export const toolNameProblem = (name: string, what = "delivery tool"): string | undefined =>
   isToolName(name)
     ? undefined
-    : `the delivery tool name ${JSON.stringify(name)} is not one every model accepts: it must start with a letter or ` +
+    : `the ${what} name ${JSON.stringify(name)} is not one every model accepts: it must start with a letter or ` +
       `an underscore, hold only letters, digits, "_" and "-", and be at most 64 characters (for example ` +
       `"${NARRATIVE_TOOL}" or "actual_content")`
 
