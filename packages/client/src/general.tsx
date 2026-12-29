@@ -6,14 +6,13 @@ import { InstallBudget } from "./budget-fields.tsx"
 import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
-import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icons.tsx"
+import { Check, Copy, GitHub, History, Issue, Read, Refresh } from "./icons.tsx"
 import { OutsidePrefs } from "./outside.tsx"
 import { LoopbackPrefs } from "./loopback.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { StoragePrefs } from "./storage-prefs.tsx"
 import { outsideEnabled, serverVersion, loadHost } from "./host-facts.ts"
 import { defaultProxy, nameTable } from "./library.ts"
-import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
 import { Tip } from "./tooltip.tsx"
 import {
   checkForUpdates,
@@ -137,21 +136,6 @@ export const General = () => {
                 </div>
               </div>
               <div class="general-pref-row">
-                <div class="general-pref-line">
-                  <span class="text-body font-medium text-ink">{t("general.appearance")}</span>
-                  <Segment<Appearance>
-                    label={t("general.appearance")}
-                    value={themePick()}
-                    options={[
-                      { value: "system", label: t("general.themeSystem") },
-                      { value: "light", label: t("general.themeLight") },
-                      { value: "dark", label: t("general.themeDark") },
-                    ]}
-                    onPick={chooseTheme}
-                  />
-                </div>
-              </div>
-              <div class="general-pref-row">
                 <InstallBudget />
               </div>
               <div class="general-pref-row">
@@ -223,7 +207,6 @@ export const General = () => {
                         draggable="false"
                       >
                         <span>{t("updater.openReleases")}</span>
-                        <Jump class="update-jump-icon" aria-hidden="true" />
                       </a>
                     </Match>
                     <Match when={up().status === "available"}>
@@ -263,7 +246,6 @@ export const General = () => {
                 <a class="general-link" href={item.href()} target="_blank" rel="noopener noreferrer" draggable="false">
                   <Dynamic component={item.icon} class="general-icon" aria-hidden="true" />
                   <span class="flex-1 min-w-0 truncate">{item.label()}</span>
-                  <Jump class="general-jump" aria-hidden="true" />
                 </a>
               )}
             </For>

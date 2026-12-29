@@ -105,7 +105,6 @@ test("An anchored box names an anchor that exists: without one it falls to the v
 // and reserve monospace (`--font-mono`) strictly for code/markdown/diagnostics/hex color editors.
 const DIVIDER_EXEMPT_CSS = new Set(["reader.css", "inspector.css"])
 const MONO_EXEMPT_CSS = new Set([
-  "appearance.css", // hex color code input & token swatches
   "code.css", // fenced code blocks (code.tsx)
   "controls.css", // .mono utility for <code>/<pre>/diagnostic views
   "inspector.css", // developer trace & JSON viewer

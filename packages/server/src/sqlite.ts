@@ -2,7 +2,7 @@
 // used as a document store: a row is an id and a JSON column. `openSqlite` opens it, walks it up to this program's
 // version (sqlite-schema.ts) and composes the store from its parts, each its own module: the player's assets
 // (sqlite-assets.ts), the shelf's cards (sqlite-cards.ts), the stories and their log trees (sqlite-stories.ts), the
-// free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the themes, the model names, the calls,
+// free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the appearance, the model names, the calls,
 // the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
 // providers, depots, agent roles, budget, network, decision, outside.
 import { ExternalMcpId, type ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
@@ -26,7 +26,7 @@ import { gcCollectSteps, gcFinishSteps, gcSteps, gcTargetCollector, parse, type 
 import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
 import { compact, storageStats, stripAttachments } from "./sqlite-storage.ts"
 import { storyStore } from "./sqlite-stories.ts"
-import { themesStore } from "./sqlite-themes.ts"
+import { appearanceStore } from "./sqlite-themes.ts"
 import { targetGoneSteps, writeStore } from "./sqlite-writes.ts"
 import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
@@ -76,7 +76,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** The file open: the one asked for, or this process's own when another process holds that one. */
     file,
     ...assetStores(db, bumpConfig),
-    themes: themesStore(db),
+    appearance: appearanceStore(db),
     externalMcp: {
       ...named<ExternalMcpServer>(db, "external_mcp", ExternalMcpId, bumpConfig),
       /** `revoke`: what roles were granted of it goes in the same write. */

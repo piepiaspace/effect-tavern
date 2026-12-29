@@ -17,7 +17,7 @@ import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableS
 import { ATTACHMENT_REF_SQL, NOTE_REF_SQL, TOOL_REF_SQL } from "./sqlite-refs.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
-import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
+import { APPEARANCE_TABLE_SQL, migrateAppearance } from "./sqlite-themes.ts"
 import { VERSION_SQL, migrateVersions } from "./sqlite-versions.ts"
 import { RECEIPT_SQL, WRITES_SQL } from "./sqlite-writes.ts"
 
@@ -66,7 +66,7 @@ ${RECEIPT_SQL}
 ${VERSION_SQL}
 ${AGENT_ROLES_SQL}
 ${SEARCH_TABLES_SQL}
-${THEME_TABLES_SQL};
+${APPEARANCE_TABLE_SQL};
 ${MEDIA_TABLES_SQL}
 ${EXTERNAL_MCP_SQL}
 ${NAMES_TABLE_SQL};
@@ -223,6 +223,8 @@ const steps: readonly UpgradeStep[] = [
       delete from agent_role where json = '{}';
       update external_mcp set json = json_remove(json, '$.trusted');`),
   },
+  // v49 -> v50: one appearance row in place of saved themes
+  { run: migrateAppearance },
 ]
 
 export const latest = baseline + steps.length

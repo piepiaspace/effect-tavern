@@ -16,7 +16,7 @@ import {
   secrets,
 } from "../src/library.ts"
 import { externalMcp } from "../src/external-mcp.ts"
-import { themes } from "../src/theme-engine.ts"
+import { appearance } from "../src/theme-engine.ts"
 
 const reads: Record<string, () => unknown> = {
   "/api/providers": () => registry.get(providers),
@@ -32,7 +32,7 @@ const reads: Record<string, () => unknown> = {
   "/api/external-mcp": () => registry.get(externalMcp),
   "/api/depots": () => registry.get(depots),
   "/api/models/names": () => registry.get(nameTable),
-  "/api/themes": () => registry.get(themes),
+  "/api/appearance": () => registry.get(appearance),
   "/api/storage": () => ({
     dbBytes: 65_536,
     freeBytes: 2 * 1024 * 1024,

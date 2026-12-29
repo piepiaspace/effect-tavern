@@ -1,43 +1,46 @@
-// Wire calls for player token themes (/themes, #183), kept out of wire.ts to respect its line budget.
-import type { RoutePayload } from "@effect-tavern/runtime/src/api.ts"
-import type { ThemeId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Theme } from "@effect-tavern/runtime/src/theme.ts"
-import { request } from "./route.ts"
+// The appearance on the wire (/appearance), kept out of wire.ts to respect its line budget. A pick shows at once and is
+// written behind it, whole and one write at a time: picks made while a write is on its way go out as the last of them.
+import { type AppearancePrefs, resolveAppearance } from "@effect-tavern/runtime/src/theme.ts"
 import { registry } from "./atom.ts"
-import { syncActiveTheme, themes } from "./theme-engine.ts"
+import { req } from "./route.ts"
+import { appearance, applyAppearance } from "./theme-engine.ts"
 
-let lastWrite = Promise.resolve()
+/** What the server last answered: where a refused pick goes back to. */
+let saved = registry.get(appearance)
+let unsent: AppearancePrefs | undefined
+let sending: Promise<void> | undefined
+let picks = 0
 
-const isThemeRecord = (x: unknown): x is Theme =>
-  typeof x === "object" && x !== null && typeof (x as { id?: unknown }).id === "string"
-
-const parseThemes = async (res: Response): Promise<readonly Theme[]> => {
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const data = await res.json()
-  if (!Array.isArray(data) || !data.every(isThemeRecord)) throw new Error("themes:invalid")
-  return data
+export const loadAppearance = async (): Promise<void> => {
+  const before = picks
+  const answer = resolveAppearance(await req("GET /appearance"))
+  if (sending || picks !== before) return // picked meanwhile: the answer is older than the page
+  saved = answer
+  applyAppearance(answer)
 }
 
-export const fetchThemes = async (): Promise<void> => {
-  const list = await parseThemes(await request("GET /themes"))
-  registry.set(themes, list)
-  syncActiveTheme(list)
+const send = async (): Promise<void> => {
+  try {
+    while (unsent) {
+      const next = unsent
+      unsent = undefined
+      try {
+        saved = resolveAppearance(await req("PUT /appearance", { payload: next }))
+      } catch (e) {
+        if (unsent) continue // the newer pick carries this one's fields too
+        applyAppearance(saved)
+        throw e
+      }
+    }
+  } finally {
+    sending = undefined
+  }
 }
 
-export const putTheme = (id: ThemeId, body: RoutePayload<"PUT /themes/:id">): Promise<void> =>
-  (lastWrite = lastWrite
-    .catch(() => {})
-    .then(async () => {
-      const list = await parseThemes(await request("PUT /themes/:id", { params: { id }, payload: body }))
-      registry.set(themes, list)
-      syncActiveTheme(list)
-    }))
-
-export const deleteTheme = (id: string): Promise<void> =>
-  (lastWrite = lastWrite
-    .catch(() => {})
-    .then(async () => {
-      const list = await parseThemes(await request("DELETE /themes/:id", { params: { id } }))
-      registry.set(themes, list)
-      syncActiveTheme(list)
-    }))
+/** Rejects when the server did not take the pick; the page is back on what the server holds by then. */
+export const updateAppearance = (patch: Partial<AppearancePrefs>): Promise<void> => {
+  picks++
+  unsent = resolveAppearance({ ...registry.get(appearance), ...patch })
+  applyAppearance(unsent)
+  return (sending ??= send())
+}

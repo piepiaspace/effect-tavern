@@ -12,7 +12,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { makeExternalMcpLive } from "./serve-external-mcp.ts"
-import { makeThemesLive } from "./serve-themes.ts"
+import { makeAppearanceLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
 import { blobResponse } from "./serve-blobs.ts"
 import { chatDoors } from "./serve-chats.ts"
@@ -233,7 +233,7 @@ export const handle = (
         reply(() => lib.personas.delAndList(routeId(PersonaId, params.id, lib.personas.list))),
       ),
   )
-  const ThemesLive = makeThemesLive(lib, reply, routeId)
+  const AppearanceLive = makeAppearanceLive(lib, reply)
 
   const HatsLive = HttpApiBuilder.group(TavernApi, "hats", (h) =>
     h
@@ -563,7 +563,7 @@ export const handle = (
         StoriesLive,
         CheckpointsLive,
         PersonasLive,
-        ThemesLive,
+        AppearanceLive,
         makeExternalMcpLive(lib, reply),
         HatsLive,
         PacksLive,

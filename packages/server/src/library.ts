@@ -479,7 +479,7 @@ export const library = ({
       del: data.personas.del,
       delAndList: data.personas.delAndList,
     },
-    themes: { list: data.themes.listMarked, put: data.themes.putAndList, delAndList: data.themes.delAndList },
+    appearance: data.appearance,
     storage: storageLibrary({
       data,
       pinned: () => [...[...sessions.entries()].flatMap(([id, s]) => (s.turn.pinned ? [id] : [])), ...chats.pinned()],
