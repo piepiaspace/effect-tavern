@@ -6,7 +6,7 @@ import { REVIEW_MOTIFS } from "@effect-tavern/runtime/src/context-engine/prompts
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { full } from "../../runtime/test/cards/index.ts"
-import { vi } from "vite-plus/test"
+import { Effect } from "effect"
 import { collect } from "./helpers.ts"
 import { thought, thoughtAt, type Effort, type Reply } from "./topology.ts"
 import { pair, type Lab, type Received } from "./wire-lab.ts"
@@ -278,10 +278,7 @@ export const perform = async (lab: Lab, troupe: Troupe, direct?: Structured) => 
     const act = async (command: Parameters<typeof lib.submit>[1]) => {
       const errors = (await collect(lib.submit(s, command))).filter((e) => e.kind === "error")
       assert.deepEqual(errors, [])
-      await vi.waitFor(() => {
-        const { keeping, preparing } = lib.turn(s).activity as { keeping?: unknown; preparing?: unknown }
-        assert.deepEqual([keeping, preparing], [undefined, undefined])
-      })
+      await Effect.runPromise(lib.turn(s).drain) // the next turn's motifs, a dream
       last = lib.session(s).log.head!
     }
     const kept = async () => {
