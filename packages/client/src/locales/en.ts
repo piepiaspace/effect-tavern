@@ -965,7 +965,7 @@ const en: Dict = {
     paper: "Paper",
     presetDefault: "Default",
     presetMidnight: "Midnight",
-    presetParchment: "Warm paper",
+    presetParchment: "Parchment",
     presetSage: "Sage",
     presetSlate: "Slate",
     preview: "Live reading preview",

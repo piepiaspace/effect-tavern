@@ -42,6 +42,7 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool, DeliveryToolBadge } from "../src/delivery-tool.tsx"
 import { Appearance } from "../src/appearance.tsx"
+import { PROSE_LEADING, PROSE_SIZE } from "@effect-tavern/runtime/src/theme.ts"
 import { appearance } from "../src/theme-engine.ts"
 import { Sidebar } from "../src/side.tsx"
 import { InstallKeys } from "../src/install-keys.tsx"
@@ -109,6 +110,7 @@ import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { DEFAULT_FROZEN_PLAN } from "@effect-tavern/runtime/src/plan.ts"
 const plan = { ...DEFAULT_FROZEN_PLAN, polish: "off", record: "agent" } as const
 import { createBrowserFixture } from "./fixture-runner.ts"
+import type { InputCommand } from "./ui.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import { settingsRead } from "./settings-reads.ts"
 import { Check, Plus } from "../src/icons.tsx"
@@ -2023,6 +2025,43 @@ const run = async () => {
   check(written()!.includes("--text-prose: 1.0625rem") && half(0).fontSize === "17px", `a step up: ${half(0).fontSize}`)
   key(size, "ArrowLeft")
   await chosen(font, t("appearance.fontSans"))
+  // The specimen is a window on the prose, not a box around it: at every width the page is laid out for, nothing on it
+  // moves whatever the type is set to. Wide, the papers and rows stand beside it, both columns ending on one line.
+  const sized = async (width: number, height: number) => {
+    const cmd: InputCommand = { kind: "size", width, height }
+    await fixture.post("/__input", { method: "POST", body: JSON.stringify(cmd) })
+    await quiet()
+  }
+  const frame = (of: string) => appHost.querySelector(of)!.getBoundingClientRect()
+  const frames = () =>
+    [".appearance-specimen", ".appearance-half", ".appearance-swatches", ".general-group"]
+      .map((of) => [of, frame(of)] as const)
+      .map(([of, { left, top, width, height }]) => `${of} ${left},${top} ${width}x${height}`)
+      .join(" | ")
+  const [picks, viewport] = [registry.get(appearance), [window.innerWidth, window.innerHeight] as const]
+  for (const [width, height] of [[1280, 800], viewport, [390, 844]] as const) {
+    await sized(width, height)
+    const still = frames()
+    for (const fontProse of ["sans", "serif"] as const)
+      for (const proseSize of [PROSE_SIZE.min, PROSE_SIZE.max])
+        for (const proseLeading of [PROSE_LEADING.min, PROSE_LEADING.max]) {
+          registry.set(appearance, { ...picks, fontProse, proseSize, proseLeading })
+          await quiet()
+          const type = `${width} wide, ${fontProse} ${proseSize}px/${proseLeading}`
+          check(half(0).fontSize === `${proseSize}px`, `${type} sets the specimen: ${half(0).fontSize}`)
+          check(frames() === still, `${type} moves nothing: ${still} -> ${frames()}`)
+        }
+    registry.set(appearance, picks)
+    await quiet()
+    const [proof, papers, rows] = [".appearance-specimen", ".appearance-swatches", ".general-group"].map(frame)
+    check(
+      width < 1024
+        ? papers.top > proof.bottom && papers.left === proof.left
+        : papers.left > proof.right && papers.top === proof.top && Math.abs(rows.bottom - proof.bottom) < 1,
+      `${width} wide, the columns stand as laid out: ${frames()}`,
+    )
+  }
+  await sized(...viewport)
   await chosen(paper, t("appearance.presetDefault"))
   check(written() === null, "the default paper and typography leave no sheet")
   const mode = t("appearance.mode")

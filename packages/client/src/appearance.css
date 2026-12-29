@@ -3,26 +3,31 @@
 .appearance-stage {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   width: 100%;
-  max-width: var(--measure);
 }
-.appearance-papers {
+.appearance-console {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  min-width: 0;
 }
-/* no line at the fold: day meeting night is the crease */
+/* no line at the fold: day meeting night is the crease. The height is the frame's own, never the prose's: what the
+   sliders do to the words moves nothing on the page (test/controls.tsx) */
 .appearance-specimen {
+  flex: none;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  height: 28rem;
   margin: 0;
   overflow: clip;
   border-radius: var(--smooth-card);
   corner-shape: var(--corner);
   box-shadow: var(--shadow-1);
   @media (width < 32rem) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    height: 25rem;
   }
 }
 .appearance-half {
@@ -30,12 +35,28 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-5);
+  min-height: 0;
+  padding: var(--space-5) var(--space-5) 0;
+  @media (width < 32rem) {
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-4) 0;
+  }
+}
+.appearance-prose {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-5)), transparent);
   p {
+    flex: none;
     margin: 0;
   }
 }
 .appearance-caption {
+  flex: none;
   font-family: var(--font-sans);
   font-size: var(--text-caption);
   line-height: var(--leading-tight);
@@ -44,7 +65,7 @@
 .appearance-swatches {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 .appearance-paper {
   display: flex;
@@ -72,6 +93,12 @@
       inset 0 0 0 1.5px var(--ink),
       var(--shadow-1);
     color: var(--ink);
+  }
+}
+.appearance-name {
+  white-space: nowrap;
+  @media (width < 32rem) {
+    font-size: var(--text-caption);
   }
 }
 /* two sheets of one stock: the night one under the day one, showing at its far edges */
@@ -142,6 +169,28 @@
   font-size: var(--text-footnote);
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+/* the proof on the left, what sets it on the right: two columns of one height, the rows sharing what the papers leave */
+@media (width >= 64rem) {
+  .appearance-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(20rem, 1fr);
+    gap: var(--space-5);
+    max-width: 80rem;
+  }
+  .appearance-console {
+    gap: var(--space-5);
+    .general-group {
+      flex: 1;
+      display: grid;
+      grid-auto-rows: 1fr;
+      align-items: center;
+    }
+  }
+  .appearance-chip {
+    height: auto;
+    aspect-ratio: 4 / 5;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .appearance-paper:hover:not([data-checked]) {

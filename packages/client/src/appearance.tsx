@@ -1,5 +1,6 @@
-// Settings -> 外观: a specimen folded into its day and night halves over the five papers it can be printed on, then the
-// device's mode and the reading typography. The specimen is set in the picks themselves, so it is the whole preview.
+// Settings -> 外观: a specimen folded into its day and night halves, and beside it (under it, on a narrow page) the five
+// papers it can be printed on, the device's mode and the reading typography. The specimen is set in the picks themselves,
+// so it is the whole preview; its frame holds still, and larger prose runs under the paper's foot.
 import {
   type AppearancePrefs,
   BUILTIN_THEMES,
@@ -49,12 +50,14 @@ const Half = (props: { caption: string; colors: DerivedPolarity; prefs: Appearan
     <span class="appearance-caption" style={{ color: props.colors.ink3 }}>
       {props.caption}
     </span>
-    <p>{t("appearance.sampleZh")}</p>
-    <p>
-      {t("appearance.sampleEnLead")} <span style={{ color: props.colors.brand }}>{t("appearance.sampleEnAccent")}</span>
-      .
-    </p>
-    <p style={{ color: props.colors.ink2 }}>{t("appearance.sampleSaid")}</p>
+    <div class="appearance-prose">
+      <p>{t("appearance.sampleZh")}</p>
+      <p>
+        {t("appearance.sampleEnLead")}{" "}
+        <span style={{ color: props.colors.brand }}>{t("appearance.sampleEnAccent")}</span>.
+      </p>
+      <p style={{ color: props.colors.ink2 }}>{t("appearance.sampleSaid")}</p>
+    </div>
   </div>
 )
 
@@ -117,11 +120,11 @@ export const Appearance = () => {
       </header>
       <div class="detail-scroll scroller">
         <div class="appearance-stage">
-          <div class="appearance-papers">
-            <figure class="appearance-specimen" aria-label={t("appearance.preview")}>
-              <Half caption={t("appearance.day")} colors={colors().day} prefs={prefs()} />
-              <Half caption={t("appearance.night")} colors={colors().night} prefs={prefs()} />
-            </figure>
+          <figure class="appearance-specimen" aria-label={t("appearance.preview")}>
+            <Half caption={t("appearance.day")} colors={colors().day} prefs={prefs()} />
+            <Half caption={t("appearance.night")} colors={colors().night} prefs={prefs()} />
+          </figure>
+          <div class="appearance-console">
             <RadioGroup<PresetKey>
               class="appearance-swatches"
               aria-label={t("appearance.paper")}
@@ -130,52 +133,51 @@ export const Appearance = () => {
             >
               <For each={PRESET_KEYS}>{(key) => <Paper preset={key} />}</For>
             </RadioGroup>
-          </div>
-
-          <div class="general-group">
-            <div class="general-pref-row">
-              <div class="general-pref-line">
-                <span class="text-body font-medium text-ink">{t("appearance.mode")}</span>
-                <Segment<Mode>
-                  label={t("appearance.mode")}
-                  value={modePick()}
-                  options={[
-                    { value: "system", label: t("appearance.modeSystem") },
-                    { value: "light", label: t("appearance.modeLight") },
-                    { value: "dark", label: t("appearance.modeDark") },
-                  ]}
-                  onPick={chooseMode}
-                />
+            <div class="general-group">
+              <div class="general-pref-row">
+                <div class="general-pref-line">
+                  <span class="text-body font-medium text-ink">{t("appearance.mode")}</span>
+                  <Segment<Mode>
+                    label={t("appearance.mode")}
+                    value={modePick()}
+                    options={[
+                      { value: "system", label: t("appearance.modeSystem") },
+                      { value: "light", label: t("appearance.modeLight") },
+                      { value: "dark", label: t("appearance.modeDark") },
+                    ]}
+                    onPick={chooseMode}
+                  />
+                </div>
               </div>
-            </div>
-            <div class="general-pref-row">
-              <div class="general-pref-line">
-                <span class="text-body font-medium text-ink">{t("appearance.fontProse")}</span>
-                <Segment<ProseFont>
-                  label={t("appearance.fontProse")}
-                  value={prefs().fontProse}
-                  options={[
-                    { value: "sans", label: t("appearance.fontSans") },
-                    { value: "serif", label: t("appearance.fontSerif") },
-                  ]}
-                  onPick={(fontProse) => set({ fontProse })}
-                />
+              <div class="general-pref-row">
+                <div class="general-pref-line">
+                  <span class="text-body font-medium text-ink">{t("appearance.fontProse")}</span>
+                  <Segment<ProseFont>
+                    label={t("appearance.fontProse")}
+                    value={prefs().fontProse}
+                    options={[
+                      { value: "sans", label: t("appearance.fontSans") },
+                      { value: "serif", label: t("appearance.fontSerif") },
+                    ]}
+                    onPick={(fontProse) => set({ fontProse })}
+                  />
+                </div>
               </div>
+              <Measure
+                label={t("appearance.proseSize")}
+                range={PROSE_SIZE}
+                value={prefs().proseSize}
+                text={(v) => `${v}px`}
+                onPick={(proseSize) => set({ proseSize })}
+              />
+              <Measure
+                label={t("appearance.proseLeading")}
+                range={PROSE_LEADING}
+                value={prefs().proseLeading}
+                text={(v) => v.toFixed(2)}
+                onPick={(proseLeading) => set({ proseLeading })}
+              />
             </div>
-            <Measure
-              label={t("appearance.proseSize")}
-              range={PROSE_SIZE}
-              value={prefs().proseSize}
-              text={(v) => `${v}px`}
-              onPick={(proseSize) => set({ proseSize })}
-            />
-            <Measure
-              label={t("appearance.proseLeading")}
-              range={PROSE_LEADING}
-              value={prefs().proseLeading}
-              text={(v) => v.toFixed(2)}
-              onPick={(proseLeading) => set({ proseLeading })}
-            />
           </div>
         </div>
       </div>
