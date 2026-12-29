@@ -64,7 +64,7 @@
   flex-direction: column;
   flex: none;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding-block: var(--space-3);
   background: var(--surface-2);
 }
 .wmount-row {
@@ -109,23 +109,9 @@
     resize: none;
     outline: none;
     overflow-wrap: anywhere;
-    mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent);
   }
 }
 
-.mfield {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  > span {
-    font-size: var(--text-footnote);
-    color: var(--ink-3);
-  }
-  .code {
-    font-size: var(--text-footnote);
-  }
-}
 .mpair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
@@ -150,6 +136,7 @@
   border-radius: var(--radius);
   color: var(--ink-2);
   font-size: var(--text-body);
+  font-weight: 500;
   cursor: default;
   outline: none;
   transition:
@@ -165,7 +152,6 @@
   &[aria-selected="true"] {
     background: var(--alpha-1);
     color: var(--ink);
-    font-weight: 600;
     .writing-pick-check {
       opacity: 1;
     }
@@ -315,7 +301,11 @@
 
 /* Outputs column */
 .wprod-row {
-  transition: box-shadow var(--dur-2) var(--ease);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  transition:
+    background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
   .switch {
     position: relative;
     z-index: 1;
@@ -327,20 +317,6 @@
 .wprod-title {
   transition: color var(--dur-2) var(--ease);
 }
-.wprod-dot {
-  width: 6px;
-  height: 6px;
-  padding: 0;
-  border-radius: var(--radius-pill);
-  background: var(--alpha-2);
-  transition:
-    width var(--dur-2) var(--ease),
-    background var(--dur-2) var(--ease);
-  &[aria-selected="true"] {
-    width: 16px;
-    background: var(--primary);
-  }
-}
 
 @media (hover: hover) and (pointer: fine) {
   :is(.wtabs button, .sw-rail-item:not(:disabled), .sw-preview-btn):hover {
@@ -349,15 +325,18 @@
   .policy-stage:is([data-from="unmet"], [data-from="unasked"]):hover {
     opacity: 0.9;
   }
-  .wmount .name-chip {
-    height: 28px;
-  }
   :is(.pack-badge:not(:disabled), .writing-pick[aria-selected="true"]):hover {
     background: var(--alpha-2);
   }
   .writing-pick:hover {
     background: var(--ghost-hover);
     color: var(--ink);
+  }
+  .wprod-row:hover {
+    background: var(--surface-3);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
   }
   .wprod-row .edit-product:hover .wprod-title {
     color: var(--primary);

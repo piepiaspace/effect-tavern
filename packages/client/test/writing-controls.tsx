@@ -387,7 +387,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         (n) => n.querySelector(".wprod-title")?.textContent === name,
       )!
     const checked = (name: string) => rowOf(name).querySelector("[role=switch]")?.getAttribute("aria-checked")
-    const count = () => host.querySelector(".woutputs-title .tag")?.textContent
+    const count = () => host.querySelector(".woutputs-title span")?.textContent
     const locked = () =>
       [...host.querySelectorAll(":disabled")].filter((n) => !n.closest(".wprod-pager")).map((n) => n.outerHTML)
     // Every geometry read of a palette pill: the rails re-measure only for a new active entry or entry order.

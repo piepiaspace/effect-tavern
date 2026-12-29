@@ -1,10 +1,10 @@
 import { turnSearch } from "./turn-search.ts"
 // One archive for a card’s stories or free chats. The two share selection, search, favorites and actions.
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { Segment } from "./controls.tsx"
+import { SearchField, Segment } from "./controls.tsx"
 import { read } from "./bridge.ts"
 import type { DialogHandle } from "./controls.tsx"
-import { Check, Clue, Edit, Export, Star, StarFill, Trash } from "./icons.tsx"
+import { Check, Edit, Export, Star, StarFill, Trash } from "./icons.tsx"
 import { Sheet } from "./sheet.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
 import { activeOf, tabs, focusCard } from "./tab-state.ts"
@@ -79,7 +79,6 @@ export const Manager = (props: {
         }
       })
   }
-  let search!: HTMLInputElement
   // the search: the title at once, the turns from the server after a pause in the typing; an answer to an older
   // query than the one typed is dropped
   const { run, cancel: cancelSearch } = turnSearch(() => notify.error(t("common.loadFailed")))
@@ -168,17 +167,14 @@ export const Manager = (props: {
         data-selecting={selecting() ? "" : undefined}
       >
         <div class="flex-none flex items-center gap-2">
-          <div class="input-box sm flex-1 min-w-0">
-            <Clue aria-hidden="true" />
-            <input
-              type="search"
-              enterkeyhint="search"
-              ref={(el) => (search = el)}
-              placeholder={props.chats ? t("chat.search") : t("manager.searchPlaceholder")}
-              aria-label={props.chats ? t("chat.search") : t("manager.searchLabel")}
-              onInput={(e) => ask(e.currentTarget.value)}
-            />
-          </div>
+          <SearchField
+            class="input-box sm flex-1 min-w-0"
+            layered
+            value={q()}
+            onInput={ask}
+            placeholder={props.chats ? t("chat.search") : t("manager.searchPlaceholder")}
+            label={props.chats ? t("chat.search") : t("manager.searchLabel")}
+          />
           <Segment
             label={props.chats ? t("chat.filter") : t("manager.filterLabel")}
             value={filter()}
@@ -384,7 +380,7 @@ export const Manager = (props: {
                       : t("manager.noStories")}
               </span>
               <Show when={q().trim()}>
-                <button type="button" class="btn sm" onClick={() => ((search.value = ""), ask(""))}>
+                <button type="button" class="btn sm" onClick={() => ask("")}>
                   {t("manager.clearSearch")}
                 </button>
               </Show>

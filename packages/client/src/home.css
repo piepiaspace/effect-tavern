@@ -454,7 +454,7 @@
   box-shadow: var(--shadow-1);
   transition:
     background var(--dur-2) var(--ease),
-    box-shadow var(--dur-3) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
   &:active {
     scale: 0.985;
@@ -527,7 +527,9 @@
   }
   .home-card:hover {
     background: var(--surface-3);
-    box-shadow: var(--shadow-2);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
     .home-card-icon {
       background: var(--alpha-2);
       color: var(--ink);

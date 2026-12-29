@@ -402,9 +402,9 @@
       height: 36px;
       border-radius: 0;
       color: var(--ink-3);
+      font-weight: 500;
       &[aria-selected="true"] {
         color: var(--ink);
-        font-weight: 600;
         box-shadow: inset 0 -1.5px 0 var(--ink);
       }
     }

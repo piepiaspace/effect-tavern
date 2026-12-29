@@ -85,7 +85,7 @@ export function OutputsSection(props: {
       >
         <div class="woutputs-title flex items-center gap-2 min-w-0">
           <h3>{t("packs.tabProducts")}</h3>
-          <span class="tag tabular-nums">
+          <span class="text-footnote text-ink-3 tabular-nums">
             {activeCount()} / {products.length}
           </span>
         </div>
@@ -132,7 +132,7 @@ export function OutputsSection(props: {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")
                         return (
                           <div
-                            class="wprod-row relative flex flex-none items-center h-24 gap-3 py-3 px-4 rounded-card bg-surface-2 shadow-1 transition-[background-color,box-shadow] duration-200 hover:bg-surface-3 hover:shadow-2"
+                            class="wprod-row relative flex flex-none items-center h-24 gap-3 py-3 px-4 rounded-card"
                             data-off={props.on(p()) ? undefined : "true"}
                           >
                             <Button
@@ -181,7 +181,7 @@ export function OutputsSection(props: {
                     <For each={pages()} keyed={(n) => n}>
                       {(n) => (
                         <CarouselIndicator
-                          class="wprod-dot"
+                          class="page-dot"
                           page={n() + 1}
                           aria-label={t("writing.pageStatus", { page: n() + 1, total: pages().length })}
                         />
@@ -213,7 +213,7 @@ export function OutputsSection(props: {
               </div>
               <div class="modal-foot">
                 <Button
-                  class="btn sm"
+                  class="btn"
                   onClick={() => {
                     details.close()
                     const { from, id } = p()

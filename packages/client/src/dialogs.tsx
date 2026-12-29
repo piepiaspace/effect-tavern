@@ -8,8 +8,8 @@ import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, createSignal, flush, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
-import { ask, dialogHandle, Prompt } from "./controls.tsx"
-import { Check, Close, Clue, Refresh } from "./icons.tsx"
+import { ask, dialogHandle, Prompt, SearchField, TextInput } from "./controls.tsx"
+import { Check, Close, Refresh } from "./icons.tsx"
 import { Tip } from "./tooltip.tsx"
 import { Manager } from "./manager.tsx"
 import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.ts"
@@ -245,8 +245,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     <>
       <Prompt controller={rename} title={renaming()?.kind === "chat" ? t("chat.rename") : t("side.renameStory")}>
         <form method="dialog" onSubmit={commitRename}>
-          <input
-            class="field"
+          <TextInput
             enterkeyhint="done"
             value={renaming()?.title ?? ""}
             ref={(el) => {
@@ -340,8 +339,8 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                         </button>
                       }
                     >
-                      <input
-                        class="field min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-prose"
+                      <TextInput
+                        class="min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-prose"
                         enterkeyhint="done"
                         defaultValue={row()[0]} // read when Enter takes it; the row can be redrawn meanwhile
                         size={Math.max(row()[0].length + 2, 4)}
@@ -395,33 +394,30 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
       >
         <Show when={enabled()}>
           <div class={`picker ${sheetBody}`} ref={(el) => (pickerBox = el)}>
-            <div class="input-box sm">
-              <Clue aria-hidden="true" />
-              <input
-                type="search"
-                enterkeyhint="search"
-                placeholder={t("side.searchPersonas")}
-                aria-label={t("side.searchPersonasLabel")}
-                onInput={(e) => setQ(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.isComposing || e.keyCode === 229) return
-                  if (e.key === "ArrowDown") {
-                    const first = pickerBox?.querySelector<HTMLElement>('[role="option"]')
-                    if (first) {
-                      e.preventDefault()
-                      first.focus()
-                    }
-                  } else if (e.key === "Enter") {
-                    const choice = topPersonaChoice()
-                    if (choice !== null) {
-                      e.preventDefault()
-                      picker.close()
-                      pick(pickOf(choice))
-                    }
+            <SearchField
+              class="input-box sm"
+              layered
+              value={q()}
+              onInput={setQ}
+              placeholder={t("side.searchPersonas")}
+              label={t("side.searchPersonasLabel")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  const first = pickerBox?.querySelector<HTMLElement>('[role="option"]')
+                  if (first) {
+                    e.preventDefault()
+                    first.focus()
                   }
-                }}
-              />
-            </div>
+                } else if (e.key === "Enter") {
+                  const choice = topPersonaChoice()
+                  if (choice !== null) {
+                    e.preventDefault()
+                    picker.close()
+                    pick(pickOf(choice))
+                  }
+                }
+              }}
+            />
             <Show
               when={showFollow() || showNone() || hits().length}
               fallback={

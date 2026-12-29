@@ -7,7 +7,7 @@ import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import {
@@ -318,8 +318,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
               }}
             >
               <div class="modal-body">
-                <div class="mfield">
-                  <span>{t("packs.kind")}</span>
+                <Field label={t("packs.kind")}>
                   <Show
                     when={d().wired}
                     fallback={
@@ -341,9 +340,8 @@ export const ProductsTab = (props: ProductsTabProps) => {
                       </div>
                     )}
                   </Show>
-                </div>
-                <div class="mfield">
-                  <label for="product-label">{t("writing.name")}</label>
+                </Field>
+                <Field label={t("writing.name")} for="product-label">
                   <Input
                     id="product-label"
                     class="field"
@@ -353,9 +351,8 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     value={d().label}
                     onValueChange={(label) => setEditing({ ...d(), label })}
                   />
-                </div>
-                <div class="mfield">
-                  <span>{t("packs.trigger")}</span>
+                </Field>
+                <Field label={t("packs.trigger")}>
                   <Segment
                     full
                     label={t("packs.trigger")}
@@ -363,10 +360,9 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     options={triggerOptions()}
                     onPick={(mode) => setEditing({ ...d(), mode })}
                   />
-                </div>
+                </Field>
                 <Show when={d().mode === "auto"}>
-                  <div class="mfield">
-                    <label for="product-judge">{t("packs.judge")}</label>
+                  <Field label={t("packs.judge")} for="product-judge">
                     <Input
                       id="product-judge"
                       class="field"
@@ -376,10 +372,9 @@ export const ProductsTab = (props: ProductsTabProps) => {
                       value={d().judge ?? ""}
                       onValueChange={(judge) => setEditing({ ...d(), judge })}
                     />
-                  </div>
+                  </Field>
                 </Show>
-                <div class="mfield">
-                  <label for="product-prompt">{t("packs.prompt")}</label>
+                <Field label={t("packs.prompt")} for="product-prompt">
                   <div class="field-well polish-judge-well">
                     <Textarea
                       id="product-prompt"
@@ -390,43 +385,46 @@ export const ProductsTab = (props: ProductsTabProps) => {
                       onValueChange={(text) => setEditing({ ...d(), text })}
                     />
                   </div>
-                </div>
+                </Field>
                 <Show when={d().source?.kind === d().kind && d().source}>
                   {(source) => <SourceField label={t("packs.wiring")} text={source().text} />}
                 </Show>
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn self-start" role="alert">
+                    <p class="warn" role="alert">
                       {msg().text()}
                     </p>
                   )}
                 </Show>
               </div>
-              <div class="modal-foot">
-                <Show when={!d().isNew && !d().wired?.bound}>
-                  <Button
-                    class="btn sm ghost danger"
-                    disabled={saving()}
-                    onClick={() => {
-                      const item = d()
-                      const run = () => void removeEditing(item)
-                      ask(
-                        t("common.confirmDeleteItem", { name: item.label.trim() || editName || t("prompts.untitled") }),
-                        run,
-                      )
-                    }}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                </Show>
-                <span class="spacer" />
-                <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" class="btn sm primary" disabled={saving() || !canSaveProduct(d())}>
+              <DialogFoot
+                held={saving()}
+                onCancel={() => dlg.close()}
+                start={
+                  <Show when={!d().isNew && !d().wired?.bound}>
+                    <Button
+                      class="btn ghost danger"
+                      disabled={saving()}
+                      onClick={() => {
+                        const item = d()
+                        const run = () => void removeEditing(item)
+                        ask(
+                          t("common.confirmDeleteItem", {
+                            name: item.label.trim() || editName || t("prompts.untitled"),
+                          }),
+                          run,
+                        )
+                      }}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </Show>
+                }
+              >
+                <Button type="submit" class="btn primary" disabled={saving() || !canSaveProduct(d())}>
                   {t("common.save")}
                 </Button>
-              </div>
+              </DialogFoot>
             </form>
           )}
         </Show>

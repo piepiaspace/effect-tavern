@@ -9,10 +9,10 @@ import {
   CarouselPrevious,
   CarouselViewport,
 } from "@ui-sdk/solid/carousel"
-import { type DialogHandle, Modal } from "./controls.tsx"
+import { type DialogHandle, Field, Manuscript, Modal, SearchField } from "./controls.tsx"
 import { WorkshopRow } from "./workshop-fields.tsx"
 import { t } from "./i18n.ts"
-import { Clue, Next, Plus, Prev } from "./icons.tsx"
+import { Next, Plus, Prev } from "./icons.tsx"
 import { leaveInput } from "./layer-tabs.tsx"
 import { lead } from "./manifest.ts"
 import type { Opening } from "./manuscript.ts"
@@ -105,30 +105,16 @@ export const WorkshopOpenings = (props: {
         </div>
         <div class="flex items-center gap-2 ml-auto min-w-0">
           <Show when={props.openings.length > 0}>
-            <label class="workshop-openings-search">
-              <Clue aria-hidden="true" />
-              <input
-                type="search"
-                enterkeyhint="search"
-                placeholder={t("card.searchOpenings")}
-                aria-label={t("card.searchOpenings")}
-                value={query()}
-                onInput={(e) => {
-                  setQuery(e.currentTarget.value)
-                  setPage(1)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return
-                  e.preventDefault()
-                  if (query()) {
-                    setQuery("")
-                    setPage(1)
-                  } else {
-                    e.currentTarget.blur()
-                  }
-                }}
-              />
-            </label>
+            <SearchField
+              class="input-box sm flex-[0_1_13rem] min-w-[7.5rem]"
+              value={query()}
+              onInput={(v) => {
+                setQuery(v)
+                setPage(1)
+              }}
+              placeholder={t("card.searchOpenings")}
+              label={t("card.searchOpenings")}
+            />
           </Show>
           <button type="button" class="icon sm" aria-label={t("workshop.addOpening")} onClick={handleAdd}>
             <Plus />
@@ -204,7 +190,7 @@ export const WorkshopOpenings = (props: {
                       <For each={pages()} keyed={(n) => n}>
                         {(n) => (
                           <CarouselIndicator
-                            class="workshop-openings-dot"
+                            class="page-dot"
                             page={n() + 1}
                             aria-label={t("writing.pageStatus", { page: n() + 1, total: pages().length })}
                           />
@@ -235,7 +221,16 @@ export const OpeningEditor = (props: {
   onInput: (key: number, part: "title" | "note" | "text", value: string) => void
   onClose: () => void
 }) => {
-  const label = "pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote"
+  const words = (o: () => Opening) => (
+    <Manuscript
+      fit
+      id="workshop-opening-text"
+      aria-label={t("workshop.openingText")}
+      placeholder={t("workshop.openingText")}
+      value={o().text}
+      onInput={(ev) => props.onInput(o().key, "text", ev.currentTarget.value)}
+    />
+  )
   return (
     <Modal
       title={t("workshop.openings")}
@@ -260,30 +255,21 @@ export const OpeningEditor = (props: {
     >
       <Show when={props.opening}>
         {(o) => (
-          <div class="flex flex-1 min-h-0 flex-col">
-            <Show when={o().note !== undefined}>
-              <label class={label} for="workshop-opening-note">
-                {t("workshop.openingNote")}
-              </label>
-              <textarea
-                id="workshop-opening-note"
-                class="well-full"
-                aria-label={t("workshop.openingNote")}
-                value={o().note}
-                onInput={(ev) => props.onInput(o().key, "note", ev.currentTarget.value)}
-              />
-              <label class={label} for="workshop-opening-text">
-                {t("workshop.openingText")}
-              </label>
+          <div class="workshop-writing">
+            <Show when={o().note !== undefined} fallback={words(o)}>
+              <Field label={t("workshop.openingNote")} for="workshop-opening-note">
+                <Manuscript
+                  fit
+                  id="workshop-opening-note"
+                  aria-label={t("workshop.openingNote")}
+                  value={o().note ?? ""}
+                  onInput={(ev) => props.onInput(o().key, "note", ev.currentTarget.value)}
+                />
+              </Field>
+              <Field label={t("workshop.openingText")} for="workshop-opening-text">
+                {words(o)}
+              </Field>
             </Show>
-            <textarea
-              id="workshop-opening-text"
-              class="well-full"
-              aria-label={t("workshop.openingText")}
-              placeholder={t("workshop.openingText")}
-              value={o().text}
-              onInput={(ev) => props.onInput(o().key, "text", ev.currentTarget.value)}
-            />
           </div>
         )}
       </Show>

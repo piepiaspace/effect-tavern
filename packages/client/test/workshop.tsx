@@ -378,7 +378,7 @@ const run = async () => {
     `opening saved with its title: ${JSON.stringify(last().greetings)}`,
   )
   check(blocks("openings")[0]?.innerText.includes("第一夜 · 暴风雪封馆"), "the opening's row is named by its title")
-  await press("01第一夜·暴风雪封馆门开了。")
+  await press("1第一夜·暴风雪封馆门开了。")
   await type("开场标题", "")
   await press("关闭")
   await settled()
@@ -450,7 +450,7 @@ const run = async () => {
   const untouched = saves.length
   await settled()
   check(saves.length === untouched, "opening a card saves nothing")
-  await press("01从雨里写起。")
+  await press("1从雨里写起。")
   check(fields("开场指令")[0]?.value === "从雨里写起。", "note-only opening shows its direction")
   await type("开场指令", "从雪里写起。")
   await press("关闭")

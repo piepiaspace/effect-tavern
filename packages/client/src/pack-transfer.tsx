@@ -6,7 +6,7 @@ import { type JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { PackItems, PackTransferSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { blurField, dialogHandle, Menu, Modal } from "./controls.tsx"
+import { blurField, dialogHandle, DialogFoot, Field, Menu, Modal } from "./controls.tsx"
 import { Change, Copy, Export, Import, More } from "./icons.tsx"
 import { t, type Key, type Words, words } from "./i18n.ts"
 import type { PackNotice } from "./pack-workbench.tsx"
@@ -110,7 +110,7 @@ export const PackImport = (props: {
   return (
     <>
       <Button
-        class="btn sm"
+        class="btn"
         onClick={() => {
           blurField()
           input.click()
@@ -130,28 +130,36 @@ export const PackImport = (props: {
         }}
       />
       <Show when={fileError()}>
-        <span class="tag warn" role="alert">
+        <p class="warn order-first basis-full" role="alert">
           {t("packs.invalidFile")}
-        </span>
+        </p>
       </Show>
       <Modal controller={modal} title={t("writing.import")}>
         <div class="modal-body">
-          <Menu
-            value={target()}
-            label={t("packs.destination")}
-            onPick={setTarget}
-            options={[
-              { value: "", label: t("packs.newPack") },
-              ...props.packs.map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") })),
-            ]}
-          />
-          <Show when={error()}>{(why) => <p role="alert">{why().text()}</p>}</Show>
+          <Field label={t("packs.destination")}>
+            <Menu
+              value={target()}
+              label={t("packs.destination")}
+              onPick={setTarget}
+              options={[
+                { value: "", label: t("packs.newPack") },
+                ...props.packs.map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") })),
+              ]}
+            />
+          </Field>
+          <Show when={error()}>
+            {(why) => (
+              <p class="warn" role="alert">
+                {why().text()}
+              </p>
+            )}
+          </Show>
         </div>
-        <div class="modal-foot">
-          <Button class="btn" aria-label={t("packs.confirmImport")} onClick={apply}>
+        <DialogFoot onCancel={() => modal.close()}>
+          <Button class="btn primary" aria-label={t("packs.confirmImport")} onClick={apply}>
             {t("writing.import")}
           </Button>
-        </div>
+        </DialogFoot>
       </Modal>
     </>
   )

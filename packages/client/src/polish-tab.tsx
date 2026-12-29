@@ -18,7 +18,7 @@ import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, blurField, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t, words } from "./i18n.ts"
 import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
@@ -611,8 +611,7 @@ export const PolishTab = (props: {
             >
               <div class="modal-body">
                 <Show when={cur().isNew}>
-                  <div class="mfield">
-                    <span>{t("polish.ruleType")}</span>
+                  <Field label={t("polish.ruleType")}>
                     <Segment
                       full
                       label={t("polish.ruleType")}
@@ -620,7 +619,7 @@ export const PolishTab = (props: {
                       options={kindOptions()}
                       onPick={(v) => switchNewKind(v)}
                     />
-                  </div>
+                  </Field>
                 </Show>
 
                 <Show
@@ -633,8 +632,7 @@ export const PolishTab = (props: {
                     }
                     return (
                       <>
-                        <div class="mfield">
-                          <label for="polish-label">{t("polish.ruleLabel")}</label>
+                        <Field label={t("polish.ruleLabel")} for="polish-label">
                           <Input
                             id="polish-label"
                             ref={(el) => (labelInput = el)}
@@ -644,9 +642,8 @@ export const PolishTab = (props: {
                             value={lexCur().label}
                             onValueChange={(v) => patch({ label: v })}
                           />
-                        </div>
-                        <div class="mfield">
-                          <label for="polish-pattern">{t("writing.pattern")}</label>
+                        </Field>
+                        <Field label={t("writing.pattern")} for="polish-pattern">
                           <Input
                             id="polish-pattern"
                             ref={(el) => (patternInput = el)}
@@ -660,10 +657,9 @@ export const PolishTab = (props: {
                             value={lexCur().pattern}
                             onValueChange={(v) => patch({ pattern: v })}
                           />
-                        </div>
+                        </Field>
 
-                        <div class="mfield">
-                          <span>{t("polish.tagLabel")}</span>
+                        <Field label={t("polish.tagLabel")}>
                           <Segment<PolishTag>
                             full
                             label={t("polish.tagLabel")}
@@ -679,11 +675,10 @@ export const PolishTab = (props: {
                               })
                             }
                           />
-                        </div>
+                        </Field>
 
                         <Show when={lexCur().tag === "density"}>
-                          <div class="mfield">
-                            <label for="polish-max">{t("polish.maxLabel")}</label>
+                          <Field label={t("polish.maxLabel")} for="polish-max">
                             <div class="flex items-center gap-2">
                               <Input
                                 id="polish-max"
@@ -698,7 +693,7 @@ export const PolishTab = (props: {
                               />
                               <span class="text-footnote text-ink-3">{t("polish.maxUnit")}</span>
                             </div>
-                          </div>
+                          </Field>
                         </Show>
 
                         <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="flex flex-col gap-2">
@@ -741,8 +736,7 @@ export const PolishTab = (props: {
                     }
                     return (
                       <>
-                        <div class="mfield">
-                          <label for="polish-judge-label">{t("polish.judgeLabel")}</label>
+                        <Field label={t("polish.judgeLabel")} for="polish-judge-label">
                           <Input
                             id="polish-judge-label"
                             ref={(el) => (judgeLabelInput = el)}
@@ -754,10 +748,9 @@ export const PolishTab = (props: {
                             value={jCur().label}
                             onValueChange={(v) => patch({ label: v })}
                           />
-                        </div>
+                        </Field>
 
-                        <div class="mfield">
-                          <span>{t("polish.judgeScope")}</span>
+                        <Field label={t("polish.judgeScope")}>
                           <Segment
                             full
                             label={t("polish.judgeScope")}
@@ -765,10 +758,9 @@ export const PolishTab = (props: {
                             options={scopeOptions()}
                             onPick={(v) => patch({ scope: v })}
                           />
-                        </div>
+                        </Field>
 
-                        <div class="mfield">
-                          <label for="polish-judge-criteria">{t("polish.judgeCriteria")}</label>
+                        <Field label={t("polish.judgeCriteria")} for="polish-judge-criteria">
                           <div class="field-well polish-judge-well">
                             <Textarea
                               id="polish-judge-criteria"
@@ -783,7 +775,7 @@ export const PolishTab = (props: {
                               onValueChange={(v) => patch({ judge: v })}
                             />
                           </div>
-                        </div>
+                        </Field>
                       </>
                     )
                   }}
@@ -791,37 +783,38 @@ export const PolishTab = (props: {
 
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn self-start" role="alert">
+                    <p class="warn" role="alert">
                       {msg().text()}
                     </p>
                   )}
                 </Show>
               </div>
 
-              <div class="modal-foot">
-                <Show when={!cur().isNew}>
-                  <Button
-                    class="btn sm ghost danger"
-                    disabled={saving()}
-                    onClick={() => {
-                      const c = cur()
-                      const name =
-                        c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label.trim() || t("polish.judgeLabel")
-                      const run = () => void removeEditing(c)
-                      ask(t("common.confirmDeleteItem", { name }), run)
-                    }}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                </Show>
-                <span class="spacer" />
-                <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" class="btn sm primary" disabled={saving()}>
+              <DialogFoot
+                held={saving()}
+                onCancel={() => dlg.close()}
+                start={
+                  <Show when={!cur().isNew}>
+                    <Button
+                      class="btn ghost danger"
+                      disabled={saving()}
+                      onClick={() => {
+                        const c = cur()
+                        const name =
+                          c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label.trim() || t("polish.judgeLabel")
+                        const run = () => void removeEditing(c)
+                        ask(t("common.confirmDeleteItem", { name }), run)
+                      }}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </Show>
+                }
+              >
+                <Button type="submit" class="btn primary" disabled={saving()}>
                   {t("common.save")}
                 </Button>
-              </div>
+              </DialogFoot>
             </form>
           )}
         </Show>

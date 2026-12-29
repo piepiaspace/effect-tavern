@@ -4,7 +4,7 @@ import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { ask, Modal, type Option, Segment } from "./controls.tsx"
+import { ask, DialogFoot, Field, Modal, type Option, Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
@@ -268,8 +268,7 @@ export const InputsTab = (props: {
             >
               <div class="modal-body">
                 <Show when={e().isNew}>
-                  <div class="mfield">
-                    <span>{t("polish.ruleType")}</span>
+                  <Field label={t("polish.ruleType")}>
                     <Segment
                       full
                       label={t("polish.ruleType")}
@@ -277,10 +276,9 @@ export const InputsTab = (props: {
                       options={kindOptions()}
                       onPick={switchNewKind}
                     />
-                  </div>
+                  </Field>
                 </Show>
-                <div class="mfield">
-                  <label for="input-label">{e().snippet ? t("writing.name") : t("writing.displayName")}</label>
+                <Field label={e().snippet ? t("writing.name") : t("writing.displayName")} for="input-label">
                   <Input
                     id="input-label"
                     class="field"
@@ -291,10 +289,9 @@ export const InputsTab = (props: {
                     value={e().draft.label}
                     onValueChange={(label) => patch({ label })}
                   />
-                </div>
+                </Field>
                 <Show when={e().snippet}>
-                  <div class="mfield">
-                    <span>{t("writing.channelLabel")}</span>
+                  <Field label={t("writing.channelLabel")}>
                     <Segment
                       full
                       label={t("writing.channelLabel")}
@@ -302,10 +299,9 @@ export const InputsTab = (props: {
                       options={channelOptions()}
                       onPick={(v) => patch({ note: v === "note" })}
                     />
-                  </div>
+                  </Field>
                 </Show>
-                <div class="mfield">
-                  <span>{t("writing.caret")}</span>
+                <Field label={t("writing.caret")}>
                   <Segment
                     full
                     label={t("writing.caretLabel")}
@@ -313,12 +309,12 @@ export const InputsTab = (props: {
                     options={caretOptions()}
                     onPick={(v) => patch({ between: v === "middle" })}
                   />
-                </div>
+                </Field>
                 <div class="mpair">
-                  <div class="mfield">
-                    <label for="input-before">
-                      {e().draft.between ? t("writing.beforeCaret") : t("writing.insertText")}
-                    </label>
+                  <Field
+                    label={e().draft.between ? t("writing.beforeCaret") : t("writing.insertText")}
+                    for="input-before"
+                  >
                     <Input
                       id="input-before"
                       class="field"
@@ -331,10 +327,9 @@ export const InputsTab = (props: {
                       value={e().draft.text}
                       onValueChange={(text) => patch({ text })}
                     />
-                  </div>
+                  </Field>
                   <Show when={e().draft.between}>
-                    <div class="mfield">
-                      <label for="input-after">{t("writing.afterCaret")}</label>
+                    <Field label={t("writing.afterCaret")} for="input-after">
                       <Input
                         id="input-after"
                         class="field"
@@ -347,44 +342,45 @@ export const InputsTab = (props: {
                         value={e().draft.after}
                         onValueChange={(after) => patch({ after })}
                       />
-                    </div>
+                    </Field>
                   </Show>
                 </div>
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn self-start" role="alert">
+                    <p class="warn" role="alert">
                       {msg().text()}
                     </p>
                   )}
                 </Show>
               </div>
-              <div class="modal-foot">
-                <Show when={!e().isNew}>
-                  <Button
-                    class="btn sm ghost danger"
-                    disabled={saving()}
-                    onClick={() => {
-                      const item = e()
-                      const run = () => void removeEditing(item)
-                      ask(
-                        t("common.confirmDeleteItem", {
-                          name: item.draft.label.trim() || item.draft.text.trim() || t("prompts.untitled"),
-                        }),
-                        run,
-                      )
-                    }}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                </Show>
-                <span class="spacer" />
-                <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" class="btn sm primary" disabled={saving() || !made()}>
+              <DialogFoot
+                held={saving()}
+                onCancel={() => dlg.close()}
+                start={
+                  <Show when={!e().isNew}>
+                    <Button
+                      class="btn ghost danger"
+                      disabled={saving()}
+                      onClick={() => {
+                        const item = e()
+                        const run = () => void removeEditing(item)
+                        ask(
+                          t("common.confirmDeleteItem", {
+                            name: item.draft.label.trim() || item.draft.text.trim() || t("prompts.untitled"),
+                          }),
+                          run,
+                        )
+                      }}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </Show>
+                }
+              >
+                <Button type="submit" class="btn primary" disabled={saving() || !made()}>
                   {t("common.save")}
                 </Button>
-              </div>
+              </DialogFoot>
             </form>
           )}
         </Show>
