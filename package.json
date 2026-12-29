@@ -7,11 +7,11 @@
       "packages/*"
     ],
     "catalog": {
-      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
-      "vite-plus": "1.11.1",
+      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+      "vite-plus": "1.12.0",
       "vitest": "5.1.2",
       "@effect/vitest": "4.2.2",
-      "typescript": "7.1.1-rc"
+      "typescript": "7.1.2"
     }
   },
   "scripts": {
@@ -30,11 +30,11 @@
     "docs:check": "cd site && bunx --bun nimbus-docs check && bun --bun run typecheck && bun --bun run build && bunx --bun nimbus-docs check && bun --bun run check:rendered"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.79.0",
-    "@oxlint/plugins": "1.98.0",
+    "@effect/tsgo": "0.80.0",
+    "@oxlint/plugins": "1.99.0",
     "eslint-plugin-solid": "0.20.1",
-    "knip": "^6.49.0",
-    "remark-cjk-friendly": "2.3.3",
+    "knip": "^6.57.0",
+    "remark-cjk-friendly": "2.3.5",
     "remark-gfm": "4.0.1",
     "remark-mdx": "3.1.1",
     "remark-parse": "11.0.0",
@@ -43,7 +43,7 @@
     "vite-plus": "catalog:"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
   },
   "engines": {
     "bun": ">=1.5.0"

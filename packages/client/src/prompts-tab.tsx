@@ -12,7 +12,7 @@ import {
   createSignal,
   createStore,
   For,
-  onCleanup,
+  onSettled,
   reconcile,
   Show,
   snapshot,
@@ -188,16 +188,26 @@ export const PromptsTab = (props: PromptsTabProps) => {
     },
   )
 
+  // The rows with every write so far. A read of `items` sees a write only once it is flushed, and the savers run right
+  // after the write they save, some within a flush (the editor's close, the unmount); a setter's draft is never behind.
+  const latest = () => {
+    let rows: PromptItem[] = []
+    setItems((draft) => {
+      rows = untrack(() => snapshot(draft))
+    })
+    return rows
+  }
+
   const flushSave = () => {
     clearTimer()
     if (props.source === "card") {
-      props.onChange(snapshot(items))
+      props.onChange(latest())
       return
     }
     const base = basePack
     if (!base) return
     const written = new Map<string, PromptOrigin>()
-    const toPersist = snapshot(items).map((row) =>
+    const toPersist = latest().map((row) =>
       isEmptyPrompt(row) && row.from?.kind === "entry"
         ? {
             ...row,
@@ -247,14 +257,15 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const scheduleSave = () => {
     if (props.source === "card") {
-      props.onChange(snapshot(items))
+      props.onChange(latest())
       return
     }
     clearTimer()
     saveTimer = setTimeout(flushSave, SAVE_DELAY)
   }
 
-  onCleanup(() => {
+  // a returned cleanup: onCleanup may not write
+  onSettled(() => () => {
     if (saveTimer !== undefined) flushSave()
   })
 
@@ -528,7 +539,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       })
       flushSave()
       if (activeSecId() === sec.id) {
-        const nextList = items.find((x) => x.id === itemId)?.sections ?? []
+        const nextList = latest().find((x) => x.id === itemId)?.sections ?? []
         const fallback = nextList[prevIdx] ?? nextList[prevIdx - 1] ?? null
         setActiveSecId(fallback ? fallback.id : null)
       }
