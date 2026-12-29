@@ -63,7 +63,7 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
   if (moved && (talk === null || patch.chat === undefined)) void activateChat(talk)
   registry.set(tabs, { ...s, list: s.list.map((t) => (t === was ? next : t)) })
   if (patch.story !== undefined) seen(patch.story)
-  if (typeof patch.chat === "number") seen(patch.chat)
+  for (const chat of [patch.chat, patch.beside]) if (typeof chat === "number") seen(chat)
 }
 
 /** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
@@ -311,12 +311,17 @@ interface SavedTab extends Unsent {
   beside?: unknown
   page?: unknown
   under?: unknown
-  /** What the talk beside the workshop holds, with nothing sent in it yet. */
+  /** What the workshop's own draft holds, with nothing sent in it yet. */
   aside?: Unsent
 }
 const unsentOf = (key: number): Unsent => {
   const [draft, settings] = [untrack(homeDrafts)[key], untrack(draftSettings)[key]]
   return { ...(draft && { draft }), ...(settings && { settings }) }
+}
+/** The workshop's own draft, kept while another conversation stands in its place too. */
+const asideOf = (t: Tab): Pick<SavedTab, "aside"> => {
+  const aside = unsentOf(besideDraft(t.id))
+  return t.beside === "draft" || Object.keys(aside).length ? { aside } : {}
 }
 const putBack = (key: number, { draft, settings }: Unsent): void => {
   if (draft) setHomeDraft(key, { ...emptyChatDraft, ...draft })
@@ -386,7 +391,7 @@ export const restore = (
     const beside = x.beside === "draft" ? x.beside : chats.find((c) => c.id === x.beside)?.id
     if (beside !== undefined) list.push({ ...list.pop()!, beside })
     putBack(id, x)
-    if (beside === "draft" && x.aside) putBack(besideDraft(id), x.aside)
+    if (x.aside) putBack(besideDraft(id), x.aside)
     if (i === v.active) active = id
   })
   return list.length ? { list, active: active ?? list[0].id } : null
@@ -428,7 +433,7 @@ const save = (): void => {
     page: t.page,
     ...(t.under.length ? { under: t.under } : {}),
     ...unsentOf(t.id),
-    ...(t.beside === "draft" && { aside: unsentOf(besideDraft(t.id)) }),
+    ...asideOf(t),
   }))
   keepOnDevice(KEY, JSON.stringify({ tabs: list, active: s.list.findIndex((t) => t.id === s.active) }))
 }

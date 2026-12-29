@@ -37,6 +37,13 @@ export const dropDraft = (tab: number): void => {
   registry.update(draftSettings, (m) => without(m, tab))
 }
 
+/** A draft's Run settings under another key, over what was there; its line is tab-state.ts `homeDrafts`. */
+export const moveDraftSettings = (from: number, to: number): void =>
+  registry.update(draftSettings, (m) => {
+    const { [from]: moved, ...rest } = m
+    return moved ? { ...rest, [to]: moved } : without(rest, to)
+  })
+
 export const lines = Atom.make<Readonly<Record<number, ChatDraft>>>({}).pipe(Atom.keepAlive)
 export const setLine = (id: StoryId, line: ChatDraft): void =>
   registry.update(lines, (m) => (isEmptyDraft(line) ? without(m, id) : m[id] === line ? m : { ...m, [id]: line }))

@@ -3,16 +3,18 @@
 // own; a draft's, and Home's, is the tab's (tab-state.ts `draftKeyOf`), so a line begun on Home carries into the draft.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { filled, type PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
-import { lines, queued, setDraftSettings, setLine, setQueued } from "./chat-lines.ts"
-import { agentHere, sendFirst } from "./chat-pages.ts"
+import { dropDraft, lines, moveDraftSettings, queued, setDraftSettings, setLine, setQueued } from "./chat-lines.ts"
+import { holdsDraft, onChat, sendFirst, talkHere } from "./chat-pages.ts"
 import { held, line, outgoing, revision, run, running, sendLine } from "./chat-state.ts"
+import { cards, cardTitle } from "./library.ts"
 import { type ChatDraft, draftOf, emptyChatDraft, inputOf, isEmptyDraft } from "./prompt-draft.ts"
 import { refKey } from "./prompt-refs.ts"
 import { joinTexts } from "./text-attachments.ts"
 import { activeOf, conversationOf, draftKeyOf, homeDrafts, setHomeDraft, type Tab, tabs } from "./tab-state.ts"
-import { edit } from "./tabs.ts"
+import { add, edit } from "./tabs.ts"
 import { flushDesk } from "./workshop-desk.ts"
 
 /** The conversation on the stage, and what its line is kept under while it has none. */
@@ -132,8 +134,7 @@ const followedKey = () => {
   const { chat, key } = place()
   return typeof chat === "number" ? `chat:${chat}` : `draft:${key}`
 }
-const readFollowed = (): string | undefined => {
-  const key = followedKey()
+const readFollowed = (key = followedKey()): string | undefined => {
   if (followed.has(key)) return followed.get(key)
   try {
     const all = JSON.parse(localStorage.getItem(FOLLOWED) ?? "{}") as Record<string, string>
@@ -144,8 +145,7 @@ const readFollowed = (): string | undefined => {
     return undefined
   }
 }
-const writeFollowed = (id: string | undefined): void => {
-  const key = followedKey()
+const writeFollowed = (id: string | undefined, key = followedKey()): void => {
   if (id) followed.set(key, id)
   else followed.delete(key)
   try {
@@ -180,10 +180,51 @@ export const followCard = (card: PromptRef): void => {
 }
 /** Agent beside the workshop: the conversation already there, else a draft of its own, with the card named in its box. */
 export const talkBeside = (say: { readonly card?: PromptRef } = {}): void => {
-  if (!agentHere()) edit({ beside: "draft" })
-  const { chat, key } = place()
-  if (chat === "draft") setDraftSettings(key, { mode: "agent" })
+  if (!talkHere()) draftBeside()
   if (say.card) nameCard(say.card)
+}
+/** The workshop's own draft beside it, with what was left in it; an untouched one is Agent's. */
+const draftBeside = (): void => {
+  edit({ beside: "draft" })
+  const { key } = place()
+  if (!holdsDraft(key)) setDraftSettings(key, { mode: "agent" })
+}
+/** A new conversation beside the workshop, about the card on its stage; one with nothing sent yet is new already. */
+export const newBeside = (): void => {
+  if (place().chat !== "draft") draftBeside()
+  const id = activeOf(registry.get(tabs)).card
+  const row = registry.get(cards).find((c) => c.id === id)
+  if (row) nameCard({ kind: "card", id: row.id, label: cardTitle(row) ?? row.id })
+}
+/** Another conversation beside the workshop, the tab's address as it was. What was unsent in the one left stays there. */
+export const showBeside = (id: StoryId): void => edit({ beside: id })
+
+/** A draft's first line is on its way and has no conversation yet: until it has, the draft can go nowhere. */
+export const opening = Atom.make((get) => conversationOf(activeOf(get(tabs))) === "draft" && get(running))
+/** The conversation beside the workshop on the whole stage, in this tab. A draft takes what it holds along; where the
+ *  tab's own box holds something else unsent, it goes to a tab of its own instead. */
+export const expandBeside = (): Promise<void> => {
+  const t = activeOf(registry.get(tabs))
+  const { chat, key: from } = place()
+  if (chat === null || registry.get(opening)) return Promise.resolve()
+  if (chat !== "draft" || from === t.id) return onChat(chat, { beside: undefined })
+  const line = registry.get(homeDrafts)[from]
+  const card = readFollowed(`draft:${from}`)
+  const carry = (to: number): void => {
+    if (line) setHomeDraft(to, line)
+    moveDraftSettings(from, to)
+    writeFollowed(card, `draft:${to}`)
+    writeFollowed(undefined, `draft:${from}`)
+    dropDraft(from)
+  }
+  if (!holdsDraft(t.id)) {
+    carry(t.id)
+    return onChat("draft", { beside: undefined })
+  }
+  edit({ beside: undefined })
+  const there = add("chat")
+  carry(activeOf(registry.get(tabs)).id)
+  return there
 }
 
 /** ↑ in an empty box: the line sent last on this branch, whole. */

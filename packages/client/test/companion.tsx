@@ -6,13 +6,14 @@
 // conversation's own failed turn is looked into the same way as a story's.
 import { render } from "@solidjs/web"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
-import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ModelId, ProviderId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { flush } from "solid-js"
 import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
 import { openImportCard } from "../src/cards.tsx"
 import { box as chatBox, editBox } from "../src/chat-box.ts"
 import { newChat } from "../src/chat-pages.ts"
+import { draftSettings, setDraftSettings } from "../src/chat-lines.ts"
 import { held, running } from "../src/chat-state.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
@@ -21,7 +22,7 @@ import { preloadPages } from "../src/page-chunks.ts"
 import { boot, editCard, openStory } from "../src/pages.ts"
 import { req } from "../src/route.ts"
 import { openSettings, section } from "../src/settings-navigation.ts"
-import { activeOf, page, tabs } from "../src/tab-state.ts"
+import { activeOf, draftKeyOf, page, tabs } from "../src/tab-state.ts"
 import { remove, select } from "../src/tabs.ts"
 import { log } from "../src/turn-state.ts"
 import type { Script } from "./companion-host.ts"
@@ -32,6 +33,7 @@ import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 const FERRY = CardId.make("ferry")
+const RELAYED = { provider: ProviderId.make("relay"), model: ModelId.make("ferryman") }
 const one = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)
 const all = (selector: string) => document.querySelectorAll<HTMLElement>(selector)
 const keyed = (label: string, within = "body") =>
@@ -107,6 +109,9 @@ runBrowserFixture(async ({ check, post }) => {
   /** Every write the page made, in order. */
   const writes: string[] = []
   const answers: Record<string, unknown>[] = []
+  /** The library turns the card's saves down, and how many it has. */
+  let refuseCard = false
+  let refused = 0
   const script = (next: Script) => post("/__fixture/script", { method: "POST", body: JSON.stringify(next) })
   const input = (cmd: unknown) => post("/__input", { method: "POST", body: JSON.stringify(cmd) })
   const carry = carrying(post)
@@ -154,6 +159,10 @@ runBrowserFixture(async ({ check, post }) => {
   globalThis.fetch = tracked((to, init) => {
     const path = (typeof to === "string" ? to : to instanceof URL ? to.pathname : to.url).split("?")[0]
     if (init?.method && init.method !== "GET") writes.push(`${init.method} ${path}`)
+    if (refuseCard && init?.method === "PUT" && path.endsWith("/cards/ferry/whole")) {
+      refused++
+      return Promise.resolve(Response.json({ message: "storage busy" }, { status: 503 }))
+    }
     if (path.endsWith("/answers") && typeof init?.body === "string") answers.push(JSON.parse(init.body))
     return post(to, init)
   })
@@ -654,4 +663,153 @@ runBrowserFixture(async ({ check, post }) => {
   check(lineBox().value === "" && !one(".chat-incident"), "as it was left")
   failure()!.click()
   check(await until(() => registry.get(held)?.id === bound), "asked again, the analysis already open is shown")
+  await quiet()
+
+  // ── beside the workshop another conversation is picked, or a new one begun, and the card stays where it is
+  await editCard(FERRY)
+  await quiet()
+  if (key().ariaExpanded !== "true") {
+    key().click()
+    await quiet()
+  }
+  const here = tab().id
+  const tabCount = strip().length
+  const chats = () => one(".companion-chats")
+  const rowOf = (name: string) =>
+    [...all(".companion-chats .story-row")].find((el) => el.querySelector(".name")!.textContent.trim() === name)
+  const list = async () => {
+    keyed(t("workshop.companionChats"), "#chat-page")!.click()
+    check(await until(chats), "the panel's key lists the conversations")
+    await quiet()
+  }
+  const stays = () => tab().page === "manuscript" && !place().inert && inPlace() && strip().length === tabCount
+  await list()
+  const [pop, panel] = [box(".companion-chats"), box("#chat-page")]
+  check(
+    pop.left >= panel.left && pop.right <= panel.right,
+    `the list stays over the panel, off the card: ${pop.left}–${pop.right} in ${panel.left}–${panel.right}`,
+  )
+  const listed = all(".companion-chats .story-row").length
+  check(
+    one('.companion-chats .story-row[aria-current="true"]') && listed > 1,
+    `the one beside the card is marked among them: ${listed}`,
+  )
+  type(one<HTMLInputElement>(".companion-chats input")!, "今晚有雾")
+  check(await until(() => all(".companion-chats .story-row").length < listed), "a search narrows them")
+  await quiet()
+  rowOf("今晚有雾吗？")!.click()
+  check(await until(() => registry.get(held)?.id === asking), "the one picked is read in place")
+  await quiet()
+  check(!chats() && stays(), `the list closes, the panel and the card stay: ${standing()}`)
+  check(registry.get(held)!.settings.mode !== "agent", "though it is no Agent's")
+  key().click()
+  await quiet()
+  check(place().inert, "it closes by its key as any does")
+  key().click()
+  await quiet()
+  check(stays() && registry.get(held)?.id === asking, "and opens again on the same conversation")
+
+  const begin = async () => {
+    await list()
+    keyed(t("chat.new"), ".companion-chats")!.click()
+    await until(() => tab().beside === "draft" && !chats())
+    await quiet()
+  }
+  await begin()
+  check(stays() && place().dataset.mode === "agent", `a new one is Agent's, in the same panel: ${standing()}`)
+  check(lineBox().value === "" && about().endsWith("夜渡"), `with the card in its box: ${about()}`)
+  check(await until(() => document.activeElement === lineBox()), "and the focus in it")
+  type(lineBox(), "写到一半的话")
+  editBox({ attachments: [{ name: "half.txt", mediaType: "text/plain", text: "半页" }] })
+  setDraftSettings(draftKeyOf(tab()), { model: RELAYED })
+  await quiet()
+  await list()
+  rowOf("今晚有雾吗？")!.click()
+  await until(() => registry.get(held)?.id === asking)
+  await quiet()
+  check(
+    await until(() => localStorage.getItem("tabs")?.includes("写到一半的话")),
+    "the device keeps what was begun while another conversation stands there",
+  )
+  await begin()
+  check(lineBox().value === "写到一半的话", `what was begun waits where it was left: ${lineBox().value}`)
+
+  // ── the panel's conversation on the whole stage: the card saved first, a draft with all it holds
+  const expand = () => keyed(t("workshop.expandCompanion"), "#chat-page")!
+  type(one<HTMLTextAreaElement>(".workshop-title")!, "夜渡二")
+  const before = writes.length
+  expand().click()
+  check(await until(() => tab().page === "chat"), "the draft takes the whole stage")
+  await quiet()
+  check(
+    writes.slice(before).some((w) => w.includes("/cards/ferry")),
+    `the card is saved on the way: ${writes.slice(before).join(", ")}`,
+  )
+  const settings = registry.get(draftSettings)[draftKeyOf(tab())]
+  const carried = registry.get(chatBox)
+  check(
+    tab().id === here && tab().chat === "draft" && tab().beside === undefined && strip().length === tabCount,
+    `in the same tab: ${JSON.stringify(tab())}`,
+  )
+  check(
+    lineBox().value === "写到一半的话" &&
+      carried.attachments.map((a) => a.name).join() === "half.txt" &&
+      about().endsWith("夜渡") &&
+      settings?.mode === "agent" &&
+      settings.model?.model === RELAYED.model,
+    `its words, file, card and settings came along: ${JSON.stringify([carried, settings])}`,
+  )
+  check(
+    !keyed(t("workshop.expandCompanion")) && !keyed(t("workshop.companionChats")),
+    "on the whole stage it has neither key",
+  )
+  await editCard(FERRY)
+  await quiet()
+  check(!place().inert && lineBox().value === "写到一半的话", "back in the workshop it goes along again")
+  await list()
+  rowOf("今晚有雾吗？")!.click()
+  await until(() => registry.get(held)?.id === asking)
+  await quiet()
+  // a card that could not be saved is not left
+  refuseCard = true
+  type(one<HTMLTextAreaElement>(".workshop-title")!, "夜渡三")
+  expand().click()
+  await until(() => refused > 0)
+  await quiet()
+  check(stays(), `with the card unsaved the workshop stays: ${JSON.stringify(tab())}`)
+  refuseCard = false
+  expand().click()
+  check(
+    await until(() => tab().page === "chat" && tab().chat === asking && registry.get(held)?.id === asking),
+    `saved, the conversation takes the whole stage: ${JSON.stringify(tab())}`,
+  )
+  await quiet()
+  check(place().dataset.place === "stage" && seen() && strip().length === tabCount, "in the same tab, in sight")
+
+  // ── on a narrow screen the list opens over the drawer, which stays when one is picked
+  await editCard(FERRY)
+  await input({ kind: "size", width: 390, height: 800 })
+  await until(() => place().dataset.place === "drawer")
+  await quiet()
+  key().click()
+  await quiet()
+  await list()
+  await input({ kind: "key", key: "Escape" })
+  check(await until(() => !chats()), "Escape closes the list")
+  await quiet()
+  check(!place().inert, "and not the drawer under it")
+  await begin()
+  check(!place().inert && place().dataset.mode === "agent", "a new one is begun in the drawer")
+  await list()
+  rowOf("今晚有雾吗？")!.click()
+  check(await until(() => registry.get(held)?.id === asking && !chats()), "one is picked in it")
+  await quiet()
+  check(!place().inert && tab().page === "manuscript", "and the drawer stays open on it")
+  expand().click()
+  check(
+    await until(() => tab().page === "chat" && place().dataset.place === "stage"),
+    "it leads to the whole stage too",
+  )
+  await quiet()
+  check(seen() && !place().inert, `in sight: ${standing()}`)
 })

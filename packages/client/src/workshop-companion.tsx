@@ -5,13 +5,19 @@
 import type { PromptRef } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { bindDrag, bindLayer, definePrimitive, dragThreshold } from "@ui-sdk/core"
 import { Button } from "@ui-sdk/solid/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createParts } from "@ui-sdk/solid/primitive"
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
-import { followCard, talkBeside } from "./chat-box.ts"
-import { agentHere, focusComposer } from "./chat-pages.ts"
+import { read } from "./bridge.ts"
+import { expandBeside, followCard, newBeside, opening, showBeside, talkBeside } from "./chat-box.ts"
+import { focusComposer, talkHere } from "./chat-pages.ts"
+import { held } from "./chat-state.ts"
+import { ChatList } from "./chat-workspace.tsx"
 import { t } from "./i18n.ts"
-import { Bot, Close } from "./icons.tsx"
-import { page } from "./tab-state.ts"
+import { Bot, Chats, Close, Expand } from "./icons.tsx"
+import { leaveWithGuard } from "./pages.ts"
+import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
+import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
 import { closable } from "./back.ts"
 
@@ -24,7 +30,7 @@ const [asked, setAsked] = createSignal<{ open: boolean; wide: boolean }>()
 export const chatPlace = (): "stage" | "column" | "drawer" =>
   page() !== "manuscript" ? "stage" : wide() ? "column" : "drawer"
 export const companionOpen = (): boolean => {
-  if (page() !== "manuscript" || !agentHere()) return false
+  if (page() !== "manuscript" || !talkHere()) return false
   const own = asked()
   return own?.wide === wide() ? own.open : wide()
 }
@@ -179,10 +185,21 @@ export const CompanionKey = (props: { card: PromptRef; waiting?: number }) => {
   const waiting = () => (companionOpen() ? 0 : (props.waiting ?? 0))
   const name = () =>
     [t("chat.mode.agent"), ...(waiting() ? [t("prompts.waitingCount", { n: waiting() })] : [])].join(" · ")
+  /** The conversation beside the card, once what was said in it is here to tell which cards it spoke of. */
+  const talk = () => {
+    const on = conversationOf(activeOf(tabs()))
+    return on === "draft" || held()?.id === on ? on : null
+  }
   // the same card under another title is no other card
-  const about = createMemo(() => (companionOpen() ? props.card : null), { equals: (a, b) => a?.id === b?.id })
-  createEffect(about, (card) => {
-    if (card) queueMicrotask(() => followCard(card)) // it writes the box and reads it back: after the flush it runs in
+  const about = createMemo(
+    () => {
+      const on = companionOpen() ? talk() : null
+      return on === null ? null : { card: props.card, on }
+    },
+    { equals: (a, b) => a?.card.id === b?.card.id && a?.on === b?.on },
+  )
+  createEffect(about, (now) => {
+    if (now) queueMicrotask(() => followCard(now.card)) // it writes the box and reads it back: after the flush it runs in
   })
   return (
     <Button
@@ -203,10 +220,60 @@ export const CompanionKey = (props: { card: PromptRef; waiting?: number }) => {
   )
 }
 
-export const CompanionClose = () => (
-  <Show when={chatPlace() !== "stage"}>
-    <button type="button" class="icon sm" aria-label={t("common.close")} onClick={closeCompanion}>
-      <Close />
-    </button>
-  </Show>
-)
+/** The other conversations, one of them picked or a new one begun without leaving the card. */
+const CompanionChats = () => {
+  const strip = read(tabs)
+  const [open, setOpen] = createSignal(false)
+  return (
+    <Popover presentation="auto" open={open()} onOpenChange={setOpen}>
+      <PopoverTrigger class="icon sm" aria-label={t("workshop.companionChats")} data-tip={t("workshop.companionChats")}>
+        <Chats aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        class="companion-chats"
+        aria-label={t("workshop.companionChats")}
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        alignOffset={-56}
+        collisionPadding={12}
+      >
+        <ChatList
+          on={conversationOf(activeOf(strip()))}
+          shown
+          compact
+          onPick={(id) => {
+            setOpen(false)
+            showBeside(id)
+          }}
+          onNew={() => {
+            setOpen(false)
+            newBeside()
+            if (wide()) requestAnimationFrame(focusComposer)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Its keys while it stands beside the card: the other conversations, the whole stage, away. */
+export const CompanionKeys = () => {
+  const sending = read(opening)
+  return (
+    <Show when={chatPlace() !== "stage"}>
+      <CompanionChats />
+      <Tip
+        label={t("workshop.expandCompanion")}
+        class="icon sm"
+        disabled={sending()}
+        onClick={() => leaveWithGuard(() => void expandBeside())}
+      >
+        <Expand aria-hidden="true" />
+      </Tip>
+      <button type="button" class="icon sm" aria-label={t("common.close")} onClick={closeCompanion}>
+        <Close />
+      </button>
+    </Show>
+  )
+}

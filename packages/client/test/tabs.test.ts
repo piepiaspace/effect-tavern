@@ -1,5 +1,5 @@
 import { beforeAll, test } from "vite-plus/test"
-import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { lineOf } from "../src/prompt-draft.ts"
 import {
@@ -16,8 +16,8 @@ import {
   focusCard,
 } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
-import { followCard, talkBeside } from "../src/chat-box.ts"
-import { sendFirst } from "../src/chat-pages.ts"
+import { expandBeside, followCard, newBeside, showBeside, talkBeside } from "../src/chat-box.ts"
+import { sendFirst, talkHere } from "../src/chat-pages.ts"
 import { failure, held, running, sendLine } from "../src/chat-state.ts"
 import { draftSettings, dropLine, setDraftSettings, lines, setLine } from "../src/chat-lines.ts"
 import { card } from "../src/card-view.ts"
@@ -25,7 +25,7 @@ import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { log, working } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
-import { stories } from "../src/library.ts"
+import { cards, stories } from "../src/library.ts"
 // The tabs (src/tabs.ts) over one Reading on a faked wire: a tab keeps its page stack and scroll, a switch to another
 // story activates it once and a switch to the same story (a mirror) not at all; "+" is always a home tab with nothing
 // in the slots and no story named, so a turn left running and a line half typed stay the story's; the active tab
@@ -528,6 +528,47 @@ test("the talk beside the workshop names the card on the stage, one at a time, a
   assert.deepEqual(named(), ["c", "b"])
   followCard(card("c"))
   assert.deepEqual(named(), ["c"], "the one the player named is not named twice")
+})
+
+test("another conversation beside the workshop leaves the draft begun there, over a reload too", async () => {
+  const chat = StoryId.make(90)
+  await add()
+  const { id } = tab()
+  await editCard(CardId.make("b"))
+  assert.equal(talkHere(), false)
+  registry.set(cards, [])
+  newBeside()
+  setHomeDraft(besideDraft(id), lineOf("写到一半"))
+  registry.set(held, { id: chat, log: L.of<ChatTurn>(), revision: null, settings: {}, inherited: null })
+  showBeside(chat)
+  assert.deepEqual([tab().page, conversationOf(tab()), talkHere()], ["manuscript", chat, true])
+  const saved = { ...tab(), aside: { draft: lineOf("写到一半"), settings: { mode: "agent" } } }
+  const back = restore(JSON.stringify({ tabs: [saved], active: 0 }), null, [{ id: CardId.make("b") }], [{ id: chat }])!
+    .list[0]
+  assert.deepEqual([back.beside, registry.get(homeDrafts)[besideDraft(back.id)]?.text], [chat, "写到一半"])
+  newBeside()
+  assert.deepEqual([draftKeyOf(tab()), registry.get(homeDrafts)[besideDraft(id)]?.text], [besideDraft(id), "写到一半"])
+})
+
+test("a draft beside the workshop takes the whole stage over no other unsent words", async () => {
+  await add()
+  const { id } = tab()
+  setHomeDraft(id, lineOf("首页的话"))
+  await editCard(CardId.make("b"))
+  registry.set(cards, [])
+  newBeside()
+  const model = { provider: ProviderId.make("relay"), model: ModelId.make("ferryman") }
+  setHomeDraft(besideDraft(id), lineOf("助手的话"))
+  setDraftSettings(besideDraft(id), { model })
+  await expandBeside()
+  const there = tab()
+  assert.notEqual(there.id, id)
+  assert.deepEqual([there.page, there.chat, there.beside], ["chat", "draft", undefined])
+  const words = [id, there.id, besideDraft(id)].map((key) => registry.get(homeDrafts)[key]?.text)
+  assert.deepEqual(words, ["首页的话", "助手的话", undefined])
+  assert.deepEqual(registry.get(draftSettings)[there.id], { mode: "agent", model })
+  await select(id)
+  assert.deepEqual([tab().page, tab().beside], ["manuscript", undefined])
 })
 
 test("a waiting line beside the workshop goes once the card is saved, and is unsent again when it could not be", async () => {

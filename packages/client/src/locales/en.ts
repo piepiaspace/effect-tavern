@@ -1285,6 +1285,8 @@ const en: Dict = {
   },
   workshop: {
     resizeCompanion: "Resize assistant panel",
+    companionChats: "Switch chat",
+    expandCompanion: "Open in free chat",
     addAlias: "Add alias",
     aliasKey: "Macro key",
     aliasKeyDuplicate: "This alias already exists",

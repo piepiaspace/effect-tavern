@@ -1,5 +1,6 @@
 import { turnSearch } from "./turn-search.ts"
 // The free chat sidebar switches conversations. All management belongs to the same sheet as a card's stories.
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, createSignal, For, latest, Show } from "solid-js"
 import { sameItems } from "./atom.ts"
 import { read } from "./bridge.ts"
@@ -10,8 +11,9 @@ import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
 import { Mark } from "./mark.tsx"
 import { arranged, called, kindLabel, matches, turnLabel, type Hit } from "./stories.ts"
-import { activeOf, focus, page, tabs } from "./tab-state.ts"
+import { activeOf, focus, page, type Tab, tabs } from "./tab-state.ts"
 import { t } from "./i18n.ts"
+import { Tip } from "./tooltip.tsx"
 
 /** What a conversation is called (stories.ts `called`), else that it has no name yet. Its first turn running, or its
  *  title on the way after it, it is a new one: its first line never stands in for a name about to come. */
@@ -64,11 +66,38 @@ export const ChatSpace = (props: {
   inert: boolean
   leaveFor: (go: () => unknown) => Promise<void>
 }) => {
-  const all = read(chatRows)
   const strip = read(tabs)
   const pg = read(page)
   const on = () => activeOf(strip()).chat
-  const rows = createMemo(() => all().filter((r) => !unvoiced(r) || r.id === on()), { equals: sameItems })
+  return (
+    <section class="pane chat-space" aria-label={t("chat.space")} hidden={props.hidden} inert={props.inert}>
+      <div class="chat-space-head">
+        <h1>{t("chat.space")}</h1>
+      </div>
+      <ChatList
+        on={on()}
+        shown={latest(pg) === "chat"}
+        onPick={(id) => void props.leaveFor(() => openChat(id))}
+        onNew={() => void props.leaveFor(newChat)}
+      />
+    </section>
+  )
+}
+
+/** The conversations, searched and picked from, and a new one: in the sidebar, and beside the workshop
+ *  (workshop-companion.tsx). */
+export const ChatList = (props: {
+  /** The conversation the place is on. */
+  on: Tab["chat"]
+  /** It is the one on screen. */
+  shown: boolean
+  /** In a popover: a new one is a key beside the search, whose Escape clears it first and then is the popover's. */
+  compact?: boolean
+  onPick: (id: StoryId) => void
+  onNew: () => void
+}) => {
+  const all = read(chatRows)
+  const rows = createMemo(() => all().filter((r) => !unvoiced(r) || r.id === props.on), { equals: sameItems })
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())
   const turns = turnSearch()
@@ -79,19 +108,24 @@ export const ChatSpace = (props: {
   }
   const shown = createMemo(() => arranged(rows()).filter((r) => matches(r, q(), hits())), { equals: sameItems })
   return (
-    <section class="pane chat-space" aria-label={t("chat.space")} hidden={props.hidden} inert={props.inert}>
-      <div class="chat-space-head">
-        <h1>{t("chat.space")}</h1>
+    <>
+      <div class="chat-list-head">
+        <Show when={rows().length}>
+          <SearchField
+            class="input-box sm"
+            value={q()}
+            placeholder={t("chat.search")}
+            label={t("chat.search")}
+            layered={props.compact}
+            onInput={search}
+          />
+        </Show>
+        <Show when={props.compact}>
+          <Tip label={t("chat.new")} class="icon sm" onClick={() => props.onNew()}>
+            <Plus aria-hidden="true" />
+          </Tip>
+        </Show>
       </div>
-      <Show when={rows().length}>
-        <SearchField
-          class="input-box sm"
-          value={q()}
-          placeholder={t("chat.search")}
-          label={t("chat.search")}
-          onInput={search}
-        />
-      </Show>
       <ul class="story-list chat-list scroller">
         <Show when={!rows().length}>
           <li class="shelf-empty chat-empty">
@@ -114,11 +148,8 @@ export const ChatSpace = (props: {
                 <button
                   type="button"
                   class="story-row"
-                  aria-current={latest(pg) === "chat" && on() === r().id ? "true" : undefined}
-                  onClick={() => {
-                    const id = r().id
-                    void props.leaveFor(() => openChat(id))
-                  }}
+                  aria-current={props.shown && props.on === r().id ? "true" : undefined}
+                  onClick={() => props.onPick(r().id)}
                 >
                   <span class="line">
                     <span class={{ name: true, unnamed: r().title === null }}>
@@ -150,10 +181,12 @@ export const ChatSpace = (props: {
           <li class="none">{t("chat.noMatch")}</li>
         </Show>
       </ul>
-      <button type="button" class="new-story" onClick={() => void props.leaveFor(newChat)}>
-        <Plus aria-hidden="true" />
-        <span>{t("chat.new")}</span>
-      </button>
-    </section>
+      <Show when={!props.compact}>
+        <button type="button" class="new-story" onClick={() => props.onNew()}>
+          <Plus aria-hidden="true" />
+          <span>{t("chat.new")}</span>
+        </button>
+      </Show>
+    </>
   )
 }

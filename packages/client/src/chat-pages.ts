@@ -21,8 +21,8 @@ import { log } from "./turn-state.ts"
 const tab = () => activeOf(registry.get(tabs))
 
 /** The tab onto a conversation (or a draft), the reading slots emptied under it and the conversation on the stage. */
-const onChat = (to: Exclude<Tab["chat"], null>): Promise<void> => {
-  edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined })
+export const onChat = (to: Exclude<Tab["chat"], null>, patch: Pick<Tab, "beside"> = {}): Promise<void> => {
+  edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined, ...patch })
   return navigate(async (valid) => {
     await reading.activate(null)
     if (valid()) await chat.activate(to, valid)
@@ -40,16 +40,14 @@ export const toChats = (): Promise<void> => {
 }
 export const focusComposer = (): void => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus()
 
+/** Something typed or chosen in the tab's own box and not sent. */
+export const holdsDraft = (tab: number): boolean =>
+  !!registry.get(homeDrafts)[tab] || Object.keys(registry.get(draftSettings)[tab] ?? {}).length > 0
 /** Keep an unfinished draft in its own tab. An empty draft is already ready to type into. */
 export const newChat = (): Promise<void> => {
   const t = tab()
   if (t.chat !== "draft" || t.page !== "chat") return onChat("draft")
-  if (
-    registry.get(chat.running) ||
-    registry.get(homeDrafts)[t.id] ||
-    Object.keys(registry.get(draftSettings)[t.id] ?? {}).length
-  )
-    return add("chat")
+  if (registry.get(chat.running) || holdsDraft(t.id)) return add("chat")
   focusComposer()
   return Promise.resolve()
 }
@@ -77,9 +75,11 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
   return beside ? Promise.resolve() : navigate(() => reading.activate(null))
 }
 
-/** The tab's conversation is Agent's. */
-export const agentHere = (): boolean => {
+/** The tab has a conversation to stand beside the workshop: the one put there, whatever its mode, else the tab's own
+ *  when it is Agent's. */
+export const talkHere = (): boolean => {
   const t = activeOf(tabs())
+  if (t.beside !== undefined) return true
   const on = conversationOf(t)
   if (on === null) return false
   if (on === "draft") return draftSettings()[draftKeyOf(t)]?.mode === "agent"

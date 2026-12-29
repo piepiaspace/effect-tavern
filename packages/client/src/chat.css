@@ -123,6 +123,49 @@
   background: var(--alpha-2);
   color: var(--ink);
 }
+.chat-list-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  .input-box {
+    flex: 1;
+    min-width: 0;
+  }
+  &:empty {
+    display: none;
+  }
+  > .icon {
+    margin-inline-start: auto;
+  }
+}
+.companion-chats {
+  width: min(17rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-footnote);
+  .chat-list {
+    flex: 0 1 auto;
+    max-height: min(18rem, calc(var(--available-height, 60dvh) - 4rem));
+  }
+  .story-row {
+    color: var(--ink);
+    padding-block: var(--space-1);
+    &[aria-current] {
+      background: var(--alpha-2);
+      box-shadow: none;
+    }
+  }
+  &[data-presentation="sheet"] {
+    width: 100%;
+    padding-bottom: max(var(--safe-bottom), var(--space-4));
+    font-size: var(--text-body);
+    border-radius: var(--smooth-card) var(--smooth-card) 0 0;
+    corner-shape: var(--corner);
+  }
+}
 .companion-resizer {
   position: absolute;
   inset-block: var(--space-4);

@@ -1281,6 +1281,8 @@ const zh = {
   },
   workshop: {
     resizeCompanion: "调整助手面板宽度",
+    companionChats: "切换对话",
+    expandCompanion: "在自由对话中打开",
     addAlias: "添加代称",
     aliasKey: "宏键名",
     aliasKeyDuplicate: "这个代称已存在",

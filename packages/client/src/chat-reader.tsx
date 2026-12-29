@@ -14,7 +14,7 @@ import { Said } from "./said.tsx"
 import { openChat } from "./chat-pages.ts"
 import { ChatChoiceCard } from "./chat-choice-card.tsx"
 import { Incident } from "./chat-incident.tsx"
-import { chatPlace, CompanionClose, companionLayer, companionOpen, CompanionResizer } from "./workshop-companion.tsx"
+import { chatPlace, CompanionKeys, companionLayer, companionOpen, CompanionResizer } from "./workshop-companion.tsx"
 import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
 import { draftSettings } from "./chat-lines.ts"
@@ -244,7 +244,7 @@ export const ChatPage = () => {
               >
                 <Sliders aria-hidden="true" />
               </Tip>
-              <CompanionClose />
+              <CompanionKeys />
             </div>
           </header>
           <Show when={incident()} keyed>
