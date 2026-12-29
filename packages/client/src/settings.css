@@ -649,6 +649,10 @@ details.group {
 }
 
 /* Effort horizontal slider (@ui-sdk/solid/slider) */
+.effort-name {
+  font-size: var(--text-footnote);
+  font-weight: 600;
+}
 .effort-reset {
   padding: 0;
   font-size: var(--text-caption);

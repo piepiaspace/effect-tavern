@@ -4,6 +4,13 @@ export { cardAgents, isCompanion, resolveAgents, type ResolvedAgent } from "./re
 export { deltaProblems, type RoleReferences } from "./check.ts"
 export { capabilitiesFor, type InvocationGrants } from "./capabilities.ts"
 export { loopBudget } from "./budget.ts"
-export { layoutText, type InstructionProjection, type PromptLayout } from "./instructions.ts"
+export {
+  layoutText,
+  userAdditions,
+  type InstructionPart,
+  type InstructionPartKind,
+  type InstructionProjection,
+  type PromptLayout,
+} from "./instructions.ts"
 export * from "./question.ts"
 export { openHandle, invocationCadence, type AgentHandle, type PreparedInvocation } from "./handle.ts"

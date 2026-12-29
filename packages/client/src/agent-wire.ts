@@ -2,10 +2,14 @@
 // write shares stay in wire.ts, which these report to: a role's model or a new ceiling changes what a story runs on.
 import type { AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
 import { budgetRevision } from "@effect-tavern/runtime/src/budget.ts"
+import { NARRATOR, notesOn, roleOf } from "./agents.ts"
 import { writes } from "./asset-writes.ts"
 import { registry } from "./atom.ts"
-import { agents, budget } from "./library.ts"
+import { noteText } from "./connections.ts"
+import { t } from "./i18n.ts"
+import { agents, budget, hats, providers } from "./library.ts"
 import { req } from "./route.ts"
+import { notify } from "./toast.ts"
 import { rerun, stage } from "./wire.ts"
 
 /** Each edit runs on the changes the write before it left, clicks at once too; an edit changing nothing sends nothing.
@@ -18,6 +22,28 @@ export const putAgent = (id: string, edit: (d: AgentDelta) => AgentDelta): Promi
     if (delta !== role.delta)
       await rerun(req("PUT /agents/:id", { params: { id }, payload: { delta, rev: role.revision } }))
   })
+/** What the narrator's template does on its model, as they stand. */
+const notesNow = () => {
+  const roles = registry.get(agents)
+  const worn = roleOf(roles, NARRATOR)?.hat
+  return notesOn(
+    registry.get(providers),
+    roles,
+    registry.get(hats).find((h) => h.id === worn),
+  )
+}
+/** An edit made on the role's own page: a refusal is said, and a note on the narrator's template it brought about is
+ *  said once. */
+export const saveRole = (id: string, edit: (d: AgentDelta) => AgentDelta): Promise<void> => {
+  const before = id === NARRATOR ? notesNow() : []
+  return putAgent(id, edit).then(
+    () => {
+      if (id !== NARRATOR) return
+      for (const n of notesNow()) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
+    },
+    () => notify.error(t("common.saveFailed")),
+  )
+}
 /** The recent transcript's ceiling for every story (null: none). The one that stands leaves it as it is. */
 export const putBudget = (ceiling: number | null): Promise<void> =>
   writes.budget.run("budget", async () => {

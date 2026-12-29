@@ -4,6 +4,7 @@ import { test } from "vite-plus/test"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import {
   resolveAgents,
+  type InstructionPartKind,
   type InstructionProjection,
   type ResolvedAgent,
 } from "@effect-tavern/runtime/src/agents/index.ts"
@@ -19,6 +20,8 @@ import { withServer, withTempDir } from "./helpers.ts"
 const author = "builtin:author"
 const roster = ["builtin:narrator", "builtin:worldkeeper", author, "builtin:sweep"]
 const ids = (roles: readonly ResolvedAgent[]) => roles.map((r) => r.definition.id)
+const said = (told: InstructionProjection, of: InstructionPartKind) =>
+  told.parts.flatMap((part) => (part.of === of ? [part.text] : [])).join("\n\n")
 test("role edits and install budget use independent revisions and reject stale or invalid writes", async () => {
   const data = open(":memory:")
   const lib = library({ data })
@@ -83,13 +86,13 @@ test("story instructions follow the execution available to the bound model", asy
       const narrator = "builtin:narrator"
       lib.agents.set(narrator, { packs: { narrate: true }, userAdditions: "Keep the wind." })
       const preview = lib.agents.instructions(narrator, "narrate")
-      assert.ok(preview.builtin, "prose that looks things up stays that way on any model")
+      assert.ok(said(preview, "builtin"), "prose that looks things up stays that way on any model")
       assert.match(preview.system, /Keep the wind\./)
       const keeper = "builtin:worldkeeper"
       const record = lib.agents.instructions(keeper, "record")
       lib.agents.set(keeper, { packs: { settlement: false } })
       const direct = lib.agents.instructions(keeper, "record")
-      assert.equal(record.builtin !== direct.builtin, tools)
+      assert.equal(said(record, "builtin") !== said(direct, "builtin"), tools)
     } finally {
       await Effect.runPromise(lib.close)
       data.close()
@@ -141,15 +144,16 @@ test("a product's instructions take the form its own role's model runs it in, wi
     const witness = "card:bell:witness"
     const hat = HatId.make("h")
     const text = () => lib.agents.instructions(witness, "product")
+    const narrated = () => said(lib.agents.instructions("builtin:narrator", "narrate"), "hat")
     lib.agents.set("builtin:narrator", { model: pair("able") })
-    assert.equal(text().builtin, "Read back, then say it.")
+    assert.equal(said(text(), "builtin"), "Read back, then say it.")
     lib.agents.set("builtin:worldkeeper", { model: pair("plain") })
-    assert.equal(text().builtin, "Say what was seen.", "it follows the Worldkeeper's model")
+    assert.equal(said(text(), "builtin"), "Say what was seen.", "it follows the Worldkeeper's model")
     lib.agents.set(witness, { model: pair("able") })
-    assert.equal(text().builtin, "Read back, then say it.")
+    assert.equal(said(text(), "builtin"), "Read back, then say it.")
     lib.agents.set("builtin:worldkeeper", { model: pair("able") })
     lib.agents.set(witness, { model: pair("plain") })
-    assert.equal(text().builtin, "Say what was seen.")
+    assert.equal(said(text(), "builtin"), "Say what was seen.")
 
     data.hats.put({
       id: hat,
@@ -157,15 +161,15 @@ test("a product's instructions take the form its own role's model runs it in, wi
       narrate: { head: [{ role: "system", text: "Plain words." }], tail: [{ role: "assistant", text: "Once" }] },
       review: { head: [{ role: "user", text: "Read closely." }] },
     })
-    assert.equal(text().hat, "")
+    assert.equal(said(text(), "hat"), "")
     lib.agents.set(witness, { model: pair("plain"), hat })
     const worn = text()
-    assert.equal(worn.hat, "Read closely.")
-    assert.ok(worn.system.includes("Read closely.") && !worn.builtin.includes("Read closely."))
+    assert.equal(said(worn, "hat"), "Read closely.")
+    assert.ok(worn.system.includes("Read closely.") && !said(worn, "builtin").includes("Read closely."))
     lib.agents.set("builtin:narrator", { model: pair("able"), hat, packs: { narrate: true } })
-    assert.equal(lib.agents.instructions("builtin:narrator", "narrate").hat, "Plain words.", "a loop sends no prefill")
+    assert.equal(narrated(), "Plain words.", "a loop sends no prefill")
     lib.agents.set("builtin:narrator", { model: pair("able"), hat })
-    assert.match(lib.agents.instructions("builtin:narrator", "narrate").hat, /Plain words\.[^]*Once/)
+    assert.match(narrated(), /Plain words\.[^]*Once/)
   } finally {
     await Effect.runPromise(lib.close)
     data.close()
@@ -192,20 +196,20 @@ test("the Author projection is the actual system prompt, and resident knowledge 
       const view = async () =>
         (await (await fetch(base + "/agents/" + author + "/instructions?work=chat")).json()) as InstructionProjection
       const pointer = await view()
-      assert.match(pointer.knowledge, /handbook\/storage/)
+      assert.match(said(pointer, "knowledge"), /handbook\/storage/)
       const set = (mode: "always" | "off") =>
         lib.agents.set(author, { knowledge: { [page]: mode }, userAdditions: "Keep the salt wind." })
       set("always")
       const full = await view()
-      assert.match(full.knowledge, /Branching play, deliberate checkpoints/)
-      assert.doesNotMatch(full.knowledge, /- handbook\/storage —/)
+      assert.match(said(full, "knowledge"), /Branching play, deliberate checkpoints/)
+      assert.doesNotMatch(said(full, "knowledge"), /- handbook\/storage —/)
       assert.match(full.system, /Keep the salt wind\./)
       const s = sse(await post(base + "/chats", { input: { text: "read" }, settings: { mode: "agent" } }))
       const { conversation } = await s.until("created")
       await s.rest()
       set("off")
       const omitted = await view()
-      assert.doesNotMatch(omitted.knowledge, /Branching play, deliberate checkpoints|- handbook\/storage —/)
+      assert.doesNotMatch(said(omitted, "knowledge"), /Branching play, deliberate checkpoints|- handbook\/storage —/)
       await sse(
         await post(base + "/chats/" + conversation + "/commands", { kind: "send", input: { text: "again" } }),
       ).rest()
@@ -250,6 +254,10 @@ test("tavern agent list, show and set share persisted role deltas, instruction p
     assert.equal(shown.revision, changed.revision)
     assert.match(shown.instructions.system, /Report consistency warnings/)
     assert.match(shown.instructions.system, /Prefer short titles/)
+    assert.deepEqual(
+      shown.instructions.parts.map((part) => part.of),
+      ["builtin", "additions"],
+    )
     await assert.rejects(cli("set", author, "{}", "--rev", before.revision), /asset-changed/)
     for (const [bad, problem] of [
       [{ model: { provider: "gone", model: "m" } }, /no provider gone/],

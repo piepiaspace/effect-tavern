@@ -40,6 +40,7 @@ export const PACKS: Record<string, Key> = {
   memory: "agents.pack.memory",
   revision: "agents.pack.revision",
   inspect: "agents.pack.inspect",
+  workshop: "agents.pack.workshop",
 }
 export const WORKS: Record<string, Key> = {
   narrate: "agents.does.narrate",
@@ -106,6 +107,9 @@ const packWith = (r: ResolvedAgent, kind: Pack["capabilities"][number]["kind"]) 
 /** The packs the player may turn on or off; required packs stay always on. */
 export const optionalPacks = (r: ResolvedAgent): readonly Pack[] =>
   r.definition.capabilities.filter((p) => p.enabled !== "required")
+/** The packs that hold a tool of the harness's own, always on or not; what a server's tools come through is no such pack. */
+export const builtinPacks = (r: ResolvedAgent): readonly Pack[] =>
+  r.definition.capabilities.filter((p) => p.capabilities.some((c) => c.kind !== "external"))
 export const packOn = (r: ResolvedAgent, p: Pack): boolean =>
   p.enabled === "required" || (r.delta.packs?.[p.id] ?? p.enabled !== "optional")
 /** The most requests one piece of a card's work may send with this pack on, as the card declares it; none for a
@@ -121,7 +125,7 @@ export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
 }
 const tells = (r: ResolvedAgent, kind: "hat" | "additions") =>
   Object.values(r.definition.works).some((w) => w.prompt.parts.some((p) => p.kind === kind))
-/** Which settings a role has. One it has no use for is not drawn. */
+/** Which settings a role has. One it has no use for keeps its line on the role's page, with nothing to set. */
 export const facesOf = (r: ResolvedAgent) => ({
   hat: tells(r, "hat"),
   additions: tells(r, "additions"),

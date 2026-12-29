@@ -8,13 +8,16 @@ import type { SourceRef } from "../trace.ts"
 import type { CapabilityPack, WorkContract } from "./definition.ts"
 import type { ResolvedAgent } from "./resolve.ts"
 
+export type InstructionPartKind = "builtin" | "hat" | "knowledge" | "additions"
+/** A run of what a role is told that comes from one place. */
+export interface InstructionPart {
+  readonly of: InstructionPartKind
+  readonly text: string
+}
+/** What a role is told, in the order it is told it: no part is empty, and no two neighbours are of one kind. A Hat's
+ *  holes stand as written, and the player's additions inside their delimiters. */
 export interface InstructionProjection {
-  readonly builtin: string
-  readonly knowledge: string
-  /** Unmodified editor text. Only the final prompt includes the delimiters. */
-  readonly additions: string
-  /** What the worn Hat says at every request, its holes as written; empty with no Hat. */
-  readonly hat: string
+  readonly parts: readonly InstructionPart[]
   readonly system: string
 }
 
@@ -31,7 +34,8 @@ export type PromptLayout = readonly LaidPart[]
 
 const join = (parts: readonly string[]) => parts.filter(Boolean).join("\n\n")
 
-function userAdditions(raw: string): string {
+/** The player's additions as a role is told them: inside their delimiters, which their own words cannot close. */
+export function userAdditions(raw: string): string {
   if (!raw.trim()) return ""
   const body = raw.replace(/<(\/?user_additions)(?![\w-])/gi, "‹$1")
   return `<user_additions>\n${body}\n</user_additions>`
@@ -95,20 +99,19 @@ const entryText = (m: HatEntry) =>
   join([("reasoning" in m && m.reasoning) || "", (m.role === "tool" && m.toolInput) || "", m.text])
 
 /** `hat`: the one worn, as this work's requests carry it (hat-projection.ts). */
-export const instructionsOf = (role: ResolvedAgent, layout: PromptLayout, hat?: Hat): InstructionProjection => {
+export const instructionsOf = (layout: PromptLayout, hat?: Hat): InstructionProjection => {
   const slots = { ...hat?.narrate, "review.head": hat?.review?.head }
   const worn = Object.fromEntries(
     Object.entries(slots).map(([slot, entries]) => [`hat.${slot}`, join((entries ?? []).map(entryText))]),
   )
-  const told = (of: "knowledge" | "additions") => layoutText(layout.filter((p) => p.kind === "text" && p.of === of))
-  return {
-    builtin: layoutText(layout.filter((p) => p.kind === "slot" || p.of === "builtin")),
-    knowledge: told("knowledge"),
-    additions: layout.some((p) => p.kind === "text" && p.of === "additions") ? (role.userAdditions ?? "") : "",
-    hat: layoutText(
-      layout.filter((p) => p.kind === "slot" && p.slot.startsWith("hat.")),
-      worn,
-    ),
-    system: layoutText(layout, worn),
+  const parts: InstructionPart[] = []
+  for (const part of layout) {
+    const text = layoutText([part], worn)
+    if (!text) continue
+    const of = part.kind === "text" ? part.of : part.slot.startsWith("hat.") ? "hat" : "builtin"
+    const last = parts.at(-1)
+    if (last?.of === of) parts[parts.length - 1] = { of, text: join([last.text, text]) }
+    else parts.push({ of, text })
   }
+  return { parts, system: join(parts.map((part) => part.text)) }
 }

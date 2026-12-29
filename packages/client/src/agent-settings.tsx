@@ -1,34 +1,24 @@
-// The settings page's Agent section (#380): the roles in a list, and beside it either every role as a poster or the one
-// picked, what it runs on in one column and what it is told in the other. Each setting shows the value in force and
-// writes the role's own changes (agents.ts, wire.ts `putAgent`); one a role has no use for is not drawn. A phone goes
-// from the list to a role and back.
+// The settings page's Agent section (#380): the roles in a list, and beside it either the built-in ones as posters or the
+// one picked, on a page every role shares: what it runs on, its tools, and what it is told. A line shows the value in
+// force and writes the role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a
+// dialog from one of a pair of cards, and what a role has no use for stays, muted. A phone goes from the list to a role
+// and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createMemo, For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { AgentOverview } from "./agent-overview.tsx"
 import { AgentPrompt } from "./agent-prompt.tsx"
 import { AgentRuns } from "./agent-runs.tsx"
-import {
-  cardOf,
-  demandsOf,
-  isBuiltin,
-  isChanged,
-  reset,
-  roleAbout,
-  roleConflicts,
-  roleLabel,
-  roleName,
-  roleOf,
-} from "./agents.ts"
+import { AgentTools } from "./agent-tools.tsx"
+import { saveRole } from "./agent-wire.ts"
+import { cardOf, demandsOf, isBuiltin, isChanged, reset, roleAbout, roleConflicts, roleName, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { ask, blurField, type Pane, ToList } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Restore, Stack, Warning } from "./icons.tsx"
 import { agents, hats, providers } from "./library.ts"
 import { stalePair } from "./pairs.ts"
-import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
-import { putAgent } from "./agent-wire.ts"
 
 export const Agents = (props: Pane) => {
   const roles = read(agents)
@@ -118,8 +108,7 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
   const id = () => props.role.definition.id
   const restore = () => {
     const at = id()
-    const undo = () => void putAgent(at, reset).catch(() => notify.error(t("common.saveFailed")))
-    ask(t("agents.confirmReset", { name: roleLabel(props.role) }), undo, "agents.reset")
+    ask(t("agents.confirmReset", { name: roleName(props.role) }), () => void saveRole(at, reset), "agents.reset")
   }
   return (
     <>
@@ -127,9 +116,7 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
         <ToList onBack={props.onBack} />
         <div class="flex flex-col min-w-0 leading-tight">
           <h2 class="truncate">{roleName(props.role)}</h2>
-          <span class="text-footnote text-ink-3 truncate">
-            {[cardOf(props.role), roleAbout(props.role)].filter(Boolean).join(" · ")}
-          </span>
+          <span class="text-footnote text-ink-3 truncate">{roleAbout(props.role)}</span>
         </div>
         <span class="spacer" />
         <Show when={isChanged(props.role)}>
@@ -143,8 +130,12 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
         </span>
       </header>
       <div class="detail-scroll scroller agent-scroll">
-        <div class="agent-columns">
+        <div class="agent-stack">
+          <span class="agent-print agent-plate">
+            <AgentCrest id={id()} />
+          </span>
           <AgentRuns role={props.role} />
+          <AgentTools role={props.role} />
           <AgentPrompt role={props.role} />
         </div>
       </div>

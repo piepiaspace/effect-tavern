@@ -97,7 +97,7 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
         omitted,
         ...(effort && { effort }),
         layout,
-        instructions: instructionsOf(role, layout, hat),
+        instructions: instructionsOf(layout, hat),
         evidence,
         call: {
           ...(activeMs && { timeout: { totalMs: activeMs } }),

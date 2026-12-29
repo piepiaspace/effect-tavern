@@ -31,7 +31,7 @@ export const EffortSlider = (props: {
   return (
     <div class="field-group">
       <div class="flex items-center justify-between gap-2 min-h-6">
-        <span class="text-footnote font-semibold">{t("models.effort")}</span>
+        <span class="effort-name">{t("models.effort")}</span>
         <Show when={shown() !== undefined} fallback={<span class="text-caption text-ink-3">{props.unsetLabel}</span>}>
           <button type="button" class="effort-reset" onClick={() => pick(undefined)}>
             {t("models.effortReset")}

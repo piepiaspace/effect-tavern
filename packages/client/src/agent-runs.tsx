@@ -1,217 +1,95 @@
-// What a role runs on: its model, or the one it follows, against what its work asks of a model; its thinking effort and
-// template; and the tools it may be given.
+// What a role runs on: its model, or the one it follows, against what its work asks of a model; and its thinking effort.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { Dynamic } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
-import { AgentMcp } from "./agent-mcp.tsx"
-import {
-  type Demand,
-  demandsOf,
-  facesOf,
-  type Feature,
-  followed,
-  followOn,
-  NARRATOR,
-  notesOn,
-  optionalPacks,
-  packOn,
-  packSteps,
-  PACKS,
-  roleConflicts,
-  roleOf,
-  withEffort,
-  withHat,
-  withModel,
-  withPack,
-} from "./agents.ts"
+import { saveRole } from "./agent-wire.ts"
+import { type Demand, demandsOf, type Feature, followed, followOn, withEffort, withModel } from "./agents.ts"
 import { read } from "./bridge.ts"
-import {
-  conflictText,
-  hatOptions,
-  modelOptions,
-  noteText,
-  pairKey,
-  pairOf,
-  staleHatOption,
-  staleModelOption,
-} from "./connections.ts"
-import { Menu, Switch } from "./controls.tsx"
+import { modelOptions, pairKey, pairOf, staleModelOption } from "./connections.ts"
+import { Menu } from "./controls.tsx"
 import { EffortSlider } from "./effort-slider.tsx"
 import { type Key, t } from "./i18n.ts"
-import { Check, Close, Template } from "./icons.tsx"
-import { agents, hats, nameTable, providers } from "./library.ts"
-import { registry } from "./atom.ts"
+import { Insert, Model, Template, Wrench } from "./icons.tsx"
+import { agents, nameTable, providers } from "./library.ts"
 import { moveTo } from "./settings-navigation.ts"
-import { notify } from "./toast.tsx"
-import { Tip } from "./tooltip.tsx"
-import { putAgent } from "./agent-wire.ts"
 
-const FEATURES: Record<Feature, { readonly name: Key; readonly lost: Key; readonly refused: Key }> = {
-  tools: { name: "agents.feature.tools", lost: "agents.lost.tools", refused: "agents.refused.tools" },
-  structured: {
-    name: "agents.feature.structured",
-    lost: "agents.lost.structured",
-    refused: "agents.refused.structured",
-  },
-  prefill: { name: "agents.feature.prefill", lost: "agents.lost.prefill", refused: "agents.refused.prefill" },
-  reasoningBack: {
-    name: "agents.feature.reasoningBack",
-    lost: "agents.lost.reasoningBack",
-    refused: "agents.refused.reasoningBack",
-  },
+const FEATURES: Record<Feature, { readonly icon: typeof Wrench; readonly name: Key; readonly refused: Key }> = {
+  tools: { icon: Wrench, name: "agents.feature.tools", refused: "agents.refused.tools" },
+  structured: { icon: Template, name: "agents.feature.structured", refused: "agents.refused.structured" },
+  prefill: { icon: Insert, name: "agents.feature.prefill", refused: "agents.refused.prefill" },
+  reasoningBack: { icon: Model, name: "agents.feature.reasoningBack", refused: "agents.refused.reasoningBack" },
 }
 
 export const AgentRuns = (props: { role: ResolvedAgent }) => {
   const roles = read(agents)
   const list = read(providers)
-  const hatList = read(hats)
   const names = read(nameTable)
   const id = () => props.role.definition.id
   const pairs = createMemo(() => modelOptions(list(), names().names))
-  const faces = () => facesOf(props.role)
   const lead = () => followed(roles(), props.role)
+  const demands = () => demandsOf(list(), props.role)
   const follow = () => {
     const to = lead()
     return to ? [{ value: "", label: followOn(to, list(), names().names) }] : []
   }
-  const notesNow = () => {
-    const all = registry.get(agents)
-    const worn = roleOf(all, NARRATOR)?.hat
-    if (id() !== NARRATOR) return []
-    return notesOn(
-      registry.get(providers),
-      all,
-      registry.get(hats).find((h) => h.id === worn),
-    )
-  }
-  /** Written; a note the change brought about is said once. */
-  const save = (edit: Parameters<typeof putAgent>[1]) => {
-    const before = notesNow()
-    return putAgent(id(), edit).then(
-      () => {
-        for (const n of notesNow()) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
-      },
-      () => notify.error(t("common.saveFailed")),
-    )
-  }
-  const demands = () => demandsOf(list(), props.role)
-  const packs = () => optionalPacks(props.role)
   return (
-    <div class="agent-column" role="group" aria-label={t("agents.runs")}>
-      <section class="agent-part">
-        <h3>{t("agents.model")}</h3>
-        <Menu
-          label={t("agents.model")}
-          placeholder={t("settings.unset")}
-          value={props.role.delta.model ? pairKey(props.role.delta.model) : lead() ? "" : undefined}
-          options={[...follow(), ...pairs()]}
-          stale={staleModelOption(list(), props.role.delta.model, names().names)}
-          home={props.role.model?.provider}
-          onPick={(k) => void save(withModel(k ? pairOf(k) : undefined))}
-        />
+    <div class="general-group" role="group" aria-label={t("agents.runs")}>
+      <div class="general-pref-row agent-model">
+        <div class="agent-line">
+          <span class="agent-name">{t("agents.model")}</span>
+          <Demands list={demands()} />
+          <Menu
+            label={t("agents.model")}
+            placeholder={t("settings.unset")}
+            value={props.role.delta.model ? pairKey(props.role.delta.model) : lead() ? "" : undefined}
+            options={[...follow(), ...pairs()]}
+            stale={staleModelOption(list(), props.role.delta.model, names().names)}
+            home={props.role.model?.provider}
+            onPick={(k) => void saveRole(id(), withModel(k ? pairOf(k) : undefined))}
+          />
+        </div>
         <Show when={pairs().length === 0}>
-          <button type="button" class="btn sm ghost self-start" onClick={() => moveTo("providers")}>
+          <button type="button" class="btn sm ghost self-end" onClick={() => moveTo("providers")}>
             {t("app.goProviders")}
           </button>
         </Show>
-        <Show when={demands().length}>
-          <Demands list={demands()} />
-        </Show>
-      </section>
-      <EffortSlider
-        value={props.role.delta.effort}
-        unsetLabel={
-          props.role.definition.model.cost === "economy" ? t("agents.effortEconomy") : t("agents.effortModel")
-        }
-        onPick={(v) => save(withEffort(v))}
-      />
-      <Show when={faces().hat}>
-        <section class="agent-part">
-          <h3>{t("agents.hat")}</h3>
-          <div class="row">
-            <Menu
-              label={t("agents.hat")}
-              value={props.role.hat ?? ""}
-              options={[{ value: "", label: t("settings.noHat") }, ...hatOptions(hatList())]}
-              stale={staleHatOption(hatList(), props.role.hat)}
-              onPick={(v) => void save(withHat(v || undefined))}
-            />
-            <Show when={hatList().find((h) => h.id === props.role.hat)}>
-              {(h) => (
-                <Tip class="icon boxed" label={t("agents.openHat")} onClick={() => moveTo("templates", h().id)}>
-                  <Template />
-                </Tip>
-              )}
-            </Show>
-          </div>
-          <For each={roleConflicts(list(), hatList(), props.role)}>
-            {(c) => <div class="warn">{conflictText(c)}</div>}
-          </For>
-        </section>
-      </Show>
-      <Show when={packs().length}>
-        <section class="agent-part">
-          <h3>{t("agents.tools")}</h3>
-          <div class="general-group">
-            <For each={packs()} keyed={(p) => p.id}>
-              {(pack) => {
-                const label = () => {
-                  const known = PACKS[pack().id]
-                  return known ? t(known) : pack().label
-                }
-                return (
-                  <div class="general-pref-row">
-                    <div class="general-pref-line">
-                      <span class="text-body">{label()}</span>
-                      <Show when={packSteps(props.role, pack())}>
-                        {(n) => <span class="agent-steps tabular-nums">{t("agents.steps", { n: n() })}</span>}
-                      </Show>
-                      <Switch
-                        label={label()}
-                        on={packOn(props.role, pack())}
-                        onFlip={() => void save(withPack(pack(), !packOn(props.role, pack())))}
-                      />
-                    </div>
-                  </div>
-                )
-              }}
-            </For>
-          </div>
-        </section>
-      </Show>
-      <Show when={faces().external}>
-        <AgentMcp role={props.role} save={(edit) => void save(edit)} />
-      </Show>
+        <For each={demands().filter((d) => d.needed && d.met === false)} keyed={(d) => d.feature}>
+          {(d) => <p class="warn">{t(FEATURES[d().feature].refused)}</p>}
+        </For>
+      </div>
+      <div class="general-pref-row">
+        <EffortSlider
+          value={props.role.delta.effort}
+          unsetLabel={
+            props.role.definition.model.cost === "economy" ? t("agents.effortEconomy") : t("agents.effortModel")
+          }
+          onPick={(v) => saveRole(id(), withEffort(v))}
+        />
+      </div>
     </div>
   )
 }
 
-/** Each feature with whether the model has it, and for one it lacks, what the role does without it. */
+/** What its work asks of a model, a mark each: faint where the model lacks it, a warning where the work then fails. */
 const Demands = (props: { list: readonly Demand[] }) => (
-  <div class="agent-demands">
-    <ul>
+  <Show when={props.list.length}>
+    <span class="agent-demands">
       <For each={props.list} keyed={(d) => d.feature}>
-        {(d) => (
-          <li
-            class="tag"
-            data-met={d().met === undefined ? "unknown" : String(d().met)}
-            data-needed={d().needed ? "" : undefined}
-          >
-            <Show when={d().met !== undefined}>
-              <Show when={d().met} fallback={<Close aria-label={t("agents.lacks")} />}>
-                <Check aria-label={t("agents.has")} />
-              </Show>
-            </Show>
-            {t(d().needed ? "agents.needs" : "agents.prefers", { feature: t(FEATURES[d().feature].name) })}
-          </li>
-        )}
+        {(d) => {
+          const says = () => t(FEATURES[d().feature][d().met === false ? "refused" : "name"])
+          return (
+            <span
+              role="img"
+              data-tip={says()}
+              aria-label={says()}
+              data-lacks={d().met === false ? "" : undefined}
+              data-needed={d().needed ? "" : undefined}
+            >
+              <Dynamic component={FEATURES[d().feature].icon} class="size-3.5" trigger="none" aria-hidden="true" />
+            </span>
+          )
+        }}
       </For>
-    </ul>
-    <For each={props.list.filter((d) => d.met === false)} keyed={(d) => d.feature}>
-      {(d) => (
-        <p class={d().needed ? "warn" : "agent-hint"}>
-          {t(d().needed ? FEATURES[d().feature].refused : FEATURES[d().feature].lost)}
-        </p>
-      )}
-    </For>
-  </div>
+    </span>
+  </Show>
 )

@@ -398,7 +398,7 @@ it.effect(
         Effect.map(Effect.exit(p.perform(command)), (e) =>
           assert.match(Exit.isFailure(e) ? Cause.pretty(e.cause) : "", why),
         )
-      yield* refused(line, /"Research while writing" on, .*no tool calls/)
+      yield* refused(line, /"Narration tools" on, .*no tool calls/)
       assert.deepEqual([p.sent.length, p.session.log.nodes.size], [0, 0])
 
       // a turn frozen with tools, its prose failed, and the model changed since

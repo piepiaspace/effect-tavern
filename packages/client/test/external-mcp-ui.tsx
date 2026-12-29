@@ -92,7 +92,7 @@ runBrowserFixture(async ({ check, post }) => {
   const role = render(() => <Agents picked={AUTHOR} onPick={() => {}} onBack={() => {}} />, root)
   await quiet()
   check(!granted()?.length, "a server added is granted to no role")
-  await press(`Studio · ${t("externalMcp.toolList")}`)
+  await words(".agent-name", t("agents.external"))
   const mute = () => named("Studio · mute") as HTMLButtonElement | undefined
   check(await until(() => mute()?.disabled || mute()?.ariaDisabled === "true"), "a tool turned off cannot be granted")
   await press("Studio · Paint a scene · paint")

@@ -18,6 +18,7 @@ import { test } from "vite-plus/test"
 import {
   AUTHOR,
   BUILTIN,
+  builtinPacks,
   demandsOf,
   facesOf,
   followed,
@@ -71,7 +72,7 @@ const pack = (id: string, at: string) => role(at).definition.capabilities.find((
 test("every built-in role, pack, piece of work and page has words of its own", () => {
   assert.deepEqual(new Set(Object.keys(BUILTIN)), new Set(BUILTIN_AGENTS.map((d) => d.id)))
   for (const r of rolesOn()) {
-    for (const p of optionalPacks(r)) assert.ok(Object.hasOwn(PACKS, p.id), `pack ${p.id}`)
+    for (const p of builtinPacks(r)) assert.ok(Object.hasOwn(PACKS, p.id), `pack ${p.id}`)
     for (const w of worksOf(r)) assert.ok(Object.hasOwn(WORKS, w), `work ${w}`)
     for (const k of r.definition.knowledge) {
       assert.ok(Object.hasOwn(KNOWLEDGE, k.id), `page ${k.id}`)
@@ -95,6 +96,11 @@ test("a role shows only what it has a use for", () => {
     "external tools are granted one by one",
   )
   assert.deepEqual(optionalPacks(role(AUTHOR)), [], "Author's workshop and external packs are always required")
+  assert.deepEqual(
+    builtinPacks(role(AUTHOR)).map((p) => p.id),
+    ["workshop"],
+    "the harness's own tools are listed with nothing to turn, the servers' apart",
+  )
   assert.equal(followed(rolesOn(), role(NARRATOR)), undefined)
   assert.equal(followed(rolesOn(), role(SWEEP))?.definition.id, WORLDKEEPER)
 })
