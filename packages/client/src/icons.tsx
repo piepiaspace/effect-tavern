@@ -1,4 +1,4 @@
-// Kubai Line icons (MIT, kubai-icons/line) plus Effect Tavern's 4 domain-specific line icons (icons-custom.ts),
+// Kubai Line icons (MIT, kubai-icons/line) plus Effect Tavern's own line icons (icons-custom.ts),
 // under the names the chrome uses. Sizes come from CSS (`.icon svg`, `.record svg`), with `1em` as the default.
 // Hover motion binds to the nearest interactive parent (button/link/menuitem/tab) by default via `trigger="parent"`.
 import type { JSX } from "@solidjs/web"
