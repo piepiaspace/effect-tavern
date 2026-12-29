@@ -12,7 +12,6 @@ const tools = () =>
   chatAgentTools({
     foreign: [],
     lease: "lease",
-    format: "openai-compatible",
     changes: { announce: () => Effect.void },
     catalog: undefined,
     ops: [],
@@ -98,7 +97,6 @@ it("external tools in chat record audit entries on both completion and failure",
     chatAgentTools({
       foreign: [foreign],
       lease: "lease",
-      format: "openai-compatible",
       changes: { announce: () => Effect.void },
       catalog: { ops: [], author: () => undefined as never, ports: {}, services: services as Context.Context<unknown> },
       ops: [],

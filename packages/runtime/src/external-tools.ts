@@ -7,7 +7,6 @@ import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { Effect } from "effect"
 import { DEFAULT_EXTERNAL_TOOL_EXEC_MS, DEFAULT_EXTERNAL_TOOL_IDLE_MS } from "./agent-core/budget.ts"
 import { untrustedForModel } from "./catalog/untrusted.ts"
-import { inlineToolRefs } from "./partial-json-schema.ts"
 
 /** An outside tool as any agent loop calls it (Worldkeeper lookup or Tavern Author chat): the player's grant is its
  *  leave, and revoking it stops calls still waiting to run. */
@@ -17,7 +16,7 @@ export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
       `${f.server.name} · ${f.tool.title ?? f.tool.name} ${f.tool.description ?? ""}`,
       4096,
     ),
-    inputSchema: inlineToolRefs(f.tool.inputSchema),
+    inputSchema: f.tool.inputSchema,
     execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
     idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
     execute: (input, { onUpdate }) => {

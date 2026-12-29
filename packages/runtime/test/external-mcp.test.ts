@@ -16,7 +16,6 @@ import { openHandle, resolveAgents } from "../src/agents/index.ts"
 import { ChatSettings, ChatSettingsPatch } from "../src/chat.ts"
 import { ExternalMcpId, foreignToolName, type ForeignTool } from "../src/external-mcp.ts"
 import { foreignLoopTool, stageMounts } from "../src/external-tools.ts"
-import { inlineToolRefs } from "../src/partial-json-schema.ts"
 import { DEFAULT_FROZEN_PLAN, standingPlan } from "../src/plan.ts"
 import { runCommittedAgentStage } from "../src/stage-execution.ts"
 import { makeSession, outcome, type Turn } from "../src/session.ts"
@@ -36,17 +35,6 @@ const tool: ForeignTool = {
 it("rejects legacy per-chat mounts", () => {
   for (const schema of [ChatSettings, ChatSettingsPatch])
     assert.throws(() => Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })({ externalMcp: [id] }))
-})
-
-it("inlines draft-07 definitions through escaped pointers", () => {
-  assert.deepEqual(
-    inlineToolRefs({
-      type: "object",
-      properties: { a: { $ref: "#/definitions/a~1b" } },
-      definitions: { "a/b": { type: "number" } },
-    }),
-    { type: "object", properties: { a: { type: "number" } } },
-  )
 })
 
 it.prop(

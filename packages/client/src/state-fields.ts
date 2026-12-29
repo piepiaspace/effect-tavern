@@ -2,7 +2,8 @@
 // things an author says of it in words (`x-label`, `x-prompt`), those words written back where the schema holds them,
 // and all else about it as the source it is. The schema is read as it is written, not compiled, so each word keeps its
 // place in it. Pure data: test/state-fields.test.ts.
-import { resolveJsonRef, withoutLogicOwned } from "@effect-tavern/runtime/src/partial-json-schema.ts"
+import { resolveJsonRef } from "@effect-tavern/provider/src/json-schema.ts"
+import { withoutLogicOwned } from "@effect-tavern/runtime/src/partial-json-schema.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
 import { MISSING, resolvePointer, tokensToPointer } from "@effect-tavern/runtime/src/state-meta.ts"
 import { word } from "./manuscript.ts"

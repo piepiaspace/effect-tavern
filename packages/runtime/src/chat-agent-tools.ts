@@ -2,17 +2,16 @@
 // suspension so AgentCore can persist the pending turn before the host publishes it; catalog operations and granted
 // external MCP tools execute directly.
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { jsonTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Cause, Clock, Context, Effect, Exit, Schema } from "effect"
 import { DEFAULT_TOOL_EXEC_MS } from "./agent-core/budget.ts"
 import type { AgentTool } from "./agent-core/types.ts"
 import type { ForeignTool } from "./external-mcp.ts"
 import { foreignLoopTool } from "./external-tools.ts"
-import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ChatBodies } from "./attachment-cas.ts"
 import { AuditRef } from "./catalog/authorize.ts"
-import { ChangesRef, execute, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
-import { toolInputSchema } from "./catalog/surfaces.ts"
+import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
+import { loopTools, toolInputSchema } from "./catalog/surfaces.ts"
 import { wireToolName } from "./catalog/op.ts"
 import { canonicalJson, hashUtf8 } from "./storage.ts"
 import { chatAuthor, type ChatCatalog } from "./chat-tools.ts"
@@ -24,7 +23,6 @@ import {
   type ChatQuestion as ChatQuestionType,
 } from "./chat-protocol.ts"
 import { ObjectId } from "./ids.ts"
-import { untrustedForModel } from "./catalog/untrusted.ts"
 
 const failed = (code: string, message: string): ToolResult => ({ ok: false, code, message })
 const result = (value: unknown): ToolResult => ({ ok: true, value: value as Schema.Json })
@@ -62,45 +60,30 @@ export const chatAgentToolSurfaceFingerprint = (
     }),
   )
 
-const catalogAgentTool = (
-  op: GuardedOp<unknown>,
-  spec: ChatAgentToolsSpec,
-  services: Context.Context<unknown>,
-): AgentTool =>
-  jsonTool({
-    description: op.description,
-    execMs: DEFAULT_TOOL_EXEC_MS,
-    inputSchema: toolInputSchema(op),
-    execute: (input, context) =>
-      execute(op, input, {
-        authority: { kind: "owner" },
-        surface: "chat",
-        callId: context.toolCallId,
-        ports: {
-          ...spec.catalog?.ports,
-          attachments: {
-            list: () => Effect.sync(spec.bodies.attachments),
-            read: (hash: ObjectId) => Effect.sync(() => spec.bodies.attachment(hash)),
-          },
+/** The conversation's operations over what its call reaches: its attachments, its incident, the player as authority. */
+const catalogTools = (spec: ChatAgentToolsSpec, services: Context.Context<unknown>) =>
+  loopTools(
+    spec.ops,
+    {
+      authority: { kind: "owner" },
+      ports: {
+        ...spec.catalog?.ports,
+        attachments: {
+          list: () => Effect.sync(spec.bodies.attachments),
+          read: (hash: ObjectId) => Effect.sync(() => spec.bodies.attachment(hash)),
         },
-        withheldDocs: new Set(
+      },
+      // read at each call: the player may close a page of the manual while the run goes on
+      get withheldDocs() {
+        return new Set(
           Object.entries(chatAuthor(spec.catalog).knowledge).flatMap(([id, mode]) => (mode === "off" ? [id] : [])),
-        ),
-        ...(spec.grant && { incident: spec.grant }),
-        ...(spec.catalog?.conversation !== undefined && { conversation: spec.catalog.conversation }),
-      }).pipe(
-        Effect.map(({ output, receiptId, draftId }): ToolResult => ({
-          ok: true,
-          value: output,
-          ...((receiptId !== undefined || draftId !== undefined) && {
-            detail: { ...(receiptId !== undefined && { receiptId }), ...(draftId !== undefined && { draftId }) },
-          }),
-        })),
-        Effect.catch((error) => Effect.succeed(failed(error.code, untrustedForModel(error.message)))),
-        Effect.provideContext(services),
-        Effect.provideService(ChangesRef, spec.changes),
-      ),
-  })
+        )
+      },
+      ...(spec.grant && { incident: spec.grant }),
+      ...(spec.catalog?.conversation !== undefined && { conversation: spec.catalog.conversation }),
+    },
+    DEFAULT_TOOL_EXEC_MS,
+  ).pipe(Effect.provideContext(services), Effect.provideService(ChangesRef, spec.changes))
 
 const askUserAgentTool = (): AgentTool => ({
   description:
@@ -145,7 +128,6 @@ export interface ChatAgentToolsSpec {
   readonly ask?: boolean
   readonly foreign: readonly ForeignTool[]
   readonly lease: string
-  readonly format: Format
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
   readonly ops: readonly GuardedOp<unknown>[]
@@ -195,15 +177,12 @@ const auditedForeignTool = (foreign: ForeignTool, lease: string, services: Conte
  *  `read_output` is injected uniformly by AgentCore's frozen snapshot whenever a `BlobCasPort` is provided. */
 export const chatAgentTools = (spec: ChatAgentToolsSpec): Effect.Effect<Readonly<Record<string, AgentTool>>> => {
   const services = spec.catalog?.services ?? (Context.empty() as Context.Context<unknown>)
-  const catalog = Object.fromEntries(
-    spec.ops.map((op) => [wireToolName(op.name), catalogAgentTool(op, spec, services)]),
-  )
   const external = Object.fromEntries(
     spec.foreign.map((foreign) => [foreign.wire, auditedForeignTool(foreign, spec.lease, services)]),
   )
-  return Effect.succeed({
+  return Effect.map(catalogTools(spec, services), (catalog) => ({
     ...catalog,
     ...external,
     ...(spec.ask === false ? {} : { [ASK_USER]: askUserAgentTool() }),
-  })
+  }))
 }

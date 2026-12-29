@@ -12,6 +12,7 @@ import { formatsOf, plan, type Endpoint, type Format } from "./url.ts"
 
 import { observe, type OnExchange } from "./exchange.ts"
 import { headerSecrets, redactOutboundBody } from "./redact.ts"
+import { onWire } from "./wire-schema.ts"
 
 export { capabilities, DEFAULTS, type Capabilities } from "./capabilities.ts"
 export type { Endpoint, Format } from "./url.ts"
@@ -151,7 +152,7 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
   }
 }
 
-export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => {
+const driver = (c: Connection, o: CompileOptions) => {
   const { base } = plan(c.format, c.endpoint, c.model)
   const baseFetch = providerFetch(c, { ...o, secrets: combinedSecrets(secret(c.credential), c.headers, o.secrets) })
   const fetch = c.format === "gemini" ? geminiFetch(baseFetch) : baseFetch
@@ -180,6 +181,8 @@ export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel =>
       })(c.model)
   }
 }
+
+export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => onWire(c.format, driver(c, o))
 
 /** A connection bound for calls: compiled once, with the settings a stage reads off it. What the connection leaves
  *  unset stays unset. */

@@ -57,6 +57,16 @@ const lawful = {
   },
 } satisfies Record<Format, object>
 
+/** A condition that holds another: `not` is required, so a value of it never ends. */
+const LOOP = {
+  type: "object",
+  properties: { when: { $ref: "#/$defs/Cond" } },
+  $defs: {
+    Cond: { anyOf: [{ type: "object", properties: { not: { $ref: "#/$defs/Cond" } }, required: ["not"] }] },
+  },
+}
+const tool = (declared: object) => [{ functionDeclarations: [{ name: "look", ...declared }] }]
+
 /** Each broken body: where the lawful one is changed, to what, and what is said of it. */
 const broken: readonly [Format, string, unknown, RegExp][] = [
   ["anthropic", "messages.2.content.2.cache_control", CACHE, /5 cache_control breakpoints/],
@@ -82,6 +92,11 @@ const broken: readonly [Format, string, unknown, RegExp][] = [
   ["gemini", "contents.1.role", "user", /are both user/],
   ["gemini", "contents.2.parts.0.functionResponse.name", "other", /are answered by \[other#a\]/],
   ["gemini", "contents.1.parts.0.signature", "sig", /signature does not belong/],
+  ["gemini", "tools", tool({ parametersJsonSchema: LOOP }), /tool look parametersJsonSchema: a ref loop of required/],
+  ["gemini", "tools", tool({ parameters: LOOP }), /tool look parameters: a ref loop of required/],
+  ["gemini", "generationConfig", { responseJsonSchema: LOOP }, /responseJsonSchema: a ref loop of required/],
+  ["gemini", "generationConfig", { responseSchema: LOOP }, /responseSchema: a ref loop of required/],
+  ["gemini", "generationConfig", { responseJsonSchema: { $ref: "#/$defs/None" } }, /None leads nowhere/],
 ]
 
 const change = (body: object, path: string, value: unknown): object => {

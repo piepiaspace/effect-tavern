@@ -143,29 +143,20 @@ describe("the surfaces", () => {
     expect(failed.content[0].text).toBe("model-fault: 401 for sk-****")
   })
 
-  it.effect("keeps recursive world tools callable on Chat Completions and Gemini without weakening their decoder", () =>
+  it.effect("declares a world tool by its own schema, recursion and all, and decodes its input exactly", () =>
     Effect.gen(function* () {
       const world = [ops["world.act"], ops["world.holds"], ops["world.story"]]
       const context = { authority: owner.authority, ports: {} }
-      const tools = yield* loopTools(world, context, "openai-compatible")
-      const gemini = yield* loopTools(world, context, "gemini")
-      const native = yield* loopTools(world, context, "anthropic")
+      const tools = yield* loopTools(world, context)
       for (const op of world) {
-        const name = wireToolName(op.name)
-        const schema = (tool: (typeof tools)[string]) => (tool.inputSchema as { jsonSchema: unknown }).jsonSchema
-        expect(JSON.stringify(schema(tools[name]))).not.toContain("$ref")
-        expect(schema(gemini[name])).toEqual(schema(tools[name]))
-        expect(schema(native[name])).toEqual(mcpTool(op).inputSchema)
-        expect(schema(native[name])).toEqual(webMcpTool(op).inputSchema)
-        const text = JSON.stringify(schema(native[name]))
+        const { jsonSchema } = tools[wireToolName(op.name)].inputSchema as { jsonSchema?: unknown }
+        expect(jsonSchema).toEqual(mcpTool(op).inputSchema)
+        expect(jsonSchema).toEqual(webMcpTool(op).inputSchema)
+        const text = JSON.stringify(jsonSchema)
         expect(text).not.toMatch(/Infinity|NaN|9007199254740991|"additionalProperties":true/)
         expect(text).toContain("A StateSpec")
-        if (op.name === "world.holds") {
-          expect(text).toContain("#/$defs/Cond")
-          expect(JSON.stringify(schema(gemini[name]))).toContain(
-            '"type":"object","description":"Repeat the enclosing schema here.',
-          )
-        } else {
+        if (op.name === "world.holds") expect(text).toContain("#/$defs/Cond")
+        else {
           expect(text).toContain("A Storybook")
           expect(text).not.toContain("$defs")
         }
@@ -211,14 +202,10 @@ describe("the surfaces", () => {
     Effect.gen(function* () {
       const runs = { n: 0 }
       const op = probe({}, runs)
-      const tools = yield* loopTools<never>(
-        [op, { ...probe({ mutatesAsset: true }, runs), name: "cards.write" }],
-        {
-          authority: { kind: "scope", scope: Effect.succeed("readonly") },
-          ports: {},
-        },
-        "openai-compatible",
-      )
+      const tools = yield* loopTools<never>([op, { ...probe({ mutatesAsset: true }, runs), name: "cards.write" }], {
+        authority: { kind: "scope", scope: Effect.succeed("readonly") },
+        ports: {},
+      })
       expect(Object.keys(tools)).toEqual(["cards_probe", "cards_write"])
       const context = { step: 0, maxSteps: 1, signal: new AbortController().signal }
       const good = yield* runTool(tools["cards_probe"], { n: 2 }, { ...context, toolCallId: "t1" })

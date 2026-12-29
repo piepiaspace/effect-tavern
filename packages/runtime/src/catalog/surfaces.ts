@@ -2,13 +2,11 @@
 // tool and its call result, a tool for the conversation's tool loop, the bridge calls behind Code Mode's `host.*`, a
 // WebMCP descriptor. What a model reads of an operation before calling it is declarations.ts. A surface frames; the call
 // itself is execute.ts, the same guard and the same schemas everywhere.
-import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
 import type { HostTools } from "../sandbox/policy.ts"
-import { inlineToolRefs } from "../partial-json-schema.ts"
 import type { CallContext } from "./authorize.ts"
 import { wireInput } from "./declarations.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
@@ -124,11 +122,12 @@ export const mcpCallResult = (outcome: Executed | CapabilityError): McpCallToolR
  *  are made in (the models, the sandbox, the audit the conversation provides) and to `call`: each call is `execute`
  *  under it with the tool call's id, its scope read at that moment and a person asked through `call.approvals`. A
  *  tool never fails: a refusal or an error is a result the model reads (its message masked and defanged; a refusal
- *  coded `denied`, which the loop keeps as a denied call), the receipt a write left rides the result's `detail`. */
+ *  coded `denied`, which the loop keeps as a denied call), the receipt a write left rides the result's `detail`. The
+ *  schema is the operation's own whatever the model: what a vendor takes of it is the provider's (wire-schema.ts). */
 export const loopTools = <R>(
   ops: readonly GuardedOp<R>[],
   call: Omit<CallContext, "callId" | "surface">,
-  format: Format,
+  execMs?: number,
 ): Effect.Effect<Readonly<Record<string, LoopTool>>, never, R> =>
   Effect.map(Effect.context<R>(), (context) =>
     Object.fromEntries(
@@ -136,8 +135,8 @@ export const loopTools = <R>(
         wireToolName(op.name),
         jsonTool({
           description: op.description,
-          inputSchema:
-            format === "anthropic" ? toolInputSchema(op) : (inlineToolRefs(toolInputSchema(op)) as JsonSchema),
+          inputSchema: toolInputSchema(op),
+          ...(execMs !== undefined && { execMs }),
           execute: (input, { toolCallId }) =>
             Effect.provideContext(
               execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(

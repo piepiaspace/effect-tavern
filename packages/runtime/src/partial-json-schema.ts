@@ -1,74 +1,16 @@
-import { MISSING, pointerToTokens, resolvePointer } from "./state-meta.ts"
+import {
+  ARR_KEYS,
+  MAP_KEYS,
+  ONE_KEYS,
+  SCHEMA_OMIT,
+  mapSchemaChildren,
+  resolveJsonRef,
+} from "@effect-tavern/provider/src/json-schema.ts"
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-export const SCHEMA_OMIT = Symbol("schema-omit")
-const MAP_KEYS = new Set(["properties", "patternProperties", "dependentSchemas"])
-const ARR_KEYS = new Set(["anyOf", "oneOf", "allOf", "prefixItems"])
-const ONE_KEYS = new Set(["items", "contains", "additionalProperties", "if", "then", "else", "not"])
 const ITEM_KEYS = new Set(["items", "prefixItems", "contains"])
-
-/** Resolve a local JSON Schema `$ref` (`#` or `#/...`, unescaping `~1`/`~0`) against `root`. */
-export const resolveJsonRef = (
-  root: Record<string, unknown>,
-  ref: string,
-): { readonly tokens: readonly string[]; readonly target: unknown } | undefined => {
-  if (ref !== "#" && !ref.startsWith("#/")) return undefined
-  const tokens = pointerToTokens(ref.slice(1))
-  const target = resolvePointer(root, tokens)
-  return target !== MISSING && (isRecord(target) || typeof target === "boolean") ? { tokens, target } : undefined
-}
-
-/** Map child schema keywords of a raw JSON Schema node; returning `SCHEMA_OMIT` drops the entry. */
-export const mapSchemaChildren = (
-  node: Record<string, unknown>,
-  visit: (child: unknown, key: string, subKey?: string | number) => unknown,
-  includeDefs = false,
-): Record<string, unknown> => {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(node)) {
-    if ((MAP_KEYS.has(k) || (includeDefs && (k === "$defs" || k === "definitions"))) && isRecord(v)) {
-      out[k] = Object.fromEntries(
-        Object.entries(v).flatMap(([pk, pv]) => {
-          const next = visit(pv, k, pk)
-          return next === SCHEMA_OMIT ? [] : [[pk, next]]
-        }),
-      )
-    } else if (ARR_KEYS.has(k) && Array.isArray(v)) {
-      out[k] = v.flatMap((item, i) => {
-        const next = visit(item, k, i)
-        return next === SCHEMA_OMIT ? [] : [next]
-      })
-    } else if (ONE_KEYS.has(k)) {
-      const next = visit(v, k)
-      if (next !== SCHEMA_OMIT) out[k] = next
-    } else out[k] = v
-  }
-  return out
-}
-
-/** Gemini and some Chat Completions gateways reject recursive tool parameters. Describe the first
- * occurrence in full and leave recursive children to the operation's original decoder. */
-export const inlineToolRefs = (schema: Record<string, unknown>): Record<string, unknown> => {
-  if (!schema.$defs && !schema.definitions) return schema
-  const visit = (node: unknown, path: Set<string>): unknown => {
-    if (!isRecord(node)) return node
-    const { $ref, $defs: _defs, definitions: _definitions, ...rest } = node
-    const siblings = mapSchemaChildren(rest, (child) => visit(child, path))
-    if (typeof $ref !== "string") return siblings
-    const target = resolveJsonRef(schema, $ref)?.target
-    if (!isRecord(target)) return { ...siblings, $ref }
-    if (path.has($ref)) {
-      // Cond is a union of objects. Gemini requires a concrete type even at this recursive edge.
-      const objects =
-        Array.isArray(target.anyOf) && target.anyOf.every((branch) => isRecord(branch) && branch.type === "object")
-      return { type: objects ? "object" : target.type, description: "Repeat the enclosing schema here.", ...siblings }
-    }
-    return { ...(visit(target, new Set([...path, $ref])) as Record<string, unknown>), ...siblings }
-  }
-  return visit(schema, new Set()) as Record<string, unknown>
-}
 
 const eachSchemaChild = (
   node: Record<string, unknown>,

@@ -103,7 +103,6 @@ export const runChatAgent = (spec: {
           foreign: p.foreign,
           ask: p.node.run.activeTools.includes("ask_user"),
           lease,
-          format: p.model.format,
           catalog,
           ops: p.ops,
           changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },

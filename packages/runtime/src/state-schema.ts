@@ -1,5 +1,5 @@
 import { JsonSchema, Schema, SchemaRepresentation } from "effect"
-import { mapSchemaChildren, SCHEMA_OMIT } from "./partial-json-schema.ts"
+import { mapSchemaChildren, SCHEMA_OMIT } from "@effect-tavern/provider/src/json-schema.ts"
 import { pointerToTokens, tokensToPointer } from "./state-meta.ts"
 
 export { partialJsonSchema } from "./partial-json-schema.ts"

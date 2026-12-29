@@ -135,6 +135,115 @@ const openai = (body: Obj, session: boolean): string[] => {
   ]
 }
 
+const nullable = (v: unknown): boolean =>
+  isObj(v) &&
+  (v["nullable"] === true ||
+    v["type"] === "null" ||
+    (Array.isArray(v["type"]) && v["type"].includes("null")) ||
+    [v["anyOf"], v["oneOf"]].some((branches) => objs(branches).some(nullable)))
+
+interface Below {
+  readonly child: unknown
+  readonly at: string
+  readonly must: boolean
+}
+/** What a schema leads to one step down: each child, where it stands, and whether a value has to have it. Google counts
+ *  a required property, a branch of a union and an array that may not be empty; what may be left out, null or empty
+ *  ends a loop. */
+const below = (node: Obj): Below[] => {
+  const required = Array.isArray(node["required"]) ? node["required"] : []
+  const filled = typeof node["minItems"] === "number" && node["minItems"] > 0
+  return Object.entries(node).flatMap(([key, value]): Below[] => {
+    const each = (must: (name: string, child: unknown) => boolean): Below[] =>
+      typeof value === "object" && value !== null
+        ? Object.entries(value).map(([name, child]) => ({ child, at: `${key}.${name}`, must: must(name, child) }))
+        : []
+    switch (key) {
+      case "properties":
+        return each((name, child) => required.includes(name) && !nullable(child))
+      case "anyOf":
+      case "oneOf":
+      case "allOf":
+        return each(() => true)
+      case "patternProperties":
+      case "dependentSchemas":
+        return each(() => false)
+      case "prefixItems":
+        return each(() => filled)
+      case "items":
+        return Array.isArray(value) ? each(() => filled) : [{ child: value, at: key, must: filled }]
+      case "additionalProperties":
+      case "additionalItems":
+      case "propertyNames":
+      case "contains":
+      case "not":
+      case "if":
+      case "then":
+      case "else":
+        return [{ child: value, at: key, must: false }]
+      default:
+        return []
+    }
+  })
+}
+
+/** Gemini's rule on `$ref` in a schema, a tool's or an answer's: "ref loops are only supported if they include optional
+ *  or nullable property values, or a potentially-zero-length array items". A reference to nowhere is refused too. */
+export const refLoops = (schema: unknown): string[] => {
+  if (!isObj(schema)) return []
+  const target = (ref: string): unknown => {
+    if (!ref.startsWith("#")) return undefined
+    let at: unknown = schema
+    for (const raw of ref.split("/").slice(1)) {
+      const token = raw.replace(/~1/g, "/").replace(/~0/g, "~")
+      at = typeof at === "object" && at !== null && Object.hasOwn(at, token) ? (at as Obj)[token] : undefined
+    }
+    return at
+  }
+  const found = new Set<string>()
+  /** Each reference met, with the references a value of it has to have in turn, by where they stand. */
+  const leads = new Map<string, Map<string, string>>()
+  const walk = (node: unknown, at: string, from: Map<string, string> | undefined): void => {
+    if (!isObj(node)) return
+    const ref = node["$ref"]
+    if (typeof ref === "string") {
+      from?.set(ref, at)
+      if (!leads.has(ref)) {
+        const to = target(ref)
+        const own = new Map<string, string>()
+        leads.set(ref, own)
+        if (to === undefined) found.add(`${at}: $ref ${ref} leads nowhere`)
+        else walk(to, ref, own)
+      }
+    }
+    for (const next of below(node)) walk(next.child, `${at}.${next.at}`, next.must ? from : undefined)
+  }
+  walk(schema, "#", undefined)
+  for (const start of leads.keys()) {
+    const seen = new Set<string>()
+    const open = [start]
+    while (open.length)
+      for (const [ref, at] of leads.get(open.pop()!) ?? []) {
+        if (ref === start) found.add(`a ref loop of required fields at ${at}`)
+        if (!seen.has(ref)) open.push(ref)
+        seen.add(ref)
+      }
+  }
+  return [...found]
+}
+
+/** Every schema a Gemini request carries, by where it stands. */
+const geminiSchemas = (body: Obj): [string, unknown][] => {
+  const config = isObj(body["generationConfig"]) ? body["generationConfig"] : {}
+  const declared = objs(body["tools"]).flatMap((t) => objs(t["functionDeclarations"]))
+  return [
+    ...declared.flatMap((d): [string, unknown][] =>
+      ["parametersJsonSchema", "parameters"].map((key) => [`tool ${text(d["name"])} ${key}`, d[key]]),
+    ),
+    ...["responseJsonSchema", "responseSchema"].map((key): [string, unknown] => [key, config[key]]),
+  ]
+}
+
 const gemini = (body: Obj, session: boolean): string[] => {
   const contents = objs(body["contents"])
   // A Gemini 2.x call has no id on the wire: its name says which it is.
@@ -147,6 +256,7 @@ const gemini = (body: Obj, session: boolean): string[] => {
     .flatMap((_, i) => of(i, "functionCall").map((c) => c.slice(c.indexOf("#") + 1)))
     .filter(Boolean)
   return [
+    ...geminiSchemas(body).flatMap(([at, schema]) => refLoops(schema).map((said) => `${at}: ${said}`)),
     ...(session && isObj(body["cache_control"]) ? ["a conversation's request turns Gemini's own cache off"] : []),
     ...alternate(
       contents.map((c) => text(c["role"])),
