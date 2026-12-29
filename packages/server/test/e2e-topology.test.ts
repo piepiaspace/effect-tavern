@@ -1,5 +1,5 @@
-// The app's three ways of asking a model, with the vendors mixed in every order (topology.ts): a conversation with all its
-// tools, the workshop, a story's turn. The grids put each vendor at each effort in each place; the walks draw their shape
+// The app's ways of asking a model, with the vendors mixed in every order (topology.ts, topology-story.ts): a conversation
+// with all its tools, free chat, the workshop, a story's turn in loops and in single requests. The grids put each vendor at each effort in each place; the walks draw their shape
 // from a seed, printed, and `TOPOLOGY_SEED=<it>` plays the same walks again.
 import assert from "node:assert/strict"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
@@ -7,13 +7,15 @@ import { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { describe, test } from "vite-plus/test"
 import { post } from "./chat-driver.ts"
-import { aside, choices, converse, EFFORTS, FORMATS, NESTED, perform, TOOLS, type Move, type Tool } from "./topology.ts"
+import { choices, converse, EFFORTS, FORMATS, NESTED, TOOLS, type Move, type Tool } from "./topology.ts"
+import { aside, perform } from "./topology-story.ts"
 import { pair, PAIRS, withLab } from "./wire-lab.ts"
 
 const seed = Number(process.env.TOPOLOGY_SEED ?? crypto.getRandomValues(new Uint32Array(1))[0])
 const WALKS = 3
 console.info(`e2e-topology: TOPOLOGY_SEED=${seed}`)
 
+const WAYS = ["schema", "tool", "json"] as const
 const all = Object.keys(TOOLS) as Tool[]
 /** Rows of a Latin square: each vendor and each effort once in every column, and every pair of them once in the grid. */
 const grid = FORMATS.flatMap((_, f) =>
@@ -48,6 +50,7 @@ describe.concurrent("a conversation", () => {
             { kind: "send", format: format(2), effort: effort(0), calls: [["ask_user"]] },
           ],
           format(1),
+          true,
         ),
       ))
 
@@ -62,8 +65,64 @@ describe.concurrent("a conversation", () => {
         calls: Array.from({ length: below(4) }, () => all.filter(() => below(3) === 0)).filter((step) => step.length),
       })
       const moves = [move("send"), ...Array.from({ length: 7 }, () => move(one(["send", "edit", "retry"])))]
-      return withLab("walk", (lab) => converse(lab, moves, one(FORMATS)))
+      return withLab("walk", (lab) => converse(lab, moves, one(FORMATS), true))
     })
+})
+
+/** What free chat may ask of sampling. This Claude takes none: @ai-sdk/anthropic leaves a knob out of its request. */
+const KNOBS = { temperature: 0.7, topP: 0.9 }
+
+describe.concurrent("free chat", () => {
+  for (const { format, effort } of grid)
+    test(`${format(0)} at ${effort(0)}: sent, revised and asked again under the other vendors`, () =>
+      withLab("play", (lab) => {
+        const move = (kind: Move["kind"], i: number, at?: number): Move => {
+          const knobs = i % 2 === 0 && format(i) !== "anthropic"
+          return {
+            kind,
+            format: format(i),
+            effort: effort(i),
+            calls: [],
+            ...(at !== undefined && { at }),
+            ...(knobs && { sampling: KNOBS }),
+          }
+        }
+        const back = { ...move("send", 0), sampling: undefined }
+        return converse(
+          lab,
+          [
+            move("send", 0),
+            move("send", 1),
+            back,
+            move("edit", 2, 1),
+            move("retry", 1, 2),
+            move("edit", 0, 0),
+            move("send", 2),
+          ],
+          format(1),
+          false,
+        )
+      }))
+})
+
+describe.concurrent("a story asked in single requests", () => {
+  // each vendor keeps the world in each of the three ways, thinking when it is asked through a tool
+  for (const [i, { format, effort }] of grid.entries())
+    test(`narrator ${format(0)}, worldkeeper ${format(1)} at ${effort(1)}, asked by ${WAYS[i % 3]}`, () =>
+      withLab(
+        "direct",
+        (lab) =>
+          perform(
+            lab,
+            {
+              narrator: { format: format(0), effort: effort(0) },
+              worldkeeper: { format: format(1), effort: effort(1) },
+              sweep: { format: format(2), effort: effort(2) },
+            },
+            WAYS[i % 3],
+          ),
+        () => true,
+      ))
 })
 
 describe.concurrent("a story", () => {

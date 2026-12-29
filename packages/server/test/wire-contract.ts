@@ -65,6 +65,12 @@ const ids = (all: readonly string[], shape: RegExp): string[] => [
   ...all.filter((id, i) => all.indexOf(id) !== i).map((id) => `tool call id ${id} is used twice`),
 ]
 
+const names = (all: readonly unknown[], shape: RegExp): string[] =>
+  all.map(text).flatMap((name) => (shape.test(name) ? [] : [`function name ${JSON.stringify(name)} is refused`]))
+const NAME = /^[a-zA-Z0-9_-]{1,64}$/
+/** The Claudes that answer 400 to a forced tool, whatever their thinking. */
+const UNFORCED = /claude-(?:(?:opus|sonnet)-5-[56]|(?:fable|mythos)-5-[12])/
+
 const countKey = (v: unknown, key: string): number => {
   if (Array.isArray(v)) return v.reduce((n: number, x) => n + countKey(x, key), 0)
   if (!isObj(v)) return 0
@@ -80,7 +86,19 @@ const anthropic = (body: Obj): string[] => {
   const of = (i: number, type: string, key: string) =>
     (blocks[i] ?? []).filter((b) => b["type"] === type).map((b) => text(b[key]))
   const marks = breakpoints(body)
+  const choice = isObj(body["tool_choice"]) ? text(body["tool_choice"]["type"]) : ""
   return [
+    ...names(
+      [...objs(body["tools"]).map((t) => t["name"]), ...messages.flatMap((_, i) => of(i, "tool_use", "name"))],
+      NAME,
+    ),
+    ...(["any", "tool"].includes(choice) && UNFORCED.test(text(body["model"]))
+      ? [`this Claude takes no forced tool`]
+      : []),
+    ...(messages[0]?.["role"] === "user" ? [] : ["messages[0] is not the user's"]),
+    ...(messages.some((_, i) => of(i, "tool_use", "id").length) && !objs(body["tools"]).length
+      ? ["tools were called and none is declared"]
+      : []),
     ...(marks > 4 ? [`${marks} cache_control breakpoints: Anthropic takes 4`] : []),
     ...alternate(
       messages.map((m) => text(m["role"])),
@@ -121,8 +139,9 @@ const openai = (body: Obj, session: boolean): string[] => {
     for (let i = from; messages[i]?.["role"] === "tool"; i++) out.push(text(messages[i]["tool_call_id"]))
     return out
   }
-  const plain = (m: Obj | undefined) => m?.["role"] === "assistant" && !calls(m).length
+  const named = (all: unknown) => objs(all).map((x) => (isObj(x["function"]) ? x["function"]["name"] : undefined))
   return [
+    ...names([...named(body["tools"]), ...messages.flatMap((m) => named(m["tool_calls"]))], NAME),
     ...(session && !text(body["prompt_cache_key"]) ? ["a conversation's request carries no prompt_cache_key"] : []),
     ...ids(messages.flatMap(calls), /^[a-zA-Z0-9_-]{1,40}$/),
     ...messages.flatMap((m, i) => [
@@ -130,7 +149,9 @@ const openai = (body: Obj, session: boolean): string[] => {
       ...(m["role"] === "tool" && !["assistant", "tool"].includes(text(messages[i - 1]?.["role"]))
         ? [`messages[${i}] answers a call nobody made`]
         : []),
-      ...(plain(m) && plain(messages[i + 1]) ? [`messages[${i}] and [${i + 1}] are both the assistant's`] : []),
+      ...(m["role"] === "assistant" && messages[i + 1]?.["role"] === "assistant"
+        ? [`messages[${i}] and [${i + 1}] are both the assistant's`]
+        : []),
     ]),
   ]
 }
@@ -255,7 +276,13 @@ const gemini = (body: Obj, session: boolean): string[] => {
   const known = contents
     .flatMap((_, i) => of(i, "functionCall").map((c) => c.slice(c.indexOf("#") + 1)))
     .filter(Boolean)
+  const declared = objs(body["tools"]).flatMap((t) => objs(t["functionDeclarations"]).map((d) => d["name"]))
+  const called = contents.flatMap((_, i) => of(i, "functionCall").map((c) => c.slice(0, c.indexOf("#"))))
   return [
+    ...names([...declared, ...called], /^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/),
+    ...(contents[0]?.["role"] === "model" && of(0, "functionCall").length
+      ? ["contents[0] calls a function before the user has said anything"]
+      : []),
     ...geminiSchemas(body).flatMap(([at, schema]) => refLoops(schema).map((said) => `${at}: ${said}`)),
     ...(session && isObj(body["cache_control"]) ? ["a conversation's request turns Gemini's own cache off"] : []),
     ...alternate(

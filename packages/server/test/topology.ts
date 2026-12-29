@@ -5,13 +5,9 @@
 // unset was sent. wire-lab.ts holds every request to its vendor's rules when the lab closes.
 import assert from "node:assert/strict"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { REVIEW_MOTIFS } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
-import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
 import { full } from "../../runtime/test/cards/index.ts"
-import { vi } from "vite-plus/test"
 import { post } from "./chat-driver.ts"
-import { collect } from "./helpers.ts"
 import { chatOf, pair, PAIRS, say, type Lab, type Received } from "./wire-lab.ts"
 
 export const FORMATS = Object.keys(PAIRS) as Format[]
@@ -42,15 +38,15 @@ const SENT: Record<Format, Record<"unset" | "off" | "high", unknown>> = {
   "openai-compatible": { unset: undefined, off: undefined, high: "high" },
   gemini: { unset: undefined, off: 0, high: 24576 },
 }
-const thoughtAt = (r: Received, format: Format, effort: Effort, what: string) => {
+export const thoughtAt = (r: Received, format: Format, effort: Effort, what: string) => {
   assert.equal(r.format, format, what)
   assert.equal(r.status, 200, what)
   assert.deepEqual(THINKING[format](r.body), SENT[format][effort ?? "unset"], `${what}: effort ${effort}`)
 }
 
-type Reply = Record<string, unknown>
+export type Reply = Record<string, unknown>
 /** A reply with the thinking a vendor shows when it is asked to think, signed as its own. */
-const thought = (reply: Reply, effort: Effort, n: number): Reply =>
+export const thought = (reply: Reply, effort: Effort, n: number): Reply =>
   effort === "high" ? { reasoning: `想到第 ${n} 步。`, reasoningSignature: `sig_${n}`, ...reply } : reply
 
 // ── a conversation ──
@@ -89,6 +85,12 @@ export interface Move {
   readonly format: Format
   readonly effort: Effort
   readonly calls: readonly (readonly Tool[])[]
+  /** The knobs of a conversation without an Agent, which holds its effort itself. */
+  readonly sampling?: { readonly temperature?: number; readonly topP?: number }
+}
+const sampled = ({ format, body }: Received) => {
+  const at = format === "gemini" ? (body.generationConfig ?? {}) : body
+  return { temperature: at.temperature, topP: format === "gemini" ? at.topP : at.top_p }
 }
 
 /** A tool of an outside server whose schema holds itself, in draft-07's words, as MCP servers write them. */
@@ -112,8 +114,9 @@ const TIDE = {
   },
 } as const
 
-/** Plays `moves` in one conversation with every tool the app has, then has it named by Sweep on `sweep`. */
-export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format) => {
+/** Plays `moves` in one conversation, an Agent with every tool the app has or free chat with none, then has it named by
+ *  Sweep on `sweep`. */
+export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format, agent: boolean) => {
   assert.ok(moves[0]?.kind === "send")
   const replies: Reply[] = []
   let said = 0
@@ -155,11 +158,14 @@ export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format) 
       replies.push(thought({ content: text }, move.effort, ++said))
       const before = lab.turns().length
 
-      const settings = { model: pair(move.format) }
+      const knobs = agent ? {} : { effort: move.effort ?? null, sampling: move.sampling ?? null }
+      const settings = { model: pair(move.format), ...knobs }
       const input = { text: `第 ${i} 句。` }
       let stream: Awaited<ReturnType<typeof say>>
       if (i === 0) {
-        stream = await say(`${base}/chats`, { input, settings: { mode: "agent", ...settings } })
+        const { effort, sampling } = move
+        const first = agent ? { mode: "agent" } : { ...(effort && { effort }), ...(sampling && { sampling }) }
+        stream = await say(`${base}/chats`, { input, settings: { ...first, model: pair(move.format) } })
         chat = (await stream.until("created")).conversation
       } else {
         await ok(await post(`${base}/chats/${chat}`, { settings }, "PATCH"))
@@ -185,7 +191,10 @@ export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format) 
       assert.deepEqual([turn.status, turn.fault, turn.run?.format], ["generated", undefined, move.format], what)
       const sent = lab.turns().slice(before)
       assert.equal(sent.length, move.calls.length + 1, what)
-      for (const r of sent) thoughtAt(r, move.format, move.effort, what)
+      for (const r of sent) {
+        thoughtAt(r, move.format, move.effort, what)
+        assert.deepEqual(sampled(r), { temperature: undefined, topP: undefined, ...move.sampling }, what)
+      }
       ran.push({ node: turn.id, tools: move.calls.flat(), text })
     }
     assert.deepEqual(replies, [])
@@ -214,157 +223,5 @@ export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format) 
       assert.ok(told.replace(/": /g, '":').includes(TOOLS[name][1]), `${name}: ${output}`)
     }
     for (const c of kept.calls) assert.deepEqual(c.troubles, [])
-  }
-}
-
-// ── a story ──
-
-export interface Cast {
-  readonly format: Format
-  readonly effort: Effort
-}
-/** The three roles a story's turn is played by, each on a model of its own. */
-export interface Troupe {
-  readonly narrator: Cast
-  readonly worldkeeper: Cast
-  readonly sweep: Cast
-}
-
-const STORY: Card = {
-  ...full,
-  theaters: [],
-  lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" }],
-  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)), // always one to look up
-}
-const SCENE = `城门不是开着而是关着。${"雨声压着竹叶，他没有回头。".repeat(30)}`
-const OPTIONS = ["「你认得这把剑？」", "收起短剑，转身下山。"]
-const MOTIF = "竹叶上的雨声"
-const NOTE = { key: "人物/裴青舟", summary: "守坟的剑客", body: "他守着一座没有碑的坟。" }
-
-type Stage = "narrate" | "polish" | "lookup" | "record" | "theater" | "dream" | "motifs"
-const ROLE: Record<Stage, keyof Troupe> = {
-  narrate: "narrator",
-  polish: "narrator",
-  lookup: "worldkeeper",
-  record: "worldkeeper",
-  theater: "worldkeeper",
-  dream: "worldkeeper",
-  motifs: "sweep",
-}
-const stageOf = (raw: string): Stage => {
-  if (raw.includes(REVIEW_MOTIFS.slice(0, 60))) return "motifs"
-  if (raw.includes("Keep the story's long-term notes")) return "dream"
-  if (raw.includes("Choose context for this turn")) return "lookup"
-  if (raw.includes("Each span marked <target>")) return "polish"
-  if (raw.includes("<state_schema>")) return "record"
-  if (raw.includes("options: 根据本轮情境")) return "theater" // the default pack's own
-  return "narrate"
-}
-const toolsIn = (body: any): string[] =>
-  (body.tools ?? []).flatMap((t: any) =>
-    t.functionDeclarations ? t.functionDeclarations.map((d: any) => d.name) : [t.function?.name ?? t.name],
-  )
-/** A stage's answer as its request takes it: a tool's arguments, or JSON. */
-const answered = (body: unknown, value: unknown): Reply => {
-  const tools = toolsIn(body)
-  const name = tools.includes("commit") ? "commit" : tools.length === 1 ? tools[0] : undefined
-  return name
-    ? { toolCalls: [{ id: `done_${crypto.randomUUID().slice(0, 8)}`, name, arguments: value }] }
-    : { content: JSON.stringify(value) }
-}
-
-/** The stages asked in one request here, outside a loop: a story's lab is told so (wire-lab.ts `withLab`), since only a
- *  loop's steps name the conversation to a relay (`prompt_cache_key`). */
-export const aside = (raw: string) => ["polish", "theater", "dream", "motifs"].includes(stageOf(raw))
-
-/** Plays an opening and three turns of one story, every stage open, then has its notes kept. */
-export const perform = async (lab: Lab, troupe: Troupe) => {
-  let n = 0
-  const reply = (stage: Stage, body: any, raw: string): Reply => {
-    switch (stage) {
-      case "narrate":
-        return toolsIn(body).includes("deliver")
-          ? { toolCalls: [{ id: `tell_${n}`, name: "deliver", arguments: { text: SCENE } }] }
-          : { content: SCENE }
-      case "polish":
-        return answered(
-          body,
-          Object.fromEntries([...raw.matchAll(/<target id=\\"(hit-\d+)\\"/g)].map(([, id]) => [id, "城门紧闭。"])),
-        )
-      case "lookup":
-        return answered(body, { deliver: ["card:li"] })
-      case "record":
-        // looks before it settles
-        return raw.includes("look_")
-          ? answered(body, { state: { bond: 5 }, events: [] })
-          : {
-              toolCalls: [
-                {
-                  id: `look_${n}`,
-                  name: "code_run",
-                  arguments: { code: "return { kind: 'inspect', value: host.state.get() }" },
-                },
-              ],
-            }
-      case "theater":
-        return answered(body, { options: OPTIONS })
-      case "dream":
-        return answered(body, { notes: [{ ...NOTE, turnRefs: [1] }] })
-      case "motifs":
-        return answered(body, { motifs: [MOTIF] })
-    }
-  }
-  lab.mock.on({ predicate: () => true }, (_req, sent) => {
-    const stage = stageOf(sent!.raw)
-    return thought(reply(stage, sent!.body, sent!.raw), troupe[ROLE[stage]].effort, ++n)
-  })
-  let story = 0
-  let last = 0
-  await lab.boot(undefined, async (_base, lib) => {
-    for (const [role, { format, effort }] of Object.entries(troupe))
-      lib.agents.set(`builtin:${role}`, {
-        model: pair(format),
-        ...(effort && { effort }),
-        ...(role === "narrator" && { packs: { narrate: true } }),
-      })
-    lib.cards.install(STORY, { via: "file" })
-    const s = lib.stories.create(STORY.id)
-    story = s
-    const act = async (command: Parameters<typeof lib.submit>[1]) => {
-      const errors = (await collect(lib.submit(s, command))).filter((e) => e.kind === "error")
-      assert.deepEqual(errors, [])
-      await vi.waitFor(() => {
-        const { keeping, preparing } = lib.turn(s).activity as { keeping?: unknown; preparing?: unknown }
-        assert.deepEqual([keeping, preparing], [undefined, undefined])
-      })
-    }
-    await act({ kind: "greet" })
-    for (const text of ["我在亭外等着。", "我敲了敲石桌。", "我把短剑递过去。"])
-      await act({ kind: "advance", input: { text } })
-    last = lib.session(s).log.head!
-    await act({ kind: "dream", node: last as never })
-    const head = lib.session(s).log.nodes.get(last as never)!
-    assert.deepEqual([head.motifs, head.dreamt], [[MOTIF], true])
-    assert.equal(lib.session(s).note(last as never, NOTE.key).body, NOTE.body)
-  })
-
-  const asked = lab.received().map((r) => [stageOf(JSON.stringify(r.body)), r] as const)
-  assert.deepEqual([...new Set(asked.map(([stage]) => stage))].sort(), Object.keys(ROLE).sort())
-  for (const [stage, r] of asked) {
-    const { format, effort } = troupe[ROLE[stage]]
-    // a cheap stage left unset is asked for its vendor's least thought (agents/handle.ts), which is no player's setting
-    if (ROLE[stage] === "sweep" && !effort) assert.deepEqual([r.format, r.status], [format, 200])
-    else thoughtAt(r, format, effort, stage)
-  }
-  for (let node = 1; node <= last; node++) {
-    const turn = await lab.inspect("t.db", "turn", String(node), "--story", String(story), "--full")
-    assert.deepEqual([turn.status, turn.troubles], ["generated", []])
-    assert.ok(turn.prose.text.includes("城门紧闭。"), "polished")
-    assert.ok(JSON.stringify(turn.fields).includes(OPTIONS[1]))
-    assert.doesNotMatch(turn.prose.text, /不是.{0,18}?而是/)
-    const phases = turn.calls.map((c: { phase: string }) => c.phase)
-    // what the first lookup brought stays, so nothing is left to look up
-    for (const phase of [...(node === 1 ? ["lookup"] : []), "narrate", "polish", "record"])
-      assert.ok(phases.includes(phase), `${node}: ${phases}`)
   }
 }
