@@ -41,9 +41,13 @@ export interface Received {
   readonly body: any
   readonly status: number
   readonly title: boolean
+  /** Asked outside the conversation, in no line of requests that goes on: a title, and what `alone` says is. */
+  readonly alone: boolean
 }
+/** Which requests of a lab, by their body's text, are one-shots beside its conversation. */
+type Alone = (raw: string) => boolean
 
-export const withLab = (name: string, run: (lab: Lab) => Promise<void>) =>
+export const withLab = (name: string, run: (lab: Lab) => Promise<void>, alone: Alone = () => false) =>
   withTempDir(`e2e-${name}-`, async (dir) => {
     const mock = new LLMock({
       port: 0,
@@ -56,7 +60,7 @@ export const withLab = (name: string, run: (lab: Lab) => Promise<void>) =>
     // A chat's title is asked for beside its first turn, whatever the turn does.
     mock.on({ predicate: (_req, sent) => !!sent?.raw.includes(TITLE_TASK.slice(0, 24)) }, { content: "Untitled" })
     await mock.start()
-    const lab = labOf(dir, mock, mcp)
+    const lab = labOf(dir, mock, mcp, alone)
     try {
       await run(lab)
       lab.check()
@@ -67,16 +71,16 @@ export const withLab = (name: string, run: (lab: Lab) => Promise<void>) =>
 
 export type Lab = ReturnType<typeof labOf>
 
-const labOf = (dir: string, mock: LLMock, mcp: MCPMock) => {
+const labOf = (dir: string, mock: LLMock, mcp: MCPMock, alone: Alone) => {
   const file = join(dir, "t.db")
   const received = (): Received[] =>
     mock.getRequests().flatMap((entry) => {
       const format = formatOf(entry.path)
       if (!format) return []
       const body = entry.requestBody ?? entry.body
-      return [
-        { format, body, status: entry.response.status, title: JSON.stringify(body).includes(TITLE_TASK.slice(0, 24)) },
-      ]
+      const raw = JSON.stringify(body)
+      const title = raw.includes(TITLE_TASK.slice(0, 24))
+      return [{ format, body, status: entry.response.status, title, alone: title || alone(raw) }]
     })
   /** The conversation's own requests, in the order they arrived. */
   const turns = () => received().filter((r) => !r.title)
@@ -113,7 +117,7 @@ const labOf = (dir: string, mock: LLMock, mcp: MCPMock) => {
   const check = () => {
     const all = received()
     const problems = all.flatMap((r, i) =>
-      violations({ ...r, session: !r.title }).map((v) => `request ${i} (${r.format}): ${v}`),
+      violations({ ...r, session: !r.alone }).map((v) => `request ${i} (${r.format}): ${v}`),
     )
     for (const r of all)
       for (const signature of signatures(r.body))
