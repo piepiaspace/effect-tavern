@@ -20,10 +20,10 @@
   text-overflow: ellipsis;
 }
 
-/* The window itself never scrolls: what slides past its edge is cut there, the cards' shadows standing inside it. */
+/* What slides past the window's side is cut there and never widens the page. */
 #root {
   height: 100dvh;
-  overflow: clip;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
 }
