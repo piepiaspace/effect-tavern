@@ -22,12 +22,12 @@ import { ensureExternalMcp } from "./external-mcp.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
-import { fetchThemes } from "./theme-wire.ts"
+import { loadAppearance } from "./theme-wire.ts"
 import type { Listing } from "./wire.ts"
 
 /** What each page reads when it opens. */
 const loads: Partial<Record<Kind, () => unknown>> = {
-  settings: () => Promise.all([wire.fetchSettings(), fetchThemes()]),
+  settings: () => Promise.all([wire.fetchSettings(), loadAppearance()]),
   writing: () => Promise.all([wire.fetchPacks(), ensureExternalMcp()]),
   inspect: ensureExternalMcp,
   workshop: wire.fetchCards,
@@ -315,7 +315,7 @@ export const boot = async (): Promise<void> => {
     wire.fetchCards(),
     wire.fetchLocals(),
     wire.fetchPersonas(),
-    fetchThemes(),
+    loadAppearance(),
     wire.fetchPacks(),
     wire.fetchAgents(),
     wire.fetchProviders(),

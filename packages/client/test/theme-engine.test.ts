@@ -1,86 +1,143 @@
-import { test } from "vite-plus/test"
+import { afterEach, test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { BUILTIN_THEMES, parseThemeImport } from "@effect-tavern/runtime/src/theme.ts"
+import {
+  type AppearancePrefs,
+  BUILTIN_THEMES,
+  DEFAULT_APPEARANCE,
+  nearestPresetKey,
+  PRESET_KEYS,
+  resolveAppearance,
+} from "@effect-tavern/runtime/src/theme.ts"
 import { contrastRatio, parseColor } from "@ui-sdk/core/color"
-import { applyUserTheme, compileUserTheme, derivePolarity, parseSeedColor } from "../src/theme-engine.ts"
+import { registry } from "../src/atom.ts"
+import { appearance, applyAppearance, compileAppearance, derivePolarity } from "../src/theme-engine.ts"
+import { loadAppearance, updateAppearance } from "../src/theme-wire.ts"
 
-test("derivePolarity enforces >= 4.5:1 contrast floor on --ink-3 across all built-in presets", () => {
-  for (const preset of BUILTIN_THEMES) {
+const prefs = (p: Partial<AppearancePrefs>): AppearancePrefs => ({ ...DEFAULT_APPEARANCE, ...p })
+
+test("every paper holds its inks at 4.5:1 or more on each of its surfaces, day and night", () => {
+  const low: string[] = []
+  for (const key of PRESET_KEYS)
     for (const mode of ["light", "dark"] as const) {
-      const d = derivePolarity(preset.config[mode], mode)
-      const paper = parseColor(d.surface1)!
-      const ink3 = parseColor(d.ink3)!
-      assert.ok(
-        contrastRatio(ink3, paper) >= 4.5,
-        `${preset.id} (${mode}) ink3 ${d.ink3} on ${d.surface1} dropped below 4.5:1`,
-      )
+      const d = derivePolarity(BUILTIN_THEMES[key][mode], mode)
+      for (const ink of ["ink", "ink2", "ink3"] as const)
+        for (const surface of ["surface0", "surface1", "surface2", "surface3"] as const) {
+          const ratio = contrastRatio(parseColor(d[ink])!, parseColor(d[surface])!)
+          if (ratio < 4.5) low.push(`${key} ${mode} ${ink} on ${surface}: ${ratio.toFixed(2)}`)
+        }
     }
-  }
+  assert.deepEqual(low, [])
 })
 
-test("compileUserTheme emits @layer user with light-dark() and preserves prefers-contrast: more", () => {
-  const compiled = compileUserTheme({
-    ...BUILTIN_THEMES[1].config,
-    typography: { fontProse: "serif", proseSize: 18, proseLeading: 1.85 },
+test("preferences resolve whole and in range", () => {
+  assert.deepEqual(resolveAppearance({}), DEFAULT_APPEARANCE)
+  assert.deepEqual(resolveAppearance({ preset: "slate", proseSize: 90, proseLeading: 0 }), {
+    preset: "slate",
+    fontProse: "sans",
+    proseSize: 22,
+    proseLeading: 1.4,
   })
-  assert.ok(compiled.css.startsWith("@layer ui-sdk, tokens, components, utilities, card, user;\n@layer user {"))
-  assert.match(compiled.css, /--surface-1: light-dark\(/)
-  assert.match(compiled.css, /--brand: light-dark\(/)
-  assert.match(compiled.css, /--text-prose: 1\.1250rem;/)
-  assert.match(compiled.css, /--leading-prose: 1\.85;/)
-  assert.match(compiled.css, /@media \(prefers-contrast: more\)/)
-  assert.ok(compiled.themeColors.light.startsWith("#"))
-  assert.ok(compiled.themeColors.dark.startsWith("#"))
+  assert.equal(resolveAppearance({ proseLeading: 1.4 + 0.05 * 3 }).proseLeading, 1.55)
 })
 
-test("parseSeedColor clamps paper/ink into safe physical travel bounds", () => {
-  const paper = parseSeedColor("#ff00ff", "light", "paper")
-  assert.ok(paper)
-  assert.ok(paper.l >= 0.84 && paper.l <= 0.995)
-  assert.ok(paper.c <= 0.075)
-
-  const imported = parseThemeImport(JSON.stringify({ name: "My Theme", config: BUILTIN_THEMES[2].config }))
-  assert.equal(imported?.name, "My Theme")
-  assert.ok(imported?.config.light.paper.l)
+test("a paper's nearest built-in is itself, and a near one its neighbour", () => {
+  for (const key of PRESET_KEYS)
+    assert.equal(nearestPresetKey(BUILTIN_THEMES[key].light.paper, BUILTIN_THEMES[key].dark.paper), key)
+  assert.equal(nearestPresetKey({ l: 0.93, c: 0.03, h: 80 }, { l: 0.22, c: 0.02, h: 60 }), "parchment")
+  assert.equal(nearestPresetKey(), "default")
 })
 
-test("applyUserTheme injects <style id=tavern-user-theme>, bumps data-theme-rev, and cleans up on null", () => {
-  const prevDoc = globalThis.document
-  const prevStorage = globalThis.localStorage
+test("the sheet says only what differs from the tokens", () => {
+  assert.equal(compileAppearance(DEFAULT_APPEARANCE), null)
+
+  const paper = compileAppearance(prefs({ preset: "parchment" }))!
+  assert.ok(paper.css.startsWith("@layer ui-sdk, tokens, components, utilities, card, user;\n@layer user {"))
+  assert.match(paper.css, /--surface-1: light-dark\(#/)
+  assert.match(paper.css, /@media \(prefers-contrast: more\)/)
+  assert.doesNotMatch(paper.css, /prose/)
+  assert.match(paper.themeColors!.light, /^#/)
+
+  const type = compileAppearance(prefs({ fontProse: "serif", proseSize: 18, proseLeading: 1.85 }))!
+  assert.match(type.css, /--font-prose: Georgia/)
+  assert.match(type.css, /--text-prose: 1\.125rem;/)
+  assert.match(type.css, /--leading-prose: 1\.85;/)
+  assert.doesNotMatch(type.css, /--surface|--ink|--brand|prefers-contrast/)
+  assert.equal(type.themeColors, null)
+})
+
+const page = globalThis as unknown as Record<string, unknown>
+const saved = { document: page["document"], localStorage: page["localStorage"], fetch: page["fetch"] }
+afterEach(() => {
+  applyAppearance(DEFAULT_APPEARANCE)
+  Object.assign(page, saved)
+})
+const KEY = "tavern-user-theme"
+const standIn = () => {
   const stored = new Map<string, string>()
   const elements = new Map<string, { id: string; textContent: string; remove: () => void }>()
+  const metas = { light: { content: "" }, dark: { content: "" } }
   const dataset: Record<string, string> = {}
-  ;(globalThis as unknown as Record<string, unknown>)["localStorage"] = {
+  page["localStorage"] = {
     getItem: (k: string) => stored.get(k) ?? null,
     setItem: (k: string, v: string) => void stored.set(k, v),
     removeItem: (k: string) => void stored.delete(k),
   }
-  ;(globalThis as unknown as Record<string, unknown>)["document"] = {
+  page["document"] = {
     documentElement: { dataset },
     getElementById: (id: string) => elements.get(id) ?? null,
-    querySelector: () => null,
+    querySelector: (q: string) => (q.includes("light") ? metas.light : metas.dark),
     createElement: () => {
       const node = { id: "", textContent: "", remove: () => void elements.delete(node.id) }
       return node
     },
     head: {
-      appendChild: (node: { id: string; textContent: string; remove: () => void }) => void elements.set(node.id, node),
+      appendChild: (node: { id: string; textContent: string; remove: () => void }) => elements.set(node.id, node),
     },
   }
-  try {
-    applyUserTheme(BUILTIN_THEMES[1].config, { persist: true })
-    const tag = elements.get("tavern-user-theme")
-    assert.ok(tag && tag.textContent.includes("@layer user"))
-    const rev1 = dataset["themeRev"]
-    assert.ok(rev1)
-    assert.ok(stored.get("tavern-user-theme"))
+  return { stored, elements, metas, dataset }
+}
 
-    applyUserTheme(null, { persist: true })
-    assert.equal(elements.get("tavern-user-theme"), undefined)
-    assert.equal(stored.get("tavern-user-theme"), undefined)
-    assert.notEqual(dataset["themeRev"], rev1)
-  } finally {
-    ;(globalThis as unknown as Record<string, unknown>)["document"] = prevDoc
-    ;(globalThis as unknown as Record<string, unknown>)["localStorage"] = prevStorage
+test("applied, the sheet, the bars and the first-paint cache go together, and the default clears all three", () => {
+  const { stored, elements, metas, dataset } = standIn()
+  applyAppearance(prefs({ preset: "slate", proseSize: 18 }))
+  const cache = JSON.parse(stored.get(KEY)!)
+  assert.equal(elements.get(KEY)!.textContent, cache.css)
+  assert.deepEqual([metas.light.content, metas.dark.content], [cache.themeColors.light, cache.themeColors.dark])
+  assert.equal(cache.prefs.preset, "slate")
+  const rev = dataset["themeRev"]
+  assert.ok(rev)
+
+  applyAppearance(DEFAULT_APPEARANCE)
+  assert.equal(elements.size + stored.size, 0)
+  assert.deepEqual([metas.light.content, metas.dark.content], ["#fcfcfb", "#151515"])
+  assert.notEqual(dataset["themeRev"], rev)
+})
+
+test("picks made while a write is on its way go out as one, and a refused pick goes back to what is stored", async () => {
+  const sent: AppearancePrefs[] = []
+  let refuse = false
+  let stored: AppearancePrefs = DEFAULT_APPEARANCE
+  page["fetch"] = async (_: string, init?: RequestInit) => {
+    if (init?.method !== "PUT") return Response.json(stored)
+    const next = JSON.parse(init.body as string) as AppearancePrefs
+    sent.push(next)
+    if (refuse) return Response.json({ message: "refused" }, { status: 500 })
+    return Response.json((stored = next))
   }
+  const first = updateAppearance({ preset: "sage" })
+  void updateAppearance({ proseSize: 17 })
+  const last = updateAppearance({ proseSize: 18 })
+  assert.equal(registry.get(appearance).proseSize, 18)
+  const loading = loadAppearance() // asked for mid-write: its answer is already old
+  await Promise.all([first, last, loading])
+  assert.deepEqual(sent, [prefs({ preset: "sage" }), prefs({ preset: "sage", proseSize: 18 })])
+  assert.deepEqual(registry.get(appearance), stored)
+
+  refuse = true
+  await assert.rejects(updateAppearance({ preset: "midnight" }))
+  assert.deepEqual(registry.get(appearance), stored)
+
+  stored = prefs({ preset: "slate" })
+  await loadAppearance()
+  assert.equal(registry.get(appearance).preset, "slate")
 })

@@ -49,7 +49,6 @@ export default {
       "settings.cards",
       "settings.appearance",
       "appearance.preset*",
-      "appearance.role.*",
       "composer.file*",
       "composer.kind*",
       "cards.exists",

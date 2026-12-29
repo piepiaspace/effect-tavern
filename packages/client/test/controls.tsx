@@ -42,6 +42,7 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool, DeliveryToolBadge } from "../src/delivery-tool.tsx"
 import { Appearance } from "../src/appearance.tsx"
+import { appearance } from "../src/theme-engine.ts"
 import { Sidebar } from "../src/side.tsx"
 import { InstallKeys } from "../src/install-keys.tsx"
 import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
@@ -198,19 +199,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     })
   }
   if (url.endsWith("/cards/fixture")) return Response.json(registry.get(card))
-  if (url.includes("/themes")) {
-    if (init?.method === "PUT") {
-      const id = decodeURIComponent(url.split("/themes/")[1] ?? "custom")
-      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
-        name: string
-        config: unknown
-        default?: boolean
-      }
-      return Response.json(body.default ? [{ id, name: body.name, config: body.config, default: true }] : [])
-    }
-    if (url.endsWith("/models/names")) return Response.json({ version: "", names: {} })
-    return Response.json([])
-  }
+  if (url.endsWith("/appearance"))
+    return Response.json(init?.method === "PUT" ? JSON.parse(init.body as string) : registry.get(appearance))
   if (url.includes("/export."))
     return new Response("# 雨夜\n", {
       headers: { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent("雨夜.md")}` },
@@ -1989,39 +1979,60 @@ const run = async () => {
   lbHost.remove()
   ;(globalThis as { tavernHost?: Host }).tavernHost = prevHost
 
-  // Appearance + SHUTTER-02 optical color picker: unique accessible names, preset application, and clean reset.
+  // Appearance: a paper and the reading typography are independent picks, each on the page at once; the default of both
+  // leaves no sheet behind; the mode is the device's own pick.
   const appHost = document.createElement("div")
   document.body.append(appHost)
   const closeApp = render(() => <Appearance />, appHost)
   await quiet()
   checkAllNamed()
+  const written = () => document.getElementById("tavern-user-theme")?.textContent ?? null
+  const radio = (group: string, name: string) =>
+    [...appHost.querySelectorAll<HTMLElement>(`[role="radiogroup"][aria-label="${group}"] [role="radio"]`)].find(
+      (el) => el.textContent === name,
+    )!
+  const half = (n: number) => getComputedStyle(appHost.querySelectorAll(".appearance-half")[n])
+  const chosen = async (group: string, name: string) => {
+    radio(group, name).click()
+    await quiet()
+    return radio(group, name).getAttribute("aria-checked") === "true"
+  }
+  const [paper, font] = [t("appearance.paper"), t("appearance.fontProse")]
+  const plain = [half(0).backgroundColor, half(1).backgroundColor]
+  check((await chosen(font, t("appearance.fontSerif"))) && written()!.includes("--font-prose"), "a prose font applies")
+  check(!written()!.includes("--surface-1"), "and leaves the paper alone")
+  check(half(0).fontFamily.includes("Georgia"), `the specimen is set in it: ${half(0).fontFamily}`)
   check(
-    Boolean(appHost.querySelector('[role="group"][aria-label="' + t("appearance.shutterLabel") + '"]')),
-    "Appearance mounts SHUTTER-02 optical color picker group",
+    (await chosen(paper, t("appearance.presetParchment"))) && written()!.includes("@layer user"),
+    "a paper writes the user layer",
   )
-  const presetBtn = appHost.querySelector<HTMLButtonElement>(`button[aria-label="${t("appearance.presetParchment")}"]`)
-  presetBtn?.click()
-  await quiet()
   check(
-    Boolean(presetBtn) && Boolean(document.getElementById("tavern-user-theme")?.textContent?.includes("@layer user")),
-    "Appearance preset injects @layer user theme stylesheet",
+    written()!.includes("--surface-1") && registry.get(appearance).fontProse === "serif",
+    "and leaves the typography alone",
   )
-  const setHue = await agent.act({
-    steps: [{ ref: t("appearance.shutterLabel"), action: "setHue", args: [120] }],
-  })
-  await quiet()
   check(
-    setHue.ok &&
-      appHost.querySelector(`[role="slider"][aria-label="${t("appearance.hue")}"]`)?.getAttribute("aria-valuenow") ===
-        "120",
-    "SHUTTER-02 agent action setHue updates hue slider state",
+    half(0).backgroundColor !== plain[0] && half(1).backgroundColor !== plain[1],
+    "both sides of the specimen turn to the paper",
   )
-  const resetBtn = appHost.querySelector<HTMLButtonElement>(`button[aria-label="${t("appearance.reset")}"]`)
-  resetBtn?.click()
+  const size = appHost.querySelector<HTMLInputElement>(
+    `input[type="range"][aria-label="${t("appearance.proseSize")}"]`,
+  )!
+  size.focus()
+  key(size, "ArrowRight")
   await quiet()
+  check(written()!.includes("--text-prose: 1.0625rem") && half(0).fontSize === "17px", `a step up: ${half(0).fontSize}`)
+  key(size, "ArrowLeft")
+  await chosen(font, t("appearance.fontSans"))
+  await chosen(paper, t("appearance.presetDefault"))
+  check(written() === null, "the default paper and typography leave no sheet")
+  const mode = t("appearance.mode")
   check(
-    Boolean(resetBtn) && document.getElementById("tavern-user-theme") === null,
-    "Appearance reset clears user theme stylesheet",
+    (await chosen(mode, t("appearance.modeDark"))) && document.documentElement.dataset.theme === "dark",
+    "the mode pins the page's side",
+  )
+  check(
+    (await chosen(mode, t("appearance.modeSystem"))) && document.documentElement.dataset.theme === undefined,
+    "the system's mode releases it",
   )
   closeApp()
   appHost.remove()

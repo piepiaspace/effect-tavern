@@ -138,7 +138,9 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
       assert.equal(throughV47 - throughV45, 12)
-      assert.deepEqual(modes.slice(throughV47), ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
+      const [v48, v50] = [modes.slice(throughV47, -4), modes.slice(-4)]
+      assert.deepEqual(v48, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
+      assert.deepEqual(v50, ["exec", "exec", "rows", "exec"])
       return throughV35
     })
     assert.equal(counts[0], counts[1])

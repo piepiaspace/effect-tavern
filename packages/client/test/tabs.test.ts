@@ -78,8 +78,8 @@ Object.assign(
 ;(globalThis as any).fetch = async (url: string) => {
   const path = String(url)
   const body =
-    path === "/api/themes"
-      ? []
+    path === "/api/appearance"
+      ? {}
       : path === "/api/card"
         ? { id: cardOf(registry.get(stories)?.current) }
         : { id: path.split("/").at(-1) }

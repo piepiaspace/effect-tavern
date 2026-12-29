@@ -27,7 +27,7 @@ import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
-import type { Theme } from "./theme.ts"
+import { type AppearancePrefs, PRESET_KEYS } from "./theme.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
@@ -159,31 +159,12 @@ export const PersonaPayload = Schema.Struct({
   text: Schema.String,
   default: Schema.optionalKey(Schema.Boolean),
 })
-const OklchSeedSchema = Schema.Struct({
-  l: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
-  c: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(0.4)),
-  h: Schema.Finite,
-})
-const ThemePolaritySchema = Schema.Struct({
-  paper: OklchSeedSchema,
-  ink: OklchSeedSchema,
-  brand: OklchSeedSchema,
-})
-const ThemeTypographySchema = Schema.Struct({
-  fontProse: Schema.optionalKey(Schema.Literals(["sans", "serif"])),
-  proseSize: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(14), Schema.isLessThanOrEqualTo(22))),
-  proseLeading: Schema.optionalKey(
-    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(1.4), Schema.isLessThanOrEqualTo(2.2)),
-  ),
-})
-export const ThemePayload = Schema.Struct({
-  name: PersonaName,
-  config: Schema.Struct({
-    light: ThemePolaritySchema,
-    dark: ThemePolaritySchema,
-    typography: Schema.optionalKey(ThemeTypographySchema),
-  }),
-  default: Schema.optionalKey(Schema.Boolean),
+/** The numbers are only finite here: `resolveAppearance` brings them into range. */
+export const AppearancePayload = Schema.Struct({
+  preset: Schema.Literals(PRESET_KEYS),
+  fontProse: Schema.Literals(["sans", "serif"]),
+  proseSize: Schema.Finite,
+  proseLeading: Schema.Finite,
 })
 export const HatPayload = Hat.mapFields((f) => ({ ...Struct.omit(f, ["id"]), rev }))
 export const ProviderPayload = Provider.mapFields((f) => ({ ...Struct.omit(f, ["id"]), rev }))
@@ -288,10 +269,9 @@ const PersonasGroup = HttpApiGroup.make("personas")
   .add(put("put", "/personas/:id", ok<readonly Persona[]>(), { payload: PersonaPayload }))
   .add(del("remove", "/personas/:id", ok<readonly Persona[]>()))
 
-const ThemesGroup = HttpApiGroup.make("themes")
-  .add(get("list", "/themes", ok<readonly Theme[]>()))
-  .add(put("put", "/themes/:id", ok<readonly Theme[]>(), { payload: ThemePayload }))
-  .add(del("remove", "/themes/:id", ok<readonly Theme[]>()))
+const AppearanceGroup = HttpApiGroup.make("appearance")
+  .add(get("get", "/appearance", ok<AppearancePrefs>()))
+  .add(put("put", "/appearance", ok<AppearancePrefs>(), { payload: AppearancePayload }))
 
 const HatsGroup = HttpApiGroup.make("hats")
   .add(get("list", "/hats", ok<readonly HatType[]>()))
@@ -443,7 +423,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(StoriesGroup)
   .add(CheckpointsGroup)
   .add(PersonasGroup)
-  .add(ThemesGroup)
+  .add(AppearanceGroup)
   .add(HatsGroup)
   .add(PacksGroup)
   .add(SecretsGroup)
