@@ -252,6 +252,6 @@ export const Attach = /* @__PURE__ */ make(paperclip) // a text file onto the li
 export const TextFile = /* @__PURE__ */ make(fileText) // a text that rides with a line (text-cards.tsx)
 export const QuoteMark = /* @__PURE__ */ make(quote) // a passage of a reply, taken along
 export const Waiting = /* @__PURE__ */ make(clock) // the next line, waiting for the turn in flight
-export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx)
+export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx); the chats gone before, beside the workshop (workshop-companion.tsx)
 export const GitHub = /* @__PURE__ */ make(githubMark) // GitHub Octocat outline with tail-wag motion (general.tsx)
 export const Palette = /* @__PURE__ */ make(palette) // 外观 / color theme (settings.tsx)

@@ -14,7 +14,7 @@ import { focusComposer, talkHere } from "./chat-pages.ts"
 import { held } from "./chat-state.ts"
 import { ChatList } from "./chat-workspace.tsx"
 import { t } from "./i18n.ts"
-import { Bot, Chats, Close, Expand } from "./icons.tsx"
+import { Bot, Close, Expand, History } from "./icons.tsx"
 import { leaveWithGuard } from "./pages.ts"
 import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
@@ -227,7 +227,7 @@ const CompanionChats = () => {
   return (
     <Popover presentation="auto" open={open()} onOpenChange={setOpen}>
       <PopoverTrigger class="icon sm" aria-label={t("workshop.companionChats")} data-tip={t("workshop.companionChats")}>
-        <Chats aria-hidden="true" />
+        <History aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent
         class="companion-chats"
