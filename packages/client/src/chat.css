@@ -1582,7 +1582,6 @@ main.chat-flow {
     gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius);
-    cursor: pointer;
     transition: background-color var(--dur-1) var(--ease);
     @media (pointer: coarse) {
       min-height: var(--control-lg);
@@ -1811,19 +1810,10 @@ main.chat-flow {
     }
   }
   .target {
-    .jump {
-      flex: none;
-      width: 14px;
-      height: 14px;
-      color: var(--ink-3);
-    }
     @media (hover: hover) {
       &:hover {
         text-decoration: underline;
         text-underline-offset: 0.2em;
-        .jump {
-          color: var(--ink);
-        }
       }
     }
   }

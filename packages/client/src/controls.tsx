@@ -6,7 +6,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Dynamic, type JSX } from "@solidjs/web"
-import { For, omit, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import {
   AlertDialog,
   AlertDialogClose,
@@ -16,7 +16,6 @@ import {
 } from "@ui-sdk/solid/alert-dialog"
 import { createDialogController, Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
-import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
 import { Switch as Toggle, SwitchThumb } from "@ui-sdk/solid/switch"
 import {
@@ -28,10 +27,10 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
-import { Back, Check, Close, Clue, Minus, Plus } from "./icons.tsx"
+import { Back, Check, Close, Minus, Plus } from "./icons.tsx"
 import { nameTable } from "./library.ts"
 import { type Key, t } from "./i18n.ts"
-import { createTyped } from "./typed.ts"
+import { wide } from "./viewport.ts"
 
 export const FORMAT: Record<Format, string> = {
   "openai-compatible": "OpenAI",
@@ -45,6 +44,7 @@ export const blurField = () => {
 }
 export { newId } from "./id.ts"
 export { Avatar } from "./avatar.tsx"
+export { InlineSearch, Manuscript, Name, SearchField, SecretInput } from "./fields.tsx"
 export { Menu, ToolMark, WrapMark, type Option } from "./menu.tsx"
 /** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")
@@ -171,128 +171,6 @@ export const Stepper = (props: {
     </NumberInputGroup>
   </NumberInput>
 )
-/** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows
- *  what is typed, then the name kept once `onCommit` has settled: the record's own after an empty edit, and
- *  the numbered one of a template renamed onto another's name. */
-export const Name = (props: {
-  record: string
-  value: string
-  label: string
-  allowEmpty?: boolean
-  placeholder?: string
-  inputRef?: (el: HTMLInputElement) => void
-  onCommit: (v: string) => Promise<unknown>
-  onFailed?: () => void
-}) => {
-  const name = createTyped({
-    record: () => props.record,
-    saved: () => props.value,
-    failed: () => props.onFailed?.(),
-    write: async (text) => {
-      const typed = text.trim()
-      if (typed || props.allowEmpty) await props.onCommit(typed)
-    },
-  })
-  return (
-    <div class="input-box name">
-      <input
-        type="text"
-        enterkeyhint="done"
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return
-          e.preventDefault()
-          e.currentTarget.blur()
-        }}
-        ref={props.inputRef}
-        value={name.text()}
-        placeholder={props.placeholder}
-        aria-label={props.label}
-        onInput={name.onInput}
-        onChange={name.onChange}
-        onBlur={name.onBlur}
-      />
-    </div>
-  )
-}
-const SUPPORTS_TEXT_SECURITY = typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc")
-
-/** Non-login secret input (API keys, tokens): CSS-masked while non-empty so password autofill stays quiet; falls back
- *  to type="password" where -webkit-text-security is unsupported (Firefox) and blocks copy/cut while masked. */
-export const SecretInput = (
-  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "value" | "type"> & { value: string; masked?: boolean },
-) => {
-  const rest = omit(props, "class", "masked", "onCopy", "onCut")
-  const isMasked = () => props.masked !== false && Boolean(props.value)
-  const clip = (key: "onCopy" | "onCut", e: ClipboardEvent & { currentTarget: HTMLInputElement; target: Element }) => {
-    if (props.masked !== false) e.preventDefault()
-    const fn = props[key]
-    if (typeof fn === "function") fn(e)
-    else fn?.[0](fn[1], e)
-  }
-  return (
-    <input
-      type={!SUPPORTS_TEXT_SECURITY && isMasked() ? "password" : "text"}
-      autocomplete="off"
-      autocapitalize="none"
-      autocorrect="off"
-      spellcheck="false"
-      data-1p-ignore=""
-      data-lpignore="true"
-      data-bwignore="true"
-      data-form-type="other"
-      class={[{ "secret-mask": SUPPORTS_TEXT_SECURITY && isMasked() }, props.class]}
-      onCopy={(e) => clip("onCopy", e)}
-      onCut={(e) => clip("onCut", e)}
-      {...rest}
-    />
-  )
-}
-/** Shared search box on @ui-sdk/solid/input with IME-safe Escape-to-clear-and-blur and focus-preserving InputClear. */
-export const SearchField = (props: {
-  value: string
-  onInput: (v: string) => void
-  placeholder: string
-  label: string
-  class?: string
-  code?: boolean
-  clearable?: boolean
-  inputRef?: (el: HTMLInputElement) => void
-  onKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => void
-}) => (
-  <InputGroup class={props.class ?? "input-box"}>
-    <Clue aria-hidden="true" />
-    <Input
-      type="search"
-      enterkeyhint="search"
-      autocomplete="off"
-      autocapitalize={props.code ? "none" : undefined}
-      autocorrect={props.code ? "off" : undefined}
-      spellcheck={props.code ? false : undefined}
-      placeholder={props.placeholder}
-      aria-label={props.label}
-      ref={props.inputRef}
-      value={props.value}
-      onValueChange={(v) => props.onInput(v)}
-      onKeyDown={(e) => {
-        if (e.isComposing || e.keyCode === 229) return
-        if (e.key === "Escape") {
-          e.preventDefault()
-          e.stopPropagation()
-          props.onInput("")
-          e.currentTarget.blur()
-          return
-        }
-        props.onKeyDown?.(e)
-      }}
-    />
-    <Show when={props.clearable !== false}>
-      <InputClear class="icon sm" aria-label={`${props.label} · ${t("common.clearSearch")}`}>
-        <Close aria-hidden="true" />
-      </InputClear>
-    </Show>
-  </InputGroup>
-)
-
 /** The phone's way from a detail back to its list (hidden on desktop, where both show). */
 export const ToList = (props: { label?: string | undefined; onBack: () => void }) => (
   <button
@@ -338,8 +216,9 @@ export type Opener<A> = (open: (a: A) => void) => void
  *  it to the shell (`Modal`, readings.tsx `Sheet`) as `controller`. */
 export const dialogHandle = () => createDialogController()
 export type DialogHandle = ReturnType<typeof dialogHandle>
-/** A modal: the head with its close, then the caller's body and foot, drawn only while it is open. Scrim click and
- *  Escape close it too; `onClose` runs once it has left. */
+/** A modal: the head with its close, then the caller's body and foot, drawn only while it is open. On a narrow canvas it
+ *  is a sheet, dragged down to close, unless it is `full`. Scrim click and Escape close it too; `onClose` runs once it
+ *  has left. */
 export const Modal = (props: {
   title: string
   /** what the head shows in the title's place (the text's own title, written there); `title` still names the dialog */
@@ -354,7 +233,11 @@ export const Modal = (props: {
   onClose?: () => void
   children: JSX.Element
 }) => (
-  <Dialog controller={props.controller} onOpenChangeComplete={(open) => !open && props.onClose?.()}>
+  <Dialog
+    controller={props.controller}
+    presentation={props.full || wide() ? "dialog" : "sheet"}
+    onOpenChangeComplete={(open) => !open && props.onClose?.()}
+  >
     <DialogContent
       class={{
         modal: true,
@@ -380,6 +263,22 @@ export const Modal = (props: {
       {props.children}
     </DialogContent>
   </Dialog>
+)
+/** A dialog's foot: at its start what removes or resets, at its end the way out and then what the dialog is for
+ *  (`children`). `held` while a write is on its way: the dialog waits for it. */
+export const DialogFoot = (props: {
+  start?: JSX.Element
+  held?: boolean
+  onCancel: () => void
+  children: JSX.Element
+}) => (
+  <div class="modal-foot">
+    <div class="modal-foot-start">{props.start}</div>
+    <button type="button" class="btn ghost" disabled={props.held} onClick={() => props.onCancel()}>
+      {t("common.cancel")}
+    </button>
+    {props.children}
+  </div>
 )
 /** A small centred dialog on the confirm's surface: the question, which names it, then the caller's fields and
  *  buttons. Scrim click and Escape close it. */

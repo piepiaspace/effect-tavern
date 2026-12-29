@@ -13,7 +13,7 @@ import { NARRATOR, roleOf, withHat, withModel } from "./agents.ts"
 import { hatOptions, modelOptions, pairKey, pairOf, staleHatOption, staleModelOption } from "./connections.ts"
 import { dialogHandle, type DialogHandle, Menu } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
-import { Jump, Probe, Settings, Stack, User, Write } from "./icons.tsx"
+import { Probe, Settings, Stack, User, Write } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
 import { open } from "./pages.ts"
@@ -127,7 +127,6 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
           <button type="button" class="btn ghost" onClick={() => leave(() => openSettings())}>
             <Settings aria-hidden="true" />
             <span>{t("play.allSettings")}</span>
-            <Jump aria-hidden="true" />
           </button>
         </footer>
       }

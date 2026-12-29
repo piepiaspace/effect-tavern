@@ -330,12 +330,7 @@ export const Cards = (props: Pane) => {
                 onKeyDown={(e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && add()}
               />
             </div>
-            <button
-              type="button"
-              class="btn sm flex-none h-control-sm"
-              disabled={!url().trim() || adding()}
-              onClick={add}
-            >
+            <button type="button" class="btn sm flex-none" disabled={!url().trim() || adding()} onClick={add}>
               {t("common.add")}
             </button>
           </div>

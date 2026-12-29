@@ -367,7 +367,7 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
           <TreeItem value={line().id} class={line().id === firstMeta() ? "mt-2" : undefined}>
             <TreeItemLabel
               class={{
-                "ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
+                "ln flex items-center gap-2 px-2 rounded-base cursor-default select-none": true,
                 step: line().of.kind === "step",
                 bad: trouble(line()).bad,
               }}

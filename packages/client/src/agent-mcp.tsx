@@ -10,7 +10,7 @@ import { read } from "./bridge.ts"
 import { Avatar, Switch } from "./controls.tsx"
 import { shownServers } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
-import { Caret, Jump, Settings, Warning } from "./icons.tsx"
+import { Caret, Settings, Warning } from "./icons.tsx"
 import { moveTo } from "./settings-navigation.ts"
 import { Tip } from "./tooltip.tsx"
 
@@ -30,8 +30,7 @@ export const AgentMcp = (props: { role: ResolvedAgent; save: Save }) => {
         when={servers().length}
         fallback={
           <button type="button" class="btn sm ghost self-start" onClick={() => moveTo("mcp")}>
-            <span>{t("externalMcp.add")}</span>
-            <Jump aria-hidden="true" />
+            {t("externalMcp.add")}
           </button>
         }
       >

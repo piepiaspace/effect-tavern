@@ -16,9 +16,9 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { NARRATOR, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
-import { Segment, Switch } from "./controls.tsx"
+import { InlineSearch, Segment, Switch } from "./controls.tsx"
 import { NoOpening } from "./frontend/no-opening.tsx"
-import { Back, Change, Clue, Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
+import { Back, Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
 import { galleryReadsEvent, resolveGallery } from "./media.ts"
@@ -105,7 +105,6 @@ export const CardPage = () => {
   const id = createMemo(() => view()?.id)
   const [at, setAt] = createSignal(() => (id(), 0))
   const [oq, setOq] = createSignal(() => (id(), ""))
-  const [searching, setSearching] = createSignal(false)
   // Begin on its way, and which Begin it was: the story it makes does not change the key's words under the hand
   const [starting, setStarting] = createSignal<{ fresh: boolean } | null>(null)
   const [startFailed, setStartFailed] = createSignal(() => (id(), false))
@@ -260,26 +259,13 @@ export const CardPage = () => {
       }}
     >
       <span class="flex-none">{t("card.opening")}</span>
-      <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
-        <Clue aria-hidden="true" />
-        <input
-          type="search"
-          enterkeyhint="search"
-          placeholder={t("card.searchOpenings")}
-          aria-label={t("card.searchOpenings")}
-          value={oq()}
-          onFocus={() => setSearching(true)}
-          onBlur={() => setSearching(false)}
-          onInput={(e) => setOq(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape" || (popover && !oq())) return
-            e.preventDefault()
-            if (popover) e.stopPropagation()
-            setOq("")
-            if (!popover) e.currentTarget.blur()
-          }}
-        />
-      </label>
+      <InlineSearch
+        value={oq()}
+        onInput={setOq}
+        placeholder={t("card.searchOpenings")}
+        label={t("card.searchOpenings")}
+        layered={popover}
+      />
       <span class="ms-auto flex-none text-ink-2 text-footnote font-medium tabular-nums">
         {at() + 1} / {openings().length}
       </span>
@@ -517,7 +503,7 @@ export const CardPage = () => {
                   <Button
                     type="button"
                     class={{
-                      "begin ms-auto flex-none inline-flex items-center gap-1 h-(--control) px-4 rounded-pill text-body font-semibold active:scale-[0.98] [&_svg]:size-[15px]": true,
+                      "begin ms-auto flex-none inline-flex items-center h-(--control) px-4 rounded-pill text-body font-semibold active:scale-[0.98]": true,
                       "bg-primary text-primary-ink shadow-1": isFresh(),
                       "bg-fill text-ink": !isFresh(),
                     }}
@@ -525,7 +511,6 @@ export const CardPage = () => {
                     onClick={() => void begin()}
                   >
                     {isFresh() ? t("card.begin") : t("side.newStory")}
-                    <Change />
                   </Button>
                 </footer>
               </section>

@@ -21,7 +21,7 @@ import {
   WrapMark,
   type Pane,
 } from "./controls.tsx"
-import { Caret, Close, Down, Expand, Export, Import, Jump, Send, Plus, Stack, Trash } from "./icons.tsx"
+import { Caret, Close, Down, Expand, Export, Import, Send, Plus, Stack, Trash } from "./icons.tsx"
 import { hatRoles, NARRATOR, notesOn, roleLabel, templateConflicts, wearing, withHat } from "./agents.ts"
 import { conflictText, type HatNote, noteText, uniqueAssetName, validToolInput, withDeliver } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
@@ -656,7 +656,6 @@ const Templates = (props: Pane) => {
                         <button type="button" class="btn sm hat-seam-btn" onClick={() => void previewHat()}>
                           <Stack aria-hidden="true" />
                           <span>{t("promptTree.preview")}</span>
-                          <Jump aria-hidden="true" />
                         </button>
                       </div>
                       {slot("turn")}

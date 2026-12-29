@@ -146,8 +146,12 @@
   --switch-thumb: #fff;
   --lockup-ink: light-dark(#1a1917, #f0efe9);
   --lockup-shadow: light-dark(rgb(255 255 255 / 0.88), rgb(0 0 0 / 0.65));
-  --toast-sheen: light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.14));
-  --ring: var(--alpha-4); /* focus */
+  --ring: var(--ink-3); /* focus: 3:1 or more on every surface */
+  /* a field (controls.css): its paper, and the 1px line around it at rest, under the pointer and in the hand */
+  --field: light-dark(var(--surface-3), var(--surface-0));
+  --field-line: var(--line-strong);
+  --field-line-hover: var(--ink-3);
+  --field-ring: var(--ink-2);
   --media-dot: light-dark(rgb(20 20 20 / 0.28), rgb(255 255 255 / 0.26)); /* stochastic placeholder dot ink */
   --media-reveal-dur: 560ms; /* dot-field / image shared-blur cross-fade */
   --media-reveal-blur: 3px; /* shared blur radius crossed during reveal */
@@ -199,12 +203,12 @@
   --smooth-card: calc(var(--radius-card) * var(--smooth));
   --smooth-dialog: calc(var(--radius-dialog) * var(--smooth));
 
-  /* controls */
+  /* controls: one ruler, 24 / 32 / 40 / 48 */
   --control: 32px;
   --control-sm: 24px;
   --control-key: 26px; /* a ghost action key: the turn's row, a bubble's keys, the stage keys */
   --tag: 18px; /* a tag inside a line of text: the note's tag, a lookup row's where */
-  --control-lg: 38px; /* a field with its icons inside, and the square button beside it: one height or the row is ragged */
+  --control-lg: var(--control); /* a field and the button beside it, one height; a step up under a finger (below) */
   --icon: 20px;
   --icon-sm: 16px;
   --kl-bg: var(--surface-1); /* Kubai Line light/fill tone mix surface */
@@ -220,7 +224,7 @@
   --text-body: 0.875rem; /* 14: UI */
   --text-heading: 0.9375rem; /* 15: card and sheet titles */
   --text-prose: 1rem; /* 16: the story */
-  --text-field: var(--text-body); /* a UI input; prose on touch, where iOS zooms anything smaller (below) */
+  --text-field: var(--text-body); /* a UI input; 16 on touch, where iOS zooms anything smaller (below) */
   --text-title: 1.25rem; /* 20: page title */
   --leading-tight: 1.25;
   --leading-body: 1.45;
@@ -268,11 +272,10 @@
   --dur-1: 60ms; /* press, focus ring */
   --dur-2: 120ms; /* chip, toggle */
   --dur-3: 200ms; /* hover, menu, card */
-  --dur-pop: 260ms; /* overlay spring/overshoot enter */
+  --dur-pop: 260ms; /* a dialog's or a toast's spring enter */
   --dur-4: 300ms; /* sheet */
   --dur-5: 450ms; /* page-level */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-pop: cubic-bezier(0.2, 1.35, 0.35, 1); /* subtle overshoot for trigger-anchored menus & popovers */
   --ease-spring: linear(
     0,
     0.012,
@@ -354,7 +357,10 @@
   --press-glow-primary: light-dark(rgb(255 255 255 / 0.24), rgb(0 0 0 / 0.16));
   --press-glow-primary-mid: light-dark(rgb(255 255 255 / 0.08), rgb(0 0 0 / 0.05));
   @media (hover: none), (pointer: coarse) {
-    --text-field: var(--text-prose);
+    --text-field: 1rem; /* its own size: a smaller reading size never brings the zoom back */
+  }
+  @media (pointer: coarse) {
+    --control-lg: 40px;
   }
   @media (resolution >= 2x) {
     --hairline: 0.5px;
@@ -365,6 +371,7 @@
     --line-strong: light-dark(rgb(20 20 20 / 0.5), rgb(255 255 255 / 0.48));
     --ink-2: light-dark(#3a3a3a, #c4c4c4);
     --ink-3: light-dark(#5c5c5c, #9a9a9a);
+    --field-line: var(--ink-3);
     --info: light-dark(#1e40af, #bfdbfe);
     --info-soft: light-dark(rgb(37 99 235 / 0.2), rgb(96 165 250 / 0.24));
     --violet: light-dark(#5b21b6, #ddd6fe);
@@ -380,7 +387,6 @@
     --dur-stack-open: 120ms;
     --dur-stack-close: 120ms;
     --dur-stack-lift: 120ms;
-    --ease-pop: ease-out;
     --ease-spring: ease-out;
     --media-reveal-dur: 0ms;
     --media-reveal-blur: 0px;

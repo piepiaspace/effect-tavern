@@ -46,7 +46,6 @@
   position: fixed;
   inset: clamp(11vh, 14vh, 152px) auto auto 50%;
   translate: -50% 0;
-  scale: 1;
   display: flex;
   flex-direction: column;
   width: min(580px, calc(100vw - 32px));
@@ -65,30 +64,10 @@
   user-select: none;
   overscroll-behavior: contain;
   opacity: 1;
-  transition: opacity var(--dur-2) ease-out;
+  /* called many times an hour from the keyboard: it is there, and gone, with nothing to wait for */
+  transition: opacity var(--dur-1) var(--ease);
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      opacity var(--dur-2) ease-out,
-      translate var(--dur-pop) var(--ease-spring),
-      scale var(--dur-pop) var(--ease-spring);
-    &:is([data-starting-style], [data-closed]) {
-      translate: -50% 8px;
-      scale: 0.94;
-    }
-    &[data-ending-style] {
-      transition:
-        opacity var(--dur-2) ease-out,
-        translate var(--dur-2) var(--ease),
-        scale var(--dur-2) var(--ease);
-      translate: -50% 4px;
-      scale: 0.97;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition-duration: var(--dur-1);
   }
   @media (prefers-reduced-transparency: reduce) {
     background: var(--surface-2);
@@ -150,6 +129,7 @@
   border-radius: var(--radius-pill);
   color: var(--ink-3);
   font-size: var(--text-caption);
+  font-weight: 500;
   line-height: 1;
   cursor: default;
   transition:
@@ -158,7 +138,6 @@
   &[data-checked] {
     background: var(--alpha-2);
     color: var(--ink);
-    font-weight: 550;
   }
 }
 

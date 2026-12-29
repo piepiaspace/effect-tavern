@@ -14,7 +14,7 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Workshop } from "./icons.tsx"
+import { Import, Next, Prev, Workshop } from "./icons.tsx"
 import { open, showCard } from "./pages.ts"
 import { cards } from "./library.ts"
 import { tabs } from "./tab-state.ts"
@@ -32,7 +32,11 @@ export const BrandGlyph = () => (
   </svg>
 )
 
+/** Home has been on screen in this session: its entrance is the app's opening, and a new tab is there at once. */
+let booted = false
+
 export const Home = () => {
+  const reveal = !booted
   const shelf = read(cards)
   const strip = read(tabs)
   const tabId = () => strip().active
@@ -88,7 +92,10 @@ export const Home = () => {
     },
   )
 
-  onSettled(() => () => sound.dispose())
+  onSettled(() => {
+    booted = true
+    return () => sound.dispose()
+  })
   const onCardHover = (e: PointerEvent) => {
     if (e.pointerType === "mouse") sound.detent("hover")
   }
@@ -123,7 +130,7 @@ export const Home = () => {
           </button>
         </Show>
         <div class="home-mark">
-          <div class="home-reveal home-reveal-1">
+          <div class={{ "home-reveal": reveal, "home-reveal-1": true }}>
             <HomeMechanism
               figure={figure()}
               index={figIndex()}
@@ -136,14 +143,17 @@ export const Home = () => {
               sound={sound}
             />
           </div>
-          <header class="home-head home-reveal home-reveal-2" aria-description={t("home.subtitle")}>
+          <header
+            class={{ "home-head": true, "home-reveal": reveal, "home-reveal-2": true }}
+            aria-description={t("home.subtitle")}
+          >
             <h1 class="home-brand" aria-label={t("home.title")}>
               <BrandLockup />
             </h1>
           </header>
           {/* a new install has no card: keep onboarding visible; once cards exist, surface card import and workshop
               directly on the home stage */}
-          <div class="home-reveal home-reveal-3">
+          <div class={{ "home-reveal": reveal, "home-reveal-3": true }}>
             <Show
               when={!shelf().length}
               fallback={
@@ -158,7 +168,6 @@ export const Home = () => {
                       <Import />
                     </span>
                     <span class="home-card-label">{t("cards.importFile")}</span>
-                    <Change class="home-card-arrow" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -170,7 +179,6 @@ export const Home = () => {
                       <Workshop />
                     </span>
                     <span class="home-card-label">{t("side.workshop")}</span>
-                    <Change class="home-card-arrow" aria-hidden="true" />
                   </button>
                 </div>
               }
@@ -186,7 +194,6 @@ export const Home = () => {
                     <Import />
                   </span>
                   <span class="home-card-label">{t("cards.importFile")}</span>
-                  <Change class="home-card-arrow" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -198,7 +205,6 @@ export const Home = () => {
                     <Workshop />
                   </span>
                   <span class="home-card-label">{t("side.workshop")}</span>
-                  <Change class="home-card-arrow" aria-hidden="true" />
                 </button>
               </div>
             </Show>
@@ -206,7 +212,6 @@ export const Home = () => {
         </div>
       </div>
       <ChatComposer
-        class="home-reveal home-reveal-4"
         placeholder={t("home.placeholder")}
         boxRef={(el) => (box = el)}
         onFocus={setFocused}

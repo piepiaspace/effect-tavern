@@ -4,7 +4,6 @@ import { formatBytes } from "./bytes.ts"
 import { ask, Modal } from "./controls.tsx"
 import { host } from "./host.ts"
 import { t } from "./i18n.ts"
-import { Jump } from "./icons.tsx"
 import { parse, type PhrasingContent, type RootContent } from "./markdown.ts"
 import {
   checkForUpdates,
@@ -123,8 +122,7 @@ export const UpdateDialog = () => {
                 {t("common.close")}
               </button>
               <a class="btn primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
-                <span>{t("updater.openReleases")}</span>
-                <Jump class="update-jump-icon" aria-hidden="true" />
+                {t("updater.openReleases")}
               </a>
             </div>
           </Match>
@@ -154,8 +152,7 @@ export const UpdateDialog = () => {
             </div>
             <div class="modal-foot">
               <a class="btn ghost" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
-                <span>{t("updater.openReleases")}</span>
-                <Jump class="update-jump-icon" aria-hidden="true" />
+                {t("updater.openReleases")}
               </a>
               <button
                 type="button"

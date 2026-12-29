@@ -7,7 +7,7 @@ import type { InstructionProjection, ResolvedAgent } from "@effect-tavern/runtim
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { facesOf, KNOWLEDGE, type KnowledgeMode, withAdditions, withKnowledge, WORKS, worksOf } from "./agents.ts"
 import { autosize } from "./autosize.ts"
-import { dialogHandle, Menu, Modal } from "./controls.tsx"
+import { dialogHandle, Manuscript, Menu, Modal } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import { Expand, Read } from "./icons.tsx"
 import { notify } from "./toast.tsx"
@@ -180,8 +180,7 @@ export const AgentPrompt = (props: { role: ResolvedAgent }) => {
         </section>
       </Show>
       <Modal full title={t("agents.editAdditions")} controller={editor} onClose={yours.onBlur}>
-        <textarea
-          class="well-full"
+        <Manuscript
           aria-label={t("agents.editAdditions")}
           value={yours.text()}
           onInput={yours.onInput}

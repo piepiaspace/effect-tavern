@@ -10,6 +10,7 @@ import {
   ask,
   Avatar,
   blurField,
+  DialogFoot,
   dialogHandle,
   Drawer,
   Menu,
@@ -439,14 +440,11 @@ const AddServer = (props: { opener: Opener<undefined>; onAdded: (id: string) => 
             />
           </label>
         </div>
-        <div class="modal-foot">
-          <button type="button" class="btn" onClick={() => el.close()}>
-            {t("common.cancel")}
-          </button>
+        <DialogFoot onCancel={() => el.close()}>
           <button type="submit" class="btn primary" disabled={submitting()}>
             {t(submitting() ? "externalMcp.connecting" : "common.add")}
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </Modal>
   )

@@ -9,7 +9,7 @@ import { askRemoveCard } from "./cards.tsx"
 import { type Desk, desk, type Standing, standingOf } from "./card-desk.ts"
 import { workshopDesk } from "./workshop-desk.ts"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
-import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
+import { ask, blurField, dialogHandle, Manuscript as ManuscriptText, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
 import { PolicyRows } from "./policy-fields.tsx"
@@ -496,8 +496,7 @@ export const ManuscriptPage = () => {
         </TabsPanel>
       </Show>
       <Modal title={t("workshop.summary")} full controller={summaryEditor}>
-        <textarea
-          class="well-full"
+        <ManuscriptText
           aria-label={t("workshop.summary")}
           placeholder={t("workshop.summary")}
           value={manuscript().summary}

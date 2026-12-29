@@ -92,8 +92,8 @@
     flex: none;
     width: var(--control-lg);
     height: var(--control-lg);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--field-line);
   }
   .none {
     padding: var(--space-2);
@@ -270,7 +270,7 @@
   padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
   .btn {
     flex: 1;
-    height: 36px;
+    height: var(--control-lg);
   }
 }
 
@@ -284,12 +284,6 @@
   h2 {
     font-size: var(--text-heading);
     font-weight: 650;
-  }
-  .name {
-    flex: 1;
-    min-width: 7rem;
-    max-width: 16rem;
-    height: var(--control);
   }
 }
 .detail-scroll {
@@ -405,13 +399,25 @@
       appearance: none;
     }
   }
+  .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-inline-end: calc(-1 * var(--space-1));
+    border-radius: var(--radius-sm);
+    color: var(--ink-3);
+  }
   &[data-open="true"] {
     width: clamp(8.75rem, 32%, 14rem);
     gap: var(--space-1);
     padding: 0 var(--space-2);
     border-radius: var(--radius);
-    background: var(--alpha-1);
+    background: var(--field);
+    box-shadow: inset 0 0 0 1px var(--field-line);
     cursor: text;
+    &:focus-within {
+      box-shadow: inset 0 0 0 1px var(--field-ring);
+    }
     input {
       flex: 1;
       opacity: 1;
@@ -555,13 +561,17 @@
     padding-inline-end: var(--space-3);
     border-radius: inherit;
     corner-shape: inherit;
+    /* the row is its reach already */
+    &::after {
+      content: none;
+    }
     > svg {
       display: none;
     }
     > .m-more {
       display: block;
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
       color: var(--ink-3);
     }
   }
@@ -608,8 +618,15 @@
   }
 }
 .exact .switch {
-  scale: 0.84;
-  transform-origin: right center;
+  width: 36px;
+  height: 20px;
+  .thumb {
+    width: 16px;
+    height: 16px;
+  }
+  &[data-checked] .thumb {
+    translate: var(--space-4) 0;
+  }
 }
 
 .settings-fallback {
@@ -806,7 +823,6 @@
   min-height: 30px;
   padding: 0 var(--space-2);
   line-height: var(--leading-tight);
-  cursor: pointer;
   &:active {
     background: var(--ghost-active);
   }
@@ -834,7 +850,6 @@
   background: var(--alpha-1);
   color: var(--ink-2);
   font-size: var(--text-caption);
-  cursor: pointer;
   transition:
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
@@ -1027,17 +1042,11 @@
   padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius);
-  background: var(--alpha-1);
   color: var(--ink);
   font-size: var(--text-field);
   line-height: var(--leading-body);
   field-sizing: content;
   resize: none;
-  outline: none;
-  &:focus-visible {
-    outline: var(--hairline) solid transparent;
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-  }
   &.invalid {
     box-shadow: inset 0 0 0 1px var(--warn);
   }
@@ -1070,11 +1079,6 @@
   height: var(--control);
   padding: 0 var(--space-2);
   border-radius: var(--radius);
-  background: var(--alpha-1);
-  transition: box-shadow var(--dur-2) var(--ease);
-  &:focus-within {
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-  }
   input {
     width: 6.5rem;
     height: 100%;
@@ -1340,7 +1344,9 @@
   @media (hover: hover) and (pointer: fine) {
     &:hover {
       background: var(--surface-3);
-      box-shadow: var(--shadow-2);
+      box-shadow:
+        var(--shadow-1),
+        inset 0 0 0 1px var(--line);
       .general-icon {
         color: var(--ink);
       }
@@ -1420,7 +1426,7 @@
 /* Keep compact inputs >= 16px on touch devices so iOS Safari never auto-zooms on focus */
 @media (hover: none), (pointer: coarse) {
   .inline-search input {
-    font-size: var(--text-prose);
+    font-size: var(--text-field);
   }
   .name-chip {
     height: var(--control-lg);
@@ -1447,7 +1453,7 @@
     background: var(--ghost-hover);
     color: var(--ink);
   }
-  :is(.inline-search, .popup-list .hat-mount-item):hover {
+  :is(.inline-search:not([data-open="true"]), .popup-list .hat-mount-item):hover {
     background: var(--ghost-hover);
   }
   .m-row:hover {
@@ -1465,7 +1471,12 @@
   }
   .setting-card.card-row:hover {
     background: var(--surface-3);
-    box-shadow: var(--shadow-2);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
+  }
+  .settings .icon.boxed:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--field-line-hover);
   }
   .hat-seam .hat-seam-btn:hover:not(:disabled) {
     color: var(--ink);

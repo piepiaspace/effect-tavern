@@ -15,7 +15,7 @@ import { elapsed } from "./chat-view.ts"
 import { blob } from "./chat-wire.ts"
 import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
-import { Caret, Expand, Jump, Template } from "./icons.tsx"
+import { Caret, Expand, Template } from "./icons.tsx"
 import { cards } from "./library.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { outline } from "./outline.ts"
@@ -203,7 +203,6 @@ const Preview = (props: { out: Rec; card: unknown }) => {
               onClick={() => openPromptTree({ owner: "card", cardId: c().id })}
             >
               {t("promptTree.preview")}
-              <Jump aria-hidden="true" />
             </button>
           )}
         </Show>

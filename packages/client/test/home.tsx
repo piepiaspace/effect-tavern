@@ -184,11 +184,12 @@ fixture.run(
       .find((b) => b.textContent?.trim() === t("common.import"))!
       .getBoundingClientRect()
     check(
-      getComputedStyle(modalEl).position === "fixed" &&
+      modalEl.dataset.presentation === "sheet" &&
+        Math.abs(modalRect.bottom - innerHeight) < 2 &&
         Math.abs(modalRect.left + modalRect.right - innerWidth) < 2 &&
         modalRect.width >= 300 &&
         modalRect.width <= 400,
-      `ImportCardDialog outside .settings renders as a centered modal card: ${JSON.stringify(modalRect)} in ${innerWidth}px`,
+      `ImportCardDialog outside .settings stands as a sheet on the window's foot: ${JSON.stringify(modalRect)} in ${innerWidth}px`,
     )
     check(
       closeRect.width <= 32 && closeRect.height <= 32,

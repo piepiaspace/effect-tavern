@@ -21,7 +21,7 @@ import { Code } from "./code.tsx"
 import { outline } from "./outline.ts"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Close, Jump, Restore } from "./icons.tsx"
+import { Close, Restore } from "./icons.tsx"
 import { roleOf } from "./agents.ts"
 import { agents, cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
 import { notify } from "./toast.tsx"
@@ -165,7 +165,6 @@ export const ReceiptCard = (props: Artifact) => {
                   <span class="tag">{t(kind()!)}</span>
                 </Show>
                 <span class="name">{object() ?? title()}</span>
-                <Jump class="jump" aria-hidden="true" />
               </button>
             )}
           </Show>

@@ -9,7 +9,7 @@ import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
-import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
+import { Back, Caret, Check, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
 import { close, prepareStory } from "./pages.ts"
@@ -269,7 +269,7 @@ export const WritingPage = () => {
                         openSettings("packs", selected()?.id)
                       }}
                     >
-                      {t("writing.managePacks")} <Next aria-hidden="true" />
+                      {t("writing.managePacks")}
                     </Button>
                   </div>
                 </PopoverContent>

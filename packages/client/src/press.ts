@@ -12,9 +12,9 @@ interface Feel {
   release: readonly [stiffness: number, damping: number]
 }
 
-// Mouse stays subtle and crisp in dense toolbars; touch gets the livelier iOS bounce.
+// Both settle without a wobble: a mouse in dense toolbars, and a finger, which covers most of what grows under it.
 const POINTER: Feel = { grow: 3.5, maxScale: 1.07, stretch: 3.5, pull: 5, press: [420, 29], release: [230, 23.5] }
-const TOUCH: Feel = { grow: 8, maxScale: 1.14, stretch: 5, pull: 7, press: [515, 27], release: [250, 12.5] }
+const TOUCH: Feel = { grow: 4, maxScale: 1.035, stretch: 5, pull: 7, press: [320, 26], release: [260, 22] }
 
 const TARGET = ".btn, .select-face, .switch, .seg-pill-item, .send"
 const NO_STRETCH = ".seg-pill-item"

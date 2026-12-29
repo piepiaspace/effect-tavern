@@ -19,7 +19,7 @@ import { chatSettings } from "./chat-settings.ts"
 import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
 import { dialogHandle, Drawer, Menu, Modal, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
-import { Bot, Close, Edit, Next, Write } from "./icons.tsx"
+import { Bot, Close, Edit, Write } from "./icons.tsx"
 import { agents, hats, nameTable, packs, providers } from "./library.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { notify } from "./toast.ts"
@@ -264,8 +264,6 @@ const Body = (props: { retry: (() => void) | undefined }) => {
         >
           <button type="button" class="tile chat-edit-setting" onClick={() => openSettings("agents", AUTHOR)}>
             <span>{t("agents.author")}</span>
-            <span class="chat-preview" />
-            <Next aria-hidden="true" />
           </button>
         </Show>
       </div>

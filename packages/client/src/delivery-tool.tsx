@@ -6,7 +6,7 @@ import {
 import { hatToolName, hatWraps, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { createSignal, Show } from "solid-js"
 import { toolNameOk, withDeliver, withTool, withWrap } from "./connections.ts"
-import { dialogHandle, Modal, Segment, Switch, WrapMark } from "./controls.tsx"
+import { DialogFoot, dialogHandle, Modal, Segment, Switch, WrapMark } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Edit } from "./icons.tsx"
 
@@ -93,19 +93,20 @@ export const DeliveryToolBadge = (props: { hat: Hat; onSave: (next: Hat) => void
                 {area("description", t("settings.hatToolDescription"), d().description)}
                 {area("param", t("settings.hatToolParam"), d().param)}
               </div>
-              <div class="modal-foot">
-                <Show when={hasCustom()}>
-                  <button type="button" class="btn ghost sm mr-auto" onClick={() => setDraft({ ...DEFAULT_TOOL })}>
-                    {t("packs.restoreDefault")}
-                  </button>
-                </Show>
-                <button type="button" class="btn ghost" onClick={() => modal.close()}>
-                  {t("common.cancel")}
-                </button>
+              <DialogFoot
+                onCancel={() => modal.close()}
+                start={
+                  <Show when={hasCustom()}>
+                    <button type="button" class="btn ghost" onClick={() => setDraft({ ...DEFAULT_TOOL })}>
+                      {t("packs.restoreDefault")}
+                    </button>
+                  </Show>
+                }
+              >
                 <button type="button" class="btn primary" disabled={!nameOk()} onClick={save}>
                   {t("common.save")}
                 </button>
-              </div>
+              </DialogFoot>
             </>
           )}
         </Show>

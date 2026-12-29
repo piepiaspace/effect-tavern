@@ -11,7 +11,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { ask, dialogHandle, Modal } from "./controls.tsx"
+import { ask, DialogFoot, dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Archive, Caret, Edit } from "./icons.tsx"
 import { PTEXT } from "./inspect-part.tsx"
@@ -189,14 +189,11 @@ const NoteEditor = (props: {
                   />
                 </label>
               </div>
-              <div class="modal-foot">
-                <Button class="btn ghost" disabled={saving()} onClick={() => editor.close()}>
-                  {t("common.cancel")}
-                </Button>
+              <DialogFoot held={saving()} onCancel={() => editor.close()}>
                 <Button class="btn primary" disabled={!ready() || saving() || busy()} onClick={() => void save()}>
                   {t("common.save")}
                 </Button>
-              </div>
+              </DialogFoot>
             </>
           )}
         </Show>

@@ -98,9 +98,6 @@
     .home-reveal {
       animation-timing-function: var(--ease), var(--ease);
     }
-    .home-card-arrow {
-      transition-timing-function: var(--ease), var(--ease);
-    }
   }
   .home-reveal {
     animation:
@@ -116,9 +113,6 @@
   }
   .home-reveal-3 {
     animation-delay: 90ms, 90ms;
-  }
-  .home-reveal-4 {
-    animation-delay: 130ms, 130ms;
   }
 }
 @keyframes home-fig-next {
@@ -165,7 +159,7 @@
   display: inline-grid;
   place-items: center;
   color: var(--ink-2);
-  opacity: 0.14;
+  opacity: 0.36;
   transition:
     opacity var(--dur-3) var(--ease),
     background var(--dur-2) var(--ease),
@@ -191,10 +185,6 @@
   @media (hover: none), (pointer: coarse) {
     width: 44px;
     height: 44px;
-    opacity: 0.24;
-    &:focus-visible {
-      opacity: 1;
-    }
   }
 }
 .home-nav-prev {
@@ -496,16 +486,6 @@
   text-align: left;
   white-space: nowrap;
 }
-.home-card-arrow {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ink-3);
-  transition:
-    color var(--dur-2) var(--ease),
-    translate var(--dur-3) var(--ease);
-  transition-timing-function: var(--ease), var(--ease-spring);
-}
 @media (width <= 36rem) and (height >= 36.0625rem) {
   .home-first,
   .home-actions {
@@ -523,11 +503,8 @@
   .home-emblem-wrap {
     will-change: transform;
   }
-  .home-stage:hover .home-nav {
-    opacity: 0.34;
-  }
   .home-stage .home-nav:hover {
-    opacity: 1;
+    opacity: 0.75;
     color: var(--ink);
     background: var(--surface-2);
     box-shadow: var(--shadow-1);
@@ -555,14 +532,10 @@
       background: var(--alpha-2);
       color: var(--ink);
     }
-    .home-card-arrow {
-      color: var(--ink);
-      translate: 3px 0;
-    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.home-card:hover .home-card-arrow, .home-nav-prev:hover svg, .home-nav-next:hover svg) {
+  :is(.home-nav-prev:hover svg, .home-nav-next:hover svg) {
     translate: 0 0;
   }
 }

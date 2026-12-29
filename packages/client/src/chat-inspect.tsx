@@ -114,7 +114,7 @@ const CallsBody = (props: {
                   <TreeItem value={`step:${i()}`}>
                     <TreeItemLabel
                       class={{
-                        "ln chat-call flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
+                        "ln chat-call flex items-center gap-2 px-2 rounded-base cursor-default select-none": true,
                         bad: bad(),
                       }}
                     >
@@ -147,7 +147,7 @@ const CallsBody = (props: {
             </For>
             <Show when={activeTools().length > 0}>
               <TreeItem value="tools" class={firstMeta() === "tools" ? "mt-2" : undefined}>
-                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none">
+                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-default select-none">
                   <Tool aria-hidden="true" />
                   <span class="nm truncate inline-flex items-center gap-1">{t("chat.set.tools")}</span>
                   <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
@@ -158,7 +158,7 @@ const CallsBody = (props: {
             </Show>
             <Show when={omitted().length > 0}>
               <TreeItem value="omitted" class={firstMeta() === "omitted" ? "mt-2" : undefined}>
-                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none">
+                <TreeItemLabel class="ln flex items-center gap-2 px-2 rounded-base cursor-default select-none">
                   <EyeOff aria-hidden="true" />
                   <span class="nm truncate inline-flex items-center gap-1">{t("promptTree.omittedTitle")}</span>
                   <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">

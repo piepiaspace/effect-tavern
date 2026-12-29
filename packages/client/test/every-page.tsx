@@ -22,6 +22,7 @@ import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { strayCorners } from "./corners.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
+import { overreach, ragged } from "./reach.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -87,6 +88,8 @@ runBrowserFixture(
       )
       await quiet()
       for (const corner of strayCorners()) check(false, `${name} nests a corner off its container's: ${corner}`)
+      for (const key of overreach()) check(false, `${name} has a key reaching onto another: ${key}`)
+      for (const row of ragged()) check(false, `${name} has a ragged row: ${row}`)
       visited.push(name)
     }
     for (const kind of Object.keys(PAGE_TIER) as PageKind[]) {

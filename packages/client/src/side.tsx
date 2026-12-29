@@ -21,7 +21,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
-import { Archive, Clue, Close, Export, Import, Next, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
+import { Archive, Clue, Close, Export, Import, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
@@ -492,9 +492,6 @@ export const Sidebar = (props: {
           >
             <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
               <h1>{cardTitle(card() ?? at())}</h1>
-              <span class="enter" aria-hidden="true">
-                <Next />
-              </span>
             </button>
             <div class="workspace-tags scroller" ref={setTagsRow}>
               <For each={words()} keyed={false}>

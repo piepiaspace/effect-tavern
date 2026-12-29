@@ -8,7 +8,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createSignal, Show } from "solid-js"
 import { dialogHandle, Modal } from "./controls.tsx"
 import { locale, t, words } from "./i18n.ts"
-import { Export, Next, Trash } from "./icons.tsx"
+import { Export, Trash } from "./icons.tsx"
 import { cardOf, type Manuscript } from "./manuscript.ts"
 import { Refusal, type RefusalNote, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { notify } from "./toast.ts"
@@ -146,7 +146,7 @@ export const StorybookFields = (props: {
             {t("workshop.storybook")}
           </h2>
           <Button
-            class="btn sm ghost min-w-0 max-w-[65%] gap-1 pr-1.5 text-ink-2 font-normal"
+            class="btn sm ghost min-w-0 max-w-[65%] text-ink-2 font-normal"
             aria-label={t("workshop.storybookManage")}
             onClick={() => {
               setRefused(null)
@@ -156,7 +156,6 @@ export const StorybookFields = (props: {
             <span class={{ truncate: true, "text-ink-3": !summary(), "text-warn": Boolean(attachedLines()) }}>
               {summary() || t("workshop.storybookEmpty")}
             </span>
-            <Next class="size-3.5 flex-none text-ink-3" aria-hidden="true" />
           </Button>
         </div>
       </section>

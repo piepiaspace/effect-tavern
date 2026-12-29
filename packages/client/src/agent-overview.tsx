@@ -9,7 +9,7 @@ import { pairLabel } from "./connections.ts"
 import { ToList } from "./controls.tsx"
 import { DecisionGlyph, Family } from "./family.tsx"
 import { t } from "./i18n.ts"
-import { Jump } from "./icons.tsx"
+import { Next } from "./icons.tsx"
 import { agents, decision, nameTable, providers } from "./library.ts"
 import { DECISION } from "./providers.tsx"
 import { moveTo } from "./settings-navigation.ts"
@@ -75,7 +75,7 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
           <span class="flex-1 min-w-0 truncate text-right text-ink-2">
             {dec()?.enabled ? identify(names().names, dec()!.model).displayName : t("policy.off")}
           </span>
-          <Jump aria-hidden="true" />
+          <Next aria-hidden="true" />
         </button>
       </div>
     </>

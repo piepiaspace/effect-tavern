@@ -18,6 +18,7 @@ import {
   ask,
   Avatar,
   copyKey,
+  DialogFoot,
   Drawer,
   FORMAT,
   Menu,
@@ -25,6 +26,7 @@ import {
   Name,
   newId,
   type Opener,
+  InlineSearch,
   SearchField,
   SecretInput,
   Switch,
@@ -35,7 +37,6 @@ import {
 import { DecisionGlyph, Family } from "./family.tsx"
 import {
   Check,
-  Clue,
   Close,
   Copy,
   Eye,
@@ -710,7 +711,6 @@ const ProviderDetail = (props: {
   const [plain, setPlain] = createSignal<{ id: string; value: string } | null>(null)
   const [copied, setCopied] = createSignal(false)
   const [mq, setMq] = createSignal("")
-  const [searching, setSearching] = createSignal(false)
   const [folded, setFolded] = createSignal(false)
   const [drawerOpen, setDrawerOpen] = createSignal(false)
   const [shown, setShown] = createSignal<"endpoint" | "sync">("endpoint")
@@ -932,25 +932,13 @@ const ProviderDetail = (props: {
                 >
                   <Fold />
                 </Tip>
-                <label class="inline-search" data-open={searching() || !!mq() ? "true" : "false"}>
-                  <Clue aria-hidden="true" />
-                  <CodeInput
-                    type="search"
-                    enterkeyhint="search"
-                    placeholder={t("providers.searchModels")}
-                    aria-label={t("providers.searchModelsLabel")}
-                    value={mq()}
-                    onFocus={() => setSearching(true)}
-                    onBlur={() => setSearching(false)}
-                    onInput={(e) => setMq(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Escape") return
-                      e.preventDefault() // the search's Escape: the page stays
-                      setMq("")
-                      e.currentTarget.blur()
-                    }}
-                  />
-                </label>
+                <InlineSearch
+                  code
+                  value={mq()}
+                  onInput={setMq}
+                  placeholder={t("providers.searchModels")}
+                  label={t("providers.searchModelsLabel")}
+                />
                 <div class="right">
                   <Show when={x().models.length}>
                     <button
@@ -1429,14 +1417,11 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
             />
           </div>
         </div>
-        <div class="modal-foot">
-          <button type="button" class="btn" onClick={() => el.close()}>
-            {t("common.cancel")}
-          </button>
+        <DialogFoot onCancel={() => el.close()}>
           <button type="submit" class="btn primary" disabled={submitting()}>
             {t("common.add")}
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </Modal>
   )

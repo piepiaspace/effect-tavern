@@ -37,7 +37,7 @@ import {
 import { Menu, Switch } from "./controls.tsx"
 import { EffortSlider } from "./effort-slider.tsx"
 import { type Key, t } from "./i18n.ts"
-import { Check, Close, Jump, Template } from "./icons.tsx"
+import { Check, Close, Template } from "./icons.tsx"
 import { agents, hats, nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { moveTo } from "./settings-navigation.ts"
@@ -110,8 +110,7 @@ export const AgentRuns = (props: { role: ResolvedAgent }) => {
         />
         <Show when={pairs().length === 0}>
           <button type="button" class="btn sm ghost self-start" onClick={() => moveTo("providers")}>
-            <span>{t("app.goProviders")}</span>
-            <Jump aria-hidden="true" />
+            {t("app.goProviders")}
           </button>
         </Show>
         <Show when={demands().length}>

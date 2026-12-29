@@ -340,6 +340,8 @@ section.agent-part {
   }
   .agent-decision:hover {
     background: var(--surface-3);
-    box-shadow: var(--shadow-2);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
   }
 }

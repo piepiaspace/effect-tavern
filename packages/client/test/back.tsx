@@ -342,7 +342,7 @@ const run = async () => {
   check(await until(() => forwards().length > 0), "the page goes forward again after the back")
   check(await until(() => held() === 1), `and the entry is held again: ${JSON.stringify(history.state)}`)
   check(document.activeElement !== area, "the back left the field")
-  check(modal()?.matches(":popover-open, [open]"), "and the dialog stays open")
+  check(modal()?.matches("[data-open]"), "and the dialog stays open")
   check(pushed.length === before, "by going forward, not by a push")
   check(went.length === 1 && went[0]?.n === 1, `one step forward and no other traversal: ${JSON.stringify(went)}`)
   // known at once: asked for in the back's own task, where the verdict's wait would have put it in a later one

@@ -9,7 +9,7 @@ import { createMemo, createSignal, flush, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { ask, dialogHandle, Prompt } from "./controls.tsx"
-import { Check, Close, Clue, Jump, Refresh } from "./icons.tsx"
+import { Check, Close, Clue, Refresh } from "./icons.tsx"
 import { Tip } from "./tooltip.tsx"
 import { Manager } from "./manager.tsx"
 import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.ts"
@@ -389,8 +389,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
         heading={t("side.pickPersona")}
         tools={
           <button type="button" class="btn sm ghost" onClick={manage}>
-            <span>{t("side.managePersonas")}</span>
-            <Jump aria-hidden="true" />
+            {t("side.managePersonas")}
           </button>
         }
       >

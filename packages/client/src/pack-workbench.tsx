@@ -22,10 +22,9 @@ export const ROW_CLS = {
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
   palBox: "prompt-palette-box mb-1 p-1 bg-alpha-1",
-  palHead:
-    "prompt-palette-head w-full flex items-center gap-3 min-h-[40px] py-2 px-3 rounded-card text-ink text-start cursor-pointer",
+  palHead: "prompt-palette-head w-full flex items-center gap-3 min-h-[40px] py-2 px-3 rounded-card text-ink text-start",
   palTrig:
-    "prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-[40px] py-2 text-ink text-start cursor-pointer",
+    "prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-[40px] py-2 text-ink text-start",
   palCard: "prompt-palette-card flex-none p-1 rounded-card bg-surface-2",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
@@ -40,7 +39,7 @@ export const PROMPT_CLS = {
   popLabel: "text-caption font-semibold text-ink-2",
   grab: "prompt-grab flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
   scrolledBtn:
-    "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start cursor-pointer",
+    "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none ml-auto text-caption text-ink-3 tabular-nums whitespace-nowrap",
   modalHead:

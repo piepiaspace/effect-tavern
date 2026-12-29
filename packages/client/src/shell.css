@@ -335,11 +335,6 @@
   gap: var(--space-2);
   .input-box {
     flex: none;
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line);
-    &:focus-within {
-      box-shadow: inset 0 0 0 1px var(--ink-2);
-    }
   }
 }
 .workspace > .input-box {
@@ -398,7 +393,6 @@
   gap: var(--space-2);
   color: var(--ink-2);
   text-align: center;
-  cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   scale: 1;
@@ -733,26 +727,6 @@
     font-weight: 650;
     line-height: var(--leading-tight);
     letter-spacing: -0.02em;
-  }
-  .enter {
-    flex: none;
-    width: 20px;
-    height: 20px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line);
-    color: var(--ink-2);
-    display: inline-grid;
-    place-items: center;
-    transition:
-      background var(--dur-2) var(--ease),
-      box-shadow var(--dur-2) var(--ease),
-      color var(--dur-2) var(--ease),
-      translate var(--dur-2) var(--ease);
-    svg {
-      width: 12px;
-      height: 12px;
-    }
   }
 }
 .workspace-tools {
@@ -1244,11 +1218,6 @@
     background: var(--ghost-hover);
     color: var(--ink);
   }
-  .cardhead:hover:not(:disabled) .enter {
-    color: var(--ink);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-    translate: 2px 0;
-  }
   :is(.workspace-tags .chip .del, .workspace-tags > button.chip.add:not(:disabled), .tag-chips button.chip):hover {
     background: var(--alpha-2);
     color: var(--ink);
@@ -1421,11 +1390,8 @@
     padding: 0 var(--space-2) var(--space-2) 0;
     background: var(--surface-0);
     > .stage {
+      /* taken in one step while the sidebar slides over it: animated, every frame would wrap the whole story again */
       margin-left: var(--side-w);
-      transition: margin-left var(--dur-3) var(--ease);
-    }
-    &[data-resizing] > .stage {
-      transition: none;
     }
     &[data-folded="true"] {
       > .stage {
@@ -1529,10 +1495,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.side-track, .canvas > .stage) {
+  .side-track {
     transition: none;
   }
-  :is(.canvas[data-folded="true"][data-peek="false"] .side, .cardhead:hover:not(:disabled) .enter) {
+  .canvas[data-folded="true"][data-peek="false"] .side {
     translate: 0 0;
   }
 }
@@ -1635,7 +1601,6 @@
 }
 
 .modal.update-modal {
-  box-shadow: var(--shadow-pop);
   .modal-head {
     min-height: 0;
     padding: var(--space-4) var(--space-4) var(--space-2) var(--space-5);
@@ -1649,20 +1614,9 @@
     padding: var(--space-1) var(--space-5) var(--space-4);
     box-shadow: none;
   }
-  @media (width < 72rem) {
-    &:not(.full) {
-      width: min(26rem, calc(100% - 2 * var(--space-4)));
-      max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2 * var(--space-5));
-      margin: auto;
-      padding: 0;
-      border-radius: var(--smooth-dialog);
-      corner-shape: var(--corner);
-    }
-  }
 }
 
 .modal.import-modal {
-  box-shadow: var(--shadow-pop);
   .modal-head {
     min-height: 0;
     padding: var(--space-4) var(--space-4) var(--space-2) var(--space-5);
@@ -1676,16 +1630,6 @@
   .modal-body {
     padding: var(--space-2) var(--space-5) var(--space-5);
     gap: var(--space-4);
-  }
-  @media (width < 72rem) {
-    &:not(.full) {
-      width: min(24rem, calc(100% - 2 * var(--space-4)));
-      max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2 * var(--space-5));
-      margin: auto;
-      padding: 0;
-      border-radius: var(--smooth-dialog);
-      corner-shape: var(--corner);
-    }
   }
 }
 
@@ -1811,14 +1755,6 @@
   align-items: stretch;
 }
 .import-link-input {
-  height: 34px;
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  border-radius: var(--radius);
-  &:focus-within {
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
   input {
     font-size: var(--text-footnote);
     @media (hover: none), (pointer: coarse) {
@@ -1827,7 +1763,6 @@
   }
 }
 .import-link-btn {
-  height: 34px;
   padding-inline: var(--space-3);
   font-size: var(--text-footnote);
 }
@@ -1989,10 +1924,4 @@
   p {
     margin: 0;
   }
-}
-
-.update-jump-icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
 }

@@ -17,7 +17,6 @@ import {
   Chat,
   Expand,
   Fold,
-  Jump,
   Lightning,
   Next,
   Package,
@@ -168,14 +167,13 @@ export const SourceDetailCard = (props: {
         <Show when={props.destination?.ok && props.onJump}>
           <button
             type="button"
-            class="btn sm rv-jump inline-flex items-center gap-1"
+            class="btn sm rv-jump"
             onClick={(e) => {
               e.stopPropagation()
               props.onJump?.(props.source)
             }}
           >
             <span>{destLabel(props.destination!)}</span>
-            <Jump class="size-4" aria-hidden="true" />
           </button>
         </Show>
       </div>
@@ -477,7 +475,6 @@ export const RequestView = (props: RequestViewProps) => {
               <Show when={err().source && dest()?.ok && props.onJump}>
                 <button type="button" class="btn sm" onClick={() => props.onJump?.(err().source!)}>
                   <span>{destLabel(dest()!)}</span>
-                  <Jump class="size-4" aria-hidden="true" />
                 </button>
               </Show>
             </div>

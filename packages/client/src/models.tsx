@@ -9,7 +9,7 @@ import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { read } from "./bridge.ts"
-import { FORMAT, Menu, Modal, type Opener, Switch, dialogHandle } from "./controls.tsx"
+import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, dialogHandle } from "./controls.tsx"
 import {
   capOf,
   FORMATS,
@@ -362,14 +362,11 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
             />
           </label>
         </div>
-        <div class="modal-foot">
-          <button type="button" class="btn" onClick={() => el.close()}>
-            {t("common.cancel")}
-          </button>
+        <DialogFoot onCancel={() => el.close()}>
           <button type="submit" class="btn primary">
             {t("common.add")}
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </Modal>
   )

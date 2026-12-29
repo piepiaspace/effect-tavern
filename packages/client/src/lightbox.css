@@ -114,7 +114,6 @@
 }
 .media-peek {
   z-index: 3;
-  cursor: pointer;
   &:active {
     scale: 1;
   }
