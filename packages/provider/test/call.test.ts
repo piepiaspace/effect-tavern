@@ -256,16 +256,15 @@ test('capabilities.structured === "tool" in object()', async () => {
   assert.deepEqual(gptRes.value, { fired: ["clue"], ok: true })
   assert.equal(gptRes.rawFinishReason, "tool_calls")
   assert.equal(sentBodies[0].response_format, undefined)
-  assert.deepEqual(sentBodies[0].tool_choice, { type: "function", function: { name: "check" } })
+  // thinking and a forced call do not go together on every relay (DeepSeek answers 400), whatever the model is called
+  assert.equal(sentBodies[0].tool_choice, "auto")
   assert.equal((sentBodies[0].tools as Array<{ function: { name: string } }>)[0].function.name, "check")
 
-  // Claude over openai-compatible with active thinking uses "auto" tool_choice
-  await Effect.runPromise(object(bridgeModel("anthropic/claude-sonnet-4-5", "high"), Check, msgs, { name: "check" }))
-  assert.equal(sentBodies[1].tool_choice, "auto")
-
-  // Claude over openai-compatible with effort: "off" uses forced tool_choice
-  await Effect.runPromise(object(bridgeModel("anthropic/claude-sonnet-4-5", "off"), Check, msgs, { name: "check" }))
-  assert.deepEqual(sentBodies[2].tool_choice, { type: "function", function: { name: "check" } })
+  // asked for no thinking, or for nothing, the tool is asked for by name
+  await Effect.runPromise(object(bridgeModel("gpt-5", "off"), Check, msgs, { name: "check" }))
+  await Effect.runPromise(object(bridgeModel("gpt-5"), Check, msgs, { name: "check" }))
+  for (const body of sentBodies.slice(1))
+    assert.deepEqual(body.tool_choice, { type: "function", function: { name: "check" } })
 
   // Native anthropic and gemini connections take the same single-tool path: thinking Claude gets "auto", gemini is forced.
   const nativeSent: Record<string, unknown>[] = []

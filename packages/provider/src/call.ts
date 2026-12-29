@@ -185,17 +185,10 @@ export const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
   ...o,
 })
 
-const structuredToolChoice = (
-  format: Format,
-  modelId: string | undefined,
-  effort: Effort | undefined,
-  toolName: string,
-) =>
-  effort &&
-  effort !== "off" &&
-  (format === "anthropic" || (format === "openai-compatible" && modelId !== undefined && /claude/i.test(modelId)))
-    ? ("auto" as const)
-    : { type: "tool" as const, toolName }
+/** A structured answer's one tool, asked for by name unless the model is asked to think: with thinking on, DeepSeek and
+ *  Claude's manual mode answer 400 to a forced call. The tool stands alone, and an answer written as prose is read too. */
+const structuredToolChoice = (format: Format, effort: Effort | undefined, toolName: string) =>
+  effort && effort !== "off" && format !== "gemini" ? ("auto" as const) : { type: "tool" as const, toolName }
 
 const narrativeSchema = (param: string) =>
   standard(Schema.Struct({ text: Schema.String.annotate({ description: param }) }))
@@ -421,7 +414,7 @@ export const object = <S extends ObjectSchema>(
               messages: requestMessages,
               abortSignal,
               ...(toolMode
-                ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
+                ? { tools, toolChoice: structuredToolChoice(m.format, eff.effort, toolName) }
                 : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
               ...settings(m.format, callOpts, modelId, cache.off),
             })
