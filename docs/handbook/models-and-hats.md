@@ -25,7 +25,8 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 - `tools`: Native tool calling (required for `agent` stages, `Hat` tool handshakes, and `deliver: "tool"`).
 - `structured`: Transport for `direct` structured outputs—native JSON Schema (`"schema"`), forced tool (`"tool"`), or JSON object mode with prompt schema (`"json"`).
-- `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits the continuation passes the role declares (Narrator: one) when `direct` text narration stops on `finishReason: "length"`.
+- `reasoningBack`: Sends a model its own past reasoning. A story gives each model only what that model wrote, and gives none to an `anthropic` endpoint: a story's past is written again each turn, so a signed thinking block would no longer match. What stays behind is listed as `cross_model_reasoning`. A turn that does not record its writer sends its text alone.
+- `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits the continuation passes the role declares (Narrator: one) when `direct` text narration stops on `finishReason: "length"`, each going on from the end of the hat's own prefill if it has one.
 
 ## Agent roles and model inheritance
 
@@ -59,7 +60,7 @@ The player selects a Hat on a role: `hat: "<id>"` in its settings. A role withou
   - `narrate.turn` — Immediately before this turn's player input.
   - `narrate.tail` — Last in the request, after `<writing_tail>` (an `assistant` entry here creates a prefill).
   - `review.head` — After the harness framing and `<standing_context>` by default, on every stage but `narrate` (`lookup`, `polish`, `record`, `theater`, `dream`, motifs), and after the instruction of a card-authoring call.
-    Each entry is a role message (`system | user | assistant`, optional `reasoning`) or a `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) sent as paired `tool-call` and `tool-result` parts.
+    Each entry is a role message (`system | user | assistant`, optional `reasoning`) or a `tool` handshake (`toolName`, `toolInput`, result `text`, optional `reasoning`) sent as paired `tool-call` and `tool-result` parts. `toolName` follows the delivery tool's rule below. An optional `toolCallId` is rewritten to what every format takes, and one used twice in a request keeps only its first use. A hat with handshakes on an `anthropic` connection declares their tools with `tool_choice: none` when the request offers no tool of its own.
 - **Tool delivery and `wrap: true` (`normalizeHatDelivery`):**
   - `deliver: "text"` (default) streams assistant text directly.
   - `deliver: "tool"` streams `direct` narration through one tool's `text` argument (`narrative` by default; customizable via `hat.tool.{ name, description, param }` matching `^[A-Za-z_][A-Za-z0-9_-]{0,63}$`, `toolChoice: "auto" | "force"`), decoded live by `narrativeDecoder()`.
