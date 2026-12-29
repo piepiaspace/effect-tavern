@@ -85,7 +85,6 @@
   --spacing-control-sm: var(--control-sm);
   --spacing-control-lg: var(--control-lg);
   --container-measure: var(--measure);
-  --container-measure-max: var(--measure-max);
 }
 
 /* Corners: radius and shape together (tokens.css), so a utility over a component's corner replaces both. */

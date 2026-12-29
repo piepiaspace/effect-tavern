@@ -215,7 +215,7 @@ const onCard = (
   })
 }
 /** A card's page, by id: the open story's card as the view holds it, another read by id (no story of it needed).
- *  Where "新建故事" and a card's head go: no story is made until Begin (#116). From a home tab the card page is pushed
+ *  Where "新建故事" goes: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
  *  too: Begin's new story starts on the card's default persona (#170). Over the tab's own empty story, which Begin
  *  opens, it is that story's (wire.ts `cardAlone`). */

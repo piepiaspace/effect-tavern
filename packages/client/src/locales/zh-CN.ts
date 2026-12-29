@@ -1165,6 +1165,8 @@ const zh = {
     unread: "刚生成完",
     newTab: "新标签页",
     workshop: "制卡工坊",
+    cardWorkshop: "制卡工坊",
+    cardWorkshopHint: "编辑卡片",
   },
   stories: {
     kindInput: "玩家台词",

@@ -611,7 +611,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
       <Show when={!editingId()}>{saveNotice()}</Show>
       <div class="prompt-list scroller flex-1 min-h-0">
-        <div class="flex flex-col gap-2 w-full max-w-measure-max">
+        <div class="flex flex-col gap-2">
           <Show when={items.length > 0} fallback={<p class={C.empty}>{t("prompts.empty")}</p>}>
             <Show when={filtered().length > 0} fallback={<p class={C.empty}>{t("prompts.noMatch")}</p>}>
               <Show when={paletteGroups().length > 0}>

@@ -7,7 +7,8 @@
   .shell-tab .s,
   .shelf-item .title,
   .shelf-item .summary,
-  .cardhead h1,
+  .cardhead,
+  .workspace .lbl > span,
   .workspace .val,
   .story-row .name,
   .story-row .hit,
@@ -700,37 +701,19 @@
   }
 }
 .cardhead {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  justify-content: flex-start;
-  gap: var(--space-2);
-  max-width: 100%;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  text-align: left;
   flex: none;
-  transition: background var(--dur-2) var(--ease);
-  &:active:not(:disabled) {
-    background: var(--ghost-active);
-  }
-  h1 {
-    margin: 0;
-    min-width: 0;
-    font-size: var(--text-title);
-    font-weight: 650;
-    line-height: var(--leading-tight);
-    letter-spacing: -0.02em;
-  }
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-title);
+  font-weight: 650;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
 }
 .workspace-tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-2);
   flex: none;
-  > :nth-child(3):last-child {
-    grid-column: 1 / -1;
-  }
 }
 .workspace {
   .row {
@@ -749,10 +732,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+    max-width: 100%;
     font-size: var(--text-caption);
     font-weight: 600;
     color: var(--ink-3);
     svg {
+      flex: none;
       width: 13px;
       height: 13px;
       color: var(--ink-3);
@@ -1199,7 +1184,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled)):hover {
+  :is(.strip button.crumb, .strip-portraits):hover {
     background: var(--ghost-hover);
   }
   :is(.side-top-end .icon:not(:disabled), .workspace-tags .chip .word):hover {

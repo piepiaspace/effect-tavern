@@ -22,7 +22,7 @@ import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { strayCorners } from "./corners.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
-import { offAxis, overreach, pointerCursors, ragged } from "./reach.ts"
+import { offAxis, overreach, pointerCursors, ragged, underfilled } from "./reach.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -92,6 +92,7 @@ runBrowserFixture(
       for (const row of ragged()) check(false, `${name} has a ragged row: ${row}`)
       for (const key of pointerCursors()) check(false, `${name} has a hand cursor: ${key}`)
       for (const block of offAxis()) check(false, `${name} leaves its title's line: ${block}`)
+      for (const block of underfilled()) check(false, `${name} leaves its panel unfilled: ${block}`)
       visited.push(name)
     }
     for (const kind of Object.keys(PAGE_TIER) as PageKind[]) {
@@ -123,6 +124,37 @@ runBrowserFixture(
         requestCardTab(tab)
         open("card")
       })
+    // the sidebar's card: a title that is only read, and four tiles two by two, the last the way into the workshop
+    await openStory(story)
+    await quiet()
+    if (!wide()) {
+      document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
+      await until(() => document.querySelector(".drawer .workspace-tools"))
+      await quiet()
+    }
+    const side = document.querySelector<HTMLElement>(wide() ? "aside.side" : ".drawer")!
+    const cardhead = side.querySelector(".cardhead")
+    check(
+      cardhead?.tagName === "H1" && !cardhead.closest("button") && !cardhead.querySelector("button"),
+      "the sidebar's card title is a heading and no button",
+    )
+    const tiles = [...side.querySelectorAll<HTMLButtonElement>(".workspace-tools > button.tile.row")]
+    const boxes = tiles.map((tile) => tile.getBoundingClientRect())
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1
+    const square =
+      boxes.length === 4 &&
+      boxes.every((box) => near(box.width, boxes[0].width) && near(box.height, boxes[0].height)) &&
+      [0, 2].every((i) => near(boxes[i].top, boxes[i + 1].top) && boxes[i].right < boxes[i + 1].left) &&
+      [0, 1].every((i) => near(boxes[i].left, boxes[i + 2].left) && boxes[i].bottom < boxes[i + 2].top)
+    check(square, `the sidebar's tiles stand two by two: ${JSON.stringify(boxes)}`)
+    for (const tile of tiles) check(tile.scrollWidth <= tile.clientWidth, `a tile holds its words: ${tile.textContent}`)
+    const door = tiles.find((tile) => tile.querySelector(".lbl")?.textContent === t("side.cardWorkshop"))
+    check(door && !door.disabled && !door.hasAttribute("aria-current"), "the workshop's tile is open from a story")
+    door?.click()
+    check(await until(() => registry.get(page) === "manuscript"), "and opens the card in the workshop")
+    await quiet()
+    if (wide()) check(door?.getAttribute("aria-current") === "page", "where the tile says it is current")
+    else check(await until(() => !document.querySelector(".drawer")), "closing the drawer behind it")
     // an edit saves itself, and says so by nothing: no part of the page moves from the edit to the shelf holding it
     await visit("manuscript", "manuscript/autosave", () => editCard(FERRY))
     const parts = [".workshop-page > header", ".workshop-end", ".wtabs", ".policy-scope"]

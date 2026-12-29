@@ -163,7 +163,7 @@ export const PackToolbar = <F extends string>(props: {
 }) => {
   return (
     <search class="workbench-toolbar flex-none bg-surface-1">
-      <div class="workbench-toolbar-in flex flex-wrap items-center max-w-measure-max">
+      <div class="workbench-toolbar-in flex flex-wrap items-center">
         <div class="workbench-filters" role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
@@ -239,7 +239,7 @@ export const PackDirectory = <F extends string>(props: {
     />
 
     <div class="pack-directory-list scroller flex-1 min-h-0">
-      <div class="flex flex-col max-w-measure-max gap-6">
+      <div class="flex flex-col gap-6">
         <Show when={props.notice}>{(n) => <Notice of={n()} />}</Show>
 
         <Show

@@ -3,12 +3,12 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The sidebar (#117): the install's navigation, cards → stories, and nothing of one story's
 // (that is the reader's strip, shell.tsx). Three spaces (tab-state.ts `focus`), one shown at a time, sliding sideways
 // from the shelf to the one it opens: the shelf (the free chat's entry over every card, with a search; a card's row has
-// a dot while a turn runs on any of its stories), the free-chat space (#352, chat-workspace.tsx), and the workspace (one card: its
-// head, which opens its page; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the
-// head (click a word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); two rows under it,
-// the selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences);
-// a search; its stories, starred
-// first then newest, the open one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens
+// a dot while a turn runs on any of its stories), the free-chat space (#352, chat-workspace.tsx), and the workspace (one
+// card: its title; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the title (click a
+// word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); four tiles (side-tools.tsx): the
+// selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences), the
+// prompt tree, and the workshop with this card on its desk; a search; its stories, starred first then newest, the open
+// one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens
 // the card's page and makes no story: a story begins at Begin). The top strip (the way back to the shelf, with a dot
 // when another card is busy; this card's story manager at the right end) and, in the phone's drawer, the foot are one
 // DOM for every space: only the middle moves. Settings, theme and language are the install's (`InstallKeys`): the
@@ -19,13 +19,12 @@ import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from
 import { createEffect, createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
-import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
+import { openManager, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
-import { Archive, Close, Export, Import, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
-import { openPromptTree } from "./prompt-tree-state.ts"
+import { Archive, Close, Export, Import, Prev, Plus, Tag, Trash } from "./icons.tsx"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
-import { browse, editCard, open, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
+import { browse, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
 import {
   admits,
   facetCounts,
@@ -38,27 +37,15 @@ import {
   tagsOfLocals,
   withTags,
 } from "./query.ts"
-import {
-  arranged,
-  busyElsewhere,
-  busyOn,
-  fold,
-  type Hit,
-  kindLabel,
-  matches,
-  canPickPersona,
-  personaLine,
-  turnLabel,
-} from "./stories.ts"
-import { card as cardAtom } from "./card-view.ts"
-import { cards, cardTitle, packs, locals, personas, stories } from "./library.ts"
+import { arranged, busyElsewhere, busyOn, fold, type Hit, kindLabel, matches, turnLabel } from "./stories.ts"
+import { cards, cardTitle, locals, stories } from "./library.ts"
 import { activeOf, focus, focusCard, page, tabs } from "./tab-state.ts"
 import { InstallKeys } from "./install-keys.tsx"
+import { WorkspaceTools } from "./side-tools.tsx"
 import { Mark } from "./mark.tsx"
 import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
 import { SearchField, TextInput } from "./controls.tsx"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { writingLine } from "./pack.ts"
 import { cardFile, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { t } from "./i18n.ts"
 
@@ -93,18 +80,7 @@ export const Sidebar = (props: {
   const pg = read(page)
   const rows = () => lib()?.stories ?? []
   const card = createMemo(() => shelf().find((c) => c.id === at()))
-  // the story the prompt tree previews from here: the open one when it is this card's, else the card's first
-  const playStory = () => {
-    const own = rows().filter((s) => s.card === at())
-    return (own.find((s) => s.id === lib()?.current) ?? own[0])?.id
-  }
-  // who the player is here (the open story's persona, else the card's default), and the writing in force: a change rewrites the cached prefix, no new story
-  const allPacks = read(packs)
   const allLocals = read(locals)
-  const view = read(cardAtom)
-  const people = read(personas)
-  const persona = () => personaLine(people(), view(), at())
-  const writing = createMemo(() => writingLine(view()?.pack, allPacks()))
   // the player's filing words on this card: wrapping chips under the head (click a word to filter the shelf by `#word`,
   // × to remove, + to open the popover); each change is one PUT /cards/<id>/local over the last acknowledged local row (query.ts `withTags`)
   const sameStrings = (a: readonly string[], b: readonly string[]) =>
@@ -264,12 +240,6 @@ export const Sidebar = (props: {
     if (id === null) return
     requestCardTab("opening", id)
     void leaveFor(() => showCard(id))
-  }
-  /** The card's head: the card open in the workshop. */
-  const toEditor = () => {
-    const id = at()
-    if (id === null) return
-    void leaveFor(() => editCard(id))
   }
   return (
     <div class="sidebar" data-layer={which()}>
@@ -488,9 +458,7 @@ export const Sidebar = (props: {
             hidden={deep() !== "workspace"}
             inert={which() !== "workspace"}
           >
-            <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
-              <h1>{cardTitle(card() ?? at())}</h1>
-            </button>
+            <h1 class="cardhead">{cardTitle(card() ?? at())}</h1>
             <div class="workspace-tags scroller" ref={setTagsRow}>
               <For each={words()} keyed={false}>
                 {(w) => (
@@ -592,50 +560,7 @@ export const Sidebar = (props: {
                 </PopoverContent>
               </Popover>
             </div>
-            <div class="workspace-tools">
-              <button
-                type="button"
-                class="tile row"
-                disabled={!canPickPersona(view(), at())}
-                onClick={() => openSheet(openPicker)}
-              >
-                <span class="lbl">
-                  <User aria-hidden="true" />
-                  <span>{t("common.persona")}</span>
-                </span>
-                <span class="val">{persona()}</span>
-              </button>
-              <button
-                type="button"
-                class="tile row"
-                disabled={at() === null}
-                onClick={() => void leaveFor(() => open("writing"))}
-              >
-                <span class="lbl">
-                  <Write aria-hidden="true" />
-                  <span>{t("side.writing")}</span>
-                </span>
-                <span class="val">{writing()}</span>
-              </button>
-              <button
-                type="button"
-                class="tile row"
-                disabled={playStory() === undefined}
-                aria-current={latest(pg) === "prompt-tree" ? "page" : undefined}
-                onClick={() =>
-                  void leaveFor(() => {
-                    const cardId = at()
-                    if (cardId) openPromptTree({ owner: "play", cardId, storyId: playStory() })
-                  })
-                }
-              >
-                <span class="lbl">
-                  <Stack aria-hidden="true" />
-                  <span>{t("side.promptTree")}</span>
-                </span>
-                <span class="val">{t("side.promptTreeHint")}</span>
-              </button>
-            </div>
+            <WorkspaceTools card={card()} leaveFor={leaveFor} openSheet={openSheet} />
             <SearchField
               class="input-box sm"
               value={sq()}

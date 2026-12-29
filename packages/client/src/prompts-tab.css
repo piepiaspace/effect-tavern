@@ -1,7 +1,7 @@
 /* Settings → 写作包 → 提示词 workbench (prompts-tab.tsx) + shared PackToolbar/PackDirectory rules. */
 
 /* The pack's names, the toolbar, what it says and the rows stand on one left axis, the page head's own: each pads itself
-   to it, and what they hold takes the measure from there. */
+   to it, and what they hold fills the panel from there, whichever page the panel is on. */
 :is(.wmount, .workbench-toolbar, .workbench-notice, .prompt-list, .pack-directory-list) {
   padding-inline: var(--space-4);
 }
@@ -13,6 +13,9 @@
 }
 .workbench-toolbar {
   padding-block: var(--space-3);
+  /* the gutter its list keeps for a scrollbar, so both end on one line too */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 .workbench-toolbar-in {
   gap: var(--space-3) var(--space-4);

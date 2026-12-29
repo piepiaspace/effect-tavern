@@ -1,7 +1,8 @@
 // What a page's controls owe the hand and the eye, measured on the page as it stands, so a new view is held to all of it
 // by being opened (every-page.tsx): a small key's reach (controls.css, its ring under a finger) never lies over another
 // control or that one's ring; a field and what stands beside it are one height, and so are the buttons of a foot or a
-// toolbar; no control wears the hand cursor; and a settings page's title and what stands under it start on one line.
+// toolbar; no control wears the hand cursor; a settings page's title and what stands under it start on one line; and a
+// workbench's toolbar and list fill the panel they are on, ending on one line as they start on one.
 import { wide } from "../src/viewport.ts"
 
 const SLACK = 0.6
@@ -109,6 +110,25 @@ export const offAxis = (root: ParentNode = document): string[] => {
     for (const block of blocks) {
       const off = block.getBoundingClientRect().left - axis
       if (Math.abs(off) > 2) stray.add(`${name(block)} ${off.toFixed(1)}px off ${name(title)}`)
+    }
+  }
+  return [...stray]
+}
+
+/** A workbench's toolbar and list that do not fill the panel they stand in, whichever page it is on, in words. */
+export const underfilled = (root: ParentNode = document): string[] => {
+  const stray = new Set<string>()
+  for (const panel of all(root, ".wpanel:has(> .workbench-toolbar)")) {
+    const blocks = all(panel, ".workbench-toolbar-in, .pack-directory-list > div, .prompt-list > div")
+    const [first] = blocks
+    for (const block of blocks) {
+      const box = block.parentElement!
+      const pad = getComputedStyle(box)
+      const room = box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)
+      const own = block.getBoundingClientRect()
+      if (Math.abs(room - own.width) > 1) stray.add(`${name(block)} ${own.width} wide in ${room}`)
+      const off = own.right - first.getBoundingClientRect().right
+      if (Math.abs(off) > 1) stray.add(`${name(block)} ends ${off.toFixed(1)}px off the toolbar`)
     }
   }
   return [...stray]
