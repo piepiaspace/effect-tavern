@@ -98,6 +98,34 @@ const NARRATE_BUDGET = {
   maxStepInputTokens: 131_072,
   maxTotalInputTokens: 524_288,
 }
+/** The request again with `text`, the prose so far, for the model to go on from: at the end of the prefill the hat's tail
+ *  left open, which it already continues, else in an assistant message of its own. */
+const resumed = (
+  messages: readonly Message[],
+  trace: readonly MessageTrace[],
+  text: string,
+): { messages: Message[]; trace: MessageTrace[] } => {
+  const last = messages.at(-1)
+  if (last?.role !== "assistant") {
+    const own: MessageTrace = {
+      index: messages.length,
+      zone: "tail",
+      subzone: "continuation",
+      role: "assistant",
+      wiredRole: "assistant",
+      contentKind: "text",
+      chars: text.length,
+      spans: [],
+    }
+    return { messages: [...messages, { role: "assistant", content: text }], trace: [...trace, own] }
+  }
+  const content =
+    typeof last.content === "string" ? last.content + text : [...last.content, { type: "text" as const, text }]
+  return {
+    messages: [...messages.slice(0, -1), { ...last, content }],
+    trace: trace.map((t) => (t.index === messages.length - 1 ? { ...t, chars: t.chars + text.length } : t)),
+  }
+}
 const DeliverProseInput = Schema.Struct({ text: Schema.String.check(Schema.isNonEmpty()) })
 
 export const executeNarrate = (
@@ -310,26 +338,13 @@ export const executeNarrate = (
       Effect.gen(function* () {
         const resuming = text !== ""
         if (resuming) yield* emit({ kind: "stage", phase: "narrate" }) // the same draft goes on: no target
+        const request = resuming ? resumed(prep.messages, trace, text) : { messages: prep.messages, trace }
         const next = yield* segment(
-          resuming ? [...prep.messages, { role: "assistant", content: text }] : prep.messages,
+          request.messages,
           delivery,
           prep,
           {
-            trace: resuming
-              ? [
-                  ...trace,
-                  {
-                    index: prep.messages.length,
-                    zone: "tail",
-                    subzone: "continuation",
-                    role: "assistant",
-                    wiredRole: "assistant",
-                    contentKind: "text",
-                    chars: text.length,
-                    spans: [],
-                  },
-                ]
-              : trace,
+            trace: request.trace,
             ...(!resuming && prep.wireError && { wireError: prep.wireError }),
             mayResume: left > 0,
           },
