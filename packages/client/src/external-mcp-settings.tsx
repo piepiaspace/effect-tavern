@@ -74,7 +74,9 @@ export const ExternalMcp = (props: Pane) => {
               >
                 <Avatar name={s().name} />
                 <span class="p-name">{s().name}</span>
-                <Show when={countText(s())}>{(n) => <span class="tag tabular-nums">{n()}</span>}</Show>
+                <Show when={countText(s())}>
+                  {(n) => <span class="text-footnote text-ink-3 tabular-nums">{n()}</span>}
+                </Show>
                 <Show when={s().problem}>
                   {(p) => <Warning class="p-mark text-warn" aria-label={t(`externalMcp.problem.${p().code}`)} />}
                 </Show>
@@ -287,7 +289,9 @@ const Tools = (props: {
     <Collapsible class="flex flex-col" defaultOpen aria-busy={asking() ? "true" : undefined}>
       <div class="block-title">
         <h3>{t("externalMcp.tools")}</h3>
-        <Show when={countText(props.server)}>{(n) => <span class="tag tabular-nums">{n()}</span>}</Show>
+        <Show when={countText(props.server)}>
+          {(n) => <span class="text-footnote text-ink-3 tabular-nums">{n()}</span>}
+        </Show>
         <Show when={asking()}>
           <span class="live-text text-footnote text-ink-3" role="status">
             {t("externalMcp.connecting")}

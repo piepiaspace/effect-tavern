@@ -68,7 +68,7 @@ const Server = (props: { role: ResolvedAgent; server: ExternalMcpServer; save: S
         <Avatar name={props.server.name} />
         <span class="p-name">{props.server.name}</span>
         <Show when={open().length}>
-          <span class="tag tabular-nums">{`${held()} / ${open().length}`}</span>
+          <span class="text-footnote text-ink-3 tabular-nums">{`${held()} / ${open().length}`}</span>
         </Show>
         <Show when={props.server.problem}>
           {(p) => <Warning class="p-mark text-warn" aria-label={t(`externalMcp.problem.${p().code}`)} />}

@@ -190,8 +190,8 @@ render(
 const overview = async () => {
   check(heading() === t("settings.agents"), `with nothing picked every role shows: ${heading()}`)
   check(
-    words(".agent-poster-name").join() === "主笔,世界书记,创作搭档,杂务,裁判,裁判",
-    `a poster a role, a card's own by its name: ${words(".agent-poster-name").join()}`,
+    words(".agent-poster-name").join() === "主笔,世界书记,创作搭档,杂务,裁判 · 渡口,裁判 · 雾港",
+    `a poster a role, two of one name told apart by their cards: ${words(".agent-poster-name").join()}`,
   )
   check(
     all(".agent-poster-model").every((el) => el.textContent?.trim() === "m-main"),
@@ -200,14 +200,6 @@ const overview = async () => {
   check(
     words(".agent-poster-follow").join() === "跟随主笔,跟随主笔,跟随世界书记,跟随世界书记,跟随世界书记",
     `and the role it has it from: ${words(".agent-poster-follow").join()}`,
-  )
-  check(
-    words(".agent-poster-card").join() === "渡口,雾港",
-    `two roles of one name are told apart by their cards: ${words(".agent-poster-card").join()}`,
-  )
-  check(
-    words(".agent-poster-steps").join() === t("agents.steps", { n: 40 }),
-    `a card's loop is told before its role is opened: ${words(".agent-poster-steps").join()}`,
   )
   await pressed(document.querySelector<HTMLElement>(".agent-decision"), "decision row")
   check(registry.get(section) === "providers" && !!heading(), "the decision model is set up under its provider")
@@ -491,10 +483,6 @@ const desktop = async () => {
   check(!named("恢复默认设置"), "and as the card made it there is nothing to reset")
   await pressed(named("核对公开事实"), "evidence switch")
   check(last()?.id === JUDGE && last()?.delta.packs?.["evidence"] === false, `the player turns it off: ${says()}`)
-  openSettings("agents")
-  registry.update(pickedAtom, (at) => ({ ...at, agents: "" }))
-  await quiet()
-  check(!document.querySelector(".agent-poster-steps"), "and with it off no loop is told")
   chooseLocale("en")
   openSettings("agents", AUTHOR)
   await quiet()

@@ -128,7 +128,7 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
         <span class="agent-tile lg">
           <AgentCrest id={id()} square />
         </span>
-        <div class="flex flex-col min-w-0">
+        <div class="flex flex-col min-w-0 leading-tight">
           <h2 class="truncate">{roleName(props.role)}</h2>
           <span class="text-footnote text-ink-3 truncate">
             {[cardOf(props.role), roleAbout(props.role)].filter(Boolean).join(" · ")}

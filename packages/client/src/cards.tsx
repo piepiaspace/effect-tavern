@@ -13,8 +13,8 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CardRow } from "./card-row.tsx"
-import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
-import { Export, Import, Sync, Trash } from "./icons.tsx"
+import { ask, DialogFoot, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
+import { Export, Import, Plus, Sync, Trash } from "./icons.tsx"
 import { type Key, t, type Words } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
 import { cards, depots, stories } from "./library.ts"
@@ -22,6 +22,7 @@ import { registry } from "./atom.ts"
 import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { fileMb, STRUCTURED_MB, StructuredFileDrop, Refusal, type RefusalNote } from "./structured-file-drop.tsx"
 import { cardDiagnostics, errorText } from "./response.ts"
+import { Tip } from "./tooltip.tsx"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
@@ -218,8 +219,9 @@ export const Cards = (props: Pane) => {
   const done = () => setNote(null)
   const pick = (id: string) => (done(), props.onPick(id))
 
-  // the address field is the list's, so what it is refused for shows beside it: a phone has the detail off screen
-  // `isCard`: the address was one card's own link, kept so the import is one press away
+  // a library by its address, in a dialog of its own; `isCard`: the address was one card's own link, kept so the import
+  // is one press away
+  const addDialog = dialogHandle()
   const [url, setUrl] = createSignal("")
   const [adding, setAdding] = createSignal(false)
   const [refusedUrl, setRefusedUrl] = createSignal<(Words & { isCard?: string }) | null>(null)
@@ -232,7 +234,7 @@ export const Cards = (props: Pane) => {
       .then(
         (rows) => {
           setUrl("")
-          setRefusedUrl(null)
+          addDialog.close()
           const made = rows.find((d) => !before.has(d.id)) ?? rows.find((d) => d.location === location)
           if (made) pick(made.id)
         },
@@ -294,7 +296,7 @@ export const Cards = (props: Pane) => {
             onClick={() => pick(INSTALLED)}
           >
             <span class="p-name">{t("cards.installed")}</span>
-            <span class="tag tabular-nums">{shelf().length}</span>
+            <span class="text-footnote text-ink-3 tabular-nums">{shelf().length}</span>
           </button>
           <For each={libs()} keyed={(d) => d.id}>
             {(d) => (
@@ -305,53 +307,14 @@ export const Cards = (props: Pane) => {
                 onClick={() => pick(d().id)}
               >
                 <span class="p-name">{d().name}</span>
-                <span class="tag">{t("cards.library")}</span>
               </button>
             )}
           </For>
         </div>
-        <div class="master-foot cards-foot field-group items-start">
-          <label class="label" for="card-library-address">
-            {t("cards.addLibrary")}
-          </label>
-          <div class="row self-stretch">
-            <div class="input-box sm grow">
-              <input
-                id="card-library-address"
-                type="url"
-                inputmode="url"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                enterkeyhint="go"
-                placeholder="https://…"
-                value={url()}
-                onInput={(e) => (setUrl(e.currentTarget.value), setRefusedUrl(null))}
-                onKeyDown={(e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && add()}
-              />
-            </div>
-            <button type="button" class="btn sm flex-none" disabled={!url().trim() || adding()} onClick={add}>
-              {t("common.add")}
-            </button>
-          </div>
-          <Show when={refusedUrl()}>
-            {(m) => (
-              <div class="row self-stretch flex-wrap" role="alert">
-                <span class="tag warn">{m().text()}</span>
-                <Show when={m().isCard}>
-                  {(at) => (
-                    <button
-                      type="button"
-                      class="btn xs flex-none h-auto"
-                      onClick={() => (setUrl(""), setRefusedUrl(null), importFromLink(at()))}
-                    >
-                      {t("cards.importThis")}
-                    </button>
-                  )}
-                </Show>
-              </div>
-            )}
-          </Show>
+        <div class="master-foot row">
+          <button type="button" class="btn" onClick={() => void addDialog.open()}>
+            <Plus /> <span>{t("cards.addLibrary")}</span>
+          </button>
         </div>
       </aside>
       <section class="detail-card cards-detail" aria-label={t("settings.cards")}>
@@ -384,17 +347,17 @@ export const Cards = (props: Pane) => {
                             download
                             onClick={(e) => void onDownload(e)?.then(done, fail)}
                             aria-label={t("cards.exportCard")}
+                            data-tip=""
                           >
                             <Export />
                           </a>
-                          <button
-                            type="button"
+                          <Tip
                             class="icon sm"
-                            aria-label={t("cards.removeCard")}
+                            label={t("cards.removeCard")}
                             onClick={() => askRemoveCard(c(), { onDone: done, onFail: fail })}
                           >
                             <Trash />
-                          </button>
+                          </Tip>
                         </>
                       }
                     />
@@ -410,13 +373,12 @@ export const Cards = (props: Pane) => {
                 <ToList onBack={props.onBack} />
                 <h2>{d().name}</h2>
                 <span class="spacer" />
-                <button type="button" class="icon sm" aria-label={t("cards.refresh")} onClick={() => void load(d().id)}>
+                <Tip class="icon sm" label={t("cards.refresh")} onClick={() => void load(d().id)}>
                   <Sync />
-                </button>
-                <button
-                  type="button"
+                </Tip>
+                <Tip
                   class="icon sm"
-                  aria-label={t("cards.removeLibrary")}
+                  label={t("cards.removeLibrary")}
                   onClick={() =>
                     ask(
                       t("cards.confirmRemoveLibrary", { name: d().name }),
@@ -425,7 +387,7 @@ export const Cards = (props: Pane) => {
                   }
                 >
                   <Trash />
-                </button>
+                </Tip>
               </header>
               <div class="detail-scroll scroller gap-3">
                 <p class="hint m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
@@ -476,6 +438,54 @@ export const Cards = (props: Pane) => {
           )}
         </Show>
       </section>
+      <Modal narrow title={t("cards.addLibrary")} controller={addDialog} onClose={() => setRefusedUrl(null)}>
+        <form onSubmit={(e) => (e.preventDefault(), add())}>
+          <div class="modal-body scroller">
+            <div class="input-box">
+              <input
+                type="url"
+                inputmode="url"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="go"
+                placeholder="https://…"
+                aria-label={t("externalMcp.url")}
+                value={url()}
+                onInput={(e) => (setUrl(e.currentTarget.value), setRefusedUrl(null))}
+              />
+            </div>
+            <Show when={refusedUrl()}>
+              {(m) => (
+                <div class="warn flex flex-wrap items-center justify-between gap-2" role="alert">
+                  <span class="wrap-anywhere">{m().text()}</span>
+                  <Show when={m().isCard}>
+                    {(at) => (
+                      <button
+                        type="button"
+                        class="btn sm"
+                        onClick={() => {
+                          const link = at()
+                          setUrl("")
+                          addDialog.close()
+                          importFromLink(link)
+                        }}
+                      >
+                        {t("cards.importThis")}
+                      </button>
+                    )}
+                  </Show>
+                </div>
+              )}
+            </Show>
+          </div>
+          <DialogFoot onCancel={() => addDialog.close()}>
+            <button type="submit" class="btn primary" disabled={!url().trim() || adding()}>
+              {t("common.add")}
+            </button>
+          </DialogFoot>
+        </form>
+      </Modal>
     </>
   )
 }

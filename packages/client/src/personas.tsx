@@ -3,13 +3,14 @@ import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
-import { ask, Avatar, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
+import { ask, Avatar, blurField, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { cards, cardTitle, locals, personas } from "./library.ts"
 import { pendingTable } from "./pending.ts"
 import { personaDisplayName } from "./stories.ts"
 import { notify } from "./toast.tsx"
+import { Tip } from "./tooltip.tsx"
 import { createTyped } from "./typed.ts"
 import { deletePersona, putPersona } from "./wire.ts"
 
@@ -127,24 +128,24 @@ export const Personas = (props: Pane) => {
                     {t("settings.personaNameFailed")}
                   </span>
                 </Show>
-                <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
                 <span class="spacer" />
+                <span class="flex-none text-footnote text-ink-3 tabular-nums">
+                  {t("common.chars", { n: profile.text().length })}
+                </span>
                 <CheckpointControl kind="persona" id={x().id} watch={x()} onReload={() => setReloads((n) => n + 1)} />
-                <button
-                  type="button"
+                <Tip
                   class="icon sm"
-                  aria-label={t("settings.defaultPersona")}
+                  label={t("settings.defaultPersona")}
                   aria-pressed={isDefault(x()) ? "true" : "false"}
                   onClick={() => toggleDefault(x())}
                 >
                   <Show when={isDefault(x())} fallback={<Star aria-hidden="true" />}>
                     <StarFill aria-hidden="true" />
                   </Show>
-                </button>
-                <button
-                  type="button"
+                </Tip>
+                <Tip
                   class="icon sm"
-                  aria-label={t("settings.deletePersona")}
+                  label={t("settings.deletePersona")}
                   onClick={() =>
                     ask(
                       t("settings.confirmDeletePersona", { name: personaDisplayName(x()) }),
@@ -153,26 +154,18 @@ export const Personas = (props: Pane) => {
                   }
                 >
                   <Trash />
-                </button>
+                </Tip>
               </header>
               <div class="detail-scroll scroller">
-                <div class="flex flex-col gap-2 flex-1">
-                  <div class="block-title">
-                    <h3>{t("settings.personaText")}</h3>
-                    <div class="right">
-                      <span class="tag tabular-nums">{t("common.chars", { n: profile.text().length })}</span>
-                    </div>
-                  </div>
-                  <textarea
-                    class="field persona-text flex-1 min-h-64 p-4 rounded-card leading-prose"
-                    placeholder={t("settings.personaPlaceholder")}
-                    aria-label={t("settings.personaText")}
-                    value={profile.text()}
-                    onInput={profile.onInput}
-                    onChange={profile.onChange}
-                    onBlur={profile.onBlur}
-                  />
-                </div>
+                <Manuscript
+                  class="persona-text flex-1 min-h-64"
+                  placeholder={t("settings.personaPlaceholder")}
+                  aria-label={t("settings.personaText")}
+                  value={profile.text()}
+                  onInput={profile.onInput}
+                  onChange={profile.onChange}
+                  onBlur={profile.onBlur}
+                />
               </div>
             </>
           )}

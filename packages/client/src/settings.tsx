@@ -10,6 +10,7 @@ import { read } from "./bridge.ts"
 import {
   ask,
   blurField,
+  DialogFoot,
   dialogHandle,
   Modal,
   Name,
@@ -51,6 +52,7 @@ import {
 } from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
 import { notify } from "./toast.tsx"
+import { Tip } from "./tooltip.tsx"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
@@ -62,6 +64,20 @@ import { type Key, t, type Words, words } from "./i18n.ts"
 import { errorText } from "./response.ts"
 import { putAgent } from "./agent-wire.ts"
 import { deleteHat, reloadAsset, putHat, saveFile } from "./wire.ts"
+
+/** The arrows walk a list's rows, and Home and End reach its ends: the focus alone moves, and Enter opens the row, so
+ *  passing over a record neither opens it nor, on a phone, leaves the list. One handler for every section's list. */
+const walkList = (e: KeyboardEvent) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof Element)) return
+  const row = e.target.closest<HTMLElement>(".master-card .p-row")
+  if (!row) return
+  const rows = [...row.closest(".master-card")!.querySelectorAll<HTMLElement>(".p-row")]
+  const at = rows.indexOf(row)
+  const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[e.key]
+  if (to === undefined) return
+  e.preventDefault()
+  rows[to]?.focus()
+}
 
 export const Settings = () => {
   const at = read(section)
@@ -84,6 +100,7 @@ export const Settings = () => {
       data-section={at()}
       data-layout={isSinglePane(at()) ? "single" : undefined}
       data-pane={activePane()}
+      onKeyDown={walkList}
     >
       <SettingsNav
         at={at()}
@@ -480,7 +497,9 @@ const Templates = (props: Pane) => {
                       </span>
                     )}
                   </Show>
-                  <span class="tag tabular-nums">{SLOTS.reduce((n, s) => n + slotOf(h(), s).length, 0)}</span>
+                  <span class="text-footnote text-ink-3 tabular-nums">
+                    {SLOTS.reduce((n, s) => n + slotOf(h(), s).length, 0)}
+                  </span>
                 </button>
               )
             }}
@@ -490,14 +509,9 @@ const Templates = (props: Pane) => {
           <button type="button" class="btn" disabled={creating()} onClick={() => void create()}>
             <Plus /> <span>{t("settings.newHatShort")}</span>
           </button>
-          <button
-            type="button"
-            class="icon boxed"
-            aria-label={t("common.import")}
-            onClick={() => (commitPending(), fileInput.click())}
-          >
+          <Tip class="icon boxed" label={t("common.import")} onClick={() => (commitPending(), fileInput.click())}>
             <Import />
-          </button>
+          </Tip>
           <input
             type="file"
             accept=".json,application/json"
@@ -580,14 +594,16 @@ const Templates = (props: Pane) => {
                       </For>
                     </PopoverContent>
                   </Popover>
+                  <Tip class="icon sm" label={t("promptTree.preview")} onClick={() => void previewHat()}>
+                    <Stack aria-hidden="true" />
+                  </Tip>
                   <CheckpointControl kind="hat" id={h().id} watch={savedHat()} session={hatSession(h().id)} />
-                  <button type="button" class="icon sm" aria-label={t("common.export")} onClick={exportHat}>
+                  <Tip class="icon sm" label={t("common.export")} onClick={exportHat}>
                     <Export />
-                  </button>
-                  <button
-                    type="button"
+                  </Tip>
+                  <Tip
                     class="icon sm"
-                    aria-label={t("settings.deleteHat")}
+                    label={t("settings.deleteHat")}
                     onClick={() => {
                       const { id, name } = h()
                       ask(t("settings.confirmDeleteHat", { name }), async () => {
@@ -603,7 +619,7 @@ const Templates = (props: Pane) => {
                     }}
                   >
                     <Trash />
-                  </button>
+                  </Tip>
                 </header>
                 <div class="detail-scroll scroller hat-scroll gap-4">
                   <Show when={failure()?.id === h().id}>
@@ -652,12 +668,6 @@ const Templates = (props: Pane) => {
                         </div>
                       </Show>
                       {slot("head")}
-                      <div class="hat-seam">
-                        <button type="button" class="btn sm hat-seam-btn" onClick={() => void previewHat()}>
-                          <Stack aria-hidden="true" />
-                          <span>{t("promptTree.preview")}</span>
-                        </button>
-                      </div>
                       {slot("turn")}
                     </div>
                     {slot("tail")}
@@ -717,20 +727,20 @@ const Templates = (props: Pane) => {
                     onToolInputInput={(toolInput) => setEditingMsg((prev) => (prev ? { ...prev, toolInput } : prev))}
                     onKeyDown={onModalKeyDown}
                   />
-                  <div class="modal-foot">
-                    <Show when={d().index !== null}>
-                      <button type="button" class="btn sm ghost danger" onClick={removeFromModal}>
-                        {t("common.delete")}
-                      </button>
-                      <span class="spacer" />
-                    </Show>
-                    <button type="button" class="btn sm ghost" onClick={() => msgDlg.close()}>
-                      {t("common.cancel")}
-                    </button>
-                    <button type="button" class="btn sm primary" disabled={!canCommitModal(d())} onClick={commitModal}>
+                  <DialogFoot
+                    start={
+                      <Show when={d().index !== null}>
+                        <button type="button" class="btn ghost danger" onClick={removeFromModal}>
+                          {t("common.delete")}
+                        </button>
+                      </Show>
+                    }
+                    onCancel={() => msgDlg.close()}
+                  >
+                    <button type="button" class="btn primary" disabled={!canCommitModal(d())} onClick={commitModal}>
                       {t("common.done")}
                     </button>
-                  </div>
+                  </DialogFoot>
                 </>
               )
             }}
@@ -782,7 +792,7 @@ const MessageFields = (props: {
         class={
           inline()
             ? "msg-bar flex items-center flex-wrap gap-1 pt-2 pr-2 pb-1 pl-3"
-            : "flex items-center justify-between flex-wrap gap-2 pt-3 px-4 pb-2"
+            : "flex items-center justify-between flex-wrap gap-2 pt-3 pb-2 hat-modal-row"
         }
       >
         <Segment
@@ -805,7 +815,7 @@ const MessageFields = (props: {
         {props.barExtra}
       </div>
       <Show when={props.reasoningOpen}>
-        <div class={["flex", "flex-col", !inline() && "hat-modal-sub gap-1 py-2 px-4 bg-alpha-1"]}>
+        <div class={["flex", "flex-col", !inline() && "hat-modal-row gap-1 py-2 bg-alpha-1"]}>
           <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label"}>{t("settings.reasoning")}</span>
           <textarea
             ref={(el) => {
@@ -885,7 +895,9 @@ const MessageFields = (props: {
             </label>
           </div>
           <label class={["flex", "flex-col", !inline() && "gap-1 min-w-0 flex-1 min-h-0 pt-2"]}>
-            <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
+            <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label hat-modal-row"}>
+              {t("settings.toolResult")}
+            </span>
             <textarea
               ref={(el) => {
                 if (inline()) autosize(() => props.text)(el)
@@ -1095,7 +1107,7 @@ const SlotEditor = (props: {
       <div class="flex flex-col gap-2">
         <div class="block-title">
           <h3>{props.label}</h3>
-          <span class="tag tabular-nums">{props.said.length}</span>
+          <span class="text-footnote text-ink-3 tabular-nums">{props.said.length}</span>
           <div class="right">
             <button
               type="button"

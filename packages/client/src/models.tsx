@@ -246,9 +246,11 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 </details>
               </div>
               <div class="modal-foot">
-                <button type="button" class="btn ghost danger mr-auto" onClick={remove}>
-                  {t("providers.removeModel")}
-                </button>
+                <div class="modal-foot-start">
+                  <button type="button" class="btn ghost danger" onClick={remove}>
+                    {t("providers.removeModel")}
+                  </button>
+                </div>
                 <button type="button" class="btn primary" onClick={() => el.close()}>
                   {t("common.done")}
                 </button>

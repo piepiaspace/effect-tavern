@@ -6,7 +6,6 @@
   gap: var(--space-5);
   width: 100%;
   max-width: var(--measure);
-  margin-inline: auto;
 }
 .appearance-papers {
   display: flex;

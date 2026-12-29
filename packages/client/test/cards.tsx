@@ -293,40 +293,42 @@ const run = async () => {
   await answer("删除")
   check(rows().join("|") === "甲二文件", `back to one card: ${rows().join("|")}`)
 
-  // a library by its address, from the list: a wrong one is refused beside the field, the right one opens on its cards
+  // a library by its address, in a dialog opened from the list: a wrong one is refused under the field, the right one
+  // closes the dialog and opens on its cards
   await toList()
-  const address = document.querySelector<HTMLInputElement>(".cards-foot input")!
-  const foot = document.querySelector<HTMLElement>(".cards-foot")!
-  const type = (v: string) => typeInto(".cards-foot input", v)
-  check(flat(foot.querySelector("label")?.innerText) === "添加卡库", "the address field says what it adds")
+  const adding = () => document.querySelector<HTMLElement>(".modal")!
+  const refused = () => text('.modal [role="alert"] span')[0]
+  const type = (v: string) => typeInto('.modal input[type="url"]', v)
+  await press("添加卡库")
+  check(text(".modal h3")[0] === "添加卡库", "the dialog says what it adds")
+  check(key("添加", adding())?.hasAttribute("disabled"), "with no address there is nothing to add")
   // a card's own link pasted here is said to be a card, and one press imports it
   await type(`${LOCATION}cards/stray.yaml`)
-  await press("添加", foot)
+  await press("添加", adding())
   check(
-    text(".cards-foot .tag")[0] === "这是一张卡片，不是卡库" && key("导入这张卡", foot) && !libs.length,
-    `a card's link in the library box: ${text(".cards-foot").join(" | ")}`,
+    refused() === "这是一张卡片，不是卡库" && key("导入这张卡", adding()) && !libs.length,
+    `a card's link in the library box: ${text(".modal").join(" | ")}`,
   )
-  await press("导入这张卡", foot)
+  await press("导入这张卡", adding())
   check(
-    shelf.some((c) => c.id === "stray" && c.origin.via === "link") && address.value === "",
+    shelf.some((c) => c.id === "stray" && c.origin.via === "link"),
     `the card behind the link is imported: ${shelf.map((c) => c.id).join(",")}`,
   )
-  check(
-    !document.querySelector(".cards-foot .tag") && !document.querySelector(".import-card"),
-    "and nothing is left over",
-  )
+  check(!document.querySelector(".modal"), "and no dialog is left over")
   shelf = shelf.filter((c) => c.id !== "stray")
-  await type("https://nowhere.example/")
-  await press("添加", foot)
+  await press("添加卡库")
   check(
-    text(".cards-foot .tag")[0] === "读不到这个卡库" && !libs.length,
-    `a wrong address: ${text(".cards-foot").join(" | ")}`,
+    !refused() && document.querySelector<HTMLInputElement>('.modal input[type="url"]')?.value === "",
+    "the dialog opens again with the last address and its refusal gone",
   )
+  await type("https://nowhere.example/")
+  await press("添加", adding())
+  check(refused() === "读不到这个卡库" && !libs.length, `a wrong address: ${text(".modal").join(" | ")}`)
   await type(LOCATION)
-  check(!document.querySelector(".cards-foot .tag"), "typing again clears the refusal")
-  await press("添加", foot)
+  check(!refused(), "typing again clears the refusal")
+  await press("添加", adding())
   check(text(".detail-header h2")[0] === "样例卡库", `the new library opens: ${text(".detail-header h2").join(" | ")}`)
-  check(!document.querySelector(".refusal") && address.value === "", "the last refusal and the address are cleared")
+  check(!document.querySelector(".refusal, .modal"), "the dialog has left, and its refusals with it")
   // its cards against the shelf: two not here, and one whose id a card from elsewhere holds
   check(
     rows().join("|") === "一某作者1.0安装第一张|二安装|甲替换",
@@ -357,7 +359,7 @@ const run = async () => {
   // back on the shelf: each card says where it came from; deleting a card with stories warns of the story count and removes both
   await toList()
   check(
-    text(".master-list .p-row").join("|") === "已安装2|样例卡库卡库",
+    text(".master-list .p-row").join("|") === "已安装2|样例卡库",
     `the list: ${text(".master-list .p-row").join(" | ")}`,
   )
   await press("已安装2")
@@ -388,7 +390,7 @@ const run = async () => {
 
   // the library removed: the list is the shelf alone, and the card taken from it stays
   await toList()
-  await press("样例卡库卡库")
+  await press("样例卡库")
   await press("删除卡库")
   await answer("删除")
   check(

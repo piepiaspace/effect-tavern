@@ -10,6 +10,7 @@ import { providers, secrets } from "./library.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
+import { Tip } from "./tooltip.tsx"
 import { createTyped } from "./typed.ts"
 
 const AUTH: { value: SecretView["type"]; label: string }[] = [
@@ -45,11 +46,11 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
     <>
       <div class="drawer-head">
         <h3>{t("common.vault")}</h3>
-        <Show when={target()}>{(t) => <span class="tag">{t().name}</span>}</Show>
+        <Show when={target()}>{(p) => <span class="text-footnote text-ink-3 truncate">{p().name}</span>}</Show>
         <span class="spacer" />
-        <button type="button" class="icon sm" aria-label={t("common.close")} onClick={() => props.onClose()}>
+        <Tip class="icon sm" label={t("common.close")} onClick={() => props.onClose()}>
           <Close />
-        </button>
+        </Tip>
       </div>
       <div class="drawer-body scroller">
         <div class="field-group">
@@ -148,42 +149,40 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                       void setSecret(s().id, { name: s().name, type }).catch(() => notify.error(t("common.saveFailed")))
                     }
                   />
-                  <button
-                    type="button"
+                  <Tip
                     class="icon sm"
-                    aria-label={t("vault.deleteKey")}
-                    onClick={() =>
+                    label={t("vault.deleteKey")}
+                    onClick={() => {
+                      const { id, name: called } = s()
                       ask(
-                        t("vault.confirmDelete", { name: s().name }),
-                        () => void deleteSecret(s().id).catch(() => notify.error(t("common.deleteFailed"))),
+                        t("vault.confirmDelete", { name: called }),
+                        () => void deleteSecret(id).catch(() => notify.error(t("common.deleteFailed"))),
                       )
-                    }
+                    }}
                   >
                     <Trash />
-                  </button>
+                  </Tip>
                 </div>
                 <div class="row">
                   <span class="mono grow px-1 text-footnote text-ink-3 wrap-anywhere">{plain() ?? s().hint}</span>
-                  <button
-                    type="button"
+                  <Tip
                     class="icon sm"
-                    aria-label={plain() === null ? t("common.showKey") : t("common.hideKey")}
+                    label={plain() === null ? t("common.showKey") : t("common.hideKey")}
                     onClick={() => void flip()}
                   >
                     <Show when={plain() !== null} fallback={<Eye />}>
                       <EyeOff />
                     </Show>
-                  </button>
-                  <button
-                    type="button"
+                  </Tip>
+                  <Tip
                     class="icon sm"
-                    aria-label={t("common.copyKey")}
+                    label={t("common.copyKey")}
                     onClick={() => void copyKey(secretValue(s().id), setCopied)}
                   >
                     <Show when={copied()} fallback={<Copy />}>
                       <Check />
                     </Show>
-                  </button>
+                  </Tip>
                   <Show when={target()}>
                     {(tg) => (
                       <Show

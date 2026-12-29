@@ -7,7 +7,7 @@ import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { t } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/hat-file.ts"
 import { Settings } from "../src/settings.tsx"
-import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
+import { openSettings, pickedAtom, setPane } from "../src/settings-navigation.ts"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
 import { NARRATOR, roleOf, WORLDKEEPER } from "../src/agents.ts"
 import { agents, cards, hats, providers } from "../src/library.ts"
@@ -111,6 +111,25 @@ const run = async () => {
   openSettings("templates", "hat-gemini")
   await quiet()
   check(document.querySelector(".settings")?.getAttribute("data-pane") === "detail", "a template link opens its detail")
+
+  // The arrows walk the list by its focus alone, and stop at its ends; Enter is the row's own press.
+  const listRows = () => [...document.querySelectorAll<HTMLElement>(".master-list .p-row")]
+  const walk = (key: string) =>
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+  if (matchMedia("(min-width: 72rem)").matches) throw new Error("this fixture's list is a phone's")
+  setPane("list")
+  await quiet()
+  listRows()[0].focus()
+  const walked = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "ArrowUp", "End"].map(
+    (key) => (walk(key), listRows().indexOf(document.activeElement as HTMLElement)),
+  )
+  check(walked.join() === "1,2,2,1,0,0,2", `the arrows, Home and End walk the list: ${walked.join()}`)
+  check(
+    document.querySelector('.p-row[aria-selected="true"] .p-name')?.textContent === "Gemini 引导",
+    "walking the list opens nothing",
+  )
+  setPane("detail")
+  await quiet()
 
   // Hat prose delivery segmented control (`text` omitted vs `tool` saved), modal message add, and lightweight mounting
   const slotLabels = [...document.querySelectorAll<HTMLElement>(".hat-stack .hat-slot")].map((el) =>
@@ -593,15 +612,15 @@ const run = async () => {
   hatWrites.length = 0
   const field = document.querySelector<HTMLTextAreaElement>(".msg-capsule textarea.msg-text")!
   check(
-    ![...document.querySelectorAll(".detail-header button")].some((b) => b.textContent?.includes("请求预览")),
-    "header omits duplicate Prompt Tree entry",
+    document.querySelectorAll('.detail-card [aria-label="请求预览"]').length === 1,
+    "the template has one Prompt Tree entry, in its header",
   )
   field.focus()
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }))
   check(document.activeElement === field, "Escape during IME composition keeps the message focused")
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
   check(document.activeElement !== field, "Escape outside composition blurs the message")
-  const preview = document.querySelector<HTMLButtonElement>(".hat-seam button")!
+  const preview = document.querySelector<HTMLButtonElement>('.detail-header [aria-label="请求预览"]')!
   const response = Promise.withResolvers<Response>()
   hatResponse = response.promise
   field.value = "留在编辑器里的新文字"

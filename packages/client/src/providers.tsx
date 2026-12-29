@@ -149,16 +149,11 @@ const ProbeError = (props: { probe: Probe }) => {
           {error().length > ERR_CAP ? `${error().slice(0, ERR_CAP)}…` : error()}
         </span>
       </div>
-      <button
-        type="button"
-        class="icon sm"
-        aria-label={t("providers.copyError")}
-        onClick={() => void copyKey(full(), setCopied)}
-      >
+      <Tip class="icon sm" label={t("providers.copyError")} onClick={() => void copyKey(full(), setCopied)}>
         <Show when={copied()} fallback={<Copy />}>
           <Check />
         </Show>
-      </button>
+      </Tip>
     </div>
   )
 }
@@ -246,20 +241,10 @@ const EndpointFormats = (props: {
     onFlip: (f: Format) => void
   }
   sample?: string
-  boxed?: boolean
 }) => (
   <For each={FORMATS} keyed={(f) => f}>
     {(f) => {
       const exact = () => props.exactPrefix?.value(f()) ?? false
-      const input = () => (
-        <UrlInput
-          class={props.boxed ? undefined : "field"}
-          value={props.urlOf(f())}
-          placeholder={props.placeholderOf(f())}
-          aria-label={t("providers.urlOf", { name: FORMAT[f()] })}
-          onInput={(e) => props.onUrl(f(), e.currentTarget.value)}
-        />
-      )
       const defTag = () => (
         <Show
           when={props.defaultFormat === f()}
@@ -302,9 +287,13 @@ const EndpointFormats = (props: {
               )}
             </Show>
           </div>
-          <Show when={props.boxed} fallback={input()}>
-            <div class="input-box">{input()}</div>
-          </Show>
+          <UrlInput
+            class="field"
+            value={props.urlOf(f())}
+            placeholder={props.placeholderOf(f())}
+            aria-label={t("providers.urlOf", { name: FORMAT[f()] })}
+            onInput={(e) => props.onUrl(f(), e.currentTarget.value)}
+          />
           <Show when={props.urlOf(f()).trim()}>
             {(url) => {
               const pv = () => preview(f(), url(), exact(), props.sample)
@@ -898,7 +887,7 @@ const ProviderDetail = (props: {
                   {t("providers.addEndpoint")}
                 </button>
                 <div class="right">
-                  <span class="tag">
+                  <span class="text-footnote text-ink-3 tabular-nums">
                     {FORMAT[x().defaultFormat]} · {t("common.default")}
                     {endpoints(x()) > 1 ? ` (+${endpoints(x()) - 1})` : ""}
                   </span>
@@ -1080,13 +1069,12 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
           <div class="drawer-head">
             <h3>{t("providers.requestConfig")}</h3>
             <span class="spacer" />
-            <button type="button" class="icon sm" aria-label={t("common.close")} onClick={() => props.onClose()}>
+            <Tip class="icon sm" label={t("common.close")} onClick={() => props.onClose()}>
               <Close />
-            </button>
+            </Tip>
           </div>
           <div class="drawer-body scroller">
             <EndpointFormats
-              boxed
               defaultFormat={d().defaultFormat}
               onDefault={(defaultFormat) => edit((x) => ({ ...x, defaultFormat }))}
               urlOf={(f) => d().endpoints[f].url}
@@ -1155,14 +1143,13 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                           }}
                         />
                       </div>
-                      <button
-                        type="button"
+                      <Tip
                         class="icon sm"
-                        aria-label={t("providers.removeHeader")}
+                        label={t("providers.removeHeader")}
                         onClick={() => edit((x) => ({ ...x, headers: x.headers.filter((_, j) => j !== i) }))}
                       >
                         <Close />
-                      </button>
+                      </Tip>
                     </div>
                   )}
                 </For>
@@ -1220,7 +1207,9 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
         <>
           <div class="drawer-head">
             <h3>{`${x().name} ${t("providers.models")}`}</h3>
-            <Show when={remote()?.models}>{(models) => <span class="tag mono">{models().length}</span>}</Show>
+            <Show when={remote()?.models}>
+              {(models) => <span class="text-footnote text-ink-3 tabular-nums">{models().length}</span>}
+            </Show>
             <span class="spacer" />
             <button
               type="button"
@@ -1230,9 +1219,9 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
             >
               <Plus /> <span>{t("providers.addAll")}</span>
             </button>
-            <button type="button" class="icon sm" aria-label={t("common.close")} onClick={() => props.onClose()}>
+            <Tip class="icon sm" label={t("common.close")} onClick={() => props.onClose()}>
               <Close />
-            </button>
+            </Tip>
           </div>
           <div class="drawer-search">
             <SearchField
@@ -1271,27 +1260,25 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                     ids={shown()}
                     open
                     fallback={<p class="none">{t("providers.noMatch")}</p>}
-                    badge={(ids) => <span class="tag mono">{ids.length}</span>}
+                    badge={(ids) => <span class="text-footnote text-ink-3 tabular-nums">{ids.length}</span>}
                     actions={(ids) => (
                       <>
-                        <button
-                          type="button"
+                        <Tip
                           class="icon sm"
-                          aria-label={t("providers.addGroup")}
+                          label={t("providers.addGroup")}
                           disabled={ids.every((id) => x().models.some((m) => m.id === id))}
                           onClick={(e) => (e.preventDefault(), e.stopPropagation(), addModels(x(), pick(ids)))}
                         >
                           <Plus />
-                        </button>
-                        <button
-                          type="button"
+                        </Tip>
+                        <Tip
                           class="icon sm"
-                          aria-label={t("providers.removeGroupAll")}
+                          label={t("providers.removeGroupAll")}
                           disabled={!ids.some((id) => x().models.some((m) => m.id === id))}
                           onClick={quiet(() => removeModels(x(), ids))}
                         >
                           <Minus />
-                        </button>
+                        </Tip>
                       </>
                     )}
                     row={(id, twin) => {
@@ -1301,16 +1288,15 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                           <Family id={id()} />
                           <ModelName id={id()} twin={twin()} />
                           <ModelCapBadges id={id()} compact />
-                          <button
-                            type="button"
+                          <Tip
                             class="icon sm"
-                            aria-label={added() ? t("providers.removeModel") : t("models.addModel")}
+                            label={added() ? t("providers.removeModel") : t("models.addModel")}
                             onClick={() => (added() ? removeModels(x(), [id()]) : addModels(x(), pick([id()])))}
                           >
                             <Show when={added()} fallback={<Plus />}>
                               <Minus />
                             </Show>
-                          </button>
+                          </Tip>
                         </div>
                       )
                     }}
