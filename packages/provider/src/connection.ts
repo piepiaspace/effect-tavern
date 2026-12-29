@@ -5,13 +5,14 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import type { LanguageModel } from "ai"
-import { geminiFetch, type CacheMode } from "./cache.ts"
+import type { CacheMode } from "./cache.ts"
 import type { Effort, Model } from "./call.ts"
 import { capabilities, type Capabilities } from "./capabilities.ts"
 import { formatsOf, plan, type Endpoint, type Format } from "./url.ts"
 
 import { observe, type OnExchange } from "./exchange.ts"
 import { headerSecrets, redactOutboundBody } from "./redact.ts"
+import { bodyFetch } from "./wire-body.ts"
 import { onWire } from "./wire-schema.ts"
 
 export { capabilities, DEFAULTS, type Capabilities } from "./capabilities.ts"
@@ -154,8 +155,10 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
 
 const driver = (c: Connection, o: CompileOptions) => {
   const { base } = plan(c.format, c.endpoint, c.model)
-  const baseFetch = providerFetch(c, { ...o, secrets: combinedSecrets(secret(c.credential), c.headers, o.secrets) })
-  const fetch = c.format === "gemini" ? geminiFetch(baseFetch) : baseFetch
+  const fetch = bodyFetch(
+    c.format,
+    providerFetch(c, { ...o, secrets: combinedSecrets(secret(c.credential), c.headers, o.secrets) }),
+  )
   const common = { baseURL: base, headers: c.headers, fetch }
   const cred = c.credential
   switch (c.format) {
