@@ -9,6 +9,7 @@ export {
   hatHasToolHandshake,
   hatHasReasoning,
 } from "./hat-delivery.ts"
+import type { ModelIdentity } from "@effect-tavern/provider/src/transform.ts"
 import { HatId, type NodeId } from "./ids.ts"
 import { Schema } from "effect"
 import { Cond, holds, expandState, type State } from "./cond.ts"
@@ -38,10 +39,16 @@ export type Fragment = typeof Fragment.Type
 /** Sent in a turn of its own voice, which only a fragment can be. */
 export const isVoiced = (f: Fragment): boolean => f.role !== undefined && f.role !== "system"
 
-/** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back. */
+/** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back, and the
+ *  model that wrote it, the only one it goes back to (none on a part kept before this was: it goes to nobody). */
 export type Part =
   | { type: "text"; text: string }
-  | { type: "reasoning"; text: string; providerOptions?: Record<string, Record<string, unknown>> }
+  | {
+      type: "reasoning"
+      text: string
+      providerOptions?: Record<string, Record<string, unknown>>
+      writer?: ModelIdentity
+    }
 export interface Msg {
   role: "system" | "user" | "assistant"
   text: string

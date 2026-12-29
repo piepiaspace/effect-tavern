@@ -515,7 +515,7 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
     ],
     proseStatus: "generated",
     reply: [
-      { type: "reasoning", text: "Internal reasoning" },
+      { type: "reasoning", text: "Internal reasoning", writer: { format: "gemini", model: "mock-model-id" } },
       { type: "text", text: "Spoken prose." },
     ],
     theaters: {},

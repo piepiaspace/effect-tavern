@@ -36,6 +36,7 @@ import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import type { ExternalEvidence } from "./external-evidence.ts"
 import { expand } from "./names.ts"
+import { leftThought, pastContent, type ThoughtReader } from "./past-thought.ts"
 import { hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
 import { lookupTask, polishTask, recordTask } from "./context-engine/prompts.ts"
@@ -73,10 +74,9 @@ const NOTE = {
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
-/** The connection's say (whether past reasoning parts go back) and the role's: the hat it wears here, its prompt's
- *  order, and what that hat had to leave out. */
-export interface Wire {
-  reasoningBack?: boolean
+/** The connection's say (whether past reasoning parts go back, and to which model: a document none is named for shows
+ *  them all) and the role's: the hat it wears here, its prompt's order, and what that hat had to leave out. */
+export interface Wire extends ThoughtReader {
   hat?: Hat
   layout?: PromptLayout
   omitted?: readonly OmittedItem[]
@@ -549,7 +549,7 @@ const wrapNarrate = (
 }
 
 /** One message of narrate's history as it goes out (its reasoning with it under `reasoningBack`). */
-const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
+const historyMessage = (m: Msg, w: Wire) => {
   const source: SourceRef = m.source ?? {
     kind: "story",
     label: m.role === "user" ? "turn.input" : "turn.reply",
@@ -559,9 +559,7 @@ const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
     const iw = interludeWriter(m.text, "history", source)
     return { subzone: "interlude" as const, msg: sys(iw.text()), spans: iw.spans, source }
   }
-  const msg = (
-    m.parts && w.reasoningBack ? { role: m.role, content: m.parts } : { role: m.role, content: m.text }
-  ) as Message
+  const msg = { role: m.role, content: pastContent(m, w) } as Message
   const text = typeof msg.content === "string" ? msg.content : ""
   const spans: Span[] = text.length ? [{ start: 0, end: text.length, kind: "history", source }] : []
   return { subzone: "history" as const, msg, spans, source }
@@ -757,8 +755,9 @@ const narrateMaterials = (
       flush()
       return out
     },
-    history: () =>
-      a.history.map((m) => {
+    history: () => {
+      omitted.push(...leftThought(a.history, w))
+      return a.history.map((m) => {
         const h = historyMessage(m, w)
         return {
           message: h.msg,
@@ -768,7 +767,8 @@ const narrateMaterials = (
           source: h.source,
           ...(typeof h.msg.content !== "string" && { wholeMessage: true }),
         }
-      }),
+      })
+    },
     // Always here. The session refuses an empty input before it assembles, so only a design-time preview holds it
     // empty; after it, only the hat's tail can end in an assistant.
     input: () => {

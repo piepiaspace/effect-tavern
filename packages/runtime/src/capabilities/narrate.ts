@@ -149,7 +149,7 @@ export const executeNarrate = (
     const prep = assembleNarrate(
       {
         ...prompt,
-        wire: { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack },
+        wire: { format: M.format, model: nameOf(M.model), prefill: M.prefill, reasoningBack: M.reasoningBack },
       },
       invocation,
     )
@@ -333,6 +333,8 @@ export const executeNarrate = (
     const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
     type Written = Extract<NarrateOutput, { kind: "prose" }>["parts"]
+    const byWriter = (p: Written[number]): Written[number] =>
+      p.type === "reasoning" && model !== undefined ? { ...p, writer: { format: M.format, model } } : p
     /** The prose from `text` on (each cut-off segment is the next one's prefix), `left` more times at most. */
     const write = (written: Written, text: string, left: number): Effect.Effect<NarrateOutput, ModelFailure> =>
       Effect.gen(function* () {
@@ -350,7 +352,7 @@ export const executeNarrate = (
           },
           written,
         )
-        const parts = [...written, ...next.parts]
+        const parts = [...written, ...next.parts.map(byWriter)]
         // the salvage: prose written stands, nothing written lands nothing
         if (next.error)
           return blank(parts)

@@ -35,7 +35,7 @@ export interface NarrateDocumentInput {
   resolvedTrace: ResolvedTrace
   hat?: Hat
   /** The connection's say on what the wire takes. */
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean }
+  wire: { format?: Format; model?: string | undefined; prefill?: boolean; reasoningBack?: boolean }
   state: Paths
   history: readonly Msg[]
   /** What this turn's own action told before its prose (its pre's narrative): the prose is written knowing it. */
@@ -243,6 +243,8 @@ export const assembleNarrate = (
   }
   const detailed = requestDetailed(common, ask, {
     reasoningBack: w.reasoningBack,
+    ...(w.format && { format: w.format }),
+    ...(w.model !== undefined && { model: w.model }),
     layout: invocation.layout,
     omitted: invocation.omitted,
     ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),

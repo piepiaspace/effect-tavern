@@ -483,13 +483,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     card,
     resolvedTrace: RT,
     hat,
-    wire: {
-      format: connection.format,
-      prefill: connection.prefill,
-      reasoningBack: connection.reasoningBack,
-      cache: connection.cache,
-      cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
-    },
+    wire: { ...connection, model: connection.modelId, cadence: "session" }, // narrate runs inside a turn (pipeline/run.ts)
     state: s1Context,
     history: transcript.history(),
     told: latest([...resident, ...deliveries]),

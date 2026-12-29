@@ -1,6 +1,5 @@
 // Narrate on the Anthropic wire, its cache read off the request bodies (provider anthropic-cache-double.ts): two turns
-// of a story whose history carries reasoning back with no signature (a hat's written reasoning, another vendor's reply),
-// which the wire drops, at the position the history's prefix closes; a prefill continuation; a hat that wraps. Turn N+1
+// of a story whose replies were thought through, their reasoning left out where the history's prefix closes; a prefill continuation; a hat that wraps. Turn N+1
 // must read what turn N wrote, a continuation what its first request wrote, and a wrapped call writes nothing.
 import { it } from "@effect/vitest"
 import { IN_PROCESS } from "../src/catalog/op.ts"
@@ -19,15 +18,22 @@ import { wearing } from "../support/wearing.ts"
 import { chat } from "./cards/index.ts"
 
 const LONG = "The tide rose over the pier and she counted the exits. ".repeat(60)
-const unsigned = (text: string): Msg => ({
+const thought = (text: string): Msg => ({
   role: "assistant",
   text,
-  parts: [{ type: "reasoning", text: "She weighs the door." }, ...(text ? [{ type: "text" as const, text }] : [])],
+  parts: [
+    { type: "reasoning", text: "She weighs the door.", providerOptions: { anthropic: { signature: "sig" } } },
+    { type: "text", text },
+  ],
 })
 const user = (text: string): Msg => ({ role: "user", text })
-/** Turn N's history ends on a reply the wire drops whole (reasoning only); turn N+1's adds one it strips. */
-const turnN: Msg[] = [user(`Look around. ${LONG}`), unsigned(""), user(`Open the door. ${LONG}`), unsigned("")]
-const turnN1: Msg[] = [...turnN, user(`Step through. ${LONG}`), unsigned(`She steps through. ${LONG}`)]
+const turnN: Msg[] = [
+  user(`Look around. ${LONG}`),
+  thought("Fog."),
+  user(`Open the door. ${LONG}`),
+  thought("It gives."),
+]
+const turnN1: Msg[] = [...turnN, user(`Step through. ${LONG}`), thought(`She steps through. ${LONG}`)]
 
 type Answer = { content: unknown[]; stop: string }
 const prose = (text: string): Answer => ({ content: [{ type: "text", text }], stop: "end_turn" })
@@ -85,13 +91,14 @@ const narrate = (
 const traced = (call: CapabilityTraceEvent) =>
   ((call as { trace?: readonly { breakpoint?: unknown }[] }).trace ?? []).filter((t) => t.breakpoint).length
 
-it.effect("turn N+1 reads the prefix turn N wrote, past replies the wire drops or strips at its marks", () =>
+it.effect("turn N+1 reads the prefix turn N wrote, no past reply's thinking in it", () =>
   Effect.gen(function* () {
     const { bodies, usages, calls } = yield* narrate(() => prose("She waits."), [turnN, turnN1])
     assert.equal(bodies.length, 2)
     for (const body of bodies) assert.ok(breakpointsOf(body).length >= 2, JSON.stringify(breakpointsOf(body)))
     assert.ok(usages[0].cacheWrite > 0, JSON.stringify(usages))
     assert.ok(usages[1].cacheRead >= usages[0].cacheWrite, JSON.stringify(usages))
+    assert.doesNotMatch(JSON.stringify(bodies), /weighs the door/)
     // what the trace says was sent is what was
     calls.forEach((c, i) => assert.equal(traced(c), breakpointsOf(bodies[i]).length))
   }),

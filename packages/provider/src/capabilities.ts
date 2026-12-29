@@ -10,7 +10,7 @@ export interface Capabilities {
   prefill: boolean
   /** `schema`: native JSON-schema output. `tool`: a forced tool. `json`: json_object only, schema goes in the prompt. */
   structured: "schema" | "tool" | "json"
-  /** Past turns' reasoning parts are sent back. */
+  /** Past turns' reasoning parts are sent back, each to the model that wrote it. */
   reasoningBack: boolean
 }
 
@@ -18,7 +18,8 @@ export interface Capabilities {
 // verified live 2026-10-17. Gemini rejects a trailing model turn with 400 "Requests ending with a model turn are not
 // supported". Truncation recovery by prefix is off on both unless the user flips it for an endpoint that takes one.
 // Anthropic binds a thinking block to the exact content before it ("Invalid signature … bound to a different
-// conversation", verified live): a re-rendered history (ours) can never replay it. Off unless the prefix is frozen.
+// conversation", verified live): a chat sends one back only while what stood before it stands, and a story, whose past is
+// written again each turn, never does (runtime past-thought.ts), whatever this says.
 export const DEFAULTS: Record<Format, Capabilities> = {
   anthropic: { tools: true, prefill: false, structured: "schema", reasoningBack: false },
   "openai-compatible": { tools: true, prefill: true, structured: "schema", reasoningBack: true },
