@@ -25,7 +25,7 @@
         "@effect-tavern/provider": "workspace:*",
         "@effect-tavern/runtime": "workspace:*",
         "@effect-tavern/server": "workspace:*",
-        "@mygo-plugins/fetch": "1.0.0-beta.14",
+        "@mygo-plugins/fetch": "1.0.0-beta.18",
         "quickjs-wasi": "3.7.1",
         "yaml": "2.9.1",
       },
@@ -278,7 +278,7 @@
 
     "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.4.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.4.0", "zod": "4.6.7" } }, "sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q=="],
 
-    "@mygo-plugins/fetch": ["@mygo-plugins/fetch@1.0.0-beta.14", "", { "peerDependencies": { "mygo-runtime": "^1.0.0-beta.14" } }, "sha512-IkF/E+8PkfzwmXogxxRD4EB/DQUp88YMWzSHU0kN/w2SPObRU/RLGKPdAW/xfHeWN1cJwleUIqJUyhyxNjAmHQ=="],
+    "@mygo-plugins/fetch": ["@mygo-plugins/fetch@1.0.0-beta.18", "", { "peerDependencies": { "mygo-runtime": "^1.0.0-beta.18" } }, "sha512-s/50jxskaNQwUzZjVk0Io8e52myLtbH5xtK4G9jXfuYgkRUyhpiMwLMQdCvubVrcJfGOUzYpgELtMNidfk/gRQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
@@ -1014,7 +1014,7 @@
 
     "ms": ["ms@2.1.3", "", {}, "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="],
 
-    "mygo-runtime": ["mygo-runtime@1.0.0-beta.14", "", {}, "sha512-xE6ptDyW1vfHAwQH422PQVDRUlgZ33HVelv2e8gVpVcghv8JmoE3096rJHln1kF46izpIpW1skmbZZS5h7mEmA=="],
+    "mygo-runtime": ["mygo-runtime@1.0.0-beta.18", "", {}, "sha512-Fr2dOybLqweOKVQVaKkpF0TTVCIm8vt1R/ENPjKFhbluLfbwRHTU+vCGk22zaSaVEGbuc1Yae0IQcdbch9eI3A=="],
 
     "mz": ["mz@2.7.0", "", { "dependencies": { "any-promise": "^1.0.0", "object-assign": "^4.0.1", "thenify-all": "^1.0.0" } }, "sha512-z81GNO7nnYMEhrGh9LeymoE4+Yr0Wn5McHIZMK5cfQCl+NDX08sCZgUc9/6MHni9IWuFLm1Z3HTCXu2z9fN62Q=="],
 

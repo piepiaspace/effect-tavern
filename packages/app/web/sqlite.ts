@@ -1,12 +1,13 @@
 // bun:sqlite as far as the server's data.ts uses it (exec, query → all/get/run/values, close), on the app's SQLite in
 // Go (db.go): one synchronous XMLHttpRequest per call, so data.ts stays synchronous. Android's web view gives the host
-// no request body, and MyGo's own patch leaves synchronous requests alone, so the body goes ahead through its bridge
-// (putBody, as that patch does) and the request names it in X-MyGo-Body.
+// no request body, and MyGo's own script (bodyScript of its WebWindow.kt) leaves synchronous requests alone, so the body
+// goes ahead over its bridge as that script sends one, a NUL, "b", the id, ":" and the base64, and the request names the
+// id in X-MyGo-Body; the host waits for the body there. android_body_test.go holds the MyGo of go.mod to this.
 import { InvalidRequest } from "../../server/src/errors.ts"
 import { toBase64 } from "./base64.ts"
 
 type Param = string | number | bigint | null | boolean
-const android = (globalThis as { mygoAndroid?: { putBody(id: string, base64: string): void } }).mygoAndroid
+const android = (globalThis as { mygoAndroid?: { postMessage(text: string): void } }).mygoAndroid
 const encoder = new TextEncoder()
 
 type Step = { sql: string; required?: string; params?: Param[]; mode: "exec" | "run" | "rows" }
@@ -18,7 +19,7 @@ const call = (body: Step | { mode: "batch" | "read-batch"; steps: Step[] }): any
   )
   if (android) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2)
-    android.putBody(id, toBase64(encoder.encode(text)))
+    android.postMessage(`\u0000b${id}:${toBase64(encoder.encode(text))}`)
     x.setRequestHeader("X-MyGo-Body", id)
     x.send()
   } else x.send(text)

@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "web": "bun web/build.ts",
-    "mygo": "bun patched-mygo.ts",
     "test": "bun --bun vp test run --root ../.. --project app",
     "test:go": "go test -count=1 ./...",
     "verify": "bun run test:go && bun run test"
@@ -14,7 +13,7 @@
     "@effect-tavern/provider": "workspace:*",
     "@effect-tavern/runtime": "workspace:*",
     "@effect-tavern/server": "workspace:*",
-    "@mygo-plugins/fetch": "1.0.0-beta.14",
+    "@mygo-plugins/fetch": "1.0.0-beta.18",
     "quickjs-wasi": "3.7.1",
     "yaml": "2.9.1"
   },

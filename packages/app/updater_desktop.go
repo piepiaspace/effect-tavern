@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 type desktopUpdateBackend struct{}
@@ -33,12 +34,12 @@ func (desktopUpdateBackend) Enabled() (bool, string) {
 }
 
 func (desktopUpdateBackend) Prepare() {
-	mygo.Updater.SetHTTPClient(updaterHTTPClient())
+	updater.SetHTTPClient(updaterHTTPClient())
 }
 
 func (desktopUpdateBackend) Check(ctx context.Context) (*checkedUpdate, error) {
 	// Refresh HTTP client in case transport settings changed; proxy is read dynamically per request.
-	mygo.Updater.SetHTTPClient(updaterHTTPClient())
+	updater.SetHTTPClient(updaterHTTPClient())
 	up, err := mygo.Updater.Check(ctx)
 	if err != nil {
 		if errors.Is(err, mygo.ErrUpdatesDisabled) {

@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/fetch"
+	"github.com/egoist/mygo/protocol"
 )
 
 //go:embed all:dist
@@ -48,8 +49,8 @@ func main() {
 	}
 	mygo.App.SetLanguages("en", "zh-CN")
 	web, _ := fs.Sub(dist, "dist")
-	files := mygo.FileServer(web)
-	mygo.Protocol.HandleFunc("mygo", func(w http.ResponseWriter, r *http.Request) {
+	files := protocol.FileServer(web)
+	protocol.HandleFunc("mygo", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/__db":
 			serveDB(w, r)

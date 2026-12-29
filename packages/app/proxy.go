@@ -99,7 +99,7 @@ var osOnlyProxy = func(r *http.Request) (*url.URL, error) { return netproxy.Syst
 var defaultAppProxy = readDefaultProxy
 
 // updaterHTTPClient returns an http.Client whose transport routes through the app's saved default proxy
-// (or direct / system proxy) on every request. Safe for mygo.Updater.SetHTTPClient and Android downloads.
+// (or direct / system proxy) on every request. Safe for updater.SetHTTPClient and Android downloads.
 func updaterHTTPClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = func(r *http.Request) (*url.URL, error) {
