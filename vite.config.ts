@@ -16,32 +16,30 @@ const solidRules = Object.fromEntries(
 
 // File-length ratchet for existing >500 LOC source files: new files cap at 500, existing large files may only shrink.
 const MAX_LINES_RATCHET: Record<string, number> = {
-  "packages/client/src/settings.tsx": 1151,
-  "packages/client/src/providers.tsx": 1526,
-  "packages/runtime/src/preview.ts": 815,
-  "packages/client/src/prompt-tree.tsx": 969,
-  "packages/client/src/inspector.tsx": 1121,
-  "packages/client/src/prompts-tab.tsx": 1242,
-  "packages/runtime/src/lint.ts": 1164,
-  "packages/runtime/src/request.ts": 974,
-  "packages/client/src/App.tsx": 1002,
-  "packages/provider/src/call.ts": 853,
-  "packages/client/src/polish-tab.tsx": 845,
-  "packages/client/src/side.tsx": 805,
-  "packages/server/src/serve.ts": 726,
-  "packages/client/src/wire.ts": 779,
-  "packages/runtime/src/polish.ts": 760,
-  "packages/client/src/lightbox.tsx": 699,
-  "packages/client/src/workshop.tsx": 599,
-  "packages/client/src/inspect.ts": 661,
+  "packages/client/src/settings.tsx": 1141,
+  "packages/client/src/providers.tsx": 1415,
+  "packages/runtime/src/preview.ts": 810,
+  "packages/client/src/prompt-tree.tsx": 954,
+  "packages/client/src/inspector.tsx": 1118,
+  "packages/client/src/prompts-tab.tsx": 1224,
+  "packages/runtime/src/lint.ts": 1121,
+  "packages/runtime/src/request.ts": 890,
+  "packages/client/src/App.tsx": 519,
+  "packages/provider/src/call.ts": 843,
+  "packages/client/src/polish-tab.tsx": 824,
+  "packages/client/src/side.tsx": 711,
+  "packages/server/src/serve.ts": 656,
+  "packages/client/src/wire.ts": 770,
+  "packages/runtime/src/polish.ts": 757,
+  "packages/client/src/lightbox.tsx": 695,
+  "packages/client/src/workshop.tsx": 523,
+  "packages/client/src/inspect.ts": 660,
   "packages/client/src/home-sound.ts": 662,
-  "packages/client/src/request-view.tsx": 642,
-  "packages/client/src/card.tsx": 615,
-  "packages/client/src/timeline.tsx": 578,
-  "packages/client/src/pages.ts": 541,
-  "packages/client/src/cards.tsx": 526,
-  "packages/client/src/markdown.ts": 512,
-  "packages/client/src/media.ts": 507,
+  "packages/client/src/request-view.tsx": 610,
+  "packages/client/src/card.tsx": 594,
+  "packages/client/src/timeline.tsx": 541,
+  "packages/client/src/markdown.ts": 507,
+  "packages/client/src/media.ts": 506,
 }
 
 // Technical / developer-diagnostic views where monospace is semantically appropriate (JSON, traces, URLs, keys, node IDs).
@@ -53,6 +51,15 @@ const MONO_TECHNICAL_FILES = [
   "packages/client/src/timeline.tsx",
   "packages/client/src/vault.tsx",
   "packages/client/src/workshop-diagnostics.tsx",
+]
+
+// The files that are a field themselves: the primitives, and the composers prose is written in.
+const RAW_FIELD_FILES = [
+  "packages/client/src/fields.tsx",
+  "packages/client/src/composer-box.tsx",
+  "packages/client/src/composer.tsx",
+  "packages/client/src/prose-editor.tsx",
+  "packages/client/src/workshop.tsx",
 ]
 
 // tsgo uses camelCase diagnostic names. Its Oxlint plugin exposes the same rules in kebab-case.
@@ -331,9 +338,11 @@ export default defineConfig({
         rules: {
           "tavern/known-design-token": "error",
           "tavern/no-bare-toolbar-text": "error",
-          "tavern/no-raw-html-controls": "error",
+          "tavern/no-raw-html-controls": ["error", { allow: RAW_FIELD_FILES }],
           "tavern/no-ui-mono": ["error", { allow: MONO_TECHNICAL_FILES }],
           "tavern/no-hairline-divider": "error",
+          "tavern/no-button-guidance-arrow": "error",
+          "tavern/no-ui-slop": "error",
           "tavern/no-kept-translation": "error",
           "no-restricted-imports": [
             "error",

@@ -176,15 +176,13 @@
     opacity: 1;
     color: var(--ink);
     background: var(--surface-2);
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   &:active {
     scale: 0.94;
   }
   @media (hover: none), (pointer: coarse) {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
   }
 }
 .home-nav-prev {
@@ -339,12 +337,9 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   opacity: 0.78;
-  transition:
-    opacity var(--dur-2) var(--ease),
-    box-shadow var(--dur-2) var(--ease);
+  transition: opacity var(--dur-2) var(--ease);
   &:focus-within {
     opacity: 1;
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
   }
 }
 .home-mech-sep {
@@ -374,10 +369,6 @@
   }
   &:active {
     scale: 0.92;
-  }
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
   }
   svg {
     width: 11px;
@@ -459,15 +450,11 @@
   &:active {
     scale: 0.985;
   }
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
 }
 .home-card-icon {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--control);
+  height: var(--control);
   border-radius: var(--radius);
   background: var(--alpha-1);
   color: var(--ink-2);

@@ -37,7 +37,7 @@ const [LANE, GAP, STEP, RULER, PAD, BAND, THREAD_GAP, DOCK_PAD] = [136, 10, 70, 
 const OVERVIEW_SCALE = 0.68
 const KNOT = { x: 7, y: 14 }
 const [OVERSCAN, HYSTERESIS] = [STEP * 6, STEP * 2] // 420px overscan (~6 rows); shift after eating 2 rows
-const CELL = "absolute flex h-[46px] flex-col justify-center gap-half rounded-base py-1 pr-2 pl-4 text-left"
+const CELL = "absolute flex h-12 flex-col justify-center gap-half rounded-base py-1 pr-2 pl-4 text-left"
 const CELL_ROW1 = "flex min-w-0 items-center gap-1 font-mono text-caption leading-[1.2]"
 const CELL_ROW2 = "truncate text-footnote leading-[1.35]"
 const CELL_WHERE = "min-w-0 flex-1 truncate font-sans text-ink-3"
@@ -235,7 +235,7 @@ export const Timeline = () => {
         const left = RULER + pos.x * s
         const right = left + LANE * s
         const topPx = pos.y * s
-        const bottomPx = topPx + 46 * s
+        const bottomPx = topPx + 48 * s
         const visible =
           right > el.scrollLeft + RULER &&
           left < el.scrollLeft + el.clientWidth &&
@@ -462,7 +462,7 @@ export const Timeline = () => {
                 <For each={laid().threads} keyed={(th) => th.root ?? DRAFT}>
                   {(th, i) => (
                     <div
-                      class="absolute inline-flex h-[22px] items-center justify-between gap-2 overflow-hidden whitespace-nowrap rounded-sm bg-alpha-1 px-2 font-mono text-caption text-ink-2 data-[active]:bg-alpha-2 data-[active]:font-semibold data-[active]:text-ink"
+                      class="absolute inline-flex h-control-sm items-center justify-between gap-2 overflow-hidden whitespace-nowrap rounded-sm bg-alpha-1 px-2 font-mono text-caption text-ink-2 data-[active]:bg-alpha-2 data-[active]:text-ink"
                       data-active={th().root !== null && onLine().has(th().root!) ? "" : undefined}
                       style={{
                         left: `${PAD}px`,

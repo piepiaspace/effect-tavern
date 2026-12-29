@@ -125,9 +125,6 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
     <>
       <header class="detail-header">
         <ToList onBack={props.onBack} />
-        <span class="agent-tile lg">
-          <AgentCrest id={id()} square />
-        </span>
         <div class="flex flex-col min-w-0 leading-tight">
           <h2 class="truncate">{roleName(props.role)}</h2>
           <span class="text-footnote text-ink-3 truncate">
@@ -140,6 +137,10 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
             <Restore />
           </Tip>
         </Show>
+        {/* the role's print closes the head: the title alone stands on the page's line (test/reach.ts) */}
+        <span class="agent-tile lg">
+          <AgentCrest id={id()} square />
+        </span>
       </header>
       <div class="detail-scroll scroller agent-scroll">
         <div class="agent-columns">

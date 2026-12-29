@@ -83,7 +83,7 @@ const Size = (props: { label: string; value: string; full?: boolean }) => (
 const Line = (props: { g: Greeting; i: number }) => (
   <>
     <span class="flex items-baseline gap-2 min-w-0">
-      <span class="flex-none text-ink-3 tabular-nums">{String(props.i + 1).padStart(2, "0")}</span>
+      <span class="flex-none text-ink-3 tabular-nums">{props.i + 1}</span>
       <span class="flex-1 min-w-0 truncate font-semibold text-ink">{props.g.title}</span>
       <span class="flex-none text-caption font-normal text-ink-3 tabular-nums">{lengthOf(props.g)}</span>
     </span>

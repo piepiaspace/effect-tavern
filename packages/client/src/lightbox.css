@@ -13,10 +13,6 @@
   transition:
     background-color var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease);
-  &:has(> :is(.media-hit, .media-peek):focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   &:is([data-state="ready"], [data-state="error"]) > .media-field {
     opacity: 0;
     filter: blur(var(--media-reveal-blur));
@@ -100,9 +96,6 @@
   border-radius: inherit;
   corner-shape: inherit;
   background: none;
-  &:focus-visible {
-    outline: none;
-  }
 }
 .media-hit {
   z-index: 1;

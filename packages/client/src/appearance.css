@@ -73,10 +73,6 @@
       var(--shadow-1);
     color: var(--ink);
   }
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
 }
 /* two sheets of one stock: the night one under the day one, showing at its far edges */
 .appearance-chip {
@@ -139,11 +135,6 @@
   background: var(--ink);
   box-shadow: 0 0 0 3px var(--surface-2);
   touch-action: none;
-  &:has(:focus-visible) {
-    box-shadow:
-      0 0 0 3px var(--surface-2),
-      0 0 0 5px var(--ring);
-  }
 }
 .appearance-value {
   min-width: 2.25rem;

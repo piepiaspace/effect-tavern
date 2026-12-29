@@ -11,7 +11,7 @@ import { noIdAssertion } from "./rules/no-id-assertion.ts"
 import { noKeptTranslation } from "./rules/no-kept-translation.ts"
 import { noRecordStringAny } from "./rules/no-record-string-any.ts"
 import { noConstantPin, noSourceTextAssertions, noWeakOnlyAssertions } from "./rules/test-quality.ts"
-import { noHairlineDivider, noUiMono } from "./rules/ui-craft.ts"
+import { noButtonGuidanceArrow, noHairlineDivider, noUiMono, noUiSlop } from "./rules/ui-craft.ts"
 
 export default eslintCompatPlugin({
   meta: { name: "tavern" },
@@ -33,6 +33,8 @@ export default eslintCompatPlugin({
     "no-weak-only-assertions": noWeakOnlyAssertions,
     "no-ui-mono": noUiMono,
     "no-hairline-divider": noHairlineDivider,
+    "no-button-guidance-arrow": noButtonGuidanceArrow,
+    "no-ui-slop": noUiSlop,
     "no-kept-translation": noKeptTranslation,
   },
 })

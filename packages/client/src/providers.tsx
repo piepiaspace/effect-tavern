@@ -11,7 +11,6 @@ import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { normalize, plan, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
-import type { JSX } from "@solidjs/web"
 import { createMemo, createSignal, For, omit, onSettled, Show, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import {
@@ -30,6 +29,7 @@ import {
   SearchField,
   SecretInput,
   Switch,
+  TextInput,
   ToList,
   type Pane,
   dialogHandle,
@@ -182,10 +182,11 @@ const ProxyField = (props: {
   </div>
 )
 
-const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
+type InputProps = Parameters<typeof TextInput>[0]
+const CodeInput = (props: InputProps) => {
   const rest = omit(props, "class")
   return (
-    <input
+    <TextInput
       autocomplete="off"
       autocapitalize="none"
       autocorrect="off"
@@ -207,7 +208,7 @@ const ErrLine = (p: { text?: string }) => (
 )
 const resolvedCls = (ok: boolean) =>
   ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
-const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => <CodeInput type="url" inputmode="url" {...p} />
+const UrlInput = (p: InputProps) => <CodeInput type="url" inputmode="url" {...p} />
 const ProbeButton = (props: { slot: Slot<Probe>; label: string; disabled?: boolean; onClick: () => void }) => {
   const res = () => result(props.slot)
   return (
@@ -249,7 +250,7 @@ const EndpointFormats = (props: {
         <Show
           when={props.defaultFormat === f()}
           fallback={
-            <button type="button" class="btn xs" onClick={() => props.onDefault(f())}>
+            <button type="button" class="btn sm" onClick={() => props.onDefault(f())}>
               {t("providers.setDefault")}
             </button>
           }
@@ -288,7 +289,6 @@ const EndpointFormats = (props: {
             </Show>
           </div>
           <UrlInput
-            class="field"
             value={props.urlOf(f())}
             placeholder={props.placeholderOf(f())}
             aria-label={t("providers.urlOf", { name: FORMAT[f()] })}
@@ -309,6 +309,7 @@ const EndpointFormats = (props: {
 const ProxyAddress = (props: { value: string; onInput: (value: string) => void; onBlur?: (value: string) => void }) => (
   <div class="input-box sm">
     <UrlInput
+      bare
       placeholder="http://127.0.0.1:7890"
       aria-label={t("providers.proxyUrl")}
       value={props.value}
@@ -620,7 +621,7 @@ const DecisionDetail = (props: { backLabel: string | undefined; onBack: () => vo
           <div class="row">
             <div class="input-box grow">
               <CodeInput
-                type="text"
+                bare
                 value={modelId.text()}
                 placeholder={DRIVERS[config().driver].model}
                 aria-label={t("decision.model")}
@@ -651,6 +652,7 @@ const DecisionDetail = (props: { backLabel: string | undefined; onBack: () => vo
           </div>
           <div class="input-box">
             <UrlInput
+              bare
               value={address.text()}
               placeholder={DRIVERS[config().driver].url}
               aria-label={t("providers.apiUrl")}
@@ -896,6 +898,7 @@ const ProviderDetail = (props: {
               <div class="row">
                 <div class="input-box grow">
                   <UrlInput
+                    bare
                     value={baseUrl.text()}
                     placeholder="https://api.example.com"
                     aria-label={t("providers.apiUrl")}
@@ -1121,7 +1124,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                     <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
                       <div class="input-box sm">
                         <CodeInput
-                          type="text"
+                          bare
                           placeholder={t("providers.headerName")}
                           aria-label={t("providers.headerNameLabel")}
                           value={h()[0]}
@@ -1133,7 +1136,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                       </div>
                       <div class="input-box sm">
                         <CodeInput
-                          type="text"
+                          bare
                           placeholder={t("providers.headerValue")}
                           aria-label={t("providers.headerValueLabel")}
                           value={h()[1]}
@@ -1155,10 +1158,10 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                 </For>
                 <button
                   type="button"
-                  class="w-full h-control inline-flex items-center justify-center gap-1 border border-dashed border-line-strong text-ink-2 text-footnote hover:bg-ghost-hover active:bg-ghost-active"
+                  class="btn sm ghost self-start"
                   onClick={() => edit((x) => ({ ...x, headers: [...x.headers, ["", ""]] }))}
                 >
-                  <Plus class="size-3.5" /> <span>{t("providers.addHeader")}</span>
+                  <Plus aria-hidden="true" /> <span>{t("providers.addHeader")}</span>
                 </button>
               </div>
             </div>
@@ -1236,7 +1239,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
             {(n) => (
               <div class="drawer-note">
                 <span>{t("providers.staleModels", { n: n() })}</span>
-                <button type="button" class="btn xs" onClick={() => correct(x())}>
+                <button type="button" class="btn sm" onClick={() => correct(x())}>
                   {t("providers.correct")}
                 </button>
               </div>
@@ -1367,9 +1370,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
               <span class="label">
                 {t("providers.name")} <span class="text-danger">*</span>
               </span>
-              <input
-                class="field"
-                type="text"
+              <TextInput
                 required
                 placeholder={t("providers.nameExample")}
                 value={draft().name}

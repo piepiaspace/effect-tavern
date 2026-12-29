@@ -196,7 +196,7 @@ export const Manager = (props: {
               const checked = () => picked().has(s().id)
               return (
                 <div
-                  class="tile card group/card flex-none snap-start grid grid-cols-[minmax(0,1fr)] group-data-[selecting]/mgr:grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center has-[.preview]:items-start min-h-[40px] py-2 has-[.preview]:py-3 px-3 cursor-default [-webkit-touch-callout:none]"
+                  class="tile card group/card flex-none snap-start grid grid-cols-[minmax(0,1fr)] group-data-[selecting]/mgr:grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center has-[.preview]:items-start min-h-10 py-2 has-[.preview]:py-3 px-3 cursor-default [-webkit-touch-callout:none]"
                   role="listitem"
                   tabindex={0}
                   aria-current={s().id === current() ? "true" : undefined}

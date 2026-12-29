@@ -118,8 +118,8 @@
 
 .avatar {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -152,17 +152,11 @@
     width: 15px;
     height: 15px;
   }
-  &.sm,
-  &.xs {
+  &.sm {
+    height: var(--control-sm);
     padding: 0 var(--space-2);
     border-radius: var(--radius-sm);
     font-size: var(--text-caption);
-  }
-  &.sm {
-    height: var(--control-sm);
-  }
-  &.xs {
-    height: 22px;
   }
   &.primary {
     background: var(--primary);
@@ -261,8 +255,6 @@
   .select-face,
   .stepper-group,
   .name-chip,
-  .prompt-group-input,
-  .hat-tool-input,
   .polish-test-editor,
   .invocation-menu input
 ) {
@@ -283,6 +275,39 @@
     box-shadow: none;
     color: var(--ink-3);
   }
+}
+/* Focus, for what is neither pressed (reader.css's ring) nor a field of its own: every recipe is here, and no page's sheet
+   draws one (test/standards.node.test.ts). A box that holds a field takes the field's line, one that holds a text the
+   composer's lift, and the rest the ring, inward where their container clips. */
+.inline-search[data-open="true"]:focus-within,
+.inspect .search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--field-ring);
+}
+:is(.msg-capsule, .pt-trial):has(:is(input, textarea):focus) {
+  box-shadow: var(--shadow-composer-focus);
+}
+:is(.media-frame:has(> :is(.media-hit, .media-peek):focus-visible), .manifest .openings:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+:is(.media-hit, .media-peek):focus-visible {
+  outline: none;
+}
+[data-slot="slider-thumb"] {
+  &:has(:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px; /* past the thumb's halo */
+  }
+  input {
+    outline: none;
+  }
+}
+.card-stack-entry.is-drop:focus-visible {
+  outline-offset: -2px;
+}
+.trace [data-slot="tree-item"]:focus-visible > .ln {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 .field {
   width: 100%;
@@ -576,7 +601,7 @@ p.warn {
     }
   }
   &.sm .seg-pill-item {
-    height: 22px;
+    height: calc(var(--control-sm) - 2 * var(--space-half));
     padding: 0 var(--space-2);
     font-size: var(--text-caption);
   }
@@ -605,7 +630,7 @@ p.warn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: calc(var(--control) - 2 * var(--space-half));
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
   color: var(--ink-2);
@@ -635,8 +660,8 @@ p.warn {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   color: var(--ink-2);
   svg {
     width: 14px;
@@ -740,7 +765,7 @@ p.warn {
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 22px;
+  height: var(--control-sm);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--alpha-1);
@@ -753,7 +778,7 @@ p.warn {
     flex: 0 1 auto;
     min-width: 0;
     max-width: 12em;
-    line-height: 22px;
+    line-height: var(--control-sm);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -834,7 +859,7 @@ p.warn {
 .drawer-head,
 .modal-head {
   flex: none;
-  min-height: 54px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1150,7 +1175,7 @@ a[download].icon {
     }
   }
   .tagman-chips > .chip > .del::after {
-    inset-block: calc(50% - 15px - var(--space-1));
+    inset-block: calc(50% - 16px - var(--space-1));
   }
   .workspace-tags > .chip > .del::after {
     inset: calc(50% - 12px) calc(-1 * var(--space-1)) calc(50% - 12px) calc(-1 * var(--space-half));
@@ -1261,7 +1286,7 @@ a[download].icon {
 }
 .app-toast-action {
   flex: none;
-  height: 28px;
+  height: var(--control);
   padding: 0 var(--space-2);
   border-radius: var(--radius);
   background: none;
@@ -1280,8 +1305,8 @@ a[download].icon {
   }
 }
 .app-toast-close {
-  width: 28px;
-  height: 28px;
+  width: var(--control);
+  height: var(--control);
   border-radius: var(--radius);
   color: var(--ink-3);
 }

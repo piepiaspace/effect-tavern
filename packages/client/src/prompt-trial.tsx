@@ -4,7 +4,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import type { ResourceEntryView } from "@effect-tavern/runtime/src/preview.ts"
 import { For, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
+import { TextArea } from "./controls.tsx"
 import { Close, Plus } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import type { PromptTreeMemory } from "./prompt-tree-state.ts"
@@ -35,9 +35,10 @@ export const PromptTrial = (props: {
         {t("promptTree.trial")}
       </label>
       <div class="pt-trial">
-        <textarea
+        <TextArea
+          bare
+          fit
           id="pt-trial"
-          ref={autosize(() => props.trial.inputText)}
           rows="2"
           enterkeyhint="enter"
           value={props.trial.inputText}
@@ -45,9 +46,10 @@ export const PromptTrial = (props: {
         />
         <div class="pt-trial-note">
           <label for="pt-trial-note">{t("composer.noteTag")}</label>
-          <textarea
+          <TextArea
+            bare
+            fit
             id="pt-trial-note"
-            ref={autosize(() => props.trial.inputNote)}
             rows="1"
             enterkeyhint="enter"
             value={props.trial.inputNote}

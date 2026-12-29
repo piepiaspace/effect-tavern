@@ -6,7 +6,7 @@ import {
 import { hatToolName, hatWraps, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { createSignal, Show } from "solid-js"
 import { toolNameOk, withDeliver, withTool, withWrap } from "./connections.ts"
-import { DialogFoot, dialogHandle, Modal, Segment, Switch, WrapMark } from "./controls.tsx"
+import { DialogFoot, dialogHandle, Modal, Segment, Switch, TextArea, TextInput, WrapMark } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Edit } from "./icons.tsx"
 
@@ -44,9 +44,9 @@ export const DeliveryToolBadge = (props: { hat: Hat; onSave: (next: Hat) => void
   const area = (field: "description" | "param", label: string, value: string) => (
     <div class="mfield">
       <label for={`hat-tool-${field}`}>{label}</label>
-      <textarea
+      <TextArea
         id={`hat-tool-${field}`}
-        class="field min-h-[72px] py-2 resize-y"
+        class="min-h-18 resize-y"
         rows="2"
         value={value}
         onInput={(e) => patch(field, e.currentTarget.value)}
@@ -72,10 +72,8 @@ export const DeliveryToolBadge = (props: { hat: Hat; onSave: (next: Hat) => void
               <div class="modal-body scroller gap-3 py-2">
                 <div class="mfield">
                   <label for="hat-tool-name">{t("settings.toolName")}</label>
-                  <input
+                  <TextInput
                     id="hat-tool-name"
-                    type="text"
-                    class="field"
                     autocapitalize="none"
                     autocorrect="off"
                     spellcheck="false"
@@ -119,7 +117,7 @@ export const DeliveryTool = (props: { hat: Hat; onSave: (next: Hat) => void }) =
   const wraps = () => hatWraps(props.hat)
   return (
     <div class="flex flex-col">
-      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px]">
+      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-12">
         <h3 class="text-body font-semibold">{t("settings.hatToolChoice")}</h3>
         <Segment
           small

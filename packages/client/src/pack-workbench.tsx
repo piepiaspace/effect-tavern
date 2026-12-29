@@ -28,9 +28,9 @@ export const ROW_CLS = {
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
   palBox: "prompt-palette-box mb-1 p-1 bg-alpha-1",
-  palHead: "prompt-palette-head w-full flex items-center gap-3 min-h-[40px] py-2 px-3 rounded-card text-ink text-start",
+  palHead: "prompt-palette-head w-full flex items-center gap-3 min-h-10 py-2 px-3 rounded-card text-ink text-start",
   palTrig:
-    "prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-[40px] py-2 text-ink text-start",
+    "prompt-palette-card-trigger flex-1 min-w-0 flex items-center justify-between gap-3 min-h-10 py-2 text-ink text-start",
   palCard: "prompt-palette-card flex-none p-1 rounded-card bg-surface-2",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
@@ -49,7 +49,7 @@ export const PROMPT_CLS = {
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none ml-auto text-caption text-ink-3 tabular-nums whitespace-nowrap",
   modalHead:
-    "prompt-modal-head flex flex-wrap-reverse items-center flex-none gap-x-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
+    "prompt-modal-head flex flex-wrap-reverse items-center flex-none gap-x-2 min-h-12 px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full px-0 py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:

@@ -538,7 +538,7 @@ main > .head-actions:focus-within > .actions .acts,
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 26px;
+  min-height: var(--control-key);
   font-size: var(--text-body);
   color: var(--ink-2);
   transition: opacity var(--dur-2) var(--ease);
@@ -674,13 +674,15 @@ section[data-retold] .md > * {
   color: inherit;
   font: inherit;
   text-align: start;
-  &:focus-visible,
+  &:focus-visible {
+    outline-offset: -2px; /* inside the list, which scrolls */
+  }
   &:active {
     background: var(--ghost-hover);
-    outline: none;
   }
   &[aria-current] {
-    font-weight: 600;
+    background: var(--alpha-1);
+    color: var(--ink);
   }
   .kind {
     flex: none;
@@ -815,20 +817,20 @@ button {
     opacity: 0.35;
     cursor: default;
   }
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
+}
+/* The focus ring, on whatever takes the focus: over a class's own reset on what is pressed, under it on the rest (a field
+   draws its line instead, a container that only holds the focus nothing). What a box clips draws it inward
+   (controls.css). */
+:is(button, a, summary):focus-visible,
+:where(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 a.btn {
   color: inherit;
   border-radius: var(--radius);
   text-decoration: none;
   cursor: default;
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
 }
 :is(input, textarea)::placeholder {
   font: inherit;
@@ -1349,7 +1351,7 @@ a.btn {
     border-radius: var(--smooth-card) var(--smooth-card) 0 0;
     corner-shape: var(--corner);
     :is(.attach-row, .attach-open) {
-      min-height: 44px;
+      min-height: 48px;
     }
   }
   .scroller {

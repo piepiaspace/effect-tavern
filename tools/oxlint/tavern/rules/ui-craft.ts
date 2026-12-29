@@ -3,6 +3,9 @@
 //    reserve monospace strictly for semantic <code>, <pre>, <kbd> elements and explicitly allowlisted developer/technical files.
 // 2. `no-hairline-divider`: separate UI hierarchy through tonal surface elevation and whitespace,
 //    never directional divider borders (`border-t`/`border-b`/`border-l`/`border-r`/`divide-*`) or `--hairline`.
+// 3. `no-button-guidance-arrow`: a text button says what it does in words; an arrow after them is a web page's
+//    "learn more". Icon keys (`.icon`), disclosure heads and drill-down rows keep theirs.
+// 4. `no-ui-slop`: no hand cursor on a control, and no zero-padded index (`01`, `02`).
 import { defineRule } from "@oxlint/plugins"
 import type { ESTree } from "@oxlint/plugins"
 
@@ -55,6 +58,111 @@ const isClassAttr = (attr: ESTree.JSXAttribute | ESTree.JSXSpreadAttribute): att
 
 const tagName = (el: ESTree.JSXOpeningElement): string | undefined =>
   el.name.type === "JSXIdentifier" ? el.name.name : undefined
+
+const GUIDANCE_ARROWS = new Set(["Jump", "Next", "Back", "Change"])
+const BTN_TOKEN = /(?:^|\s)btn(?=\s|$)/
+const POINTER_TOKEN = /(?:^|\s)(?:[\w-[\]]+:)*cursor-pointer(?=\s|$)/
+
+/** The first guidance arrow these nodes draw, wherever in them it stands: in a child, a `<Show>`, a condition. */
+const firstArrow = (nodes: readonly (ESTree.Node | null)[]): ESTree.JSXElement | undefined => {
+  for (const node of nodes) {
+    const found = arrowIn(node)
+    if (found) return found
+  }
+  return undefined
+}
+const arrowIn = (node: ESTree.Node | null | undefined): ESTree.JSXElement | undefined => {
+  if (!node) return undefined
+  switch (node.type) {
+    case "JSXElement": {
+      const tag = tagName(node.openingElement)
+      if (tag !== undefined && GUIDANCE_ARROWS.has(tag)) return node
+      return firstArrow([...node.openingElement.attributes, ...node.children])
+    }
+    case "JSXFragment":
+      return firstArrow(node.children)
+    case "JSXAttribute":
+      return arrowIn(node.value)
+    case "JSXExpressionContainer":
+      return arrowIn(node.expression)
+    case "ConditionalExpression":
+      return firstArrow([node.consequent, node.alternate])
+    case "LogicalExpression":
+      return firstArrow([node.left, node.right])
+    case "ArrowFunctionExpression":
+      return arrowIn(node.body)
+    default:
+      return undefined
+  }
+}
+
+export const noButtonGuidanceArrow = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Keep directional guidance arrows out of text buttons (`.btn`)." },
+    schema: [],
+  },
+  create(context) {
+    return {
+      JSXElement(node: ESTree.JSXElement) {
+        const el = node.openingElement
+        const tag = tagName(el)
+        if (tag !== "button" && tag !== "Button") return
+        const isText = el.attributes.some(
+          (attr) => isClassAttr(attr) && classStrings(attr.value).some((text) => BTN_TOKEN.test(text)),
+        )
+        if (!isText) return
+        const arrow = firstArrow(node.children)
+        if (!arrow) return
+        context.report({
+          node: arrow.openingElement,
+          message:
+            "Avoid a guidance arrow inside a text button (`.btn`); its words say where it goes. An `.icon` key or a drill-down row may carry one.",
+        })
+      },
+    }
+  },
+})
+
+export const noUiSlop = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Keep the hand cursor and zero-padded indices out of the interface." },
+    schema: [],
+  },
+  create(context) {
+    const cursor = "Avoid `cursor: pointer`; a control keeps the default cursor, as a desktop app's does."
+    const isTsx = context.filename.endsWith(".tsx")
+    return {
+      JSXAttribute(attr: ESTree.JSXAttribute) {
+        if (isClassAttr(attr)) {
+          if (classStrings(attr.value).some((text) => POINTER_TOKEN.test(text)))
+            context.report({ node: attr, message: cursor })
+          return
+        }
+        if (attr.name.type !== "JSXIdentifier" || attr.name.name !== "style") return
+        const style = attr.value?.type === "JSXExpressionContainer" ? attr.value.expression : undefined
+        if (style?.type !== "ObjectExpression") return
+        for (const prop of style.properties) {
+          if (prop.type !== "Property" || prop.computed) continue
+          const key = prop.key.type === "Identifier" ? prop.key.name : prop.key.type === "Literal" ? prop.key.value : ""
+          if (key === "cursor" && prop.value.type === "Literal" && prop.value.value === "pointer")
+            context.report({ node: prop, message: cursor })
+        }
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        if (!isTsx || node.callee.type !== "MemberExpression" || node.callee.computed) return
+        if (node.callee.property.type !== "Identifier" || node.callee.property.name !== "padStart") return
+        const [width, fill] = node.arguments
+        if (width?.type === "Literal" && width.value === 2 && fill?.type === "Literal" && fill.value === "0")
+          context.report({
+            node,
+            message: "Avoid a zero-padded index (`01`); write the number, with `tabular-nums` where a column needs it.",
+          })
+      },
+    }
+  },
+})
 
 export const noUiMono = defineRule({
   meta: {

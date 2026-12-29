@@ -78,10 +78,10 @@
   --surface-3: light-dark(#ffffff, #20201f);
 
   /* ink: text, secondary text, muted. ink-3 is also every idle icon's ink, and a thin stroke carries less ink than a
-     letter: it holds 4.5:1 on the paper (surface-0) and the card's lift in dark, not just the 3:1 floor */
+     letter: it holds 4.5:1 on every surface of every paper, not just the 3:1 floor (test/tokens.test.ts) */
   --ink: light-dark(#151515, #f5f5f5);
   --ink-2: light-dark(#525252, #a3a3a3);
-  --ink-3: light-dark(#737373, #858585);
+  --ink-3: light-dark(#707070, #888888);
 
   /* alpha steps in the ink's hue, so they sit on any surface: ghost hover / border, fill / border strong / heavy divider */
   --alpha-1: light-dark(rgb(20 20 20 / 0.05), rgb(255 255 255 / 0.05));
@@ -141,7 +141,6 @@
   --crest-ochre: #d59b2f;
   --crest-ink: #1c1b1a;
   --scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.5)); /* behind a sheet */
-  --sheet-backdrop: var(--scrim);
   --lightbox-scrim: color-mix(in oklab, #000 72%, var(--scrim));
   --switch-thumb: #fff;
   --lockup-ink: light-dark(#1a1917, #f0efe9);

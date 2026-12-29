@@ -5,7 +5,6 @@ import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { type JSX } from "@solidjs/web"
 import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js"
-import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import {
   ask,
@@ -16,6 +15,8 @@ import {
   Name,
   newId,
   Segment,
+  TextArea,
+  TextInput,
   Tick,
   ToList,
   ToolMark,
@@ -805,7 +806,7 @@ const MessageFields = (props: {
         <Show when={props.role === "assistant" || props.role === "tool"}>
           <button
             type="button"
-            class={["btn", "ghost", inline() ? "xs" : "sm", inline() ? "msg-reason-btn" : "hat-reason-btn"]}
+            class={["btn", "ghost", "sm", inline() ? "msg-reason-btn" : "hat-reason-btn"]}
             aria-pressed={props.reasoningOpen ? "true" : "false"}
             onClick={() => props.onToggleReasoning()}
           >
@@ -817,11 +818,10 @@ const MessageFields = (props: {
       <Show when={props.reasoningOpen}>
         <div class={["flex", "flex-col", !inline() && "hat-modal-row gap-1 py-2 bg-alpha-1"]}>
           <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label"}>{t("settings.reasoning")}</span>
-          <textarea
-            ref={(el) => {
-              props.onReasonRef?.(el)
-              if (inline()) autosize(() => props.reasoning)(el)
-            }}
+          <TextArea
+            bare
+            fit={inline()}
+            ref={(el) => props.onReasonRef?.(el)}
             class={inline() ? "msg-text min-h-[2.6rem]" : "hat-modal-subtext"}
             rows={inline() ? "2" : "3"}
             aria-label={t("settings.reasoning")}
@@ -836,10 +836,11 @@ const MessageFields = (props: {
       <Show
         when={props.role === "tool"}
         fallback={
-          <textarea
+          <TextArea
+            bare
+            fit={inline()}
             ref={(el) => {
-              if (inline()) autosize(() => props.text)(el)
-              else if (props.autoFocus) requestAnimationFrame(() => el.focus())
+              if (!inline() && props.autoFocus) requestAnimationFrame(() => el.focus())
             }}
             class={inline() ? "msg-text" : "well-full hat-modal-text min-h-40"}
             rows={inline() ? "2" : "7"}
@@ -855,8 +856,7 @@ const MessageFields = (props: {
           <div class={inline() ? "msg-tool-row" : "hat-tool-grid"}>
             <label class="flex flex-col gap-1 min-w-0">
               <span class={labelCls()}>{t("settings.toolName")}</span>
-              <input
-                type="text"
+              <TextInput
                 class="hat-tool-input"
                 placeholder="read_file"
                 autocapitalize="none"
@@ -879,8 +879,8 @@ const MessageFields = (props: {
                   <span class="hat-json-warn text-warn font-medium text-caption">{t("settings.invalidToolJson")}</span>
                 </Show>
               </span>
-              <textarea
-                ref={autosize(() => props.toolInput)}
+              <TextArea
+                fit
                 class={{ "hat-tool-input": true, invalid: !props.toolInputOk }}
                 rows="1"
                 autocapitalize="none"
@@ -898,10 +898,9 @@ const MessageFields = (props: {
             <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label hat-modal-row"}>
               {t("settings.toolResult")}
             </span>
-            <textarea
-              ref={(el) => {
-                if (inline()) autosize(() => props.text)(el)
-              }}
+            <TextArea
+              bare
+              fit={inline()}
               class={inline() ? "msg-text min-h-[2.6rem]" : "well-full hat-modal-text min-h-28 pt-2"}
               rows={inline() ? "2" : "5"}
               aria-label={t("settings.toolResult")}

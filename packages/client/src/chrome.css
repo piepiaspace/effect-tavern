@@ -30,7 +30,7 @@
   width: 100%;
   max-width: var(--measure);
   align-self: center;
-  height: calc(100dvh - 56px - var(--safe-top));
+  height: calc(100dvh - 48px - var(--safe-top));
   max-height: 100%;
   margin: 0;
   padding: 0;
@@ -111,7 +111,7 @@
   }
   &.fit {
     height: auto;
-    max-height: calc(100dvh - 56px - var(--safe-top));
+    max-height: calc(100dvh - 48px - var(--safe-top));
     header {
       align-items: flex-start;
       h2 {
@@ -577,7 +577,6 @@
     &[data-selected] {
       background: var(--alpha-1);
       color: var(--ink);
-      font-weight: 600;
     }
     &[data-highlighted] {
       background: var(--ghost-hover);
@@ -712,7 +711,7 @@
     .item,
     .menu-rail .p-row {
       height: auto;
-      min-height: 44px;
+      min-height: 48px;
       font-size: var(--text-body);
     }
     /* a name its key had to cut is read whole here */
@@ -727,7 +726,7 @@
     }
     /* as tall as its longest provider up to seven rows, and half of the next to say there are more */
     &.railed {
-      height: calc(min(var(--rows), 7.5) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
+      height: calc(min(var(--rows), 7.5) * 48px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
     }
   }
 }
@@ -824,7 +823,7 @@
   padding: var(--space-1) 0;
 }
 .tagman .chip {
-  height: 30px;
+  height: var(--control);
   padding: 0 var(--space-1) 0 var(--space-3);
   gap: var(--space-1);
   .del {
@@ -842,7 +841,6 @@
   }
   .tile:hover:not(:disabled) {
     background: var(--surface-3);
-    box-shadow: var(--shadow-2);
   }
 }
 

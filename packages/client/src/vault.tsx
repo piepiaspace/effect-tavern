@@ -4,7 +4,7 @@
 import type { SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { ask, copyKey, Menu, SecretInput } from "./controls.tsx"
+import { ask, copyKey, Menu, SecretInput, TextInput } from "./controls.tsx"
 import { Check, Close, Copy, Eye, EyeOff, Trash } from "./icons.tsx"
 import { providers, secrets } from "./library.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
@@ -57,8 +57,8 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
           <span class="label">{t("vault.addKey")}</span>
           <div class="row">
             <div class="input-box sm grow">
-              <input
-                type="text"
+              <TextInput
+                bare
                 placeholder={t("vault.keyName")}
                 autocapitalize="none"
                 autocorrect="off"
@@ -130,8 +130,8 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
               <div class="setting-card gap-2 p-3">
                 <div class="row">
                   <div class="input-box sm grow">
-                    <input
-                      type="text"
+                    <TextInput
+                      bare
                       enterkeyhint="done"
                       value={name.text()}
                       aria-label={t("vault.keyName")}
@@ -190,7 +190,7 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                         fallback={
                           <button
                             type="button"
-                            class="btn xs"
+                            class="btn sm"
                             onClick={() =>
                               void putProvider({ ...tg(), secret: s().id }).catch(() =>
                                 notify.error(t("common.saveFailed")),

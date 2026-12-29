@@ -702,7 +702,7 @@ export const PolishTab = (props: {
                             <span>{t("polish.testMatch")}</span>
                           </CollapsibleTrigger>
                           <CollapsiblePanel class="polish-test-panel">
-                            <div class="polish-test-editor relative h-[84px] rounded-base overflow-hidden">
+                            <div class="polish-test-editor relative h-20 rounded-base overflow-hidden">
                               <div class="polish-test-backdrop" aria-hidden="true" ref={(el) => (testBackdrop = el)}>
                                 <For each={testSegments()}>
                                   {(s) => (s.hit ? <mark class={TEST_MARK_CLS}>{s.text}</mark> : s.text)}

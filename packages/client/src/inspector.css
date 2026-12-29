@@ -105,13 +105,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    height: 26px;
+    height: var(--control-sm);
     padding: 0 var(--space-2);
     border-radius: var(--radius);
     background: var(--alpha-1);
     color: var(--ink-3);
     &:focus-within {
-      box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
       color: var(--ink);
     }
     svg {
@@ -296,11 +295,8 @@
   .chain [data-slot="tree-item"] {
     outline: none;
   }
-  [data-slot="tree-item"]:focus-visible > .ln {
-    box-shadow: inset 0 0 0 1.5px var(--ring);
-  }
   .ln {
-    height: 30px;
+    height: var(--control);
     color: var(--ink-2);
     > svg {
       flex: none;
@@ -399,7 +395,7 @@
       gap: var(--space-4);
     }
     [role="tab"] {
-      height: 36px;
+      height: 40px;
       border-radius: 0;
       color: var(--ink-3);
       font-weight: 500;
@@ -456,7 +452,7 @@
     .search {
       order: 1;
       flex: 1 0 100%;
-      height: 36px;
+      height: 40px;
       margin-top: calc((var(--topbar) - var(--control)) / 2);
       margin-bottom: 0;
       input {
@@ -479,7 +475,7 @@
   }
   @media (pointer: coarse) {
     .ln {
-      height: 42px;
+      height: 40px;
     }
     .tw {
       width: 36px;

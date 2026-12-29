@@ -99,7 +99,7 @@ export const WorkshopAliases = (props: {
         <Show when={overflow().length > 0}>
           <button
             type="button"
-            class="btn xs ghost text-ink-3"
+            class="btn sm ghost text-ink-3"
             aria-label={t("workshop.moreAliases", { n: overflow().length })}
             onClick={() => void overflowModal.open()}
           >

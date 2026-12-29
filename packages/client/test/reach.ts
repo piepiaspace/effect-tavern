@@ -1,6 +1,9 @@
-// Two things a row of controls owes the hand, measured on the page as it stands, so a new view is held to both by being
-// opened (every-page.tsx): a small key's reach (controls.css, its ring under a finger) never lies over another control
-// or that one's ring, and a field and what stands beside it are one height.
+// What a page's controls owe the hand and the eye, measured on the page as it stands, so a new view is held to all of it
+// by being opened (every-page.tsx): a small key's reach (controls.css, its ring under a finger) never lies over another
+// control or that one's ring; a field and what stands beside it are one height, and so are the buttons of a foot or a
+// toolbar; no control wears the hand cursor; and a settings page's title and what stands under it start on one line.
+import { wide } from "../src/viewport.ts"
+
 const SLACK = 0.6
 
 const name = (el: Element) => {
@@ -46,7 +49,11 @@ export const overreach = (root: ParentNode = document): string[] => {
 const FIELDS = "input.field, .input-box:not(.name), .select, .stepper-group"
 const BESIDE = `${FIELDS}, .btn, .icon.boxed`
 
-/** Fields that are not as tall as what stands beside them, in words. */
+const FEET = ".master-foot, .modal-foot, .drawer-foot, .workbench-toolbar-in"
+const PEERS = ".btn, .icon.boxed, .input-box, .select"
+
+/** Fields that are not as tall as what stands beside them, and a foot's or a toolbar's controls that differ from their
+ *  neighbours, in words. */
 export const ragged = (root: ParentNode = document): string[] => {
   const stray = new Set<string>()
   for (const field of all(root, FIELDS)) {
@@ -57,6 +64,51 @@ export const ragged = (root: ParentNode = document): string[] => {
       const level = own.bottom > its.top && its.bottom > own.top
       if (level && Math.abs(own.height - its.height) > SLACK)
         stray.add(`${name(field)} ${own.height} beside ${name(other)} ${its.height}`)
+    }
+  }
+  for (const foot of all(root, FEET)) {
+    const row = all(foot, PEERS).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+    for (const [i, one] of row.entries()) {
+      const own = one.getBoundingClientRect()
+      const next = row.slice(i + 1).find((other) => {
+        const its = other.getBoundingClientRect()
+        return !one.contains(other) && !other.contains(one) && own.bottom > its.top && its.bottom > own.top
+      })
+      const its = next?.getBoundingClientRect()
+      if (next && its && Math.abs(own.height - its.height) > 1)
+        stray.add(`${name(one)} ${own.height} beside ${name(next)} ${its.height}`)
+    }
+  }
+  return [...stray]
+}
+
+const PRESSED = 'button, [role="button"], [role="tab"], [role="radio"], [role="option"], summary'
+
+/** Controls that wear the hand cursor, in words: a desktop app's controls keep the arrow. */
+export const pointerCursors = (root: ParentNode = document): string[] => [
+  ...new Set(
+    all(root, PRESSED)
+      .filter((el) => getComputedStyle(el).cursor === "pointer")
+      .map(name),
+  ),
+]
+
+/** What a settings page stands on under its head: the page's own blocks, or a pack's toolbar and its list. */
+const BLOCKS = ".detail-scroll > *, .workbench-toolbar-in > :first-child, .pack-directory-list > div, .prompt-list > *"
+
+/** Blocks of a settings page, beside its list on a wide screen, that do not start where the page's title does, in words. */
+export const offAxis = (root: ParentNode = document): string[] => {
+  if (!wide()) return []
+  const stray = new Set<string>()
+  for (const card of all(root, ".settings .detail-card")) {
+    const title = all(card, ".detail-header :is(h2, .input-box.name input)")[0]
+    if (!title) continue
+    const axis = title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft)
+    const blocks = all(card, BLOCKS).filter((block) => block.getBoundingClientRect().width > 0)
+    if (!blocks.length) stray.add(`nothing stands under ${name(title)}`)
+    for (const block of blocks) {
+      const off = block.getBoundingClientRect().left - axis
+      if (Math.abs(off) > 2) stray.add(`${name(block)} ${off.toFixed(1)}px off ${name(title)}`)
     }
   }
   return [...stray]

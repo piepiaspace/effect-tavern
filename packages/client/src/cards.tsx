@@ -13,7 +13,7 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CardRow } from "./card-row.tsx"
-import { ask, DialogFoot, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
+import { ask, DialogFoot, dialogHandle, Modal, TextInput, ToList, type Pane } from "./controls.tsx"
 import { Export, Import, Plus, Sync, Trash } from "./icons.tsx"
 import { type Key, t, type Words } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
@@ -166,7 +166,8 @@ export const ImportCardDialog = () => (
         </div>
         <div class="row import-link-row">
           <div class="input-box sm grow import-link-input">
-            <input
+            <TextInput
+              bare
               id="card-link"
               type="url"
               inputmode="url"
@@ -198,7 +199,7 @@ export const ImportCardDialog = () => (
         {(card) => (
           <div class="setting-card none asking flex-row items-center justify-between text-inherit" role="alert">
             <span>{t("cards.confirmReplace", { name: card().name })}</span>
-            <button type="button" class="btn xs" disabled={importing()} onClick={() => bringCard(card(), true)}>
+            <button type="button" class="btn sm" disabled={importing()} onClick={() => bringCard(card(), true)}>
               {t("cards.replace")}
             </button>
           </div>
@@ -395,7 +396,7 @@ export const Cards = (props: Pane) => {
                 <Show when={view()?.failed}>
                   <div class="setting-card none" role="alert">
                     <span>{t("cards.unreadable")}</span>
-                    <button type="button" class="btn xs" onClick={() => void load(d().id)}>
+                    <button type="button" class="btn sm" onClick={() => void load(d().id)}>
                       {t("common.retry")}
                     </button>
                   </div>
@@ -421,7 +422,7 @@ export const Cards = (props: Pane) => {
                           actions={
                             <button
                               type="button"
-                              class="btn xs shrink-0"
+                              class="btn sm shrink-0"
                               disabled={e().state === "installed" || writing()}
                               onClick={() => take(d().id, e())}
                             >
@@ -441,20 +442,18 @@ export const Cards = (props: Pane) => {
       <Modal narrow title={t("cards.addLibrary")} controller={addDialog} onClose={() => setRefusedUrl(null)}>
         <form onSubmit={(e) => (e.preventDefault(), add())}>
           <div class="modal-body scroller">
-            <div class="input-box">
-              <input
-                type="url"
-                inputmode="url"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                enterkeyhint="go"
-                placeholder="https://…"
-                aria-label={t("externalMcp.url")}
-                value={url()}
-                onInput={(e) => (setUrl(e.currentTarget.value), setRefusedUrl(null))}
-              />
-            </div>
+            <TextInput
+              type="url"
+              inputmode="url"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              placeholder="https://…"
+              aria-label={t("externalMcp.url")}
+              value={url()}
+              onInput={(e) => (setUrl(e.currentTarget.value), setRefusedUrl(null))}
+            />
             <Show when={refusedUrl()}>
               {(m) => (
                 <div class="warn flex flex-wrap items-center justify-between gap-2" role="alert">

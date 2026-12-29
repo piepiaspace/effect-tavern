@@ -1,97 +1,20 @@
 // Mechanical client invariants: zero `!important` in stylesheets (cascade order via `@layer` owns specificity),
 // Solid 2.0 runtime/diagnostics packages pinned to the exact same version, and lightweight zero-dependency CSS
-// guardrails (no redundant box-sizing, touch-safe :hover gating, and no self-box geometry shift on :hover).
+// guardrails (no redundant box-sizing, touch-safe :hover gating, no self-box geometry shift on :hover, no hand cursor, no
+// change of weight on what is picked, and one owner for the focus ring).
 import assert from "node:assert/strict"
-import { readFileSync, readdirSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { compile } from "tailwindcss"
 import { test } from "vite-plus/test"
+import { listSrc, srcDir, stripCommentsKeepLines, walkCssRules } from "./css-rules.ts"
 
 const clientDir = join(import.meta.dirname, "..")
-const srcDir = join(clientDir, "src")
 
-const listSrc = (ext: string) =>
-  readdirSync(srcDir, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith(ext))
-
-const stripCommentsKeepLines = (css: string) => css.replaceAll(/\/\*[\s\S]*?\*\//g, (c) => c.replaceAll(/[^\n]/g, " "))
-
-interface CssRule {
-  header: string
-  fullSelector: string
-  line: number
-  mediaStack: string[]
-  decls: { prop: string; value: string; line: number; exempt: boolean }[]
-}
-
-/** Combine parent and child selectors across CSS nesting (replacing `&` or joining with descendant space). */
-const joinNested = (parent: string, child: string): string =>
-  !parent ? child : child.includes("&") ? child.replaceAll("&", parent) : `${parent} ${child}`
-
-/** Lightweight brace-stack CSS rule walker supporting native nesting and @media blocks. */
-const walkCssRules = (raw: string): CssRule[] => {
-  const clean = stripCommentsKeepLines(raw)
-  const rules: CssRule[] = []
-  const stack: { header: string; isMedia: boolean; rule?: CssRule }[] = []
-  let buf = ""
-  let bufStartLine = 1
-  let line = 1
-  const rawLines = raw.split("\n")
-
-  const flushDecl = (text: string, declLine: number) => {
-    const trimmed = text.trim()
-    if (!trimmed || trimmed.startsWith("@")) return
-    const colon = trimmed.indexOf(":")
-    if (colon < 0) return
-    const prop = trimmed.slice(0, colon).trim().toLowerCase()
-    const value = trimmed.slice(colon + 1).trim()
-    const current = stack.findLast((s) => s.rule)?.rule
-    if (!current || !prop) return
-    const exempt =
-      (rawLines[declLine - 1] ?? "").includes("hover-geometry: ok") ||
-      (rawLines[declLine - 2] ?? "").includes("hover-geometry: ok")
-    current.decls.push({ prop, value, line: declLine, exempt })
-  }
-
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i]
-    if (ch === "\n") {
-      line++
-      buf += ch
-      continue
-    }
-    if (ch === "{") {
-      const header = buf.trim().replaceAll(/\s+/g, " ")
-      const isMedia = /^@media\b/i.test(header)
-      const isAt = header.startsWith("@")
-      const mediaStack = stack.filter((s) => s.isMedia).map((s) => s.header)
-      const parentSel = stack.findLast((s) => s.rule)?.rule?.fullSelector ?? ""
-      const fullSelector = isAt ? "" : joinNested(parentSel, header)
-      const rule = isAt ? undefined : { header, fullSelector, line: bufStartLine, mediaStack, decls: [] }
-      if (rule) rules.push(rule)
-      stack.push({ header, isMedia, rule })
-      buf = ""
-      bufStartLine = line
-    } else if (ch === "}") {
-      flushDecl(buf, bufStartLine)
-      stack.pop()
-      buf = ""
-      bufStartLine = line
-    } else if (ch === ";") {
-      flushDecl(buf, bufStartLine)
-      buf = ""
-      bufStartLine = line
-    } else {
-      if (!buf.trim()) bufStartLine = line
-      buf += ch
-    }
-  }
-  return rules
-}
+const withoutNot = (selector: string): string => selector.replaceAll(/:not\([^)]*\)/g, "")
 
 /** True when a selector contains a positive :hover pseudo-class (excluding :not(...:hover...)). */
-const hasPositiveHover = (s: string): boolean => /:hover\b/.test(s.replaceAll(/:not\([^)]*\)/g, ""))
+const hasPositiveHover = (s: string): boolean => /:hover\b/.test(withoutNot(s))
 
 /** True when a comma-separated selector list has at least one branch whose subject (after the last combinator) matches :hover. */
 const hasSelfHoverSubject = (selector: string): boolean => {
@@ -241,6 +164,64 @@ test("no self-box geometry shift on :hover (prevents edge death-flickering)", ()
     }
   }
   assert.deepEqual(hits, [], `self-box geometry shift on :hover:\n${hits.join("\n")}`)
+})
+
+test("no control wears the hand cursor", () => {
+  const hits: string[] = []
+  for (const rel of listSrc(".css"))
+    for (const rule of walkCssRules(readFileSync(join(srcDir, rel), "utf8")))
+      for (const d of rule.decls)
+        if (d.prop === "cursor" && /\bpointer\b/.test(d.value)) hits.push(`${rel}:${d.line} ${rule.fullSelector}`)
+  assert.deepEqual(hits, [], `cursor: pointer in:\n${hits.join("\n")}`)
+})
+
+const PICKED = /\[(?:aria-selected|aria-current|aria-pressed|aria-checked|data-checked|data-selected|data-active)\b/
+
+test("what is picked says so by surface and ink: a heavier word is a wider one, and the row shifts under the hand", () => {
+  const hits: string[] = []
+  for (const rel of listSrc(".css"))
+    for (const rule of walkCssRules(readFileSync(join(srcDir, rel), "utf8"))) {
+      if (!PICKED.test(withoutNot(rule.fullSelector))) continue
+      for (const d of rule.decls)
+        if (d.prop === "font-weight" || d.prop === "font") hits.push(`${rel}:${d.line} ${rule.fullSelector}`)
+    }
+  assert.deepEqual(hits, [], `font-weight on selection:\n${hits.join("\n")}`)
+})
+
+// The sheets that own the focus ring: the pressed (reader.css), the shared controls and fields (controls.css), and the
+// shell's own card stack, whose lift under the pointer is its lift under the keyboard (shell.css).
+const FOCUS_OWNERS = new Set(["controls.css", "reader.css", "shell.css"])
+const FOCUS = /:focus(?:-visible|-within)?\b/
+const RING = /^(?:box-shadow|outline(?:-.+)?|border(?!.*-radius$)(?:-.+)?)$/
+
+test("the focus ring has one owner: no page's sheet, and no utility, draws its own", () => {
+  const hits: string[] = []
+  for (const rel of listSrc(".css")) {
+    if (FOCUS_OWNERS.has(rel)) continue
+    for (const rule of walkCssRules(readFileSync(join(srcDir, rel), "utf8"))) {
+      if (!FOCUS.test(withoutNot(rule.fullSelector))) continue
+      for (const d of rule.decls)
+        if (RING.test(d.prop)) hits.push(`${rel}:${d.line} ${rule.fullSelector} { ${d.prop} }`)
+    }
+  }
+  for (const rel of listSrc(".tsx"))
+    for (const [i, line] of readFileSync(join(srcDir, rel), "utf8").split("\n").entries())
+      if (/\bfocus(?:-visible|-within)?[^\s"'`]*:(?:shadow|outline|ring|border)\b/.test(line))
+        hits.push(`${rel}:${i + 1}`)
+  assert.deepEqual(hits, [], `focus recipes outside controls.css:\n${hits.join("\n")}`)
+})
+
+test("the brand is a mark, never a ring", () => {
+  const hits: string[] = []
+  for (const rel of listSrc(".css"))
+    for (const rule of walkCssRules(readFileSync(join(srcDir, rel), "utf8")))
+      for (const d of rule.decls) {
+        if (!/var\(--brand\b/.test(d.value)) continue
+        const focused = FOCUS.test(withoutNot(rule.fullSelector))
+        if (d.prop.startsWith("outline") || (focused && RING.test(d.prop)))
+          hits.push(`${rel}:${d.line} ${rule.fullSelector}`)
+      }
+  assert.deepEqual(hits, [], `--brand as a focus ring:\n${hits.join("\n")}`)
 })
 
 test("tailwind.css compiles hover:, group-hover/*, and text-field with fine-pointer gating and zero !important", async () => {

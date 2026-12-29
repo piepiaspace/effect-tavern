@@ -120,8 +120,8 @@
     scale: 0.96;
   }
   .strip-avatar {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     aspect-ratio: 1 / 1;
     border-radius: var(--radius-pill);
     corner-shape: round;
@@ -209,8 +209,8 @@
 }
 
 :is(.shell-top, .sidebar, .stage-keys) .icon.sm {
-  width: 26px;
-  height: 26px;
+  width: var(--control-key);
+  height: var(--control-key);
   border-radius: var(--radius-sm);
   svg {
     width: 15px;
@@ -410,8 +410,6 @@
       scale: 0.97;
     }
     &:focus-visible {
-      outline: 2px solid var(--ring);
-      outline-offset: 2px;
       background: var(--ghost-hover);
     }
   }
@@ -425,10 +423,6 @@
     --stack-spread: 1.18;
     &:active:not(:disabled) {
       scale: 0.985;
-    }
-    &:focus-visible {
-      outline: 2px solid var(--ring);
-      outline-offset: -2px;
     }
     &:disabled {
       opacity: 0.55;
@@ -607,8 +601,8 @@
   letter-spacing: 0.01em;
 }
 .shelf-empty-badge {
-  width: 34px;
-  height: 34px;
+  width: var(--control);
+  height: var(--control);
   border-radius: var(--radius-pill);
   display: inline-grid;
   place-items: center;
@@ -846,7 +840,7 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   .chip {
-    height: 22px;
+    height: var(--control-sm);
     padding: 0 var(--space-1) 0 var(--space-2);
     gap: var(--space-1);
     background: var(--fill);
@@ -916,11 +910,8 @@
     background: var(--surface-2);
     color: var(--ink);
     box-shadow: var(--shadow-1);
-    .name {
-      font-weight: 600;
-      &.unnamed {
-        color: var(--ink);
-      }
+    .name.unnamed {
+      color: var(--ink);
     }
   }
   .line {
@@ -1168,7 +1159,7 @@
     max-height: none;
   }
   .story-row {
-    min-height: 44px;
+    min-height: 48px;
   }
   .new-story {
     margin-top: auto;
@@ -1183,13 +1174,13 @@
     }
   }
   .side-foot {
-    height: calc(56px + var(--safe-bottom));
+    height: calc(48px + var(--safe-bottom));
     .left {
       gap: var(--space-2);
     }
     .icon.sm {
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border-radius: var(--radius);
       svg {
         width: 20px;

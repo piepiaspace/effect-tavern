@@ -77,7 +77,7 @@ const Server = (props: { role: ResolvedAgent; server: ExternalMcpServer; save: S
         <Show when={open().length > 1}>
           <button
             type="button"
-            class="btn xs"
+            class="btn sm"
             aria-label={`${props.server.name} · ${t(all() ? "agents.grantNone" : "agents.grantAll")}`}
             onClick={() =>
               props.save(

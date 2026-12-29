@@ -9,20 +9,25 @@ import { t } from "./i18n.ts"
 import { Close, Clue } from "./icons.tsx"
 import { createTyped } from "./typed.ts"
 
-/** One line in a field. */
-export const TextInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
-  const rest = omit(props, "class", "type")
-  return <input type={props.type ?? "text"} class={["field", props.class]} {...rest} />
+/** One line in a field. `bare`, the field is the box around it (an `.input-box`, a `.name-chip`) or the page itself, and
+ *  the input draws no face of its own. */
+export const TextInput = (props: JSX.InputHTMLAttributes<HTMLInputElement> & { bare?: boolean }) => {
+  const rest = omit(props, "class", "type", "bare")
+  return <input type={props.type ?? "text"} class={[{ field: !props.bare }, props.class]} {...rest} />
 }
 /** A text in a field: as tall as its words, from its `rows` up. `fit` holds it to them where the browser cannot
- *  (autosize.ts). */
+ *  (autosize.ts); `bare` as in `TextInput`. */
 export const TextArea = (
-  props: Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & { value: string; fit?: boolean },
+  props: Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & {
+    value: string
+    fit?: boolean
+    bare?: boolean
+  },
 ) => {
-  const rest = omit(props, "class", "fit", "ref")
+  const rest = omit(props, "class", "fit", "bare", "ref")
   return (
     <textarea
-      class={["field", props.class]}
+      class={[{ field: !props.bare }, props.class]}
       ref={[untrack(() => props.fit) ? autosize(() => props.value) : undefined, untrack(() => props.ref)]}
       {...rest}
     />

@@ -20,6 +20,7 @@ import {
   type Pane,
   SecretInput,
   Switch,
+  TextInput,
   ToList,
 } from "./controls.tsx"
 import {
@@ -192,22 +193,20 @@ const Detail = (props: { server: ExternalMcpServer; backLabel: string | undefine
             </Show>
           </div>
           <div class="row">
-            <div class="input-box grow">
-              <input
-                type="url"
-                inputmode="url"
-                autocomplete="off"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                value={url.text()}
-                aria-label={t("externalMcp.url")}
-                aria-invalid={urlError() ? "true" : undefined}
-                onInput={(e) => (setUrlError(null), url.onInput(e))}
-                onChange={url.onChange}
-                onBlur={url.onBlur}
-              />
-            </div>
+            <TextInput
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              value={url.text()}
+              aria-label={t("externalMcp.url")}
+              aria-invalid={urlError() ? "true" : undefined}
+              onInput={(e) => (setUrlError(null), url.onInput(e))}
+              onChange={url.onChange}
+              onBlur={url.onBlur}
+            />
             <Tip class="icon boxed" label={t("externalMcp.requestSettings")} onClick={() => setReqOpen(true)}>
               <Gear />
             </Tip>
@@ -245,22 +244,19 @@ const Detail = (props: { server: ExternalMcpServer; backLabel: string | undefine
           <div class="flex flex-col gap-2">
             <label class="field-group">
               <span class="label">{t("externalMcp.header")}</span>
-              <div class="input-box sm">
-                <input
-                  type="text"
-                  autocomplete="off"
-                  autocapitalize="none"
-                  autocorrect="off"
-                  spellcheck="false"
-                  value={header.text()}
-                  placeholder="Authorization"
-                  disabled={!props.server.secret}
-                  aria-invalid={headerError() ? "true" : undefined}
-                  onInput={(e) => (setHeaderError(null), header.onInput(e))}
-                  onChange={header.onChange}
-                  onBlur={header.onBlur}
-                />
-              </div>
+              <TextInput
+                autocomplete="off"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                value={header.text()}
+                placeholder="Authorization"
+                disabled={!props.server.secret}
+                aria-invalid={headerError() ? "true" : undefined}
+                onInput={(e) => (setHeaderError(null), header.onInput(e))}
+                onChange={header.onChange}
+                onBlur={header.onBlur}
+              />
             </label>
             <FieldError text={headerError()?.text()} />
           </div>
@@ -301,7 +297,7 @@ const Tools = (props: {
           <Show when={tools().length > 1}>
             <button
               type="button"
-              class="btn xs"
+              class="btn sm"
               onClick={() => {
                 const on = !allOn()
                 const names = tools().map((x) => x.name)
@@ -409,9 +405,7 @@ const AddServer = (props: { opener: Opener<undefined>; onAdded: (id: string) => 
         <div class="modal-body scroller flex flex-col gap-3">
           <label class="field-group">
             <span class="label">{t("externalMcp.name")}</span>
-            <input
-              class="field"
-              type="text"
+            <TextInput
               required
               pattern=".*\S.*"
               value={draft().name}
@@ -420,14 +414,13 @@ const AddServer = (props: { opener: Opener<undefined>; onAdded: (id: string) => 
           </label>
           <label class="field-group">
             <span class="label">{t("externalMcp.url")}</span>
-            <input
+            <TextInput
               type="url"
               inputmode="url"
               autocomplete="off"
               autocapitalize="none"
               autocorrect="off"
               spellcheck="false"
-              class="field"
               required
               aria-invalid={error() ? "true" : undefined}
               value={draft().url}

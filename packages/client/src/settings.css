@@ -276,12 +276,8 @@
   }
 }
 
-.detail-header,
-.modal-head,
-.drawer-head {
-  min-height: 48px;
-}
 .detail-header {
+  min-height: 48px;
   display: flex;
   align-items: center;
   flex: none;
@@ -421,9 +417,6 @@
     background: var(--field);
     box-shadow: inset 0 0 0 1px var(--field-line);
     cursor: text;
-    &:focus-within {
-      box-shadow: inset 0 0 0 1px var(--field-ring);
-    }
     input {
       flex: 1;
       opacity: 1;
@@ -704,11 +697,6 @@ details.group {
     cursor: grabbing;
     scale: 1.12;
   }
-  &:has(:focus-visible) {
-    box-shadow:
-      0 0 0 3px var(--surface-3),
-      0 0 0 5px var(--ring);
-  }
 }
 .effort-tick {
   translate: -50% 0;
@@ -768,14 +756,9 @@ details.group {
     color: var(--ink-3);
     cursor: default;
     list-style: "";
-    outline: none;
     transition: color var(--dur-1) var(--ease);
     &::-webkit-details-marker {
       display: none;
-    }
-    &:focus-visible {
-      outline: 2px solid var(--primary);
-      outline-offset: 2px;
     }
   }
   .compat-chevron {
@@ -931,9 +914,6 @@ details.group {
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
-  &:focus-within {
-    box-shadow: var(--shadow-composer-focus);
-  }
   &.conflict {
     box-shadow: inset 0 0 0 1px var(--warn);
   }
@@ -1004,17 +984,12 @@ details.group {
   padding: var(--space-2) var(--space-4) var(--space-3);
 }
 .hat-tool-input {
-  width: 100%;
-  min-height: var(--control);
-  max-height: 8rem;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius);
-  color: var(--ink);
-  font-size: var(--text-field);
-  line-height: var(--leading-body);
-  field-sizing: content;
-  resize: none;
+  padding-inline: var(--space-2);
+  &:is(textarea) {
+    max-height: 8rem;
+    padding-block: calc((var(--control-lg) - 1lh) / 2); /* one line of it is as tall as the name beside it */
+    line-height: var(--leading-body);
+  }
   &.invalid {
     box-shadow: inset 0 0 0 1px var(--warn);
   }
@@ -1297,10 +1272,6 @@ details.group {
     background var(--dur-1) var(--ease),
     box-shadow var(--dur-1) var(--ease),
     transform var(--dur-1) var(--ease);
-  &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   &:active {
     background: var(--ghost-active);
     transform: scale(0.985);

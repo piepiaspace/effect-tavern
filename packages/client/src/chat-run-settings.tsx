@@ -17,7 +17,7 @@ import { AUTHOR, followOn, roleOf } from "./agents.ts"
 import { effortHere, entryOf, roleOfChat } from "./chat-connection.ts"
 import { chatSettings } from "./chat-settings.ts"
 import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
-import { DialogFoot, dialogHandle, Drawer, Menu, Modal, Segment } from "./controls.tsx"
+import { DialogFoot, dialogHandle, Drawer, Menu, Modal, Segment, TextArea } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
 import { agents, hats, nameTable, packs, providers } from "./library.ts"
@@ -129,7 +129,8 @@ const TextSetting = (props: {
         <Show when={props.lines}>
           <span class="px-4 text-caption text-ink-3">{t("chat.set.perLine")}</span>
         </Show>
-        <textarea
+        <TextArea
+          bare
           class="well-full"
           rows={5}
           aria-label={props.label}

@@ -6,8 +6,7 @@ import { tokens } from "@effect-tavern/provider/src/tokens.ts"
 import type { InstructionProjection, ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { facesOf, KNOWLEDGE, type KnowledgeMode, withAdditions, withKnowledge, WORKS, worksOf } from "./agents.ts"
-import { autosize } from "./autosize.ts"
-import { dialogHandle, Manuscript, Menu, Modal } from "./controls.tsx"
+import { dialogHandle, Manuscript, Menu, Modal, TextArea } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import { Expand, Read } from "./icons.tsx"
 import { notify } from "./toast.tsx"
@@ -167,12 +166,12 @@ export const AgentPrompt = (props: { role: ResolvedAgent }) => {
               <Expand />
             </Tip>
           </div>
-          <textarea
-            class="field agent-yours"
+          <TextArea
+            fit
+            class="agent-yours"
             rows={4}
             aria-label={t("agents.part.additions")}
             value={yours.text()}
-            ref={autosize(yours.text)}
             onInput={yours.onInput}
             onChange={yours.onChange}
             onBlur={yours.onBlur}

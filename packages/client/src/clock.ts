@@ -1,7 +1,11 @@
-// A moment as the settings and checkpoints write it: the time alone today, the date before it on any other day.
+// Times as the pages write them.
 const pad2 = (n: number) => String(n).padStart(2, "0")
 
-/** `timestamp` in seconds or milliseconds. */
+/** How far a sound is in, or how long it is: minutes and seconds. */
+export const playTime = (seconds: number): string => `${Math.floor(seconds / 60)}:${pad2(Math.floor(seconds % 60))}`
+
+/** A moment as the settings and checkpoints write it: the time alone today, the date before it on any other day.
+ *  `timestamp` in seconds or milliseconds. */
 export const formatTime = (timestamp: number): string => {
   const ms = timestamp < 1e12 ? timestamp * 1000 : timestamp
   const d = new Date(ms)

@@ -4,8 +4,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import type { JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
-import { Menu, type Option, Switch } from "./controls.tsx"
+import { Menu, type Option, Switch, TextArea, TextInput } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Edit } from "./icons.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
@@ -136,11 +135,9 @@ const GroupName = (props: { name: string; onRename: (next: string) => void }) =>
       <PopoverTrigger class="icon sm prompt-group-edit" aria-label={t("prompts.editGroup", { name: props.name })}>
         <Edit aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent class="prompt-group-pop" align="end" sideOffset={6} collisionPadding={12}>
+      <PopoverContent class="prompt-group-pop row" align="end" sideOffset={6} collisionPadding={12}>
         <PopoverTitle class="sr-only">{t("prompts.editGroup", { name: props.name })}</PopoverTitle>
-        <input
-          type="text"
-          class="prompt-group-input"
+        <TextInput
           enterkeyhint="done"
           aria-label={t("prompts.groupName")}
           value={draft()}
@@ -151,7 +148,7 @@ const GroupName = (props: { name: string; onRename: (next: string) => void }) =>
             finish(draft().trim() || props.name)
           }}
         />
-        <button type="button" class="btn sm" onClick={() => finish("")}>
+        <button type="button" class="btn" onClick={() => finish("")}>
           {t("prompts.ungroup")}
         </button>
       </PopoverContent>
@@ -203,10 +200,11 @@ export const TextField = (props: {
 }) => (
   <label class="prompt-field">
     <span class="prompt-field-label">{props.label}</span>
-    <textarea
+    <TextArea
+      bare
+      fit
       class="prompt-field-text"
       rows="1"
-      ref={autosize(() => props.value)}
       placeholder={t("prompts.unwritten")}
       aria-label={props.label}
       value={props.value}
@@ -281,8 +279,8 @@ export const GroupField = (props: {
     >
       <label class="prompt-field">
         <span class="prompt-field-label">{t("prompts.group")}</span>
-        <input
-          type="text"
+        <TextInput
+          bare
           class="prompt-field-text"
           enterkeyhint="done"
           placeholder={t("prompts.groupName")}

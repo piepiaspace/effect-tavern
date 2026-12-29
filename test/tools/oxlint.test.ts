@@ -35,12 +35,17 @@ const BARE_TOOLBAR = "no-bare-toolbar-text"
 const NO_ENV = "no-env-outside-config"
 const UI_MONO = "no-ui-mono"
 const HAIRLINE = "no-hairline-divider"
+const ARROW = "no-button-guidance-arrow"
+const SLOP = "no-ui-slop"
 const KEPT = "no-kept-translation"
-const cases: { name: string; code: string; rule: string; caught: boolean; ext?: string }[] = []
-const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>, ext = "ts") => {
+const cases: { name: string; code: string; rule: string; caught: boolean; ext?: string; file?: string }[] = []
+/** `file`: the case's own name, for a rule that lets named files through. */
+const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>, ext = "ts", file?: string) => {
   for (const [form, code] of Object.entries(codes))
-    cases.push({ name: `${rule} ${caught ? "catches" : "allows"} ${what}: ${form}`, code, rule, caught, ext })
+    cases.push({ name: `${rule} ${caught ? "catches" : "allows"} ${what}: ${form}`, code, rule, caught, ext, file })
 }
+/** The one file the raw-field cases let through (`allow`, as vite.config.ts lists the composers). */
+const FIELD_FILE = "fields.tsx"
 add(SLEEP, true, "Bun.sleep", forms("await Bun.sleep(500)"))
 add(SLEEP, true, "setTimeout", forms("await new Promise((r) => setTimeout(r, 500))"))
 add(SLEEP, true, "elsewhere", {
@@ -75,6 +80,11 @@ add(
     dialog: "export const A = () => <dialog />",
     popover: 'export const A = () => <div popover="auto" />',
     checkbox: 'export const A = () => <input type="checkbox" />',
+    "text input": 'export const A = () => <input type="text" />',
+    "input of no type": 'export const A = () => <input class="field" />',
+    "input of a type known only at run time": "export const A = (p) => <input type={p.type} />",
+    "spread input": "export const A = (p) => <input {...p} />",
+    textarea: "export const A = () => <textarea rows={2} />",
   },
   "tsx",
 )
@@ -83,11 +93,96 @@ add(
   false,
   "other elements",
   {
-    "text input": 'export const A = () => <input type="text" />',
+    "file input": 'export const A = () => <input type="file" hidden />',
+    "file input, in braces": 'export const A = () => <input type={"file"} hidden />',
     "custom Select": "export const A = () => <Select />",
+    TextInput: 'export const A = () => <TextInput type="url" />',
+    "bare TextInput in its box": 'export const A = () => <div class="input-box"><TextInput bare /></div>',
+    TextArea: 'export const A = () => <TextArea value="" />',
   },
   "tsx",
 )
+add(
+  RAW_HTML,
+  false,
+  "a named field's own elements",
+  { "input and textarea": "export const A = () => <><input /><textarea /></>" },
+  "tsx",
+  FIELD_FILE,
+)
+add(
+  RAW_HTML,
+  true,
+  "what is no field, in a named file too",
+  {
+    checkbox: 'export const A = () => <input type="checkbox" />',
+    select: "export const A = () => <select />",
+  },
+  "tsx",
+  FIELD_FILE,
+)
+add(
+  ARROW,
+  true,
+  "a guidance arrow in a text button",
+  {
+    child: 'export const A = () => <button class="btn">Open <Next /></button>',
+    Button: 'export const A = () => <Button class="btn sm ghost"><Back /> Back</Button>',
+    nested: 'export const A = () => <button class="btn"><span>Go <Jump /></span></button>',
+    "in a Show": 'export const A = (p) => <button class="btn">Go <Show when={p.on}><Change /></Show></button>',
+    "in a fallback":
+      'export const A = (p) => <button class="btn"><Show when={p.on} fallback={<Next />}>Go</Show></button>',
+    "in a condition": 'export const A = (p) => <button class="btn">Go {p.on ? <Next /> : null}</button>',
+    "behind &&": 'export const A = (p) => <button class="btn">Go {p.on && <Next />}</button>',
+    "in a callback": 'export const A = (p) => <button class="btn"><Show when={p.on}>{(x) => <Next />}</Show></button>',
+    "array binding": 'export const A = (p) => <button class={["btn", p.class]}>Go <Next /></button>',
+    "object binding": "export const A = (p) => <button class={{ btn: true, on: p.on }}>Go <Next /></button>",
+  },
+  "tsx",
+)
+add(
+  ARROW,
+  false,
+  "arrows that are the control, or lead a row",
+  {
+    "icon key": 'export const A = () => <button class="icon" aria-label="Back"><Back /></button>',
+    "drill-down row": 'export const A = () => <button class="p-row">Models <Next /></button>',
+    "disclosure head": "export const A = () => <summary>More <Next /></summary>",
+    "another icon in a text button": 'export const A = () => <button class="btn"><Plus /> Add</button>',
+    "a class that only starts so": 'export const A = () => <button class="btn-join">Go <Next /></button>',
+    "beside the button": 'export const A = () => <div><button class="btn">Go</button><Next /></div>',
+  },
+  "tsx",
+)
+add(
+  SLOP,
+  true,
+  "the hand cursor and zero-padded indices",
+  {
+    "cursor-pointer": 'export const A = () => <div class="flex cursor-pointer" />',
+    className: 'export const A = () => <div className="cursor-pointer" />',
+    "under a variant": 'export const A = () => <div class="hover:cursor-pointer" />',
+    "array binding": 'export const A = (p) => <div class={["row", p.on && "cursor-pointer"]} />',
+    style: 'export const A = () => <div style={{ cursor: "pointer" }} />',
+    "padded index": 'export const A = (p) => <span>{String(p.i + 1).padStart(2, "0")}</span>',
+  },
+  "tsx",
+)
+add(
+  SLOP,
+  false,
+  "other cursors and other padding",
+  {
+    "cursor-default": 'export const A = () => <div class="cursor-default" />',
+    "style of another cursor": 'export const A = () => <div style={{ cursor: "grab" }} />',
+    "a readout's width": 'export const A = (p) => <span>{p.angle.toFixed(1).padStart(5, "0")}</span>',
+    "padded by spaces": 'export const A = (p) => <pre>{p.n.padStart(2, " ")}</pre>',
+  },
+  "tsx",
+)
+add(SLOP, false, "a clock's digits, outside the pages", {
+  "in a .ts": 'export const pad = (n: number) => String(n).padStart(2, "0")',
+})
 add(
   UI_MONO,
   true,
@@ -201,19 +296,22 @@ beforeAll(() => {
     rules: {
       [`tavern/${SLEEP}`]: "error",
       [`tavern/${WEAK}`]: "error",
-      [`tavern/${RAW_HTML}`]: "error",
+      [`tavern/${RAW_HTML}`]: ["error", { allow: [FIELD_FILE] }],
       [`tavern/${BARE_TOOLBAR}`]: "error",
       [`tavern/${NO_ENV}`]: "error",
       [`tavern/${UI_MONO}`]: "error",
       [`tavern/${HAIRLINE}`]: "error",
+      [`tavern/${ARROW}`]: "error",
+      [`tavern/${SLOP}`]: "error",
       [`tavern/${KEPT}`]: "error",
     },
   }
-  mkdirSync(join(dir, "cases"))
   writeFileSync(join(dir, "oxlint.json"), JSON.stringify(config))
-  cases.forEach(({ code, ext }, i) =>
-    writeFileSync(join(dir, "cases", `${i}.${ext ?? "ts"}`), (ext === "tsx" ? "" : head) + code + "\n"),
-  )
+  cases.forEach(({ code, ext, file }, i) => {
+    const at = join(dir, "cases", String(i))
+    mkdirSync(at, { recursive: true })
+    writeFileSync(join(at, file ?? `case.${ext ?? "ts"}`), (ext === "tsx" ? "" : head) + code + "\n")
+  })
   const ran = Bun.spawnSync(["vp", "lint", "-c", join(dir, "oxlint.json"), "--format", "json", join(dir, "cases")], {
     cwd: resolve(import.meta.dirname, "../.."),
   })
@@ -221,7 +319,7 @@ beforeAll(() => {
   const { diagnostics } = JSON.parse(out.slice(out.indexOf("{"))) as {
     diagnostics: { code: string; filename: string }[]
   }
-  found = new Set(diagnostics.map((d) => `${/(\d+)\.tsx?$/.exec(d.filename)?.[1]} ${d.code}`))
+  found = new Set(diagnostics.map((d) => `${/(\d+)[\\/][^\\/]+$/.exec(d.filename)?.[1]} ${d.code}`))
 })
 afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true })

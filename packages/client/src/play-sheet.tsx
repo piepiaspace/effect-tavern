@@ -142,7 +142,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               {(p) => (
                 <div class="play-portrait flex items-center gap-2 min-w-0 p-1 rounded-card bg-alpha-1">
                   <MediaFrame
-                    class="play-portrait-frame flex-none size-[44px] aspect-square rounded-base bg-surface-2 [&>.media-img]:object-[50%_20%] [&>.media-fallback]:p-1 [&>.media-fallback]:text-caption [&>.media-fallback]:leading-tight"
+                    class="play-portrait-frame flex-none size-12 aspect-square rounded-base bg-surface-2 [&>.media-img]:object-[50%_20%] [&>.media-fallback]:p-1 [&>.media-fallback]:text-caption [&>.media-fallback]:leading-tight"
                     src={p().url}
                     focus={p().focus}
                     aspect={p().aspect}

@@ -12,7 +12,7 @@ import { PackImport, slotNotice } from "./pack-transfer.tsx"
 import { Notice, type PackNotice } from "./pack-workbench.tsx"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
-import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
+import { ask, blurField, Name, newId, TextInput, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
 import { packs, type Pack } from "./library.ts"
@@ -252,7 +252,8 @@ export const Packs = (props: Pane) => {
                           return (
                             <label class="name-chip">
                               <span class="hole-key">{`{{${k()}}}`}</span>
-                              <input
+                              <TextInput
+                                bare
                                 enterkeyhint="done"
                                 value={value.text()}
                                 placeholder={t("packs.defaultValue")}

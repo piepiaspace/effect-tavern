@@ -60,12 +60,7 @@
     width: auto;
   }
   .openings {
-    outline: none;
-    &:focus-visible {
-      outline: 2px solid transparent;
-      box-shadow: 0 0 0 2px var(--line-strong);
-      border-radius: var(--radius);
-    }
+    border-radius: var(--radius);
     .version {
       background: var(--surface-2);
       box-shadow: var(--shadow-1);

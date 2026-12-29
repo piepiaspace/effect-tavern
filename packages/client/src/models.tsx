@@ -9,7 +9,7 @@ import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { read } from "./bridge.ts"
-import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, dialogHandle } from "./controls.tsx"
+import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, TextInput, dialogHandle } from "./controls.tsx"
 import {
   capOf,
   FORMATS,
@@ -301,8 +301,8 @@ const TokenField = (props: {
           </For>
         </div>
       </div>
-      <input
-        class="field tabular-nums"
+      <TextInput
+        class="tabular-nums"
         type="number"
         inputmode="numeric"
         min={props.min}
@@ -351,9 +351,7 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
             <span class="label">
               {t("models.modelId")} <span class="text-danger">*</span>
             </span>
-            <input
-              class="field"
-              type="text"
+            <TextInput
               autocapitalize="none"
               autocorrect="off"
               spellcheck="false"

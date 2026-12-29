@@ -56,7 +56,7 @@ import { activeOf, focus, focusCard, page, tabs } from "./tab-state.ts"
 import { InstallKeys } from "./install-keys.tsx"
 import { Mark } from "./mark.tsx"
 import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
-import { SearchField } from "./controls.tsx"
+import { SearchField, TextInput } from "./controls.tsx"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { writingLine } from "./pack.ts"
 import { cardFile, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
@@ -545,8 +545,8 @@ export const Sidebar = (props: {
                   sideOffset={4}
                 >
                   <div class="input-box sm">
-                    <input
-                      type="text"
+                    <TextInput
+                      bare
                       ref={(el) => (tagBox = el)}
                       disabled={words().length >= MAX_TAGS}
                       placeholder={t("side.addTag")}

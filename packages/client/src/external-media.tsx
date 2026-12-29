@@ -3,12 +3,11 @@
 import { Button } from "@ui-sdk/solid/button"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { playTime } from "./clock.ts"
 import { type ExternalMedia as Media, externalMedia, externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
 import { Pause, Play } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
-
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`
 
 const AudioLine = (props: { src: string; label: string }) => {
   let el: HTMLAudioElement | undefined
@@ -55,7 +54,7 @@ const AudioLine = (props: { src: string; label: string }) => {
           largeStep={5}
           value={Math.min(at(), length() || 1)}
           disabled={!length()}
-          format={clock}
+          format={playTime}
           onValueChange={(value) => {
             const next = typeof value === "number" ? value : (value[0] ?? 0)
             setAt(next)
@@ -66,14 +65,14 @@ const AudioLine = (props: { src: string; label: string }) => {
             <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
               <SliderIndicator class="rounded-pill bg-ink-2" />
               <SliderThumb
-                class="size-3 rounded-pill bg-ink [&:has(:focus-visible)]:shadow-[0_0_0_3px_var(--ring)]"
+                class="size-3 rounded-pill bg-ink"
                 aria-label={`${t("externalMcp.seek")} · ${props.label}`}
               />
             </SliderTrack>
           </SliderControl>
         </Slider>
         <span class="shrink-0 text-caption text-ink-3 tabular-nums">
-          {length() ? `${clock(at())} / ${clock(length())}` : clock(at())}
+          {length() ? `${playTime(at())} / ${playTime(length())}` : playTime(at())}
         </span>
       </Show>
     </div>

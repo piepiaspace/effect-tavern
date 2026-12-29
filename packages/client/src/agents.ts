@@ -119,12 +119,6 @@ export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
   )
   return steps.length ? Math.max(...steps) : undefined
 }
-/** The same over the packs that are on: what the role may send as it stands. */
-export const roleSteps = (r: ResolvedAgent): number | undefined =>
-  r.definition.capabilities
-    .filter((p) => packOn(r, p))
-    .map((p) => packSteps(r, p))
-    .reduce((a, b) => (a === undefined || (b !== undefined && b > a) ? b : a), undefined)
 const tells = (r: ResolvedAgent, kind: "hat" | "additions") =>
   Object.values(r.definition.works).some((w) => w.prompt.parts.some((p) => p.kind === kind))
 /** Which settings a role has. One it has no use for is not drawn. */

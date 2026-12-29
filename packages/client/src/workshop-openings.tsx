@@ -9,7 +9,7 @@ import {
   CarouselPrevious,
   CarouselViewport,
 } from "@ui-sdk/solid/carousel"
-import { type DialogHandle, Field, Manuscript, Modal, SearchField } from "./controls.tsx"
+import { type DialogHandle, Field, Manuscript, Modal, SearchField, TextInput } from "./controls.tsx"
 import { WorkshopRow } from "./workshop-fields.tsx"
 import { t } from "./i18n.ts"
 import { Next, Plus, Prev } from "./icons.tsx"
@@ -237,7 +237,8 @@ export const OpeningEditor = (props: {
       heading={
         <Show when={props.opening}>
           {(o) => (
-            <input
+            <TextInput
+              bare
               class="modal-title-input"
               enterkeyhint="done"
               value={o().title}

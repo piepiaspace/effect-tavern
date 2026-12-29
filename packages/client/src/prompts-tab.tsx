@@ -18,8 +18,7 @@ import {
   snapshot,
   untrack,
 } from "solid-js"
-import { autosize } from "./autosize.ts"
-import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, blurField, dialogHandle, newId, type Option, Segment, Switch, TextArea, TextInput } from "./controls.tsx"
 import { Code } from "./code.tsx"
 import { t, type Words, words } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
@@ -742,7 +741,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       />
                     </Show>
 
-                    <div class="flex items-center gap-2 min-h-[46px] ms-auto min-[72rem]:gap-3">
+                    <div class="flex items-center gap-2 min-h-12 ms-auto min-[72rem]:gap-3">
                       <Show when={showAdvanced()}>
                         <Popover>
                           <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
@@ -906,8 +905,8 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   >
                     <div class={C.canvasIn}>
                       <div class="flex flex-col flex-none">
-                        <input
-                          type="text"
+                        <TextInput
+                          bare
                           class={C.titleIn}
                           enterkeyhint="done"
                           placeholder={t("prompts.titlePlaceholder")}
@@ -1113,11 +1112,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         <Show
                           when={activeSection()}
                           fallback={
-                            <textarea
+                            <TextArea
+                              bare
+                              fit
                               class={C.editor}
-                              ref={autosize(() =>
-                                multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body,
-                              )}
                               placeholder={
                                 hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
                               }
@@ -1152,8 +1150,8 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           {(sec) => (
                             <>
                               <div class="flex items-center flex-none gap-2 pb-2">
-                                <input
-                                  type="text"
+                                <TextInput
+                                  bare
                                   class={C.secTitle}
                                   enterkeyhint="done"
                                   placeholder={t("packs.sectionTitle")}
@@ -1188,9 +1186,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   <Trash aria-hidden="true" />
                                 </button>
                               </div>
-                              <textarea
+                              <TextArea
+                                bare
+                                fit
                                 class={C.editor}
-                                ref={autosize(() => sec().body)}
                                 placeholder={t("packs.sectionBody")}
                                 aria-label={t("packs.sectionBody")}
                                 value={sec().body}

@@ -9,7 +9,6 @@ import arrowDown from "kubai-icons/line/icons/arrow-down"
 import arrowLeft from "kubai-icons/line/icons/arrow-left"
 import arrowRight from "kubai-icons/line/icons/arrow-right"
 import arrowUp from "kubai-icons/line/icons/arrow-up"
-import arrowUpRight from "kubai-icons/line/icons/arrow-up-right"
 import bot from "kubai-icons/line/icons/bot"
 import bookOpen from "kubai-icons/line/icons/book-open"
 import braces from "kubai-icons/line/icons/braces"
@@ -233,7 +232,6 @@ export const Key = /* @__PURE__ */ make(key)
 export const Lightning = /* @__PURE__ */ make(zap)
 export const Import = /* @__PURE__ */ make(download) // into the tavern
 export const Export = /* @__PURE__ */ make(upload) // out of the tavern
-export const Jump = /* @__PURE__ */ make(arrowUpRight)
 export const Star = /* @__PURE__ */ make(star) // a story the player keeps first
 export const StarFill = /* @__PURE__ */ make(star, "fill")
 export const Play = /* @__PURE__ */ make(play)

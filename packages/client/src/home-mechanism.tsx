@@ -406,7 +406,7 @@ export const HomeMechanism = (props: {
     if (shouldRun()) props.sound.iris(over)
   }
 
-  const counterText = () => `${String(props.index + 1).padStart(2, "0")}/${String(props.total).padStart(2, "0")}`
+  const counterText = () => `${props.index + 1}/${props.total}`
 
   return (
     <div

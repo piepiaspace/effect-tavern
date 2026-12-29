@@ -44,7 +44,7 @@ const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {
       <Show when={refs().length === 1 && refs()[0]}>
         {(only) => (
           <Button
-            class="btn xs tabular-nums"
+            class="btn sm tabular-nums"
             aria-label={t("notes.fromTurn", { key: props.noteKey, n: only().n })}
             onClick={() => open({ inspect: only().id })}
           >
@@ -54,7 +54,7 @@ const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {
       </Show>
       <Show when={refs().length > 1}>
         <Popover>
-          <PopoverTrigger class="btn xs tabular-nums" aria-label={t("notes.fromTurns", { key: props.noteKey })}>
+          <PopoverTrigger class="btn sm tabular-nums" aria-label={t("notes.fromTurns", { key: props.noteKey })}>
             <span>{t("notes.turnsRange", { range: formatTurnRanges(refs().map((r) => r.n)) })}</span>
             <Caret class="size-3 text-ink-3" aria-hidden="true" />
           </PopoverTrigger>
@@ -247,7 +247,7 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
       <Show when={text().before}>
         {(before) => (
           <Collapsible>
-            <CollapsibleTrigger class="btn xs ghost" aria-label={t("notes.beforeOf", { key: props.note.key })}>
+            <CollapsibleTrigger class="btn sm ghost" aria-label={t("notes.beforeOf", { key: props.note.key })}>
               {t("notes.before")}
               <Caret class={CARET} aria-hidden="true" />
             </CollapsibleTrigger>
@@ -265,10 +265,10 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
             id={props.id}
             of={{ key: props.note.key, summary: props.note.summary, body: text().body }}
             name={t("notes.editNamed", { key: props.note.key })}
-            class="btn xs ghost"
+            class="btn sm ghost"
           />
           <Button
-            class="btn xs ghost"
+            class="btn sm ghost"
             disabled={busy()}
             aria-label={t("notes.archiveNamed", { key: props.note.key })}
             onClick={archive}

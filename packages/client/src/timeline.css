@@ -73,12 +73,10 @@
       color var(--dur-1) var(--ease);
     &[data-lit] {
       color: var(--ink-2);
-      font-weight: 600;
     }
     &[data-active] {
       color: var(--ink);
       background: var(--alpha-2);
-      font-weight: 600;
     }
     &[data-head]::before {
       content: "";
@@ -125,8 +123,8 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-1);
-    height: 30px;
-    min-width: 30px;
+    height: var(--control);
+    min-width: var(--control);
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
     color: var(--ink-2);

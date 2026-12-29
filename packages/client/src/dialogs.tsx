@@ -52,7 +52,7 @@ const sheetBody = "flex-1 min-h-0 flex flex-col gap-3 pt-1 px-4 pb-[calc(var(--s
 const sheetEmpty =
   "my-1 p-4 rounded-card bg-alpha-1 flex flex-col items-center gap-2 text-center text-ink-3 text-footnote"
 const pickerItem =
-  "tile group flex-none grid grid-cols-[minmax(0,1fr)_auto] gap-y-half gap-x-2 items-center w-full min-h-[40px] py-2 px-3 border-0 text-inherit [font:inherit] text-left focus-visible:shadow-[var(--shadow-1),inset_0_0_0_1px_var(--line-strong)] focus-visible:outline-[length:var(--hairline)] focus-visible:outline-solid focus-visible:outline-transparent"
+  "tile group flex-none grid grid-cols-[1fr_auto] gap-y-half gap-x-2 items-center w-full min-h-10 py-2 px-3 text-left"
 const pickerName =
   "name min-w-0 truncate font-normal group-data-[selected]:font-medium group-data-[selected]:text-primary"
 const pickerCheck =
