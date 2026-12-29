@@ -891,11 +891,19 @@ type Page = {
 }
 /** What a fixture asks the browser to do as a person would (`POST /__input`): a real left click at a point of the
  *  page, which reaches whatever document is under it (a card view's sandboxed frame included), a key pressed where the
- *  focus is, the window resized, or files carried over the page from outside it as the system's file manager does: the
- *  names are `files`' keys and their bytes base64, and the browser itself says what each one's type is. */
+ *  focus is, the wheel turned over a point (a `WheelEvent` made in the page scrolls nothing), the window resized, or
+ *  files carried over the page from outside it as the system's file manager does: the names are `files`' keys and their
+ *  bytes base64, and the browser itself says what each one's type is. */
 export type InputCommand =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
   | { readonly kind: "key"; readonly key: keyof typeof KEYS }
+  | {
+      readonly kind: "wheel"
+      readonly x: number
+      readonly y: number
+      readonly deltaX?: number
+      readonly deltaY?: number
+    }
   | { readonly kind: "size"; readonly width: number; readonly height: number }
   | {
       readonly kind: "drag"
@@ -1048,6 +1056,11 @@ async function openPage(
       if (cmd.kind === "key") {
         for (const type of ["keyDown", "keyUp"])
           await cdp("Input.dispatchKeyEvent", { type, key: cmd.key, ...KEYS[cmd.key] }, sessionId)
+        return
+      }
+      if (cmd.kind === "wheel") {
+        const { x, y, deltaX = 0, deltaY = 0 } = cmd
+        await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY }, sessionId)
         return
       }
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])

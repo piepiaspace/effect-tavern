@@ -476,9 +476,12 @@ p.warn {
   resize: none;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
+  /* what is around it scrolls, and takes the wheel turned over the words */
   &.fit {
     flex: none;
     field-sizing: content;
+    overflow: hidden;
+    overscroll-behavior: auto;
   }
   &:disabled {
     color: var(--ink-3);

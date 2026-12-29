@@ -185,6 +185,7 @@ export const ChatPage = () => {
   let el: HTMLElement | undefined
   companionLayer(() => el)
   const beside = () => chatPlace() !== "stage"
+  const closed = () => (beside() ? !companionOpen() : activeOf(strip()).page !== "chat")
   return (
     <>
       <Show when={chatPlace() === "drawer"}>
@@ -199,7 +200,8 @@ export const ChatPage = () => {
         tabindex={beside() ? -1 : undefined}
         data-place={chatPlace()}
         data-mode={mode()}
-        inert={beside() ? !companionOpen() : activeOf(strip()).page !== "chat"}
+        data-closed={closed() ? "" : undefined}
+        inert={closed()}
       >
         <div class="chat-main">
           <header class="chat-head">

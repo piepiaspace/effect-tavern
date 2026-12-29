@@ -7,6 +7,7 @@
 import { render } from "@solidjs/web"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { flush } from "solid-js"
 import { App } from "../src/App.tsx"
 import { registry } from "../src/atom.ts"
 import { openImportCard } from "../src/cards.tsx"
@@ -465,6 +466,83 @@ runBrowserFixture(async ({ check, post }) => {
     `the seam between them is stepped from the keyboard: ${box("#chat-page").width}`,
   )
   check(tab().page === "manuscript" && registry.get(held)?.id === talk, "the card keeps the stage, the talk goes on")
+
+  // ── a dialog over the workshop holds the conversation where it stands; only a closed one is out of sight
+  const pageWidth = () => document.documentElement.scrollWidth
+  const seen = () => {
+    const { visibility, opacity } = getComputedStyle(place())
+    return place().checkVisibility() && visibility === "visible" && opacity === "1"
+  }
+  const standing = () =>
+    `inert ${place().inert}, seen ${seen()}, left ${box("#chat-page").left}, page ${pageWidth()} in ${innerWidth}`
+  const { left } = box("#chat-page")
+  const inPlace = () => seen() && box("#chat-page").left === left && pageWidth() <= innerWidth
+  const away = () => place().inert && place().hasAttribute("data-closed") && !seen() && pageWidth() <= innerWidth
+  const dialog = () => one('[role="dialog"].modal')
+  const opened = async (row: string) => {
+    one(row)!.click()
+    check(await until(dialog), `${row} opens its dialog`)
+    await quiet()
+  }
+  const shut = async () => {
+    await input({ kind: "key", key: "Escape" })
+    check(await until(() => !dialog()), "Escape closes the dialog")
+    await quiet()
+  }
+  const toTab = async (name: string) => {
+    keyed(name, ".wtabs")!.click()
+    await quiet()
+  }
+  const OPENING = ".workshop-opening-row .workshop-open"
+  await opened(OPENING)
+  check(
+    place().inert && inPlace(),
+    `under an opening the talk stays in sight, out of reach: ${standing()}, was ${left}`,
+  )
+  const words = one<HTMLTextAreaElement>("#workshop-opening-text")!
+  const writing = one(".workshop-writing")!
+  type(words, `${words.value}\n\n`.repeat(4))
+  await quiet()
+  check(
+    writing.scrollHeight > writing.clientHeight && writing.scrollTop === 0,
+    `the opening is longer than its dialog: ${writing.scrollHeight} in ${writing.clientHeight}`,
+  )
+  // the middle of what shows of the words
+  const [text, room] = [words.getBoundingClientRect(), writing.getBoundingClientRect()]
+  const at = { x: text.left + text.width / 2, y: (text.top + Math.min(text.bottom, room.bottom)) / 2 }
+  check(document.elementFromPoint(at.x, at.y) === words, "the pointer is over the words")
+  await input({ kind: "wheel", ...at, deltaY: 120 })
+  check(await until(() => writing.scrollTop > 0), "the wheel turned over the words scrolls the dialog")
+  await shut()
+  check(!place().inert && inPlace(), `the dialog closed, the talk is in reach again: ${standing()}`)
+  await toTab(t("prompts.tab"))
+  await opened(".prompt-row")
+  check(place().inert && inPlace(), `the same under a prompt: ${standing()}, was ${left}`)
+  await shut()
+  check(!place().inert && inPlace(), `and after it: ${standing()}`)
+  await toTab(t("workshop.tabCard"))
+  key().click()
+  await quiet()
+  check(away(), `closed, the talk is out of sight: ${standing()}`)
+  await opened(OPENING)
+  check(away(), `a dialog does not bring it back: ${standing()}`)
+  await shut()
+  check(away(), `nor does closing one: ${standing()}`)
+  // held at the first frame of its way in, where it stands past the window's edge
+  key().click()
+  flush()
+  const entry = place().getAnimations()
+  for (const a of entry) {
+    a.pause()
+    a.currentTime = 0
+  }
+  check(
+    box("#chat-page").right > innerWidth && pageWidth() <= innerWidth,
+    `on its way in it widens no page: ${box("#chat-page").right}, ${standing()}`,
+  )
+  for (const a of entry) a.finish()
+  await quiet()
+  check(!place().inert && inPlace(), `and it stands where it did: ${standing()}`)
 
   // ── a line sent beside the card goes after the card's own unsaved words; a draft opens on the stage
   await script({
