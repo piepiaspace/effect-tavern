@@ -155,7 +155,6 @@ export const PackToolbar = <F extends string>(props: {
   onQuery: (q: string) => void
   searchPlaceholder: string
   searchLabel: string
-  addLabel?: string
   addDisabled?: boolean
   onAdd: () => void
   transfer?: JSX.Element
@@ -190,7 +189,7 @@ export const PackToolbar = <F extends string>(props: {
         <div class="inline-flex items-center flex-none gap-2 max-[44rem]:ml-auto">
           <Button class="btn flex-none" disabled={props.addDisabled} onClick={props.onAdd}>
             <Plus aria-hidden="true" />
-            <span>{props.addLabel ?? t("common.add")}</span>
+            <span>{t("common.add")}</span>
           </Button>
           {props.transfer}
         </div>
@@ -210,7 +209,6 @@ export const PackDirectory = <F extends string>(props: {
   onQuery: (q: string) => void
   searchPlaceholder?: string
   searchLabel?: string
-  addLabel?: string
   onAdd: () => void
   transfer?: JSX.Element
   notice: PackNotice | null
@@ -232,7 +230,6 @@ export const PackDirectory = <F extends string>(props: {
       onQuery={props.onQuery}
       searchPlaceholder={props.searchPlaceholder ?? t("writing.searchEntries")}
       searchLabel={props.searchLabel ?? t("writing.searchEntries")}
-      addLabel={props.addLabel}
       onAdd={props.onAdd}
       transfer={props.transfer}
     />

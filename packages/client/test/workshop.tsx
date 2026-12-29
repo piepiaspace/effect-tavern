@@ -933,7 +933,7 @@ const run = async () => {
   check(showsOnly({ when: gatedAside.when }), `a conditional output shows what it waits for: ${sources().join()}`)
   check(!kinds() && key(t("common.delete"), dialog()), "a conditional output keeps its kind and can be deleted")
   await act({ ref: t("common.cancel"), action: "press" })
-  await press(t("packs.addTheater"))
+  await press(t("common.add"))
   check(kinds(), "a new output picks its kind")
   await act(
     { ref: t("packs.kind"), action: "setValue", args: [t("writing.kindComposer")] },

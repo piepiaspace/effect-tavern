@@ -219,7 +219,6 @@ export const ProductsTab = (props: ProductsTabProps) => {
         counts={counts()}
         query={query()}
         onQuery={setQuery}
-        addLabel={props.source === "card" ? t("packs.addTheater") : undefined}
         onAdd={openNew}
         transfer={
           <Show when={props.source === "pack" ? props : undefined}>
