@@ -2,8 +2,8 @@
 
 .polish-more-btn {
   flex: none;
-  width: var(--control);
-  height: var(--control);
+  width: var(--control-lg);
+  height: var(--control-lg);
   color: var(--ink-2);
 }
 .polish-lex-grid {
@@ -41,7 +41,7 @@
   color: var(--ink);
   transition:
     background var(--dur-2) var(--ease),
-    box-shadow var(--dur-3) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
     opacity var(--dur-2) var(--ease);
   &:active {
     background: var(--surface-3);
@@ -51,11 +51,6 @@
   }
 }
 
-.polish-modal-form .mfield label {
-  font-size: var(--text-caption);
-  font-weight: 550;
-  color: var(--ink-2);
-}
 .polish-test-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -112,7 +107,9 @@
 @media (hover: hover) and (pointer: fine) {
   .polish-row:hover {
     background: var(--surface-3);
-    box-shadow: var(--shadow-2);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
   }
   .polish-test-trigger:hover {
     color: var(--ink);

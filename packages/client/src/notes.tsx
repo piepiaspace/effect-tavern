@@ -9,9 +9,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
-import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { ask, DialogFoot, dialogHandle, Modal } from "./controls.tsx"
+import { ask, DialogFoot, dialogHandle, Field, Modal, TextArea, TextInput } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Archive, Caret, Edit } from "./icons.tsx"
 import { PTEXT } from "./inspect-part.tsx"
@@ -153,41 +152,39 @@ const NoteEditor = (props: {
             <>
               <div class="modal-body">
                 <Show when={!props.of}>
-                  <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
-                    <span>{t("notes.key")}</span>
-                    <input
-                      class="field"
+                  <Field label={t("notes.key")} for="note-key">
+                    <TextInput
+                      id="note-key"
                       aria-label={t("notes.key")}
                       maxlength={120}
                       value={form().key}
                       disabled={saving()}
                       onInput={(e) => set({ key: e.currentTarget.value })}
                     />
-                  </label>
+                  </Field>
                 </Show>
-                <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
-                  <span>{t("notes.summary")}</span>
-                  <input
-                    class="field"
+                <Field label={t("notes.summary")} for="note-summary">
+                  <TextInput
+                    id="note-summary"
                     aria-label={t("notes.summary")}
                     maxlength={200}
                     value={form().summary}
                     disabled={saving()}
                     onInput={(e) => set({ summary: e.currentTarget.value })}
                   />
-                </label>
-                <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
-                  <span>{t("notes.body")}</span>
-                  <textarea
-                    ref={autosize(() => form().body)}
-                    class="field min-h-48"
+                </Field>
+                <Field label={t("notes.body")} for="note-body">
+                  <TextArea
+                    fit
+                    id="note-body"
+                    class="min-h-48"
                     rows={8}
                     aria-label={t("notes.body")}
                     value={form().body}
                     disabled={saving()}
                     onInput={(e) => set({ body: e.currentTarget.value })}
                   />
-                </label>
+                </Field>
               </div>
               <DialogFoot held={saving()} onCancel={() => editor.close()}>
                 <Button class="btn primary" disabled={!ready() || saving() || busy()} onClick={() => void save()}>

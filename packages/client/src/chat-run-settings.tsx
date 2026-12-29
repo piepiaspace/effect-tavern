@@ -17,7 +17,7 @@ import { AUTHOR, followOn, roleOf } from "./agents.ts"
 import { effortHere, entryOf, roleOfChat } from "./chat-connection.ts"
 import { chatSettings } from "./chat-settings.ts"
 import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
-import { dialogHandle, Drawer, Menu, Modal, Segment } from "./controls.tsx"
+import { DialogFoot, dialogHandle, Drawer, Menu, Modal, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
 import { agents, hats, nameTable, packs, providers } from "./library.ts"
@@ -143,18 +143,19 @@ const TextSetting = (props: {
             }
           }}
         />
-        <div class="modal-foot">
-          <button type="button" class="btn sm ghost" disabled={!text() || saving()} onClick={() => setText("")}>
-            {t("chat.clearText")}
-          </button>
-          <span class="spacer" />
-          <button type="button" class="btn sm ghost" onClick={() => editor.close()}>
-            {t("common.cancel")}
-          </button>
-          <button type="button" class="btn sm primary" disabled={saving()} onClick={commit}>
+        <DialogFoot
+          held={saving()}
+          onCancel={() => editor.close()}
+          start={
+            <button type="button" class="btn ghost" disabled={!text() || saving()} onClick={() => setText("")}>
+              {t("chat.clearText")}
+            </button>
+          }
+        >
+          <button type="button" class="btn primary" disabled={saving()} onClick={commit}>
             {t("common.done")}
           </button>
-        </div>
+        </DialogFoot>
       </Modal>
     </>
   )
@@ -271,7 +272,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
         <div class="drawer-foot">
           <button
             type="button"
-            class="btn sm primary"
+            class="btn primary"
             disabled={saving() || !!conflicts().length}
             onClick={() => props.retry?.()}
           >

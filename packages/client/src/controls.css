@@ -302,6 +302,42 @@ textarea.field {
   field-sizing: content;
   line-height: var(--leading-prose);
 }
+/* A form's control under its label (`Field`). */
+.mfield {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  > :is(label, .mfield-label) {
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+    font-weight: 600;
+  }
+  .code {
+    font-size: var(--text-footnote);
+  }
+}
+.mfield-error {
+  color: var(--warn);
+  font-size: var(--text-caption);
+}
+/* What is said in full sentences, as tall as its words: something wrong, or something done. */
+:is(p.warn, .notice) {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  font-size: var(--text-footnote);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+p.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.notice {
+  background: var(--alpha-1);
+  color: var(--ink-2);
+}
 .input-box {
   display: flex;
   align-items: center;
@@ -751,6 +787,22 @@ textarea.field {
   }
 }
 
+/* A pager's place among its pages: the one shown is drawn out. */
+.page-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--alpha-2);
+  transition:
+    width var(--dur-2) var(--ease),
+    background var(--dur-2) var(--ease);
+  &[aria-selected="true"] {
+    width: 16px;
+    background: var(--primary);
+  }
+}
+
 .drawer-scrim {
   position: fixed;
   inset: 0;
@@ -854,6 +906,10 @@ textarea.field {
     padding-inline: var(--space-3);
     border-radius: var(--radius);
     font-size: var(--text-footnote);
+  }
+  /* a dialog opened from a list's foot stands inside it, and its buttons keep their own width */
+  .master-foot & .btn {
+    flex: none;
   }
 }
 /* what removes or resets stands at the start, apart from the way out and the way on */
@@ -1041,6 +1097,22 @@ a[download].icon {
   }
   .seg-pill-item:hover:not(:disabled) {
     color: var(--ink);
+  }
+  /* What is pressed as a card lights and draws its edge under the pointer, and stays at its own height; one that is
+     current or checked keeps the ring that says so. */
+  .tile:hover:not(:disabled) {
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--line);
+  }
+  .tile:is([aria-current], [aria-checked="true"]):hover:not(:disabled) {
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 1px var(--ink-3);
+  }
+  .tile[data-checked]:hover:not(:disabled) {
+    background: var(--alpha-2);
+    box-shadow: inset 0 0 0 1px var(--ink-2);
   }
 }
 @media (pointer: coarse) {

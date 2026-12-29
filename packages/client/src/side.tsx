@@ -21,7 +21,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
-import { Archive, Clue, Close, Export, Import, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
+import { Archive, Close, Export, Import, Prev, Plus, Stack, Tag, Trash, User, Write } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
@@ -56,6 +56,7 @@ import { activeOf, focus, focusCard, page, tabs } from "./tab-state.ts"
 import { InstallKeys } from "./install-keys.tsx"
 import { Mark } from "./mark.tsx"
 import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
+import { SearchField } from "./controls.tsx"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { writingLine } from "./pack.ts"
 import { cardFile, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
@@ -124,7 +125,6 @@ export const Sidebar = (props: {
   }
   const attach = (w: string) => tagsOf((ws) => [...ws, w])
   let tagBox: HTMLInputElement | undefined
-  let shelfSearch: HTMLInputElement | undefined
   let shelfList: HTMLUListElement | undefined
   const syncShelfFade = () => {
     const el = shelfList
@@ -185,12 +185,8 @@ export const Sidebar = (props: {
   // those words or a facet, `-` negates; picked chips stay out of the input box as atomic tokens below it
   const [cq, setCq] = createSignal("")
   const [picked, setPicked] = createSignal<readonly string[]>([])
-  const setQuery = (q: string) => {
-    setCq(q)
-    if (shelfSearch) shelfSearch.value = q
-  }
   const filterByTag = (w: string) => {
-    setQuery("")
+    setCq("")
     setPicked([w])
     toShelf()
   }
@@ -229,7 +225,7 @@ export const Sidebar = (props: {
       .split(/\s+/)
       .filter((r) => r && !parse(r).some((x) => x.tag && !x.not && x.word === f))
       .join(" ")
-    if (kept !== cq()) setQuery(kept)
+    if (kept !== cq()) setCq(kept)
     setPicked((ws) => (on ? ws.filter((x) => fold(x) !== f) : [...ws, w]))
   }
   const [filterRow, setFilterRow] = createSignal<HTMLDivElement>()
@@ -349,25 +345,27 @@ export const Sidebar = (props: {
                   if (!e.currentTarget.contains(next) && !next?.closest(".facet-pop")) setFacetsOpen(false)
                 }}
               >
-                <div class="input-box sm shelf-search">
-                  <Clue aria-hidden="true" />
-                  <input
-                    type="search"
-                    enterkeyhint="search"
-                    ref={(el) => (shelfSearch = el)}
-                    placeholder={t("side.searchCards")}
-                    aria-label={t("side.searchCards")}
-                    onFocus={(e) => setFacetsOpen(facetsWanted(e.currentTarget.value))}
-                    onInput={(e) => {
-                      setCq(e.currentTarget.value)
-                      setFacetsOpen(facetsWanted(e.currentTarget.value))
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Backspace" && !e.currentTarget.value && picked().length)
-                        setPicked((ws) => ws.slice(0, -1))
-                    }}
-                  />
-                </div>
+                <SearchField
+                  class="input-box sm shelf-search"
+                  value={cq()}
+                  placeholder={t("side.searchCards")}
+                  label={t("side.searchCards")}
+                  onFocus={(e) => setFacetsOpen(facetsWanted(e.currentTarget.value))}
+                  onInput={(q) => {
+                    setCq(q)
+                    setFacetsOpen(facetsWanted(q))
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Backspace" && !e.currentTarget.value && picked().length)
+                      setPicked((ws) => ws.slice(0, -1))
+                    // the panel over the shelf closes first; the next Escape is the search's own
+                    if (e.key === "Escape" && facetsOpen() && hasCapsules()) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setFacetsOpen(false)
+                    }
+                  }}
+                />
                 <Show when={picked().length}>
                   <div class="shelf-picked">
                     <For each={picked()} keyed={false}>
@@ -638,17 +636,13 @@ export const Sidebar = (props: {
                 <span class="val">{t("side.promptTreeHint")}</span>
               </button>
             </div>
-            <div class="input-box sm">
-              <Clue aria-hidden="true" />
-              <input
-                type="search"
-                enterkeyhint="search"
-                value={sq()}
-                placeholder={t("side.searchStories")}
-                aria-label={t("side.searchStories")}
-                onInput={(e) => ask(e.currentTarget.value)}
-              />
-            </div>
+            <SearchField
+              class="input-box sm"
+              value={sq()}
+              placeholder={t("side.searchStories")}
+              label={t("side.searchStories")}
+              onInput={ask}
+            />
             <ul class="story-list scroller">
               <For each={mine()} keyed={(s) => s.id}>
                 {(s) => {

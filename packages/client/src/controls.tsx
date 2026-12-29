@@ -44,7 +44,7 @@ export const blurField = () => {
 }
 export { newId } from "./id.ts"
 export { Avatar } from "./avatar.tsx"
-export { InlineSearch, Manuscript, Name, SearchField, SecretInput } from "./fields.tsx"
+export { Field, InlineSearch, Manuscript, Name, SearchField, SecretInput, TextArea, TextInput } from "./fields.tsx"
 export { Menu, ToolMark, WrapMark, type Option } from "./menu.tsx"
 /** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")

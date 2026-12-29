@@ -5,7 +5,7 @@ import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { Modal } from "./controls.tsx"
+import { DialogFoot, Field, Modal } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import { PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
 import { type StateField, type StateKind, takesPrompt, wordedState } from "./state-fields.ts"
@@ -116,8 +116,7 @@ export const StateSection = (props: {
                     <For each={marksOf(d().field)}>{(mark) => <span class="tag">{mark}</span>}</For>
                   </div>
                 </Show>
-                <div class="mfield">
-                  <label for="state-label">{t("writing.name")}</label>
+                <Field label={t("writing.name")} for="state-label">
                   <Input
                     id="state-label"
                     class="field"
@@ -126,10 +125,9 @@ export const StateSection = (props: {
                     value={d().label}
                     onValueChange={(label) => setEditing({ ...d(), label })}
                   />
-                </div>
+                </Field>
                 <Show when={takesPrompt(d().field)}>
-                  <div class="mfield">
-                    <label for="state-prompt">{t("workshop.statePrompt")}</label>
+                  <Field label={t("workshop.statePrompt")} for="state-prompt">
                     <div class="field-well polish-judge-well">
                       <Textarea
                         id="state-prompt"
@@ -139,19 +137,15 @@ export const StateSection = (props: {
                         onValueChange={(prompt) => setEditing({ ...d(), prompt })}
                       />
                     </div>
-                  </div>
+                  </Field>
                 </Show>
                 <SourceField label={t("workshop.stateSource")} text={d().field.source} />
               </div>
-              <div class="modal-foot">
-                <span class="spacer" />
-                <Button class="btn sm ghost" onClick={() => dlg.close()}>
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" class="btn sm primary">
+              <DialogFoot onCancel={() => dlg.close()}>
+                <Button type="submit" class="btn primary">
                   {t("common.save")}
                 </Button>
-              </div>
+              </DialogFoot>
             </form>
           )}
         </Show>

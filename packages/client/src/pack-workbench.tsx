@@ -1,16 +1,22 @@
 import { Button } from "@ui-sdk/solid/button"
-import { Input } from "@ui-sdk/solid/input"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { Code } from "./code.tsx"
-import { blurField, dialogHandle } from "./controls.tsx"
+import { blurField, dialogHandle, Field, SearchField } from "./controls.tsx"
 import { type Key, t, type Words } from "./i18n.ts"
 import { notify } from "./toast.ts"
-import { Close, Clue, Plus } from "./icons.tsx"
+import { Plus } from "./icons.tsx"
 
 export interface PackNotice extends Words {
   error?: boolean
 }
+
+/** What a pack's tab has to say, in full: a write that failed, or what a transfer did. */
+export const Notice = (props: { of: PackNotice }) => (
+  <p class={props.of.error ? "warn" : "notice"} role={props.of.error ? "alert" : "status"}>
+    {props.of.text()}
+  </p>
+)
 
 export const ROW_CLS = {
   primary: "polish-row-primary min-w-0 truncate text-body font-medium text-ink",
@@ -157,7 +163,7 @@ export const PackToolbar = <F extends string>(props: {
 }) => {
   return (
     <search class="workbench-toolbar flex-none bg-surface-1">
-      <div class="workbench-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto">
+      <div class="workbench-toolbar-in flex flex-wrap items-center max-w-measure-max">
         <div class="workbench-filters" role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
@@ -173,39 +179,17 @@ export const PackToolbar = <F extends string>(props: {
           </For>
         </div>
 
-        <label class="workbench-search">
-          <Clue aria-hidden="true" />
-          <Input
-            type="search"
-            enterkeyhint="search"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            placeholder={props.searchPlaceholder}
-            aria-label={props.searchLabel}
-            value={props.query}
-            onValueChange={(v) => props.onQuery(v)}
-            onKeyDown={(e) => {
-              if (e.isComposing || e.keyCode === 229) return
-              if (e.key !== "Escape") return
-              e.preventDefault()
-              props.onQuery("")
-              e.currentTarget.blur()
-            }}
-          />
-          <Show when={props.query.length > 0}>
-            <Button
-              class="icon sm flex-none -me-1"
-              aria-label={t("prompts.clearSearch")}
-              onClick={() => props.onQuery("")}
-            >
-              <Close aria-hidden="true" />
-            </Button>
-          </Show>
-        </label>
+        <SearchField
+          class="input-box workbench-search"
+          code
+          value={props.query}
+          onInput={props.onQuery}
+          placeholder={props.searchPlaceholder}
+          label={props.searchLabel}
+        />
 
         <div class="inline-flex items-center flex-none gap-2 max-[44rem]:ml-auto">
-          <Button class="btn flex-none rounded-pill" disabled={props.addDisabled} onClick={props.onAdd}>
+          <Button class="btn flex-none" disabled={props.addDisabled} onClick={props.onAdd}>
             <Plus aria-hidden="true" />
             <span>{props.addLabel ?? t("common.add")}</span>
           </Button>
@@ -255,17 +239,8 @@ export const PackDirectory = <F extends string>(props: {
     />
 
     <div class="pack-directory-list scroller flex-1 min-h-0">
-      <div class="flex flex-col max-w-measure-max mx-auto gap-6">
-        <Show when={props.notice}>
-          {(n) => (
-            <p
-              class={{ tag: true, warn: n().error, "h-auto whitespace-normal py-1": !n().error, "self-start": true }}
-              role={n().error ? "alert" : "status"}
-            >
-              {n().text()}
-            </p>
-          )}
-        </Show>
+      <div class="flex flex-col max-w-measure-max gap-6">
+        <Show when={props.notice}>{(n) => <Notice of={n()} />}</Show>
 
         <Show
           when={props.hasAny}
@@ -305,10 +280,9 @@ export const PackSection = (props: { count: number; head?: string; listClass?: s
 
 /** The part of an item no field edits, read as the JSON it is under the words an author gives it. */
 export const SourceField = (props: { label: string; text: string }) => (
-  <div class="mfield">
-    <span>{props.label}</span>
+  <Field label={props.label}>
     <Code lang="json" text={props.text} />
-  </div>
+  </Field>
 )
 
 export const PromptScrolledBar = (props: {

@@ -287,7 +287,7 @@ export const WritingPage = () => {
           </header>
           <Show when={error()}>
             {(message) => (
-              <p class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
+              <p class="warn" role="alert">
                 {message().text()}
               </p>
             )}
@@ -391,7 +391,7 @@ export const WritingPage = () => {
                 {(pack) => (
                   <div class="modal-foot">
                     <Button
-                      class="btn sm"
+                      class="btn"
                       onClick={() => {
                         entryDetails.close()
                         openSettings("packs", pack().id, { tab: "prompts", itemId: item().entry.id })

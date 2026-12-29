@@ -1,9 +1,10 @@
 import { Show } from "solid-js"
-import { dialogHandle, Modal } from "./controls.tsx"
+import { dialogHandle, Field, Manuscript as ManuscriptText, Modal, TextInput } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Trash } from "./icons.tsx"
 import { leaveInput } from "./layer-tabs.tsx"
 import type { Manuscript } from "./manuscript.ts"
+import { Tip } from "./tooltip.tsx"
 
 export const WorkshopRow = (props: {
   lead?: string
@@ -20,7 +21,7 @@ export const WorkshopRow = (props: {
     <li class={["workshop-block flex items-center pr-2", { "workshop-opening-row": props.index !== undefined }]}>
       <button type="button" class="workshop-open" aria-label={props.label} onClick={() => props.onOpen()}>
         <Show when={props.index !== undefined}>
-          <span class="workshop-opening-idx tabular-nums">{String(props.index! + 1).padStart(2, "0")}</span>
+          <span class="workshop-opening-idx tabular-nums">{String(props.index! + 1)}</span>
         </Show>
         <span class="workshop-open-copy">
           <Show when={lead()}>{(name) => <span class="workshop-row-lead">{name()}</span>}</Show>
@@ -33,16 +34,13 @@ export const WorkshopRow = (props: {
         </span>
       </button>
       <Show when={props.onRemove}>
-        <button
-          type="button"
+        <Tip
+          label={props.index === undefined ? t("common.delete") : t("promptTree.removeOpening", { n: props.index + 1 })}
           class="icon sm"
-          aria-label={
-            props.index === undefined ? t("common.delete") : t("promptTree.removeOpening", { n: props.index + 1 })
-          }
           onClick={() => props.onRemove?.()}
         >
           <Trash />
-        </button>
+        </Tip>
       </Show>
     </li>
   )
@@ -68,11 +66,10 @@ export const PersonaFields = (props: {
         />
       </ul>
       <Modal title={t("workshop.defaultPersona")} full controller={personaEditor}>
-        <div class="flex flex-1 min-h-0 flex-col">
-          <label class="grid gap-1 pt-2 px-4 min-[72rem]:px-5 pb-2 text-footnote text-ink-2">
-            <span>{t("settings.personaName")}</span>
-            <input
-              class="field"
+        <div class="workshop-writing">
+          <Field label={t("settings.personaName")} for="workshop-persona-name">
+            <TextInput
+              id="workshop-persona-name"
               enterkeyhint="done"
               value={props.manuscript.personaName}
               placeholder={t("workshop.personaNamePlaceholder")}
@@ -80,9 +77,9 @@ export const PersonaFields = (props: {
               onInput={(e) => props.write((m) => ({ ...m, personaName: e.currentTarget.value }))}
               onKeyDown={leaveInput}
             />
-          </label>
-          <textarea
-            class="well-full"
+          </Field>
+          <ManuscriptText
+            fit
             aria-label={t("settings.personaText")}
             placeholder={t("workshop.personaPlaceholder")}
             value={props.manuscript.personaText}

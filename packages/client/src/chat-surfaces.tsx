@@ -153,7 +153,7 @@ export const ReceiptCard = (props: Artifact) => {
             fallback={
               <span class="heading" data-selectable>
                 <Show when={kind() && object()}>
-                  <span class="tag">{t(kind()!)}</span>
+                  <span class="flex-none text-caption font-normal text-ink-3">{t(kind()!)}</span>
                 </Show>
                 <strong>{object() ?? title()}</strong>
               </span>
@@ -162,7 +162,7 @@ export const ReceiptCard = (props: Artifact) => {
             {(go) => (
               <button type="button" class="target" onClick={() => go()()}>
                 <Show when={kind() && object()}>
-                  <span class="tag">{t(kind()!)}</span>
+                  <span class="flex-none text-caption font-normal text-ink-3">{t(kind()!)}</span>
                 </Show>
                 <span class="name">{object() ?? title()}</span>
               </button>

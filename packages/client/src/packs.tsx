@@ -9,7 +9,7 @@ import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { PackImport, slotNotice } from "./pack-transfer.tsx"
-import type { PackNotice } from "./pack-workbench.tsx"
+import { Notice, type PackNotice } from "./pack-workbench.tsx"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
@@ -34,6 +34,16 @@ export const PACK_TABS: [PackTab, Key][] = [
   ["products", "packs.tabProducts"],
   ["inputs", "writing.tabInputs"],
 ]
+
+/** ArrowUp and ArrowDown walk the rows; Enter or a press opens the one in focus. */
+const stepRows = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".p-row")]
+  const at = rows.findIndex((row) => row === document.activeElement)
+  if (at < 0) return
+  e.preventDefault()
+  rows[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus()
+}
 
 export const Packs = (props: Pane) => {
   const list = read(packs)
@@ -125,7 +135,7 @@ export const Packs = (props: Pane) => {
   return (
     <>
       <aside class="master-card" aria-label={t("settings.packs")}>
-        <div class="master-list scroller top">
+        <div class="master-list scroller top" onKeyDown={stepRows}>
           <For each={list()} keyed={(x) => x.id}>
             {(x) => (
               <button
@@ -142,7 +152,7 @@ export const Packs = (props: Pane) => {
             )}
           </For>
         </div>
-        <div class="master-foot pack-foot flex items-center gap-2">
+        <div class="master-foot pack-foot flex flex-wrap items-center gap-2">
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("packs.newPack")}</span>
           </button>
@@ -219,12 +229,9 @@ export const Packs = (props: Pane) => {
 
                 <Show when={notice()?.id === p().id && notice()}>
                   {(n) => (
-                    <p
-                      class={{ tag: true, warn: n().error, "h-auto whitespace-normal py-1": !n().error }}
-                      role={n().error ? "alert" : "status"}
-                    >
-                      {n().text()}
-                    </p>
+                    <div class="workbench-notice">
+                      <Notice of={n()} />
+                    </div>
                   )}
                 </Show>
                 <Show when={holes().length > 0}>
