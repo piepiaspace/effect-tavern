@@ -19,7 +19,7 @@ import {
 import { t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
-import { modelRows } from "./model-name.ts"
+import { byName, modelRows, sortedModels } from "./model-name.ts"
 import { pairedModel, stalePair } from "./pairs.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
@@ -248,11 +248,18 @@ export interface RouteOption<T extends string = string> {
 export interface StaleOption<T extends string = string> extends RouteOption<T> {
   reason: "removed" | "disabled"
 }
-/** Every model of every enabled provider, as menu rows keyed by `pairKey` and named by `identify().displayName`. */
+/** Every model of every enabled provider, as menu rows keyed by `pairKey` and named by `identify().displayName`:
+ *  provider by provider, each one's models in order. */
 export const modelOptions = (providers: readonly Provider[], names: Names = {}): RouteOption[] => {
   const models = providers
     .filter((p) => p.enabled)
-    .flatMap((provider) => provider.models.map(({ id }) => ({ provider, id })))
+    .sort(byName)
+    .flatMap((provider) =>
+      sortedModels(
+        provider.models.map((m) => m.id),
+        names,
+      ).map((id) => ({ provider, id })),
+    )
   return modelRows(models, (m) => pairKey({ provider: m.provider.id, model: m.id }), names)
 }
 /** The template menu's rows; a wrapping template's row carries the wrap mark (controls.tsx `WrapMark`). */

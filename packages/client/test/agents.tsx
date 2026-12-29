@@ -706,7 +706,7 @@ const desktop = async () => {
   const railed = () => menu()?.querySelector('.menu-rail [aria-checked="true"] .p-name')?.textContent
   triggerOf("模型")?.click()
   check(
-    (await until(() => rows() === "m-main,m-able,m-plain")) && railed() === "Relay",
+    (await until(() => rows() === "m-able,m-main,m-plain")) && railed() === "Relay",
     `the menu opens on its provider, got ${railed()}: ${rows()}`,
   )
   key("ArrowLeft")
@@ -714,8 +714,8 @@ const desktop = async () => {
     document.activeElement?.querySelector(".p-name")?.textContent === "Relay",
     "left steps from the list to the rail",
   )
-  key("ArrowDown")
-  check(await until(() => rows() === "m-main" && railed() === "Other"), `down the rail, got ${railed()}: ${rows()}`)
+  key("ArrowUp")
+  check(await until(() => rows() === "m-main" && railed() === "Other"), `up the rail, got ${railed()}: ${rows()}`)
   key("ArrowRight")
   await quiet()
   check(

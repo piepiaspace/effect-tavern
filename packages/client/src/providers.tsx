@@ -54,7 +54,9 @@ import {
   Trash,
 } from "./icons.tsx"
 import { ModelGroups, ModelName } from "./model-groups.tsx"
+import { byName, groupedModels } from "./model-name.ts"
 import { ModelCapBadges } from "./model-badges.tsx"
+import { ProbeButton, ProbeError, verdict } from "./probe-view.tsx"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import { applied, correctedModels, FORMATS, proxyMode, requestOf, staleModels, type Request } from "./connections.ts"
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
@@ -116,47 +118,6 @@ const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
   const { [f]: old, ...rest } = p.endpoints
   return url.trim() ? { ...rest, [f]: { ...old, url: url.trim() } } : rest
 }
-const took = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`)
-const verdict = (p: Probe): { text: string; tone: "ok" | "bad" | "" } =>
-  !p.url
-    ? { text: t("providers.cannotProbe"), tone: "bad" }
-    : p.status === 0
-      ? { text: t("providers.unreachable"), tone: "bad" }
-      : p.ok
-        ? { text: t("providers.connected", { what: took(p.ms) }), tone: "ok" }
-        : p.status === 401 || p.status === 403
-          ? { text: t("providers.keyRejected"), tone: "bad" }
-          : p.status === 404
-            ? { text: t("providers.noListing"), tone: "" }
-            : p.status < 300
-              ? { text: t("providers.notListing"), tone: "bad" }
-              : { text: t("providers.connectedHttp", { status: p.status }), tone: "bad" }
-const sent = (p: Probe) =>
-  p.url ? `${p.method} ${p.url}${p.status ? t("providers.arrowHttp", { status: p.status }) : ""}` : undefined
-const ERR_CAP = 300
-const ProbeError = (props: { probe: Probe }) => {
-  const [copied, setCopied] = createSignal(false)
-  const error = () => props.probe.error ?? ""
-  // the code, unless the message already opens with it (Bun's fetch errors do)
-  const code = () => (props.probe.code && !error().startsWith(props.probe.code) ? `${props.probe.code}: ` : "")
-  const full = () => [sent(props.probe), `${code()}${error()}`].filter(Boolean).join("\n")
-  return (
-    <div class="probe-err flex items-start gap-2 py-2 pr-2 pl-3 rounded-base">
-      <div class="flex flex-col flex-1 min-w-0 gap-0.5 text-footnote text-danger whitespace-pre-wrap wrap-anywhere">
-        <Show when={sent(props.probe)}>{(s) => <span class="mono text-caption text-ink-2">{s()}</span>}</Show>
-        <span>
-          {code()}
-          {error().length > ERR_CAP ? `${error().slice(0, ERR_CAP)}…` : error()}
-        </span>
-      </div>
-      <Tip class="icon sm" label={t("providers.copyError")} onClick={() => void copyKey(full(), setCopied)}>
-        <Show when={copied()} fallback={<Copy />}>
-          <Check />
-        </Show>
-      </Tip>
-    </div>
-  )
-}
 
 const ProxyField = (props: {
   label: string
@@ -209,26 +170,6 @@ const ErrLine = (p: { text?: string }) => (
 const resolvedCls = (ok: boolean) =>
   ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
 const UrlInput = (p: InputProps) => <CodeInput type="url" inputmode="url" {...p} />
-const ProbeButton = (props: { slot: Slot<Probe>; label: string; disabled?: boolean; onClick: () => void }) => {
-  const res = () => result(props.slot)
-  return (
-    <button
-      type="button"
-      class={{ "m-probe": true, ok: !!res()?.ok, bad: res()?.ok === false }}
-      aria-label={props.label}
-      disabled={props.disabled || props.slot.state === "running"}
-      onClick={() => props.onClick()}
-    >
-      {props.slot.state === "idle"
-        ? t("providers.probe")
-        : props.slot.state === "running"
-          ? "…"
-          : res()?.ok
-            ? took(res()!.ms)
-            : t("providers.failed")}
-    </button>
-  )
-}
 
 /** Shared 3-format endpoint list used by both RequestDrawer and AddProviderDialog. */
 const EndpointFormats = (props: {
@@ -387,7 +328,8 @@ export const SavedProxy = (props: {
 }
 
 export const Providers = (props: Pane) => {
-  const list = read(providers)
+  const saved = read(providers)
+  const list = createMemo(() => [...saved()].sort(byName))
   const pendingEnabled = pendingTable<boolean>()
   const isEnabled = (p: Provider) => pendingEnabled.shown(p.id, p.enabled)
   const flipEnabled = (p: Provider) => {
@@ -475,6 +417,7 @@ export const Providers = (props: Pane) => {
                 id={id}
                 backLabel={props.backLabel}
                 onBack={props.onBack}
+                onPin={() => current()?.id === id && props.picked !== id && props.onPick(id)}
                 onVault={() => openVault(id)}
                 isEnabled={isEnabled}
                 onFlipEnabled={flipEnabled}
@@ -678,6 +621,8 @@ const ProviderDetail = (props: {
   id: string
   backLabel: string | undefined
   onBack: () => void
+  /** Hold this provider as the one shown: unpicked it is the list's first, and a rename moves it in the list. */
+  onPin: () => void
   onVault: () => void
   isEnabled: (p: Provider) => boolean
   onFlipEnabled: (p: Provider) => void
@@ -757,6 +702,9 @@ const ProviderDetail = (props: {
   const failed = (s: Slot<Probe>) => (result(s)?.ok === false ? result(s) : undefined)
   const endpoints = (x: Provider) => FORMATS.filter((f) => x.endpoints[f]?.url.trim()).length
   const models = (x: Provider) => x.models.map((m) => m.id).filter((id) => hit(id, mq()))
+  /** Tested from the top of the page down. */
+  const testAll = (x: Provider) =>
+    probing.testAll(groupedModels(models(x), nameTable().names).flatMap(([, ids]) => ids))
   return (
     <Show when={p()}>
       {(x) => (
@@ -767,7 +715,10 @@ const ProviderDetail = (props: {
               record={x().id}
               value={x().name}
               label={t("providers.name")}
-              onCommit={(name) => patchProvider(x().id, (y) => ({ ...y, name }))}
+              onCommit={(name) => {
+                props.onPin()
+                return patchProvider(x().id, (y) => ({ ...y, name }))
+              }}
               onFailed={saveFail}
             />
             <span class="spacer" />
@@ -936,7 +887,7 @@ const ProviderDetail = (props: {
                     <button
                       type="button"
                       class="btn sm"
-                      onClick={() => (probing.batch() ? probing.stop() : void probing.testAll(models(x())))}
+                      onClick={() => (probing.batch() ? probing.stop() : void testAll(x()))}
                     >
                       <Show when={probing.batch()} fallback={<Play aria-hidden="true" />}>
                         <Stop aria-hidden="true" />

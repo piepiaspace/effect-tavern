@@ -17,7 +17,7 @@ const solidRules = Object.fromEntries(
 // File-length ratchet for existing >500 LOC source files: new files cap at 500, existing large files may only shrink.
 const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/settings.tsx": 1141,
-  "packages/client/src/providers.tsx": 1415,
+  "packages/client/src/providers.tsx": 1366,
   "packages/runtime/src/preview.ts": 810,
   "packages/client/src/prompt-tree.tsx": 954,
   "packages/client/src/inspector.tsx": 1118,
@@ -45,6 +45,7 @@ const MAX_LINES_RATCHET: Record<string, number> = {
 // Technical / developer-diagnostic views where monospace is semantically appropriate (JSON, traces, URLs, keys, node IDs).
 const MONO_TECHNICAL_FILES = [
   "packages/client/src/inspector.tsx",
+  "packages/client/src/probe-view.tsx",
   "packages/client/src/prompt-tree.tsx",
   "packages/client/src/providers.tsx",
   "packages/client/src/request-view.tsx",

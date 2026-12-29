@@ -3,7 +3,6 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 // menu instead of <select>, a switch, a letter avatar, a name edited in place), the shells (a side drawer over the
 // detail card, a modal, the one delete confirm), and the small pure helpers the sections share. No state of a section
 // lives here.
-import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
@@ -28,7 +27,6 @@ import {
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
 import { Back, Check, Close, Minus, Plus } from "./icons.tsx"
-import { nameTable } from "./library.ts"
 import { type Key, t } from "./i18n.ts"
 import { wide } from "./viewport.ts"
 
@@ -46,13 +44,6 @@ export { newId } from "./id.ts"
 export { Avatar } from "./avatar.tsx"
 export { Field, InlineSearch, Manuscript, Name, SearchField, SecretInput, TextArea, TextInput } from "./fields.tsx"
 export { Menu, ToolMark, WrapMark, type Option } from "./menu.tsx"
-/** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
-const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")
-export const grouped = <T extends string>(ids: readonly T[]): [string, T[]][] => {
-  const by = new Map<string, T[]>()
-  for (const id of ids) by.set(groupOf(id), [...(by.get(groupOf(id)) ?? []), id])
-  return [...by]
-}
 /** A key onto the clipboard (host.ts `copyText`, marked as a secret for clipboard managers), then `flash` for a
  *  moment, and only when it got there: a page with no clipboard to write to (plain http off localhost, a phone on
  *  the LAN) or one refused it never says "copied". */

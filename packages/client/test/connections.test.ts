@@ -554,11 +554,25 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and what a template m
       relay("r2", "Two", ["opus", "x/"]),
     ]).map((o) => [o.label, o.detail]),
     [
+      ["gpt", undefined],
       ["opus", "anthropic"],
       ["opus", "bedrock"],
-      ["gpt", undefined],
       ["opus", "Two"],
       ["x/", undefined],
+    ],
+  )
+  // provider by provider in name order, whatever its case, and each one's models in theirs, however either is stored
+  assert.deepEqual(
+    modelOptions([relay("r1", "Zeta", ["m-10", "m-9"]), relay("r2", "alpha", ["z", "B", "a"])]).map((o) => [
+      o.provider?.name,
+      o.label,
+    ]),
+    [
+      ["alpha", "a"],
+      ["alpha", "B"],
+      ["alpha", "z"],
+      ["Zeta", "m-9"],
+      ["Zeta", "m-10"],
     ],
   )
   // with the name table: menus show resolved display names (including tier remainders) and disambiguate twins by displayName
@@ -579,10 +593,10 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and what a template m
       table,
     ).map((o) => [o.label, o.detail]),
     [
-      ["DeepSeek V4 Flash", undefined],
-      ["DeepSeek V4 Flash (fast)", undefined],
       ["Claude Sonnet 4.5", "anthropic"],
       ["Claude Sonnet 4.5", "bedrock"],
+      ["DeepSeek V4 Flash", undefined],
+      ["DeepSeek V4 Flash (fast)", undefined],
     ],
   )
   assert.equal(

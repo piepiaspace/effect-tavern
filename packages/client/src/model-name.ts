@@ -1,6 +1,33 @@
-// Models as the menus and lists name them: the display name (provider names.ts `identify`), and only where two share it
-// what parts them.
+// Models as the menus and lists name them: the display name (provider names.ts `identify`), only where two share it
+// what parts them, and the one order they and their providers are listed in.
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
+
+/** Letters whatever their case, numbers by value (5.4 before 5.10), Chinese by pinyin; the same in either language of
+ *  the interface. */
+const { compare } = new Intl.Collator("zh", { numeric: true })
+/** The order of every list of providers and models: by name, then by id where two share one. */
+export const byName = (a: { name: string; id: string }, b: { name: string; id: string }): number =>
+  compare(a.name, b.name) || compare(a.id, b.id)
+
+/** Model ids in the order of their display names. A provider's stored list is in the order they were added, which no
+ *  view shows. */
+export const sortedModels = <T extends string>(ids: readonly T[], names: Names = {}): T[] =>
+  ids
+    .map((id) => ({ id, name: identify(names, id).displayName }))
+    .sort(byName)
+    .map((m) => m.id)
+
+/** Model ids under their owners (`identify`), owners and models each in order. */
+export const groupedModels = <T extends string>(ids: readonly T[], names: Names = {}): [string, T[]][] => {
+  const by = new Map<string, T[]>()
+  for (const id of sortedModels(ids, names)) {
+    const { owner } = identify(names, id)
+    const group = by.get(owner)
+    if (group) group.push(id)
+    else by.set(owner, [id])
+  }
+  return [...by].sort(([a], [b]) => compare(a, b))
+}
 
 /** The display names more than one of `ids` goes by. */
 export const sharedNames = (ids: readonly string[], names: Names = {}): ReadonlySet<string> => {
