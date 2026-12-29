@@ -19,9 +19,11 @@ import {
   openPreviewEditor,
   openSource,
   openStory,
+  showCard,
   toHome,
 } from "../src/pages.ts"
-import { add, select } from "../src/tabs.ts"
+import { add, edit, select } from "../src/tabs.ts"
+import { pickPage } from "../src/workspace-pages.ts"
 import { activeOf, focus, page, tabs, focusCard } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
 import { cards, stories } from "../src/library.ts"
@@ -320,15 +322,108 @@ test("The workshop: its list is a page on a tab with no card; New is a card on t
   )
   assert.equal(registry.get(card)?.id, "made") // the sidebar's workspace is on the card being written
   close()
-  assert.deepEqual([at(), registry.get(focusCard)], ["workshop", "made"])
+  assert.deepEqual([at(), registry.get(focusCard), layerOf()], ["workshop", null, "shelf"]) // every card's list, no card's
   close()
   assert.deepEqual([at(), registry.get(focusCard), layerOf()], ["home", null, "shelf"])
+  await openStory(StoryId.make(1))
+  open("workshop")
+  await editCard(CardId.make("made"))
+  close()
+  assert.deepEqual([at(), registry.get(focusCard)], ["workshop", "first"], "over a story, the list is that story's tab")
+  await openStory(StoryId.make(1))
+  await showCard(CardId.make("made"))
+  open("workshop")
+  await editCard(CardId.make("first"))
+  close()
+  assert.deepEqual([at(), activeOf(registry.get(tabs)).under], ["workshop", ["card"]])
+  close()
+  assert.equal(at(), "card", "the card's page under the list still has a card to show")
+  assert.notEqual(registry.get(focusCard), null)
   await openStory(StoryId.make(1))
   await editCard(CardId.make("first"))
   assert.deepEqual([at(), registry.get(focusCard), activeOf(registry.get(tabs)).story], ["manuscript", "first", 1])
   close()
   await openStory(StoryId.make(1)) // the way back reads the story's own card again: wait for it
   assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])
+})
+
+test("The sidebar's pages are peers: one step back from any, and a tile's page picked again is left", async () => {
+  const first = CardId.make("first")
+  const under = () => activeOf(registry.get(tabs)).under
+  const picks = {
+    writing: () => pickPage("writing", () => open("writing")),
+    "prompt-tree": () =>
+      pickPage("prompt-tree", () => openPromptTree({ owner: "play", cardId: first, storyId: StoryId.make(1) })),
+    manuscript: () => pickPage("manuscript", () => editCard(first)),
+    card: () => pickPage("card", () => showCard(first)),
+  }
+  const kinds = ["writing", "prompt-tree", "manuscript", "card"] as const
+  await openStory(StoryId.make(1))
+  open("timeline")
+  // each over each, from a page that is not of the sidebar's: the stack never grows, and that page is under them all
+  for (const from of kinds)
+    for (const to of kinds.filter((k) => k !== from)) {
+      await picks[from]()
+      await picks[to]()
+      const cardUnder = from === "card" ? ["timeline", "card"] : ["timeline"]
+      assert.deepEqual([at(), under()], [to, cardUnder], `${from} then ${to}`)
+      while (at() !== "timeline") close()
+    }
+  for (const page of ["writing", "prompt-tree", "manuscript"] as const) {
+    await picks[page]()
+    await picks[page]()
+    assert.equal(at(), "timeline", `${page} picked again is left`)
+  }
+  await picks.card()
+  await picks.card()
+  assert.deepEqual([at(), under()], ["card", ["timeline"]], "新建故事 again stays on the card's page")
+  // the prompt tree's trial is found again through the page picked over it
+  await openStory(StoryId.make(1))
+  await picks["prompt-tree"]()
+  const id = activeOf(registry.get(tabs)).id
+  patchPromptTreeMemory(id, { inputText: "试一句" })
+  await picks.writing()
+  await picks["prompt-tree"]()
+  assert.equal(getPromptTreeMemory(id)?.inputText, "试一句")
+  // Writing's own preview is no pick of the sidebar's: Back from it is Writing
+  await picks.writing()
+  open("prompt-tree")
+  close()
+  assert.equal(at(), "writing")
+  close()
+  assert.equal(at(), "reader")
+})
+
+test("Every page has a way out, named for where it leads, down to home where there is no story", async () => {
+  const from = () => backOf(activeOf(registry.get(tabs)))
+  await openStory(StoryId.make(1))
+  open("timeline")
+  assert.equal(from(), "story")
+  open({ inspect: NodeId.make(1) })
+  assert.equal(from(), "page")
+  await add("chat")
+  open("workshop")
+  assert.equal(from(), "chat")
+  close()
+  assert.equal(at(), "chat")
+  await add()
+  await showCard(CardId.make("lonely"))
+  assert.equal(from(), "home")
+  open("writing")
+  assert.equal(from(), "page")
+  close()
+  close()
+  assert.deepEqual([at(), layerOf()], ["home", "shelf"])
+  // a tab whose card's page is all it has, and one whose story went from the library behind it
+  for (const story of [null, StoryId.make(404)]) {
+    edit({ story, card: CardId.make("lonely"), page: "card", under: [] })
+    close()
+    await openStory(StoryId.make(1))
+    await toHome()
+    edit({ story, card: CardId.make("lonely"), page: "card", under: [] })
+    close()
+    assert.deepEqual([at(), activeOf(registry.get(tabs)).card, layerOf()], ["home", null, "shelf"], `story ${story}`)
+  }
 })
 
 test("Browsing a card with no stories lands on its page, whatever its id", async () => {

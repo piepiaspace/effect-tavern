@@ -18,18 +18,17 @@ import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { InlineSearch, Segment, Switch } from "./controls.tsx"
 import { NoOpening } from "./frontend/no-opening.tsx"
-import { Back, Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
+import { Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
 import { galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
 import { openSettings } from "./settings-navigation.ts"
+import { PageBack } from "./page-back.tsx"
 import {
-  backOf,
   begin as beginStory,
   cardTabReq,
   clearCardTab,
-  close,
   editCard,
   openCard,
   openGallery,
@@ -37,7 +36,6 @@ import {
   requestCardTab,
   type CardTab,
 } from "./pages.ts"
-import { activeOf, tabs } from "./tab-state.ts"
 import { activeStoryMatchesCard, card } from "./card-view.ts"
 import { agents, stories } from "./library.ts"
 import { log, working } from "./turn-state.ts"
@@ -100,8 +98,6 @@ export const CardPage = () => {
   const busy = read(working) // no new root under a turn in flight
   const roles = read(agents)
   const lib = read(stories)
-  const strip = read(tabs)
-  const back = () => backOf(activeOf(strip()))
   const id = createMemo(() => view()?.id)
   const [at, setAt] = createSignal(() => (id(), 0))
   const [oq, setOq] = createSignal(() => (id(), ""))
@@ -278,27 +274,7 @@ export const CardPage = () => {
           <article class={{ cardsheet: true, many: showOpeningsList() }}>
             <section class="about flex flex-col flex-none" aria-label={t("card.card")}>
               <div class="title flex items-center gap-2">
-                {/* Back only where there is somewhere to go: the story, or home under a card entered from it */}
-                <Show when={back()}>
-                  {(to) => (
-                    <button
-                      type="button"
-                      class="icon"
-                      aria-label={
-                        to() === "home"
-                          ? t("common.backToHome")
-                          : to() === "workshop"
-                            ? t("common.back")
-                            : to() === "chat"
-                              ? t("common.backToChat")
-                              : t("common.backToStory")
-                      }
-                      onClick={close}
-                    >
-                      <Back />
-                    </button>
-                  )}
-                </Show>
+                <PageBack />
                 <h1 class="flex-1 min-w-0 m-0 text-title font-[650] leading-tight tracking-[-0.02em] truncate">
                   {c().title}
                 </h1>

@@ -31,7 +31,7 @@ import { Composer } from "./composer.tsx"
 import { ProseEditor } from "./prose-editor.tsx"
 import { Said } from "./said.tsx"
 import { Home } from "./home.tsx"
-import { Back, Warning } from "./icons.tsx"
+import { Warning } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
 import { TakeSwitch } from "./take-switch.tsx"
@@ -72,7 +72,8 @@ import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { outsideEnabled, loadHost } from "./host-facts.ts"
 import { OutsideLive } from "./outside.tsx"
 import { mountBack } from "./back.ts"
-import { close, onKey } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { onKey } from "./pages.ts"
 import { anchor, follow, Latest, scroller } from "./reader-follow.tsx"
 import { t } from "./i18n.ts"
 
@@ -391,9 +392,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
     fallback={(err, reset) => (
       <div class={{ "status-page": true, "settings-fallback": !!props.settings }}>
         <header>
-          <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
-            <Back />
-          </button>
+          <PageBack />
         </header>
         <div class="status-body">
           <div class="still">

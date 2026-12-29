@@ -954,8 +954,20 @@ views:
     require(registry.get(page) === "reader" &&
       registry.get(stories)!.current === story &&
       Boolean(capsule()), "which stays open on its stage")
+    const up = (el: ParentNode | null | undefined) => el?.querySelector<HTMLElement>(".back-shelf")
+    require(up(side())?.textContent === t("home.tab"), "and the level above the shelf is home")
+    side()!.querySelector<HTMLElement>(".shelf-item[aria-current]")!.click()
+    require(await until(
+      () => side()!.querySelector('.sidebar[data-layer="workspace"]') !== null,
+    ), "the open card on the shelf leads back into its workspace")
+    require(canvas().dataset.peek === "true" && Boolean(capsule()), "over the same stage")
+    up(side())!.click()
+    await until(() => side()!.querySelector('.sidebar[data-layer="shelf"]') !== null)
     await input({ kind: "click", x: 900, y: 500 })
     require(await until(() => canvas().dataset.peek === "false"), "so does a press on the stage beside it")
+    require(await until(
+      () => side()!.querySelector('.sidebar[data-layer="workspace"]') !== null,
+    ), "put away, the sidebar is on the stage's card again")
     const mac = /Mac/.test(navigator.platform)
     document.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -1006,6 +1018,14 @@ views:
     require([...document.querySelectorAll(".frontend-stage iframe")].every((el) =>
       minimalFrames.has(el),
     ), "in the same document")
+    // and home is one level further up
+    keyNamed(t("side.navigation"), capsule()!)?.click()
+    require(await until(() => up(drawer())?.textContent === t("side.allCards")), "the drawer opens on the workspace")
+    up(drawer())!.click()
+    require(await until(() => up(drawer())?.textContent === t("home.tab")), "the shelf, then home")
+    up(drawer())!.click()
+    require(await until(() => registry.get(page) === "home" && !drawer()), "from a stage with no strip of its own")
+    await quiet()
 
     // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {

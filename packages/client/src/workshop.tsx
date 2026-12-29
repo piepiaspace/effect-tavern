@@ -14,12 +14,12 @@ import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
 import { PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
-import { Back, Export, Stack, Trash } from "./icons.tsx"
+import { Export, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { added, cardHoles, renameCardName, withCardName, type Manuscript, type Opening } from "./manuscript.ts"
 import {
-  close,
   guardClose,
+  leaveWithGuard,
   showCard,
   takeWorkshopTarget,
   toReader,
@@ -27,6 +27,7 @@ import {
   type WorkshopTab,
   workshopVisits,
 } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { awaitsGate } from "./pack.ts"
 import { ProductsTab } from "./products-tab.tsx"
@@ -192,14 +193,14 @@ export const ManuscriptPage = () => {
     return o && o.id === at() ? o : null
   }
   // a window hidden or closed may never come back: write now, in a request that outlives the page;
-  // Escape over the manuscript flushes through `leave(close)` just like Back, keeping conflict notices visible
+  // Escape, the palette and the sidebar leave the manuscript as Back does, keeping conflict notices visible
   onSettled(() => {
     const hide = () => void (document.hidden && here()?.desk?.save(true))
     document.addEventListener("visibilitychange", hide)
-    const offEscape = guardClose("manuscript", (next = close) => void leave(() => next()))
+    const unguard = guardClose("manuscript", kept)
     return () => {
       document.removeEventListener("visibilitychange", hide)
-      offEscape()
+      unguard()
     }
   })
   /** An edit: the manuscript moved on from the desk's own (the signal's read is one flush behind its write). */
@@ -233,14 +234,15 @@ export const ManuscriptPage = () => {
     if (last) openOpening(last.key)
   }
   const editingOpening = () => manuscript().openings.find((x) => x.key === editingKey())
-  /** Off the page by one of its own keys, once the shelf holds what it shows: a save that does not go through keeps
-   *  the page, with the notice saying why. */
-  const leave = async (to: (id: CardId) => void) => {
+  /** Whether the page can be left: once the shelf holds what it shows. A save that does not go through keeps the page,
+   *  with the notice saying why. */
+  const kept = async (): Promise<boolean> => {
     const o = here()
-    if (!o) return close()
     const origin = activeOf(registry.get(tabs))
-    if ((!o.desk || (await o.desk.flush())) && here() === o && activeOf(registry.get(tabs)) === origin) to(o.id)
+    return !o?.desk || ((await o.desk.flush()) && here() === o && activeOf(registry.get(tabs)) === origin)
   }
+  /** Off the page by a key of its card's. */
+  const leave = (to: (id: CardId) => void) => leaveWithGuard(() => to(at()!))
   const cardName = () => manuscript().title.trim() || t("workshop.untitled")
   /** Conditions said in words that no gate carries out yet: what the assistant is there to write. */
   const waiting = createMemo(() => manuscript().prompts.filter(awaitsGate).length)
@@ -319,9 +321,7 @@ export const ManuscriptPage = () => {
       }}
     >
       <header class="justify-start gap-2">
-        <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
-          <Back />
-        </button>
+        <PageBack />
         <h1 class="flex-none whitespace-nowrap">{t("side.workshop")}</h1>
         <Show when={here()?.desk}>
           <TabsList class="wtabs ml-2 max-[72rem]:ml-0" aria-label={t("workshop.tabs")}>
@@ -385,7 +385,7 @@ export const ManuscriptPage = () => {
             class="btn"
             aria-label={t("promptTree.preview")}
             disabled={!here()?.desk}
-            onClick={() => void leave((cardId) => openPromptTree({ owner: "card", cardId }))}
+            onClick={() => leave((cardId) => openPromptTree({ owner: "card", cardId }))}
           >
             <Stack aria-hidden="true" />
             <span class="workshop-preview-label">{t("promptTree.preview")}</span>
@@ -395,7 +395,7 @@ export const ManuscriptPage = () => {
             class="btn"
             disabled={!here()?.desk}
             onClick={() =>
-              void leave((id) => {
+              leave((id) => {
                 const cur = activeOf(registry.get(tabs))
                 if (cur.story !== null && cur.card === id) toReader()
                 else void showCard(id)

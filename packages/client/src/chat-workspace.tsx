@@ -10,7 +10,7 @@ import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
 import { Mark } from "./mark.tsx"
 import { arranged, called, kindLabel, matches, turnLabel, type Hit } from "./stories.ts"
-import { activeOf, page, tabs } from "./tab-state.ts"
+import { activeOf, focus, page, tabs } from "./tab-state.ts"
 import { t } from "./i18n.ts"
 
 /** What a conversation is called (stories.ts `called`), else that it has no name yet. Its first turn running, or its
@@ -35,12 +35,12 @@ const unvoiced = (r: ChatRow) => !!r.incident && r.turns === 0 && !r.busy
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
   const all = read(chatRows)
   const rows = createMemo(() => all().filter((r) => !unvoiced(r)), { equals: sameItems })
-  const space = read(tabs)
+  const space = read(focus)
   return (
     <button
       type="button"
       class="chat-entry tile"
-      aria-current={activeOf(space()).chat !== null ? "true" : undefined}
+      aria-current={space().kind === "chat" ? "true" : undefined}
       onClick={() => props.onPick(toChats)}
     >
       <Chats aria-hidden="true" />

@@ -10,13 +10,24 @@ import { roleName } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { openCalls, sendFirst } from "../src/chat-pages.ts"
 import { held, running } from "../src/chat-state.ts"
-import { agents } from "../src/library.ts"
-import { boot, CARD_TABS, editCard, open, openStory, requestCardTab, toHome, WORKSHOP_TABS } from "../src/pages.ts"
+import { agents, cards } from "../src/library.ts"
+import {
+  boot,
+  CARD_TABS,
+  editCard,
+  open,
+  openStory,
+  requestCardTab,
+  showCard,
+  toHome,
+  WORKSHOP_TABS,
+} from "../src/pages.ts"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { req } from "../src/route.ts"
 import { t } from "../src/i18n.ts"
 import { wide } from "../src/viewport.ts"
 import { openSettings, SECTION_GROUPS } from "../src/settings-navigation.ts"
+import { openDrawer } from "../src/shell.tsx"
 import { kindOf, PAGE_TIER, type PageKind } from "../src/stage-sync.ts"
 import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
@@ -155,6 +166,94 @@ runBrowserFixture(
     await quiet()
     if (wide()) check(door?.getAttribute("aria-current") === "page", "where the tile says it is current")
     else check(await until(() => !document.querySelector(".drawer")), "closing the drawer behind it")
+
+    // The ways about, by the keys alone: no page is a place to be stuck in, and the sidebar stands where the stage does.
+    const at = () => kindOf(registry.get(page))
+    const sidebar = () => document.querySelector<HTMLElement>(wide() ? "aside.side .sidebar" : ".drawer .sidebar")
+    const layer = () => sidebar()?.dataset.layer
+    const call = async () => {
+      if (!wide() && !sidebar()) {
+        openDrawer()
+        await until(() => sidebar())
+        await quiet()
+      }
+      return sidebar()!
+    }
+    const press = async (what: string, find: (side: HTMLElement) => HTMLElement | null | undefined) => {
+      const key = find(await call())
+      check(key, `the sidebar has ${what}`)
+      key?.click()
+      await quiet()
+    }
+    const lands = async (kind: PageKind, how: string) =>
+      check(await until(() => at() === kind && (wide() || !sidebar())), `${how} is ${kind}, not ${at()}`)
+    const tile = (label: string) => (el: HTMLElement) =>
+      [...el.querySelectorAll<HTMLElement>(".workspace-tools > button")].find(
+        (b) => b.querySelector(".lbl")?.textContent === label,
+      )
+    const up = (el: HTMLElement) => el.querySelector<HTMLElement>(".back-shelf")
+    const onShelf = (el: HTMLElement) =>
+      [...el.querySelectorAll<HTMLElement>(".shelf-item")].find((b) => b.textContent?.includes(shelfName()))
+    const shelfName = () => registry.get(cards).find((c) => c.id === FERRY)!.title
+    /** Home from wherever the tab is: one level up beside the stage, two over it, where the first leaves it alone. */
+    const goHome = async (from: string) => {
+      await press("a way up", up)
+      if (!wide()) {
+        check(layer() === "shelf" && at() !== "home", `the drawer's shelf leaves ${from} under it (${at()})`)
+        check(up(sidebar()!)?.textContent === t("home.tab"), "and home is the next level up")
+        await press("a way home", up)
+      }
+      await lands("home", `up from ${from}`)
+      const side = await call()
+      check(layer() === "shelf" && !up(side), `home's sidebar is its shelf, with nothing above: ${layer()}`)
+      if (!wide()) await press("a close key", named(t("common.close")))
+      await lands("home", "the sidebar put away")
+    }
+    const named = (label: string) => (el: HTMLElement) => el.querySelector<HTMLElement>(`button[aria-label="${label}"]`)
+    const pageBack = (label: string) =>
+      document.querySelector<HTMLElement>(
+        `.stage-card header button[aria-label="${label}"], .title > button[aria-label="${label}"]`,
+      )
+    const TOOLS = [
+      [t("side.writing"), "writing"],
+      [t("side.promptTree"), "prompt-tree"],
+      [t("side.cardWorkshop"), "manuscript"],
+    ] as const
+    await openStory(story)
+    for (const [label, kind] of TOOLS) {
+      await press(label, tile(label))
+      await lands(kind, label)
+      await quiet()
+      const lit = tile(label)(await call())
+      check(lit?.getAttribute("aria-current") === "page", `${label} is lit on its own page`)
+      await press(label, tile(label))
+      await lands("reader", `${label} again`)
+    }
+    // one after another they are peers: a single Back is the story
+    for (const [label, kind] of TOOLS) {
+      await press(label, tile(label))
+      await lands(kind, label)
+    }
+    check(pageBack(t("common.backToStory")), "after all three, Back is the story's")
+    pageBack(t("common.backToStory"))?.click()
+    await lands("reader", "Back")
+    await goHome("the reader")
+    for (const [label, kind] of TOOLS) {
+      await press("the card", onShelf)
+      await lands("reader", "the card on the shelf")
+      await press(label, tile(label))
+      await lands(kind, label)
+      await goHome(label)
+    }
+    // the free-chat space, and a card's page with no story under it
+    await press("the free chat", (el) => el.querySelector<HTMLElement>(".chat-entry"))
+    await lands("chat", "the free chat")
+    check(layer() === (wide() ? "chat" : undefined), `its space stands beside it: ${layer()}`)
+    await goHome("the free chat")
+    await showCard(FERRY)
+    await quiet()
+    pageBack(t("common.backToHome"))?.click()
+    await lands("home", "Back from a card's page with no story")
     // an edit saves itself, and says so by nothing: no part of the page moves from the edit to the shelf holding it
     await visit("manuscript", "manuscript/autosave", () => editCard(FERRY))
     const parts = [".workshop-page > header", ".workshop-end", ".wtabs", ".policy-scope"]

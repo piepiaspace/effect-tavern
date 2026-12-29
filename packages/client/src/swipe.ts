@@ -1,7 +1,7 @@
 // The phone's horizontal swipe (#226): a stroke to the right is page-level navigation, and nothing else. Over a page
 // that stands over the reader (anything back.ts has a closer for) it is one `stepBack`; with nothing to step out of it
-// opens the drawer (shell.tsx); in the drawer on a card's workspace or the free-chat space it goes back to the shelf,
-// as the strip's 全部卡片 does. No swipe moves between the panes of a two-pane page (Inspector, Timeline), and no other layer (a dialog, the
+// opens the drawer (shell.tsx); in the drawer on a card's workspace or the free-chat space it goes up to the
+// shelf as the drawer's own 所有卡片 does (side-up.tsx), what is under the drawer left as it is. No swipe moves between the panes of a two-pane page (Inspector, Timeline), and no other layer (a dialog, the
 // play sheet, a menu) is swiped. It recognises a stroke and fires once on release: the page does not follow the
 // finger and there is no spring of its own.
 //
@@ -35,10 +35,8 @@ import { createVelocityTracker } from "@ui-sdk/core/gesture"
 import { createParts } from "@ui-sdk/solid/primitive"
 import { closerOpen, openLayers, stepBack } from "./back.ts"
 import { host } from "./host.ts"
-import { toHome } from "./pages.ts"
 import { openDrawer } from "./shell.tsx"
-import { focus } from "./tab-state.ts"
-import { registry } from "./atom.ts"
+import { toShelf } from "./side-up.tsx"
 
 export const SWIPE = {
   /** px either way before a press is a stroke at all */
@@ -83,13 +81,13 @@ const swipeable = (from: Element | null): boolean => {
   if (layers.length > 1) return false
   // the drawer's layer is its viewport, which holds the scrim as well as the drawer
   const drawer = layers[0].closest(".drawer") ?? layers[0].querySelector(".drawer")
-  return !!drawer && (!from || drawer.contains(from)) && registry.get(focus).kind !== "shelf"
+  return !!drawer && (!from || drawer.contains(from)) && !!toShelf()
 }
 
 /** What a stroke to the right does: the drawer's step to the shelf, or the page's back, or the drawer opened. */
 const swipeRight = (from: Element | null): void => {
   if (!swipeable(from)) return
-  if (openLayers().length) void toHome()
+  if (openLayers().length) toShelf()?.()
   else if (closerOpen()) stepBack()
   else openDrawer()
 }

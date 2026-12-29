@@ -14,9 +14,10 @@ import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
 import { WindowTag } from "./budget-fields.tsx"
-import { Back, EyeOff, Fold, Next, Plugs, Warning } from "./icons.tsx"
+import { EyeOff, Fold, Next, Plugs, Warning } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
-import { close, openPreviewEditor, openStoryPage } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { openPreviewEditor, openStoryPage } from "./pages.ts"
 import {
   buildPreviewRequest,
   defaultMemory,
@@ -500,9 +501,7 @@ export const PromptTreePage = () => {
   return (
     <div class="inspect pt-page" data-pane={pane() === "outline" ? "pipeline" : "node"}>
       <header class="top">
-        <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
-          <Back />
-        </button>
+        <PageBack />
         <div class="pt-title-wrap flex items-center gap-2 min-w-0 flex-1">
           <h1 class="block">{t("promptTree.title")}</h1>
           <Show when={hatTitle()}>

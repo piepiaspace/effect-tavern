@@ -8,12 +8,11 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); four tiles (side-tools.tsx): the
 // selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences), the
 // prompt tree, and the workshop with this card on its desk; a search; its stories, starred first then newest, the open
-// one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens
-// the card's page and makes no story: a story begins at Begin). The top strip (the way back to the shelf, with a dot
-// when another card is busy; this card's story manager at the right end) and, in the phone's drawer, the foot are one
-// DOM for every space: only the middle moves. Settings, theme and language are the install's (`InstallKeys`): the
-// canvas's top strip holds them, the drawer's foot under either layer. On the desktop it stands in the canvas's left
-// space; under 72rem the same component is the phone's drawer. A row only switches the story: the rename, star,
+// one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens the card's page and makes no
+// story: a story begins at Begin). The top strip (the way one level up, side-up.tsx; this card's story manager at the
+// right end) and, in the phone's drawer, the foot are one DOM for every space: only the middle moves. Settings, theme and
+// language are the install's (`InstallKeys`): the canvas's top strip holds them, the drawer's foot under either layer. On
+// the desktop it stands in the canvas's left space; under 72rem the same component is the phone's drawer. A row only switches the story: the rename, star,
 // export and delete live in the manager (manager.tsx, dialogs.tsx).
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
@@ -21,10 +20,10 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
-import { Archive, Close, Export, Import, Prev, Plus, Tag, Trash } from "./icons.tsx"
+import { Archive, Close, Export, Import, Plus, Tag, Trash } from "./icons.tsx"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
-import { browse, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
+import { browse, mayLeave, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
 import {
   admits,
   facetCounts,
@@ -42,6 +41,8 @@ import { cards, cardTitle, locals, stories } from "./library.ts"
 import { activeOf, focus, focusCard, page, tabs } from "./tab-state.ts"
 import { InstallKeys } from "./install-keys.tsx"
 import { WorkspaceTools } from "./side-tools.tsx"
+import { LevelUp } from "./side-up.tsx"
+import { pickPage } from "./workspace-pages.ts"
 import { Mark } from "./mark.tsx"
 import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
 import { SearchField, TextInput } from "./controls.tsx"
@@ -54,6 +55,8 @@ export const Sidebar = (props: {
   onLeave?: () => void
   /** In the phone's drawer: a close key on the top strip. */
   inDrawer?: boolean
+  /** The desktop's, folded and called over the stage. */
+  floating?: boolean
 }) => {
   const shelf = read(cards)
   const lib = read(stories)
@@ -63,13 +66,13 @@ export const Sidebar = (props: {
   // a drawer on its way out (which unmounts this)
   type Space = "shelf" | "workspace" | "chat"
   const [kept, setKept] = createSignal<Space | null>(null)
-  // the shelf looked over from a story's or a conversation's tab: it stays on the stage as it is until something is
-  // picked, or the tab goes elsewhere
+  // the shelf looked over from a sidebar that stands over the stage: what is under it stays as it is until something is
+  // picked, the tab goes elsewhere, or the sidebar is put away
   const strip = read(tabs)
   const here = createMemo(() => activeOf(strip()), {
     equals: (a, b) => a.id === b.id && a.story === b.story && a.card === b.card && a.chat === b.chat,
   })
-  const [browsing, setBrowsing] = createSignal(() => (here(), false))
+  const [browsing, setBrowsing] = createSignal(() => (here(), props.floating, false))
   const which = (): Space =>
     kept() ??
     (browsing() ? "shelf" : space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
@@ -131,9 +134,10 @@ export const Sidebar = (props: {
   }) // a drawer closed by hand meanwhile: its pick must not close the next one
   /** A way out of the sidebar. The phone's drawer covers the whole stage, so it stays until the page it leads to can be
    *  drawn (pages.ts `reached`) and what is under it never shows on the way; it stays open too when `go` fails. A
-   *  desktop's peek covers nothing that matters: it folds at once. */
+   *  desktop's peek covers nothing that matters: it folds at once. Either waits for the page it leaves to let go. */
   const leaveFor = async (go: () => unknown): Promise<void> => {
     if (!props.inDrawer) {
+      if (!(await mayLeave())) return
       setBrowsing(false)
       props.onLeave?.()
       await go()
@@ -143,7 +147,7 @@ export const Sidebar = (props: {
     setKept(which())
     let there = false
     try {
-      there = await reached(go)
+      there = (await mayLeave()) && (await reached(go))
     } finally {
       if (mine === leaves) {
         if (there) props.onLeave?.()
@@ -230,29 +234,25 @@ export const Sidebar = (props: {
       equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
     },
   )
-  /** To the shelf: looked over from an open story or conversation, which stays as it is; home from anywhere else. */
-  const toShelf = () => (here().story === null && here().chat === null ? void toHome() : void setBrowsing(true))
-  const pickCard = (id: CardId) => void leaveFor(() => browse(id))
+  // the level above (side-up.tsx)
+  const up = () => (which() !== "shelf" ? "shelf" : browsing() ? "home" : null)
+  const goHome = () => void leaveFor(toHome)
+  const toShelf = () => (props.inDrawer || props.floating ? void setBrowsing(true) : goHome())
+  /** Back into the space the tab is on, from the shelf looked over: the stage has not moved, nor does it now. */
+  const stepIn = () => void setBrowsing(false)
+  const pickCard = (id: CardId) => (id === at() ? stepIn() : void leaveFor(() => browse(id)))
   const pickStory = (s: StoryRow) =>
     void leaveFor(() => (s.id !== lib()?.current || pg() !== "reader" ? openStory(s.id) : undefined))
   const toCard = () => {
     const id = at()
     if (id === null) return
     requestCardTab("opening", id)
-    void leaveFor(() => showCard(id))
+    void leaveFor(() => pickPage("card", () => showCard(id)))
   }
   return (
     <div class="sidebar" data-layer={which()}>
       <div class="side-top">
-        <Show when={which() !== "shelf"} fallback={<span class="layer-label">{t("side.allCards")}</span>}>
-          <button type="button" class="back-shelf" onClick={toShelf}>
-            <Prev aria-hidden="true" />
-            <span>{t("side.allCards")}</span>
-            <Show when={busyElsewhere(rows(), at())}>
-              <i class="busy-dot" role="status" aria-label={t("side.otherBusy")} />
-            </Show>
-          </button>
-        </Show>
+        <LevelUp to={up()} busy={busyElsewhere(rows(), at())} onUp={() => (up() === "home" ? goHome() : toShelf())} />
         <span class="side-top-end">
           <Show when={which() === "shelf"}>
             <Tip label={t("cards.importFile")} class="icon sm" onClick={() => openSheet(() => openImportCard())}>
@@ -305,7 +305,7 @@ export const Sidebar = (props: {
         <div class="side-track">
           {/* layer A, the shelf: every card of the install */}
           <section class="pane shelf" aria-label={t("side.allCards")} inert={which() !== "shelf"}>
-            <ChatEntry onPick={(go) => void leaveFor(go)} />
+            <ChatEntry onPick={(go) => (space().kind === "chat" ? stepIn() : void leaveFor(go))} />
             <Show when={shelf().length}>
               <div
                 class="shelf-filter"

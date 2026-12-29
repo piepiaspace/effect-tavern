@@ -14,8 +14,9 @@ import { editCard, open } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { canPickPersona, personaLine } from "./stories.ts"
 import { focusCard, page } from "./tab-state.ts"
+import { pickPage } from "./workspace-pages.ts"
 
-/** A tile: what it is over what it holds, current on the page it opens. */
+/** A tile: what it is over what it holds, current on the page it opens, which it leaves again (workspace-pages.ts). */
 const Tool = (props: {
   icon: JSX.Element
   label: string
@@ -67,7 +68,7 @@ export const WorkspaceTools = (props: {
   }
   const toWorkshop = () => {
     const id = at()
-    if (id !== null) void props.leaveFor(() => editCard(id))
+    if (id !== null) void props.leaveFor(() => pickPage("manuscript", () => editCard(id)))
   }
   return (
     <div class="workspace-tools">
@@ -83,7 +84,8 @@ export const WorkspaceTools = (props: {
         label={t("side.writing")}
         value={writing()}
         disabled={at() === null}
-        onClick={() => void props.leaveFor(() => open("writing"))}
+        current={latest(pg) === "writing"}
+        onClick={() => void props.leaveFor(() => pickPage("writing", () => open("writing")))}
       />
       <Tool
         icon={<Stack aria-hidden="true" />}
@@ -91,7 +93,7 @@ export const WorkspaceTools = (props: {
         value={t("side.promptTreeHint")}
         disabled={playStory() === undefined}
         current={latest(pg) === "prompt-tree"}
-        onClick={() => void props.leaveFor(toPromptTree)}
+        onClick={() => void props.leaveFor(() => pickPage("prompt-tree", toPromptTree))}
       />
       <Tool
         icon={<Workshop aria-hidden="true" />}

@@ -15,13 +15,13 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { Segment } from "./controls.tsx"
-import { Back } from "./icons.tsx"
 import { TimelineDock, TimelineRail } from "./timeline-nav.tsx"
 import { TimelineNodePane } from "./timeline-node.tsx"
 import { type Cell, DRAFT, layout } from "./lanes.ts"
 import { excerpt } from "./markdown-blocks.ts"
 import { SiblingKind } from "./turn-actions.tsx"
 import { heading, lineOf, sceneOf } from "./record.ts"
+import { PageBack } from "./page-back.tsx"
 import { close, open } from "./pages.ts"
 import { card } from "./card-view.ts"
 import { draft, draftParent, draftText, type Id, log, working } from "./turn-state.ts"
@@ -388,9 +388,7 @@ export const Timeline = () => {
   return (
     <div class="inspect timeline" data-pane={pane()}>
       <header class="top">
-        <button class="icon" aria-label={t("common.backToStory")} onClick={close}>
-          <Back />
-        </button>
+        <PageBack />
         <h1>{view()?.title}</h1>
         <span class="spacer" />
         <span class="sums">{t("timeline.nodesN", { n: all().nodes.size })}</span>

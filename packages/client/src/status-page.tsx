@@ -6,10 +6,9 @@ import { read } from "./bridge.ts"
 import { card } from "./card-view.ts"
 import { compiledOf } from "./card-state.ts"
 import { t } from "./i18n.ts"
-import { Back } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
-import { close } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
 import { latest } from "./reading-line.ts"
 import { Reading } from "./readings.tsx"
 import { status, whens } from "./record.ts"
@@ -88,9 +87,7 @@ const StandingPortraits = () => {
 export const StatusPage = () => (
   <div class="status-page">
     <header>
-      <button type="button" class="icon" aria-label={t("common.backToStory")} onClick={close}>
-        <Back />
-      </button>
+      <PageBack />
       <h1>{t("side.readings")}</h1>
     </header>
     <div class="status-body">

@@ -3,7 +3,8 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // window, the phone's layout. Its three actions are taken twice: by the agent bridge's `swipe` (what an agent asks
 // for) and by a hand, strokes of pointer events dispatched on the page, where the recognizer itself is under test:
 // over a page on the reader a stroke to the right is one back; on the reader, with nothing to step out of, it opens
-// the drawer; in the drawer on a card's workspace it goes to the shelf, and on the shelf it does nothing; a card picked on that
+// the drawer; in the drawer on a card's workspace it goes to the shelf, what is under it kept, and on the shelf it does
+// nothing (the open card there leads back in, the strip's key home); a card picked on home's
 // shelf keeps the drawer over the stage until its story can be drawn. Then each
 // way a stroke yields: too short and slow, leftward, mostly down, a mouse, a press already taken, a second finger (and
 // the first finger's stroke going on through it), a real @ui-sdk slider (whose own drag still moves it) and a disabled
@@ -27,7 +28,7 @@ import { open as openPage, openStory } from "../src/pages.ts"
 import { NARRATOR } from "../src/agents.ts"
 import { agents, cards, providers, stories } from "../src/library.ts"
 import { card } from "../src/card-view.ts"
-import { page, tabs, focus } from "../src/tab-state.ts"
+import { page, tabs } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -123,13 +124,12 @@ const drawer = () =>
   openLayers()
     .map((el) => el.querySelector<HTMLElement>(".drawer"))
     .find(Boolean)
+/** The space the open drawer shows: the shelf, a card's workspace, or the chat space. */
+const shown = () => drawer()?.querySelector(".sidebar")?.getAttribute("data-layer")
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // The elements asked for a pointer. A dispatched pointer is no live one, so the browser refuses to capture it (and
 // `hasPointerCapture` is false whatever the swipe does): what is watched is the asking, which on a phone would take the
 // pointer stream from whatever was pressed.
-/** The sidebar's depth as these tests read it: the shelf, or a space past it (a card's workspace, the chat space). */
-const layerOf = () =>
-  registry.get(focus).kind === "shelf" ? "shelf" : registry.get(focus).kind === "card" ? "workspace" : "chat"
 const captures: Element[] = []
 const capture = Object.getOwnPropertyDescriptor(Element.prototype, "setPointerCapture")!
 Object.defineProperty(Element.prototype, "setPointerCapture", {
@@ -219,16 +219,37 @@ const run = async () => {
   check(await until(() => drawer()), "an agent's swipe on the reader opens the drawer")
   await quiet()
   // (3) in the drawer on the card's workspace: to the shelf, the drawer still open
-  check(layerOf() === "workspace", `the drawer shows the card's workspace: ${layerOf()}`)
-  done = await swipe()
-  check(done.ok && (await until(() => layerOf() === "shelf")), "an agent's swipe in the drawer goes to the shelf")
-  await quiet()
-  check(drawer(), "and the drawer stays open")
-  // on the shelf a swipe does nothing: the active tab is not written again
+  check(shown() === "workspace", `the drawer shows the card's workspace: ${shown()}`)
   let tab = registry.get(tabs)
+  done = await swipe()
+  check(done.ok && (await until(() => shown() === "shelf")), "an agent's swipe in the drawer goes to the shelf")
+  await quiet()
+  check(drawer() && registry.get(tabs) === tab, "and the drawer stays open, the story under it as it was")
+  // on the shelf a swipe does nothing: the active tab is not written again
   await swipe()
   await quiet()
-  check(registry.get(tabs) === tab && drawer(), "on the shelf an agent's swipe does nothing")
+  check(registry.get(tabs) === tab && drawer() && shown() === "shelf", "on the shelf an agent's swipe does nothing")
+  // the card the tab is on is the way back into its workspace, the stage as it was
+  drawer()!.querySelector<HTMLButtonElement>(".shelf-item[aria-current]")!.click()
+  check(await until(() => shown() === "workspace"), "the open card on the shelf is its workspace again")
+  await quiet()
+  check(registry.get(tabs) === tab && drawer(), "with nothing moved under the drawer")
+  // from the shelf looked over, the strip's key is the way home
+  await swipe()
+  await until(() => shown() === "shelf")
+  const up = drawer()!.querySelector<HTMLButtonElement>(".back-shelf")
+  check(up?.textContent === t("home.tab"), `one level up from the shelf is home: ${up?.textContent}`)
+  up!.click()
+  check(await until(() => at() === '"home"' && !drawer()), `and it lands there, the drawer gone: ${at()}`)
+  await quiet()
+  await swipe()
+  check(await until(() => shown() === "shelf"), "the drawer opens on home's shelf")
+  await quiet()
+  check(!drawer()!.querySelector(".back-shelf"), "with no way further up")
+  tab = registry.get(tabs)
+  await swipe()
+  await quiet()
+  check(registry.get(tabs) === tab && drawer(), "where a swipe does nothing either")
   // a card picked there: the drawer covers home, still on the shelf, until its story can be drawn, then leaves
   const asked = Promise.withResolvers<void>()
   const { promise, resolve: release } = Promise.withResolvers<void>()
@@ -236,7 +257,6 @@ const run = async () => {
   drawer()!.querySelector<HTMLButtonElement>(".shelf-item")!.click()
   await asked.promise
   check(!(await until(() => !drawer(), 600)), "the drawer does not leave before its story is here") // past its way out
-  const shown = () => drawer()?.querySelector(".sidebar")?.getAttribute("data-layer")
   check(at() === '"home"' && shown() === "shelf", `the drawer stays over home meanwhile: ${at()}, ${shown()}`)
   const layers = new Set<string | null | undefined>()
   const sidebar = drawer()!.querySelector(".sidebar")!
@@ -263,19 +283,19 @@ const run = async () => {
   check(!drawer(), "one step: the drawer does not open as well")
   await right(surface())
   check(await until(() => drawer()), "a stroke to the right on the reader opens the drawer")
-  check(layerOf() === "workspace", "on the card's workspace")
+  check(shown() === "workspace", "on the card's workspace")
   // the scrim beside the drawer is not the drawer
   const scrim = document.querySelector(".nav-scrim")
   check(scrim, "the drawer has its scrim")
   await right(scrim!, 340)
-  check(layerOf() === "workspace", "a stroke on the scrim does not go to the shelf")
+  check(shown() === "workspace", "a stroke on the scrim does not go to the shelf")
   if (!drawer()) {
     await right(surface())
     await until(() => drawer())
   }
   const inDrawer = () => drawer()!.querySelector(".workspace .story-list") ?? drawer()!
   await right(inDrawer())
-  check(await until(() => layerOf() === "shelf"), "a stroke in the drawer's workspace goes to the shelf")
+  check(await until(() => shown() === "shelf"), "a stroke in the drawer's workspace goes to the shelf")
   check(drawer(), "the drawer stays open")
   tab = registry.get(tabs)
   await right(drawer()!.querySelector(".shelf") ?? drawer()!)

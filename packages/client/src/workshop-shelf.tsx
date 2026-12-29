@@ -2,10 +2,11 @@
 import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
-import { Back, Export, Import, Trash } from "./icons.tsx"
+import { Export, Import, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { cards } from "./library.ts"
-import { close, editCard, newCard } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { editCard, newCard } from "./pages.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, onDownload } from "./wire.ts"
 
@@ -24,9 +25,7 @@ export const Workshop = () => {
   return (
     <div class="status-page workshop-page">
       <header class="justify-start gap-2">
-        <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
-          <Back />
-        </button>
+        <PageBack />
         <h1 class="flex-none whitespace-nowrap">{t("side.workshop")}</h1>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
           <Show when={shelf().length}>

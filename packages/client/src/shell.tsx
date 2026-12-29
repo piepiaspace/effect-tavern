@@ -319,7 +319,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             onPointerEnter={holdPeek}
             onPointerLeave={(e) => leaving(e, key)}
           >
-            <Sidebar onLeave={() => setPeek(false)} />
+            <Sidebar floating={tucked() && peek()} onLeave={() => setPeek(false)} />
           </aside>
         </Show>
         <div

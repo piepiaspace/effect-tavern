@@ -10,7 +10,7 @@ import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
-import { activeOf, focusCard, isHome, page, type Page, type Tab, tabs } from "./tab-state.ts"
+import { activeOf, focusCard, page, type Page, type Tab, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
@@ -132,31 +132,28 @@ export const close = (): void => {
     }
     if (to === "home") return void toHome()
     const rest = under.slice(0, -1)
-    const releaseCard =
-      tab().chat !== null && (to === "settings" || to === "workshop" || (typeof to === "object" && "calls" in to))
-    edit({ page: to, under: rest, ...(releaseCard && { card: null }) })
+    // no card's page: one opened over it is let go for the tab's own, unless a page further down still stands on it
+    const own = registry.get(stories)?.stories.find((s) => s.id === tab().story)?.card ?? null
+    const plain = to === "settings" || to === "workshop" || (typeof to === "object" && "calls" in to)
+    const letGo = plain && tab().card !== own && !rest.includes("card") && !rest.includes("manuscript")
+    edit({ page: to, under: rest, ...(letGo && { card: own }) })
+    if (letGo && own !== null) void navigate(restoreReading)
   } finally {
     restoreReturnFocus(saved)
   }
 }
-/** Where a page's Back goes from this tab: the story (or a page over it), home, or nowhere (the bottom of the stack:
- *  the key is not drawn); the workshop when the page was opened from it (a card's page from its manuscript). */
-export const backOf = (t: Tab): "story" | "home" | "workshop" | "chat" | null => {
+/** Where a page's Back goes from this tab: the page under it, else the bottom the tab stands on. Every page has one
+ *  (page-back.tsx draws it): with no story and no conversation to go back to, the bottom is home. */
+export const backOf = (t: Tab): "page" | "story" | "chat" | "home" => {
   const to = t.under.at(-1)
-  if (to === "home") return "home"
-  if (to === "workshop" || to === "manuscript") return "workshop"
-  if (t.chat !== null) return "chat"
-  return t.under.length || t.story !== null ? "story" : null
+  if (to !== undefined) return to === "home" ? "home" : "page"
+  return t.chat !== null ? "chat" : t.story !== null ? "story" : "home"
 }
-/** How many `close`s take this tab to the bottom of its stack (the reader, or home): what the system's back holds
- *  history entries for (back.ts). Every page under counts, down to the first home; with none under, one more close
- *  reaches the story's reader, and a tab with no story is at its bottom already (`backOf` is null: no Back is drawn). */
-export const stepsOf = (t: Pick<Tab, "page" | "under" | "story" | "chat">): number => {
-  if (t.page === "reader" || t.page === "home" || t.page === "chat") return 0
-  const home = t.under.lastIndexOf("home")
-  if (home !== -1) return t.under.length - home
-  return t.under.length + (t.story === null && t.chat === null ? 0 : 1)
-}
+/** How many `close`s take this tab to the bottom of its stack (the reader, the conversation, or home): what the
+ *  system's back holds history entries for (back.ts). Every page under counts, down to the first home; with none under,
+ *  one more close reaches the bottom the tab stands on (`backOf`). */
+export const stepsOf = (t: Pick<Tab, "page" | "under">): number =>
+  t.page === "reader" || t.page === "home" || t.page === "chat" ? 0 : t.under.length - t.under.lastIndexOf("home")
 /** The open story's row, when the listing names one. */
 const current = () => {
   const lib = registry.get(stories)
@@ -175,15 +172,14 @@ const arrive = async (valid: () => boolean): Promise<void> => {
   if (at === "card") await wire.fetchTabCard(tab(), valid)
 }
 /** Back to the reader from any page: what covered it is dropped, and the card view is the tab's story's again (a card
- *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader: a home
- *  tab goes back to home; on a card tab (home under its card page) and the settings tab this does nothing. */
+ *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader, nor has
+ *  one whose story is gone from the library: what it goes back to is home. */
 export const toReader = (): void => {
   returnFocus.delete(tab().id)
   const t = tab()
-  if (isHome(t)) return edit({ page: "home", under: [] })
   if (t.chat !== null) return edit({ page: "chat", under: [], card: null }) // a card opened over the conversation let go
   const cur = registry.get(stories)?.stories.find((s) => s.id === t.story) // the tab can change before its reads finish
-  if (t.story === null || !cur) return
+  if (!cur) return void toHome()
   // its view was the card's default's (showCard), or the card was written under it (the workshop's manuscript)
   const browsed = (p: Tab["under"][number]) => p === "card" || p === "manuscript"
   const fromCard = browsed(t.page) || t.under.some(browsed)
@@ -454,13 +450,20 @@ export const deleteStory = async (id: StoryId): Promise<void> => onDelete(await 
 export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>
   onDelete(await wire.deleteStories(ids), ids)
 
-let closeGuard: { page: Kind; run: (next?: () => void) => void } | null = null
-export const guardClose = (forPage: Kind, run: (next?: () => void) => void): (() => void) => {
-  const entry = (closeGuard = { page: forPage, run })
+let closeGuard: { page: Kind; may: () => Promise<boolean> } | null = null
+/** What a mounted page is asked before it is left: true once it can be, false to stay (the workshop's save refused). */
+export const guardClose = (forPage: Kind, may: () => Promise<boolean>): (() => void) => {
+  const entry = (closeGuard = { page: forPage, may })
   return () => closeGuard === entry && (closeGuard = null)
 }
-export const leaveWithGuard = (go: () => void): void =>
-  closeGuard?.page === kindOf(tab().page) ? closeGuard.run(go) : go()
+/** Whether the page on top can be left: at once, or once its guard says so. */
+export const mayLeave = (): true | Promise<boolean> =>
+  closeGuard?.page === kindOf(tab().page) ? closeGuard.may() : true
+export const leaveWithGuard = (go: () => void): void => {
+  const may = mayLeave()
+  if (may === true) go()
+  else void may.then((yes) => yes && go())
+}
 
 /** What an Escape does over a page: prevented or covered -> null; in an input -> blur; else close. */
 export const escaping = (
@@ -487,7 +490,7 @@ export const onKey = (e: KeyboardEvent): void => {
 const leave = (): void => {
   const at = registry.get(page)
   if (at === "reader" || at === "home" || at === "chat") return
-  ;(closeGuard?.page === kindOf(at) ? closeGuard.run : close)()
+  leaveWithGuard(close)
 }
 const offPages = closable({ steps: () => stepsOf(activeOf(tabs())), close: leave })
 import.meta.hot?.dispose(offPages) // a hot reload registers the new module's own

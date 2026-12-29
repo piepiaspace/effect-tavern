@@ -66,7 +66,11 @@ test("the page stack: `stepsOf` is the number of closes that reach the bottom", 
     [2, { chat: null, story: StoryId.make(1), card: CardId.make("c1"), page: "manuscript", under: [prompt] }],
     [1, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: ["home"] }],
     [2, { chat: null, story: null, card: CardId.make("c1"), page: "settings", under: ["home", "card"] }],
-    [0, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: [] }], // a card's tab with nothing under: no Back is drawn
+    // nothing under and no story, or one gone from the library: home is what every page is over
+    [1, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: [] }],
+    [2, { chat: null, story: null, card: CardId.make("c1"), page: "writing", under: ["card"] }],
+    [1, { chat: null, story: StoryId.make(9), card: CardId.make("c1"), page: "timeline", under: [] }],
+    [1, { chat: "draft", story: null, card: null, page: "workshop", under: [] }],
   ]
   for (const [steps, tab] of stacks) {
     put(tab)
@@ -264,11 +268,20 @@ test("the desktop shows both panes: a detail is no step of its own", async () =>
   setPane("list")
   flush()
   open("settings")
+  let lets = false
   const unguard = guardClose("settings", () => {
     guarded++
+    return Promise.resolve(lets)
   })
   stepBack()
-  assert.deepEqual([guarded, registry.get(page)], [1, "settings"], "the guard ran, and closing is its to do")
+  await rest()
+  assert.deepEqual([guarded, registry.get(page)], [1, "settings"], "the guard keeps its page")
+  lets = true
+  stepBack()
+  assert.equal(registry.get(page), "settings", "and is waited for")
+  await rest()
+  assert.deepEqual([guarded, registry.get(page)], [2, "reader"], "the page closes once it lets go")
+  open("settings")
   unguard()
   stepBack()
   await rest()

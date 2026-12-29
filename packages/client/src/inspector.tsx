@@ -29,7 +29,6 @@ import {
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
 import {
-  Back,
   Change,
   Chat,
   Check,
@@ -102,7 +101,8 @@ import { card } from "./card-view.ts"
 import { log, type Id } from "./turn-state.ts"
 import { path } from "./reading-line.ts"
 import { registry } from "./atom.ts"
-import { close, editCard, open } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { editCard, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
 
@@ -1058,9 +1058,7 @@ export const Inspect = (props: { id: Id }) => {
   return (
     <div class="inspect trace" data-pane={pane()}>
       <header class="top">
-        <button class="icon" aria-label={t("common.backToStory")} onClick={close}>
-          <Back />
-        </button>
+        <PageBack />
         <h1>{view()?.title}</h1>
         <span class="nodenav inline-flex items-center gap-0.5 p-1 rounded-base bg-alpha-1 whitespace-nowrap">
           <Tip label={t("inspector.prevNode")} shortcut="[" class="icon" disabled={at() <= 0} onClick={() => go(-1)}>

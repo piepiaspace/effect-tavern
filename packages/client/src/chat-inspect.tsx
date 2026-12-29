@@ -20,9 +20,10 @@ import { splitStepPrefix } from "./chat-calls-diff.ts"
 import { callsIn, OmittedDetail, StepDetail, ToolsDetail } from "./chat-inspect-detail.tsx"
 import { Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Back, Change, EyeOff, Model, Next, Prev, Tool, Warning } from "./icons.tsx"
+import { Change, EyeOff, Model, Next, Prev, Tool, Warning } from "./icons.tsx"
 import { Icon } from "./inspect-part.tsx"
-import { close, open } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { open } from "./pages.ts"
 import { omittedRows } from "./prompt-tree-state.ts"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
@@ -255,9 +256,7 @@ export const ChatCalls = (props: { node: NodeId }) => {
   return (
     <div class="inspect trace chat-calls" data-pane={pane()}>
       <header class="top">
-        <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
-          <Back />
-        </button>
+        <PageBack />
         <h1>{t("chat.calls")}</h1>
         <Show when={versions().length > 1}>
           <span class="siblings nodenav inline-flex items-center gap-0.5 p-1 rounded-base bg-alpha-1 whitespace-nowrap">

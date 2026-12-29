@@ -9,10 +9,11 @@ import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
-import { Back, Caret, Check, Stack, StarFill } from "./icons.tsx"
+import { Caret, Check, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
-import { close, prepareStory } from "./pages.ts"
+import { PageBack } from "./page-back.tsx"
+import { prepareStory } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
 import { PolicyRows, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
@@ -192,17 +193,7 @@ export const WritingPage = () => {
       <article class="wsheet w-full max-w-[76rem] mx-auto grid" aria-label={t("writing.title")}>
         <div class="wleft flex flex-col min-w-0 min-h-0 gap-3">
           <header class="whead flex flex-none flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              class="icon"
-              aria-label={t("common.backToStory")}
-              onClick={() => {
-                blurField()
-                close()
-              }}
-            >
-              <Back />
-            </Button>
+            <PageBack />
             <h1 class="m-0 truncate text-title font-[650] leading-tight tracking-[-0.02em]">{t("writing.title")}</h1>
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <div class="ms-auto flex items-center gap-1.5 min-w-0">

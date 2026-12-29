@@ -350,7 +350,7 @@ runBrowserFixture(async ({ check, post }) => {
     detail.querySelector('[role="tab"]:nth-of-type(2)')?.getAttribute("aria-selected") === "true",
     "result tab opens the step response",
   )
-  keyed(t("common.back"), ".chat-calls")!.click()
+  keyed(t("common.backToChat"), ".chat-calls")!.click()
   await until(() => tab().page === "chat")
   await quiet()
   kept("the requests page")
