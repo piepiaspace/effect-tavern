@@ -1,45 +1,53 @@
-/* Appearance settings (appearance.tsx): the folded day/night specimen, the five papers, and the reading measures. The
-   papers' own colors are inline from the presets; everything here is the page's. */
+/* Appearance settings (appearance.tsx): the day and night pages of the specimen, the five papers, and the reading
+   measures. The papers' own colors are inline from the presets; everything here is the page's. */
+.appearance-scroll {
+  padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+  mask-image: none;
+  @media (width >= 72rem) {
+    padding-bottom: var(--space-6);
+  }
+}
 .appearance-stage {
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  width: 100%;
+  @media (width < 36rem) {
+    gap: var(--space-3);
+  }
 }
-.appearance-console {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-/* no line at the fold: day meeting night is the crease. The height is the frame's own, never the prose's: what the
-   sliders do to the words moves nothing on the page (test/controls.tsx) */
+/* Two pages, each its own card. They take the height the controls leave and never the prose's: what the sliders do to
+   the words moves nothing on the page (test/controls.tsx) */
 .appearance-specimen {
-  flex: none;
+  flex: 1 1 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
-  height: 28rem;
+  gap: var(--space-4);
+  min-height: 18rem;
   margin: 0;
-  overflow: clip;
-  border-radius: var(--smooth-card);
-  corner-shape: var(--corner);
-  box-shadow: var(--shadow-1);
-  @media (width < 32rem) {
+  @media (width < 36rem) {
     grid-template-columns: minmax(0, 1fr);
-    height: 25rem;
+    gap: var(--space-3);
+    min-height: 16rem;
   }
 }
-.appearance-half {
+/* a page wider than the reader's own keeps its measure, the rest going to both margins */
+.appearance-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-width: 0;
   min-height: 0;
-  padding: var(--space-5) var(--space-5) 0;
-  @media (width < 32rem) {
+  padding: var(--space-5) max(var(--space-5), calc((100% - var(--measure)) / 2)) 0;
+  overflow: clip;
+  border-radius: var(--smooth-card);
+  corner-shape: var(--corner);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--line),
+    var(--shadow-1);
+  @media (width < 36rem) {
     gap: var(--space-2);
-    padding: var(--space-4) var(--space-4) 0;
+    padding: var(--space-3) var(--space-4) 0;
   }
 }
 .appearance-prose {
@@ -62,6 +70,12 @@
   line-height: var(--leading-tight);
 }
 
+.appearance-console {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+}
 .appearance-swatches {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -97,7 +111,7 @@
 }
 .appearance-name {
   white-space: nowrap;
-  @media (width < 32rem) {
+  @media (width < 36rem) {
     font-size: var(--text-caption);
   }
 }
@@ -106,6 +120,10 @@
   position: relative;
   width: 100%;
   height: 52px;
+  @media (width >= 36rem) {
+    height: auto;
+    aspect-ratio: 4 / 3;
+  }
 }
 .appearance-sheet {
   position: absolute;
@@ -132,7 +150,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  max-width: 17rem;
+  max-width: max(17rem, 50%);
 }
 .appearance-slider {
   flex: 1;
@@ -170,26 +188,25 @@
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
-/* the proof on the left, what sets it on the right: two columns of one height, the rows sharing what the papers leave */
+/* two by two on one pair of columns: the papers under the day's page, the rows under the night's */
 @media (width >= 64rem) {
-  .appearance-stage {
-    display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(20rem, 1fr);
+  .appearance-stage,
+  .appearance-specimen {
     gap: var(--space-5);
-    max-width: 80rem;
   }
   .appearance-console {
-    gap: var(--space-5);
-    .general-group {
-      flex: 1;
-      display: grid;
-      grid-auto-rows: 1fr;
-      align-items: center;
-    }
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .appearance-swatches {
+    padding: var(--space-3);
+    border-radius: var(--smooth-card);
+    corner-shape: var(--corner);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-1);
   }
   .appearance-chip {
-    height: auto;
-    aspect-ratio: 4 / 5;
+    flex: 1;
+    aspect-ratio: auto;
   }
 }
 @media (hover: hover) and (pointer: fine) {

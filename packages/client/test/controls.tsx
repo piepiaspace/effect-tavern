@@ -1983,7 +1983,10 @@ const run = async () => {
 
   // Appearance: a paper and the reading typography are independent picks, each on the page at once; the default of both
   // leaves no sheet behind; the mode is the device's own pick.
-  const appHost = document.createElement("div")
+  const appHost = document.createElement("div") // the settings page with this pane alone in it, so it has a height to fill
+  appHost.className = "settings"
+  appHost.dataset.pane = "detail"
+  appHost.style.gridTemplateColumns = "minmax(0, 1fr)"
   document.body.append(appHost)
   const closeApp = render(() => <Appearance />, appHost)
   await quiet()
@@ -1993,17 +1996,17 @@ const run = async () => {
     [...appHost.querySelectorAll<HTMLElement>(`[role="radiogroup"][aria-label="${group}"] [role="radio"]`)].find(
       (el) => el.textContent === name,
     )!
-  const half = (n: number) => getComputedStyle(appHost.querySelectorAll(".appearance-half")[n])
+  const leaf = (n: number) => getComputedStyle(appHost.querySelectorAll(".appearance-card")[n])
   const chosen = async (group: string, name: string) => {
     radio(group, name).click()
     await quiet()
     return radio(group, name).getAttribute("aria-checked") === "true"
   }
   const [paper, font] = [t("appearance.paper"), t("appearance.fontProse")]
-  const plain = [half(0).backgroundColor, half(1).backgroundColor]
+  const plain = [leaf(0).backgroundColor, leaf(1).backgroundColor]
   check((await chosen(font, t("appearance.fontSerif"))) && written()!.includes("--font-prose"), "a prose font applies")
   check(!written()!.includes("--surface-1"), "and leaves the paper alone")
-  check(half(0).fontFamily.includes("Georgia"), `the specimen is set in it: ${half(0).fontFamily}`)
+  check(leaf(0).fontFamily.includes("Georgia"), `the specimen is set in it: ${leaf(0).fontFamily}`)
   check(
     (await chosen(paper, t("appearance.presetParchment"))) && written()!.includes("@layer user"),
     "a paper writes the user layer",
@@ -2013,7 +2016,7 @@ const run = async () => {
     "and leaves the typography alone",
   )
   check(
-    half(0).backgroundColor !== plain[0] && half(1).backgroundColor !== plain[1],
+    leaf(0).backgroundColor !== plain[0] && leaf(1).backgroundColor !== plain[1],
     "both sides of the specimen turn to the paper",
   )
   const size = appHost.querySelector<HTMLInputElement>(
@@ -2022,21 +2025,24 @@ const run = async () => {
   size.focus()
   key(size, "ArrowRight")
   await quiet()
-  check(written()!.includes("--text-prose: 1.0625rem") && half(0).fontSize === "17px", `a step up: ${half(0).fontSize}`)
+  check(written()!.includes("--text-prose: 1.0625rem") && leaf(0).fontSize === "17px", `a step up: ${leaf(0).fontSize}`)
   key(size, "ArrowLeft")
   await chosen(font, t("appearance.fontSans"))
-  // The specimen is a window on the prose, not a box around it: at every width the page is laid out for, nothing on it
-  // moves whatever the type is set to. Wide, the papers and rows stand beside it, both columns ending on one line.
+  // Day and night are two cards that take the height the controls leave, windows on the prose rather than boxes around
+  // it: at every width the page is laid out for, nothing on it moves whatever the type is set to, and it ends as far from
+  // the pane's foot as from its side. Wide, the papers stand under the day's card and the rows under the night's.
   const sized = async (width: number, height: number) => {
     const cmd: InputCommand = { kind: "size", width, height }
     await fixture.post("/__input", { method: "POST", body: JSON.stringify(cmd) })
     await quiet()
   }
-  const frame = (of: string) => appHost.querySelector(of)!.getBoundingClientRect()
+  const boxes = () =>
+    [".detail-scroll", ".appearance-stage", ".appearance-card", ".appearance-swatches", ".general-group"].flatMap(
+      (of) => [...appHost.querySelectorAll(of)].map((el) => el.getBoundingClientRect()),
+    )
   const frames = () =>
-    [".appearance-specimen", ".appearance-half", ".appearance-swatches", ".general-group"]
-      .map((of) => [of, frame(of)] as const)
-      .map(([of, { left, top, width, height }]) => `${of} ${left},${top} ${width}x${height}`)
+    boxes()
+      .map(({ left, top, width, height }) => `${left},${top} ${width}x${height}`)
       .join(" | ")
   const [picks, viewport] = [registry.get(appearance), [window.innerWidth, window.innerHeight] as const]
   for (const [width, height] of [[1280, 800], viewport, [390, 844]] as const) {
@@ -2048,18 +2054,28 @@ const run = async () => {
           registry.set(appearance, { ...picks, fontProse, proseSize, proseLeading })
           await quiet()
           const type = `${width} wide, ${fontProse} ${proseSize}px/${proseLeading}`
-          check(half(0).fontSize === `${proseSize}px`, `${type} sets the specimen: ${half(0).fontSize}`)
+          check(leaf(0).fontSize === `${proseSize}px`, `${type} sets the specimen: ${leaf(0).fontSize}`)
           check(frames() === still, `${type} moves nothing: ${still} -> ${frames()}`)
         }
     registry.set(appearance, picks)
     await quiet()
-    const [proof, papers, rows] = [".appearance-specimen", ".appearance-swatches", ".general-group"].map(frame)
+    const [pane, stage, day, night, papers, rows] = boxes()
+    check(
+      width < 576 ? night.top - day.bottom >= 12 : night.left - day.right >= 16 && night.top === day.top,
+      `${width} wide, day and night are two cards apart: ${frames()}`,
+    )
     check(
       width < 1024
-        ? papers.top > proof.bottom && papers.left === proof.left
-        : papers.left > proof.right && papers.top === proof.top && Math.abs(rows.bottom - proof.bottom) < 1,
-      `${width} wide, the columns stand as laid out: ${frames()}`,
+        ? papers.top > night.bottom && rows.top > papers.bottom
+        : papers.left === day.left &&
+            rows.left === night.left &&
+            rows.right === night.right &&
+            papers.height === rows.height,
+      `${width} wide, the controls stand under them: ${frames()}`,
     )
+    const [under, beside] = [pane.bottom - stage.bottom, stage.left - pane.left]
+    if (height > 600)
+      check(Math.abs(under - beside) < 1, `${width} wide, ${under} is left under the page, ${beside} beside`)
   }
   await sized(...viewport)
   await chosen(paper, t("appearance.presetDefault"))

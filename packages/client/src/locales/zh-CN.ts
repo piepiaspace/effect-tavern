@@ -968,10 +968,18 @@ const zh = {
     proseLeading: "行距",
     proseSize: "正文字号",
     sampleEnAccent: "its own quiet weight",
+    sampleEnLast:
+      "By the time the candles had burned down to their saucers, the talk had turned to roads: which were washed out, which only looked it, and which one a person might take who wished to be missed and not followed. She traced it on the table, one wet fingertip from knot to knot in the wood, and let it dry before anyone else could read it.",
     sampleEnLead:
       "The rain had thinned to a whisper. Somewhere behind the bar, a lantern caught, and the room slowly remembered",
+    sampleEnMore:
+      "She set the cup down without a sound. Outside, the last cart rattled over the bridge and was gone, and what it left behind was the smell of wet stone, the tick of a cooling stove, and a door nobody had quite closed.",
     sampleSaid: "“你一直在这里等人吗？”",
     sampleZh: "雨停之后，酒馆的灯一盏盏亮起来。她把斗篷搭在椅背上，没有看你，只是轻轻转动着杯子。",
+    sampleZhLast:
+      "“那你呢？”她问，却不等回答，先把你的杯子添满。酒很淡，带一点麦子和铁锅的味道，咽下去许久才觉出暖意。隔壁桌的老人收起棋盘，把棋子数了两遍，最后一枚留在桌上，像是等明天的人来走。楼上有人轻轻关窗，又有人轻轻推开。",
+    sampleZhMore:
+      "“等到灯亮，就不算久。”她这才抬起眼。窗外的街灯在水洼里碎成几片，又慢慢合拢；炉膛里添了新柴，火苗贴着木头低低地走，把墙上的影子拉长，又放回原处。",
   },
   general: {
     copyVersion: "复制版本信息",

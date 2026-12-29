@@ -1,6 +1,6 @@
-// Settings -> 外观: a specimen folded into its day and night halves, and beside it (under it, on a narrow page) the five
-// papers it can be printed on, the device's mode and the reading typography. The specimen is set in the picks themselves,
-// so it is the whole preview; its frame holds still, and larger prose runs under the paper's foot.
+// Settings -> 外观: a specimen as its day and night pages, over the five papers it can be printed on, the device's mode
+// and the reading typography. The specimen is set in the picks themselves, so it is the whole preview; its two cards take
+// the height the page has left and hold still, and longer prose runs under their foot.
 import {
   type AppearancePrefs,
   BUILTIN_THEMES,
@@ -35,10 +35,10 @@ const sides = (preset: PresetKey) => ({
 const set = (patch: Partial<AppearancePrefs>) =>
   void updateAppearance(patch).catch(() => notify.error(t("common.saveFailed"), "appearance"))
 
-/** One half of the sheet, in its own side's colors whichever side the page is on. */
-const Half = (props: { caption: string; colors: DerivedPolarity; prefs: AppearancePrefs }) => (
+/** One page of the specimen, in its own side's colors whichever side the page is on. */
+const Page = (props: { caption: string; colors: DerivedPolarity; prefs: AppearancePrefs }) => (
   <div
-    class="appearance-half"
+    class="appearance-card"
     style={{
       background: props.colors.surface1,
       color: props.colors.ink,
@@ -57,6 +57,10 @@ const Half = (props: { caption: string; colors: DerivedPolarity; prefs: Appearan
         <span style={{ color: props.colors.brand }}>{t("appearance.sampleEnAccent")}</span>.
       </p>
       <p style={{ color: props.colors.ink2 }}>{t("appearance.sampleSaid")}</p>
+      <p>{t("appearance.sampleZhMore")}</p>
+      <p>{t("appearance.sampleEnMore")}</p>
+      <p>{t("appearance.sampleZhLast")}</p>
+      <p>{t("appearance.sampleEnLast")}</p>
     </div>
   </div>
 )
@@ -118,11 +122,11 @@ export const Appearance = () => {
       <header class="detail-header">
         <h2>{t("settings.appearance")}</h2>
       </header>
-      <div class="detail-scroll scroller">
+      <div class="detail-scroll scroller appearance-scroll">
         <div class="appearance-stage">
           <figure class="appearance-specimen" aria-label={t("appearance.preview")}>
-            <Half caption={t("appearance.day")} colors={colors().day} prefs={prefs()} />
-            <Half caption={t("appearance.night")} colors={colors().night} prefs={prefs()} />
+            <Page caption={t("appearance.day")} colors={colors().day} prefs={prefs()} />
+            <Page caption={t("appearance.night")} colors={colors().night} prefs={prefs()} />
           </figure>
           <div class="appearance-console">
             <RadioGroup<PresetKey>
