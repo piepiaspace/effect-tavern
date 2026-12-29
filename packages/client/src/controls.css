@@ -64,6 +64,7 @@
    it: a border image, which neither the sheet's own scrolling clips nor its host scrolls to. It starts a pixel inside
    the sheet: at a fraction of a pixel, two edges that only met would show the scrim between them as a line. */
 [data-slot$="-content"][data-presentation="sheet"] {
+  --sheet-backdrop: var(--scrim);
   border: 0;
   border-image: conic-gradient(var(--surface-3) 0 0) 0 0 1 / 0 0 calc(6rem + 1px) / 0 0 6rem;
   background: var(--surface-3);
@@ -960,6 +961,8 @@ a[download].icon {
   -webkit-touch-callout: none;
 }
 
+/* A dialog in the middle of the window, or a sheet: which, @ui-sdk settles as it opens, and `data-presentation` says so
+   for as long as it is open. The window's width does not: it can change under an open dialog. */
 .modal {
   position: fixed;
   inset: 0;
@@ -1019,44 +1022,44 @@ a[download].icon {
       margin-inline: auto;
     }
   }
-  @media (width < 72rem) {
-    &:not(.full) {
-      /* a true sheet (@ui-sdk): it is placed and dragged by its host, and stops at the keyboard */
-      position: relative;
-      inset: auto;
-      width: min(29rem, 100%);
-      max-height: min(calc(100dvh - var(--safe-top) - var(--space-5)), var(--available-height, 100dvh));
-      margin: 0 auto;
-      padding-bottom: var(--safe-bottom);
-      border-radius: var(--smooth-dialog) var(--smooth-dialog) 0 0;
-      corner-shape: var(--corner);
-      box-shadow: var(--shadow-sheet);
-      &::before {
-        content: "";
-        position: absolute;
-        z-index: 1;
-        top: 5px;
-        left: 50%;
-        width: 36px;
-        height: 4px;
-        translate: -50% 0;
-        border-radius: var(--radius-pill);
-        background: var(--alpha-3);
-        pointer-events: none;
-      }
-      @media (width > 29rem) {
-        &.narrow {
-          width: min(24rem, 100%);
-        }
-      }
-      @media (width <= 29rem) {
-        &,
-        &.narrow {
-          width: 100%;
-          padding-inline: var(--safe-left) var(--safe-right);
-        }
+  &[data-presentation="sheet"] {
+    /* placed and dragged by its host, and stopped at the keyboard */
+    position: relative;
+    inset: auto;
+    width: min(29rem, 100%);
+    max-height: min(calc(100dvh - var(--safe-top) - var(--space-5)), var(--available-height, 100dvh));
+    margin: 0 auto;
+    padding-bottom: var(--safe-bottom);
+    border-radius: var(--smooth-dialog) var(--smooth-dialog) 0 0;
+    corner-shape: var(--corner);
+    box-shadow: var(--shadow-sheet);
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      top: 5px;
+      left: 50%;
+      width: 36px;
+      height: 4px;
+      translate: -50% 0;
+      border-radius: var(--radius-pill);
+      background: var(--alpha-3);
+      pointer-events: none;
+    }
+    @media (width > 29rem) {
+      &.narrow {
+        width: min(24rem, 100%);
       }
     }
+    @media (width <= 29rem) {
+      &,
+      &.narrow {
+        width: 100%;
+        padding-inline: var(--safe-left) var(--safe-right);
+      }
+    }
+  }
+  @media (width < 72rem) {
     &.full {
       width: 100%;
       height: 100dvh;

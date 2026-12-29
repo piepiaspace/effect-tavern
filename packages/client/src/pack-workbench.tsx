@@ -43,7 +43,6 @@ export const PROMPT_CLS = {
   pop: "prompt-pop flex flex-col gap-3 p-4 origin-top-right",
   popGroup: "prompt-pop-group flex flex-col gap-2",
   popLabel: "text-caption font-semibold text-ink-2",
-  grab: "prompt-grab flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
   scrolledBtn:
     "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",

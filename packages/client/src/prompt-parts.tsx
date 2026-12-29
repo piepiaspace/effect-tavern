@@ -9,7 +9,7 @@ import { t } from "./i18n.ts"
 import { Caret, Edit } from "./icons.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { PROMPT_CLS as C } from "./pack-workbench.tsx"
-import { awaitsGate, isMultiLayer, shelfOf, type PromptItem, type PromptShelf } from "./pack.ts"
+import { awaitsGate, isMultiLayer, shelfOf, type PromptItem, type PromptResidency, type PromptShelf } from "./pack.ts"
 
 const MODE_LABEL: Record<PromptShelf, () => string> = {
   always: () => t("prompts.modeAlways"),
@@ -18,6 +18,8 @@ const MODE_LABEL: Record<PromptShelf, () => string> = {
   conditional: () => t("prompts.modeConditional"),
 }
 export const modeLabel = (m: PromptShelf) => MODE_LABEL[m]()
+export const residencyLabel = (r: PromptResidency) =>
+  r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
 const charCountOf = (item: PromptItem) => {
   let total = isMultiLayer(item) ? item.layers!.reduce((sum, l) => sum + l.trim().length, 0) : item.body.trim().length

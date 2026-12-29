@@ -29,10 +29,9 @@
   gap: 0;
   width: 100%;
   max-width: var(--measure);
-  align-self: center;
   height: calc(100dvh - 48px - var(--safe-top));
   max-height: 100%;
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   display: flex;
@@ -844,49 +843,47 @@
   }
 }
 
-@media (width >= 72rem) {
-  .sheet {
-    position: fixed;
-    inset: 0;
-    width: min(36rem, calc(100% - 2 * var(--space-5)));
-    height: fit-content;
-    max-height: 80dvh;
-    margin: auto;
-    border-radius: var(--smooth-dialog);
-    corner-shape: var(--corner);
-    box-shadow: var(--shadow-pop);
-    transition:
-      opacity var(--dur-2) ease-out,
-      translate var(--dur-pop) var(--ease),
-      scale var(--dur-pop) var(--ease);
-    &:is([data-starting-style], [data-ending-style], [data-closed]) {
-      transform: none;
-      translate: 0 6px;
-      scale: 0.97;
-      opacity: 0;
-      &::backdrop {
-        opacity: 0;
-      }
-    }
-    &:is([data-ending-style], [data-closed]) {
-      transition-duration: var(--dur-2);
-    }
+.sheet[data-presentation="dialog"] {
+  position: fixed;
+  inset: 0;
+  width: min(36rem, calc(100% - 2 * var(--space-5)));
+  height: fit-content;
+  max-height: 80dvh;
+  margin: auto;
+  border-radius: var(--smooth-dialog);
+  corner-shape: var(--corner);
+  box-shadow: var(--shadow-pop);
+  transition:
+    opacity var(--dur-2) ease-out,
+    translate var(--dur-pop) var(--ease),
+    scale var(--dur-pop) var(--ease);
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    transform: none;
+    translate: 0 6px;
+    scale: 0.97;
+    opacity: 0;
     &::backdrop {
-      background: var(--scrim);
-      transition: opacity var(--dur-3) var(--ease);
+      opacity: 0;
     }
-    header::before {
-      display: none;
-    }
-    .record {
-      flex: 0 1 auto;
-    }
-    &:has(> .picker) {
-      width: min(25rem, calc(100% - 2 * var(--space-5)));
-    }
-    &:has(> .manager) {
-      width: min(32rem, calc(100% - 2 * var(--space-5)));
-    }
+  }
+  &:is([data-ending-style], [data-closed]) {
+    transition-duration: var(--dur-2);
+  }
+  &::backdrop {
+    background: var(--scrim);
+    transition: opacity var(--dur-3) var(--ease);
+  }
+  header::before {
+    display: none;
+  }
+  .record {
+    flex: 0 1 auto;
+  }
+  &:has(> .picker) {
+    width: min(25rem, calc(100% - 2 * var(--space-5)));
+  }
+  &:has(> .manager) {
+    width: min(32rem, calc(100% - 2 * var(--space-5)));
   }
 }
 

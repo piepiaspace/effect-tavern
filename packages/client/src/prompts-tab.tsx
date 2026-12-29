@@ -34,6 +34,7 @@ import {
   modeLabel,
   PromptGroup,
   PromptRow,
+  residencyLabel,
   sizeOf,
   type RowHandlers,
   wiringOf,
@@ -63,7 +64,7 @@ import {
   type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./library.ts"
-import { coarse, openingFocus } from "./viewport.ts"
+import { coarse, openingFocus, wide } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 
 type FilterMode = "all" | PromptShelf
@@ -88,9 +89,6 @@ export type PromptsTabProps =
 const SAVE_DELAY = 350
 const MODES: readonly PromptMode[] = ["always", "auto", "manual"]
 const SHELVES: Record<PromptSource, readonly PromptShelf[]> = { pack: MODES, card: [...MODES, "conditional"] }
-
-const residencyLabel = (r: PromptResidency) =>
-  r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
 const isVoicedFiction = (item: PromptItem) => item.from?.kind === "fiction" && isVoiced(item.from.raw)
 
@@ -684,7 +682,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
         </div>
       </div>
 
-      <Dialog controller={editor} onOpenChangeComplete={(open) => !open && onEditorClosed()}>
+      <Dialog
+        controller={editor}
+        presentation={wide() ? "dialog" : "sheet"}
+        onOpenChangeComplete={(open) => !open && onEditorClosed()}
+      >
         <DialogContent
           class="modal prompt-modal"
           initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse()) ?? "content"}
@@ -716,9 +718,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
               return (
                 <>
                   <DialogTitle class="sr-only">{displayTitle()}</DialogTitle>
-                  {saveNotice()}
-                  <div class={C.grab} aria-hidden="true" />
-
                   <header class={C.modalHead}>
                     <Show
                       when={!conditional() || canDropCondition(item())}
@@ -882,6 +881,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       </DialogClose>
                     </div>
                   </header>
+                  {saveNotice()}
 
                   <PromptScrolledBar
                     open={scrolled()}
