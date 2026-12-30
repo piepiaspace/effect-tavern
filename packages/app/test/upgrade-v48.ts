@@ -78,8 +78,8 @@ function checkV52(db: Database, modes: string[]) {
   db.exec("pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, [...CARDS_MOVED, ...CARDS_MOVED])
-  assert.deepEqual(db.query("pragma user_version").values(), [[52]])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...CARDS_MOVED, ...CARDS_MOVED])
+  assert.deepEqual(db.query("pragma user_version").values(), [[53]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
   assert.deepEqual(rows(db, "select role as key, json from agent_role order by role"), [
     [
@@ -177,6 +177,7 @@ export function checkV48(send: (body: string) => string) {
       "exec",
       "exec",
       ...v50,
+      ...CARDS_MOVED,
       ...CARDS_MOVED,
       ...CARDS_MOVED,
     ])
