@@ -9,7 +9,12 @@
 #   - swipe and retry on the newest letter, stop while one is written, and a cover on the empty story that opens the
 #     card's greeting (mountOnEmpty + tavern.greet);
 #   - the drafts of a letter rewritten: turn.siblings names its versions, and tavern.checkout(id) of one reads the
-#     correspondence on from there.
+#     correspondence on from there;
+#   - what a media companion made for a letter, under it: a picture (turn.illustrations, kind "generated") opened large
+#     by the host, a voice (turn.audio) played by hand. Each is kept by its itemId, so one that lands, is made again or
+#     is taken off touches its own place alone, and the letter being read stays where it is.
+# The card brings a companion of its own for the pictures (`sketcher`). It is dormant until the player grants it a
+# picture tool and lets it work on this card; the correspondence is whole without it.
 # Verified by packages/runtime/test/card-examples.test.ts: zero lint diagnostics, the scenario plays, the views project.
 id: stream-letters
 title: 鹞岛来信
@@ -63,6 +68,42 @@ state:
 heading: /postmark
 lore: []
 guard: []
+agents:
+  - id: sketcher
+    name: 附页画师
+    description: 把信里写到的一件东西画成随信的附页。
+    knowledge: []
+    capabilities:
+      # `external` opens only the tools the player grants this role: the card names none.
+      - { id: studio, label: 画具, enabled: optional, capabilities: [{ kind: external }] }
+      - { id: inspect, label: 翻看旧信, enabled: optional, capabilities: [{ kind: history }] }
+    works:
+      media:
+        prompt:
+          parts:
+            - kind: literal
+              role: system
+              zone: static
+              text: |-
+                苏禾偶尔在回信里夹一张小画，画的是信里写到的一件东西。你替她画这一张。
+
+                先看信里有没有可画的：一件拿得起来的东西，信里写出了它的样子，颜色、形状、磨损、放在哪里，至少有两样。有好几件时，选她写得最细的那件。只提到名字的不画，天气、心情、声音和人也不画。没有合适的，就交空结果，这封信不附画。大多数信都不附。
+
+                一封信至多一张。画面是一页写生：铅笔起稿，薄薄一层水彩，米白的纸，东西放在中间，四周空着。光从一侧来，影子很浅。纸上没有字，没有签名，没有人。
+
+                只画信里已经写明的样子。信里没说的来历，或者你猜到的事，不要画，也不要写进标签。标签就写这件东西，如“灰白的海胆壳”。
+
+                同一件东西以前画过，就照旧信里的写法画，不要改样子。
+            - { kind: additions }
+            - { kind: input, slot: standing }
+            - { kind: hat, slot: review.head }
+            - { kind: input, slot: scene }
+            - { kind: input, slot: task }
+        packs: [studio, inspect]
+        cadence: oneshot
+        budget: {}
+        completion: { kind: json, exploration: { maxSteps: 6 } }
+        demands: { needs: [tools], prefers: [structured], cost: balanced }
 theaters:
   - id: enclosed
     label: 随信附
@@ -103,6 +144,7 @@ views:
         --sans: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
         font: 17px/1.95 var(--serif);
         color: var(--ink);
+        overflow-anchor: none; /* the script holds the reader's place itself (holdPlace) */
         scrollbar-width: thin;
         scrollbar-color: var(--faint) transparent;
       }
@@ -159,6 +201,15 @@ views:
       .body p.sign { text-indent: 0; text-align: right; margin: 0; }
       .body p.sign + p.sign { color: var(--soft); font-size: 15px; }
       .enclosed { clear: both; margin: 20px 0 0; font: 13px/1.7 var(--sans); color: var(--soft); }
+      .kept { clear: both; }
+      .sketch { width: min(100%, 22rem); margin: 28px auto 0; }
+      /* the box is the picture's before it loads: nothing under it moves when it does */
+      .sketch button { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+      .sketch img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 2px; }
+      .sketch figcaption { margin-top: 8px; text-align: center; font: 13px/1.7 var(--sans); color: var(--soft); }
+      .voice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 20px 0 0; font: 13px/1.7 var(--sans); color: var(--soft); }
+      .voice figcaption { flex: 1 1 8rem; }
+      .voice audio { flex: 2 1 14rem; height: 36px; }
       .lost { margin: 12px 0 0; font: 14px/1.7 var(--sans); color: var(--stamp); }
 
       .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 22px; font: 13px/1.6 var(--sans); }
@@ -269,10 +320,11 @@ views:
         }
       }
 
-      // One <li> per committed turn, by id, with the text it was drawn from: a delta touches only what it names.
-      const rows = new Map<number, { row: HTMLLIElement; turn: Turn; drawn: string }>()
+      // One <li> per committed turn, by id, with what its letter was drawn from: a delta touches only what it names. What
+      // companions made for it is drawn apart (`kept`), since it comes and goes long after the letter is written.
+      const rows = new Map<number, { row: HTMLLIElement; kept: HTMLElement; turn: Turn; drawn: string }>()
 
-      function fillRow(row: HTMLLIElement, turn: Turn) {
+      function fillRow(row: HTMLLIElement, turn: Turn, kept: HTMLElement) {
         const parts: HTMLElement[] = []
         if (turn.input.text) {
           const mine = make("blockquote", "mine")
@@ -289,6 +341,7 @@ views:
         if (turn.proseStatus === "stopped") letter.append(make("p", "lost", "这封回信写到一半，被截住了。"))
         const enclosed = turn.theaters.enclosed
         if (enclosed?.length) letter.append(make("p", "enclosed", "随信附：" + enclosed.join("；")))
+        letter.append(kept)
         if (turn.siblings.length > 1) letter.append(drafts(turn))
         parts.push(letter)
         row.replaceChildren(...parts)
@@ -315,13 +368,62 @@ views:
         return nav
       }
 
+      /** The pictures and voices kept with a letter, each in an element of its own by its itemId. One made again changes
+       *  its address in place, so the old picture stays until the new one is there; the others are not touched, and a
+       *  voice being played plays on. One the host has no address for is not drawn. */
+      function drawKept(host: HTMLElement, turn: Turn) {
+        const made = [
+          ...turn.illustrations.flatMap((ill) => (ill.kind === "generated" ? [{ ...ill, tag: "img" as const }] : [])),
+          ...turn.audio.map((sound) => ({ ...sound, tag: "audio" as const })),
+        ].filter((m) => m.src)
+        const held = new Map(([...host.children] as HTMLElement[]).map((el) => [el.dataset.item, el]))
+        made.forEach((m, i) => {
+          const el = held.get(m.itemId) ?? (m.tag === "img" ? sketch(m.agent, m.itemId) : voice())
+          held.delete(m.itemId)
+          el.dataset.item = m.itemId
+          const label = m.label || (m.tag === "img" ? "附页" : "念给你听")
+          el.querySelector("figcaption")!.textContent = label
+          const media = el.querySelector<HTMLImageElement | HTMLAudioElement>(m.tag)!
+          if (media.getAttribute("src") !== m.src) media.setAttribute("src", m.src!)
+          if (m.tag === "img") {
+            media.setAttribute("alt", label)
+            media.style.aspectRatio = m.aspect ?? "4 / 3"
+          } else media.setAttribute("aria-label", label)
+          if (host.children[i] !== el) host.insertBefore(el, host.children[i] ?? null)
+        })
+        for (const gone of held.values()) gone.remove()
+      }
+
+      function sketch(agent: string, itemId: string): HTMLElement {
+        const figure = make("figure", "sketch")
+        const button = make("button")
+        button.type = "button"
+        // A made picture is named by the role that made it and its itemId; the typed signature knows catalogs alone.
+        const open = tavern.lightbox as (role: string, item: string) => void
+        button.addEventListener("click", () => open(agent, itemId))
+        button.append(make("img"))
+        figure.append(button, make("figcaption"))
+        return figure
+      }
+
+      function voice(): HTMLElement {
+        const figure = make("figure", "voice")
+        const audio = make("audio")
+        audio.controls = true
+        audio.preload = "none"
+        figure.append(make("figcaption"), audio)
+        return figure
+      }
+
       function drawTurn(turn: Turn): HTMLLIElement {
-        const drawn = JSON.stringify(turn)
+        const { illustrations: _pictures, audio: _voices, ...letter } = turn
+        const drawn = JSON.stringify(letter)
         const held = rows.get(turn.id)
-        if (held && held.drawn === drawn) return held.row
         const row = held?.row ?? make("li", "exchange")
-        fillRow(row, turn)
-        rows.set(turn.id, { row, turn, drawn })
+        const kept = held?.kept ?? make("div", "kept")
+        if (held?.drawn !== drawn) fillRow(row, turn, kept)
+        drawKept(kept, turn)
+        rows.set(turn.id, { row, kept, turn, drawn })
         return row
       }
 
@@ -470,13 +572,25 @@ views:
       let following = true
       function follow() {
         if (following) scroller.scrollTop = scroller.scrollHeight
+        offerTail()
+      }
+      function offerTail() {
         tailButton.hidden = following || !draftRow
+      }
+
+      /** The letter at the top of the window, put back where it was once the page around it has changed. */
+      function holdPlace() {
+        const seen = [...list.children].find((row) => row.getBoundingClientRect().bottom > 0)
+        const was = seen?.getBoundingClientRect().top ?? 0
+        return () => {
+          if (seen?.isConnected) scroller.scrollTop += seen.getBoundingClientRect().top - was
+        }
       }
       addEventListener(
         "scroll",
         () => {
           following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64
-          tailButton.hidden = following || !draftRow
+          offerTail()
         },
         { passive: true },
       )
@@ -525,6 +639,9 @@ views:
       }
 
       tavern.on("history:delta", (delta) => {
+        // a new letter is followed to the foot; a picture landing under one already read moves nobody
+        const writing = delta.added.length > 0 || draftRow !== null
+        const putBack = following && writing ? follow : holdPlace()
         for (const id of delta.dropped) dropTurn(id)
         for (const turn of delta.amended) if (rows.has(turn.id)) drawTurn(turn)
         for (const turn of delta.added) {
@@ -536,7 +653,8 @@ views:
         }
         markFloor()
         drawStatus()
-        follow()
+        putBack()
+        offerTail()
       })
       tavern.on("snapshot", ({ reason }) => {
         if (reason !== "update") drawAll()
