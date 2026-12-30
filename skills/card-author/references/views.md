@@ -128,21 +128,7 @@ tavern.subscribe(render)
 | `history`                             | Committed path up to `turn`, oldest first, when `history` is declared                                                                   |
 | `names`, `media`, `composer`, `theme` | Expanded names, resolved media map, host composer `{ text, note }`, `{ scheme }`                                                        |
 
-**`turn` ⊥ `draft`:** `turn` holds only committed turns (`{ id, parentId, number, siblings, heading?, input, prose, proseStatus, theaters, told, events, sources, illustrations, audio, over? }`, `number` 1-based from root). An active generation lives exclusively in `draft` (`{ runId, parentId, targetNumber, phase, input, text, nodeId, events, told, state, derived }`) until prose settles. `draft.state` and `draft.derived` are `null` until the turn's node is written, then hold that turn's state (an `advance({ action })` resolves its dice before the first word), so draw gauges from `draft?.state ?? state`. Render `draft` at `targetNumber`: on a swipe, reword, or edit of an earlier turn, `draft` replaces turns at `targetNumber` and below while streaming via `draft:delta`, then lands via `history:delta` (`id === draft.nodeId`) while `record`/theaters finish under `status.busy`.
-
-**Pictures and sound on a turn:** `turn.illustrations` and `turn.audio` come resolved for the page. Draw them from there; prose never holds an address or a placeholder.
-
-| On the turn                          | From                                        | Fields                                                                  | Open it large                            |
-| ------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------- |
-| `illustrations`, `kind: "catalog"`   | A theater's pick from the card's `catalogs` | `catalog`, `id`, `afterParagraph`, `label`, `src?`, `aspect?`, `focus?` | `tavern.lightbox(ill.catalog, ill.id)`   |
-| `illustrations`, `kind: "generated"` | A media companion                           | `itemId`, `agent`, `hash`, `afterParagraph`, `label`, `src?`, `aspect?` | `tavern.lightbox(ill.agent, ill.itemId)` |
-| `audio`                              | A media companion                           | `itemId`, `agent`, `hash`, `label`, `src?`                              | Play it when the player asks             |
-
-- **They land late.** A companion works after the turn, so its picture reaches a turn already drawn: that turn alone comes in `history:delta` under `amended` (a view with no `history` reads it off the next snapshot's `turn`). The same happens when an item is made again (same `itemId`, new `hash` and `src`) and when it is taken off (gone from the list). Key each element by `itemId`, change its `src` in place, and leave the rest of the turn alone.
-- **Hold the reader's place.** Give a picture its box from `aspect` before it loads, and put the scroll back where it was when something lands above. [`stream-letters.yaml`](../examples/stream-letters.yaml) does both (`drawKept`, `holdPlace`).
-- **No `src`** means this host has no address for the item: draw nothing for it. `aspect` and a `label` with words in it are not promised on a generated item.
-- **`afterParagraph` counts what the reader sees as paragraphs**, from 1. Blank lines part paragraphs, and in plain prose each line break does too, unless the line ends in two spaces or a backslash. A fenced block, list, quote or table is one. To place pictures between paragraphs, split `turn.prose` that way; to set them under the turn, ignore it.
-- **Types:** `tavern.d.ts` types `lightbox` by the card's catalogs. For a generated picture, call it as `(tavern.lightbox as (role: string, item: string) => void)(ill.agent, ill.itemId)`.
+**`turn` ⊥ `draft`:** `turn` holds only committed turns (`{ id, parentId, number, siblings, heading?, input, prose, proseStatus, theaters, told, events, sources, illustrations, over? }`, `number` 1-based from root; `illustrations` carry `afterParagraph`, 1-based). An active generation lives exclusively in `draft` (`{ runId, parentId, targetNumber, phase, input, text, nodeId, events, told, state, derived }`) until prose settles. `draft.state` and `draft.derived` are `null` until the turn's node is written, then hold that turn's state (an `advance({ action })` resolves its dice before the first word), so draw gauges from `draft?.state ?? state`. Render `draft` at `targetNumber`: on a swipe, reword, or edit of an earlier turn, `draft` replaces turns at `targetNumber` and below while streaming via `draft:delta`, then lands via `history:delta` (`id === draft.nodeId`) while `record`/theaters finish under `status.busy`.
 
 **Events:** what changed in one frame arrives together. `tavern.current` is updated whole first, then each event fires (`tavern.on`), then every `tavern.subscribe(fn)` runs once.
 
@@ -199,7 +185,7 @@ Writes require `view.interactive === true` (where the view stands; it does not c
 | `earlier(count)` / `foldHistory(list, delta)`   | Paginates older turns / folds a `history:delta` (§7)                                                               |
 | `media(catalog, item)` / `media(portrait)`      | Synchronous lookup `{ id, src?, label, aspect?, focus? }` (`contract-warn` on unknown IDs)                         |
 | `fill(text \| { text?, note? })`                | Populates the host composer without submitting                                                                     |
-| `lightbox(catalog, item)`                       | Opens the host media lightbox; a generated picture by `(agent, itemId)` (§7)                                       |
+| `lightbox(catalog, item)`                       | Opens the host media lightbox                                                                                      |
 | `stop()`                                        | Cancels the active run (`current.status.runId`) immediately, ahead of any pending write                            |
 | `skipStage(stage, nodeId?)`                     | Skips one remaining stage (`"polish" \| "record" \| "theater" \| "passage"`) on the active run                     |
 
@@ -210,8 +196,8 @@ Writes require `view.interactive === true` (where the view stands; it does not c
 ## 9. Exemplars
 
 - [`examples/inline-strip.yaml`](../examples/inline-strip.yaml) — `inline` status strip (`residency: latest`, `frame: { height: 112 }`) following host light/dark.
-- [`examples/status-view.yaml`](../examples/status-view.yaml) — `side` `dock` consuming `options` with fallback chores, tabs, and `tavern.fill`, plus a per-turn `inline` radio (`residency: turn`) with a fixed walnut palette, silent until its companion has a model.
-- [`examples/stream-letters.yaml`](../examples/stream-letters.yaml) — `stream` view rendering correspondence via `history:delta`, `draft` at target floor, `history: 30` + `earlier`, swipe/retry/stop, `mountOnEmpty` cover, and generated pictures and voices kept in place by `itemId`.
+- [`examples/status-view.yaml`](../examples/status-view.yaml) — `side` `dock` consuming `options` with fallback chores, tabs, and `tavern.fill`, plus a per-turn `inline` radio (`residency: turn`) with a fixed walnut palette.
+- [`examples/stream-letters.yaml`](../examples/stream-letters.yaml) — `stream` view rendering correspondence via `history:delta`, `draft` at target floor, `history: 30` + `earlier`, swipe/retry/stop, and `mountOnEmpty` cover.
 - [`examples/stage-caravan.yaml`](../examples/stage-caravan.yaml) — `stage` view (`chrome: minimal`, `mountOnEmpty: true`, `greetings: []`): character creation with live `previewAct` + `advance({ action })`, then road play over `history: 12`.
 - [`samples/ferry/ferry.yaml`](../../../samples/ferry/ferry.yaml) — `inline` signboard with portrait (`tavern.lightbox`), bundled audio score, and tide gauge alongside a host-rendered `inner` theater.
 - [`packages/runtime/test/cards/ri.yaml`](../../../packages/runtime/test/cards/ri.yaml) — `side` dock handbook with `<details>` folds consuming `inner` and `options` on the head turn while past turns fall back to native `<Theater>`.

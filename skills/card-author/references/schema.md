@@ -109,20 +109,6 @@ Every card declares `id`, `fiction`, `greetings`, `lore` and `guard`; a list it 
 
 ### 6. `theaters` & `catalogs`
 
-**Choosing the mechanism.** Name the thing you want on the page, then take the first row that fits. Each row down costs another call, another role or another setting of the player's.
-
-| You want                                                                       | Use                                                                                                                                                  | When it is written                                                                    |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A fact later turns must agree on                                               | `state`: judged from prose by `record` (`x-prompt`), or moved by `logic` where it must be exact                                                      | `record`, after the prose; `logic.act`, before it                                     |
-| Side text the scene alone can give: an unspoken thought, a letter, a broadcast | Theater, `inputPhase: "scene"`                                                                                                                       | Beside `record`, given no state                                                       |
-| Side text that must match what this turn changed                               | Theater, `inputPhase: "postState"`                                                                                                                   | After `record`, on the visible state it left                                          |
-| A picture or a track the card ships                                            | `catalogs`, picked by a `postState` theater (`x-catalog`) and wired by `media`                                                                       | After `record`; an item's `when` reads this turn's state                              |
-| Suggested lines for the player                                                 | Theater, `surface: "composer"`                                                                                                                       | As its `inputPhase` says; there is one place for them                                 |
-| A theater whose writer needs a voice, limits or a model of its own             | `agents` with `works.product`, named by the theater's `agentRef`                                                                                     | With its theater, once the player gives the role a model                              |
-| New pictures or speech for a turn                                              | Nothing in the card: the player's Illustrator and Voice work on every card. `agents` with `works.media` only when this card needs its own eye or ear | After the turn, in the background, once the player has set the role up and mounted it |
-
-A theater's `text` can already set a tone in three sentences, so a role is worth writing when several outputs share a voice, or when it must not know what the rest of the card knows. A card must play whole with every row below `catalogs` switched off. What a view receives is in [views.md](views.md) §7.
-
 - **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, inputPhase?, judge?, agentRef? }` — companion outputs that never mutate `state`.
   - `schema`: JSON Schema fragment (default `{ type: "string" }` for `"theater"`, `{ type: "array", items: { type: "string" }, maxItems: 4 }` for `"composer"`; custom `"composer"` schemas must still describe an array of strings); supports `x-catalog` and `x-label`.
   - `surface: "composer"` renders string-array chips above the input box; default `"theater"` renders under the turn's prose. `trigger` defaults to `"turn"` (every turn); `"demand"` waits for manual trigger. `on` defaults to `true`; `false` switches the theater off. `judge` (automatic theaters only) lets `DecisionModel` skip irrelevant turns after `when` holds.
@@ -133,7 +119,6 @@ A theater's `text` can already set a tone in three sentences, so a role is worth
   - `id` is local (no colon, unique in the card) and is known outside it as `card:<card id>:<id>`. It has a model only once the player gives its work one; until then its theaters report that none is set. `works.product.demands` (`{ needs, prefers, cost }`) says what to look for: a model without what `needs` lists is refused.
   - A card grants no library or network authority: `catalog` and `ask` are taken out of every pack, and `external` opens only the tools the player grants this role in Agent settings. `lore`, `history`, `notes` and `state` let a `product` look things up before it answers, in what the turn has made public: lore delivered to the turn or still resident, notes recalled for it, turns since the last `boundary`, and, for a theater with `inputPhase: "postState"`, the state without `x-hidden` or `derived` values. Give each pack `enabled: default` or `optional`; `required` is refused, since the player decides what a card's role may use.
   - `works.media`, beside `product` or instead of it, makes pictures and sound for a settled turn with those tools. Declare it as `completion: { kind: json, exploration: { maxSteps: 6 } }` with a pack holding `{ kind: external }`; its `scene` comes with numbered paragraphs and its `task` says how to hand in what was made, so your words only say what to draw or voice and how. Write no tool, server or address into the card: until the player grants a tool, the work stays silent.
-  - Write a role's own words out in full. `names` are not filled in them, so `{{char}}` would reach the model as it is.
   - `prompt.parts` is the order the companion reads its request in. Its `input` slots are `standing` (the setting), `reference` (the state), `scene`, and `task` (the theater's `text`, required); `base` holds words of your own (`text`), as a `literal` does. `{ kind: hat, slot: review.head }` is where the player's Hat goes; without it the companion wears none. Any other slot is refused.
 
     ```yaml
@@ -173,18 +158,6 @@ A theater's `text` can already set a tone in three sentences, so a role is worth
     theaters:
       - { id: ledger, text: "Tonight's ledger entry.", agentRef: archivist }
     ```
-
-  - The card says what a role is; the player says whether and with what it works; the host keeps what it made:
-
-    | What is settled                                                                                               | By     | Where                                                                              |
-    | ------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------- |
-    | What the role is told and in what order, what it may look up, its limits, what it asks of a model (`demands`) | Card   | `agents` (`AgentDefinition`)                                                       |
-    | The model, Hat, effort and additions of each work, and a pack turned off                                      | Player | The role's settings (`works.<work>`, `packs`)                                      |
-    | Which outside tools it may call. A grant opens its `external` pack, `optional` or not                         | Player | The role's settings (`externalMcp`)                                                |
-    | Whether it makes media by itself                                                                              | Player | `mediaAgents` on the card, or on one story in the card's place; none until mounted |
-    | One thing made now: a theater on demand, a turn's media, one item again                                       | Player | `runStage` or `media`, by hand; media needs no mount, and still a model and a tool |
-    | What a run's tools stored, and what the turn keeps of it                                                      | Host   | A lease for each run, checked at `commit`; what the turn does not take is deleted  |
-
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
   - `kind`: `image | audio | video | font`; `focus: [x, y]` (`0..1`); `aspect: "W / H"` (`0.25..4`).
   - `item.when` narrows what `record`/theaters may pick on that turn; stored values validate against the full catalog.
