@@ -325,18 +325,7 @@ export const firstSentence = (text: string): string =>
   /^[^\n]*?(?:[。！？!?][”’"'」』）)]*|(?=\n)|$)/.exec(text.trim())![0].trim()
 
 /** An interface word a pill carries; the drawing turns it into the locale's word. */
-export type Word =
-  | "precheck"
-  | "escalate"
-  | "stopped"
-  | "exhausted"
-  | "failed"
-  | "sentences"
-  | "motifs"
-  | "notes"
-  | "pictures"
-  | "sounds"
-  | "none"
+export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences" | "motifs" | "notes"
 export type Tone = "ok" | "bad" | "warn" | "soft"
 /** A pill: the card's own text, or an interface word (`n` for its count). */
 export interface Pill {
@@ -495,11 +484,11 @@ export const digest = (r: Row, f: Facts): Digest => {
     }
     case "direct": {
       const d = directed(r)
-      const counts = (["motifs", "notes", "pictures", "sounds"] as const).flatMap((word): Pill[] => {
+      const counts = (["motifs", "notes"] as const).flatMap((word): Pill[] => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []
       })
-      return { pills: !counts.length && d?.pictures ? [{ word: "none", tone: "soft" }] : counts }
+      return { pills: counts }
     }
     case "narrate": {
       return {

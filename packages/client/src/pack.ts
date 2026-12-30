@@ -209,8 +209,6 @@ export interface ProductEditDraft {
   judge?: string
   /** When it is written. Always `scene` in a pack, which has no state to wait for. */
   inputPhase: TheaterInputPhase
-  /** The role that writes it, as the card names it; none for the one every output has by default. */
-  agentRef?: string
   on: boolean
 }
 
@@ -233,7 +231,6 @@ export function editedProduct(original: Theater | undefined, draft: ProductEditD
     ...(draft.inputPhase !== theaterInputPhase(original ?? {}) && {
       inputPhase: draft.inputPhase === "postState" ? draft.inputPhase : undefined,
     }),
-    agentRef: draft.agentRef,
     judge:
       draft.mode !== "auto"
         ? undefined

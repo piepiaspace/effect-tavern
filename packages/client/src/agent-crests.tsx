@@ -1,7 +1,7 @@
 // Each agent role's face: a flat print in the crest inks of tokens.css. A sheet's subject stands on 240×300, and the print
 // runs on past it on every side, with more to see to the left and the right: a poster shows its subject whole and as much
 // of the rest as the poster is wide or tall, so no shape of it cuts or stretches anything. The roster and a role's head
-// crop the subject to a square, so every size reads as the same print. A card's role wears the plain card's.
+// crop the subject to a square, so every size reads as the same print.
 import { Dynamic, type JSX } from "@solidjs/web"
 import { createUniqueId } from "solid-js"
 import { AUTHOR, NARRATOR, SWEEP, WORLDKEEPER } from "./agents.ts"
@@ -82,73 +82,19 @@ const Sweep: Sheet = (p) => (
     <circle cx="272" cy="150" r="14" fill="var(--crest-cobalt)" />
   </>
 )
-/** A picture on the wall between two others: hills under a sun, in a frame. */
-const Illustrator: Sheet = (p) => (
-  <>
-    <rect x="-900" y="-900" width="2040" height="1160" fill="var(--crest-ochre)" />
-    <rect x="-896" y="268" width="2032" height="932" fill={`url(#${p.dots})`} />
-    <rect x="20" y="44" width="200" height="180" fill="var(--crest-ink)" />
-    <rect x="34" y="58" width="172" height="152" fill="var(--crest-cream)" />
-    <circle cx="154" cy="102" r="24" fill="var(--crest-brick)" />
-    <path d="M34 210 V166 L84 112 L134 166 L158 142 L206 190 V210 Z" fill="var(--crest-cobalt)" />
-    <rect x="-900" y="70" width="868" height="128" fill="var(--crest-cobalt)" />
-    <rect x="-900" y="84" width="854" height="100" fill="var(--crest-cream)" />
-    <circle cx="-98" cy="134" r="28" fill="var(--crest-ink)" />
-    <rect x="272" y="70" width="868" height="128" fill="var(--crest-brick)" />
-    <rect x="286" y="84" width="854" height="100" fill="var(--crest-cream)" />
-    <path d="M286 184 L336 108 L386 184 Z" fill="var(--crest-ink)" />
-  </>
-)
-/** A horn turned to the room, and what it says going out in rings. */
-const Voice: Sheet = (p) => (
-  <>
-    <rect x="-900" y="-900" width="2040" height="2100" fill="var(--crest-cobalt)" />
-    <g fill="none" stroke="var(--crest-cream)" stroke-width="6">
-      <circle cx="64" cy="140" r="132" />
-      <circle cx="64" cy="140" r="176" />
-      <circle cx="64" cy="140" r="220" />
-      <circle cx="64" cy="140" r="264" />
-      <circle cx="64" cy="140" r="308" />
-    </g>
-    <rect x="-900" y="-900" width="964" height="2100" fill="var(--crest-brick)" />
-    <path d="M36 118 L156 48 V232 L36 162 Z" fill="var(--crest-ochre)" />
-    <ellipse cx="156" cy="140" rx="24" ry="92" fill="var(--crest-ink)" />
-    <circle cx="156" cy="140" r="12" fill="var(--crest-cream)" />
-    <rect x="-900" y="126" width="944" height="28" fill="var(--crest-ink)" />
-    <rect x="-900" y="250" width="2040" height="950" fill="var(--crest-ink)" />
-    <rect x="-896" y="260" width="2032" height="940" fill={`url(#${p.dots})`} />
-  </>
-)
-/** A playing card's lozenge, one of a row. */
-const Carded: Sheet = (p) => (
-  <>
-    <rect x="-896" y="228" width="2032" height="972" fill={`url(#${p.dots})`} />
-    <path d="M120 40 L204 150 L120 260 L36 150 Z" fill="var(--crest-brick)" />
-    <path d="M120 40 L204 150 H36 Z" fill="var(--crest-ink)" />
-    <circle cx="120" cy="150" r="26" fill="var(--crest-cream)" />
-    <path d="M-88 40 L-4 150 L-88 260 L-172 150 Z" fill="var(--crest-ochre)" />
-    <path d="M-88 40 L-4 150 H-172 Z" fill="var(--crest-ink)" />
-    <path d="M328 40 L412 150 L328 260 L244 150 Z" fill="var(--crest-cobalt)" />
-    <path d="M328 40 L412 150 H244 Z" fill="var(--crest-ink)" />
-  </>
-)
-
 /** Each sheet, the part of it a poster always shows, and the square that keeps its subject when it shrinks to a tile. */
 const CRESTS: Record<string, readonly [Sheet, poster: string, square: string]> = {
   [NARRATOR]: [Narrator, "0 14 240 240", "0 34 240 240"],
   [WORLDKEEPER]: [Worldkeeper, "0 20 240 260", "10 20 220 220"],
   [AUTHOR]: [Author, "0 28 240 264", "0 30 240 240"],
   [SWEEP]: [Sweep, "0 24 240 264", "0 40 240 240"],
-  "companion:illustrator": [Illustrator, "0 16 240 264", "6 20 228 228"],
-  "companion:voice": [Voice, "0 16 240 264", "10 30 220 220"],
 }
-const CARDED = [Carded, "0 20 240 264", "0 30 240 240"] as const
 
 export const AgentCrest = (props: { id: string; square?: boolean }) => {
   const at = createUniqueId()
   const dots = `crest-dots-${at}`
   const rule = `crest-rule-${at}`
-  const crest = () => CRESTS[props.id] ?? CARDED
+  const crest = () => CRESTS[props.id] ?? CRESTS[NARRATOR]
   return (
     <svg class="agent-crest" viewBox={crest()[props.square ? 2 : 1]} aria-hidden="true">
       <defs>

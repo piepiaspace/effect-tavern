@@ -5,7 +5,7 @@ import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
-import { Card, Check, Package, Picture, Play, Read, Reword } from "./icons.tsx"
+import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
 import type { Pill } from "./inspect.ts"
 import { Marked } from "./request-view.tsx"
@@ -73,11 +73,7 @@ export const Pills = (props: { pills: readonly Pill[] }) => {
                   ? t("inspector.motifsCount", { n: p.n ?? 0 })
                   : p.word === "notes"
                     ? t("notes.count", { n: p.n ?? 0 })
-                    : p.word === "none"
-                      ? t("readings.none")
-                      : p.word
-                        ? t(`inspector.${p.word}`, { n: p.n ?? 0 })
-                        : ""
+                    : ""
   return (
     <For each={props.pills} keyed={false}>
       {(p) => <span class={{ tag: true, [p().tone ?? "plain"]: true }}>{p().text ?? word(p())}</span>}
@@ -94,28 +90,12 @@ export const callTitle = (name: string, kind: string | undefined = name === "com
     : kind === "inspect"
       ? `${name} · ${t("inspector.codeInspect")}`
       : toolName(name)
-const MADE = { pictures: Picture, sounds: Play } as const
-/** An off-stage `direct` call's answer: the motifs it found, the notes a dream kept, or what a companion made. */
+/** An off-stage `direct` call's answer: the motifs it found, or the notes a dream kept. */
 export const DirectResult = (props: { of: Directed; q: string }) => (
   <Show
     when={Object.values(props.of).some((found) => found?.length)}
     fallback={<p class="dim">{t("readings.none")}</p>}
   >
-    <For each={["pictures", "sounds"] as const}>
-      {(kind) => (
-        <Show when={props.of[kind]?.length}>
-          {(n) => (
-            <Part icon={MADE[kind]} title={t(`inspector.${kind}`, { n: n() })}>
-              <div class="flex flex-wrap gap-1 empty:hidden">
-                <For each={props.of[kind]?.filter(Boolean)} keyed={false}>
-                  {(label) => <span class="tag">{label()}</span>}
-                </For>
-              </div>
-            </Part>
-          )}
-        </Show>
-      )}
-    </For>
     <Show when={props.of.motifs?.length}>
       <Part icon={Reword} title={t("inspector.motifs")}>
         <div class="flex flex-wrap gap-1">

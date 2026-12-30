@@ -8,14 +8,8 @@ import { callTitle, Part, PTEXT } from "./inspect-part.tsx"
 import { type Line, reasoning, runCodeDetail, said, shownResult, shownValue } from "./inspect.ts"
 import { Marked } from "./request-view.tsx"
 
-/** One step of a tool stage: only what it added, the thinking, the text and each call with its answer. What a tool made
- *  shows while the turn still has it (`kept`, by address): the host lets go of the rest, and the call's own result says
- *  what it was. */
-export const StepDetail = (props: {
-  step: Extract<Line["of"], { kind: "step" }>["step"]
-  kept: ReadonlySet<string>
-  q: string
-}) => (
+/** One step of a tool stage: only what it added, the thinking, the text and each call with its answer. */
+export const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]; q: string }) => (
   <>
     <Show when={reasoning(props.step)}>
       {(text) => (
@@ -51,12 +45,7 @@ export const StepDetail = (props: {
                     </pre>
                   )}
                 </Show>
-                <ExternalMedia
-                  tool={c().name}
-                  media={resultMedia(c().result)}
-                  output={[c().result]}
-                  kept={props.kept}
-                />
+                <ExternalMedia tool={c().name} media={resultMedia(c().result)} output={[c().result]} />
               </Part>
             }
           >

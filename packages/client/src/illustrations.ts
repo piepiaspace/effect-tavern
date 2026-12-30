@@ -1,5 +1,4 @@
-// The pictures that stand in a turn's prose: the card's own, picked by a theater, and those a media companion made.
-import { isGenerated, type NodeIllustration } from "@effect-tavern/runtime/src/generated-media.ts"
+// The pictures that stand in a turn's prose: the card's own, picked by a theater.
 import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { blocks } from "./markdown.ts"
 import {
@@ -18,7 +17,6 @@ export interface ResolvedIllustration extends Presentation {
   readonly occurrence: number
   readonly label: string
   readonly url: string | undefined
-  readonly made?: { readonly agent: string; readonly itemId: string } // a companion's: its dice has this one made again
   readonly theaterId?: Theater["id"] // the 小剧场 that picked it, enabled: its dice asks it again
 }
 
@@ -81,13 +79,17 @@ export const countEffectiveIllustrations = (
   return count
 }
 
-const inProse = ({ afterParagraph: at }: NodeIllustration, blockCount: number): boolean =>
+type IllustrationEntry = NonNullable<NodeMedia["illustrations"]>[number]
+type CatalogIllustrationEntry = Extract<IllustrationEntry, { readonly catalog: string }>
+const isCatalogIllustration = (ill: IllustrationEntry): ill is CatalogIllustrationEntry => "catalog" in ill
+
+const inProse = ({ afterParagraph: at }: CatalogIllustrationEntry, blockCount: number): boolean =>
   Number.isInteger(at) && at >= 1 && at <= blockCount
 // The card's own pictures. The occurrence counts every projected row, including rows outside the current prose.
-export function* visibleIllustrations(ills: readonly NodeIllustration[], blockCount: number) {
+export function* visibleIllustrations(ills: readonly IllustrationEntry[], blockCount: number) {
   const occurrences = new Map<string, number>()
   for (const ill of ills) {
-    if (isGenerated(ill)) continue
+    if (!isCatalogIllustration(ill)) continue
     const key = `${ill.catalog}\0${ill.id}`
     const occurrence = occurrences.get(key) ?? 0
     occurrences.set(key, occurrence + 1)
@@ -143,18 +145,6 @@ export const resolveNodeIllustrations = (
       ...(theaterId !== undefined && { theaterId }),
     })
   }
-  for (const ill of ills)
-    if (isGenerated(ill) && inProse(ill, totalBlocks))
-      put({
-        ...(ill.aspect !== undefined && { aspect: ill.aspect }),
-        catalog: ill.agent,
-        id: ill.itemId,
-        afterParagraph: ill.afterParagraph,
-        occurrence: 0,
-        label: ill.label ?? "",
-        url: ill.url,
-        made: { agent: ill.agent, itemId: ill.itemId },
-      })
 
   return buckets.size ? buckets : emptyIllustrations
 }

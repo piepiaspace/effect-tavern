@@ -6,7 +6,7 @@ import "../src/theme.ts"
 import { render } from "@solidjs/web"
 import { CardId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
-import { roleName } from "../src/agents.ts"
+import { builtinRoles, roleName } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { openCalls, sendFirst } from "../src/chat-pages.ts"
 import { held, running } from "../src/chat-state.ts"
@@ -126,7 +126,7 @@ runBrowserFixture(
     check(!!document.querySelector(".settings .detail-header input"), "persona name")
     await visit("settings", "settings/templates/detail", () => openSettings("templates", "tour"))
     check(!!document.querySelector(".settings .msg-capsule"), "template message")
-    for (const role of registry.get(agents)) {
+    for (const role of builtinRoles(registry.get(agents))) {
       await visit("settings", `settings/agents/${role.definition.id}`, () => openSettings("agents", role.definition.id))
       check(document.querySelector(".settings .detail-header h2")?.textContent === roleName(role), "the role's page")
     }
@@ -169,17 +169,6 @@ runBrowserFixture(
       measure(`${name}, declared`)
       await press(t("policy.reset"))
       check(!key(t("policy.reset")) && boxes() === stood, `${name} is as it was once restored`)
-      if (kind !== "writing") continue
-      // both companions mounted, neither set up here: each says so beside its name
-      const mounts = () => [...document.querySelectorAll<HTMLButtonElement>(".stage-card .media-mounts .mount")]
-      check(mounts().length === 2, `${name} offers both companions: ${mounts().length}`)
-      for (let i = 0; i < mounts().length; i++) {
-        mounts()[i].click()
-        check(await until(() => mounts()[i].ariaPressed === "true"), `${name} mounts ${mounts()[i].textContent}`)
-        await quiet()
-      }
-      check(boxes() === stood, `${name} moves no stage for them`)
-      measure(`${name}, companions mounted`)
     }
     // the sidebar's card: a title that is only read, and four tiles two by two, the last the way into the workshop
     await openStory(story)

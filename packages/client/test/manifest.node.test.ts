@@ -13,47 +13,16 @@ import { admitsOpening, chips, lead } from "../src/manifest.ts"
 import { activeStoryMatchesCard } from "../src/card-view.ts"
 import { galleryReadsEvent, resolveGallery } from "../src/media.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { makeStoryRow } from "./fixtures.ts"
+import { makeCardView, makeStoryRow } from "./fixtures.ts"
 import { assetsOf } from "./media-fixtures.ts"
 
-const view = (over: Partial<CardView>): CardView => ({
-  id: CardId.make("t"),
-  title: "t",
-  origin: { via: "file" },
-  mediaAgents: [],
-  greetings: [],
-  guard: 0,
-  lore: { entries: 0, layers: 0 },
-  tokens: { head: 0 },
-  facets: {
-    fields: false,
-    logic: false,
-    theaters: false,
-    lore: false,
-    openings: false,
-    tokens: 0,
-  },
-  fiction: [],
-  local: { id: "local", name: "local", card: CardId.make("t") },
-  pack: null,
-  persona: null,
-  personaChoice: "follow" as const,
-  follows: null,
-  layer: {
-    frame: [],
-    tail: [],
-    theaters: [],
-    entries: [],
-    lexicon: [],
-    snippets: [],
-    format: [],
-    names: {},
-    holes: [],
-    dropped: [],
-  },
-  timelineKey: "",
-  ...over,
-})
+const view = (over: Partial<CardView>): CardView =>
+  makeCardView({
+    id: CardId.make("t"),
+    title: "t",
+    local: { id: "local", name: "local", card: CardId.make("t") },
+    ...over,
+  })
 const state = (properties: Record<string, unknown>) => ({ schema: { type: "object", properties }, initial: {} })
 const ri = view({
   fiction: [

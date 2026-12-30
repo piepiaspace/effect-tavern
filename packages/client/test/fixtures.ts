@@ -3,12 +3,12 @@ import {
   type AgentDefinition,
   type AgentDelta,
   type AgentDeltas,
+  BUILTIN_AGENTS,
   openHandle,
   type ResolvedAgent,
   resolveAgents,
   type WorkDelta,
 } from "@effect-tavern/runtime/src/agents/index.ts"
-import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -31,23 +31,23 @@ export const token = (resourceId: string) => ({
   source: "pack" as const,
 })
 
-export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
-  kind: "story",
-  id: StoryId.make(1),
-  card: CardId.make("c"),
-  title: null,
-  starred: false,
-  pack: null,
-  persona: null,
-  policy: null,
-  mediaAgents: null,
-  updated: 1,
-  turns: 0,
-  last: null,
-  busy: null,
-  contentRevision: 0,
-  ...overrides,
-})
+export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow =>
+  ({
+    kind: "story",
+    id: StoryId.make(1),
+    card: CardId.make("c"),
+    title: null,
+    starred: false,
+    pack: null,
+    persona: null,
+    policy: null,
+    updated: 1,
+    turns: 0,
+    last: null,
+    busy: null,
+    contentRevision: 0,
+    ...overrides,
+  }) as StoryRow
 
 const emptyLayer = (): CardView["layer"] => ({
   frame: [],
@@ -85,7 +85,6 @@ export const makeCardView = (
     tokens: { head: 0 },
     fiction: [],
     local: { id: `local:${id}`, name: "", card: id },
-    mediaAgents: [],
     pack: null,
     persona: null,
     personaChoice: "follow",
@@ -93,12 +92,12 @@ export const makeCardView = (
     timelineKey: "",
     ...rest,
     layer: { ...emptyLayer(), ...layer },
-  }
+  } as CardView
 }
 
-/** The roles that ship under these changes, as `GET /agents` answers. */
+/** The built-in roles under these changes, as `GET /agents` answers. */
 export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] =>
-  Object.values(resolveAgents(deltas, HOUSE_AGENTS))
+  Object.values(resolveAgents(deltas, BUILTIN_AGENTS))
 /** A role's changes that are one model for each task named. */
 export const running = (model: NonNullable<WorkDelta["model"]>, ...works: readonly string[]): AgentDelta => ({
   works: Object.fromEntries(works.map((work) => [work, { model }])),
@@ -108,7 +107,7 @@ export const running = (model: NonNullable<WorkDelta["model"]>, ...works: readon
  *  templates one may wear. */
 export const rolesHost = (
   start: AgentDeltas = {},
-  definitions: readonly AgentDefinition[] = HOUSE_AGENTS,
+  definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
   pages: readonly DocPage[] = [],
   hats: readonly Hat[] = [],
 ) => {

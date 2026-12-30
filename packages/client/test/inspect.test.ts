@@ -123,7 +123,7 @@ test("theaters stand by the phase they were asked for in, whatever ended first; 
     [
       call("narrate"),
       theater("map", "postState"),
-      { ...call("direct"), task: "media" },
+      { ...call("direct"), task: "dream" },
       theater("old"),
       theater("options", "scene"),
       call("record"),
@@ -148,18 +148,6 @@ test("theaters stand by the phase they were asked for in, whatever ended first; 
     chain(unsettled, { landed: true, untold: false }).map((l) => l.id),
     ["input", "call:0", "scene:2", "record", "postState:1"],
   )
-})
-
-test("a media call says how many pictures and sounds it gave the turn, or that it gave none", () => {
-  const plain = { product: () => undefined, label: (p: string) => p }
-  const row = (out: unknown) => rows([{ ...call("direct"), task: "media", out }], { proseStatus: "generated" })[0]
-  const made = row({ illustrations: [{ mediaRef: "media:1", label: "渡口", afterParagraph: 1 }], audio: [{}, {}] })
-  assert.deepEqual(directed(made), { pictures: ["渡口"], sounds: ["", ""] })
-  assert.deepEqual(digest(made, plain).pills, [
-    { word: "pictures", n: 1 },
-    { word: "sounds", n: 2 },
-  ])
-  assert.deepEqual(digest(row({}), plain).pills, [{ word: "none", tone: "soft" }])
 })
 
 test("calls side by side count once; a gap counts as nothing; one call without its start makes it the sum", () => {

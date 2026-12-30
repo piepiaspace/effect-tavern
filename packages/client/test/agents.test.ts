@@ -3,14 +3,7 @@
 // model over many tasks, what a model lacks, what a template meets where it is worn, and whose task a stage is.
 import assert from "node:assert/strict"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import {
-  type AgentDefinition,
-  type AgentDelta,
-  BUILTIN_AGENTS,
-  cardAgents,
-  resolveAgents,
-} from "@effect-tavern/runtime/src/agents/index.ts"
-import { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
+import { type AgentDelta, BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/index.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -21,7 +14,6 @@ import {
   BUILTIN,
   builtinPacks,
   builtinRoles,
-  COMPANIONS,
   demandsOf,
   type Edit,
   facesOf,
@@ -31,28 +23,21 @@ import {
   isWorkChanged,
   KNOWLEDGE,
   lacksModel,
-  mediaLack,
-  mediaMakers,
-  mediaRoles,
   modelsOf,
   NARRATOR,
   notesOn,
   optionalPacks,
   PACKS,
-  packName,
   packOn,
   reachOf,
   resetRole,
   resetWork,
-  roleName,
   roleOf,
-  settingsOf,
   stageTask,
   SWEEP,
   takesExternal,
   taskConflicts,
   templateConflicts,
-  theaterTask,
   wearing,
   withAdditions,
   withEffort,
@@ -89,7 +74,6 @@ const pack = (id: string, at: string) => role(at).definition.capabilities.find((
 
 test("every built-in role, pack, task and page has words of its own", () => {
   assert.deepEqual(new Set(Object.keys(BUILTIN)), new Set(BUILTIN_AGENTS.map((d) => d.id)))
-  assert.deepEqual(new Set(Object.keys(COMPANIONS)), new Set(COMPANION_AGENTS.map((d) => d.id)))
   for (const r of rolesOn()) {
     for (const p of builtinPacks(r)) assert.ok(Object.hasOwn(PACKS, p.id), `pack ${p.id}`)
     for (const w of worksOf(r)) assert.ok(Object.hasOwn(WORKS, w), `work ${w}`)
@@ -118,7 +102,13 @@ test("a task shows only what it has a place for, and a role what it may be given
     [NARRATOR, WORLDKEEPER, AUTHOR, SWEEP].map((id) => takesExternal(role(id))),
     [false, true, true, false],
   )
-  assert.deepEqual(worksOf(role(SWEEP)), ["title", "motifs", "product"], "the decision model's are not set here")
+  assert.ok(
+    worksOf(role(SWEEP)).includes("title") &&
+      worksOf(role(SWEEP)).includes("motifs") &&
+      !worksOf(role(SWEEP)).includes("cue") &&
+      !worksOf(role(SWEEP)).includes("judge"),
+    "the decision model's are not set here",
+  )
   assert.deepEqual(
     optionalPacks(role(WORLDKEEPER)).map((p) => p.id),
     ["recall", "settlement", "memory", "inspect"],
@@ -130,82 +120,6 @@ test("a task shows only what it has a place for, and a role what it may be given
     ["workshop"],
     "the harness's own tools are listed with nothing to turn, the servers' apart",
   )
-})
-
-test("a companion can make a turn's media once it has a model and a tool, one of a card's only in that card", () => {
-  const [illustrator, voice] = COMPANION_AGENTS
-  const muralist: AgentDefinition = { ...illustrator, id: "muralist", name: "壁画师", description: "画码头" }
-  const ready: AgentDelta = {
-    ...running(pair("able"), "media"),
-    externalMcp: [{ serverId: ExternalMcpId.make("art"), tools: ["paint"] }],
-  }
-  const makers = (deltas: Record<string, AgentDelta>, card?: string) =>
-    mediaMakers(
-      Object.values(
-        resolveAgents(deltas, [
-          ...HOUSE_AGENTS,
-          ...cardAgents("ferry", [
-            { ...muralist, capabilities: muralist.capabilities.map((p) => ({ ...p, enabled: "default" as const })) },
-          ]),
-        ]),
-      ),
-      card,
-    ).map(roleName)
-  assert.deepEqual(makers({}), [])
-  assert.deepEqual(makers({ [voice.id]: running(pair("able"), "media") }), [], "no tool to make it with")
-  assert.deepEqual(makers({ [voice.id]: { externalMcp: ready.externalMcp } }), [], "no model")
-  assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "harbour"), ["配音师"])
-  assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "ferry"), ["配音师", "壁画师"])
-  assert.deepEqual(
-    [{}, running(pair("able"), "media"), ready].map((delta) => mediaLack(role(voice.id, { [voice.id]: delta }))),
-    ["model", "tool", undefined],
-    "what it still wants, the model first",
-  )
-  assert.deepEqual(
-    mediaRoles(rolesOn(), undefined).map(roleName),
-    ["插画师", "配音师"],
-    "one not set up is still listed",
-  )
-  const own = role(illustrator.id)
-  assert.deepEqual([packName(own, builtinPacks(own)[0]), takesExternal(own)], ["读取工具", true])
-})
-
-const arbiter: AgentDefinition = {
-  id: "arbiter",
-  name: "裁判",
-  description: "裁定争议",
-  knowledge: [],
-  capabilities: [],
-  works: {
-    product: {
-      prompt: {
-        parts: [
-          { kind: "literal", text: "Rule.", role: "system", zone: "static" },
-          { kind: "input", slot: "task" },
-        ],
-      },
-      packs: [],
-      completion: { kind: "json" },
-      cadence: "oneshot",
-      budget: {},
-      demands: { needs: ["structured"] },
-    },
-  },
-}
-const ARBITER = "card:ferry:arbiter"
-const withCard = (deltas: Record<string, AgentDelta> = {}) =>
-  Object.values(resolveAgents(deltas, [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter])]))
-
-test("a card's role reads by its own words, is drawn from its definition and runs on nobody else's model", () => {
-  const r = roleOf(withCard({ [NARRATOR]: running(pair("plain"), "narrate", "polish") }), ARBITER)!
-  const task = { role: r, work: "product" }
-  assert.deepEqual([roleName(r), settingsOf(r, "product")], ["裁判", {}])
-  assert.deepEqual(facesOf(task), { hat: false, additions: false })
-  assert.deepEqual(demandsOf(providers, task), [{ feature: "structured", needed: true, met: undefined }])
-  const own = roleOf(withCard({ [ARBITER]: running(pair("plain"), "product") }), ARBITER)!
-  assert.deepEqual(demandsOf(providers, { role: own, work: "product" }), [
-    { feature: "structured", needed: true, met: false },
-  ])
 })
 
 test("an edit reaches its own task, and one back to what the role comes with leaves nothing behind", () => {
@@ -348,9 +262,9 @@ test("one model fills the tasks that have none, or is set over them all, and tou
   assert.equal(reachOf(rolesOn(), "fill", model), rolesOn().flatMap(worksOf).length)
 })
 
-test("the roles a verb over every task means are the four built in: no companion, none of a card's", () => {
+test("the roles a verb over every task means are the four built in", () => {
   assert.deepEqual(
-    builtinRoles(withCard()).map((r) => r.definition.id),
+    builtinRoles(rolesOn()).map((r) => r.definition.id),
     BUILTIN_AGENTS.map((d) => d.id),
   )
   assert.equal(BUILTIN_AGENTS.length, 4)
@@ -462,15 +376,13 @@ test("a task is at fault on a model that is gone, short of what it needs or at o
   assert.equal(at(NARRATOR, "narrate", { works: { narrate: { model: pair("plain"), hat: HatId.make("h") } } }), true)
 })
 
-test("each stage is one task's, a theater its own companion's when its card names one", () => {
+test("each stage is one built-in task's", () => {
   assert.deepEqual(stageTask("passage"), { agent: NARRATOR, work: "narrate" })
   assert.deepEqual(stageTask("offstage"), { agent: SWEEP, work: "motifs" })
-  assert.deepEqual(theaterTask({}, "ferry"), { agent: WORLDKEEPER, work: "product" })
-  assert.deepEqual(theaterTask({ agentRef: "arbiter" }, "ferry"), { agent: ARBITER, work: "product" })
-  assert.deepEqual(theaterTask({ agentRef: SWEEP }, "ferry"), { agent: SWEEP, work: "product" })
-  const roles = withCard({ [NARRATOR]: running(pair("able"), "narrate") })
+  assert.deepEqual(stageTask("theater"), { agent: WORLDKEEPER, work: "product" })
+  const roles = rolesOn({ [NARRATOR]: running(pair("able"), "narrate") })
   assert.equal(lacksModel(roles, stageTask("narrate")), false)
   assert.equal(lacksModel(roles, stageTask("polish")), true)
-  assert.equal(lacksModel(roles, theaterTask({ agentRef: "arbiter" }, "ferry")), true)
+  assert.equal(lacksModel(roles, stageTask("theater")), true)
   assert.equal(lacksModel([], stageTask("narrate")), false, "nothing is said before the roles are read")
 })

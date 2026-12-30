@@ -1,19 +1,9 @@
 // What a turn's row offers beside its Record pill: the sibling actions (Swipe, Reword, Edit, Copy) and the mark of a
 // version's kind, the stage menu and the settle key, and 小剧场's demand menu with the reason a demand failed.
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { type JSX } from "@solidjs/web"
-import {
-  createMenuController,
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuTrigger,
-} from "@ui-sdk/solid/menu"
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
-import { mediaMakers, roleName } from "./agents.ts"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { storyCard } from "./card-view.ts"
@@ -21,12 +11,10 @@ import { compiledOf } from "./card-state.ts"
 import { copyText } from "./host.ts"
 import { type Key, t } from "./i18n.ts"
 import { Aside, Check, Copy, Edit, More, Reword, Swipe } from "./icons.tsx"
-import { agents } from "./library.ts"
 import { dismiss } from "./story-events.ts"
 import { isUnsettledHead } from "./reading-line.ts"
 import { demandable } from "./record.ts"
 import { Failed, narratesAgain } from "./stage-failures.tsx"
-import { isMaking, make } from "./turn-media.tsx"
 import { turn } from "./turn.ts"
 import { editing, error, type Id, isDemanded, isErrorNode, stageNames, working } from "./turn-state.ts"
 
@@ -217,13 +205,11 @@ export const Rewrite = (props: {
   )
 }
 
-const MEDIA = "media/" // a companion's row in the menu, apart from a product that bears the same id
-/** What a turn can still be asked for, in its row beside the Record pill, in two kinds: 小剧场, the theater products (the
- *  `demand` action: one record call over the node's scene, the answer kept on the node, no turn), named by the card; and
- *  its pictures and sounds, by who makes them (turn-media.tsx). A demand waits for the turn in flight, media does not;
- *  nothing to ask for, no button. Not a sibling action (neither runs a narrate). A failed demand has no draft to
- *  carry its ghost: the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the
- *  menu and by a theater block's dice alike), until the next action clears it. */
+/** What a turn can still be asked for, in its row beside the Record pill: 小剧场, the theater products (the `demand`
+ *  action: one record call over the node's scene, the answer kept on the node, no turn), named by the card. Nothing to
+ *  ask for, no button. Not a sibling action (never runs a narrate). A failed demand has no draft to carry its ghost:
+ *  the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the menu and by
+ *  a theater block's dice alike), until the next action clears it. */
 export const Demand = (props: {
   node: Node
   n: number
@@ -243,64 +229,32 @@ export const Demand = (props: {
       props.consumedIds,
       props.head,
     )
-  const roles = read(agents)
-  const makers = createMemo(
-    () => (props.node.prose && props.node.proseStatus !== "pending" ? mediaMakers(roles(), storyCard.current?.id) : []),
-    { equals: sameValue },
-  )
   return (
     <>
-      <Show when={demands().length || makers().length}>
+      <Show when={demands().length}>
         <LazyMenu
           lazy={props.lazy}
-          disabled={busy() && !makers().length}
+          disabled={busy()}
           label={t("readings.asideOf", { n: props.n })}
           tip={t("readings.aside")}
           align="start"
           icon={() => <Aside aria-hidden="true" />}
           onAction={(value) => {
-            const maker = makers().find((role) => MEDIA + role.definition.id === value)
-            if (maker) return make(props.node.id, maker.definition.id)
             const chosen = demands().find((product) => product.value === value)
             if (!chosen) return
             dismiss()
             turn.demand(props.node.id, chosen.value)
           }}
         >
-          <Show when={demands().length}>
-            <MenuGroup>
-              <Show when={makers().length}>
-                <MenuGroupLabel>{t("writing.kindTheater")}</MenuGroupLabel>
-              </Show>
-              <For each={demands()} keyed={(o) => o.value}>
-                {(o) => (
-                  <MenuItem value={o().value} class="item" disabled={busy()}>
-                    <span class="name">
-                      <span class="text">{o().label}</span>
-                    </span>
-                  </MenuItem>
-                )}
-              </For>
-            </MenuGroup>
-          </Show>
-          <Show when={makers().length}>
-            <MenuGroup>
-              <MenuGroupLabel>{t("readings.media")}</MenuGroupLabel>
-              <For each={makers()} keyed={(r) => r.definition.id}>
-                {(role) => (
-                  <MenuItem
-                    value={MEDIA + role().definition.id}
-                    class="item"
-                    disabled={isMaking(props.node.id, role().definition.id)}
-                  >
-                    <span class="name">
-                      <span class="text">{t("readings.make", { name: roleName(role()) })}</span>
-                    </span>
-                  </MenuItem>
-                )}
-              </For>
-            </MenuGroup>
-          </Show>
+          <For each={demands()} keyed={(o) => o.value}>
+            {(o) => (
+              <MenuItem value={o().value} class="item" disabled={busy()}>
+                <span class="name">
+                  <span class="text">{o().label}</span>
+                </span>
+              </MenuItem>
+            )}
+          </For>
         </LazyMenu>
       </Show>
       <Show

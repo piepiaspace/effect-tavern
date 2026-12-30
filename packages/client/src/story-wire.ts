@@ -1,7 +1,7 @@
 import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { Listing, Making, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import type { StorySync } from "@effect-tavern/runtime/src/projection.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
@@ -33,7 +33,6 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     a.persona === b.persona &&
     a.tags?.length === b.tags?.length &&
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
-    sameValue(a.mediaAgents, b.mediaAgents) &&
     sameNames(a.names, b.names))
 
 /** A listing read or answered by a write keeps the client's own `current`: to a request that names no story (a tab on
@@ -179,7 +178,7 @@ export const isBehind = (): boolean => {
   const row = rowOf(registry.get(stories)?.current)
   return !!row && read?.story === row.id && row.contentRevision > read.at
 }
-/** What runs beside the turns (a companion's media, notes, motifs) is known by the listing alone: whenever it has gone
+/** What runs beside the turns (notes, motifs) is known by the listing alone: whenever it has gone
  *  further than the log, the nodes written since are read. A read that failed is asked for again by the next listing. */
 export const watchBackground = (): (() => void) => {
   let reading = false
@@ -199,49 +198,6 @@ export const watchBackground = (): (() => void) => {
   }
   const offs = [registry.subscribe(stories, look), registry.subscribe(contentRead, look)]
   return () => offs.forEach((off) => off())
-}
-
-/** Sends a command about a turn's media and reads what it made or took away. Runs beside a turn in flight. */
-const onMedia = async (
-  story: StoryId,
-  command: Extract<SessionCommand, { kind: "media" | "removeMedia" }>,
-  opened?: () => void,
-): Promise<void> => {
-  const ended = await readStoryEvents(
-    await postAction(command, story),
-    (event) => {
-      if (event.kind === "error") throw new Error(event.message)
-    },
-    undefined,
-    opened,
-  )
-  if (!ended) throw streamLost()
-  await readBackground(story).catch(() => {}) // the next listing asks again
-}
-const isSameWork = (a: Omit<Making, "label">, b: Omit<Making, "label">): boolean =>
-  a.node === b.node && a.agent === b.agent && a.item === b.item
-/** Has a companion make a turn's media, all of its own or the one item named. It answers once it is done; the listing
- *  says while it is at it, and holds a run that failed (`mediaFailures`). One refused before it began is thrown. */
-export const makeMedia = async (story: StoryId, node: NodeId, agent: string, item?: string): Promise<void> => {
-  const about = { node, agent, ...(item !== undefined && { item }) }
-  try {
-    await onMedia(story, { kind: "media", ...about }, () => void fetchStories().catch(() => {}))
-  } catch (e) {
-    await fetchStories().catch(() => {})
-    if (!rowOf(story)?.mediaFailures?.some((f) => isSameWork(f, about))) throw e
-    return
-  }
-  void fetchStories().catch(() => {})
-}
-/** Takes one item off its turn. */
-export const removeMedia = async (story: StoryId, node: NodeId, itemId: string): Promise<void> => {
-  await onMedia(story, { kind: "removeMedia", node, itemId })
-  void fetchStories().catch(() => {}) // a run making it again, or one that failed to, went with it
-}
-/** Gives up what a companion is making. */
-export const cancelMedia = async (story: StoryId, { node, agent, item }: Omit<Making, "label">): Promise<void> => {
-  await req("POST /stop", { story, query: { node: String(node), agent, item } })
-  await fetchStories()
 }
 
 /** Keeps the branch's notes up to `node` (the dream command): the listing says while it goes on, and this answers
