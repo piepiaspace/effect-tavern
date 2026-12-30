@@ -31,23 +31,22 @@ export const token = (resourceId: string) => ({
   source: "pack" as const,
 })
 
-export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow =>
-  ({
-    kind: "story",
-    id: StoryId.make(1),
-    card: CardId.make("c"),
-    title: null,
-    starred: false,
-    pack: null,
-    persona: null,
-    policy: null,
-    updated: 1,
-    turns: 0,
-    last: null,
-    busy: null,
-    contentRevision: 0,
-    ...overrides,
-  }) as StoryRow
+export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
+  kind: "story",
+  id: StoryId.make(1),
+  card: CardId.make("c"),
+  title: null,
+  starred: false,
+  pack: null,
+  persona: null,
+  policy: null,
+  updated: 1,
+  turns: 0,
+  last: null,
+  busy: null,
+  contentRevision: 0,
+  ...overrides,
+})
 
 const emptyLayer = (): CardView["layer"] => ({
   frame: [],
@@ -92,7 +91,7 @@ export const makeCardView = (
     timelineKey: "",
     ...rest,
     layer: { ...emptyLayer(), ...layer },
-  } as CardView
+  }
 }
 
 /** The built-in roles under these changes, as `GET /agents` answers. */
