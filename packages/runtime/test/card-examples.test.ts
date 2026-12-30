@@ -4,14 +4,11 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
-import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { fake, fakeText } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
-import { BUILTIN_AGENTS, cardAgents, resolveAgents, type AgentDeltas } from "../src/agents/index.ts"
 import { prepareCard } from "../src/assembly.ts"
 import { validateCard } from "../src/author.ts"
 import { computeLogicAct } from "../src/capabilities/world.ts"
-import type { Card } from "../src/card.ts"
 import { eligibleEmptyViews, previewFrontendViews } from "../src/frontend/project.ts"
 import { resolve as resolveLayer } from "../src/layer.ts"
 import { NodeId } from "../src/ids.ts"
@@ -132,8 +129,7 @@ test("The `hud` and `radio` views project state, meta, derived, and theaters cle
   const card = checked.card!
   const theaters = resolveLayer(card, plain).theaters
   const results = await runScenario(card, scenario("status-view.scenario.yaml"))
-  assert.equal(results.length, 3)
-  assert.deepEqual(results[2].theaters.voices, [], "a quiet radio is an empty broadcast")
+  assert.equal(results.length, 2)
   const last = results[1]
   const reports = previewFrontendViews({
     views: card.views ?? [],
@@ -167,91 +163,6 @@ test("The `hud` and `radio` views project state, meta, derived, and theaters cle
   assert.equal(hud.snapshot?.derived.supply_total, 9)
   assert.equal(Array.isArray(radio.snapshot?.value) ? radio.snapshot.value.length : -1, 2)
   assert.equal((radio.snapshot?.state as { weather?: string } | undefined)?.weather, "晴")
-})
-
-const RADIO = "card:status-view:radio_operator"
-/** One turn of the hut, each role's calls kept apart by the role that made them. `radio` answers for the companion. */
-const hut = async (card: Card, radio: ((o: FakeCall) => FakeReply) | undefined, settings: AgentDeltas = {}) => {
-  const calls: { role: string; o: FakeCall }[] = []
-  const session = makeSession({
-    card,
-    rows: () => plain,
-    agents: () => resolveAgents(settings, [...BUILTIN_AGENTS, ...cardAgents(card.id, card.agents!)]),
-    model: (_phase, _node, task, role = "builtin:worldkeeper") => {
-      if (role === RADIO && !radio) throw new NoModel({ agent: role, ...(task && { work: task }) })
-      return fake((o) => {
-        const doc = readStage(o)
-        if (doc.phase !== "narrate") calls.push({ role, o })
-        if (role === RADIO) return radio!(o)
-        return defaultAnswer(doc, { state: { warmth: 8 }, options: ["添柴"] })
-      })
-    },
-    preparePure: bunPreparePure,
-    runCodeModeEffect: bunRunCodeModeEffect,
-  })
-  committed(session.perform({ kind: "greet", greeting: 0 }))
-  await Effect.runPromise(Stream.runDrain(session.perform({ kind: "advance", input: { text: "我听电台。" } })))
-  const node = session.node(session.log.head!)
-  const said = (role: string) => calls.filter((c) => c.role === role).map(({ o }) => o.prompt.map(fakeText).join("\n"))
-  return { node, calls, said }
-}
-
-test("status-view's radio companion has no model until the player gives it one, and nothing else waits for it", async () => {
-  const { node, said } = await hut(checked.card!, undefined)
-  assert.deepEqual(node.turn.theaters, { options: ["添柴"] })
-  assert.equal((node.state as { warmth: number }).warmth, 8)
-  assert.equal(node.turn.proseStatus, "generated")
-  assert.equal(node.turn.stages?.record?.status, "committed")
-  assert.deepEqual([said("builtin:worldkeeper").length, said("builtin:sweep").length, said(RADIO).length], [1, 1, 0])
-})
-
-test("given a model, the radio is written under the companion's own settings, on what the story has made public", async () => {
-  const secret = "地窖里藏着一个人"
-  const base = checked.card!
-  const { diagnostics, card } = validateCard(
-    {
-      ...base,
-      state: {
-        schema: {
-          ...base.state!.schema,
-          properties: {
-            ...(base.state!.schema as { properties: object }).properties,
-            cellar: { type: "string", "x-hidden": true },
-          },
-        },
-        initial: { ...(base.state!.initial as object), cellar: secret },
-      },
-      lore: [...base.lore, { id: "cellar", summary: "地窖", layers: [secret], unlock: { any: [] } }],
-    },
-    { preparePure: bunPreparePure },
-  )
-  assert.deepEqual(
-    diagnostics.filter((d) => d.level === "error"),
-    [],
-  )
-  const broadcast = [{ who: "三号道班", says: "单边不通。" }]
-  const { node, calls, said } = await hut(
-    card!,
-    (o) =>
-      o.prompt.some((m) => m.role === "tool")
-        ? { text: "", toolCalls: [{ name: "commit", input: { voices: broadcast } }] }
-        : { text: "", toolCalls: [{ name: "history_search", input: { query: "电台" } }] },
-    {
-      [RADIO]: { works: { product: { userAdditions: "台站都报海拔。" } } },
-      "builtin:sweep": { works: { product: { userAdditions: "每条不超过十个字。" } } },
-    },
-  )
-  assert.deepEqual(node.turn.theaters.voices, broadcast)
-  const heard = said(RADIO)
-  assert.equal(heard.length, 2)
-  assert.match(heard[0], /短波电台/)
-  assert.match(heard[0], /台站都报海拔/)
-  assert.doesNotMatch(heard[0], /每条不超过十个字/)
-  assert.match(said("builtin:sweep")[0], /每条不超过十个字/)
-  // neither the state nor lore not yet delivered, in its document or in what it looked up
-  for (const text of heard) assert.doesNotMatch(text, /<state>|地窖里/)
-  const tools = calls.find((c) => c.role === RADIO)!.o.tools!.map((t) => t.name)
-  assert.deepEqual(tools.toSorted(), ["commit", "history_read", "history_search", "read_output"])
 })
 
 test("card view --views prepares card logic before projecting views", async () => {

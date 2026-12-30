@@ -8,7 +8,6 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { ExternalMcpId, type NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashBytes } from "@effect-tavern/runtime/src/storage.ts"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
-import { bunPreparePure, bunRunCodeModeEffect } from "@effect-tavern/runtime/support/sandbox.ts"
 import { vi } from "vite-plus/test"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
@@ -99,13 +98,7 @@ export const staged = async (
       throw e
     }
   })
-  const lib = library({
-    data,
-    media,
-    model: () => model,
-    preparePure: bunPreparePure,
-    runCodeModeEffect: bunRunCodeModeEffect,
-  })
+  const lib = library({ data, media, model: () => model })
   await lib.externalMcp.put(studio, { url: remote.url, name: "Studio" })
   lib.cards.install(of, { via: "file" })
   for (const [id, tools] of Object.entries(grants)) lib.agents.set(id, grant(...tools))
@@ -146,12 +139,6 @@ export const staged = async (
         .session(story)
         .timeline()
         .nodes.find((n) => n.id === id)!.media,
-    /** A turn's prose as the reader reads it. */
-    told: (id: NodeId) =>
-      lib
-        .session(story)
-        .timeline()
-        .nodes.find((n) => n.id === id)!.prose,
     stored: (id: NodeId) =>
       (db.query("select json from node where story=? and id=?").values(story, id) as [string][])[0][0],
     edges: (id: NodeId) =>

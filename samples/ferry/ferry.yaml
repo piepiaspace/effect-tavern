@@ -2,8 +2,6 @@
 # Exercises a state-driven portrait (`ferryman`), after-paragraph illustrations (`ferry_cg` -> `crossings`),
 # a branch-local BGM track (`score` -> `ferry_bgm`), card gallery (`crossings`, `ferryman`),
 # and nested-state gating (`boat.aboard`) of fiction and lore.
-# Its theaters show both phases (#378): `ferry_cg` and `score` pick from catalogs gated on the tide and the weather, so
-# they wait for the record and choose by the river as this turn left it; `inner` reads the prose alone.
 id: ferry
 title: 渡口
 summary: |-
@@ -234,7 +232,6 @@ theaters:
   - id: score
     label: 江上曲目
     inputPhase: postState
-    agentRef: builtin:sweep # a pick from a short list, with no prose to write
     schema:
       type: array
       maxItems: 1
@@ -248,7 +245,6 @@ theaters:
   - id: inner
     surface: theater
     label: 船夫心声
-    inputPhase: scene
     on: false
     text: |-
       这一幕里{{char}}心里闪过却没有说出口的念头，简短一段。

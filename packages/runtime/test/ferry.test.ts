@@ -1,5 +1,5 @@
 import { committed, laid } from "../support/perform.ts"
-import { test, vi } from "vite-plus/test"
+import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
 // 0 lint errors/warnings, YAML & mechanical workshop roundtrips, generic MODEL=fake enum-table fallback,
@@ -9,7 +9,7 @@ import { NodeId, PackId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
+import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
 import { claimedNodeTheaters } from "../src/frontend/project.ts"
@@ -457,60 +457,6 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.deepEqual({ ...reopened.timeline(), revision: "", contentRevision: 0 }, snap)
     for (const node of snap.nodes) assert.deepEqual(S.timelineNode(node.id), node)
   }
-})
-
-test("the turn the rain comes, score waits for the record and has the rain's track open; inner reads the prose and waits for nothing", async () => {
-  const ferry = checked.card!
-  assert.deepEqual(
-    ferry.theaters!.map((t) => [t.id, t.inputPhase, t.agentRef, t.on ?? true]),
-    [
-      ["ferry_cg", "postState", undefined, true],
-      ["score", "postState", "builtin:sweep", true],
-      ["inner", "scene", undefined, false],
-    ],
-  )
-  const recording = Promise.withResolvers<void>()
-  const letGo = Promise.withResolvers<void>()
-  const asked = new Map<string, { role: string | undefined; o: FakeCall }>()
-  const S = makeSession({
-    card: { ...ferry, theaters: ferry.theaters!.map((t) => (t.id === "inner" ? { ...t, on: true } : t)) },
-    rows: () => ({}),
-    model: (_phase, _node, _task, role) =>
-      fake(async (o) => {
-        const doc = readStage(o)
-        if (doc.phase !== "record") return { text: "雨点打在乌篷上。" }
-        const id = ["ferry_cg", "score", "inner"].find((t) => doc.asked.includes(t)) ?? "record"
-        asked.set(id, { role, o })
-        if (id === "record") {
-          recording.resolve()
-          await letGo.promise
-        }
-        return defaultAnswer(doc, {
-          state: { 天气: "雨" },
-          ferry_cg: [],
-          score: [{ id: "night_rain" }],
-          inner: "这雨，来得正是时候。",
-        })
-      }),
-  })
-  const root = laid(S, ferry.greetings[0]).node!
-  assert.equal((root.state as Record<string, unknown>).天气, "晴")
-  const running = collect(S.perform({ kind: "advance", parent: root.id, input: { text: "抬头看天。" } }))
-  await recording.promise
-  await vi.waitFor(() => assert.deepEqual(Object.keys(S.node(S.log.head!).turn.theaters), ["inner"]))
-  assert.deepEqual([...asked.keys()].toSorted(), ["inner", "record"], "nothing that reads the state is asked yet")
-  assert.doesNotMatch(asked.get("inner")!.o.prompt.map(fakeText).join("\n"), /<state>|潮位/)
-
-  letGo.resolve()
-  const turn = lastNode(await running)
-  const score = asked.get("score")!
-  assert.equal(score.role, "builtin:sweep")
-  assert.match(score.o.prompt.map(fakeText).join("\n"), /"天气":"雨"/)
-  const open = JSON.stringify(score.o.responseFormat)
-  assert.match(open, /night_rain/)
-  assert.doesNotMatch(open, /clear_water/)
-  assert.deepEqual(S.timelineNode(turn.id).media?.bgm, { catalog: "ferry_bgm", id: "night_rain" })
-  assert.equal(S.timelineNode(turn.id).theater.inner, "这雨，来得正是时候。")
 })
 
 // Catalog media columns work through both `value.<col>` (when `consumes.length === 1`) and `theater.<theaterId>.<col>`.

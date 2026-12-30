@@ -2,9 +2,6 @@
 # Demonstrates: a state tree with x-bands + meta.* (ratio/band/bandLabel), card logic + derived.*,
 # a side dock that follows the host's light and dark, an inline per-turn view with a fixed look of its own,
 # a theater's structured value, and tavern.fill().
-# Also a companion the card brings (`agents`): `radio_operator` writes the radio alone, in a voice and with a knowledge of
-# its own. Like every card's companion it has no model until the player gives it one; until then the radio is silent and
-# the rest of the card plays on.
 # Verified by packages/runtime/test/card-examples.test.ts with zero errors and zero warnings.
 # Pictures (catalogs, bundled files, tavern.media(), lightbox) are shown by samples/ferry, which carries its own.
 id: status-view
@@ -77,49 +74,9 @@ lore:
     text: |-
       海拔三千米的山口上有一间石砌小屋，屋里一只铸铁炉、一架木搁板、一台旧电台。风雪封山的日子，过路人只能在这里等。
 guard: []
-# The division of work: Worldkeeper records the hut, Sweep offers the next moves, and this companion is everyone on the
-# far end of the radio. What holds for every broadcast is said here; the theater's text says what this turn needs.
-agents:
-  - id: radio_operator
-    name: 电台另一头
-    description: 写旧电台里传出的短报，口吻和台站前后一致。
-    knowledge: []
-    capabilities:
-      # It looks back at earlier turns for what was already broadcast, and at nothing else. The hut's own state is not on
-      # the list, because nobody on the air can see it. Whatever a card lists, its companion reads only what is public.
-      - { id: inspect, label: 翻看往期, enabled: default, capabilities: [{ kind: history }] }
-    works:
-      product:
-        prompt:
-          parts:
-            - kind: literal
-              role: system
-              zone: static
-              text: |-
-                你写的是一台旧短波电台里传出的声音。山下的气象站、养路的道班、雪线上另外几间小屋，都挤在这一个频道上。
-
-                开口先报台站或人名，再说事。风力、路况、塌方、谁到了、谁还没到，数字和地名说准。句子短，说完就停，不寒暄，不抒情。信号断了，话就断在那里。
-
-                说话的人看不见这间屋子，也听不见屋里的交谈。他们知道的是自己窗外的天气，和别的台站报来的事。屋里没有人按下话筒，就没有人回答屋里的话。
-
-                频道上的人是固定的几个。同一个人前后是同一种口气，上回报过的事这回有了下文，才再提起。记不清时翻看前几轮。
-
-                没有公开的事，电台里的人也不知道，不去暗示。
-            - { kind: additions }
-            - { kind: input, slot: standing }
-            - { kind: hat, slot: review.head }
-            - { kind: input, slot: scene }
-            - { kind: input, slot: task }
-        packs: [inspect]
-        cadence: oneshot
-        budget: {}
-        completion: { kind: json, exploration: { maxSteps: 3 } }
-        demands: { prefers: [structured], cost: balanced }
 theaters:
   - id: voices
     label: 电台
-    inputPhase: scene
-    agentRef: radio_operator
     schema:
       type: array
       maxItems: 2
@@ -130,12 +87,10 @@ theaters:
           says: { type: string }
         required: [who, says]
     text: |-
-      这一幕里旧电台传出的声音，至多两段：who 是说话的人或台站，says 是一句话。正文里已经听见的，照正文写。电台关着，或这一幕没有人听它、也没有新消息时，交空数组。
-  # Claimed by the `hud` view below, so the chips are drawn in the dock and the place above the input box stays empty.
+      这一幕里旧电台传出的声音，至多两段：who 是说话的人，says 是一句话。
   - id: options
     surface: composer
     label: 接下来
-    agentRef: builtin:sweep
     schema: { type: array, items: { type: string }, maxItems: 3 }
     text: |-
       玩家角色接下来可以说或做的三件事，每条一句，用玩家角色的口吻。
