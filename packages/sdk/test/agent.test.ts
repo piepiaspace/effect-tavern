@@ -8,9 +8,7 @@ import { tavern } from "@effect-tavern/sdk"
 import {
   agentTool,
   BUILTIN_AGENTS,
-  COMPANION_AGENTS,
   compileAgentPrompt,
-  HOUSE_AGENTS,
   makeAgentMailbox,
   runAgent,
   streamAgent,
@@ -544,27 +542,6 @@ const delta = { kind: "delta", part: { type: "text-delta", id: "1", text: "In 18
 const output = { kind: "output", output: { kind: "prose", text: "In 1840.", status: "generated" } }
 const END = "event: end\n\n"
 
-test("the companions that ship are known by id here as on a tavern, under the settings a call gives them", async () => {
-  assert.deepEqual(HOUSE_AGENTS, [...BUILTIN_AGENTS, ...COMPANION_AGENTS])
-  const materials = { scene: "A stone bridge at dusk.", task: "Draw it." }
-  for (const { id, name } of COMPANION_AGENTS) {
-    const asked = { agent: id, work: "media", materials }
-    const compiled = compileAgentPrompt(asked)
-    assert.deepEqual([compiled.execution, compiled.capabilities], ["direct", []], name)
-    const { model, sent } = replies({ text: '{"year":1840}' }, { text: '{"year":1841}' })
-    const out = await runAgent({ ...asked, outputSchema: year, model })
-    assert.deepEqual([out.agent, out.kind === "json" && out.value], [id, { year: 1840 }])
-    assert.deepEqual(
-      sent[0].prompt.map((m) => m.role),
-      compiled.messages.map((m) => m.role),
-    )
-    const roles = { settings: { [id]: { works: { media: { userAdditions: "In ink." } } } } }
-    await runAgent({ ...asked, outputSchema: year, roles, model })
-    assert.ok(!seen(sent[0]).includes("In ink."))
-    assert.ok(seen(sent[1]).includes("In ink."))
-  }
-})
-
 test("a tavern's stream is a success only as deltas, one output and its end; every face fails alike", async () => {
   const broken = {
     "cut after a delta": sse(delta),
@@ -663,16 +640,7 @@ test("an aborted signal stops a loop in process, its tool told", async () => {
 
 test("roles or a model that cannot be used fail the call as a CapabilityError, and nothing throws where it is made", async () => {
   const silent = fake(() => assert.fail("no model is asked"))
-  const scribe = {
-    id: "scribe",
-    name: "Scribe",
-    description: "Writes.",
-    capabilities: [],
-    knowledge: [],
-    works: { sing: { ...oneshot, prompt: { parts: [] }, completion: { kind: "json" } } },
-  } satisfies AgentDefinition
   const bad = {
-    "a companion's work": [{ roles: { card: { id: "town", agents: [scribe] } }, model: silent }, /cannot do "sing"/],
     "a roles field": [{ roles: { setings: {} } as object, model: silent }, /setings/],
     "a model's url": [{ model: { url: "nowhere", key: "k", model: "m" } }, /absolute URL/],
     "a stage's model": [{ model: () => ({ url: "nowhere", key: "k", model: "m" }) }, /absolute URL/],

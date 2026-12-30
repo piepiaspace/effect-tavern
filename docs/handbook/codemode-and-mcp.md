@@ -96,16 +96,16 @@ Pass the resulting `{ state, events, activeKnots }` as `scene` to `prompt.previe
 
 ## External tools on agent roles
 
-Configure a server and refresh its listing in MCP settings. In Agent settings, grant individual tools to Tavern Author, to Worldkeeper for lookup, or to a media companion. Each grant names a server and the exact original tool names. Refreshing a listing never authorizes new tools. The global disabled list still applies.
+Configure a server and refresh its listing in MCP settings. In Agent settings, grant individual tools to Tavern Author or to Worldkeeper for lookup. Each grant names a server and the exact original tool names. Refreshing a listing never authorizes new tools. The global disabled list still applies.
 
-A grant is standing consent: Tavern Author in chat, Worldkeeper during lookup and a media companion at its scene call granted tools without asking. Changing a server's URL revokes its grants. A new proxy, header or secret keeps them.
+A grant is standing consent: both Tavern Author in chat and Worldkeeper during lookup call granted tools without asking. Changing a server's URL revokes its grants. A new proxy, header or secret keeps them.
 
-With a tool granted, lookup runs whenever the turn has a line, a note or told text, even if no entry or note qualifies. A settled Decision pass then only stands in if the lookup model fails. Each result carries a `ref`, and `commit({ external })` picks at most `4`. The Narrator reads each pick as `<external_reference>` for that turn, credentials masked, tags defanged and cut to `8,192` bytes. The picks stay on the node as `Turn.externalEvidence`, so `retry`, `reword`, `edit` and export reuse them. They never become state, lore or notes. Lookup hands on words alone: what its tools drew goes when the run ends.
+With a tool granted, lookup runs whenever the turn has a line, a note or told text, even if no entry or note qualifies. A settled Decision pass then only stands in if the lookup model fails. Each result carries a `ref`, and `commit({ external })` picks at most `4`. The Narrator reads each pick as `<external_reference>` for that turn, credentials masked, tags defanged and cut to `8,192` bytes. The picks stay on the node as `Turn.externalEvidence`, so `retry`, `reword`, `edit` and export reuse them. They never become state, lore or notes. Lookup hands on words alone: a picture or a sound its tools return is not stored, and the model is told its kind and size.
 
 ### Pictures and sounds
 
-A tool's image or audio is stored by its hash under the run's lease, and the model is told of it by a short handle: `{ "media": [{ "mediaRef": "media:1", "kind": "image", "mimeType": "image/png" }], "value": … }`. A handle means nothing in another run, and no model sees a hash or an address. The host keeps `{ hash, ext, mime, kind }` beside the call (`ChatToolCallFact.media` in a chat, `Call.trace[].external.media` in a story), and every reader derives `/__media/<hash>.<ext>` from that. Text that spells such a path keeps nothing alive.
+In a free chat, a tool's image or audio is stored by its hash under the run's lease, and the model is told of it by a short handle: `{ "media": [{ "mediaRef": "media:1", "kind": "image", "mimeType": "image/png" }], "value": … }`. A handle means nothing in another run, and no model sees a hash or an address. The host keeps `{ hash, ext, mime, kind }` beside the call (`ChatToolCallFact.media`), and every reader derives `/__media/<hash>.<ext>` from that. Text that spells such a path keeps nothing alive.
 
-A media companion turns handles into a turn's pictures and sounds (`media` work, handbook/models-and-hats). Every lease is let go of when its run ends, however it ends, and what no node took is deleted then. Leases a crash left behind are swept at start.
+A lease is let go of when its run ends, however it ends, and what no node took is deleted then. Leases a crash left behind are swept at start.
 
 A suspended call keeps its original tool definitions. Each execution checks the live grant again. Revoking a tool blocks its pending call, and granting another tool only affects a future run. Story and conversation settings cannot attach servers. The upgrade discards earlier local mounts, so the player must grant each needed tool explicitly.

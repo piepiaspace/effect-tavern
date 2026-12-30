@@ -1,5 +1,5 @@
-// What a card's companion may read: what the turn has already made public. The card is a stranger's, so its declared
-// capabilities choose among these materials and never widen them.
+// What a theater may look up as it is written: what the turn has already made public. Its answer goes to the reader as it
+// is, and its words are the card's, a stranger's: neither may draw out what the story still hides.
 import { contextLookup, type DeliverySnapshot, type Resource } from "../context.ts"
 import { epoch } from "../projection.ts"
 import type { NoteRecallSnapshot } from "./notes.ts"

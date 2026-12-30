@@ -405,11 +405,7 @@ export const openLogbook = (
       timing()
       // the entry's node: the last one the stream reported, or the one a stage action is about
       const named =
-        action.kind === "runStage" ||
-        action.kind === "skipStage" ||
-        action.kind === "motifs" ||
-        action.kind === "dream" ||
-        action.kind === "media"
+        action.kind === "runStage" || action.kind === "skipStage" || action.kind === "motifs" || action.kind === "dream"
           ? action.node
           : undefined
       const at = node ?? named

@@ -3,7 +3,6 @@ import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import {
-  resolveAgents,
   type InstructionPartKind,
   type InstructionProjection,
   type ResolvedAgent,
@@ -19,14 +18,7 @@ import { post, sse, turns } from "./chat-driver.ts"
 import { withServer, withTempDir } from "./helpers.ts"
 
 const author = "builtin:author"
-const roster = [
-  "builtin:narrator",
-  "builtin:worldkeeper",
-  author,
-  "builtin:sweep",
-  "companion:illustrator",
-  "companion:voice",
-]
+const roster = ["builtin:narrator", "builtin:worldkeeper", author, "builtin:sweep"]
 const ids = (roles: readonly ResolvedAgent[]) => roles.map((r) => r.definition.id)
 const said = (told: InstructionProjection, of: InstructionPartKind) =>
   told.parts.flatMap((part) => (part.of === of ? [part.text] : [])).join("\n\n")
@@ -117,7 +109,7 @@ test("story instructions follow the execution available to the bound model", asy
   }
 })
 
-test("a product's instructions take the form its own role's model runs it in, with the worn Hat where the request has it", async () => {
+test("instructions take the form a work runs in, with the worn Hat where the request has it", async () => {
   const data = open(":memory:")
   data.providers.put({
     id: ProviderId.make("relay"),
@@ -125,50 +117,16 @@ test("a product's instructions take the form its own role's model runs it in, wi
     enabled: true,
     defaultFormat: "openai-compatible",
     endpoints: { "openai-compatible": { url: "http://localhost:1" } },
-    models: [{ id: ModelId.make("plain"), capabilities: { tools: false } }, { id: ModelId.make("able") }],
+    models: [{ id: ModelId.make("able") }],
   })
   const pair = (model: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(model) })
   const lib = library({ data })
   try {
-    const works = resolveAgents({})["builtin:sweep"].definition.works
-    const agents = [
-      {
-        id: "witness",
-        name: "Witness",
-        description: "Speaks for the witness.",
-        knowledge: [],
-        capabilities: [
-          { id: "inspect", label: "Check the story", enabled: "default", capabilities: [{ kind: "history" }] },
-        ],
-        works: {
-          product: {
-            ...works.product,
-            prompt: {
-              parts: [
-                { kind: "input", slot: "base", text: "Say what was seen.", withTools: "Read back, then say it." },
-                { kind: "hat", slot: "review.head" },
-                { kind: "input", slot: "scene" },
-                { kind: "input", slot: "task" },
-              ],
-            },
-          },
-        },
-      },
-    ]
-    lib.cards.install({ id: "bell", fiction: [], greetings: [], lore: [], guard: [], agents }, { via: "file" })
-    const witness = "card:bell:witness"
+    const keeper = "builtin:worldkeeper"
     const hat = HatId.make("h")
-    const text = () => lib.agents.instructions(witness, "product")
+    const text = () => lib.agents.instructions(keeper, "product")
     const narrated = () => said(lib.agents.instructions("builtin:narrator", "narrate"), "hat")
-    const product = (own: WorkDelta) => lib.agents.set(witness, { works: { product: own } })
-    assert.equal(said(text(), "builtin"), "Read back, then say it.", "with no model yet, the form it asks for")
-    lib.agents.set("builtin:worldkeeper", { works: { product: { model: pair("plain") } } })
-    assert.equal(said(text(), "builtin"), "Read back, then say it.", "the Worldkeeper's model is not its own")
-    product({ model: pair("able") })
-    assert.equal(said(text(), "builtin"), "Read back, then say it.")
-    product({ model: pair("plain") })
-    assert.equal(said(text(), "builtin"), "Say what was seen.")
-
+    const product = (own: WorkDelta) => lib.agents.set(keeper, { works: { product: own } })
     data.hats.put({
       id: hat,
       name: "H",
@@ -176,7 +134,7 @@ test("a product's instructions take the form its own role's model runs it in, wi
       review: { head: [{ role: "user", text: "Read closely." }] },
     })
     assert.equal(said(text(), "hat"), "")
-    product({ model: pair("plain"), hat })
+    product({ model: pair("able"), hat })
     const worn = text()
     assert.equal(said(worn, "hat"), "Read closely.")
     assert.ok(worn.system.includes("Read closely.") && !said(worn, "builtin").includes("Read closely."))

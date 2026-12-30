@@ -4,11 +4,11 @@ import type { ExternalTools, ForeignTool } from "./external-mcp.ts"
 import type { ExecutionPlan, FrozenPlan } from "./plan.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
-import { Effect, type Schema } from "effect"
+import { Effect } from "effect"
 import { DEFAULT_EXTERNAL_TOOL_EXEC_MS } from "./agent-core/budget.ts"
 import { untrustedForModel } from "./catalog/untrusted.ts"
 
-/** An outside tool as any agent loop calls it (lookup, a media companion, Tavern Author's chat): the player's grant is its
+/** An outside tool as any agent loop calls it (Worldkeeper's lookup, Tavern Author's chat): the player's grant is its
  *  leave, and revoking it stops calls still waiting to run. */
 export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
   jsonTool({
@@ -43,22 +43,21 @@ export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
 const EVIDENCE_BYTES = 8 * 1024
 
 /** The tool with every answer kept in `results` under a `ref`, which the caller sees beside the whole answer. What the
- *  Narrator reads of it is its words: a picture's handle means nothing outside the lease it was made in, and lookup keeps
- *  no media on the turn (a media companion does, pipeline/stages/media.ts). */
+ *  Narrator reads of it is its words: a story keeps no picture or sound an outside tool made. */
 const recorded = (f: ForeignTool, results: Map<string, ExternalEvidence>): ForeignTool => ({
   ...f,
   call: (input, lease, onUpdate) =>
     f.call(input, lease, onUpdate).pipe(
-      Effect.map(({ value, media }) => {
+      Effect.map((answer) => {
         const ref = `ext-${results.size + 1}`
-        const words = media.length ? ((value as { readonly value?: Schema.Json }).value ?? "") : value
-        const text = typeof words === "string" ? words : JSON.stringify(words)
+        const { value, said } = answer
+        const text = typeof said === "string" ? said : JSON.stringify(said)
         results.set(ref, {
           serverId: f.server.id,
           tool: f.tool.name,
           text: untrustedForModel(text, EVIDENCE_BYTES),
         })
-        return { value: { ref, result: value }, media }
+        return { ...answer, value: { ref, result: value } }
       }),
     ),
 })

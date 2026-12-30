@@ -343,7 +343,6 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
     theaters: [
       {
         id: "memory",
-        agentRef: "builtin:worldkeeper",
         on: true,
         trigger: "turn",
         surface: "theater",

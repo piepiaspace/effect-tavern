@@ -1,4 +1,4 @@
-// A role on its own, the Effect face: one work of a built-in role, a card's or the caller's own, run on materials the
+// A role on its own, the Effect face: one work of a built-in role or of the caller's own, run on materials the
 // caller words, with the settings and the Hat it should have here. The role is plain data (`AgentDefinition`, and an
 // `AgentDelta` over it), so what runs on the caller's model runs the same on a tavern; tools, a check of the answer, a
 // mailbox and a listener are the caller's code and stay in process.
@@ -11,9 +11,7 @@ import type { ModelCall } from "../asking.ts"
 import { pure, type PureCall } from "../run.ts"
 import { following, whole, type Frame } from "../streaming.ts"
 
-// the roles that ship: the four a tavern runs on, and the companions beside them (`HOUSE_AGENTS` is both)
-export { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
-// a role as data, the player's settings on it, and what the two come to
+// a role as data (the four a tavern runs on ship: `BUILTIN_AGENTS`), the player's settings on it, and what the two come to
 export {
   assignModel,
   BUILTIN_AGENTS,
@@ -70,9 +68,8 @@ export type CompiledAgentPrompt = Prompt.CompiledAgentPrompt
 const HANDLES = new Set<string>(["tools", "validate", "mailbox", "onEvent"] satisfies (keyof Agent.AgentHandles)[])
 const handle = (key: string, value: unknown) => HANDLES.has(key) && value !== undefined
 
-/** Runs the work to its end. The work stands alone: no story, no node and no media lease is made for it, so a media
- *  companion answers with what its own `tools` gave, and what a story shows is made by the story's commands
- *  (`@effect-tavern/sdk/story`). A JSON answer is JSON until a `validate` says what it is. */
+/** Runs the work to its end. The work stands alone: no story and no node is made for it. A JSON answer is JSON until a
+ *  `validate` says what it is. */
 export const runAgent = whole(Agent.agentRunOp, handle) as {
   <Accepted>(call: CheckedAgentRunInput<Accepted> & ModelCall): Effect.Effect<AgentRunOutput<Accepted>, CapabilityError>
   (call: AgentRunInput & ModelCall): Effect.Effect<AgentRunOutput, CapabilityError>

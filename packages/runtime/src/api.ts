@@ -24,7 +24,7 @@ import { PlannedWrite, type CardDraft } from "./catalog/writes.ts"
 import { opsFor } from "./catalog/surfaces.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import { type AppearancePrefs, PRESET_KEYS } from "./theme.ts"
@@ -39,7 +39,7 @@ import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
 import type { TimelineSnapshot } from "./timeline-snapshot.ts"
-import { LogicTrigger, StopQuery } from "./session-command.ts"
+import { LogicTrigger } from "./session-command.ts"
 import { WindowBudget, WindowSetting } from "./budget.ts"
 import type { Call } from "./session.ts"
 import { AgentDelta } from "./agents/definition.ts"
@@ -169,8 +169,6 @@ export const BindingsPayload = Schema.Struct({ names: Names })
 /** A card's local tags and persona pick (`PUT /cards/:id/local`); the server decodes it itself. */
 export const LocalMetadataPayload = Schema.Struct({
   tags: LocalSchema.fields.tags,
-  /** Left as it is when absent; empty, none. */
-  mediaAgents: LocalSchema.fields.mediaAgents,
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
 })
 export const ForkPayload = Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) })
@@ -190,8 +188,6 @@ export const StoryPatchPayload = strictStruct({
   follow: Schema.optionalKey(Schema.Literal(true)),
   /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
   policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
-  /** The roles that make media by themselves after its turns, whole: empty, none of them; null, as the card has it. */
-  mediaAgents: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
@@ -387,7 +383,7 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
-  .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: StopQuery }))
+  .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
   .add(post("previewAct", "/preview-act", ok<PreviewActResult>(), { headers: StoryHeader, payload: PreviewActPayload }))
 
 /** Every catalog operation that answers in JSON, its own input and output (catalog/registry.ts); one that streams sits

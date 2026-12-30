@@ -52,27 +52,26 @@ test("doctor: says who each stored file is kept for, and what to do where a turn
     const chat = data.chats.create({}, { input: { text: "draw" }, status: "generated", steps: [] }).chat.id
     const db = new Database(file)
     const pool = join(dir, "cas", "sha256")
-    const held = (n: string, table?: "node_media" | "legacy_node_media", at: StoryId = story) => {
+    const held = (n: string, at?: StoryId) => {
       const hash = n.repeat(64)
       mkdirSync(join(pool, hash.slice(0, 2)), { recursive: true })
       writeFileSync(join(pool, hash.slice(0, 2), hash), "it")
-      if (!table) return data.media.stage("run", at, { hash, ext: "png", mime: "image/png", bytes: 2 })
+      if (!at) return data.media.stage("run", story, { hash, ext: "png", mime: "image/png", bytes: 2 })
       db.query("insert into media_blob values (?,'png','image/png',2,1)").run(hash)
-      db.query(`insert into ${table}(story,node,hash) values (?,0,?)`).run(at, hash)
+      db.query("insert into node_media(story,node,hash) values (?,0,?)").run(at, hash)
     }
     try {
       db.query("insert into node(story,id,json) values (?,0,'{}')").run(story)
-      held("a", "node_media")
-      held("b", "node_media", chat)
-      held("c", "legacy_node_media")
-      held("d")
+      held("a", story)
+      held("b", chat)
+      held("c")
       const fine = mediaCheck(dir, "en")!
       assert.equal(fine.mark, "ok")
-      assert.match(fine.facts!, /cards=0 stories=1 chats=1 legacy=1 running=1 blobs=4 files=4 missing=0 orphans=0/)
-      rmSync(join(pool, "cc", "c".repeat(64)))
+      assert.match(fine.facts!, /cards=0 stories=1 chats=1 running=1 blobs=3 files=3 missing=0 orphans=0/)
+      rmSync(join(pool, "aa", "a".repeat(64)))
       const lost = mediaCheck(dir, "en")!
       assert.equal(lost.mark, "fail")
-      assert.match(lost.facts!, /missing c{64} \(legacy\)/)
+      assert.match(lost.facts!, /missing a{64} \(stories\)/)
       assert.doesNotMatch(lost.next!, /install/i)
     } finally {
       db.close()

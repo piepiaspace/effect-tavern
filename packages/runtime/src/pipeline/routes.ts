@@ -11,7 +11,8 @@ export interface WorkRoute {
 }
 
 export const routesOf = ({ model, route }: Pick<ModelServices, "model" | "route">) => {
-  const read = (work: StoryWork, agent: string = agentOfWork(work)): WorkRoute | undefined => {
+  const read = (work: StoryWork): WorkRoute | undefined => {
+    const agent = agentOfWork(work)
     if (route) return route(agent, work)
     try {
       return { tools: model(phaseOfWork(work), undefined, work, agent).tools !== false }
@@ -22,9 +23,9 @@ export const routesOf = ({ model, route }: Pick<ModelServices, "model" | "route"
   }
   return {
     /** Whether the work has a model to run on. */
-    bound: (work: StoryWork, agent?: string): boolean => read(work, agent) !== undefined,
+    bound: (work: StoryWork): boolean => read(work) !== undefined,
     /** Whether the work's model can loop. A work with none counts as able, and its call says what is missing. */
-    takesTools: (work: StoryWork, agent?: string): boolean => read(work, agent)?.tools ?? true,
+    takesTools: (work: StoryWork): boolean => read(work)?.tools ?? true,
   }
 }
 export type Routes = ReturnType<typeof routesOf>

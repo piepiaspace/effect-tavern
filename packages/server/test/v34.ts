@@ -5,9 +5,28 @@ import type { Database } from "bun:sqlite"
 import { extractNodeText } from "../src/sqlite-search.ts"
 import { WRITES_SQL } from "../src/sqlite-writes.ts"
 
-/** A fresh install before a node's text and its records held its media apart, and before a story named its media roles. */
+const forget = (removed: string) => `
+  delete from agent_role where card=old.id and role in (${removed});
+  delete from mutation_receipt where target_kind='agent' and target_id in (
+    select 'card:' || old.id || ':' || role from (${removed}));`
+/** A fresh install from when a card had roles of its own beside the four that ship. A companion's settings went with it
+ *  when it was changed (its values, in whatever order its keys were) or its card was deleted. */
 export const asV51 = (db: Database) =>
-  db.exec("drop table legacy_node_media; alter table story drop column media_agents; pragma user_version=51;")
+  db.exec(`drop table agent_role;
+create table agent_role(card text not null default '', role text not null, json text not null, primary key(card,role));
+create trigger card_agents_changed after update of json on card
+when json_extract(old.json,'$.agents') is not json_extract(new.json,'$.agents') begin${forget(`
+  select a.value->>'id' as role from json_each(old.json,'$.agents') a where not exists (
+    select 1 from json_each(new.json,'$.agents') b where b.value->>'id'=a.value->>'id' and not exists (
+      select 1 from (
+        select fullkey,type,atom from json_tree(a.value) union all select fullkey,type,atom from json_tree(b.value)
+      ) group by fullkey,type,atom having count(*)<>2))`)}
+end;
+create trigger card_agents_removed after delete on card begin${forget(
+    "select value->>'id' as role from json_each(old.json,'$.agents')",
+  )}
+end;
+pragma user_version=51;`)
 
 /** A fresh install before roles and the independent budget. */
 export function asV47(db: Database) {

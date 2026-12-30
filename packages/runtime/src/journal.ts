@@ -6,7 +6,6 @@ import type { Part } from "./fragment.ts"
 import type { TurnInput } from "./prompt-input.ts"
 import type { NodeId } from "./ids.ts"
 import type { Disclosure } from "./lore.ts"
-import type { GeneratedMedia } from "./generated-media.ts"
 import type { FrozenPlan, PipelinePolicy } from "./plan.ts"
 import type { ProseStatus, SiblingKind, StageMap } from "./stage-state.ts"
 import type { KnotId } from "./storybook.ts"
@@ -91,7 +90,6 @@ export interface Turn {
   motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
-  generatedMedia?: GeneratedMedia // what the media companions made for this turn, by stored object, never by URL (#382)
   reply: readonly Part[] // the narrator's output as parts, never rewritten; what the turn reads as is `prose(t)`
   polished?: Polished // polish's take on the same prose, beside the narrator's; absent when polish changed nothing
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn

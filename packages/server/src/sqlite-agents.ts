@@ -1,8 +1,7 @@
-// A role's identity lives in the definitions that ship (the four built in, the companions beside them) or on a card.
-// Only the player's nonempty delta takes a row, in its one stored shape (runtime agents/delta.ts): no work, map or row is
-// there with nothing in it.
-// A catalog write must still hold both the delta and the companion definition it read when its batch lands.
-import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
+// A role's identity lives in the four definitions that ship, whatever cards are on the shelf. Only the player's nonempty
+// delta takes a row, in its one stored shape (runtime agents/delta.ts): no work, map or row is there with nothing in it.
+// A catalog write must still hold the delta it read when its batch lands.
+import { BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/builtin.ts"
 import type { AgentDelta } from "@effect-tavern/runtime/src/agents/definition.ts"
 import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
@@ -12,62 +11,34 @@ import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-bat
 import { parse, type Row } from "./sqlite-queries.ts"
 import { objects } from "./sqlite-view.ts"
 
-const house = HOUSE_AGENTS.map((a) => a.id)
-const keyOf = (id: string) => {
-  if (house.includes(id)) return { card: "", role: id }
-  // A companion's local id cannot contain a colon.
-  const at = id.lastIndexOf(":")
-  if (id.startsWith("card:") && at > 5 && at < id.length - 1) return { card: id.slice(5, at), role: id.slice(at + 1) }
-  return undefined
-}
-
-const deltaSql = "select json from agent_role where card=?1 and role=?2"
-const qualifiedId = "case when card='' then role else 'card:' || card || ':' || role end"
-const definitionSql = `select a.value from card c, json_each(c.json,'$.agents') a
-  where c.id=?1 and a.value->>'id'=?2`
-
+const roles = BUILTIN_AGENTS.map((a) => a.id)
+const deltaSql = "select json from agent_role where role=?1"
 const valueOf = (json: string | null) => normalizedAsset("agent", json === null ? {} : JSON.parse(json))
 
 export function agentTarget(db: Database, id: string, moved: string) {
-  const key = keyOf(id)
-  if (!key) return undefined
-  const { card, role } = key
-  const row = db
-    .query<{ json: string | null; definition: string | null }, [string, string]>(
-      `select (${deltaSql}) as json, ${card ? `(${definitionSql})` : "null"} as definition`,
-    )
-    .get(card, role)!
-  if (card && row.definition === null) return undefined
-  const held = requireRow(
-    moved,
-    `select 1 where (${deltaSql}) is ?3${card ? ` and (${definitionSql})=?4` : ""}`,
-    card,
-    role,
-    row.json,
-    ...(card ? [row.definition] : []),
-  )
-  return { state: { value: valueOf(row.json) }, held, row }
+  if (!roles.includes(id)) return undefined
+  const row = db.query<{ json: string | null }, [string]>(`select (${deltaSql}) as json`).get(id)!
+  return {
+    state: { value: valueOf(row.json) },
+    held: requireRow(moved, `select 1 where (${deltaSql}) is ?2`, id, row.json),
+    row,
+  }
 }
 
 export const agentTargets = (db: Database) =>
   db
-    .query<{ id: string; json: string | null }, [string]>(`
-    with roles(card,role) as (
-      select '', value from json_each(?)
-      union all select c.id, a.value->>'id' from card c, json_each(c.json,'$.agents') a
+    .query<{ id: string; json: string | null }, [string]>(
+      "select r.value as id, a.json from json_each(?) r left join agent_role a on a.role=r.value",
     )
-    select ${qualifiedId} as id, json
-    from roles left join agent_role using(card,role)`)
-    .all(JSON.stringify(house))
+    .all(JSON.stringify(roles))
     .map(({ id, json }) => ({ id, value: valueOf(json) }))
 
 export function agentStep(id: string, value: unknown) {
-  const key = keyOf(id)
-  if (!key) throw new InvalidRequest({ message: `Unknown agent ${id}` })
+  if (!roles.includes(id)) throw new InvalidRequest({ message: `Unknown agent ${id}` })
   const json = JSON.stringify(normalizedAsset("agent", value))
   return json === "{}"
-    ? run("delete from agent_role where card=? and role=?", key.card, key.role)
-    : run("insert or replace into agent_role(card,role,json) values(?,?,?)", key.card, key.role, json)
+    ? run("delete from agent_role where role=?", id)
+    : run("insert or replace into agent_role(role,json) values(?,?)", id, json)
 }
 
 // What goes from every role with the row it names, in the batch that takes or changes that row: a fixed number of
@@ -78,8 +49,8 @@ const clearedRoles = (update: Step): Step[] => [update, run("delete from agent_r
 const clearedWorks = (key: "hat" | "model", gone: string, ...params: string[]) =>
   clearedRoles(
     run(
-      `with kept(card,role,works) as (
-        select card, role, (
+      `with kept(role,works) as (
+        select role, (
           select json_group_object(key, json(rest)) from (
             select key, case when ${gone} then json_remove(value,'$.${key}') else value end as rest
             from json_each(a.json,'$.works')
@@ -89,7 +60,7 @@ const clearedWorks = (key: "hat" | "model", gone: string, ...params: string[]) =
       )
       update agent_role set json=case when works='{}' then json_remove(json,'$.works')
         else json_set(json,'$.works',json(works)) end
-      from kept where kept.card=agent_role.card and kept.role=agent_role.role`,
+      from kept where kept.role=agent_role.role`,
       ...params,
     ),
   )
@@ -107,14 +78,14 @@ export const unboundSteps = (provider: string, listed: readonly string[] = []) =
 export const revokedSteps = (server: string) =>
   clearedRoles(
     run(
-      `with kept(card,role,list) as (
-        select card, role, (select json_group_array(json(value)) from json_each(a.json,'$.externalMcp') where value->>'serverId'<>?1)
+      `with kept(role,list) as (
+        select role, (select json_group_array(json(value)) from json_each(a.json,'$.externalMcp') where value->>'serverId'<>?1)
         from agent_role a
         where exists (select 1 from json_each(a.json,'$.externalMcp') where value->>'serverId'=?1)
       )
       update agent_role set json=case when list='[]' then json_remove(json,'$.externalMcp')
         else json_set(json,'$.externalMcp',json(list)) end
-      from kept where kept.card=agent_role.card and kept.role=agent_role.role`,
+      from kept where kept.role=agent_role.role`,
       server,
     ),
   )
@@ -129,35 +100,17 @@ export const agentStores = (db: Database, bump: () => void, version: () => numbe
   // configuration stands. A revision check always reads the actual row immediately before its write.
   let prefetched: { version: number; budget: Row | null } | undefined
   const agents = {
-    read: (id: string): AgentDelta => {
-      const key = keyOf(id)
-      if (!key) return {}
-      return parse<AgentDelta>(db.query<{ json: string }, [string, string]>(deltaSql).get(key.card, key.role)) ?? {}
-    },
+    read: (id: string): AgentDelta => parse<AgentDelta>(db.query<{ json: string }, [string]>(deltaSql).get(id)) ?? {},
     list: (): Record<string, AgentDelta> => {
       const current = version()
-      const [roles, budgets] = readBatch(db, [
-        rows(`select ${qualifiedId} as id,json from agent_role`),
-        rows(budgetSql),
-      ]).map(objects)
+      const [deltas, budgets] = readBatch(db, [rows("select role,json from agent_role"), rows(budgetSql)]).map(objects)
       prefetched = { version: current, budget: budgets[0] ?? null }
-      return Object.fromEntries(roles.map(({ id, json }) => [id as string, JSON.parse(json as string)]))
+      return Object.fromEntries(deltas.map(({ role, json }) => [role as string, JSON.parse(json as string)]))
     },
-    companions: (): { card: string; agents: unknown }[] =>
-      db
-        .query<{ card: string; agents: string }, []>(`
-      select id as card, json_extract(json,'$.agents') as agents from card
-      where json_type(json,'$.agents') is not null order by id`)
-        .all()
-        .map(({ card, agents }) => ({ card, agents: JSON.parse(agents) })),
     /** A role's settings put down as they are, with no check and no receipt: a first start's seed. The player's and the
      *  catalog's writes go through the kernel (runtime catalog/writes.ts). */
     write: (id: string, delta: AgentDelta) => {
-      const key = keyOf(id)
-      batch(db, [
-        ...(key?.card ? [requireRow(`Unknown agent ${id}`, definitionSql, key.card, key.role)] : []),
-        agentStep(id, delta),
-      ])
+      batch(db, [agentStep(id, delta)])
       bump()
     },
   }

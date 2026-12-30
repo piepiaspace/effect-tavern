@@ -12,7 +12,7 @@ import { migrateAttachments } from "./sqlite-attachments.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
-import { EXTERNAL_MCP_SQL, LEGACY_NODE_MEDIA_SQL, MEDIA_TABLES_SQL } from "./sqlite-media.ts"
+import { EXTERNAL_MCP_SQL, MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
 import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
 import { ATTACHMENT_REF_SQL, NOTE_REF_SQL, TOOL_REF_SQL } from "./sqlite-refs.ts"
@@ -71,7 +71,6 @@ ${SEARCH_TABLES_SQL}
 ${APPEARANCE_TABLE_SQL};
 ${MEDIA_TABLES_SQL}
 ${EXTERNAL_MCP_SQL}
-${LEGACY_NODE_MEDIA_SQL}
 ${NAMES_TABLE_SQL};
 `
 
@@ -230,8 +229,8 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateAppearance },
   // v50 -> v51: a role's model, effort, Hat and instructions on each of its works; a companion follows no role
   { run: migrateAgentWorks },
-  // v51 -> v52 (#378): a card's theater that reads the state says it is written after record, and a pack's reads none; the
-  // media a node names in its text alone apart from what its records name; the roles a story has make media by themselves
+  // v51 -> v52 (#391): the four roles that ship are all there are, so no card carries one and no theater names one; a
+  // card's theater that reads the state says it is written after record, and a pack's reads none
   { run: migrateTheaterPhase },
 ]
 

@@ -74,7 +74,7 @@ export interface CallView {
   reply: Cut
 }
 /** A picture or a sound of the node's. `held`: whether the library holds its bytes for the node, null in a file that
- *  carries none. One named by the node's text alone is `from` its text. */
+ *  carries none. One it holds that no record names is `from` "no record". */
 export interface MediaView extends MediaFact {
   readonly held: boolean | null
   readonly bytes: number | null
@@ -124,7 +124,6 @@ const PLACED = new Set<string>([
   "fault",
   "noteOps",
   "recalledNotes",
-  "generatedMedia",
 ])
 
 const namedText = (
@@ -315,9 +314,7 @@ const mediaIn = (source: TreeSource, tree: Tree, node: RawNode): MediaView[] => 
     if (!out.some((m) => m.hash === h.hash))
       out.push({
         kind: h.mime.split("/")[0],
-        from: h.text ? "its text" : "no record",
-        item: null,
-        label: null,
+        from: "no record",
         mime: h.mime,
         hash: h.hash,
         held: true,

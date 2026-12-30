@@ -18,14 +18,8 @@ import { gcSteps, unreachableBeforeWrites } from "./sqlite-queries.ts"
 import { extractNodeText } from "./sqlite-search.ts"
 import { TOOL_REF_SQL } from "./sqlite-refs.ts"
 
-/** v52: the roles that make a story's media by themselves (runtime library.ts `StoredStory.mediaAgents`), as JSON. */
-export const MEDIA_AGENTS_COLUMN = "media_agents text"
-/** The `story` table under `name`: the schema's, and v35's rebuild before it takes the name, which has no column a later
- *  step adds without looking (`later`). */
-export const storyTableSql = (
-  name: string,
-  later: readonly string[] = [MEDIA_AGENTS_COLUMN],
-) => `create table if not exists ${name} (
+/** The `story` table under `name`: the schema's, and v35's rebuild before it takes the name. */
+export const storyTableSql = (name: string) => `create table if not exists ${name} (
   id integer primary key autoincrement,
   kind text not null default 'story' check (kind in ('story', 'chat')),
   card text,
@@ -43,7 +37,6 @@ export const storyTableSql = (
   policy text,
   chat text,
   chat_grant text,
-  ${later.map((column) => `${column},`).join("")}
   check (
     (kind = 'story' and card is not null and chat is null and chat_grant is null) or
     (kind = 'chat' and card is null and persona is null and yields = 0 and pack is null and policy is null
@@ -165,7 +158,7 @@ export function migrateConversations(db: Database) {
       input == null ? null : chatInputOf(input),
     ]),
   )
-  db.exec(`${storyTableSql("story_v35", [])};
+  db.exec(`${storyTableSql("story_v35")};
     insert into story_v35 (${STORY_COLUMNS})
       select id, 'story', card, title, head, next, updated, starred, persona, yields, pack, turns, last_input, policy
       from story where card not in (${BUILTIN})`)

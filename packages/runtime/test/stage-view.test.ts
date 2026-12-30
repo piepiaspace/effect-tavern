@@ -69,7 +69,7 @@ test("a lookup's candidate scope and deliveries stay local, with no new authorit
   assert.equal(stageView({ lookup: contextLookup(resources, []) }).lore!.peek(["card:chart"]).ok, true)
 })
 
-test("a companion's search, read, recent and window all stop at the passage boundary", async () => {
+test("a theater's search, read, recent and window all stop at the passage boundary", async () => {
   const { path, evidence } = historyOf([
     { id: 3, prose: "Dock at dawn." },
     { id: 6, prose: "Dock at dusk." },

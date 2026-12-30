@@ -1,4 +1,4 @@
-// `tavern doctor`'s line on the stored media: cards' own files (#265), and what outside tools made for turns and chats.
+// `tavern doctor`'s line on the stored media: cards' own files (#265), and what outside tools made in chats.
 import { Database } from "bun:sqlite"
 import { existsSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
@@ -7,8 +7,8 @@ import type { Lang } from "../term/index.ts"
 import type { Finding } from "./doctor.ts"
 import { words } from "./words.ts"
 
-/** What keeps a `media_blob` row (sqlite-media.ts `GC_SQL`), by who it is kept for. `legacy`: a turn or a chat from
- *  before their records named what they show. A library of an older version lacks some. */
+/** What keeps a `media_blob` row (sqlite-media.ts `GC_SQL`), by who it is kept for. `stories`: turns from before
+ *  v52, which show it by its address. A library of an older version lacks some of the tables. */
 const HOLDERS = {
   cards: [
     { table: "card_media", hashes: "select hash from card_media" },
@@ -16,7 +16,6 @@ const HOLDERS = {
   ],
   stories: [{ table: "node_media", hashes: ofKind("story") }],
   chats: [{ table: "node_media", hashes: ofKind("chat") }],
-  legacy: [{ table: "legacy_node_media", hashes: "select hash from legacy_node_media" }],
   running: [{ table: "media_stage", hashes: "select hash from media_stage" }],
 }
 function ofKind(kind: "story" | "chat") {

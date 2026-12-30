@@ -8,7 +8,7 @@ import type {
   ChatTurn,
   ToolOutputPayload,
 } from "@effect-tavern/runtime/src/chat.ts"
-import type { GeneratedMedia, MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
+import type { MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
 import type { NoteDeltaOp, NoteMeta, NoteRecallSnapshot } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { Polished, Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { TextAttachment, TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
@@ -152,41 +152,24 @@ const excerptOf = (node: Obj, input: Obj): string => {
   return chars.length > EXCERPT ? `${chars.slice(0, EXCERPT).join("")}…` : line
 }
 
-/** A picture or a sound an outside tool made, as the node's records name it: by the role that made it for the turn, or
- *  by the chat's tool call that brought it. One an older library's text alone gives the address of is no record's. */
+/** A picture or a sound an outside tool made in a chat, as the record of the call that brought it names it. One an older
+ *  library's text alone gives the address of is no record's. */
 export interface MediaFact {
   readonly kind: string // "image" | "audio"
   readonly from: string
-  readonly item: string | null
-  readonly label: string | null
   readonly mime: string
   readonly hash: string
 }
-type Placed = NonNullable<GeneratedMedia["illustrations"]>[number]
 export const mediaOf = (node: Obj): MediaFact[] => {
   const out: MediaFact[] = []
-  const add = (kind: string, from: string, m: Obj) => {
-    const hash = str(at<Placed>(m, "hash"))
-    if (hash === undefined) return
-    const item = str(at<Placed>(m, "itemId")) ?? null
-    out.push({
-      kind,
-      from,
-      item,
-      label: str(at<Placed>(m, "label")) ?? null,
-      mime: str(at<Placed>(m, "mime")) ?? "?",
-      hash,
-    })
-  }
-  const made = at<Turn>(node, "generatedMedia")
-  if (isObj(made)) {
-    for (const m of objs(at<GeneratedMedia>(made, "illustrations"))) add("image", str(at<Placed>(m, "agent")) ?? "?", m)
-    for (const m of objs(at<GeneratedMedia>(made, "audio"))) add("audio", str(at<Placed>(m, "agent")) ?? "?", m)
-  }
   for (const p of piecesOf(node))
     if (p.tool)
-      for (const m of objs(at<ChatToolCallFact>(p.tool.fact, "media")))
-        add(str(at<MediaAsset>(m, "kind")) ?? "?", p.tool.name, m)
+      for (const m of objs(at<ChatToolCallFact>(p.tool.fact, "media"))) {
+        const hash = str(at<MediaAsset>(m, "hash"))
+        if (hash === undefined) continue
+        const kind = str(at<MediaAsset>(m, "kind")) ?? "?"
+        out.push({ kind, from: p.tool.name, mime: str(at<MediaAsset>(m, "mime")) ?? "?", hash })
+      }
   return out
 }
 

@@ -46,13 +46,12 @@ export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story:
   return {
     list: () => read(),
     get: (node: NodeId): C[] => read(node)[node] ?? [],
-    /** The last call of `node` that failed (an upstream's refusal, or a request refused before it left), of `agent`'s
-     *  when one is named, with the sequence number it was filed at; none when none of its calls is still traced, or
-     *  none failed. */
-    failed: (node: NodeId, agent?: string): { seq: number; call: C } | undefined =>
+    /** The last call of `node` that failed (an upstream's refusal, or a request refused before it left), with
+     *  the sequence number it was filed at; none when none of its calls is still traced, or none failed. */
+    failed: (node: NodeId): { seq: number; call: C } | undefined =>
       entries(node).findLast((e) => {
-        const c = e.call as { fault?: unknown; wireError?: unknown; agent?: { id: string } }
-        return (c.fault !== undefined || c.wireError !== undefined) && (agent === undefined || c.agent?.id === agent)
+        const c = e.call as { fault?: unknown; wireError?: unknown }
+        return c.fault !== undefined || c.wireError !== undefined
       }),
     /** The steps that file `calls` under `node`, for the caller's one write batch, after the node's own row: missing
      *  blobs, the calls with their refs, and the eviction past `traced` (filing makes this node newest, including on an

@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import type { NodeId } from "./ids.ts"
 // A story's revision (#348 FR-10 ③): one token that moves on every change a reader could have painted from (the head
 // moved, a node written or amended in place, a node's notes, the story's policy) and on nothing else (a
-// trace filed beside a node, the background's own work: motifs, a dream, a companion's picture, which changes nothing a
+// trace filed beside a node, the background's own work: motifs, a dream, which change nothing a
 // player decides on). Every write may name the
 // revision it was decided on (session-command.ts `expectedRevision`); one that names any other is refused before
 // anything runs, with the revision the story stands at now. The holder owns the clock: an in-memory one per story, and

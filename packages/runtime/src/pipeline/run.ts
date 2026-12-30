@@ -25,7 +25,6 @@ import { emitting, type Emit } from "./events.ts"
 import { recordedTo } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
 import { guard, untilStop, type TurnSignal } from "./signal.ts"
-import { mediaFor } from "./stages/media.ts"
 import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed, type TurnSpec } from "./stages/narration.ts"
@@ -41,8 +40,6 @@ export const pipelineFor = (
   models: ModelServices,
   runtime: {
     readonly external?: ExternalTools | undefined
-    readonly mediaTools?: ((agent: string) => ExternalTools | undefined) | undefined
-    readonly mediaMounts?: (() => readonly string[]) | undefined
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
     /** The story's policy: the player's outer clamp (plan.ts). */
@@ -71,7 +68,6 @@ export const pipelineFor = (
   })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt, routes)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt, routes)
-  const media = mediaFor(scene, story, calls, planAt, routes, runtime.mediaTools, runtime.mediaMounts)
   const { pend, fill, compose, retry } = narrationFor(
     scene,
     story,
@@ -99,7 +95,7 @@ export const pipelineFor = (
   const { held, chain, turnOf, commit, file, rest } = story
   const whole = (t: Turn) => t.proseStatus === "generated" || t.proseStatus === "supplied"
   /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
-   *  The background jobs a turn leaves (motifs, dream, media) run outside it and set their own. */
+   *  The background jobs a turn leaves (motifs, dream) run outside it and set their own. */
   const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
   const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
@@ -256,7 +252,7 @@ export const pipelineFor = (
               "theater",
               theaters(emit, signal, nodeId, work.theaters, node, {
                 gated: true,
-                forms: gates,
+                execution: gates.theater,
                 recorded: Deferred.await(recordThrough),
               }),
             ).pipe(
@@ -384,7 +380,6 @@ export const pipelineFor = (
     planAt,
     ahead,
     prepareDream: dreamer.prepareDream,
-    ...media,
     turn,
     sibling,
     greet,
@@ -435,8 +430,8 @@ export const pipelineFor = (
         case "theater":
           return run((emit) =>
             Effect.gen(function* () {
-              const forms = askedAt(a.node, "theater")
-              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, forms)
+              const { theater: execution } = askedAt(a.node, "theater")
+              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, execution)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
               const work = yield* readScene(a.node, () => scene.theaterWork(theaterInputPhase(p), a.node))
@@ -444,7 +439,7 @@ export const pipelineFor = (
                 signal,
                 a.node,
                 "theater",
-                theater(emit, signal, p, scene.established(t)!, work, "demand", t, forms),
+                theater(emit, signal, p, scene.established(t)!, work, "demand", t, execution),
               )
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))

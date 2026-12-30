@@ -37,7 +37,7 @@ const pipeline = { lookup: false, narrate: true, polish: false, record: true, of
 
 type Settles = { readonly state?: object; readonly fail?: true; readonly hold?: Effect.Effect<void> }
 const play = (theaters: readonly object[], record: Settles = { state: { tide: 2 } }, switches: object = {}) => {
-  const decoded = decodeCard({
+  const card = decodeCard({
     ...chat,
     state: {
       schema: {
@@ -48,11 +48,9 @@ const play = (theaters: readonly object[], record: Settles = { state: { tide: 2 
       initial: { tide: 1, wreck: "the hidden wreck" },
     },
     catalogs: [{ id: "tracks", items: [{ id: "calm" }, { id: "storm", when: { path: "tide", op: "gte", value: 2 } }] }],
-    theaters: theaters.map((t) => ("agentRef" in t ? { ...t, agentRef: "builtin:worldkeeper" } : t)),
+    theaters,
     pipeline: { ...pipeline, ...switches },
   })
-  // the roles a card names are checked as it is read, and those here may be fewer by the time it is played
-  const card: Card = { ...decoded, theaters: theaters as readonly Theater[] }
   const asked: string[] = []
   const calls = new Map<string, FakeCall>()
   const events: Event[] = []
@@ -240,14 +238,10 @@ test("a card theater that reads the state must be postState; a pack theater neve
   assert.deepEqual([...new Set(problems.map((d) => d.rule))], ["theater"])
   assert.throws(() => decodeStoredLayer(pack), /no card state to wait for/)
 
-  // a pack goes under any card: it reads the state by no road, and names no role a card may lack
+  // a pack goes under any card: it reads the state by no road
   for (const [part] of reading)
     for (const inputPhase of ["scene", "postState"] as const)
       assert.match(packTheaterProblem({ ...base, ...part, inputPhase }) ?? "", /have no card state to read/)
-  for (const agentRef of ["builtin:worldkeeper", "builtin:sweep"])
-    assert.equal(packTheaterProblem({ ...base, agentRef }), undefined)
-  for (const agentRef of ["guide", "card:ferry/guide", "builtin:narrator", "companion:illustrator", "builtin:nobody"])
-    assert.match(packTheaterProblem({ ...base, agentRef }) ?? "", /no product work on agent/)
   const tide = { id: "p", name: "P", theaters: [{ ...base, text: "At {{state.tide}}." }] }
   assert.ok(checkPackValue(tide).diagnostics.some((d) => d.level === "error" && d.rule === "theater"))
   assert.throws(() => decodeStoredLayer(tide), /have no card state to read/)
@@ -262,22 +256,6 @@ test("no road fills a placeholder in a theater that is written before the state 
   assert.throws(() => theaterCall({ ...input, theater: aside }), /Theater aside: .*set inputPhase: "postState"/)
   assert.doesNotThrow(() => theaterCall({ ...input, theater: { ...aside, inputPhase: "postState" } }))
 })
-
-it.effect("a theater whose role is not there fails alone, and not at all while it is off", () =>
-  Effect.gen(function* () {
-    const lost = { ...INNER, id: "lost", agentRef: "builtin:nobody" }
-    const off = play([MOVES, { ...lost, on: false }])
-    const quiet = yield* off.perform(on)
-    assert.deepEqual([quiet.theaters, quiet.stages?.theater?.status], [{ moves: CANNED.moves }, "committed"])
-
-    const p = play([MOVES, lost])
-    const turn = yield* p.perform(on)
-    assert.equal(turn.proseStatus, "generated")
-    assert.deepEqual(turn.theaters, { moves: CANNED.moves })
-    assert.deepEqual([turn.stages?.theater?.status, turn.stages?.theater?.failedProducts], ["failed", ["lost"]])
-    assert.match(JSON.stringify(turn.stages?.theater), /builtin:nobody/)
-  }),
-)
 
 it.effect("each call says which phase it was asked in, its turn's own and one asked again alike", () =>
   Effect.gen(function* () {

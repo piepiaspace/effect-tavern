@@ -31,7 +31,7 @@ it("a suspended tool fingerprint changes with the offered external schema", () =
       inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
     },
     wire: "mcp__books__read",
-    call: () => Effect.succeed({ value: {}, media: [] }),
+    call: () => Effect.succeed({ value: {}, said: {}, media: [] }),
   }
   const changed: ForeignTool = {
     ...tool,

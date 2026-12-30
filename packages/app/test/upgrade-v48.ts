@@ -10,7 +10,7 @@ import { Database as PageDatabase } from "../web/sqlite.ts"
 /** The requests of v51, and of v52 after it: begin, setup, one read, one insert, everything moved, commit. */
 export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 
-/** A companion as v50 had it, following another role, and as v51 has it. */
+/** A companion as v50 had it, following another role. */
 const part = { kind: "hat" }
 const old = {
   id: "guide",
@@ -19,15 +19,12 @@ const old = {
   model: { needs: ["tools"], prefers: ["prefill"], cost: "economy" },
   works: { product: { prompt: { parts: [part] }, demands: { needs: ["structured"], cost: "quality" } } },
 }
-const { follows: _follows, model: _model, ...kept } = old
-const demands = { needs: ["tools", "structured"], prefers: ["prefill"], cost: "quality" }
-const now = { ...kept, works: { product: { prompt: { parts: [part] }, demands } } }
 /** One theater that reads the state and one that does not, as v51 had them and as v52 has them. */
 const inner = { id: "inner", text: "心声" }
 const tide = { id: "tide", text: "潮位 {{state.tide}}" }
-const theaters = [inner, tide]
+const theaters = [{ ...inner, agentRef: "guide" }, tide]
 const phased = [inner, { ...tide, inputPhase: "postState" }]
-/** A pack's theaters as v51 took them, reading what no pack has and written by a role none can name, and as v52 has them. */
+/** A pack's theaters as v51 took them, reading what no pack has and written by a role of their choice, and as v52 has them. */
 const packed = [
   inner,
   { ...tide, when: { all: [] }, agentRef: "guide" },
@@ -41,7 +38,7 @@ const packed = [
 const unread = [
   inner,
   { id: "tide", text: "潮位 " },
-  { id: "pick", text: "插图", agentRef: "builtin:sweep", schema: { type: "array", items: { type: "string" } } },
+  { id: "pick", text: "插图", schema: { type: "array", items: { type: "string" } } },
 ]
 const PICTURE = "f".repeat(64)
 const rows = (db: Database, sql: string) =>
@@ -69,6 +66,13 @@ function checkV52(db: Database, modes: string[]) {
     pin.hash,
   )
   const model = { provider: "p", model: "m" }
+  // both engines must also agree on the triggers v48 installed
+  db.exec(`update card set json=json_set(json,'$.agents',json('[{"id":"guide","name":"Guide"}]')) where id='tea';
+    insert into agent_role values('tea','guide','{"effort":"low"}');
+    update card set json=json_set(json,'$.agents',json('[{"name":"Guide","id":"guide"}]')) where id='tea';`)
+  assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [["guide"]])
+  db.exec("update card set json=json_set(json,'$.agents[0].name','Other') where id='tea'")
+  assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [])
   // the triggers' stand-in for a companion has no works, which no saved card is without
   db.exec("update card set json=json_remove(json,'$.agents') where id='tea'; delete from agent_role")
   const role = db.query("insert into agent_role(card,role,json) values (?,?,?)")
@@ -92,21 +96,16 @@ function checkV52(db: Database, modes: string[]) {
         works: {
           title: { effort: "low", userAdditions: "短些" },
           motifs: { effort: "low", hat: "h", userAdditions: "短些" },
-          product: { effort: "low", hat: "h", userAdditions: "短些" },
         },
       },
     ],
-    // its one work has a place for a Hat and none for the player's instructions
-    ["guide", { works: { product: { model, hat: "h" } } }],
   ])
   assert.deepEqual(rows(db, "select id as key, json from card where id='ferry'"), [
-    ["ferry", { title: "Ferry", agents: [now], theaters: phased }],
+    ["ferry", { title: "Ferry", theaters: phased }],
   ])
   assert.deepEqual(rows(db, "select id as key, json from pack where id='ink'"), [["ink", { theaters: unread }]])
-  assert.deepEqual(db.query("select story,node,hash from legacy_node_media").values(), [[1, 1, PICTURE]])
-  assert.deepEqual(db.query("select count(*) from node_media").values(), [[0]])
-  assert.deepEqual(db.query("select distinct media_agents from story").values(), [[null]])
-  const moved = checkpointObject({ id: "ferry", title: "Ferry", agents: [now], theaters: phased })
+  assert.deepEqual(db.query("select story,node,hash from node_media").values(), [[1, 1, PICTURE]])
+  const moved = checkpointObject({ id: "ferry", title: "Ferry", theaters: phased })
   assert.deepEqual(
     db
       .query("select a.hash, b.body, b.byte_len from anchor a join blob b on b.hash=a.hash where a.id='ferry'")
@@ -220,13 +219,6 @@ export function checkV48(send: (body: string) => string) {
         .values(),
       [["true", after.hash, after.body, after.size]],
     )
-    // Both engines must also agree on the triggers installed by the migration.
-    db.exec(`update card set json=json_set(json,'$.agents',json('[{"id":"guide","name":"Guide"}]'));
-      insert into agent_role values('tea','guide','{"effort":"low"}');
-      update card set json=json_set(json,'$.agents',json('[{"name":"Guide","id":"guide"}]'));`)
-    assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [["guide"]])
-    db.exec("update card set json=json_set(json,'$.agents[0].name','Other')")
-    assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [])
     checkV52(db, modes)
   } finally {
     page.XMLHttpRequest = saved

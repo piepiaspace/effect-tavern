@@ -2,10 +2,7 @@
 import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
 import {
-  AgentDefinition,
   AgentDelta,
-  BUILTIN_AGENTS,
-  cardAgents,
   openHandle,
   resolveAgents,
   resolveWork,
@@ -17,7 +14,6 @@ import {
 } from "./agents/index.ts"
 import { ModelRouter, type CallAbout, type ModelRouteSlot } from "./capabilities/env.ts"
 import { Hat, normalizeHatDelivery } from "./fragment.ts"
-import { CardId } from "./ids.ts"
 import type { ExecutionMode } from "./plan.ts"
 import { Rejected, toRejected } from "./rejected.ts"
 import type { Ask } from "./request.ts"
@@ -33,7 +29,6 @@ export type StoryWork =
   | "dream"
   | "dreamPick"
   | "product"
-  | "media"
   | "motifs"
   | "cue"
   | "judge"
@@ -46,13 +41,12 @@ const roleIds = {
   dream: "builtin:worldkeeper",
   dreamPick: "builtin:worldkeeper",
   product: "builtin:worldkeeper",
-  media: "companion:illustrator",
   motifs: "builtin:sweep",
   cue: "builtin:sweep",
   judge: "builtin:sweep",
 } as const satisfies Record<StoryWork, string>
 
-/** The role a story's work belongs to when nothing names one. */
+/** The role a story's work belongs to. */
 export const agentOfWork = (work: StoryWork): string => roleIds[work]
 /** The provider phase a work's calls are named by. */
 export const phaseOfWork = (work: StoryWork): Phase => {
@@ -75,29 +69,27 @@ export const isStoryWork = (work: string | undefined): work is StoryWork =>
 let defaults: ResolvedAgents | undefined
 export const defaultAgents = () => (defaults ??= resolveAgents({}))
 
-/** The roles a caller outside any tavern works with: the player's settings by role id, the Hats those name, and the card
- *  whose companions its theaters name. */
+/** The roles a caller outside any tavern works with: the player's settings by role id, and the Hats those name. */
 export const RolesInput = /* @__PURE__ */ (() =>
   Schema.Struct({
     settings: Schema.optionalKey(Schema.Record(Schema.String, AgentDelta)),
     hats: Schema.optionalKey(Schema.Array(Hat)),
-    card: Schema.optionalKey(Schema.Struct({ id: CardId, agents: Schema.optionalKey(Schema.Array(AgentDefinition)) })),
   }))()
 export type RolesInput = typeof RolesInput.Type
 
-export const rolesOf = ({ settings = {}, hats = [], card }: RolesInput) => {
-  const agents = resolveAgents(settings, [...BUILTIN_AGENTS, ...(card?.agents ? cardAgents(card.id, card.agents) : [])])
+export const rolesOf = ({ settings = {}, hats = [] }: RolesInput) => {
+  const agents = resolveAgents(settings)
   return {
     agents: () => agents,
     hat: (id: string) => {
       const found = hats.find((h) => h.id === id)
       return found && normalizeHatDelivery(found)
     },
-    ...(card && { cardId: card.id }),
   }
 }
 
-export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: string = roleIds[work]) => {
+export const roleForWork = (work: StoryWork, agents = defaultAgents()) => {
+  const id = roleIds[work]
   const role = Object.hasOwn(agents, id) && agents[id]
   if (!role || !Object.hasOwn(role.definition.works, work))
     throw new Rejected({ message: `No ${work} work on agent ${id}` })
@@ -109,8 +101,10 @@ export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: strin
 export const storyGrants = (work: StoryWork, sandbox: boolean, inputPhase?: TheaterInputPhase) => {
   const capabilities = new Set<CapabilityPack>(["lore", "history", "notes", "state"])
   if (inputPhase === "scene") capabilities.delete("state")
-  if (work === "lookup" || work === "media") capabilities.add("external")
-  if (work === "lookup") capabilities.add("decide")
+  if (work === "lookup") {
+    capabilities.add("external")
+    capabilities.add("decide")
+  }
   if (work === "record") capabilities.add("validate")
   if (sandbox) capabilities.add("sandbox")
   return { capabilities }
@@ -164,7 +158,6 @@ interface WorkOptions<Raw = unknown, Accepted = Raw> {
   readonly sandbox?: boolean
   /** The phase a product is written in (theater.ts): what it may read follows from it. */
   readonly inputPhase?: TheaterInputPhase | undefined
-  readonly role?: ResolvedAgent | undefined
   /** Worn whatever the work's settings say: the hat a prompt compiler was handed. */
   readonly hat?: Hat | undefined
   readonly codec?: Question<Raw, Accepted>["codec"]
@@ -204,7 +197,7 @@ export const storyInvocation = <Raw = unknown, Accepted = Raw>(
   model: Model,
   options: WorkOptions<Raw, Accepted> = {},
 ) => {
-  const role = options.role ?? roleForWork(work, router.agents?.())
+  const role = roleForWork(work, router.agents?.())
   const hatId = resolveWork(role, work).settings.hat
   return roleInvocation<Raw, Accepted>(
     role,
@@ -232,9 +225,9 @@ export const openWork = <Raw = unknown, Accepted = Raw>(
 ) =>
   Effect.gen(function* () {
     const attempt = <A>(open: () => A) => Effect.try({ try: open, catch: toRejected })
-    const role = options.role ?? (yield* attempt(() => roleForWork(work, router.agents?.())))
+    const role = yield* attempt(() => roleForWork(work, router.agents?.()))
     const model = yield* router.modelFor(slot, { ...about, agent: { id: role.definition.id, work } })
-    return yield* attempt(() => storyInvocation(router, work, model, { ...options, role }))
+    return yield* attempt(() => storyInvocation(router, work, model, options))
   })
 
 /** A decision pass reads a role's settings for nothing but its name: the decision model has its own connection. */
@@ -246,11 +239,11 @@ export const decisionAgent = (work: StoryWork, agents?: ResolvedAgents) => ({
 /** The roles a prompt is compiled for with no model asked: the ones its caller names, else those of the tavern it is
  *  compiled in, else the built-in ones. */
 export const compilingRoles = (roles?: RolesInput) =>
-  Effect.map(Effect.serviceOption(ModelRouter), (around): Pick<ModelRouter["Service"], "agents" | "hat" | "cardId"> => {
+  Effect.map(Effect.serviceOption(ModelRouter), (around): Pick<ModelRouter["Service"], "agents" | "hat"> => {
     const router = Option.getOrUndefined(around)
     if (!roles) return router ?? { hat: () => undefined }
     const named = rolesOf(roles)
-    return { cardId: router?.cardId, ...named, hat: (id: string) => named.hat(id) ?? router?.hat(id) }
+    return { ...named, hat: (id: string) => named.hat(id) ?? router?.hat(id) }
   })
 
 const workOfAsk = (ask: Ask): StoryWork => {

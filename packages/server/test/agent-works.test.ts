@@ -248,7 +248,7 @@ test("many roles are written in one step: a stale one leaves all as they were, a
       written.receipts.map((r) => [r.targetId, r.summary]),
       [
         [NARRATOR, "Narrator: narrate model, polish model"],
-        [SWEEP, "Sweep: title model, motifs model, product model"],
+        [SWEEP, "Sweep: title model, motifs model"],
       ],
     )
 
@@ -319,7 +319,7 @@ test("what a role's models can do is read off the settings once: no query and no
       roles.roles.list().length,
     ]
   }
-  const expected = ["direct", false, undefined, true, 6]
+  const expected = ["direct", false, undefined, true, 4]
   assert.deepEqual(read(), expected)
   const queries: string[] = []
   // eslint-disable-next-line typescript/unbound-method
@@ -337,7 +337,7 @@ test("what a role's models can do is read off the settings once: no query and no
     Database.prototype.query = query
   }
   data.providers.put({ ...listed("pen"), models: [{ id: ModelId.make("m") }] })
-  assert.deepEqual(read(), ["agent", true, undefined, true, 6], "a changed provider is read again")
+  assert.deepEqual(read(), ["agent", true, undefined, true, 4], "a changed provider is read again")
   data.close()
 })
 
@@ -372,11 +372,11 @@ test("tavern agent fill, assign and set --work: a model where there was none, th
     })
 
     const filled: AgentsWritten = await cli("fill", ...on("m"))
-    assert.equal(filled.receipts.length, 6)
+    assert.equal(filled.receipts.length, 4)
     const models = async () =>
       Object.values(await deltas()).flatMap((works) => Object.values(works ?? {}).map((w) => w.model?.model))
     const given = await models()
-    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [16, 15])
+    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [13, 12])
     assert.deepEqual((await deltas())[NARRATOR]!.polish, own, "the one it had is kept")
     assert.deepEqual(((await cli("fill", ...on("m"))) as AgentsWritten).receipts, [], "none is left without one")
 
@@ -386,7 +386,7 @@ test("tavern agent fill, assign and set --work: a model where there was none, th
       polish: { ...own, model: pair("pen") },
     })
     await cli("assign", "--work", "product", ...on("n"))
-    assert.equal((await models()).filter((m) => m === "n").length, 2, "every role that has the work")
+    assert.equal((await models()).filter((m) => m === "n").length, 1, "the role that has the work")
     await assert.rejects(
       cli("assign", NARRATOR, "--work", "product", ...on("n")),
       /has no work product: narrate, polish/,

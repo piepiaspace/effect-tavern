@@ -85,7 +85,7 @@ it("external tools in chat record audit entries on both completion and failure",
     call: () =>
       failNext
         ? Effect.fail({ code: "upstream", message: "timed out" })
-        : Effect.succeed({ value: { pong: true }, media: [] }),
+        : Effect.succeed({ value: { pong: true }, said: { pong: true }, media: [] }),
   }
   const services = Context.make(AuditRef, {
     record: (entry) =>

@@ -93,18 +93,24 @@ const changedCompanions = `
     ))
   )`
 
-export const AGENT_ROLES_SQL = `
+const BUDGET_SQL = `create table budget(id integer primary key check(id=1), json text not null);
+create trigger agent_receipt_removed after delete on mutation_receipt when old.target_kind='agent' begin
+  delete from blob where hash in (old.before_hash,old.after_hash) and ${unreachableV47};
+end;`
+/** v52: a role's settings under its id alone. */
+export const AGENT_ROLE_SQL = "create table agent_role(role text primary key, json text not null);"
+export const AGENT_ROLES_SQL = `${AGENT_ROLE_SQL}
+${BUDGET_SQL}`
+
+/** What v48 to v51 kept roles in, from when a card had companions. */
+const CARD_ROLES_SQL = `
 create table agent_role(card text not null default '', role text not null, json text not null, primary key(card,role));
-create table budget(id integer primary key check(id=1), json text not null);
 create trigger card_agents_changed after update of json on card
 when json_extract(old.json,'$.agents') is not json_extract(new.json,'$.agents') begin
   ${forget(changedCompanions)}
 end;
 create trigger card_agents_removed after delete on card begin
   ${forget("select value->>'id' as role from json_each(old.json,'$.agents')")}
-end;
-create trigger agent_receipt_removed after delete on mutation_receipt when old.target_kind='agent' begin
-  delete from blob where hash in (old.before_hash,old.after_hash) and ${unreachableV47};
 end;`
 
 // An Agent chat keeps its model and window. Its instructions are read before the last statements take them off
@@ -125,17 +131,20 @@ const move = (table: string, column: string, filter = "1") =>
   `update ${table} set ${column}=m.hash from moved m
    where m.kind='blob' and m.was=${table}.${column} and ${filter};`
 
-/** Every body a card is kept in that has the key `named` somewhere: its row (`card`, under its id), and each revision an
+const has = (column: string, keys: readonly string[]) =>
+  `(${keys.map((key) => `instr(${column},'"${key}"')`).join(" or ")})`
+
+/** Every body a card is kept in that has one of `keys` somewhere: its row (`card`, under its id), and each revision an
  *  anchor, a draft or a receipt holds (`blob`, under its hash). */
-export const cardBodies = (named: string) => `
-    select 'card' as kind, id as key, json as body from card where instr(json,'"${named}"')
+export const cardBodies = (...keys: string[]) => `
+    select 'card' as kind, id as key, json as body from card where ${has("json", keys)}
     union all select 'blob', hash, body from blob where hash in (
       select hash from anchor where kind='card'
       union select base_hash from card_draft union select head_hash from card_draft
       union select hash from card_draft_step
       union select before_hash from mutation_receipt where target_kind='card'
       union select after_hash from mutation_receipt where target_kind='card'
-    ) and instr(body,'"${named}"')`
+    ) and ${has("body", keys)}`
 
 /** Each body rewritten in the temp table `moved` (kind, was, body, hash) in the place of the one it was, every reference
  *  to a revision with it. The old revisions are the caller's to collect. */
@@ -154,7 +163,8 @@ export const MOVE_CARDS = `
 /** Six bridge requests including the upgrade transaction: setup, one read, one bulk insert, then all references
  *  move after their new bodies exist. A card blob may also be held as plain text or by a non-card receipt. */
 export function migrateAgentRoles(db: Database) {
-  db.exec(`${AGENT_ROLES_SQL}
+  db.exec(`${CARD_ROLES_SQL}
+    ${BUDGET_SQL}
     insert into budget select 1, json_extract(json,'$.budget') from routing where json_type(json,'$.budget')='object';
     update story set policy=nullif(${policy("story.policy")},'{}') where policy is not null;
     update node set json=json_set(json,'$.commandStages',json(${policy("json_extract(node.json,'$.commandStages')")}))

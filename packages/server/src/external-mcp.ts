@@ -181,15 +181,13 @@ export const externalMcpRegistry = (
     store.put(next)
     return next
   }
-  // What each lease's calls have made so far, the nth under the handle `media:n`: all a model is told of it. A handle is
-  // looked up in its own lease alone, so one copied from another run stands for nothing.
+  // What each lease's calls have made so far, the nth under the handle `media:n`: all a model is told of it.
   const leases = new Map<string, MediaAsset[]>()
-  const handleOf = (n: number) => `media:${n + 1}`
   const handled = (lease: string, asset: MediaAsset): string => {
     let made = leases.get(lease)
     if (!made) leases.set(lease, (made = []))
     const had = made.findIndex((m) => m.hash === asset.hash)
-    return handleOf(had >= 0 ? had : made.push(asset) - 1)
+    return `media:${had >= 0 ? had + 1 : made.push(asset)}`
   }
   const content = (
     result: McpSchema.CallToolResult,
@@ -239,7 +237,7 @@ export const externalMcpRegistry = (
         { discard: true },
       )
       const value = redact((result.structuredContent ?? text) as Schema.Json, secret)
-      return { value: refs.length ? { media: refs, ...(value !== "" && { value }) } : value, media: made }
+      return { value: refs.length ? { media: refs, ...(value !== "" && { value }) } : value, said: value, media: made }
     })
   // Descriptor decoding is shared across all stories and chats. Nothing opens a network connection until call().
   const descriptors = () =>
@@ -305,7 +303,6 @@ export const externalMcpRegistry = (
         })
       })
     return {
-      resolve: (lease, mediaRef) => leases.get(lease)?.find((_, i) => handleOf(i) === mediaRef),
       release: (lease) => {
         if (leases.delete(lease)) data.media.finish(lease)
       },

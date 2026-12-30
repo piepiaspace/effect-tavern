@@ -77,6 +77,7 @@ guard: []
 theaters:
   - id: voices
     label: 电台
+    inputPhase: scene
     schema:
       type: array
       maxItems: 2
@@ -87,7 +88,10 @@ theaters:
           says: { type: string }
         required: [who, says]
     text: |-
-      这一幕里旧电台传出的声音，至多两段：who 是说话的人，says 是一句话。
+      这一幕里旧电台传出的声音，至多两段：who 是说话的台站或人，says 是一句话。
+      每段先报台站或姓名，再报天气、路况、塌方或到站的消息，数字和地名要清楚。句子短，不寒暄，不抒情。
+      说话的人在山脚，看不见也听不见小屋里的事，没有公开过的一概不知道。
+      电台关着，或者这一幕里没有响，就给空数组 []。
   - id: options
     surface: composer
     label: 接下来

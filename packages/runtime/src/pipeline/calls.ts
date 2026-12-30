@@ -114,11 +114,10 @@ const sendingOf = (baseTrace?: readonly MessageTrace[], omitted?: readonly Omitt
 export interface ModelServices {
   /** The model of a role's one work. `phase` is the provider's name for the call, `role` the role itself when the call
    *  brought it (ModelRouter `modelFor`). */
-  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string, role?: ResolvedAgent) => Model
+  model: (phase: Phase, onExchange?: OnExchange, task?: string, agent?: string, role?: ResolvedAgent) => Model
   /** What the settings alone say of that model, without opening it; undefined: the work has none (routes.ts). */
   route?: ((agent: string, work: string) => WorkRoute | undefined) | undefined
   agents?: () => ResolvedAgents
-  cardId?: string
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
   sessionId?: string | undefined
@@ -135,7 +134,7 @@ export interface FullText {
 }
 /** The calls of a story or of a capability run alone, on the models `ModelServices` binds. */
 export const callsFor = (
-  { model: modelFor, decision: decisionFor, hat, sessionId, agents, cardId }: ModelServices,
+  { model: modelFor, decision: decisionFor, hat, sessionId, agents }: ModelServices,
   backoff: BlockedBackoff,
 ) => {
   const configured = <A>(read: () => A) =>
@@ -472,5 +471,5 @@ export const callsFor = (
     })
   /** A role's hat by id, as the request that wears it reads it. */
   const hatOf = (id: string): Hat | undefined => hat?.(id)
-  return { agents, cardId, resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
+  return { agents, resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
 }

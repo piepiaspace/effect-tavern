@@ -58,7 +58,6 @@ export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {
 
 const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
   agents: calls.agents,
-  cardId: calls.cardId,
   modelFor: (slot, about, role) => Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about, role)),
   decision: (slot) => Effect.flatMap(runEmit, (emit) => calls.resolveDecision(slot, emit)),
   hasDecision: calls.hasDecision,
@@ -84,9 +83,8 @@ const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelR
  *  asks, and the role itself when the call brought it); a decision model and hats optional.
  *  Their wire exchanges are the caller's own to watch (a connection binds its observer, provider connection.ts). */
 export interface RouteModels {
-  readonly model: Model | ((slot: Phase, work?: string, agentRef?: string, role?: ResolvedAgent) => Model)
+  readonly model: Model | ((slot: Phase, work?: string, agent?: string, role?: ResolvedAgent) => Model)
   readonly agents?: ModelRouter["Service"]["agents"]
-  readonly cardId?: string
   readonly decision?: BoundDecision
   readonly hat?: (id: string) => Hat | undefined
   /** How the calls run, for the prompt cache (provider cache.ts): alone by default; `session` inside an app's own
@@ -95,14 +93,12 @@ export interface RouteModels {
 }
 
 /** A router over models handed in, with no story around it. */
-export const routeModels = ({ model, decision, hat, agents, cardId }: RouteModels): ModelRouter["Service"] =>
+export const routeModels = ({ model, decision, hat, agents }: RouteModels): ModelRouter["Service"] =>
   routerOf(
     callsFor(
       {
         agents,
-        cardId,
-        model: (phase, _, task, agentRef, role) =>
-          typeof model === "function" ? model(phase, task, agentRef, role) : model,
+        model: (phase, _, task, agent, role) => (typeof model === "function" ? model(phase, task, agent, role) : model),
         decision: () => decision,
         hat,
       },

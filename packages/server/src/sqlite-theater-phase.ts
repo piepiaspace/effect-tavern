@@ -1,12 +1,10 @@
-// v52: a card's theater that reads the state says it is written after record, and a writing pack's reads none. What a node
-// names in its text alone is told apart from what its records name (sqlite-media.ts), and a story may say which roles make
-// its media. Keep the test of what reads the state, and the roles a pack can name, here as v52 had them: neither the
-// current decoders nor a later placeholder decides what this step writes.
+// v52 (#391): the four roles that ship are all there are. A card's companions, what was set on them and a theater's choice
+// of writer go. A card's theater that reads the state says it is written after record, and a writing pack's reads none.
+// Keep the test of what reads the state here as v52 had it: neither the current decoders nor a later placeholder decides
+// what this step writes.
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
-import { cardBodies, MOVE_CARDS } from "./sqlite-agent-roles.ts"
-import { MEDIA_AGENTS_COLUMN } from "./sqlite-conversations.ts"
-import { LEGACY_NODE_MEDIA_SQL } from "./sqlite-media.ts"
+import { AGENT_ROLE_SQL, cardBodies, MOVE_CARDS } from "./sqlite-agent-roles.ts"
 import { unreachableV47 } from "./sqlite-queries.ts"
 
 interface Theater {
@@ -17,11 +15,11 @@ interface Theater {
   inputPhase?: string
 }
 interface Asset {
+  agents?: unknown[]
   theaters?: Theater[]
 }
 
 const HOLE = /\{\{\s*(?:\/[^{}\s]+|(?:state|lore|meta|derived)\.[^{}\s]+)\s*\}\}/
-const PACK_WRITERS = new Set(["builtin:worldkeeper", "builtin:sweep"])
 
 const picks = (node: unknown): boolean =>
   typeof node === "object" &&
@@ -29,11 +27,15 @@ const picks = (node: unknown): boolean =>
   (("x-catalog" in node && typeof node["x-catalog"] === "string") || Object.values(node).some(picks))
 
 const readsState = (t: Theater) => t.when !== undefined || picks(t.schema) || HOLE.test(t.text ?? "")
+const moves = (t: Theater) => readsState(t) || t.agentRef !== undefined
 
-const ofCard = (card: Asset): Asset | undefined =>
-  card.theaters?.some(readsState)
-    ? { ...card, theaters: card.theaters.map((t) => (readsState(t) ? { ...t, inputPhase: "postState" } : t)) }
-    : undefined
+const ofCard = ({ agents, ...card }: Asset): Asset | undefined => {
+  if (!agents && !card.theaters?.some(moves)) return undefined
+  const theaters = card.theaters?.map(({ agentRef: _agentRef, ...t }) =>
+    readsState(t) ? { ...t, inputPhase: "postState" } : t,
+  )
+  return { ...card, ...(theaters && { theaters }) }
+}
 
 const unpicked = (node: unknown): unknown =>
   Array.isArray(node)
@@ -46,23 +48,17 @@ const unpicked = (node: unknown): unknown =>
         )
       : node
 
-const stranger = (t: Theater) => t.agentRef !== undefined && !PACK_WRITERS.has(t.agentRef)
-
-/** A pack's theater stands without what it read of a card: a placeholder goes from its words, a pick is a word of the
- *  model's own, and a role no pack can count on gives way to the one that writes for all. */
+/** A pack's theater stands without what it read of a card: a placeholder goes from its words, and a pick is a word of the
+ *  model's own. */
 const ofPack = (pack: Asset): Asset | undefined =>
-  pack.theaters?.some((t) => readsState(t) || stranger(t))
+  pack.theaters?.some(moves)
     ? {
         ...pack,
-        theaters: pack.theaters.map((theater) => {
-          const { when: _when, agentRef, ...t } = theater
-          return {
-            ...t,
-            ...(agentRef !== undefined && !stranger(theater) && { agentRef }),
-            ...(t.text !== undefined && { text: t.text.replace(new RegExp(HOLE, "g"), "") }),
-            ...(t.schema && { schema: unpicked(t.schema) as object }),
-          }
-        }),
+        theaters: pack.theaters.map(({ when: _when, agentRef: _agentRef, ...t }) => ({
+          ...t,
+          ...(t.text !== undefined && { text: t.text.replace(new RegExp(HOLE, "g"), "") }),
+          ...(t.schema && { schema: unpicked(t.schema) as object }),
+        })),
       }
     : undefined
 
@@ -86,17 +82,30 @@ const MOVE_PACKS = `
     ${move("mutation_receipt", "before_hash", "target_kind='pack'")}
     ${move("mutation_receipt", "after_hash", "target_kind='pack'")}`
 
+/** What was set on the four roles, by id. Sweep writes no theater now: what was set for that work goes, with its one tool
+ *  pack, and so does every receipt that would put a gone role or work back. */
+const ROLES = `
+    drop trigger card_agents_changed;
+    drop trigger card_agents_removed;
+    create temp table kept as select role, case role when 'builtin:sweep'
+        then json_remove(json,'$.works.product','$.packs') else json end as json
+      from agent_role where card='' and role in ('builtin:narrator','builtin:worldkeeper','builtin:author','builtin:sweep');
+    update kept set json=json_remove(json,'$.works') where json_extract(json,'$.works')='{}';
+    drop table agent_role;
+    ${AGENT_ROLE_SQL}
+    insert into agent_role(role,json) select role,json from kept where json<>'{}';
+    drop table kept;
+    delete from mutation_receipt where target_kind='agent'
+      and target_id not in ('builtin:narrator','builtin:worldkeeper','builtin:author');`
+
 /** Six bridge requests with the transaction's own two, as v51's: setup, one read, one insert, then everything moves. A
- *  theater that reads no state is left unsaid, so a card with none of the others keeps the revision it had. */
+ *  theater that reads no state is left unsaid, so a card with nothing to change keeps the revision it had. */
 export function migrateTheaterPhase(db: Database) {
-  db.exec(`alter table story add column ${MEDIA_AGENTS_COLUMN};
-    ${LEGACY_NODE_MEDIA_SQL}
-    insert into legacy_node_media(story,node,hash) select story,node,hash from node_media;
-    delete from node_media;
+  db.exec(`${ROLES}
     create temp table moved(kind text, was text, body text, hash text, primary key(kind,was));`)
   const moved = db
     .query<{ kind: "card" | "blob" | "pack" | "packBlob"; key: string; body: string }, []>(
-      `${cardBodies("theaters")} union all ${PACK_BODIES}`,
+      `${cardBodies("theaters", "agents")} union all ${PACK_BODIES}`,
     )
     .all()
     .flatMap(({ kind, key, body }) => {

@@ -16,7 +16,6 @@ export const cardView = (card: Card | PreparedCard, rows: Rows = {}) => {
     ...(prepared.views.length && { views: prepared.views }),
     ...(c.media !== undefined && { media: c.media }),
     layer: shown(a.resolved),
-    mediaAgents: rows.local?.mediaAgents ?? [],
     timelineKey: a.timelineKey,
   }
 }

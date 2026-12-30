@@ -1,17 +1,14 @@
-// The owner's role controls. Only definitions travel with cards. Grants and model bindings stay in this library.
+// The owner's role controls: the four roles that ship, under the settings, grants and model bindings kept here.
 import { capabilities, type Capabilities, type Model } from "@effect-tavern/provider"
 import {
   capabilitiesFor,
-  cardAgents,
   deltaProblems,
   resolveAgents,
   resolveWork,
   openHandle,
-  type AgentDefinition,
   type AgentDelta,
   type ResolvedAgent,
 } from "@effect-tavern/runtime/src/agents/index.ts"
-import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import type { Data } from "./data.ts"
 import {
@@ -20,7 +17,6 @@ import {
   type WindowBudget,
   type WindowSetting,
 } from "@effect-tavern/runtime/src/budget.ts"
-import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { EXECUTABLE_STAGES, type StageExecution } from "@effect-tavern/runtime/src/plan.ts"
@@ -29,7 +25,6 @@ import {
   phaseOfWork,
   roleForWork,
   storyGrants,
-  type ResolvedAgents,
   type StoryWork,
 } from "@effect-tavern/runtime/src/story-agents.ts"
 import { storyExecution } from "@effect-tavern/runtime/src/pipeline/plans.ts"
@@ -63,37 +58,22 @@ export const agentLibrary = ({
   type Config = {
     version: number
     agents: ReturnType<typeof resolveAgents>
-    deltas: ReturnType<typeof data.agents.list>
-    cards: WeakMap<object, ReturnType<typeof resolveAgents>>
     routes?: ReadonlyMap<string, ReadonlyMap<string, RouteInfo>>
     budget?: WindowBudget
     execution?: StageExecution
-    roster?: ResolvedAgents
   }
   let cached: Config | undefined
   const config = (): Config => {
     const version = data.configVersion()
-    if (!cached || cached.version !== version) {
-      const deltas = data.agents.list()
-      cached = { version, deltas, agents: resolveAgents(deltas, HOUSE_AGENTS), cards: new WeakMap() }
-    }
+    if (!cached || cached.version !== version) cached = { version, agents: resolveAgents(data.agents.list()) }
     return cached
   }
   const agents = () => config().agents
-  const forCard = (card: Card) => {
-    if (!card.agents?.length) return agents()
-    const { cards, deltas } = config()
-    const found = cards.get(card)
-    if (found) return found
-    const roles = resolveAgents(deltas, [...HOUSE_AGENTS, ...cardAgents(card.id, card.agents)])
-    cards.set(card, roles)
-    return roles
-  }
   /** The role and the work a story's or a capability's call is of: the ones the call names, else the one role of
    *  the stage it is made in. */
-  const workAt = (roles: ResolvedAgents, phase: Phase, task?: string, ref?: string) => {
+  const workAt = (phase: Phase, task?: string) => {
     const work: StoryWork = isStoryWork(task) ? task : phase === "direct" ? "dream" : phase
-    return { role: roleForWork(work, roles, ref), work }
+    return { role: roleForWork(work, agents()), work }
   }
   /** Every listed model by its provider, indexed once for each configuration. */
   const routes = () =>
@@ -124,19 +104,9 @@ export const agentLibrary = ({
       tools: (work) => takesTools(roleForWork(work, current.agents), work),
     }))
   }
-  const all = () => {
-    const current = config()
-    if (current.roster) return current.roster
-    const companions = data.agents
-      .companions()
-      .flatMap(({ card, agents }) => cardAgents(card, agents as readonly AgentDefinition[]))
-    const roles = companions.length ? resolveAgents(current.deltas, [...HOUSE_AGENTS, ...companions]) : current.agents
-    current.roster = roles
-    return roles
-  }
-  const list = () => Object.values(all())
+  const list = () => Object.values(agents())
   const get = (id: string) => {
-    const roles = all()
+    const roles = agents()
     if (!Object.hasOwn(roles, id)) throw new InvalidRequest({ message: `Unknown agent ${id}` })
     return roles[id]
   }
@@ -145,12 +115,10 @@ export const agentLibrary = ({
     const works = role.definition.works
     const key = work ?? (Object.hasOwn(works, "chat") ? "chat" : Object.keys(works)[0])
     if (!Object.hasOwn(works, key)) throw new InvalidRequest({ message: `Unknown work ${key} on ${id}` })
-    // A product runs in the form of the role that writes it, on its own model. The other stages have one role each.
-    const stage = EXECUTABLE_STAGES.find((s) => s === key)
-    const product = key === "product" && !takesTools(role, key) ? "direct" : undefined
+    const stage = key === "product" ? "theater" : EXECUTABLE_STAGES.find((s) => s === key)
     const hatId = resolveWork(role, key).settings.hat
     return openHandle(role, isStoryWork(key) ? storyGrants(key, sandbox) : undefined).prepare(key, {
-      execution: stage ? execution()[stage] : product,
+      execution: stage && execution()[stage],
       hat: hatId === undefined ? undefined : hatOf(hatId),
       pages: PAGES,
     }).instructions
@@ -166,9 +134,6 @@ export const agentLibrary = ({
     })
   return {
     agents,
-    /** Every role there is here: the ones that ship and the companions of every card on the shelf. */
-    roster: all,
-    forCard,
     workAt,
     route,
     execution,
@@ -178,12 +143,11 @@ export const agentLibrary = ({
       data.budget.write(setting, rev)
       return budget()
     },
-    /** The outside tools the player granted a role for one of its works, as the settings stand; `roles`: whose, a card's
-     *  companions with them. A role that is gone, or has no such work, has none. */
-    externalGrants: (id: string, work: string, roles: ResolvedAgents = agents()) => {
-      const role = Object.hasOwn(roles, id) ? roles[id] : undefined
-      const contract = role && Object.hasOwn(role.definition.works, work) ? role.definition.works[work] : undefined
-      return role && contract && capabilitiesFor(role, contract).has("external") ? role.externalMcp : []
+    /** The outside tools the player granted a role for one of its works, as the settings stand. A work that takes none has
+     *  none. */
+    externalGrants: (id: string, work: string) => {
+      const role = agents()[id]
+      return capabilitiesFor(role, role.definition.works[work]).has("external") ? role.externalMcp : []
     },
     roles: { get, list, instructions, check },
   }

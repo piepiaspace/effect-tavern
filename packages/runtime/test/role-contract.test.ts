@@ -8,19 +8,19 @@ import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import {
   BUILTIN_AGENTS,
-  cardAgents,
   resolveAgents,
   type AgentDefinition,
   type AgentDelta,
   type AgentDeltas,
   type PromptPart,
 } from "../src/agents/index.ts"
-import { acceptMedia, type MediaAgain, type MediaProposal } from "../src/capabilities/media.ts"
 import { offstageCompiler } from "../src/capabilities/compile-prompt.ts"
+import { standingContextOf } from "../src/capabilities/prompt.ts"
 import { decodeCard } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
 import { HatId, type NodeId, ProductId, ProviderId } from "../src/ids.ts"
 import { textOf } from "../src/journal.ts"
+import { resolve } from "../src/layer.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
@@ -179,7 +179,7 @@ it.effect("motifs wear the Sweep's own Hat for them, whatever the Worldkeeper we
     const told = yield* motifsTold({ ...keeper, "builtin:sweep": { works: { motifs: { hat: HatId.make("sweep") } } } })
     assert.match(told, /Hat of sweep\./)
     assert.doesNotMatch(told, /Hat of keeper\./)
-    const bare = yield* motifsTold({ ...keeper, "builtin:sweep": { works: { product: { hat: HatId.make("sweep") } } } })
+    const bare = yield* motifsTold({ ...keeper, "builtin:sweep": { works: { title: { hat: HatId.make("sweep") } } } })
     assert.doesNotMatch(bare, /Hat of /, "motifs with none of their own wear none")
   }),
 )
@@ -219,112 +219,6 @@ it.effect("the output budget and the continuations a role declares are the ones 
     yield* run(3, 4)
   }),
 )
-
-const arbiter: AgentDefinition = {
-  ...worldkeeper,
-  id: "arbiter",
-  name: "Arbiter",
-  capabilities: [{ id: "look", label: "Look", enabled: "default", capabilities: [{ kind: "state" }] }],
-  works: {
-    product: {
-      prompt: {
-        parts: [
-          { kind: "literal", role: "system", zone: "static", text: "Only the witness may speak." },
-          input("scene"),
-          { kind: "additions" },
-          input("task"),
-        ],
-      },
-      packs: ["look"],
-      completion: { kind: "json", exploration: { maxSteps: 2 } },
-      cadence: "oneshot",
-      budget: {},
-    },
-  },
-}
-
-it("a companion is refused for what no product request could honour", () => {
-  const { product } = arbiter.works
-  const of = (over: object, more: object = {}) => ({
-    ...chat,
-    agents: [{ ...arbiter, ...more, works: { product: { ...product, ...over } } }],
-  })
-  const parts = (...extra: PromptPart[]) => ({ prompt: { parts: [...product.prompt.parts, ...extra] } })
-  assert.throws(() => decodeCard(of({ completion: { kind: "json", schema: { kind: "question" } } })))
-  assert.throws(() => decodeCard(of({ completion: { kind: "prose" } })), /json/)
-  assert.throws(() => decodeCard(of(parts(input("fiction")))), /has no "fiction"/)
-  assert.throws(() => decodeCard(of(parts({ kind: "hat", slot: "tail" }))), /cannot wear/)
-  assert.throws(() => decodeCard(of(parts({ kind: "delivery" }))), /has no delivery/)
-  assert.throws(() => decodeCard(of({ prompt: { parts: [input("scene")] } })), /never asks/)
-  assert.throws(() => decodeCard({ ...chat, agents: [{ ...arbiter, works: { rule: product } }] }), /cannot do "rule"/)
-  const required = arbiter.capabilities.map((pack) => ({ ...pack, enabled: "required" }))
-  assert.throws(
-    () => decodeCard(of({}, { capabilities: required })),
-    /cannot require its pack "look": the player decides/,
-  )
-  assert.ok(decodeCard(of({})))
-})
-
-it("a companion may make a scene's media, beside a product or alone, with the outside tools a pack of its asks for", () => {
-  const { product } = arbiter.works
-  const tools = (kind: string) => [{ id: "tools", label: "Tools", enabled: "optional", capabilities: [{ kind }] }]
-  const maker = (kind: string, works: object) => ({
-    ...chat,
-    agents: [{ ...arbiter, capabilities: [...arbiter.capabilities, ...tools(kind)], works }],
-  })
-  const media = { ...product, packs: ["look", "tools"] }
-  const made = decodeCard(maker("external", { media }))
-  assert.ok(decodeCard(maker("external", { media, product })))
-  assert.throws(() => decodeCard(maker("state", { media })), /needs a pack with "external"/)
-  assert.throws(() => decodeCard(maker("external", { media: product })), /needs a pack with "external"/)
-  const [painter] = made.agents!
-  const greedy = { ...painter.capabilities[1], capabilities: ["external", "catalog", "ask"].map((kind) => ({ kind })) }
-  const [held] = cardAgents("ferry", [
-    { ...painter, capabilities: [painter.capabilities[0], greedy as (typeof painter.capabilities)[1]] },
-  ])
-  assert.deepEqual(
-    held.capabilities[1].capabilities,
-    [{ kind: "external" }],
-    "the library and the player's ear stay shut",
-  )
-})
-
-it("what a companion hands in is checked against its own run, every fault in words it can mend by", () => {
-  const image = { hash: "a", ext: "png", mime: "image/png", kind: "image" } as const
-  const sound = { hash: "b", ext: "mp3", mime: "audio/mpeg", kind: "audio" } as const
-  const shelf: Record<string, typeof image | typeof sound> = { "media:1": image, "media:2": sound }
-  const accept = (proposal: MediaProposal, again?: MediaAgain) =>
-    acceptMedia(proposal, { agent: "painter", paragraphs: 2, resolve: (ref) => shelf[ref], again })
-  const at = (mediaRef: string, afterParagraph = 1) => ({ mediaRef, afterParagraph })
-  const { kind: _i, ...picture } = image
-  const { kind: _s, ...line } = sound
-  assert.deepEqual(
-    accept({ illustrations: [{ ...at("media:1", 2), label: " A gate " }], audio: [{ mediaRef: "media:2" }] }),
-    {
-      ok: true,
-      value: {
-        illustrations: [{ agent: "painter", ...picture, label: "A gate", afterParagraph: 2 }],
-        audio: [{ agent: "painter", ...line }],
-      },
-    },
-  )
-  assert.deepEqual(accept({}), { ok: true, value: {} }, "a scene may need nothing")
-  const why = (...args: Parameters<typeof accept>) => {
-    const answer = accept(...args)
-    return answer.ok ? "" : answer.message
-  }
-  assert.match(why({ illustrations: [at("media:9")] }), /media:9: no tool returned this/)
-  assert.match(why({ illustrations: [at("media:2")] }), /media:2 is audio: it goes in audio/)
-  assert.match(why({ illustrations: [at("media:1", 0)] }), /the scene has 1 to 2/)
-  assert.match(why({ illustrations: [{ ...at("media:1"), aspect: "9 / 1" }] }), /aspect must be/)
-  assert.match(why({ illustrations: [at("media:1"), at("media:1", 2)] }), /given twice/)
-  const both = why({ illustrations: [at("media:9", 5)] })
-  assert.equal(both.split("\n").length, 2, "every fault at once")
-  const again = { kind: "image", was: "the gate" } as const
-  assert.match(why({}, again), /the one new picture and nothing else/)
-  assert.match(why({ illustrations: [at("media:1")], audio: [{ mediaRef: "media:2" }] }, again), /nothing else/)
-  assert.equal(why({ illustrations: [at("media:1")] }, again), "")
-})
 
 // A thinking model's reasoning counts against the limit, so the loop's own defaults never become one.
 it.effect("a request carries an output limit only when its work declares one, alone or inside a loop", () =>
@@ -373,56 +267,45 @@ it.effect("a role's time limit covers the whole of a streamed request, not the w
   }),
 )
 
-it.effect("a companion's product runs in the form its turn froze, and is compiled offline as it was asked", () =>
+it.effect("a theater runs in the form its turn froze, and is compiled offline as it was asked", () =>
   Effect.gen(function* () {
     const card = {
       state,
-      agents: [arbiter],
-      theaters: [
-        { id: "witness", text: "A witness statement.", agentRef: "arbiter", inputPhase: "postState" },
-        { id: "aside", text: "A quiet aside." },
-      ],
+      theaters: [{ id: "witness", text: "A witness statement.", inputPhase: "postState" }],
       pipeline: { ...quiet, theater: true },
     }
-    const id = `card:${chat.id}:arbiter`
-    const settings = { [id]: { works: { product: { userAdditions: "In verse.", effort: "low" as const } } } }
-    const definitions = [...BUILTIN_AGENTS, ...cardAgents(chat.id, [arbiter])]
+    const own = { works: { product: { userAdditions: "In verse.", effort: "low" as const } } }
+    const settings = { [WORLDKEEPER]: { ...own, packs: { inspect: true } } }
     let refuse = false
     const p = play({
       card,
       agents: settings,
-      definitions,
       reply: (o) =>
-        said(o).join().includes("Only the witness")
+        readStage(o).phase === "record"
           ? o.tools?.length
             ? { text: "", toolCalls: [{ name: "commit", input: { witness: "I saw it." } }] }
             : { text: JSON.stringify({ witness: "I saw it." }) }
-          : readStage(o).phase === "narrate"
-            ? { text: refuse ? "" : "It held." }
-            : { text: JSON.stringify({ aside: "Hush." }) },
+          : { text: refuse ? "" : "It held." },
     })
     const turn = yield* p.perform({ kind: "advance", prose: "The sail tore." })
-    assert.deepEqual(turn.theaters, { witness: "I saw it.", aside: "Hush." })
-    assert.deepEqual([turn.frozenPlan?.theater, turn.frozenPlan?.products], ["direct", { witness: "agent" }])
+    assert.deepEqual(turn.theaters, { witness: "I saw it." })
+    assert.equal(turn.frozenPlan?.theater, "agent")
     const ran = callsOf(p.events).find((c) => c.product === "witness")!
     assert.equal(ran.execution, "agent")
-    assert.deepEqual(ran.agent, { id, work: "product", provider: ProviderId.make("relay"), effort: "low" })
-    const live = p.sent.find((o) => said(o).join().includes("Only the witness"))!
+    assert.deepEqual(ran.agent, { id: WORLDKEEPER, work: "product", provider: ProviderId.make("relay"), effort: "low" })
+    const live = p.sent.find((o) => readStage(o).phase === "record")!
 
     const compiled = yield* offstageCompiler.run({
       stage: "theater",
       input: {
-        theater: {
-          id: ProductId.make("witness"),
-          text: "A witness statement.",
-          agentRef: "arbiter",
-          inputPhase: "postState",
-        },
+        theater: { id: ProductId.make("witness"), text: "A witness statement.", inputPhase: "postState" },
         mode: "auto",
         scene: { kind: "prose", prose: "The sail tore." },
         context: { state: state.initial },
+        visibleState: state.initial,
+        standingContext: standingContextOf(resolve(decodeCard({ ...chat, ...card }), {}), { state: state.initial }),
       },
-      roles: { settings, card: { id: chat.id, agents: [arbiter] } },
+      roles: { settings },
     })
     assert.deepEqual(
       compiled.messages.map((m) => m.content),
@@ -435,7 +318,7 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
     const cut = yield* Effect.exit(p.perform({ kind: "advance", input: { text: "On." } }))
     assert.ok(Exit.isFailure(cut))
     const failed = p.session.log.head!
-    p.become(resolveAgents({ [id]: { packs: { look: false } } }, definitions))
+    p.become(resolveAgents({ [WORLDKEEPER]: own }))
     refuse = false
     const formOf = (events: readonly Event[]) => callsOf(events).find((c) => c.product === "witness")?.execution
     p.events.length = 0
@@ -443,7 +326,7 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
     assert.equal(formOf(p.events), "agent")
     p.events.length = 0
     const next = yield* p.perform({ kind: "advance", input: { text: "On." } })
-    assert.deepEqual([next.frozenPlan?.products, formOf(p.events)], [{ witness: "direct" }, undefined])
+    assert.deepEqual([next.frozenPlan?.theater, formOf(p.events)], ["direct", undefined])
   }),
 )
 
@@ -522,18 +405,16 @@ it.effect("a retry asks a frozen loop in one request when its model has lost too
 
 it.effect("a stage asked for by hand runs in its own form though its turns leave it closed", () =>
   Effect.gen(function* () {
-    const witness = { id: "witness", text: "A witness statement.", agentRef: "arbiter", inputPhase: "postState" }
+    const witness = { id: "witness", text: "A witness statement.", inputPhase: "postState" }
     const p = play({
       card: {
         state,
-        agents: [arbiter],
         theaters: [witness, { id: "aside", text: "A quiet aside." }],
         pipeline: quiet,
       },
       agents: { [NARRATOR]: { packs: { revision: true } }, [WORLDKEEPER]: { packs: { inspect: true } } },
-      definitions: [...BUILTIN_AGENTS, ...cardAgents(chat.id, [arbiter])],
       reply: (o) => {
-        const id = said(o).join().includes("Only the witness") ? "witness" : "aside"
+        const id = said(o).join().includes("A witness statement") ? "witness" : "aside"
         const input =
           readStage(o).phase === "record" && o.tools?.some((t) => t.name === "state_validate")
             ? { state: { sail: "torn" } }

@@ -35,7 +35,6 @@ it("a turn's pictures are resolved for the page, each occurrence its own, after 
   const turn = committedTurn(node, 1, undefined, { catalogs, resolveTarget: at })
   assert.deepEqual(turn.illustrations, [
     {
-      kind: "catalog",
       catalog: "crossings",
       id: "pier",
       afterParagraph: 1,
@@ -45,7 +44,6 @@ it("a turn's pictures are resolved for the page, each occurrence its own, after 
       focus: [0.5, 0.3],
     },
     {
-      kind: "catalog",
       catalog: "crossings",
       id: "pier",
       afterParagraph: 3,
@@ -57,7 +55,7 @@ it("a turn's pictures are resolved for the page, each occurrence its own, after 
   ])
   // with nothing to resolve them by, a host still learns where they go and what they are
   assert.deepEqual(
-    committedTurn(node, 1).illustrations.map((i) => [i.kind === "catalog" && i.id, i.afterParagraph, i.label, i.src]),
+    committedTurn(node, 1).illustrations.map((i) => [i.id, i.afterParagraph, i.label, i.src]),
     [
       ["pier", 1, "pier", undefined],
       ["pier", 3, "pier", undefined],
@@ -65,38 +63,4 @@ it("a turn's pictures are resolved for the page, each occurrence its own, after 
   )
   const media = { catalogs, resolveTarget: at }
   assert.equal(readerLine([node], undefined, media).line[0], readerLine([node], undefined, media).line[0], "kept")
-})
-
-it("a companion's pictures and sounds are told apart from a catalog's, each at its own place", () => {
-  const made = { agent: "companion:illustrator", hash: "a".repeat(64), url: "/__media/a.png" }
-  const [picked] = node.media!.illustrations!
-  const turn = committedTurn(
-    {
-      ...node,
-      media: {
-        illustrations: [picked, { ...made, itemId: "i1", afterParagraph: 2, label: "灯", aspect: "3/4" }],
-        audio: [{ ...made, itemId: "s1", agent: "companion:voice", url: "/__media/a.mp3" }],
-      },
-    },
-    1,
-    undefined,
-    { catalogs, address: (path) => `/host${path}` },
-  )
-  assert.deepEqual(
-    turn.illustrations.map((i) => i.kind),
-    ["catalog", "generated"],
-  )
-  const { url: _url, ...of } = made
-  assert.deepEqual(turn.illustrations[1], {
-    kind: "generated",
-    ...of,
-    itemId: "i1",
-    afterParagraph: 2,
-    label: "灯",
-    aspect: "3/4",
-    src: "/host/__media/a.png",
-  })
-  assert.deepEqual(turn.audio, [
-    { ...of, itemId: "s1", agent: "companion:voice", label: "", src: "/host/__media/a.mp3" },
-  ])
 })

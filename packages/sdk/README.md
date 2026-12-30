@@ -61,23 +61,22 @@ Each stage is worked by a role, as it is in a tavern: Narrator writes and polish
 ```ts
 const letter = await theater({
   model,
-  theater: { id: "letter", text: "A letter she never sends.", agentRef: "scribe" },
+  theater: { id: "letter", text: "A letter she never sends." },
   mode: "demand",
   scene: { kind: "prose", prose },
   context: { state },
   roles: {
-    settings: { [`card:${card.id}:scribe`]: { works: { product: { effort: "low", userAdditions: "In verse." } } } },
+    settings: { "builtin:worldkeeper": { works: { product: { effort: "low", userAdditions: "In verse." } } } },
     hats, // the Hats those settings name
-    card: { id: card.id, agents: card.agents }, // the companions a theater's `agentRef` names
   },
 })
 ```
 
-`compileNarratePrompt` and `compileOffstagePrompt` take the same `roles`, and `createStorySession` takes its `settings` and `hats`. A tavern brings its own roles and ignores these; there, a theater names its card with `cardId`.
+`compileNarratePrompt`, `compileOffstagePrompt` and `createStorySession` take the same `roles`. A tavern brings its own roles and ignores these.
 
 ### One role
 
-`/agent` runs one work of a role alone: one that ships by its id, or your own as plain data (`AgentDefinition`), with this call's settings (`delta`) and `hat` over it. The ids are the same in process and on a tavern: the four a tavern runs on (`BUILTIN_AGENTS`) and the media companions `companion:illustrator` and `companion:voice` (`COMPANION_AGENTS`); `HOUSE_AGENTS` is all of them.
+`/agent` runs one work of a role alone: one that ships by its id, or your own as plain data (`AgentDefinition`), with this call's settings (`delta`) and `hat` over it. The four a tavern runs on (`BUILTIN_AGENTS`) have the same ids in process and on a tavern.
 
 ```ts
 import { agentTool, runAgent, type AgentDefinition } from "@effect-tavern/sdk/agent"
@@ -129,7 +128,7 @@ if (out.kind === "json") console.log(out.value, out.prompt.traces, out.usage)
 - The result is by `kind`: `prose`, `text`, `json` or `decision`, each with the first request as sent (`prompt.messages`, `traces`, `omitted`), `usage` and `steps`. `compileAgentPrompt` compiles the document with no model.
 - `streamAgent` yields the text as it is written, then one `output` frame. A `break` or `signal` cancels it, and `signal` cancels `runAgent` too; after an abort both throw. A tavern's stream that breaks off, or ends with no output, throws `unreachable` from either.
 - A JSON answer's `value` is typed as JSON. Pass `validate` to check it: `value` is then what `validate` returned.
-- The work stands alone. No story, no node and no media lease is made for it, so `companion:illustrator` answers with what the `tools` you pass gave it. Media that lands on a story's turn is made by the story's own commands (`/story`), where its host lends media tools.
+- The work stands alone: no story and no node is made for it.
 - `tools` or a `mailbox` make the work a loop. A tool result over 8 KiB is read a page at a time through `read_output`; a refusal by `validate` goes back to the model as `invalid_commit`; the last step is kept for the answer.
 - With `model: tavern(url)` the same call runs there. `tools`, `validate`, `mailbox` and `onEvent` stay in process, and a tavern refuses them.
 

@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { fake, fakeText } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
-import { BUILTIN_AGENTS, cardAgents, openHandle, resolveAgents, type AgentDefinition } from "../src/agents/index.ts"
+import { BUILTIN_AGENTS, openHandle, resolveAgents } from "../src/agents/index.ts"
 import { observeInput } from "../src/capabilities/observation.ts"
 import { decodeCard } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
@@ -15,77 +15,34 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const worldkeeper = resolveAgents({})["builtin:worldkeeper"].definition
-const arbiter: AgentDefinition = {
-  ...worldkeeper,
-  id: "arbiter",
-  name: "Arbiter",
-  capabilities: worldkeeper.capabilities.filter((p) => p.enabled !== "required"),
-  works: {
-    product: {
-      ...worldkeeper.works.product,
-      prompt: {
-        parts: [
-          { kind: "literal", role: "system", zone: "static", text: "Only the witness may speak." },
-          ...worldkeeper.works.product.prompt.parts,
-        ],
-      },
-    },
-  },
-}
-const side = { id: "witness", text: "A witness statement.", agentRef: "arbiter" }
-
-it("companion declarations round-trip and reject a duplicate, a followed role and non-product references", () => {
-  const card = { ...chat, agents: [arbiter], theaters: [side] }
-  assert.deepEqual(decodeCard(JSON.parse(JSON.stringify(card))).agents, [arbiter])
-  assert.throws(() => decodeCard({ ...card, agents: [arbiter, arbiter] }), /Duplicate companion/)
-  assert.throws(() => decodeCard({ ...card, agents: [{ ...arbiter, follows: worldkeeper.id }] }), /follows/)
-  for (const agentRef of ["missing", "card:another:arbiter", "builtin:narrator"])
-    assert.throws(() => decodeCard({ ...card, theaters: [{ ...side, agentRef }] }), /no product work/)
-})
-
-it.effect("product calls retain record on the wire while selecting Worldkeeper, Sweep or a card role", () =>
+it.effect("every theater is the Worldkeeper's product, asked for on the record slot", () =>
   Effect.gen(function* () {
     const card = decodeCard({
       ...chat,
       pipeline: { record: false, offstage: false },
-      agents: [arbiter],
       theaters: [
-        side,
+        { id: "witness", text: "A witness statement." },
         { id: "aside", text: "A quiet aside." },
-        { id: "note", text: "A brief note.", agentRef: "builtin:sweep" },
       ],
     })
-    const companionId = `card:${card.id}:arbiter`
-    const agents = resolveAgents(
-      {
-        "builtin:worldkeeper": { works: { product: { userAdditions: "Worldkeeper instruction" } } },
-        "builtin:sweep": { works: { product: { userAdditions: "Sweep instruction" } } },
-        [companionId]: { works: { product: { userAdditions: "Companion instruction" } } },
-      },
-      [...BUILTIN_AGENTS, ...cardAgents(card.id, card.agents!)],
-    )
-    const calls = new Map<string, string>()
+    const agents = resolveAgents({ [worldkeeper.id]: { works: { product: { userAdditions: "In verse." } } } })
+    const calls: string[] = []
     const session = makeSession({
       card,
       rows: () => ({}),
       agents: () => agents,
-      model: (phase, _, task, ref) =>
+      model: (phase, _, task, agent) =>
         fake((o) => {
           const doc = readStage(o)
-          assert.equal(phase, "record")
-          assert.equal(doc.phase, "record")
-          assert.equal(task, "product")
-          calls.set(ref ?? worldkeeper.id, o.prompt.map(fakeText).join("\n"))
-          return defaultAnswer(doc, { witness: "yes", aside: "wait", note: "now" })
+          assert.deepEqual([phase, doc.phase, task, agent], ["record", "record", "product", worldkeeper.id])
+          calls.push(o.prompt.map(fakeText).join("\n"))
+          return defaultAnswer(doc, { witness: "yes", aside: "wait" })
         }),
     })
     const turn = yield* outcome(session.perform({ kind: "advance", prose: "He turned." }))
-    assert.deepEqual(turn.theaters, { witness: "yes", aside: "wait", note: "now" })
-    assert.equal(calls.size, 3)
-    assert.match(calls.get(worldkeeper.id)!, /Worldkeeper instruction/)
-    assert.match(calls.get("builtin:sweep")!, /Sweep instruction/)
-    assert.match(calls.get(companionId)!, /Only the witness may speak\.[\s\S]+Companion instruction/)
-    assert.doesNotMatch(calls.get(companionId)!, /Worldkeeper instruction/)
+    assert.deepEqual(turn.theaters, { witness: "yes", aside: "wait" })
+    assert.ok(calls.length > 0)
+    for (const asked of calls) assert.match(asked, /In verse\./)
   }),
 )
 

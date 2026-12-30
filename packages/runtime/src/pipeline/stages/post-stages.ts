@@ -20,7 +20,7 @@ import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
 import { failed } from "../../stage-state.ts"
-import { readScene, type Scene, type Reading, type TheaterForms, type TheaterWork } from "../scene.ts"
+import { readScene, type Scene, type Reading, type TheaterWork } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
@@ -112,12 +112,12 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     list: readonly Theater[],
     scene: Turn,
     {
-      forms,
+      execution,
       recorded,
       buffer = false, // keep what answers for one commit instead of saving each as it lands
       gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
     }: {
-      forms: TheaterForms
+      execution: FrozenStageState
       /** Done when the turn's record is, whatever came of it; absent on a node already settled. */
       recorded?: Effect.Effect<void>
       buffer?: boolean
@@ -143,7 +143,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         const unjudged = judged.length ? own.filter((p) => !judgedIds.has(p.id)) : own
         const runOne = (p: Theater) =>
           sem.withPermit(
-            theater(emit, signal, p, est, work, "auto", scene, forms).pipe(
+            theater(emit, signal, p, est, work, "auto", scene, execution).pipe(
               Effect.flatMap((got) => {
                 if (!Object.keys(got).length) return Effect.void
                 ran = true
@@ -193,7 +193,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
   /** The theaters run again on a node with no product named: those that failed there, and the automatic ones it
    *  lacks (enabled since, or whose `when` did not hold then). Every one answering commits the stage; a node whose
    *  theaters had committed stays as it was when one fails (what answered is kept), the failure the stream's. */
-  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId, forms: TheaterForms) =>
+  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId, execution: FrozenStageState) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       // a scene the card can no longer read refuses the run whole, before any of it is asked or written
@@ -208,7 +208,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, signal, nodeId, list, t, { forms, buffer: was?.status === "committed" }),
+        theaters(emit, signal, nodeId, list, t, { execution, buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

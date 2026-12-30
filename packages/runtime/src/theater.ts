@@ -53,8 +53,6 @@ export const DEFAULT_COMPOSER_THEATER_SCHEMA: Readonly<Record<string, unknown>> 
  */
 export const Theater = Schema.Struct({
   id: ProductId,
-  /** A companion on this card, or the qualified id of a role offering product work. */
-  agentRef: Schema.optionalKey(Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1))),
   label: Schema.optionalKey(Schema.String),
   text: Schema.String,
   schema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),

@@ -20,7 +20,7 @@ import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.t
 import { narrateDocument, NarratePromptRequest } from "./narrate-request.ts"
 import { workFacts, type CompiledWork, type DocumentProjection, type PromptDocument } from "./prompt.ts"
 import { compiledOf, recordDocument, RecordInput } from "./record.ts"
-import { productRole, theaterCall, TheaterInput } from "./theater.ts"
+import { theaterCall, TheaterInput } from "./theater.ts"
 
 /** The model the document is for: its hat (worn whatever the work's own is), and what of its connection shapes the document (its format and
  *  prefill support). */
@@ -32,8 +32,7 @@ export const OffstageWire = Schema.Struct({
   reasoningBack: Schema.optionalKey(Schema.Boolean),
 })
 const ForModel = {
-  /** Whose roles the stage is run by: the player's settings and the card's companions; the tavern's own when compiled
-   *  in one. */
+  /** Whose roles the stage is run by: the player's settings; the tavern's own when compiled in one. */
   roles: Schema.optionalKey(RolesInput),
   hat: Schema.optionalKey(Hat),
   wire: Schema.optionalKey(OffstageWire),
@@ -73,12 +72,10 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     const sandbox = Option.isSome(service)
     const work = input.stage === "theater" ? "product" : input.stage
     const roles = yield* compilingRoles(input.roles)
-    const role = input.stage === "theater" ? yield* productRole(input.input, roles) : undefined
     const inputPhase = input.stage === "theater" ? theaterInputPhase(input.input.theater) : undefined
     const prepared = (of: StoryWork, execution?: ExecutionMode) =>
       Effect.try({
-        try: () =>
-          storyInvocation(roles, of, model, { execution, sandbox, inputPhase, role, hat: input.hat }).invocation,
+        try: () => storyInvocation(roles, of, model, { execution, sandbox, inputPhase, hat: input.hat }).invocation,
         catch: toRejected,
       })
     const opening = input.stage === "dream" ? yield* dreamOpening(input.input) : undefined

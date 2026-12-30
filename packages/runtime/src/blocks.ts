@@ -1,6 +1,5 @@
 // A turn's text as the blocks a reader is shown, one implementation for whoever counts them: the page draws block n and
-// puts a picture after it (client prose.tsx), and a media companion is told which paragraph is the nth
-// (capabilities/media.ts). No Markdown parser: whether a cut is paragraphs alone is a question about how its lines begin.
+// puts a picture after it (client prose.tsx). No Markdown parser: whether a cut is paragraphs alone is a question about how its lines begin.
 
 // a fence opens on a run of three or more backticks (then no backtick on the line: ```a``` is inline code) or tildes
 export const FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/

@@ -62,9 +62,11 @@ export interface ForeignTool {
   ) => Effect.Effect<ForeignAnswer, { readonly code: string; readonly message: string }>
 }
 /** What a call came back with. `value` is all a model reads: it names each picture or sound by a short handle of this
- *  lease (`mediaRef: "media:1"`), never by a hash or an address. `media` is what those are, for the host's records. */
+ *  lease (`mediaRef: "media:1"`), never by a hash or an address. `said` is the answer without them, and `media` is what
+ *  they are, for the host's records. */
 export interface ForeignAnswer {
   readonly value: Schema.Json
+  readonly said: Schema.Json
   readonly media: readonly MediaAsset[]
 }
 export interface ExternalTools {
@@ -72,8 +74,6 @@ export interface ExternalTools {
   readonly offer: () => readonly ForeignTool[]
   /** Reconstruct only the frozen descriptors, with execution still guarded by live grants. */
   readonly restore?: (ids: readonly ExternalMcpId[], names: readonly string[]) => readonly ForeignTool[]
-  /** What a handle stands for in `lease`; none when that lease's calls made nothing by that name. */
-  readonly resolve: (lease: string, mediaRef: string) => MediaAsset | undefined
   readonly release: (lease: string) => void
 }
 

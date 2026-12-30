@@ -42,9 +42,6 @@ export const Local = Schema.Struct({
   names: Schema.optionalKey(Names),
   persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
-  // the roles that make media by themselves after a turn of this card's stories, where a story says nothing of its own
-  // (library.ts `StoredStory.mediaAgents`); absent, none
-  mediaAgents: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type Local = typeof Local.Type
 

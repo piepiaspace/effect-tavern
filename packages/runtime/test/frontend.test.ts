@@ -49,7 +49,6 @@ const committed = (
   events: [],
   sources: [],
   illustrations: [],
-  audio: [],
   ...t,
 })
 

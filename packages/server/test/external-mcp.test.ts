@@ -305,7 +305,7 @@ test("external-mcp CLI add, list, refresh and remove", () =>
     assert.deepEqual(await cli("remove", id), [])
   }))
 
-test("what Worldkeeper's outside tools draw reaches the Narrator as words alone, and is let go of with its run", async () => {
+test("what Worldkeeper's outside tools draw reaches the Narrator as words alone, and is never kept", async () => {
   using remote = mcpDouble({
     tools: [
       {
@@ -322,20 +322,19 @@ test("what Worldkeeper's outside tools draw reaches the Narrator as words alone,
   const data = open(":memory:")
   const media = memoryMediaCas()
   const requests: FakeCall[] = []
-  const said = (o: FakeCall) => JSON.stringify(o.prompt)
+  const told = (o: FakeCall) => JSON.stringify(o.prompt)
   const model = fake((o) => {
-    data.media.sweep()
     switch (requests.push(o)) {
       case 1:
         return call("mcp__lab__draw", { subject: "harbour" }, "first")
       case 2:
         return call("mcp__lab__draw", { subject: "gull" }, "second")
       case 3:
-        assert.equal(data.media.blobs().length, 2, "both drawings wait on the choice")
+        assert.deepEqual(data.media.blobs(), [], "neither drawing is held for the choice")
         return call("commit", { deliver: [], external: ["ext-1"] }, "found")
       default:
-        assert.match(said(o), /harbour lights/)
-        assert.doesNotMatch(said(o), /__media|[0-9a-f]{64}/)
+        assert.match(told(o), /harbour lights/)
+        assert.doesNotMatch(told(o), /__media|[0-9a-f]{64}/)
         return { text: "The harbour lights come on." }
     }
   })
@@ -380,11 +379,7 @@ test("what Worldkeeper's outside tools draw reaches the Narrator as words alone,
       .flatMap((m) => (m.external ? [m.external] : []))
     assert.deepEqual(
       trace,
-      [harbour, gull].map((hash) => ({
-        serverId: id,
-        tool: "draw",
-        media: [{ hash, ext: "png", mime: "image/png", kind: "image" }],
-      })),
+      [0, 1].map(() => ({ serverId: id, tool: "draw", media: [] })),
     )
     assert.deepEqual([await media.has(harbour), await media.has(gull)], [false, false])
     assert.deepEqual(data.media.blobs(), [])
@@ -591,6 +586,7 @@ test("a refresh cannot broaden a role grant, and a call without an owner keeps t
     const result = await Effect.runPromise(photo.call({}, "no-owner"))
     assert.deepEqual(result, {
       media: [],
+      said: "photo",
       value: { media: [{ unsupported: "image", bytes: 3 }], value: "photo" },
     })
     assert.deepEqual(data.media.blobs(), [])

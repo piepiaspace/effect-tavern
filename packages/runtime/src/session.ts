@@ -39,11 +39,9 @@ import type { PureInvoker } from "./state-check.ts"
 import { executionOf } from "./pipeline/plans.ts"
 import { routesOf } from "./pipeline/routes.ts"
 import type { ModelServices } from "./pipeline/calls.ts"
-import { BUILTIN_AGENTS, cardAgents, resolveAgents } from "./agents/index.ts"
 import { defaultAgents, type ResolvedAgents } from "./story-agents.ts"
 import type { StageExecution } from "./plan.ts"
 import { pipelineFor } from "./pipeline/run.ts"
-import type { MediaAsk, MediaMaking } from "./pipeline/stages/media.ts"
 import { storyLog } from "./pipeline/story.ts"
 
 export type Turn = TurnOf
@@ -138,7 +136,7 @@ export type Filed<C extends FiledCall = Call> = {
   readonly calls: readonly C[]
   /** A planned, serializable AgentCore checkpoint. Chat stores write it in the same SQLite batch as the node update. */
   readonly checkpoint?: { readonly runId: string; readonly generation: number; readonly json: Schema.Json } | null
-  /** Only the committing run can transfer its staged media. Never part of a node or a serialized call. */
+  /** A chat's: only the committing run can transfer its staged media. Never part of a node or a serialized call. */
   readonly mediaLease?: string
   /** The bodies the change's nodes name (a story's notes, a chat's blobs) and the store may not hold yet, by hash. */
   readonly bodies?: ReadonlyMap<ObjectId, string>
@@ -185,11 +183,8 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   external,
-  mediaTools,
   storyPolicy,
-  storyMediaAgents,
-  agents,
-  cardId,
+  agents = defaultAgents,
   execution,
   revision,
   sessionId,
@@ -199,11 +194,10 @@ export const makeSession = ({
   card: Card | (() => PreparedCard)
   rows: () => Rows // the player's rows on this card, read on every request (library.ts)
   /** The task selects the role while the phase keeps the existing call and trace name. */
-  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  model: (phase: Phase, onExchange?: OnExchange, task?: string, agent?: string) => Model
   /** What the settings say of a work's model without opening it (pipeline/routes.ts); none = the models are looked at. */
   route?: ModelServices["route"]
   agents?: () => ResolvedAgents
-  cardId?: string
   /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
@@ -218,14 +212,9 @@ export const makeSession = ({
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
   external?: import("./external-mcp.ts").ExternalTools
-  /** The outside tools the player granted a media companion, by its role id; none = no companion makes anything. */
-  mediaTools?: (agent: string) => import("./external-mcp.ts").ExternalTools | undefined
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
-  /** The roles the player has make media by themselves in this story, read as the policy is; none said (null, absent),
-   *  the player's own on the card (layer.ts `Local.mediaAgents`). */
-  storyMediaAgents?: () => readonly string[] | null | undefined
   execution?: () => StageExecution
   revision?: RevisionClock
   sessionId?: string
@@ -238,21 +227,11 @@ export const makeSession = ({
   const { held, chain, turnOf } = story
   const core = makeTurnMemoCore()
   const routes = routesOf({ model: modelFor, route })
-  const mediaMounts = () => storyMediaAgents?.() ?? rows().local?.mediaAgents ?? []
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
   const scope = (A: Assembly, budget: () => WindowBudget = budgetOf) => {
     const derived = derivedFor(core, A, budget)
-    const source = A.prepared.card
-    const id = cardId ?? source.id
-    const companions = source.agents
-    let localRoles: ResolvedAgents | undefined
-    const roles =
-      agents ??
-      (companions?.length
-        ? () => (localRoles ??= resolveAgents({}, [...BUILTIN_AGENTS, ...cardAgents(id, companions)]))
-        : defaultAgents)
     const pipeline = pipelineFor(
       A,
       story,
@@ -262,19 +241,16 @@ export const makeSession = ({
         route,
         decision: decisionFor,
         hat,
-        agents: roles,
-        cardId: id,
+        agents,
         ...(sessionId && { sessionId }),
       },
       {
         external,
-        mediaTools,
-        mediaMounts,
         evidence: contextPort,
         runCodeModeEffect,
         story: storyPolicy,
         card: () => getPrepared().card,
-        execution: execution ?? (() => executionOf(routes, !!runCodeModeEffect, roles(), !A.prepared.state.isEmpty)),
+        execution: execution ?? (() => executionOf(routes, !!runCodeModeEffect, agents(), !A.prepared.state.isEmpty)),
       },
     )
     const { change } = pipeline.scene
@@ -438,18 +414,10 @@ export const makeSession = ({
       return { ...S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
-     *  `offstage` opens motifs and media there, its `dream` the story's own dreams. */
+     *  `offstage` opens motifs there, its `dream` the story's own dreams. */
     planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
-    /** The roles that make a turn's media by themselves: those the player mounted that can make any. */
-    mediaMounted: (): readonly string[] => now().mediaMounted(),
-    /** Whom an ask for a node's media is for (pipeline/stages/media.ts). */
-    mediaAsked: (id: NodeId, agent?: string, item?: string): readonly string[] => now().mediaAsked(id, agent, item),
-    /** What one of them makes of a landed node (pipeline/stages/media.ts); none when it has nothing to run on there. One
-     *  the player asks for is refused with the reason instead. */
-    prepareMedia: (id: NodeId, agent: string, ask?: MediaAsk): MediaMaking | undefined =>
-      now().prepareMedia(id, agent, ask),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
     /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */

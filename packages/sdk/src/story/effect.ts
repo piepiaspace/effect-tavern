@@ -65,11 +65,10 @@ export interface StorySession {
 /** A story run here: a card, the models its stages run on (when any model stage runs), and where it is kept. */
 export interface LocalStory {
   readonly card: CardInput
-  readonly model?: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike | undefined)
+  readonly model?: ModelLike | ((slot: Phase, task?: string, agent?: string) => ModelLike | undefined)
   readonly decision?: DecisionSpec | BoundDecision
-  /** The player's settings by role id, the card's own companions among them (`card:<card>:<id>`), and the Hats those
-   *  name. */
-  readonly roles?: Pick<typeof RolesInput.Encoded, "settings" | "hats">
+  /** The player's settings by role id, and the Hats those name. */
+  readonly roles?: typeof RolesInput.Encoded
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
   readonly store?: StoryStore
@@ -151,9 +150,9 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
     const held = requestedBudget(budget)
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
-    const resolveModel = (phase: Phase, task?: string, agentRef?: string) => {
-      const m = typeof model === "function" ? model(phase, task, agentRef) : model
-      if (!m) throw new NoModel({ ...(agentRef && { agent: agentRef }), ...(task && { work: task }) })
+    const resolveModel = (phase: Phase, task?: string, agent?: string) => {
+      const m = typeof model === "function" ? model(phase, task, agent) : model
+      if (!m) throw new NoModel({ ...(agent && { agent }), ...(task && { work: task }) })
       return modelOf(m)
     }
     const s: Session = yield* Effect.try({
@@ -161,9 +160,9 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
         const session: Session = makeSession({
           card,
           rows: () => rows,
-          model: (phase, _, task, agentRef) => resolveModel(phase, task, agentRef),
+          model: (phase, _, task, agent) => resolveModel(phase, task, agent),
           ...(decision && { decision: () => decisionOf(decision) }),
-          ...(roles && rolesOf({ ...roles, card })),
+          ...(roles && rolesOf(roles)),
           store,
           budget: () => held,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),

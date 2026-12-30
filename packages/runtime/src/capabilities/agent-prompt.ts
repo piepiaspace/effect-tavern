@@ -8,8 +8,6 @@ import { Effect, Schema } from "effect"
 import {
   AgentDefinition,
   AgentDelta,
-  agentIdOf,
-  isCompanion,
   openHandle,
   overlayDelta,
   resolveAgents,
@@ -21,7 +19,6 @@ import {
   type Question,
   type ResolvedAgent,
 } from "../agents/index.ts"
-import { HOUSE_AGENTS } from "../agents/companions.ts"
 import type { DocPage } from "../catalog/docs.ts"
 import { defineOp, type Surface } from "../catalog/op.ts"
 import type { DocumentMessage } from "../document-builder.ts"
@@ -32,7 +29,7 @@ import { ExecutionMode } from "../plan.ts"
 import { textMessage, type Materials } from "../prompt-layout.ts"
 import { Rejected, toRejected } from "../rejected.ts"
 import { roleRequest, type DetailedRequest } from "../hat-request.ts"
-import { compilingRoles, type ResolvedAgents } from "../story-agents.ts"
+import { compilingRoles, defaultAgents } from "../story-agents.ts"
 import type { MessageSubzone, MessageZone, OmittedItem, SourceRef, Span } from "../trace.ts"
 import type { ModelRouter } from "./env.ts"
 import { observeInput } from "./observation.ts"
@@ -81,20 +78,16 @@ export type RoleCall = typeof RoleCall.Type
  *  open a loop would spend without end and step around what its own role was granted. */
 export const ROLE_SURFACES: readonly Surface[] = ["http", "sdk"]
 
-let house: ResolvedAgents | undefined
-/** The roles a call may name with no roster around it: every one that ships, companions too, as a tavern knows them. */
-const houseAgents = () => (house ??= resolveAgents({}, HOUSE_AGENTS))
-
-const roleOf = (call: RoleCall, router: Pick<ModelRouter["Service"], "agents" | "cardId">): ResolvedAgent => {
+const roleOf = (call: RoleCall, router: Pick<ModelRouter["Service"], "agents">): ResolvedAgent => {
   if (call.delta?.externalMcp?.length)
     throw new Rejected({ message: "a call cannot grant outside tools: the player does, in the role's settings" })
   if (typeof call.agent !== "string") {
     const { id } = call.agent
     return resolveAgents(call.delta ? { [id]: call.delta } : {}, [call.agent])[id]
   }
-  const known = router.agents?.() ?? houseAgents()
-  const id = Object.hasOwn(known, call.agent) ? call.agent : agentIdOf(call.agent, router.cardId)
-  if (!Object.hasOwn(known, id)) throw new Rejected({ message: `No agent ${call.agent}` })
+  const known = router.agents?.() ?? defaultAgents()
+  const id = call.agent
+  if (!Object.hasOwn(known, id)) throw new Rejected({ message: `No agent ${id}` })
   const { definition, delta } = known[id]
   return resolveAgents({ [id]: overlayDelta(delta, call.delta) }, [definition])[id]
 }
@@ -122,7 +115,7 @@ export interface OpenedRole {
 
 export const openRole = (
   call: RoleCall,
-  router: Pick<ModelRouter["Service"], "agents" | "cardId" | "hat">,
+  router: Pick<ModelRouter["Service"], "agents" | "hat">,
   pages: readonly DocPage[] = [],
   /** The call brings tools of its own to the loop. */
   equipped = false,
@@ -146,8 +139,7 @@ export const openRole = (
 }
 
 /** What an opened role's packs read: the call's own turns, notes and state. */
-export const viewOf = (call: RoleCall, role: ResolvedAgent) =>
-  observeInput(call, call.state === undefined ? {} : { state: call.state }, isCompanion(role))
+export const viewOf = (call: RoleCall) => observeInput(call, call.state === undefined ? {} : { state: call.state })
 
 interface Place {
   readonly role: "system" | "user"

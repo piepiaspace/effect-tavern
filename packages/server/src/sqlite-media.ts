@@ -1,11 +1,11 @@
 // The pointers of a card's bundle files (media-cas.ts keeps the bytes). `media_blob` is one row a stored object;
 // `card_media` maps a card's bundle paths onto them as the card stands, `anchor_media` (sqlite-versions.ts) as each of its
 // anchors does, so a workshop save leaves both alone, a pin copies the first onto the second (dropping what the card no
-// longer names), a restore copies an anchor's back, and an install sets both when it anchors. What an external tool
-// made is held by `media_stage` while its run goes on and by `node_media` once a node's own records name it. What a
-// node from before those records (v52) says in its text alone is held by `legacy_node_media` until the node goes. Every
-// write that may leave an object unreferenced by all five ends on `mediaGcStep`, in the same transaction: the hashes it
-// deletes are what the caller hands the pool to delete after commit (`releasedOf`).
+// longer names), a restore copies an anchor's back, and an install sets both when it anchors. What a free
+// chat's external tool made is held by `media_stage` while its run goes on and by `node_media` once the node's own records
+// name it. A node from before those records (v52) keeps the edges it had until it goes. Every write that may leave an
+// object unreferenced by all four ends on `mediaGcStep`, in the same transaction: the hashes it deletes are what the
+// caller hands the pool to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
@@ -35,13 +35,6 @@ create index if not exists node_media_hash on node_media(hash);
 create table if not exists media_stage (lease text not null, story integer not null references story(id) on delete cascade,
  hash text not null references media_blob(hash) on delete restrict,expires_at integer not null,primary key(lease,hash));
 create index if not exists media_stage_hash on media_stage(hash);`
-
-/** v52. What a node of an older library shows by an address in its text: no record of it says which, so nothing but the
- *  node's own end takes the edge. Written by the step that brings a library here and by nothing after it. */
-export const LEGACY_NODE_MEDIA_SQL = `create table if not exists legacy_node_media (story integer not null,node integer not null,
- hash text not null references media_blob(hash) on delete restrict,
- primary key(story,node,hash),foreign key(story,node) references node(story,id) on delete cascade);
-create index if not exists legacy_node_media_hash on legacy_node_media(hash);`
 
 /** A node's edges to the objects its records name (sqlite-refs.ts `mediaNamed`), moved from what they named (`before`) to
  *  what they name now (`after`). Only a stored object can become one. */
@@ -86,7 +79,6 @@ export const nodeMediaSteps = (
 }
 const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
   and not exists (select 1 from anchor_media where anchor_media.hash = media_blob.hash)
-  and not exists (select 1 from legacy_node_media where legacy_node_media.hash = media_blob.hash)
   and not exists (select 1 from node_media where node_media.hash = media_blob.hash)
   and not exists (select 1 from media_stage where media_stage.hash = media_blob.hash) returning hash`
 /** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */

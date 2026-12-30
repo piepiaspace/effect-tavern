@@ -15,7 +15,6 @@ import {
 } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { NodeId, ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Noded } from "@effect-tavern/runtime/src/log.ts"
-import { generatedHashes, type GeneratedMedia } from "@effect-tavern/runtime/src/generated-media.ts"
 import { attachmentHashes, type PromptInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
@@ -54,10 +53,10 @@ export const REFS: Record<Kind, readonly Ref[]> = {
   chat: [{ table: "tool_ref", hashes: (node) => chatTurnBlobHashes(node as ChatTurn) }, CHAT_ATTACHMENTS],
 }
 
-/** The stored objects a node of each kind names, once each: what a story's companions made for a turn, what a chat's
- *  calls came back with. Read off the records that hold them, never out of a text. */
+/** The stored objects a node of each kind names, once each: what a chat's calls came back with, read off the records that
+ *  hold them and never out of a text. A story's turn makes none. */
 const MEDIA: Record<Kind, (node: Noded) => readonly string[]> = {
-  story: (node) => generatedHashes((node as { readonly generatedMedia?: GeneratedMedia }).generatedMedia),
+  story: () => [],
   chat: (node) => chatTurnMediaHashes(node as ChatTurn),
 }
 export const mediaNamed = (kind: Kind, node: Noded): readonly string[] => [...new Set(MEDIA[kind](node))]

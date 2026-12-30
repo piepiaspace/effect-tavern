@@ -67,10 +67,9 @@ export type Ask =
   | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
   | {
       stage: "direct"
-      sleep: "dream" | "media" // context-engine/dream.ts, capabilities/media.ts
+      sleep: "dream" // context-engine/dream.ts
       agent?: boolean
       reference: readonly string[]
-      prose?: string // the scene it works from, when it is of one
       task: string
     }
   | {
@@ -333,7 +332,6 @@ const offstageMaterials = (c: Common, a: Exclude<Ask, { stage: "narrate" }>, w: 
         : {
             ...shared,
             reference: () => referred("direct.reference", a.reference),
-            scene: () => (a.prose ? asked("direct.scene", sceneAndInput(a.prose, c.input)) : []),
             task: () => asked("direct.task", a.task),
           }
     case "polish":

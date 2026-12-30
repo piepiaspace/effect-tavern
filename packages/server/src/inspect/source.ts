@@ -40,13 +40,11 @@ export interface FiledCallRow {
   readonly call: Obj | null
   readonly problem: string
 }
-/** A stored picture or sound a library holds for a node. `text`: by an address in its text alone, kept since before a
- *  node's records named them (sqlite-media.ts `legacy_node_media`). */
+/** A stored picture or sound a library holds for a node (sqlite-media.ts `node_media`). */
 export interface HeldMedia {
   readonly hash: string
   readonly mime: string
   readonly bytes: number
-  readonly text: boolean
 }
 /** Conversations read one node at a time, so a library is never held whole. */
 export interface TreeSource {

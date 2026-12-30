@@ -1,4 +1,4 @@
-import { agentIdOf, isCardRole, openHandle } from "../agents/index.ts"
+import { openHandle } from "../agents/index.ts"
 import { decisionAgent, openWork, roleForWork } from "../story-agents.ts"
 import { Rejected, toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
@@ -13,7 +13,6 @@ import { holds, type State as Paths } from "../cond.ts"
 import { cond } from "../phrase.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
 import { Catalog, compileTheaterSchema, inputPhaseProblem, Theater, theaterAsk, theaterInputPhase } from "../theater.ts"
-import { CardId } from "../ids.ts"
 import { ModelRouter, type CallAbout } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
@@ -22,9 +21,6 @@ import { EstablishedScene, sceneOf } from "./record.ts"
 export const TheaterInput = Schema.Struct({
   ...observationFields,
   theater: Theater,
-  /** The card the theater is of, whose companion a local `agentRef` names; the card the call's roles come with when
-   *  absent. */
-  cardId: Schema.optionalKey(CardId),
   scene: EstablishedScene,
   /** `auto`: the scene's own run, which skips a product whose `when` does not hold; `demand`: asked for by name. */
   mode: Schema.Literals(["auto", "demand"]),
@@ -39,8 +35,8 @@ export const TheaterInput = Schema.Struct({
 })
 export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
   readonly context: Paths
-  /** What the story lets the role that writes this read, built only when it runs as a loop. */
-  readonly view?: (companion: boolean) => StageView
+  /** What the turn has made public (context-engine/public-view.ts), built only when the product is written in a loop. */
+  readonly view?: () => StageView
   /** How the call reports the products it asked (a story's carry where each came from, session.ts `Asked`). */
   readonly asks?: CallAbout["asks"]
 }
@@ -94,19 +90,6 @@ export const theaterCall = (input: TheaterInput) => {
   }
 }
 
-/** The role a product is written by, when its theater names one. */
-export const productRole = (
-  { theater: { agentRef }, cardId }: Pick<TheaterInput, "theater" | "cardId">,
-  roles: Pick<ModelRouter["Service"], "agents" | "cardId">,
-) =>
-  Effect.try({
-    try: () =>
-      agentRef === undefined
-        ? undefined
-        : roleForWork("product", roles.agents?.(), agentIdOf(agentRef, cardId ?? roles.cardId)),
-    catch: toRejected,
-  })
-
 export const executeTheater = (input: TheaterInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
@@ -118,16 +101,13 @@ export const executeTheater = (input: TheaterInput) =>
       ...(input.asks && { asks: input.asks }),
       mode,
     }
-    const role = yield* productRole(input, router)
     const { invocation, about: ran } = yield* openWork(router, "product", {
       slot: "record",
       about,
       execution: input.execution,
       inputPhase: theaterInputPhase(t),
-      role,
     })
     const messages = call.document(invocation.execution === "agent")
-    const companion = isCardRole(role)
     const out =
       invocation.execution === "agent"
         ? yield* runCommittedAgentStage({
@@ -138,7 +118,7 @@ export const executeTheater = (input: TheaterInput) =>
             commitSchema: call.schema,
             tools: stageTools(
               "theater",
-              input.view?.(companion) ?? observeInput(input, { state: input.visibleState }, companion),
+              input.view?.() ?? observeInput(input, { state: input.visibleState }),
               invocation.capabilities,
             ),
             validateCommit: (value) => ({ ok: true, value }),

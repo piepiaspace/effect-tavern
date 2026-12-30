@@ -89,29 +89,20 @@ test("record runs in Code Mode for an outside caller as for a story: a card's no
   assert.deepEqual(out, { patches: [{ op: "replace", path: "/hp", value: 2 }], events: ["hurt"] })
 })
 
-test("theater asks for product work on the record slot and rejects a role without that contract", async () => {
+test("theater asks for the Worldkeeper's product on the record slot", async () => {
   const letter = { id: ProductId.make("letter"), text: "A short letter she writes after it." }
   const input = { scene, mode: "demand" as const, context: { state: {} } }
   const reply = { letter: "Dear brother, I am hurt." }
   const routes: unknown[] = []
-  const model = (slot: string, task?: string, agentRef?: string) => {
-    routes.push([slot, task, agentRef])
+  const model = (slot: string, task?: string, agent?: string) => {
+    routes.push([slot, task, agent])
     return fake((o) => {
       assert.match(said(o), /A short letter/)
       return { text: JSON.stringify(reply) }
     })
   }
   assert.deepEqual(await theater({ ...input, theater: letter, model }), reply)
-  const sweep = { ...letter, agentRef: "builtin:sweep" }
-  assert.deepEqual(await theater({ ...input, theater: sweep, model }), reply)
-  const invalid = { ...input, theater: { ...letter, agentRef: "builtin:narrator" } }
-  const preview = await refusal(() => compileOffstagePrompt({ stage: "theater", input: invalid }))
-  const live = await refusal(theater({ ...invalid, model }))
-  assert.deepEqual([preview.code, live.code], ["rejected", "rejected"])
-  assert.deepEqual(routes, [
-    ["record", "product", "builtin:worldkeeper"],
-    ["record", "product", "builtin:sweep"],
-  ])
+  assert.deepEqual(routes, [["record", "product", "builtin:worldkeeper"]])
 })
 
 const lore = (id: string, body: string): Card["lore"][number] => ({

@@ -74,7 +74,7 @@ export const NarratePromptRequest = Schema.Struct({
   motifs: Schema.optionalKey(Schema.Array(Schema.String)),
   input: TurnInput,
   events: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Whose narrator writes it: the player's settings and the card's companions; the tavern's own when compiled in one. */
+  /** Whose narrator writes it: the player's settings; the tavern's own when compiled in one. */
   roles: Schema.optionalKey(RolesInput),
   hat: Schema.optionalKey(Hat),
   wire: Schema.optionalKey(

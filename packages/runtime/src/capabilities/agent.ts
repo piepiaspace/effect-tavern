@@ -356,7 +356,7 @@ export const runRole = (
       const { invocation, resolved } = work_
       const readers =
         invocation.execution === "agent"
-          ? stageTools(readersOf(work), viewOf(call, role), invocation.capabilities, invocation.evidence)
+          ? stageTools(readersOf(work), viewOf(call), invocation.capabilities, invocation.evidence)
           : {}
       const taken = Object.keys(own).find((name) => Object.hasOwn(readers, name))
       if (taken)
@@ -416,7 +416,7 @@ export const agentRunOp = /* @__PURE__ */ defineOp({
   name: "agent.run",
   title: "Run a role",
   description:
-    "Run one work of one role, a built-in one, a card's or one defined in the call, on materials given by slot. Streams its words and ends in prose, text, JSON or a decision, with the prompt it sent.",
+    "Run one work of one role, a built-in one or one defined in the call, on materials given by slot. Streams its words and ends in prose, text, JSON or a decision, with the prompt it sent.",
   input: AgentRunInput,
   output: AgentRunOutput,
   effects: { spendsModel: true },

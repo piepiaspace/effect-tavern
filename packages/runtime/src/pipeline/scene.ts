@@ -2,7 +2,7 @@ import { hydrateInput } from "../attachment-cas.ts"
 import { contextLookup, latest } from "../context.ts"
 import { publicMaterial } from "../context-engine/public-view.ts"
 import { stageView, type StageViewOptions } from "../context-engine/stage-view.ts"
-import type { FrozenPlan, FrozenStageState } from "../plan.ts"
+import type { FrozenStageState } from "../plan.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
@@ -42,9 +42,6 @@ export const readScene = <T>(node: NodeId, read: () => T) =>
   Effect.try({ try: read, catch: (cause) => unreadable(node, cause) })
 
 type Context = ReturnType<ReturnType<Derived["at"]>["context"]>
-
-/** What a frozen plan says of how its theaters run. */
-export type TheaterForms = Pick<FrozenPlan, "theater" | "products">
 
 /** What a theater is written over: the branch before its turn, and the condition scope of its phase. */
 export interface TheaterWork {
@@ -120,9 +117,9 @@ export const sceneFor = (
     }
   }
 
-  /** The literary stages may inspect the branch and the turn’s deliveries without adding disclosures. `companion`: a
-   *  card's own role reads only what the turn made public. */
-  const observation = (path: readonly Turn[], state: Schema.Json, node: Turn, companion = false) => {
+  /** The literary stages may inspect the branch and the turn’s deliveries without adding disclosures. `only: "public"`:
+   *  cut to what the turn has made public, for what a reader is handed as it is written (a theater). */
+  const observation = (path: readonly Turn[], state: Schema.Json, node: Turn, only?: "public") => {
     const here = derived.at(path)
     const told = latest([...here.resident(node.boundary), ...node.deliveries])
     const material: StageViewOptions = {
@@ -137,7 +134,7 @@ export const sceneFor = (
       evidence: contextEngine.evidence,
     }
     return stageView(
-      companion
+      only
         ? publicMaterial(material, { boundary: node.boundary, told, recalledNotes: node.recalledNotes })
         : { ...material, lookup: contextLookup(here.resources(state, node.read), told) },
     )
@@ -207,13 +204,11 @@ export const sceneFor = (
     { context, view }: TheaterWork,
     mode: TheaterMode,
     node: Turn,
-    forms: TheaterForms,
-  ) => {
-    // a plan frozen before products had forms of their own leaves the role to decide, as it did then
-    const execution = t.agentRef ? forms.products?.[t.id] : forms.theater === "agent" ? "agent" : "direct"
-    return executeTheater({
-      execution,
-      view: (companion) => observation(view, context.state as Schema.Json, node, companion),
+    execution: FrozenStageState,
+  ) =>
+    executeTheater({
+      execution: execution === "agent" ? "agent" : "direct",
+      view: () => observation(view, context.state as Schema.Json, node, "public"),
       theater: t,
       scene,
       mode,
@@ -236,7 +231,6 @@ export const sceneFor = (
         }).pipe(Effect.andThen(Effect.fail(error)))
       }),
     )
-  }
 
   const stageWrite = (node: Turn) =>
     Log.replace(held.log, { ...node, stageRevision: (turnOf(node.id).stageRevision ?? 0) + 1 })
@@ -251,7 +245,7 @@ export const sceneFor = (
           readonly node: Turn
           readonly fold: boolean
           readonly bodies?: ReadonlyMap<ObjectId, string>
-          /** The background's own work (motifs, a dream, a companion's media): nothing a command is decided on, so the
+          /** The background's own work (motifs, a dream): nothing a command is decided on, so the
            *  revision stands and a line written meanwhile is not refused for it. */
           readonly quiet?: true
         }

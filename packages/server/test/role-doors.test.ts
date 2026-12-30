@@ -3,14 +3,16 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
-import type { AgentDefinition, AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
+import type { AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
+import { OffstageContext, standingContextOf } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { CardId, HatId, ModelId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { narrate } from "@effect-tavern/sdk/narrate"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
 import { theater } from "@effect-tavern/sdk/record"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { open } from "../src/data.ts"
 import { shelf } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
@@ -31,6 +33,7 @@ const plain = {
   guard: [],
 }
 const worn = hat.id
+const standing = Schema.decodeUnknownSync(OffstageContext)
 const effortOf = (o: FakeCall) =>
   (o.providerOptions as { compat?: { reasoningEffort?: string } } | undefined)?.compat?.reasoningEffort
 /** What the provider was given: its prompt, its tools, its effort. */
@@ -49,7 +52,7 @@ const host = (card: Card, agents: Record<string, AgentDelta>, asks: string) => {
     ...fake((o) => {
       sent.push(o)
       const doc = readStage(o)
-      if (o.prompt.some((m) => fakeText(m).includes("Only the witness")))
+      if (o.prompt.some((m) => fakeText(m).includes("A witness statement")))
         return { text: JSON.stringify({ witness: "I saw it." }) }
       if (doc.phase !== "narrate") return defaultAnswer(doc)
       return doc.tools.includes("deliver")
@@ -137,64 +140,38 @@ test("the narrator is one role through a story, a capability alone, the preview 
   }
 })
 
-test("a card's companion is one role through a story, a capability alone and the offline compiler", async () => {
-  const arbiter: AgentDefinition = {
-    id: "arbiter",
-    name: "Arbiter",
-    description: "Speaks for the witness.",
-    knowledge: [],
-    capabilities: [],
-    works: {
-      product: {
-        prompt: {
-          parts: [
-            { kind: "literal", role: "system", zone: "static", text: "Only the witness may speak." },
-            { kind: "input", slot: "scene" },
-            { kind: "additions" },
-            { kind: "hat", slot: "review.head" },
-            { kind: "input", slot: "task" },
-          ],
-        },
-        packs: [],
-        completion: { kind: "json" },
-        cadence: "oneshot",
-        budget: {},
-      },
-    },
-  }
-  const witness = { id: ProductId.make("witness"), text: "A witness statement.", agentRef: "arbiter" }
+test("a theater is the Worldkeeper's work through a story, a capability alone and the offline compiler", async () => {
+  const witness = { id: ProductId.make("witness"), text: "A witness statement." }
   const card: Card = {
     ...plain,
-    agents: [arbiter],
     theaters: [witness],
     pipeline: { lookup: false, polish: false, record: false, offstage: false },
   }
   const settings: Record<string, AgentDelta> = {
-    [`card:${card.id}:arbiter`]: { works: { product: { hat: worn, userAdditions: "In verse.", effort: "low" } } },
+    "builtin:worldkeeper": { works: { product: { hat: worn, userAdditions: "In verse.", effort: "low" } } },
   }
-  const h = host(card, settings, "Only the witness")
+  const h = host(card, settings, "A witness statement")
   try {
     const turn = await h.asked(() => h.play({ kind: "advance", prose: "He turned." }))
     assert.deepEqual(
-      turn.prompt.map(
-        ([, text]) => /Only the witness|He turned|In verse|Read closely|A witness statement/.exec(text)?.[0],
-      ),
-      ["Only the witness", "He turned", "In verse", "Read closely", "A witness statement"],
+      turn.prompt.flatMap(([, text]) => /He turned|In verse|Read closely/.exec(text)?.[0] ?? []),
+      ["In verse", "Read closely", "He turned"],
     )
     assert.equal(turn.effort, "low")
+    const { default: _default, ...pack } = h.data.packs.listMarked().find((p) => p.default)!
     const input = {
       theater: witness,
-      cardId: card.id,
       mode: "auto" as const,
       scene: { kind: "prose" as const, prose: "He turned." },
       context: { state: {} },
+      standingContext: standing(standingContextOf(resolve(card, { pack }), { state: {} })),
     }
     const door = await h.asked(async () => {
       const res = await h.post("theater.generate", input)
       assert.deepEqual(await res.json(), { witness: "I saw it." })
     })
     assert.deepEqual(door, turn)
-    const roles = { settings, hats: [hat], card: { id: card.id, agents: [arbiter] } }
+    const roles = { settings, hats: [hat] }
     assert.deepEqual(await h.asked(() => theater({ ...input, model: h.model, roles })), turn)
     const offline = compileOffstagePrompt({ stage: "theater", input, roles })
     assert.deepEqual(document(offline.messages), turn.prompt)

@@ -12,7 +12,7 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { unreachable } from "../src/sqlite-queries.ts"
 import { latest, upgrade } from "../src/sqlite-schema.ts"
-import { wired, withTempDir } from "./helpers.ts"
+import { withTempDir } from "./helpers.ts"
 import { asked } from "./inspect-files.ts"
 import { asV47, asV51 } from "./v34.ts"
 
@@ -30,7 +30,7 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       asV47(db)
       db.query("insert into routing values (1,?)").run(JSON.stringify(routing))
       upgrade(db, 47)
-      const rows = db.query<{ role: string; json: string }, []>("select role,json from agent_role where card=''").all()
+      const rows = db.query<{ role: string; json: string }, []>("select role,json from agent_role").all()
       return Object.fromEntries(rows.map(({ role, json }) => [role, JSON.parse(json)]))
     } finally {
       db.close()
@@ -49,7 +49,7 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       "builtin:narrator": on(["narrate", "polish"], { model: pair("pen"), hat: "pen" }),
       "builtin:worldkeeper": on(KEEPING, { model: pair("state") }),
       "builtin:author": on(AUTHORING, { model: pair("chat") }),
-      "builtin:sweep": on(["title", "motifs", "product"], { model: pair("title") }),
+      "builtin:sweep": on(["title", "motifs"], { model: pair("title") }),
     },
   )
   assert.deepEqual(
@@ -260,7 +260,7 @@ test("v49 strips role permission, required pack overrides (workshop/external), a
     assert.equal(db.query<{ user_version: number }, []>("pragma user_version").get()?.user_version, latest)
     const roles = Object.fromEntries(
       db
-        .query<{ role: string; json: string }, []>("select role,json from agent_role where card=''")
+        .query<{ role: string; json: string }, []>("select role,json from agent_role")
         .all()
         .map(({ role, json }) => [role, JSON.parse(json)]),
     )
@@ -277,7 +277,7 @@ test("v49 strips role permission, required pack overrides (workshop/external), a
   }
 })
 
-test("v51 gives each work what its role had, and a companion's asks to its product in every copy of its card", () =>
+test("v51 gives each work what its role had, and v52 takes a card's companion and its settings out of every copy", () =>
   withTempDir("agent-works-v50-", async (dir) => {
     const file = join(dir, "library.db")
     const db = new Database(file, { create: true })
@@ -307,15 +307,11 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
       works: { product },
     }
     const asks = { needs: ["structured"], prefers: ["tools"], cost: "economy" }
-    /** The card as v50 had it (its companion follows a role and asks of its model) and as v51 has it. */
+    /** The card as v50 had it (its companion follows a role and asks of its model) and as v52 has it. */
     const book = (title: string, old: boolean) => ({
       ...manuscript(true),
       title,
-      agents: [
-        old
-          ? { ...guide, follows: "builtin:worldkeeper", model: asks }
-          : { ...guide, works: { product: { ...product, demands: asks } } },
-      ],
+      ...(old && { agents: [{ ...guide, follows: "builtin:worldkeeper", model: asks }] }),
     })
     const [pin, head] = ["海上", "新章"].map((title) => blob(db, revision(book(title, true))))
     const role = blob(db, checkpointObject({ model: pair("pen") }))
@@ -345,18 +341,15 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
     try {
       assert.equal(raw.query("pragma user_version").values()[0][0], latest)
       const { hat: _hat, ...bare } = own
-      const { hat: _none, ...hatless } = own
       assert.deepEqual(data.agents.list(), {
         "builtin:narrator": { ...on(["narrate", "polish"], own), packs: { narrate: false } },
         "builtin:author": {
           works: { chat: bare, compile: own, sort: own, review: own },
           knowledge: { "handbook/storage": "off" },
         },
-        // a title was never worn a Hat for
-        "builtin:sweep": on(["motifs", "product"], { hat: "h" }),
+        // a title was never worn a Hat for, and Sweep writes no theater now
+        "builtin:sweep": on(["motifs"], { hat: "h" }),
         "builtin:worldkeeper": { packs: { recall: false } },
-        // the companion's settings came through its card's rewriting, less the Hat its prompt has no place for
-        "card:book:guide": on(["product"], hatless),
       })
       // the card opens, whichever copy of it is read
       assert.deepEqual(data.cards.get(card), book("海上", false))
@@ -369,10 +362,7 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
       ])
       for (const old of [pin, head]) assert.equal(data.writes.blob(old), undefined)
       const lib = library({ data })
-      assert.deepEqual(
-        wired(decodeCard({ id: card, ...(data.cards.get(card) as object) }).agents),
-        book("海上", false).agents,
-      )
+      assert.doesNotThrow(() => decodeCard({ id: card, ...(data.cards.get(card) as object) }))
       assert.equal(lib.checkpoints.get("card", card).standing.status, "clean")
       assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
     } finally {
@@ -381,7 +371,7 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
     }
   }))
 
-test("v52 says postState on theaters that read the state, in every copy of a card, and leaves the others as they were", () =>
+test("v52 says postState on theaters that read the state and names no role, in every copy of a card, and leaves the others as they were", () =>
   withTempDir("theater-phase-v51-", async (dir) => {
     const file = join(dir, "library.db")
     const db = new Database(file, { create: true })
@@ -393,7 +383,7 @@ test("v52 says postState on theaters that read the state, in every copy of a car
     const reading = [
       { id: "late", text: "夜话", on: false, when: { all: [] } },
       { id: "cg", text: "插图", schema: { type: "array", items: pick } },
-      { id: "tide", text: "潮位 {{ state.tide }}" },
+      { id: "tide", text: "潮位 {{ state.tide }}", agentRef: "guide" },
       { id: "moor", text: "泊在 {{/boat/moor}}" },
     ]
     /** The card as v51 had it, and as v52 has it. */
@@ -401,7 +391,13 @@ test("v52 says postState on theaters that read the state, in every copy of a car
       ...manuscript(true),
       title,
       catalogs: [{ id: "cg", items: [{ id: "pier" }] }],
-      theaters: [quiet, ...reading.map((t) => (old ? t : { ...t, inputPhase: "postState" }))],
+      ...(old && { agents: [{ id: "guide", name: "Guide", works: { product: {} } }] }),
+      theaters: [
+        old ? { ...quiet, agentRef: "builtin:sweep" } : quiet,
+        ...reading.map(({ agentRef, ...t }) =>
+          old ? { ...t, ...(agentRef && { agentRef }) } : { ...t, inputPhase: "postState" },
+        ),
+      ],
     })
     const plain = CardId.make("plain")
     const plainBody = { ...manuscript(true), theaters: [quiet] }
@@ -410,8 +406,24 @@ test("v52 says postState on theaters that read the state, in every copy of a car
     const insert = db.query("insert into card(id,title,json,updated) values (?,'海上',?,1)")
     insert.run(card, JSON.stringify(book("海上", true)))
     insert.run(plain, JSON.stringify(plainBody))
+    // a companion with no theater to write
+    const bare = CardId.make("bare")
+    insert.run(bare, JSON.stringify({ ...manuscript(true), agents: [{ id: "guide" }] }))
     const packs = db.query("select id,hash from anchor where kind='pack'").values()
+    const settings = db.query("insert into agent_role(card,role,json) values (?,?,?)")
+    const pen = { works: { narrate: { model: pair("pen") } }, packs: { skills: false } }
+    const low = { effort: "low" }
+    settings.run("", "builtin:narrator", JSON.stringify(pen))
+    settings.run("", "builtin:worldkeeper", JSON.stringify({ ...on(["product"], low), packs: { inspect: true } }))
+    settings.run("", "builtin:sweep", JSON.stringify({ ...on(["product"], low), packs: { inspect: true } }))
+    settings.run("", "companion:voice", JSON.stringify(on(["media"], low)))
+    settings.run("book", "guide", JSON.stringify(on(["product"], low)))
+    const [penned, guided] = [pen, low].map((delta) => blob(db, checkpointObject(delta)))
     db.exec(`
+      insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,created_at) values
+        ('narrator','config.apply','s','agent','builtin:narrator','${penned}','${penned}','http',1),
+        ('sweep','config.apply','s','agent','builtin:sweep','${guided}','${guided}','http',1),
+        ('guide','config.apply','s','agent','card:book:guide','${guided}','${guided}','http',1);
       insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values
         ('pin','card','book',1,'${pin}',1),('plain','card','plain',1,'${kept}',1);
       insert into card_draft(id,card,base_card,base_hash,head_hash,summary,surface,created_at)
@@ -428,6 +440,14 @@ test("v52 says postState on theaters that read the state, in every copy of a car
       assert.equal(raw.query("pragma user_version").values()[0][0], latest)
       assert.deepEqual(data.cards.get(card), book("海上", false))
       assert.deepEqual(data.cards.get(plain), plainBody)
+      assert.deepEqual(data.cards.get(bare), manuscript(true))
+      // Sweep had nothing set but what it no longer does, so it has no row; a gone role's undo went with it
+      assert.deepEqual(data.agents.list(), {
+        "builtin:narrator": pen,
+        "builtin:worldkeeper": { ...on(["product"], low), packs: { inspect: true } },
+      })
+      assert.deepEqual(raw.query("select id from mutation_receipt where target_kind='agent'").values(), [["narrator"]])
+      assert.equal(data.writes.blob(guided), undefined)
       assert.deepEqual(raw.query("select id from card where id='book' and bytes!=length(cast(json as blob))").all(), [])
       const [now, next] = ["海上", "新章"].map((title) => revision(book(title, false)).hash)
       assert.deepEqual(raw.query("select id,hash from anchor where kind='card' order by id").values(), [
@@ -437,7 +457,10 @@ test("v52 says postState on theaters that read the state, in every copy of a car
       assert.deepEqual(raw.query("select id,hash from anchor where kind='pack'").values(), packs)
       assert.deepEqual(raw.query("select base_hash,head_hash from card_draft").values(), [[now, next]])
       assert.deepEqual(raw.query("select hash from card_draft_step").values(), [[next]])
-      assert.deepEqual(raw.query("select before_hash,after_hash from mutation_receipt").values(), [[next, now]])
+      assert.deepEqual(
+        raw.query("select before_hash,after_hash from mutation_receipt where target_kind='card'").values(),
+        [[next, now]],
+      )
       for (const old of [pin, head]) assert.equal(data.writes.blob(old), undefined)
       const lib = library({ data })
       for (const id of [card, plain]) assert.equal(lib.checkpoints.get("card", id).standing.status, "clean")
@@ -453,7 +476,7 @@ test("v52 says postState on theaters that read the state, in every copy of a car
     }
   }))
 
-test("v52 leaves a pack's theaters what a pack can hold, in every copy, and keeps what older turns show by their text", () =>
+test("v52 leaves a pack's theaters what a pack can hold, in every copy, and what an older turn shows stays until it goes", () =>
   withTempDir("pack-theater-v51-", async (dir) => {
     const file = join(dir, "library.db")
     const db = new Database(file, { create: true })
@@ -470,7 +493,7 @@ test("v52 leaves a pack's theaters what a pack can hold, in every copy, and keep
     ]
     const clean = [
       { id: "late", text: "夜话" },
-      { id: "cg", text: "插图", agentRef: "builtin:sweep", schema: { type: "array", items: { type: "string" } } },
+      { id: "cg", text: "插图", schema: { type: "array", items: { type: "string" } } },
       { id: "tide", text: "潮位 ，泊在 。" },
     ]
     const book = (name: string, old: boolean) => ({ id: ink, name, theaters: [inner, ...(old ? reading : clean)] })
@@ -502,13 +525,10 @@ test("v52 leaves a pack's theaters what a pack can hold, in every copy, and keep
       const lib = library({ data })
       assert.equal(lib.checkpoints.get("pack", ink).standing.status, "clean")
 
-      assert.deepEqual(raw.query("select story,node,hash from legacy_node_media").values(), [[1, 0, picture]])
-      assert.deepEqual(raw.query("select * from node_media").values(), [])
-      const story = StoryId.make(1)
-      assert.equal(data.stories.list(undefined, story)[0].mediaAgents, null)
+      assert.deepEqual(raw.query("select story,node,hash from node_media").values(), [[1, 0, picture]])
       assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
       assert.deepEqual(raw.query(`select hash from blob where ${unreachable}`).all(), [])
-      data.stories.del(story)
+      data.stories.del(StoryId.make(1))
       assert.deepEqual(raw.query("select hash from media_blob").values(), [])
     } finally {
       raw.close()

@@ -29,7 +29,7 @@ const tool: ForeignTool = {
   configRevision: "1",
   tool: { name: "echo", inputSchema: { type: "object" } },
   wire: "mcp__lab__echo",
-  call: () => Effect.succeed({ value: "ok", media: [] }),
+  call: () => Effect.succeed({ value: "ok", said: "ok", media: [] }),
 }
 
 it("rejects legacy per-chat mounts", () => {
@@ -104,7 +104,7 @@ it.effect("only lookup receives live, frozen external grants and SDK defaults st
         validateCommit: (value) => ({ ok: true, value }),
       }).pipe(Effect.provideService(ModelRouter, router))
 
-    const mounts = stageMounts({ offer: () => [tool], resolve: () => undefined, release: () => {} })
+    const mounts = stageMounts({ offer: () => [tool], release: () => {} })
     const plan = standingPlan({})
     assert.ok("stages" in plan)
     const { stages } = mounts.freeze(plan)
@@ -172,8 +172,8 @@ const outside = (o: {
     rows: () => ({}),
     agents: () => agents,
     external: {
-      offer: () => (granted ? [{ ...tool, call: () => Effect.succeed({ value: o.value, media: [] }) }] : []),
-      resolve: () => undefined,
+      offer: () =>
+        granted ? [{ ...tool, call: () => Effect.succeed({ value: o.value, said: o.value, media: [] }) }] : [],
       release: () => {},
     },
     model: () =>

@@ -47,8 +47,6 @@ export const FrozenPlan = /* @__PURE__ */ (() =>
     theater: FrozenStageState,
     offstage: Schema.Boolean,
     dream: FrozenStageState,
-    /** The form of each theater whose own role writes it, by theater id; the others take `theater`'s. */
-    products: Schema.optionalKey(Schema.Record(Schema.String, ExecutionMode)),
   }))()
 export type FrozenPlan = typeof FrozenPlan.Type
 
@@ -219,14 +217,8 @@ const settle = (want: Want, supplied: Supplied) => {
  *  is every stage that stood on one it closed, on the same ground the plan was resolved on (a closed offstage closes
  *  dream; a closed narrate, the prose polish, record and theater read unless the turn supplies its own). Every reading
  *  of the story's clamp goes through here: a turn's plan, and a frozen one run again in place (pipeline/plans.ts). */
-export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined, supplied: Supplied = {}) => {
-  const closed = settle(
-    (s) => (story?.[s] === false ? ["story", false] : [plan.from[s], plan.stages[s]]),
-    supplied,
-  ).plan
-  const { products } = plan.stages
-  return products && closed.stages.theater !== "off" ? { ...closed, stages: { ...closed.stages, products } } : closed
-}
+export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined, supplied: Supplied = {}) =>
+  settle((s) => (story?.[s] === false ? ["story", false] : [plan.from[s], plan.stages[s]]), supplied).plan
 
 /** Intent, then the story's closing pass; `refused` names the first stage the command asked for and cannot have
  *  whatever the story says. */

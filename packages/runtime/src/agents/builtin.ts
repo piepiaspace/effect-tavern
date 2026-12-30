@@ -11,25 +11,25 @@ import {
 } from "../context-engine/prompts.ts"
 import type { AgentDefinition, CapabilityPack, Pack, PromptPart, WorkContract } from "./definition.ts"
 
-export const pack = (id: string, label: string, enabled: Pack["enabled"], ...kinds: CapabilityPack[]): Pack => ({
+const pack = (id: string, label: string, enabled: Pack["enabled"], ...kinds: CapabilityPack[]): Pack => ({
   id,
   label,
   enabled,
   capabilities: kinds.map((kind) => ({ kind })),
 })
-export const prompt = (...parts: PromptPart[]) => ({ parts })
-export const hat = (slot: "lead" | "head" | "turn" | "tail" | "review.head"): PromptPart => ({ kind: "hat", slot })
+const prompt = (...parts: PromptPart[]) => ({ parts })
+const hat = (slot: "lead" | "head" | "turn" | "tail" | "review.head"): PromptPart => ({ kind: "hat", slot })
 /** `text` is what the settings show and what a request says until its compiler has this turn's own words. */
-export const input = (slot: string, text?: string, withTools?: string): PromptPart => ({
+const input = (slot: string, text?: string, withTools?: string): PromptPart => ({
   kind: "input",
   slot,
   ...(text && { text }),
   ...(withTools && { withTools }),
 })
 const knowledge = { kind: "knowledge" } as const
-export const additions = { kind: "additions" } as const
+const additions = { kind: "additions" } as const
 type Demands = NonNullable<WorkContract["demands"]>
-export const structured = (
+const structured = (
   demands: Demands,
   prompt: WorkContract["prompt"],
   cadence: WorkContract["cadence"] = "oneshot",
@@ -58,8 +58,6 @@ const prose: Demands = { prefers: ["prefill"], cost: "quality" }
 const keeping: Demands = { prefers: ["tools", "structured"], cost: "balanced" }
 const authoring: Demands = { prefers: ["tools", "structured"], cost: "quality" }
 const quick: Demands = { prefers: ["structured"], cost: "economy" }
-const product = (demands: Demands) => structured(demands, analysis(["reference", "scene"]), "oneshot", ["inspect"], 4)
-export const inspect = pack("inspect", "Theater tools", "optional", "lore", "history", "notes", "state")
 const decision: WorkContract = {
   prompt: prompt(),
   packs: [],
@@ -113,14 +111,14 @@ const narrator: AgentDefinition = {
 const worldkeeper: AgentDefinition = {
   id: "builtin:worldkeeper",
   name: "Worldkeeper",
-  description: "Looks up lore, settles state and keeps notes.",
+  description: "Looks up lore, settles state, keeps notes and writes theaters.",
   knowledge: [],
   capabilities: [
     pack("recall", "Lookup tools", "default", "lore", "history", "notes", "state", "sandbox", "decide"),
     pack("settlement", "Settlement tools", "default", "history", "notes", "state", "validate", "sandbox"),
     pack("memory", "Note tools", "default", "history", "notes", "state", "sandbox"),
     pack("external", "MCP tools", "required", "external"),
-    inspect,
+    pack("inspect", "Theater tools", "optional", "lore", "history", "notes", "state"),
   ],
   works: {
     lookup: structured(
@@ -139,7 +137,7 @@ const worldkeeper: AgentDefinition = {
     ),
     dreamPick: structured(keeping, analysis(["reference"], DREAM_PICK)),
     dream: structured(keeping, analysis(["reference"], DREAM, DREAM_AGENT), "burst", ["memory"], 8),
-    product: product(keeping),
+    product: structured(keeping, analysis(["reference", "scene"]), "oneshot", ["inspect"], 4),
   },
 }
 
@@ -206,7 +204,7 @@ const sweep: AgentDefinition = {
   name: "Sweep",
   description: "Names chats, checks motifs and makes quick calls.",
   knowledge: [],
-  capabilities: [inspect],
+  capabilities: [],
   works: {
     title: {
       prompt: prompt(input("base", TITLE_TASK), additions, input("conversation")),
@@ -223,10 +221,8 @@ const sweep: AgentDefinition = {
     ),
     cue: decision,
     judge: decision,
-    product: product(quick),
   },
 }
 
-/** The four roles the tavern runs on: a story or a chat needs their works, so each is given a model. The ones that ship
- *  beside them and wait to be set up are companions.ts. */
+/** The four roles the tavern runs on: a story or a chat needs their works, so each is given a model. */
 export const BUILTIN_AGENTS: readonly AgentDefinition[] = [narrator, worldkeeper, author, sweep]

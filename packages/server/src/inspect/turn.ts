@@ -19,8 +19,6 @@ const mediaLine = (m: MediaView): string =>
   `  ${[
     m.kind,
     flat(m.from),
-    ...(m.item === null ? [] : [flat(m.item)]),
-    ...(m.label ? [flat(m.label)] : []),
     ...(m.bytes === null ? [] : [size(m.bytes)]),
     `${flat(m.mime)} ${m.hash.slice(0, 16)}`,
     ...(m.held === false ? ["not in the library"] : []),

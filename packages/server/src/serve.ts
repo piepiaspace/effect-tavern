@@ -471,11 +471,7 @@ export const handle = (
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
-      .handle("stop", ({ headers, query: { runId, node, agent, item } }) =>
-        onStory(headers, (story) => ({
-          stopped: node === undefined ? lib.stop(story, runId) : lib.cancelMedia(story, readNode(node), agent, item),
-        })),
-      )
+      .handle("stop", ({ headers, query }) => onStory(headers, (story) => ({ stopped: lib.stop(story, query.runId) })))
       .handle("previewAct", ({ headers, payload }) =>
         onStory(headers, (_, s) => s().previewAct(payload.action, payload)),
       ),

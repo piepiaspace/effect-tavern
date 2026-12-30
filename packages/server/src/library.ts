@@ -109,10 +109,6 @@ export const library = ({
       cards.trim()
     },
   })
-  /** A card's pipeline or its mounted roles changed: what runs in the background of a story of it may no longer. */
-  const policyChanged = (card: CardId) => {
-    for (const s of sessions.values()) if (s.card === card) s.turn.policyChanged()
-  }
   const cards = shelf(data, {
     removing: (card) => {
       for (const [id, s] of sessions.entries()) {
@@ -121,7 +117,10 @@ export const library = ({
         sessions.delete(id)
       }
     },
-    updated: policyChanged,
+    // a card's pipeline may have closed a dream in flight on a story of it
+    updated: (card) => {
+      for (const s of sessions.values()) if (s.card === card) s.turn.policyChanged()
+    },
     live: (card) => liveCards.has(card),
     media: pool,
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
@@ -153,7 +152,6 @@ export const library = ({
       origin: r.card!.origin,
       ...(r.assets && { assets: r.assets }),
       local,
-      mediaAgents: r.story?.mediaAgents ?? local.mediaAgents ?? [],
       pack: rows.pack?.id ?? null,
       persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
@@ -177,29 +175,23 @@ export const library = ({
     const store = data.store<Logged>(id, logbook.traceLost)
     const upstream = `${epoch}-${id}`
     const readStory = storyRows(cardId, id)
-    const agents = () => conn.forCard(cards.prepared(cardId).card)
-    const keeper = () => agents()["builtin:worldkeeper"]
     const session = makeSession({
       // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
       rows: () => readStory().rows,
-      cardId,
-      model: (phase, onExchange, task, agentRef) => {
-        const { role, work } = conn.workAt(agents(), phase, task, agentRef)
+      model: (phase, onExchange, task) => {
+        const { role, work } = conn.workAt(phase, task)
         return conn.model(role, work, onExchange, upstream)
       },
-      route: (agent, work) => conn.route(agents()[agent], work),
-      agents,
+      route: (agent, work) => conn.route(conn.agents()[agent], work),
+      agents: conn.agents,
       decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
       hat: conn.hat,
       budget: conn.budget,
       evidence: data.evidence(id),
-      external: externalMcp.forRole(() => conn.externalGrants("builtin:worldkeeper", "lookup"), { story: () => id }),
-      mediaTools: (agent) =>
-        externalMcp.forRole(() => conn.externalGrants(agent, "media", agents()), { story: () => id }),
+      external: externalMcp.forRole(() => conn.externalGrants("builtin:worldkeeper", "lookup")),
       storyPolicy: () => readStory().policy,
-      storyMediaAgents: () => readStory().mediaAgents,
       execution: conn.execution,
       revision: clocks.of(id),
       sessionId: upstream,
@@ -214,7 +206,7 @@ export const library = ({
       session,
       logbook.turn(id, title),
       () => sessions.evict(),
-      () => void conn.model(keeper(), "dream"),
+      () => void conn.model(conn.agents()["builtin:worldkeeper"], "dream"),
     )
     const opened = { session, turn, card: cardId, readStory }
     liveCards.set(cardId, (liveCards.get(cardId) ?? 0) + 1)
@@ -222,7 +214,7 @@ export const library = ({
     return opened
   }
   const session = (id: StoryId, pre?: StoryHead): Session => open(id, pre).session
-  const activity = activities(data, (id) => sessions.peek(id)?.turn, clocks)
+  const activity = activities((id) => sessions.peek(id)?.turn, clocks)
   // Capture the session which produced the stream, even when its card is replaced before consumption.
   const events = (
     story: StoryId,
@@ -286,9 +278,6 @@ export const library = ({
       return at && { ...at, events: events(id, session, readStory, at.events) }
     },
     stop: (id: StoryId, runId?: RunId) => open(id).turn.stop(runId),
-    /** The media being made for a turn, given up (story-turn.ts `cancelMedia`). */
-    cancelMedia: (id: StoryId, node: NodeId, agent?: string, item?: string) =>
-      open(id).turn.cancelMedia(node, agent, item) ? ("halted" as const) : null,
     trace: (id: StoryId, node: NodeId) => {
       if (!session(id).log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return data.calls(id).get(node)
@@ -303,11 +292,8 @@ export const library = ({
       write: (card: CardId, value: unknown) => {
         const fields = readInput(decodeShelf, value)
         checkPersonaReference(fields.persona)
-        const { tags, persona, mediaAgents: roles } = fields
-        const next = { persona, tags: tags?.length ? tags : undefined, mediaAgents: roles?.length ? roles : undefined }
-        const local = data.locals.edit(card, next, ["tags", "persona", ...(roles ? (["mediaAgents"] as const) : [])])
-        if (roles) policyChanged(card)
-        return local
+        const { tags, persona } = fields
+        return data.locals.edit(card, { persona, tags: tags?.length ? tags : undefined }, ["tags", "persona"])
       },
       names: (card: CardId, names: NonNullable<Local["names"]>) => {
         const { user: _user, ...bindings } = names
@@ -323,13 +309,13 @@ export const library = ({
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] => data.stories.list(card).map((s) => ({ ...s, ...activity(s.id) })),
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack, the stage policy and the roles that make its media (whole; null, the card's).
+       *  `follow`: card/default), pack and the stage policy (whole; null clears; closing dream ends one in flight).
        *  Checked whole, written in one batch, returning the row off its head. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
         const story = data.stories.patch(id, next, storedOnly(change.persona))
         if (!story) throw new NoStory({ id })
-        if (change.policy !== undefined || change.mediaAgents !== undefined) sessions.peek(id)?.turn.policyChanged()
+        if (change.policy !== undefined) sessions.peek(id)?.turn.policyChanged()
         clocks.patched(id, change)
         return { ...story, ...activity(id) }
       },

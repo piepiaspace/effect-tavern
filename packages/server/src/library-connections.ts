@@ -111,7 +111,7 @@ export const connections = ({
     return found ? normalizeHatDelivery(found) : undefined
   }
   const roles = agentLibrary({ data, sandbox, env, pinned, hatOf: hat })
-  const { agents, roster, workAt } = roles
+  const { agents, workAt } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), secrets: vaultSecrets, ...options })
   /** A pair as the session runs it: the flattened connection, bound. `session`: the conversation a story's calls name
@@ -158,18 +158,18 @@ export const connections = ({
     if (!env) throw new NoModel({ agent, work })
     return env(envPhase(work), onExchange)
   }
-  /** The roles and models a capability called alone runs on: each call as the role its work belongs to (a card's
-   *  companion when its theater names one, or the one the call brought with settings of its own), on that work's model as
-   *  a story's would be; or on `pair`, a model a provider here lists. The work's prompt, hat and effort stand on either. The keys stay here: a caller names, it never hands
-   *  in. */
+  /** The roles and models a capability called alone runs on: each call as the role its work belongs to (or the
+   *  one the call brought with settings of its own), on that work's model as a story's would be; or on `pair`, a model a
+   *  provider here lists. The work's prompt, hat and effort stand on either. The keys stay here: a caller names, it never
+   *  hands in. */
   const capabilityModels = ({ pair }: { pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
-      agents: roster,
-      model: (phase, task, ref, brought) => {
+      agents,
+      model: (phase, task, _, brought) => {
         if (pair) return resolve(pair)
         if (brought && task) return model(brought, task)
-        const { role, work } = workAt(roster(), phase, task, ref)
+        const { role, work } = workAt(phase, task)
         return model(role, work)
       },
       ...(decided && { decision: decided }),

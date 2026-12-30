@@ -81,7 +81,6 @@ steps:
 | --- | --- |
 | `tavern card install <文件或链接>` | 把卡片放上书架，可以是文件、文件夹、`.zip` 或链接 |
 | `tavern card list` | 列出书架上的卡片 |
-| `tavern card media <id> [角色 ...\|none]` | 查看或设置每回合后为这张卡片的故事配图、配音的角色，例如 `companion:illustrator` |
 | `tavern card export <id> -o <文件>` | 导出卡片；带文件的卡片导出为 `.zip` |
 | `tavern card remove <id>` | 移除卡片；这张卡还有故事时不能移除 |
 | `tavern depot add <目录或链接>` | 添加卡库 |
@@ -100,7 +99,6 @@ steps:
 | `tavern story do <id> <json>` | 对故事执行一条结构化命令（如 `advance`、`act`、`checkout`） |
 | `tavern story export <id> --format md` | 导出为 Markdown；也可以选择 `json` |
 | `tavern story policy <id> [stage=on\|off\|card ...]` | 查看阶段策略和来源。用 `tavern story policy 1 dream=off` 关闭做梦，`dream=card` 恢复跟随卡片 |
-| `tavern story media <id> [角色 ...\|none\|card]` | 查看或设置每回合后为这个故事配图、配音的角色。`none` 只在这个故事里关掉，`card` 恢复跟随卡片 |
 | `tavern story pack <id> [写作包]` | 查看或更换故事的写作包；加 `--none` 不用写作包 |
 | `tavern budget [tokens\|none\|default]` | 查看所有故事共用的近期原文上限，或为它们设置 |
 | `tavern story window <id>` | 查看故事下一轮读到的近期原文：上限、它在故事上的切点，以及有几轮更早的原文这一轮不读 |

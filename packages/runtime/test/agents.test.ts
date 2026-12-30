@@ -8,7 +8,6 @@ import {
   AgentDelta,
   BUILTIN_AGENTS,
   CapabilityPack,
-  cardAgents,
   languageWorks,
   makeEvidenceLedger,
   openHandle,
@@ -79,46 +78,6 @@ it("uses the minimum effort on Sweep only where a work has none of its own", () 
     assert.equal(openHandle(changed).prepare(task, { model }).effort, "high")
   }
   assert.equal(openHandle(world).prepare("product", { model }).effort, undefined)
-})
-
-it("a renamed work and a card companion use the same preparation and cannot gain library authority", () => {
-  const nonRequired = (caps: typeof world.definition.capabilities) => caps.filter((p) => p.enabled !== "required")
-  const arbiter = decode({
-    ...world.definition,
-    id: "arbiter",
-    name: "Arbiter",
-    capabilities: nonRequired(world.definition.capabilities),
-    works: { product: { ...world.definition.works.product, packs: ["settlement"] } },
-  })
-  const other = decode({
-    ...author.definition,
-    id: "helper",
-    knowledge: [],
-    capabilities: author.definition.capabilities.map((p) => ({ ...p, enabled: "optional" })),
-    works: { product: { ...world.definition.works.product, packs: ["workshop", "external"] } },
-  })
-  const companions = cardAgents("game", [arbiter, other])
-  const grants = delta({ externalMcp: [{ serverId: "ref", tools: ["peek"] }] })
-  const all = resolveAgents({ "card:game:helper": grants }, [...BUILTIN_AGENTS, ...companions])
-  const builtIn = openHandle(resolveAgents({}, [arbiter]).arbiter).prepare("product")
-  const card = openHandle(all["card:game:arbiter"]).prepare("product")
-  assert.deepEqual(card.contract, builtIn.contract)
-  assert.deepEqual(card.capabilities, builtIn.capabilities)
-  assert.equal(card.execution, builtIn.execution)
-  const helper = all["card:game:helper"]
-  assert.deepEqual(helper.externalMcp, grants.externalMcp, "what the player granted it, and only that")
-  assert.deepEqual(resolveAgents({}, companions)["card:game:helper"].externalMcp, [], "a card grants nothing")
-  assert.deepEqual(
-    [...openHandle(helper).prepare("product").capabilities],
-    ["external"],
-    "its grant opens the outside tools; the library stays shut",
-  )
-  assert.throws(() => cardAgents("game", [world.definition]))
-  assert.throws(() => cardAgents("game", [arbiter, arbiter]))
-  const { demands: _, ...keeper } = world.definition.works.product
-  const { demands, ...swept } = sweep.definition.works.product
-  assert.deepEqual(keeper, swept, "one contract, each role's own asks of its model")
-  assert.equal(demands?.cost, "economy")
 })
 
 it.prop(

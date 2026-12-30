@@ -19,10 +19,8 @@ export {
   agentTool,
   assignModel,
   BUILTIN_AGENTS,
-  COMPANION_AGENTS,
   editWorks,
   fillModel,
-  HOUSE_AGENTS,
   languageWorks,
   makeAgentMailbox,
   normalizeDelta,
@@ -62,9 +60,8 @@ export type {
   WorkDelta,
 } from "./effect.ts"
 
-/** Runs one work of a role to its end. The work stands alone: no story, no node and no media lease is made for it, so a
- *  media companion answers with what its own `tools` gave, and what a story shows is made by the story's commands
- *  (`@effect-tavern/sdk/story`). A JSON answer is JSON until a `validate` says what it is. */
+/** Runs one work of a role to its end. The work stands alone: no story and no node is made for it. A JSON answer is JSON
+ *  until a `validate` says what it is. */
 export const runAgent = plain(E.runAgent) as {
   <Accepted>(call: CheckedAgentRunInput<Accepted> & ModelCall & Cancel): Promise<AgentRunOutput<Accepted>>
   (call: AgentRunInput & ModelCall & Cancel): Promise<AgentRunOutput>
