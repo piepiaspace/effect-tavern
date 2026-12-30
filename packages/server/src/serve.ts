@@ -457,7 +457,7 @@ export const handle = (
       .handle("context", ({ headers, query }) =>
         onStory(headers, (_, s) => s().activeContext(query.node === "root" ? null : readNode(query.node)), 404),
       )
-      .handle("nodes", ({ headers, request }) =>
+      .handle("nodes", ({ headers, query, request }) =>
         onStory(headers, (story, session) => {
           const s = session()
           // named by its story: one URL serves them all, and a browser offers one story's tag when it asks for another
@@ -465,7 +465,7 @@ export const handle = (
           const cacheHeaders = { etag, "cache-control": "no-cache", vary: "x-tavern-story" }
           if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
             return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
-          return HttpServerResponse.jsonUnsafe(s.timeline(), { headers: cacheHeaders })
+          return HttpServerResponse.jsonUnsafe(s.timeline(Number(query.since)), { headers: cacheHeaders })
         }),
       )
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))

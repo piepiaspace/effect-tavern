@@ -20,7 +20,7 @@ const cardOwnsPersona = `trim(coalesce(json_extract(c.json,'$.persona.name'),'')
       or trim(coalesce(json_extract(c.json,'$.persona.text'),''))!=''`
 const defaultPersona = "(select persona from persona_default where id=1)"
 const localId = (card: CardId) => ({ id: "local", name: card, card })
-type Fields = Pick<Local, "persona" | "tags" | "names">
+type Fields = Pick<Local, "persona" | "tags" | "names" | "mediaAgents">
 type Keys = keyof Fields
 
 function localWrites(card: CardId, fields: Fields, keys: readonly Keys[]) {
@@ -62,6 +62,7 @@ export function patchStory(
     pack?: PackId | null
     follow?: true
     policy?: PipelinePolicy | null
+    mediaAgents?: readonly string[] | null
   },
   checkPersona: boolean,
 ): StoredStory | undefined {
@@ -83,6 +84,14 @@ export function patchStory(
       run("update story set policy=? where id=? and kind='story'", declared ? JSON.stringify(policy) : null, id),
     )
   }
+  if (change.mediaAgents !== undefined)
+    steps.push(
+      run(
+        "update story set media_agents=? where id=? and kind='story'",
+        change.mediaAgents && JSON.stringify(change.mediaAgents),
+        id,
+      ),
+    )
   if (change.persona !== undefined)
     steps.push(run("update story set persona=?, yields=0 where id=? and kind='story'", change.persona, id))
   if (change.follow)

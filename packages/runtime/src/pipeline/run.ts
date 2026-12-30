@@ -42,6 +42,7 @@ export const pipelineFor = (
   runtime: {
     readonly external?: ExternalTools | undefined
     readonly mediaTools?: ((agent: string) => ExternalTools | undefined) | undefined
+    readonly mediaMounts?: (() => readonly string[]) | undefined
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
     /** The story's policy: the player's outer clamp (plan.ts). */
@@ -70,7 +71,7 @@ export const pipelineFor = (
   })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt, routes)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt, routes)
-  const media = mediaFor(scene, story, calls, planAt, routes, runtime.mediaTools)
+  const media = mediaFor(scene, story, calls, planAt, routes, runtime.mediaTools, runtime.mediaMounts)
   const { pend, fill, compose, retry } = narrationFor(
     scene,
     story,

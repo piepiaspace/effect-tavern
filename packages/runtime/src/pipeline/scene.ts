@@ -80,12 +80,13 @@ export const sceneFor = (
   const askedOf = (picks: readonly Pick<Theater, "id">[]): Asked[] =>
     theaters
       .filter((t) => picks.some((x) => x.id === t.id))
-      .map(({ id, label, schema, surface, from }) => ({
-        id,
-        ...(label !== undefined && { label }),
-        ...(schema !== undefined && { schema }),
-        ...(surface !== undefined && { surface }),
-        from,
+      .map((t) => ({
+        id: t.id,
+        ...(t.label !== undefined && { label: t.label }),
+        ...(t.schema !== undefined && { schema: t.schema }),
+        ...(t.surface !== undefined && { surface: t.surface }),
+        from: t.from,
+        inputPhase: theaterInputPhase(t),
       }))
 
   /** What a node established, as record, the theaters and the storybook's cues read it: its prose with the player's

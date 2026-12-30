@@ -14,13 +14,18 @@ export type MediaAsset = typeof MediaAsset.Type
 /** Where a host serves a stored object. Derived each time it is shown, never written down. */
 export const mediaUrl = (hash: string, ext: string): string => `/__media/${hash}.${ext}`
 
-/** What a media companion made for a turn (pipeline/stages/media.ts), as the node keeps it. `agent` is the role that
- *  made it: whom to ask for it again. */
+/** What a media companion made for a turn (pipeline/stages/media.ts). `agent` is the role that made it: whom to ask for
+ *  it again. */
 type Made = Pick<MediaAsset, "hash" | "ext" | "mime"> & { readonly agent: string; readonly label?: string }
-export interface GeneratedMedia {
-  readonly illustrations?: readonly (Made & { readonly afterParagraph: number; readonly aspect?: string })[]
-  readonly audio?: readonly Made[]
+interface Placed<Slot> {
+  readonly illustrations?: readonly (Slot & Made & { readonly afterParagraph: number; readonly aspect?: string })[]
+  readonly audio?: readonly (Slot & Made)[]
 }
+/** What a run made, before the node gives it a place. */
+export type MadeMedia = Placed<unknown>
+/** As the node keeps it. `itemId` is the place itself, the harness's own: an item made again keeps it whatever the new
+ *  bytes are, and two places that hold the same bytes (one `hash`) are two items. */
+export type GeneratedMedia = Placed<{ readonly itemId: string }>
 /** Every stored object a node's own media names. */
 export const generatedHashes = (made: GeneratedMedia | undefined): readonly string[] =>
   made ? [...(made.illustrations ?? []), ...(made.audio ?? [])].map((m) => m.hash) : []
@@ -34,6 +39,7 @@ export interface CatalogIllustration {
 }
 /** One a media companion made, served from the host's store. */
 export interface GeneratedAudio {
+  readonly itemId: string
   readonly agent: string
   readonly hash: string
   readonly url: string
@@ -44,7 +50,7 @@ export interface GeneratedIllustration extends GeneratedAudio {
   readonly aspect?: string
 }
 export type NodeIllustration = CatalogIllustration | GeneratedIllustration
-export const isGenerated = (ill: NodeIllustration): ill is GeneratedIllustration => "hash" in ill
+export const isGenerated = (ill: NodeIllustration): ill is GeneratedIllustration => "itemId" in ill
 
 /** What a turn shows and plays: its catalog picks and what its companions made, each in one list. */
 export interface NodeMedia {
@@ -57,7 +63,10 @@ export interface NodeMedia {
 /** A node's media as a reader is shown it: what the card's catalogs give it, then what its companions made. */
 export const withGenerated = (base: NodeMedia | undefined, made: GeneratedMedia | undefined): NodeMedia | undefined => {
   if (!made?.illustrations?.length && !made?.audio?.length) return base
-  const shown = <T extends Made>({ mime: _mime, ext, ...m }: T) => ({ ...m, url: mediaUrl(m.hash, ext) })
+  const shown = <T extends Made & { readonly itemId: string }>({ mime: _mime, ext, ...m }: T) => ({
+    ...m,
+    url: mediaUrl(m.hash, ext),
+  })
   const illustrations = [...(base?.illustrations ?? []), ...(made.illustrations ?? []).map(shown)]
   return {
     ...base,

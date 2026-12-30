@@ -89,6 +89,7 @@ const treeOf = (c: Conversation, nodes: Map<number, RawNode>, bodies: Map<string
   hashes: (prefix) => [...bodies.keys()].filter((hash) => hash.startsWith(prefix)),
   calls: () => [],
   failedCalls: () => [],
+  media: () => undefined,
   close: () => {},
 })
 

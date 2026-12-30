@@ -1,5 +1,12 @@
 import { agentIdOf } from "../agents/index.ts"
-import { loopRefusal, roleForWork, storyForm, type ResolvedAgents, type StoryWork } from "../story-agents.ts"
+import {
+  defaultAgents,
+  loopRefusal,
+  roleForWork,
+  storyForm,
+  type ResolvedAgents,
+  type StoryWork,
+} from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
@@ -63,17 +70,21 @@ export const executionOf = (
     tools: (work) => (work === "record" && !hasState) || routes.takesTools(work),
   })
 
-/** The form each theater with a role of its own runs in: that role's, on that role's model. */
+/** The form each theater in play with a role of its own runs in: that role's, on that role's model. One that names a role
+ *  that is not here has no form: it is refused where it is asked for (capabilities/theater.ts `productRole`), alone, and
+ *  the turn goes on. */
 const productForms = (
   theaters: readonly Theater[],
   routes: Routes,
   { agents, cardId }: Pick<ModelServices, "agents" | "cardId">,
 ): FrozenPlan["products"] => {
   const forms = theaters.flatMap((t) => {
-    if (t.agentRef === undefined) return []
+    if (t.agentRef === undefined || t.on === false) return []
     const id = agentIdOf(t.agentRef, cardId)
     const tools = () => routes.takesTools("product", id)
-    const role = roleForWork("product", agents?.(), id)
+    const roles = agents?.() ?? defaultAgents()
+    const role = Object.hasOwn(roles, id) ? roles[id] : undefined
+    if (!role?.definition.works.product) return []
     return [[t.id, storyForm("product", role, { tools, inputPhase: theaterInputPhase(t) })] as const]
   })
   return forms.length ? Object.fromEntries(forms) : undefined

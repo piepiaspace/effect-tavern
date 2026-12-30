@@ -5,12 +5,12 @@ import type { Turn } from "../../session.ts"
 /** What the background passes themselves write on a node: it lands beside each other's and invalidates none. */
 const OWN: ReadonlySet<keyof Turn> = new Set(["motifs", "noteOps", "dreamt", "generatedMedia", "stageRevision"])
 
-/** The same turn as far as a background pass goes: prose, state and stage amendments make it another. `beside`: what
- *  else this pass does not stand on. */
-export const sameScene = (a: Turn | undefined, b: Turn, beside: readonly (keyof Turn)[] = []) => {
+/** The same turn as far as a pass over the branch's record goes: prose, state and stage amendments make it another. A
+ *  pass that is shown a scene and answers to it alone compares what it was shown instead (media.ts `sceneRead`). */
+export const sameScene = (a: Turn | undefined, b: Turn) => {
   if (a === b || !a) return a === b
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Turn>
-  return [...keys].every((k) => OWN.has(k) || beside.includes(k) || a[k] === b[k])
+  return [...keys].every((k) => OWN.has(k) || a[k] === b[k])
 }
 
 /** What a background pass may stand on, by what it reads. Never a node whose prose is still `pending` (its run holds

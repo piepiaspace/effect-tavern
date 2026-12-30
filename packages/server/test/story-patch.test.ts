@@ -62,6 +62,9 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     [{ policy: {} }, (s: StoryRow) => s.policy === null], // a policy that declares nothing is none
     [{ policy: { offstage: false } }, (s: StoryRow) => s.policy?.offstage === false],
     [{ policy: null }, (s: StoryRow) => s.policy === null],
+    [{ mediaAgents: ["companion:voice"] }, (s: StoryRow) => s.mediaAgents?.join() === "companion:voice"],
+    [{ mediaAgents: [] }, (s: StoryRow) => s.mediaAgents?.length === 0], // none for this story, whatever its card has
+    [{ mediaAgents: null }, (s: StoryRow) => s.mediaAgents === null],
   ] as const) {
     listed.length = 0
     const r = await send("PATCH", `/stories/${story}`, body)
@@ -69,7 +72,9 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     const answer = (await r.json()) as { story: StoryRow }
     assert.deepEqual(Object.keys(answer), ["story"])
     assert.ok(check(answer.story), JSON.stringify([body, answer.story]))
-    assert.deepEqual(answer.story, { ...data.stories.list(undefined, story)[0], busy: null })
+    const { contentRevision, ...row } = answer.story
+    assert.equal(typeof contentRevision, "number")
+    assert.deepEqual(row, { ...data.stories.list(undefined, story)[0], busy: null })
     assert.deepEqual(listed, [["patch", story]], JSON.stringify(body)) // one write, read back with it
   }
   for (const other of others) assert.deepEqual(data.stories.get(other)?.pack, "starter")
@@ -81,6 +86,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     { dreaming: false }, // the old switch is no field
     { budget: { ceiling: 6000 } }, // nor a window ceiling of the story's own: the install's is every story's
     { policy: "off" },
+    { mediaAgents: "companion:voice" },
     { policy: { dream: "off" } },
     { policy: { lookup: "direct" } },
     { policy: { record: "agent" } },

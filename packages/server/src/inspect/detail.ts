@@ -9,6 +9,7 @@ import type { Call, ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import {
   inlineOutput,
   inputOf,
+  mediaOf,
   notesOf,
   outputHash,
   piecesOf,
@@ -16,6 +17,7 @@ import {
   stagesOf,
   systemPromptHash,
   troubleOf,
+  type MediaFact,
   type NodeFacts,
   type Trouble,
 } from "./facts.ts"
@@ -71,6 +73,12 @@ export interface CallView {
   omitted: Obj[]
   reply: Cut
 }
+/** A picture or a sound of the node's. `held`: whether the library holds its bytes for the node, null in a file that
+ *  carries none. One named by the node's text alone is `from` its text. */
+export interface MediaView extends MediaFact {
+  readonly held: boolean | null
+  readonly bytes: number | null
+}
 export interface Detail {
   conversation: number | null
   node: number
@@ -89,6 +97,7 @@ export interface Detail {
   troubles: Trouble[]
   systemPrompt: NamedText | null
   notes: NamedText[]
+  media: MediaView[]
   calls: CallView[]
   fields: { key: string; bytes: number; value: Cut }[]
 }
@@ -115,6 +124,7 @@ const PLACED = new Set<string>([
   "fault",
   "noteOps",
   "recalledNotes",
+  "generatedMedia",
 ])
 
 const namedText = (
@@ -294,6 +304,28 @@ const callViews = (rows: readonly FiledCallRow[], clip: Clip): CallView[] => {
   })
 }
 
+const mediaIn = (source: TreeSource, tree: Tree, node: RawNode): MediaView[] => {
+  const held = source.media(tree.conversation, node.id)
+  const out: MediaView[] = []
+  for (const m of mediaOf(node.json)) {
+    const row = held?.find((h) => h.hash === m.hash)
+    out.push({ ...m, held: held ? row !== undefined : null, bytes: row?.bytes ?? null })
+  }
+  for (const h of held ?? [])
+    if (!out.some((m) => m.hash === h.hash))
+      out.push({
+        kind: h.mime.split("/")[0],
+        from: h.text ? "its text" : "no record",
+        item: null,
+        label: null,
+        mime: h.mime,
+        hash: h.hash,
+        held: true,
+        bytes: h.bytes,
+      })
+  return out
+}
+
 export const detailOf = (source: TreeSource, tree: Tree, node: RawNode, facts: NodeFacts, clip: Clip): Detail => {
   const raw = node.json
   const input = inputOf(raw)
@@ -323,6 +355,7 @@ export const detailOf = (source: TreeSource, tree: Tree, node: RawNode, facts: N
     troubles: facts.troubles,
     systemPrompt: prompt ? namedText(source, clip, "system prompt", "", prompt, "") : null,
     notes: notesIn(source, raw, clip),
+    media: mediaIn(source, tree, node),
     calls: callViews(source.calls(tree.conversation, node.id), clip),
     fields: Object.keys(raw)
       .filter((key) => !PLACED.has(key))

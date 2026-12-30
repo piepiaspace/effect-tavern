@@ -10,6 +10,7 @@ import {
   type ExternalMcpProblemCode,
 } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { asksForTools, endpointKey, type Endpoint } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
+import { DEFAULT_EXTERNAL_TOOL_EXEC_MS } from "@effect-tavern/runtime/src/agent-core/budget.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
 import { MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
@@ -223,6 +224,11 @@ export const externalMcpRegistry = (
                   if (made.some((m) => m.hash === hash)) return
                   made.push(asset)
                   refs.push({ mediaRef: handled(lease, asset), kind: asset.kind, mimeType: asset.mime })
+                } catch (cause) {
+                  // its story may have gone while the bytes were written: nothing points at them, so nothing would ever
+                  // collect them
+                  if (!data.media.holds(hash)) await media.discard(hash)
+                  throw cause
                 } finally {
                   media.release([hash])
                 }
@@ -284,7 +290,7 @@ export const externalMcpRegistry = (
                     available()
                       ? m.callTool(
                           { tool: descriptor, arguments: input as Record<string, unknown> },
-                          { timeout: "120 seconds" },
+                          { timeout: DEFAULT_EXTERNAL_TOOL_EXEC_MS },
                         )
                       : Effect.succeed(undefined),
                   ).pipe(

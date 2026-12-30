@@ -19,6 +19,7 @@ interface Row {
   bytes: number
   tools: number
   failedTools: number
+  media: number
   troubles: { where: string; code: string | null; message: string }[]
   excerpt: string
 }
@@ -37,6 +38,7 @@ const rowOf = (tree: Tree, node: NodeFacts, depth: number): Row => ({
   bytes: node.bytes,
   tools: node.tools,
   failedTools: node.toolFailures,
+  media: node.media,
   troubles: node.troubles.map((t) => ({ where: t.where, code: t.code, message: t.message.slice(0, REASON) })),
   excerpt: node.excerpt,
 })
@@ -95,6 +97,7 @@ const line = (row: Row): string => {
     ...(row.isHead ? ["HEAD"] : []),
     ...(row.children > 1 ? [`fork ×${row.children}`] : []),
     ...(row.tools ? [`${row.tools} tools${row.failedTools ? ` (${row.failedTools} failed)` : ""}`] : []),
+    ...(row.media ? [`${row.media} media`] : []),
   ]
   const indent = "│ ".repeat(row.depth)
   const ill = row.troubles.map((t) => `  ${troubleLine({ ...t, detail: {} }, REASON)}`).join("")

@@ -58,11 +58,11 @@ export const TurnMedia = (props: { node: Node }) => {
   return (
     <Show when={audio().length || jobs().length}>
       <div class="turn-media">
-        <For each={audio()} keyed={(m) => m.hash}>
+        <For each={audio()} keyed={(m) => m.itemId}>
           {(m) => (
             <div class="turn-sound">
               <AudioLine src={m().url} label={m().label || agentName(m().agent)} />
-              <MakeAgain small node={props.node.id} agent={m().agent} item={m().hash} />
+              <MakeAgain small node={props.node.id} agent={m().agent} item={m().itemId} />
             </div>
           )}
         </For>

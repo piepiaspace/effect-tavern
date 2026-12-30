@@ -4,7 +4,7 @@ import { readSync, writeSync } from "node:fs"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "../../server/src/checkpoint.ts"
 import { upgrade } from "../../server/src/sqlite-schema.ts"
-import { asV47 } from "../../server/test/v34.ts"
+import { asV47, asV51 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
 /** The requests of v51, and of v52 after it: begin, setup, one read, one insert, everything moved, commit. */
@@ -27,6 +27,23 @@ const inner = { id: "inner", text: "心声" }
 const tide = { id: "tide", text: "潮位 {{state.tide}}" }
 const theaters = [inner, tide]
 const phased = [inner, { ...tide, inputPhase: "postState" }]
+/** A pack's theaters as v51 took them, reading what no pack has and written by a role none can name, and as v52 has them. */
+const packed = [
+  inner,
+  { ...tide, when: { all: [] }, agentRef: "guide" },
+  {
+    id: "pick",
+    text: "插图",
+    agentRef: "builtin:sweep",
+    schema: { type: "array", items: { type: "string", "x-catalog": "cg" } },
+  },
+]
+const unread = [
+  inner,
+  { id: "tide", text: "潮位 " },
+  { id: "pick", text: "插图", agentRef: "builtin:sweep", schema: { type: "array", items: { type: "string" } } },
+]
+const PICTURE = "f".repeat(64)
 const rows = (db: Database, sql: string) =>
   db
     .query<{ key: string; json: string }, []>(sql)
@@ -35,6 +52,10 @@ const rows = (db: Database, sql: string) =>
 
 /** v50 through v52 on a library with every shape the two steps move. Expects the bridge's own `modes`, emptied before it. */
 function checkV52(db: Database, modes: string[]) {
+  asV51(db)
+  db.query("insert into pack(id,name,json) values ('ink','Ink',?)").run(JSON.stringify({ theaters: packed }))
+  db.exec(`insert into media_blob(hash,ext,mime,byte_len,created_at) values ('${PICTURE}','png','image/png',4,1);
+    insert into node_media(story,node,hash) values (1,1,'${PICTURE}')`)
   const pin = checkpointObject({ id: "ferry", title: "Ferry", agents: [old], theaters })
   db.query("insert into card(id,title,json,updated) values ('ferry','Ferry',?,1)").run(
     JSON.stringify({ title: "Ferry", agents: [old], theaters }),
@@ -81,6 +102,10 @@ function checkV52(db: Database, modes: string[]) {
   assert.deepEqual(rows(db, "select id as key, json from card where id='ferry'"), [
     ["ferry", { title: "Ferry", agents: [now], theaters: phased }],
   ])
+  assert.deepEqual(rows(db, "select id as key, json from pack where id='ink'"), [["ink", { theaters: unread }]])
+  assert.deepEqual(db.query("select story,node,hash from legacy_node_media").values(), [[1, 1, PICTURE]])
+  assert.deepEqual(db.query("select count(*) from node_media").values(), [[0]])
+  assert.deepEqual(db.query("select distinct media_agents from story").values(), [[null]])
   const moved = checkpointObject({ id: "ferry", title: "Ferry", agents: [now], theaters: phased })
   assert.deepEqual(
     db

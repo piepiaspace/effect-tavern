@@ -23,6 +23,7 @@ const drawn = (hash: ObjectId): TimelineNode => ({
   media: {
     illustrations: [
       {
+        itemId: "lamp",
         agent: "companion:illustrator",
         hash,
         url: url(hash),
@@ -61,14 +62,14 @@ test("a read begun before a redraw and answered after it does not put the old pi
     return new Promise<Response>((resolve) => reads.push(() => resolve(Response.json(answer))))
   }) as typeof fetch
 
-  const job: Making = { node, agent: "companion:illustrator", item: OLD }
+  const job: Making = { node, agent: "companion:illustrator", item: "lamp" }
   registry.set(stories, listed([job]))
   registry.set(log, L.of({ nodes: [stands], head: node }))
   const unwatch = watchMaking()
   assert.deepEqual(registry.get(making), [job])
   registry.set(stories, listed([])) // called off: its node is read
   await until(() => reads.length === 1, "the node is read")
-  const again = makeMedia(story, node, "companion:illustrator", OLD)
+  const again = makeMedia(story, node, "companion:illustrator", "lamp")
   await until(() => reads.length === 2, "the redraw is read for what it made")
   reads[1]()
   await until(() => shown() === url(NEW), "the new picture is there")

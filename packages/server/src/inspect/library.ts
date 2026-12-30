@@ -38,6 +38,11 @@ const EDGES: { table: string; column: string; kind: string }[] = [
   { table: "card_draft_step", column: "hash", kind: "draft" },
 ]
 const NODE_EDGES = ["note_ref", "tool_ref", "attachment_ref"]
+/** What keeps a node's stored media (sqlite-media.ts), and whether its text alone names it. */
+const MEDIA_EDGES = [
+  { table: "node_media", text: 0 },
+  { table: "legacy_node_media", text: 1 },
+]
 /** What a library of today keeps its conversations in: one that lacks some is read without them, and says so. */
 const EXPECTED = ["story", "node", "call", "blob", "call_ref", "note_ref", "tool_ref", "attachment_ref"]
 
@@ -199,6 +204,23 @@ const readLibrary = (db: DatabaseSync, bytes: number): Opened => {
             c.id,
           ).map((r) => ({ node: num(r["node"]) ?? 0, row: filed(r) }))
         : [],
+    media: (c, node) => {
+      const edges = MEDIA_EDGES.filter(({ table }) => has(table, "story", "node", "hash")).map(
+        ({ table, text }) => `select hash, ${text} as text from ${table} where story = ?1 and node = ?2`,
+      )
+      if (c.id === null || !edges.length || !has("media_blob", "hash", "mime", "byte_len")) return undefined
+      return all(
+        `select b.hash, b.mime, b.byte_len as bytes, min(e.text) as text
+           from (${edges.join(" union all ")}) e join media_blob b on b.hash = e.hash group by b.hash order by b.hash`,
+        c.id,
+        node,
+      ).map((r) => ({
+        hash: str(r["hash"]) ?? "",
+        mime: str(r["mime"]) ?? "?",
+        bytes: num(r["bytes"]) ?? 0,
+        text: r["text"] === 1,
+      }))
+    },
     close: () => db.close(),
   }
 

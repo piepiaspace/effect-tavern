@@ -20,6 +20,7 @@ const view = (over: Partial<CardView>): CardView => ({
   id: CardId.make("t"),
   title: "t",
   origin: { via: "file" },
+  mediaAgents: [],
   greetings: [],
   guard: 0,
   lore: { entries: 0, layers: 0 },

@@ -5,7 +5,7 @@ import type { ExecutionPlan, FrozenPlan } from "./plan.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { Effect, type Schema } from "effect"
-import { DEFAULT_EXTERNAL_TOOL_EXEC_MS, DEFAULT_EXTERNAL_TOOL_IDLE_MS } from "./agent-core/budget.ts"
+import { DEFAULT_EXTERNAL_TOOL_EXEC_MS } from "./agent-core/budget.ts"
 import { untrustedForModel } from "./catalog/untrusted.ts"
 
 /** An outside tool as any agent loop calls it (lookup, a media companion, Tavern Author's chat): the player's grant is its
@@ -18,7 +18,6 @@ export const foreignLoopTool = (f: ForeignTool, lease: string): LoopTool =>
     ),
     inputSchema: f.tool.inputSchema,
     execMs: DEFAULT_EXTERNAL_TOOL_EXEC_MS,
-    idleMs: DEFAULT_EXTERNAL_TOOL_IDLE_MS,
     execute: (input, { onUpdate }) => {
       const work = Effect.suspend(() =>
         f.available && !f.available()

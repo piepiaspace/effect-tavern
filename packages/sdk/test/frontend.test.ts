@@ -414,6 +414,7 @@ test("earlier() prepends fetched turns even when an update delta flushes before 
     events: [],
     sources: [],
     illustrations: [],
+    audio: [],
   })
   const mkSnap = (ids: number[], rev: string): FrontendSnapshot =>
     projectFrontendSnapshot({

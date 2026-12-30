@@ -18,7 +18,7 @@ export interface ResolvedIllustration extends Presentation {
   readonly occurrence: number
   readonly label: string
   readonly url: string | undefined
-  readonly made?: { readonly agent: string; readonly hash: string } // a companion's: its dice has this one made again
+  readonly made?: { readonly agent: string; readonly itemId: string } // a companion's: its dice has this one made again
   readonly theaterId?: Theater["id"] // the 小剧场 that picked it, enabled: its dice asks it again
 }
 
@@ -148,12 +148,12 @@ export const resolveNodeIllustrations = (
       put({
         ...(ill.aspect !== undefined && { aspect: ill.aspect }),
         catalog: ill.agent,
-        id: ill.hash,
+        id: ill.itemId,
         afterParagraph: ill.afterParagraph,
         occurrence: 0,
         label: ill.label ?? "",
         url: ill.url,
-        made: { agent: ill.agent, hash: ill.hash },
+        made: { agent: ill.agent, itemId: ill.itemId },
       })
 
   return buckets.size ? buckets : emptyIllustrations

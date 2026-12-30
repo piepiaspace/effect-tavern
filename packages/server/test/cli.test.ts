@@ -159,6 +159,19 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
     assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
     assert.ok((await done("story", "--help")).includes("policy"))
+    // the roles that make media by themselves: none until said, the card's for every story that says none itself
+    const media = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
+    const [painter, voice] = ["companion:illustrator", "companion:voice"]
+    const at = ["story", "media", String(id)]
+    assert.deepEqual(await media(...at), { id, mediaAgents: [], from: "card" })
+    assert.deepEqual(await media("card", "media", "one", painter), { id: "one", mediaAgents: [painter] })
+    assert.deepEqual(await media(...at), { id, mediaAgents: [painter], from: "card" })
+    assert.deepEqual(await media(...at, "none"), { id, mediaAgents: [], from: "story" })
+    assert.equal(await done(...at, voice, painter), `Story ${id}\t${voice} ${painter}\tstory\n`)
+    assert.equal((await run([...at, "builtin:narrator"])).code, 1)
+    assert.deepEqual(await media(...at, "card"), { id, mediaAgents: [painter], from: "card" })
+    assert.equal(await done("card", "media", "one", "none"), "Card one\tnone\n")
+    assert.deepEqual(await media(...at), { id, mediaAgents: [], from: "card" })
     // The CLI edits one role at the revision it read. A stale reset cannot erase a newer edit.
     const narrator = "builtin:narrator"
     const agent = async (...args: string[]) => JSON.parse(await done("agent", ...args, "--json"))

@@ -490,6 +490,7 @@ const run = async () => {
         events: [],
         sources: [],
         illustrations: [],
+        audio: [],
       },
     })
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })

@@ -75,7 +75,7 @@ const replay = (c: Card, r: Rows) =>
   makeSession({ card: c, rows: () => r, model: () => model, store: { read: () => story, write: () => {} } })
 
 // a timeline less its revision, the holder's clock (each replay counts its own)
-const told = (s: ReturnType<typeof replay>) => ({ ...s.timeline(), revision: "" })
+const told = (s: ReturnType<typeof replay>) => ({ ...s.timeline(), revision: "", contentRevision: 0 })
 const base = { key: timelineKey(card, rows), timeline: told(replay(card, rows)) }
 
 it("the played story exercises what the timeline projects", () => {

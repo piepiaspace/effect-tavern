@@ -87,17 +87,16 @@ export type TheaterInputPhase = NonNullable<Theater["inputPhase"]>
  *  record is through, whatever its outcome, on the state it left. */
 export const theaterInputPhase = (t: Pick<Theater, "inputPhase">): TheaterInputPhase => t.inputPhase ?? "scene"
 
-type Composer = Pick<Theater, "id" | "surface" | "on">
 /** The composer theaters contending for the place above the input box, which is one slot: those that are on and that no
- *  view draws (`viewed`). The first holds it, the others are not in play. */
-export const composersFor = <T extends Composer>(theaters: readonly T[], viewed?: ReadonlySet<string>): readonly T[] =>
-  theaters.filter((t) => isComposerTheater(t) && t.on !== false && !viewed?.has(t.id))
-export const composerSlot = <T extends Composer>(theaters: readonly T[], viewed?: ReadonlySet<string>): T | undefined =>
-  composersFor(theaters, viewed)[0]
-
-/** The theaters a card's views declare they draw, mounted or not. */
-export const viewedTheaters = (views: readonly { readonly consumes?: readonly string[] }[] = []): ReadonlySet<string> =>
-  new Set(views.flatMap((v) => v.consumes ?? []))
+ *  view of the card declares it draws, mounted on a turn or not. The first holds it, the others are not in play. A
+ *  story's is decided once, where its layer is merged (layer.ts `Resolved.composerSlot`), and read there by all. */
+export const composersFor = <T extends Pick<Theater, "id" | "surface" | "on">>(
+  theaters: readonly T[],
+  views: readonly { readonly consumes?: readonly string[] }[] = [],
+): readonly T[] => {
+  const viewed = new Set(views.flatMap((v) => v.consumes ?? []))
+  return theaters.filter((t) => isComposerTheater(t) && t.on !== false && !viewed.has(t.id))
+}
 
 const theaterSchemaCaches = new WeakMap<
   Theater,
@@ -149,8 +148,10 @@ export const renderTheater = (value: unknown): string => {
   return typeof value === "string" ? value : JSON.stringify(value)
 }
 
-/** Expands state placeholders in a theater's prompt text. */
-export const theaterAsk = (theater: Theater, stateContext: State): string => expandState(theater.text, stateContext)
+/** A theater's prompt text with its state placeholders filled. One written in the `scene` phase is given no state, by
+ *  any road: its text goes as it stands. */
+export const theaterAsk = (theater: Theater, stateContext: State): string =>
+  theaterInputPhase(theater) === "scene" ? theater.text : expandState(theater.text, stateContext)
 
 /** Finds the first `x-catalog` reference in a theater's JSON Schema (used by media.ts for illustrations/bgm). */
 export const catalogOfTheater = (theater: Pick<Theater, "schema">): string | undefined => {

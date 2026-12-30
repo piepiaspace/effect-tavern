@@ -846,6 +846,7 @@ const turnMediaHost = async (): Promise<FixtureHost> => {
       works: { media: { model: { provider, model: listed.id } } },
       externalMcp: [{ serverId: ExternalMcpId.make("studio"), tools: [name] }],
     })
+  lib.locals.write(card!.id, { mediaAgents: ["companion:illustrator", "companion:voice"] })
   const story = lib.stories.create(card!.id)
   await Effect.runPromise(Stream.runDrain(lib.submit(story, { kind: "greet" })))
   return {

@@ -5,11 +5,11 @@ import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
 import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
-import type { CardRow, CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { author } from "./author.ts"
 import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
-import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
+import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
@@ -36,15 +36,16 @@ import { readHttpsBytes } from "./remote.ts"
 import { bytesSource } from "./read-source-https.ts"
 import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused, shelf } from "./shelf.ts"
-import type { Activity } from "@effect-tavern/runtime/src/library.ts"
 import { Busy } from "@effect-tavern/runtime/src/run-gate.ts"
 import { makeTurn, type Out, type Turn } from "@effect-tavern/runtime/src/story-turn.ts"
 import { revisionClocks } from "./revisions.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
+import { activities } from "./library-activity.ts"
 import { connections } from "./library-connections.ts"
 import { projectStoryEvents, type PublicError, type PublicEvent } from "./library-events.ts"
 import { exporter } from "./library-export.ts"
 import { storageLibrary } from "./library-storage.ts"
+import { toggles } from "./library-toggles.ts"
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
@@ -108,6 +109,10 @@ export const library = ({
       cards.trim()
     },
   })
+  /** A card's pipeline or its mounted roles changed: what runs in the background of a story of it may no longer. */
+  const policyChanged = (card: CardId) => {
+    for (const s of sessions.values()) if (s.card === card) s.turn.policyChanged()
+  }
   const cards = shelf(data, {
     removing: (card) => {
       for (const [id, s] of sessions.entries()) {
@@ -116,10 +121,7 @@ export const library = ({
         sessions.delete(id)
       }
     },
-    // a card's pipeline may have closed a dream in flight on a story of it
-    updated: (card) => {
-      for (const s of sessions.values()) if (s.card === card) s.turn.policyChanged()
-    },
+    updated: policyChanged,
     live: (card) => liveCards.has(card),
     media: pool,
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
@@ -134,54 +136,6 @@ export const library = ({
     if (storedOnly(id) && !data.personas.get(id)) throw new InvalidRequest({ message: "Invalid persona ID" })
   }
   const decodeShelf = Schema.decodeUnknownSync(LocalMetadataPayload)
-  type Toggle = { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean }
-  /** One item of a card or a pack on or off, through the card gate for a card; the owner as it now stands, also when
-   *  the item already was as asked. */
-  function toggle(kind: "card", id: string, change: Toggle): { ok: true; card: CardRow }
-  function toggle(kind: "pack", id: string, change: Toggle): { ok: true; pack: Layer }
-  function toggle(
-    kind: "card" | "pack",
-    id: string,
-    change: Toggle,
-  ): { ok: true; card: CardRow } | { ok: true; pack: Layer }
-  function toggle(
-    kind: "card" | "pack",
-    id: string,
-    change: Toggle,
-  ): { ok: true; card: CardRow } | { ok: true; pack: Layer } {
-    // the wire still names a theater toggle `products` (api.ts TogglePayload)
-    const key =
-      change.kind === "products" ? "theaters" : kind === "card" && change.kind === "entries" ? "lore" : change.kind
-    const update = <O extends Card | Layer>(owner: O) => {
-      const source: Partial<
-        Record<typeof key, readonly { id: string; tag?: string; on?: boolean; enabled?: boolean }[]>
-      > = owner
-      const items = source[key]
-      const target = items?.find((item) => item.id === change.id)
-      if (!target || !items) throw new InvalidRequest({ message: `no ${key} item ${change.id}` })
-      const flag = key === "theaters" ? "on" : "enabled"
-      const exclusiveTag = kind === "pack" && key === "entries" && change.enabled ? target.tag : undefined
-      let dirty = false
-      const next = items.map((item) => {
-        if (item === target) {
-          if ((item[flag] ?? true) === change.enabled) return item
-          dirty = true
-          return { ...item, [flag]: change.enabled }
-        }
-        if (exclusiveTag && item.tag === exclusiveTag && item.enabled !== false) {
-          dirty = true
-          return { ...item, enabled: false }
-        }
-        return item
-      })
-      return dirty ? { ...owner, [key]: next } : owner
-    }
-    if (kind === "card") return { ok: true, card: cards.edit(CardId.make(id), update) }
-    return data.packs.edit([id], false, ([pack]) => {
-      const changed = update(pack)
-      return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
-    })
-  }
   /** A story's plan and window at its head (session.ts `standing`), its budget from the same view. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window" | "pipeline"> =>
     session(story.id, story).standing(rows, story.policy ?? undefined, conn.budgetIn(r.budget))
@@ -199,6 +153,7 @@ export const library = ({
       origin: r.card!.origin,
       ...(r.assets && { assets: r.assets }),
       local,
+      mediaAgents: r.story?.mediaAgents ?? local.mediaAgents ?? [],
       pack: rows.pack?.id ?? null,
       persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
@@ -244,6 +199,7 @@ export const library = ({
       mediaTools: (agent) =>
         externalMcp.forRole(() => conn.externalGrants(agent, "media", agents()), { story: () => id }),
       storyPolicy: () => readStory().policy,
+      storyMediaAgents: () => readStory().mediaAgents,
       execution: conn.execution,
       revision: clocks.of(id),
       sessionId: upstream,
@@ -266,7 +222,7 @@ export const library = ({
     return opened
   }
   const session = (id: StoryId, pre?: StoryHead): Session => open(id, pre).session
-  const activity = (id: StoryId): Activity => sessions.peek(id)?.turn.activity ?? { busy: null }
+  const activity = activities(data, (id) => sessions.peek(id)?.turn, clocks)
   // Capture the session which produced the stream, even when its card is replaced before consumption.
   const events = (
     story: StoryId,
@@ -347,17 +303,18 @@ export const library = ({
       write: (card: CardId, value: unknown) => {
         const fields = readInput(decodeShelf, value)
         checkPersonaReference(fields.persona)
-        return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
-          "tags",
-          "persona",
-        ])
+        const { tags, persona, mediaAgents: roles } = fields
+        const next = { persona, tags: tags?.length ? tags : undefined, mediaAgents: roles?.length ? roles : undefined }
+        const local = data.locals.edit(card, next, ["tags", "persona", ...(roles ? (["mediaAgents"] as const) : [])])
+        if (roles) policyChanged(card)
+        return local
       },
       names: (card: CardId, names: NonNullable<Local["names"]>) => {
         const { user: _user, ...bindings } = names
         return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
       },
     },
-    toggle,
+    toggle: toggles(data, cards),
     calls: (id: StoryId) => data.calls(id),
     stories: {
       /** A row: its card, the player's title or none (the client prints "New story"), the star, the turns and the last
@@ -366,13 +323,13 @@ export const library = ({
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] => data.stories.list(card).map((s) => ({ ...s, ...activity(s.id) })),
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack and the stage policy (whole; null clears; closing dream ends one in flight).
+       *  `follow`: card/default), pack, the stage policy and the roles that make its media (whole; null, the card's).
        *  Checked whole, written in one batch, returning the row off its head. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
         const story = data.stories.patch(id, next, storedOnly(change.persona))
         if (!story) throw new NoStory({ id })
-        if (change.policy !== undefined) sessions.peek(id)?.turn.policyChanged()
+        if (change.policy !== undefined || change.mediaAgents !== undefined) sessions.peek(id)?.turn.policyChanged()
         clocks.patched(id, change)
         return { ...story, ...activity(id) }
       },

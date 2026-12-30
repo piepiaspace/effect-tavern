@@ -21,7 +21,7 @@ import {
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
-import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -90,6 +90,11 @@ export interface CliHost {
   wearName(story: StoryId, user: string): Promise<void>
   /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
   setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
+  /** The roles that make a story's media by themselves after a turn (`null`: the card's). */
+  setStoryMedia(id: StoryId, roles: readonly string[] | null): Promise<StoryRow>
+  /** The player's own row on a card, and the roles it has make media in every story of it that says none itself. */
+  local(card: string): Promise<Local>
+  setCardMedia(card: string, roles: readonly string[]): Promise<Local>
   /** The writing pack a story uses (`null`: none). */
   setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
@@ -291,6 +296,15 @@ export const host = (wire: Wire): CliHost => {
     },
     setPolicy: async (id, policy) =>
       (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { policy } }))).story,
+    setStoryMedia: async (id, mediaAgents) =>
+      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { mediaAgents } }))).story,
+    local: (card) => runApi(api.cards.local({ params: { id: card } })),
+    setCardMedia: async (card, mediaAgents) => {
+      // the route writes the row's own fields whole: the player's tags and persona go back as they are
+      const { tags, persona } = await runApi(api.cards.local({ params: { id: card } }))
+      const payload = { mediaAgents, ...(tags && { tags }), ...(persona !== undefined && { persona }) }
+      return runApi(api.cards.setLocal({ params: { id: card }, payload }))
+    },
     setPack: async (id, pack) =>
       (
         await runApi(
@@ -306,7 +320,7 @@ export const host = (wire: Wire): CliHost => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },
     export: async (id, format) => (await rawRequest(`/stories/${id}/export.${format}`)).text(),
-    timeline: (id) => runApi(api.story.nodes({ headers: storyHeader(id) })),
+    timeline: (id) => runApi(api.story.nodes({ headers: storyHeader(id), query: {} })),
     context: (id, node) =>
       runApi(api.story.context({ headers: storyHeader(id), query: { node: String(node ?? "root") } })),
     detail: (id, node) => runApi(api.story.nodeDetail({ headers: storyHeader(id), params: { id: String(node) } })),

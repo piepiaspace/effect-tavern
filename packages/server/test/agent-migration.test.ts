@@ -3,7 +3,9 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
-import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { decodeStoredLayer } from "@effect-tavern/runtime/src/layer.ts"
+import { normalizedAsset } from "@effect-tavern/runtime/src/storage.ts"
 import { validateTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
 import { open } from "../src/data.ts"
@@ -12,7 +14,7 @@ import { unreachable } from "../src/sqlite-queries.ts"
 import { latest, upgrade } from "../src/sqlite-schema.ts"
 import { wired, withTempDir } from "./helpers.ts"
 import { asked } from "./inspect-files.ts"
-import { asV47 } from "./v34.ts"
+import { asV47, asV51 } from "./v34.ts"
 
 const pair = (model: string) => ({ provider: "p", model })
 /** What v51 makes of a role's own settings: the same on each of these works. */
@@ -235,6 +237,7 @@ test("v49 strips role permission, required pack overrides (workshop/external), a
   const db = new Database(":memory:")
   try {
     upgrade(db, 0)
+    asV51(db)
     db.exec("pragma user_version = 48")
     db.query("insert into agent_role(card,role,json) values ('',?,?)").run(
       "builtin:author",
@@ -280,6 +283,7 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
     const db = new Database(file, { create: true })
     db.exec("pragma foreign_keys=on")
     upgrade(db, 0)
+    asV51(db)
     const product = {
       prompt: {
         parts: [
@@ -383,6 +387,7 @@ test("v52 says postState on theaters that read the state, in every copy of a car
     const db = new Database(file, { create: true })
     db.exec("pragma foreign_keys=on")
     upgrade(db, 0)
+    asV51(db)
     const quiet = { id: "inner", text: "心声，{{user}} 不知。" }
     const pick = { type: "object", properties: { id: { type: "string", "x-catalog": "cg" } }, required: ["id"] }
     const reading = [
@@ -442,6 +447,69 @@ test("v52 says postState on theaters that read the state, in every copy of a car
       for (const t of theaters) assert.doesNotThrow(() => validateTheater(t))
       assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
       assert.deepEqual(raw.query(`select hash from blob where ${unreachable}`).all(), [])
+    } finally {
+      raw.close()
+      data.close()
+    }
+  }))
+
+test("v52 leaves a pack's theaters what a pack can hold, in every copy, and keeps what older turns show by their text", () =>
+  withTempDir("pack-theater-v51-", async (dir) => {
+    const file = join(dir, "library.db")
+    const db = new Database(file, { create: true })
+    db.exec("pragma foreign_keys=on")
+    upgrade(db, 0)
+    asV51(db)
+    const ink = PackId.make("ink")
+    const inner = { id: "inner", text: "心声，{{user}} 不知。" }
+    const pick = { type: "string", "x-catalog": "cg" }
+    const reading = [
+      { id: "late", text: "夜话", when: { all: [] }, agentRef: "guide" },
+      { id: "cg", text: "插图", agentRef: "builtin:sweep", schema: { type: "array", items: pick } },
+      { id: "tide", text: "潮位 {{ state.tide }}，泊在 {{/boat/moor}}。", agentRef: "builtin:narrator" },
+    ]
+    const clean = [
+      { id: "late", text: "夜话" },
+      { id: "cg", text: "插图", agentRef: "builtin:sweep", schema: { type: "array", items: { type: "string" } } },
+      { id: "tide", text: "潮位 ，泊在 。" },
+    ]
+    const book = (name: string, old: boolean) => ({ id: ink, name, theaters: [inner, ...(old ? reading : clean)] })
+    const kept = (value: object) => checkpointObject(normalizedAsset("pack", value))
+    const [pin, edit] = ["墨", "新墨"].map((name) => blob(db, kept(book(name, true))))
+    db.query("insert into pack(id,name,json) values (?,'墨',?)").run(ink, JSON.stringify(book("墨", true)))
+    const picture = "f".repeat(64)
+    db.exec(`
+      insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values('ink-pin','pack','ink',1,'${pin}',1);
+      insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,created_at)
+        values('edit','packs.put','s','pack','ink','${edit}','${pin}','chat',1);
+      insert into story(id,card,updated) values(1,'ferry',1);
+      insert into node(story,id,json) values(1,0,'{"reply":[{"type":"text","text":"![](/__media/${picture}.png)"}]}');
+      insert into media_blob(hash,ext,mime,byte_len,created_at) values('${picture}','png','image/png',4,1);
+      insert into node_media(story,node,hash) values(1,0,'${picture}');`)
+    db.close()
+
+    const data = open(file)
+    const raw = new Database(file)
+    try {
+      assert.equal(raw.query("pragma user_version").values()[0][0], latest)
+      const stored = JSON.parse(raw.query("select json from pack where id='ink'").values()[0][0] as string)
+      assert.deepEqual(stored, book("墨", false))
+      assert.doesNotThrow(() => decodeStoredLayer(stored))
+      const [now, next] = ["墨", "新墨"].map((name) => kept(book(name, false)).hash)
+      assert.deepEqual(raw.query("select hash from anchor where id='ink-pin'").values(), [[now]])
+      assert.deepEqual(raw.query("select before_hash,after_hash from mutation_receipt").values(), [[next, now]])
+      for (const old of [pin, edit]) assert.equal(data.writes.blob(old), undefined)
+      const lib = library({ data })
+      assert.equal(lib.checkpoints.get("pack", ink).standing.status, "clean")
+
+      assert.deepEqual(raw.query("select story,node,hash from legacy_node_media").values(), [[1, 0, picture]])
+      assert.deepEqual(raw.query("select * from node_media").values(), [])
+      const story = StoryId.make(1)
+      assert.equal(data.stories.list(undefined, story)[0].mediaAgents, null)
+      assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
+      assert.deepEqual(raw.query(`select hash from blob where ${unreachable}`).all(), [])
+      data.stories.del(story)
+      assert.deepEqual(raw.query("select hash from media_blob").values(), [])
     } finally {
       raw.close()
       data.close()

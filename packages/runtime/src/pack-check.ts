@@ -1,17 +1,10 @@
 // Pure static validation for writing packs (`Layer`), mirroring `author.ts` `checkValue` for cards.
 // `decodeLayer` and `resolveWithTrace` are fail-fast or silent-drop to protect live sessions; this collector reports
 // every schema, palette, entry, product, name, and unfilled-hole diagnostic in one pass.
+import { packTheaterProblem } from "./pack-theater.ts"
 import { Schema } from "effect"
 import { PackId } from "./ids.ts"
-import {
-  entryProblem,
-  entryTexts,
-  Layer,
-  nameProblem,
-  packIdCollections,
-  packTheaterProblem,
-  paletteIssues,
-} from "./layer.ts"
+import { entryProblem, entryTexts, Layer, nameProblem, packIdCollections, paletteIssues } from "./layer.ts"
 import { schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { assetIdIssues, checkContextPolicies } from "./lore.ts"
 import { isManagedName, unfilled } from "./names.ts"

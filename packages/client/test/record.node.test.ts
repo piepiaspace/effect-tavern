@@ -193,40 +193,39 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     { id: ProductId.make("inner"), label: "人物心声", on: false },
     { id: ProductId.make("diary"), label: "日记", on: true, trigger: "demand" as const },
   ]
-  assert.deepEqual(demandable(declaredTheaters, { theater: {} }), [{ value: "diary", label: "日记" }])
-  assert.deepEqual(demandable(declaredTheaters, { theater: { diary: "written" } }), [])
-  assert.deepEqual(
-    demandable(declaredTheaters, { theater: { next: ["旧选项"] } }, undefined, undefined, undefined, true),
-    [
-      { value: ProductId.make("next"), label: "行动选项" },
-      { value: ProductId.make("diary"), label: "日记" },
-    ],
-  )
-  assert.deepEqual(
-    demandable(declaredTheaters, { theater: {} }, undefined, undefined, new Set([ProductId.make("next")])),
-    [
-      { value: ProductId.make("next"), label: "行动选项" },
-      { value: ProductId.make("diary"), label: "日记" },
-    ],
-  )
+  const offer = { theaters: declaredTheaters, composerSlot: ProductId.make("next") }
+  assert.deepEqual(demandable(offer, { theater: {} }), [{ value: "diary", label: "日记" }])
+  assert.deepEqual(demandable(offer, { theater: { diary: "written" } }), [])
+  assert.deepEqual(demandable(offer, { theater: { next: ["旧选项"] } }, undefined, undefined, undefined, true), [
+    { value: ProductId.make("next"), label: "行动选项" },
+    { value: ProductId.make("diary"), label: "日记" },
+  ])
+  assert.deepEqual(demandable(offer, { theater: {} }, undefined, undefined, new Set([ProductId.make("next")])), [
+    { value: ProductId.make("next"), label: "行动选项" },
+    { value: ProductId.make("diary"), label: "日记" },
+  ])
   // a composer list is offered above the input box, whatever its id; a 小剧场 list is not
-  assert.deepEqual(suggestions(declaredTheaters, { theater: { next: ["走", "留"], diary: "written", inner: ["x"] } }), [
+  assert.deepEqual(suggestions(offer, { theater: { next: ["走", "留"], diary: "written", inner: ["x"] } }), [
     "走",
     "留",
   ])
   assert.deepEqual(suggestions(undefined, { theater: { next: ["走"] } }), [])
-  // two on at once are one slot: the first one's list alone, and it alone can be asked again there
+  // two on at once are one slot, the one the layer names: its list alone, and it alone can be asked again there
   const [next, ...others] = declaredTheaters
   const moves = { ...next, id: ProductId.make("moves"), label: "招式" }
+  const two = (composerSlot?: ProductId) => ({
+    theaters: [moves, next, ...others],
+    ...(composerSlot && { composerSlot }),
+  })
   const node = { theater: { next: ["走"], moves: ["拔剑"] } }
-  assert.deepEqual(suggestions([moves, next], node), ["拔剑"])
-  assert.deepEqual(suggestions([{ ...moves, on: false }, next], node), ["走"])
-  assert.deepEqual(suggestions([moves, next], node, new Set([moves.id])), ["走"])
-  assert.deepEqual(suggestions([moves, next], { theater: { next: ["走"] } }), [])
-  const asked = (consumed?: ReadonlySet<string>) =>
-    demandable([moves, next, ...others], { theater: {} }, undefined, undefined, consumed, true).map((o) => o.value)
-  assert.deepEqual(asked(), ["moves", "diary"])
-  assert.deepEqual(asked(new Set([moves.id])), ["moves", "next", "diary"])
+  assert.deepEqual(suggestions(two(moves.id), node), ["拔剑"])
+  assert.deepEqual(suggestions(two(next.id), node), ["走"])
+  assert.deepEqual(suggestions(two(moves.id), { theater: { next: ["走"] } }), [])
+  assert.deepEqual(suggestions(two(), node), [])
+  const asked = (slot: ProductId, consumed?: ReadonlySet<string>) =>
+    demandable(two(slot), { theater: {} }, undefined, undefined, consumed, true).map((o) => o.value)
+  assert.deepEqual(asked(moves.id), ["moves", "diary"])
+  assert.deepEqual(asked(next.id, new Set([moves.id])), ["moves", "next", "diary"])
 })
 
 test("a data reading carries nested object and item annotations into its renderer", () => {

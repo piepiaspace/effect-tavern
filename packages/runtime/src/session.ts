@@ -24,7 +24,7 @@ import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
 import { effectiveResidency } from "./frontend/schema.ts"
 import type { MessageTrace, OmittedItem, WireErrorInfo, WrapTrace } from "./trace.ts"
-import type { Theater } from "./theater.ts"
+import type { Theater, TheaterInputPhase } from "./theater.ts"
 import { actsFor } from "./session-act.ts"
 import { timelineOf } from "./session-timeline.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
@@ -43,7 +43,7 @@ import { BUILTIN_AGENTS, cardAgents, resolveAgents } from "./agents/index.ts"
 import { defaultAgents, type ResolvedAgents } from "./story-agents.ts"
 import type { StageExecution } from "./plan.ts"
 import { pipelineFor } from "./pipeline/run.ts"
-import type { MediaAsk } from "./pipeline/stages/media.ts"
+import type { MediaAsk, MediaMaking } from "./pipeline/stages/media.ts"
 import { storyLog } from "./pipeline/story.ts"
 
 export type Turn = TurnOf
@@ -148,8 +148,12 @@ export type Filed<C extends FiledCall = Call> = {
  *  left `pending` into `failed` before any action (pipeline/story.ts), sound only because no other holder can be
  *  running that turn. A store shared by live holders would need a lease per pending node instead. */
 export type Store = Log.Store<Turn, Filed>
-/** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
-export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { from: string }
+/** A product as a call asked for it: what its answer is called, how it is drawn, whose it is (layer.ts `From`) and the
+ *  phase it was written in (absent on calls stored before it). */
+export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & {
+  from: string
+  inputPhase?: TheaterInputPhase
+}
 export type TheaterMode = "auto" | "demand"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export { Rejected } from "./rejected.ts"
@@ -183,6 +187,7 @@ export const makeSession = ({
   external,
   mediaTools,
   storyPolicy,
+  storyMediaAgents,
   agents,
   cardId,
   execution,
@@ -218,6 +223,9 @@ export const makeSession = ({
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
+  /** The roles the player has make media by themselves in this story, read as the policy is; none said (null, absent),
+   *  the player's own on the card (layer.ts `Local.mediaAgents`). */
+  storyMediaAgents?: () => readonly string[] | null | undefined
   execution?: () => StageExecution
   revision?: RevisionClock
   sessionId?: string
@@ -230,6 +238,7 @@ export const makeSession = ({
   const { held, chain, turnOf } = story
   const core = makeTurnMemoCore()
   const routes = routesOf({ model: modelFor, route })
+  const mediaMounts = () => storyMediaAgents?.() ?? rows().local?.mediaAgents ?? []
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
@@ -260,6 +269,7 @@ export const makeSession = ({
       {
         external,
         mediaTools,
+        mediaMounts,
         evidence: contextPort,
         runCodeModeEffect,
         story: storyPolicy,
@@ -354,18 +364,22 @@ export const makeSession = ({
       const S = now()
       return S.toTimeline(S.derived.at(chain(id)).node(false))
     },
-    /** Every node, and where the story stands: its head, its revision, whether it is empty (api.ts `TimelineSnapshot`). */
-    timeline: (): TimelineSnapshot => {
+    /** Every node, and where the story stands: its head, its revision, whether it is empty (api.ts `TimelineSnapshot`).
+     *  With `since`, only the nodes the background has written after it (revision.ts `content`), where that can be told. */
+    timeline: (since?: number): TimelineSnapshot => {
       const S = now()
+      const written = since === undefined ? undefined : story.content.since(since)
       return {
-        nodes: S.timelineNodes(),
+        nodes: S.timelineNodes(written?.filter((id) => held.log.nodes.has(id))),
         head: held.log.head,
         next: held.log.next,
         empty: S.emptyStory(),
         revision: story.revision(),
+        contentRevision: story.content.now(),
       }
     },
     revision: story.revision, // the revision the story stands at (revision.ts)
+    contentRevision: story.content.now, // how far the background's own writes have got (revision.ts `content`)
     timelineTag: story.tag, // what a stored copy of `timeline` is good for
     detail: (id: NodeId) => {
       const S = now()
@@ -428,13 +442,14 @@ export const makeSession = ({
     planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
-    /** The companions that make media for a turn, each by its role id: the ones that ship and the card's own. */
-    mediaAgents: (): readonly string[] => now().mediaAgents(),
+    /** The roles that make a turn's media by themselves: those the player mounted that can make any. */
+    mediaMounted: (): readonly string[] => now().mediaMounted(),
     /** Whom an ask for a node's media is for (pipeline/stages/media.ts). */
     mediaAsked: (id: NodeId, agent?: string, item?: string): readonly string[] => now().mediaAsked(id, agent, item),
     /** What one of them makes of a landed node (pipeline/stages/media.ts); none when it has nothing to run on there. One
      *  the player asks for is refused with the reason instead. */
-    prepareMedia: (id: NodeId, agent: string, ask?: MediaAsk): Events | undefined => now().prepareMedia(id, agent, ask),
+    prepareMedia: (id: NodeId, agent: string, ask?: MediaAsk): MediaMaking | undefined =>
+      now().prepareMedia(id, agent, ask),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
     /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */

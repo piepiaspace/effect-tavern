@@ -28,6 +28,8 @@ interface Shape {
   pending: number
   tools: number
   failedTools: number
+  /** Pictures and sounds its nodes' records name. */
+  media: number
   /** Hashes its nodes name that the file has no text for. */
   missingTexts: number
   notes: string[]
@@ -63,6 +65,7 @@ const shapeOf = (tree: Tree, missingTexts: number): Shape => {
     pending: 0,
     tools: 0,
     failedTools: 0,
+    media: 0,
     missingTexts,
     notes: tree.notes,
   }
@@ -73,6 +76,7 @@ const shapeOf = (tree: Tree, missingTexts: number): Shape => {
     shape.bytes += node.bytes
     shape.tools += node.tools
     shape.failedTools += node.toolFailures
+    shape.media += node.media
     if (node.status === "failed") shape.failed++
     else if (node.troubles.length) shape.failedStages++
     if (node.status === "truncated") shape.truncated++
@@ -95,7 +99,7 @@ const shapeLines = (c: Conversation, s: Shape): string[] => {
   ]
   return [
     named(c),
-    `  ${s.nodes} nodes, ${s.branches} branches, ${s.forks} forks, ${s.roots} roots · head ${s.head === null ? "none" : `#${s.head}`}, ${s.depth} nodes deep, ${s.turns} turns · ${size(s.bytes)}`,
+    `  ${s.nodes} nodes, ${s.branches} branches, ${s.forks} forks, ${s.roots} roots · head ${s.head === null ? "none" : `#${s.head}`}, ${s.depth} nodes deep, ${s.turns} turns · ${size(s.bytes)}${s.media ? ` · ${s.media} media` : ""}`,
     ...(ill.length ? [`  ✗ ${ill.join(", ")}`] : []),
     ...s.notes.map((n) => `  ! ${n}`),
   ]

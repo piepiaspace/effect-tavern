@@ -14,6 +14,7 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { openSqlite } from "../src/sqlite.ts"
 import { withServer } from "./helpers.ts"
+import { asV51 } from "./v34.ts"
 
 const tables = (db: Database) =>
   db
@@ -70,6 +71,7 @@ type Legacy = PresetPapers & { typography?: Partial<Omit<AppearancePrefs, "prese
 const upgraded = (...themes: Legacy[]) => {
   const db = new Database(":memory:")
   upgrade(db, 0)
+  asV51(db)
   db.exec(`drop table appearance;
     create table theme (id text primary key, name text not null, json text not null);
     create table theme_default (id integer primary key check (id = 1), theme text not null);`)

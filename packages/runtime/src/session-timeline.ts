@@ -104,10 +104,10 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
 
   const toTimeline = (n: Node): TimelineNode => projector().project(n.turn, n)
 
-  /** Single-pass topological O(N) projection of every node in the log. */
-  const timelineNodes = (): TimelineNode[] => {
+  /** Single-pass topological O(N) projection of every node in the log, or of the ones named. */
+  const timelineNodes = (ids?: readonly NodeId[]): TimelineNode[] => {
     const p = projector()
-    const turns = [...p.nodes.values()]
+    const turns = ids ? ids.map((id) => p.nodes.get(id)!) : [...p.nodes.values()]
     let sorted = true
     for (let i = 1; i < turns.length; i++) {
       if (turns[i].id < turns[i - 1].id) {

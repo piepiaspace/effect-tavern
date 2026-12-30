@@ -267,17 +267,32 @@ interface CommittedTurn {
   readonly events: readonly string[];
   /** Its facts by source, in the order its state folds them; writes to hidden fields left out. */
   readonly sources: readonly SourceView[];
-  /** The pictures its theaters and media companions placed in its prose, in order: each after paragraph \`afterParagraph\` (1 the first;
-   *  paragraphs are what blank lines part), drawn where the reader draws them. */
+  /** The pictures its theaters and media companions placed in its prose, in order: each after paragraph
+   *  \`afterParagraph\`, drawn where the reader draws them. Paragraph 1 is the first. Blank lines part paragraphs, and
+   *  within plain prose so does each line break; a fenced block, a list, a quote or a table is one, its lines together. */
   readonly illustrations: readonly TurnIllustration[];
+  /** The sounds its media companions made for it, in order. */
+  readonly audio: readonly TurnAudio[];
   readonly over?: "passage" | "rule";
 }
 
-interface TurnIllustration extends ResolvedMediaItem {
-  /** The catalog it was picked from; one a media companion made has that role's id here, and an id of its own. */
-  readonly catalog: string;
-  readonly afterParagraph: number;
+/** Something a media companion made for a turn. */
+interface TurnAudio {
+  /** Its place on the turn: the same when it is made again. */
+  readonly itemId: string;
+  /** The role that made it. */
+  readonly agent: string;
+  /** Its bytes: two items may hold the same. */
+  readonly hash: string;
+  readonly label: string;
+  /** Its address for this page. */
+  readonly src?: string;
 }
+
+/** A picture in a turn's prose: an item a theater picked from one of the card's catalogs, or one a media companion made. */
+type TurnIllustration =
+  | (ResolvedMediaItem & { readonly kind: "catalog"; readonly catalog: string; readonly afterParagraph: number })
+  | (TurnAudio & { readonly kind: "generated"; readonly afterParagraph: number; readonly aspect?: string });
 
 /** The run in flight that writes a turn, apart from the line: where its turn will stand and what it has so far. A turn
  *  written again under an old parent (a swipe, a reword, an edit of an earlier turn) has that parent and that floor. */

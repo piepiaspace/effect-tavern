@@ -44,6 +44,9 @@ export interface LeasedMediaCas extends MediaCas {
   acquire(hash: ObjectId): Promise<void>
   /** Release leases acquired for an install once Phase 2 commits or aborts. */
   release(hashes: Iterable<ObjectId>): void
+  /** Takes back a `put` whose pointer never landed, by the holder of its lease and before releasing it. Left to the
+   *  others where another put of the same bytes is in flight: the last to fail takes them back. */
+  discard(hash: ObjectId): Promise<void>
 }
 
 /** Wraps a `MediaCas` with in-flight hash leases so a concurrent card removal / pin GC (`deleteMany`) never unlinks a
@@ -51,6 +54,20 @@ export interface LeasedMediaCas extends MediaCas {
 export const leasedMediaCas = (inner: MediaCas): LeasedMediaCas => {
   const leases = new Map<ObjectId, number>()
   const pendingDeletes = new Map<ObjectId, Promise<void>>()
+  const remove = async (hashes: readonly ObjectId[]) => {
+    if (!hashes.length) return
+    let done!: () => void
+    const p = new Promise<void>((r) => {
+      done = r
+    })
+    for (const h of hashes) pendingDeletes.set(h, p)
+    try {
+      await inner.deleteMany(hashes)
+    } finally {
+      for (const h of hashes) if (pendingDeletes.get(h) === p) pendingDeletes.delete(h)
+      done()
+    }
+  }
   return {
     has: (hash) => inner.has(hash),
     put: (hash, bytes) => inner.put(hash, bytes),
@@ -67,20 +84,9 @@ export const leasedMediaCas = (inner: MediaCas): LeasedMediaCas => {
         else leases.delete(h)
       }
     },
-    deleteMany: async (hashes) => {
-      const toDelete = hashes.filter((h) => !leases.has(h))
-      if (!toDelete.length) return
-      let done!: () => void
-      const p = new Promise<void>((r) => {
-        done = r
-      })
-      for (const h of toDelete) pendingDeletes.set(h, p)
-      try {
-        await inner.deleteMany(toDelete)
-      } finally {
-        for (const h of toDelete) if (pendingDeletes.get(h) === p) pendingDeletes.delete(h)
-        done()
-      }
+    deleteMany: (hashes) => remove(hashes.filter((h) => !leases.has(h))),
+    discard: async (hash) => {
+      if (leases.get(hash) === 1) await remove([hash])
     },
   }
 }

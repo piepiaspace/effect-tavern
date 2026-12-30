@@ -455,7 +455,12 @@ test("the prompt compiler explains each silent stage without a model", () => {
   const card = { ...chat, lore: [] }
   skipped({ stage: "lookup", input: { card, input: { text: "" } } }, /no player line/)
   skipped({ stage: "lookup", input: { card, input: { text: "look" } } }, /No entry.*note/)
-  const theater = { id: ProductId.make("letter"), text: "Write a letter.", when: { path: "door", is: "open" } }
+  const theater = {
+    id: ProductId.make("letter"),
+    text: "Write a letter.",
+    when: { path: "door", is: "open" },
+    inputPhase: "postState" as const,
+  }
   const input = { scene, mode: "auto" as const, context: { state: { door: "shut" } }, theater }
   skipped({ stage: "theater", input }, /when is false.*door = open/)
   assert.equal(compileOffstagePrompt({ stage: "theater", input: { ...input, mode: "demand" } }).slot, "record")

@@ -5,14 +5,16 @@ import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/pr
 import { Deferred, Effect, Fiber, type Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import { offstageCompiler } from "../src/capabilities/compile-prompt.ts"
+import { theaterCall } from "../src/capabilities/theater.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { ProductId, type NodeId } from "../src/ids.ts"
-import { decodeStoredLayer, packTheaterProblem, resolve } from "../src/layer.ts"
+import { decodeStoredLayer, resolve } from "../src/layer.ts"
+import { packTheaterProblem } from "../src/pack-theater.ts"
 import { lint } from "../src/lint.ts"
 import { checkPackValue } from "../src/pack-check.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
-import { validateTheater, type Theater } from "../src/theater.ts"
+import { theaterAsk, validateTheater, type Theater } from "../src/theater.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -35,7 +37,7 @@ const pipeline = { lookup: false, narrate: true, polish: false, record: true, of
 
 type Settles = { readonly state?: object; readonly fail?: true; readonly hold?: Effect.Effect<void> }
 const play = (theaters: readonly object[], record: Settles = { state: { tide: 2 } }, switches: object = {}) => {
-  const card = decodeCard({
+  const decoded = decodeCard({
     ...chat,
     state: {
       schema: {
@@ -46,9 +48,11 @@ const play = (theaters: readonly object[], record: Settles = { state: { tide: 2 
       initial: { tide: 1, wreck: "the hidden wreck" },
     },
     catalogs: [{ id: "tracks", items: [{ id: "calm" }, { id: "storm", when: { path: "tide", op: "gte", value: 2 } }] }],
-    theaters,
+    theaters: theaters.map((t) => ("agentRef" in t ? { ...t, agentRef: "builtin:worldkeeper" } : t)),
     pipeline: { ...pipeline, ...switches },
   })
+  // the roles a card names are checked as it is read, and those here may be fewer by the time it is played
+  const card: Card = { ...decoded, theaters: theaters as readonly Theater[] }
   const asked: string[] = []
   const calls = new Map<string, FakeCall>()
   const events: Event[] = []
@@ -235,7 +239,59 @@ test("a card theater that reads the state must be postState; a pack theater neve
   const problems = checkPackValue(pack).diagnostics.filter((d) => d.level === "error")
   assert.deepEqual([...new Set(problems.map((d) => d.rule))], ["theater"])
   assert.throws(() => decodeStoredLayer(pack), /no card state to wait for/)
+
+  // a pack goes under any card: it reads the state by no road, and names no role a card may lack
+  for (const [part] of reading)
+    for (const inputPhase of ["scene", "postState"] as const)
+      assert.match(packTheaterProblem({ ...base, ...part, inputPhase }) ?? "", /have no card state to read/)
+  for (const agentRef of ["builtin:worldkeeper", "builtin:sweep"])
+    assert.equal(packTheaterProblem({ ...base, agentRef }), undefined)
+  for (const agentRef of ["guide", "card:ferry/guide", "builtin:narrator", "companion:illustrator", "builtin:nobody"])
+    assert.match(packTheaterProblem({ ...base, agentRef }) ?? "", /no product work on agent/)
+  const tide = { id: "p", name: "P", theaters: [{ ...base, text: "At {{state.tide}}." }] }
+  assert.ok(checkPackValue(tide).diagnostics.some((d) => d.level === "error" && d.rule === "theater"))
+  assert.throws(() => decodeStoredLayer(tide), /have no card state to read/)
 })
+
+test("no road fills a placeholder in a theater that is written before the state is: called alone, it is refused", () => {
+  const aside: Theater = { id: ProductId.make("aside"), text: "At {{state.tide}}." }
+  const context = { state: { tide: 7 } }
+  assert.equal(theaterAsk(aside, context), aside.text)
+  assert.equal(theaterAsk({ ...aside, inputPhase: "postState" }, context), "At 7.")
+  const input = { scene: { kind: "prose", prose: "Fog." }, mode: "demand", context } as const
+  assert.throws(() => theaterCall({ ...input, theater: aside }), /Theater aside: .*set inputPhase: "postState"/)
+  assert.doesNotThrow(() => theaterCall({ ...input, theater: { ...aside, inputPhase: "postState" } }))
+})
+
+it.effect("a theater whose role is not there fails alone, and not at all while it is off", () =>
+  Effect.gen(function* () {
+    const lost = { ...INNER, id: "lost", agentRef: "builtin:nobody" }
+    const off = play([MOVES, { ...lost, on: false }])
+    const quiet = yield* off.perform(on)
+    assert.deepEqual([quiet.theaters, quiet.stages?.theater?.status], [{ moves: CANNED.moves }, "committed"])
+
+    const p = play([MOVES, lost])
+    const turn = yield* p.perform(on)
+    assert.equal(turn.proseStatus, "generated")
+    assert.deepEqual(turn.theaters, { moves: CANNED.moves })
+    assert.deepEqual([turn.stages?.theater?.status, turn.stages?.theater?.failedProducts], ["failed", ["lost"]])
+    assert.match(JSON.stringify(turn.stages?.theater), /builtin:nobody/)
+  }),
+)
+
+it.effect("each call says which phase it was asked in, its turn's own and one asked again alike", () =>
+  Effect.gen(function* () {
+    const p = play([MOVES, TRACK])
+    const turn = yield* p.perform(on)
+    yield* p.perform(again(turn.id, "track"))
+    const phases = p.events.flatMap((e) => (e.kind === "call" ? (e.asks ?? []).map((a) => [a.id, a.inputPhase]) : []))
+    assert.deepEqual(phases, [
+      ["moves", "scene"],
+      ["track", "postState"],
+      ["track", "postState"],
+    ])
+  }),
+)
 
 test("the place above the input box is one slot: a card's composer theater has it whole, and the first on holds it", () => {
   const composer = (id: string, more: Partial<Theater> = {}): Theater => ({
@@ -259,6 +315,14 @@ test("the place above the input box is one slot: a card's composer theater has i
   // one a view draws is that view's, and leaves the slot to the next
   const views = [{ id: ProductId.make("deck"), consumes: [ProductId.make("moves")], html: "<p></p>" }]
   assert.deepEqual(held([composer("moves"), composer("dares")], { views }), ["moves", "dares", "inner"])
+
+  const slot = (theaters: readonly Theater[], more: Partial<Card> = {}) =>
+    resolve({ ...chat, theaters, ...more }, rows).composerSlot
+  assert.equal(slot([]), "options")
+  assert.equal(slot([composer("moves"), composer("dares")]), "moves")
+  assert.equal(slot([composer("moves", { on: false })]), undefined, "off, and the pack's gives way to it")
+  assert.equal(slot([composer("moves"), composer("dares")], { views }), "dares")
+  assert.equal(slot([composer("moves")], { views }), undefined)
 
   const slots = (theaters: readonly Theater[], more: Partial<Card> = {}) =>
     lint({ ...chat, theaters, ...more }).flatMap((d) => (d.rule === "composer-slot" ? [`${d.level} ${d.path}`] : []))

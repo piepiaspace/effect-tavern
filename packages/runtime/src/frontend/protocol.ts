@@ -43,20 +43,30 @@ export interface CommittedTurnView<TTheaters = Readonly<Record<string, unknown>>
   /** Its facts by source, in the order its state folds them (pre, record, then each amendment: an act, a setField, a
    *  migrated one), writes to hidden fields left out. */
   readonly sources: readonly SourceView[]
-  /** The pictures its theaters and media companions placed in its prose, in order, each after the paragraph it names: what a view drawing
-   *  the passage draws where the reader does. */
+  /** The pictures its theaters and media companions placed in its prose, in order, each after the paragraph it names:
+   *  what a view drawing the passage draws where the reader does. */
   readonly illustrations: readonly TurnIllustration[]
+  /** The sounds its media companions made for it, in order. */
+  readonly audio: readonly TurnAudio[]
   /** The story ends here: by its passage's end, or by the card's over rule. */
   readonly over?: "passage" | "rule"
 }
 
-/** A picture in a turn's prose: its catalog item resolved for the page (one a companion made has that role's id for a
- *  catalog, and an id of its own), after paragraph `afterParagraph` (1 the first;
- *  paragraphs are what blank lines part). */
-export interface TurnIllustration extends ResolvedMediaItem {
-  readonly catalog: string
-  readonly afterParagraph: number
+/** Something a media companion made for a turn: its place there (`itemId`, the same when it is made again), the role
+ *  that made it, and its bytes by their hash. `src` is the page's address of it, absent where the host serves none. */
+interface MadeForTurn {
+  readonly itemId: string
+  readonly agent: string
+  readonly hash: string
+  readonly label: string
+  readonly src?: string
 }
+/** A picture in a turn's prose, after paragraph `afterParagraph` (1 the first; paragraphs are the reader's blocks,
+ *  runtime blocks.ts): a catalog item a theater picked, resolved for the page, or one a media companion made. */
+export type TurnIllustration =
+  | (ResolvedMediaItem & { readonly kind: "catalog"; readonly catalog: string; readonly afterParagraph: number })
+  | (MadeForTurn & { readonly kind: "generated"; readonly afterParagraph: number; readonly aspect?: string })
+export type TurnAudio = MadeForTurn
 
 /** The run in flight that writes a turn, never on the line: where its turn will stand and what it has so far. */
 export interface InFlightDraftView<TState = unknown> {

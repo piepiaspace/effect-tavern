@@ -120,8 +120,8 @@ const over = <N extends Schema.Top>(node: N) => {
        *  the turns that follow (story-turn.ts), never over prose still being written. */
       Schema.Struct({ kind: Schema.Literal("dream"), node, ...guard }),
       /** A turn's pictures and sound made, or made again, by a media companion (`agent`, a role id; every one that can
-       *  when unsaid): all of what it makes there, or the one `item` named by its hash. In the background too, and
-       *  beside a turn in flight. */
+       *  when unsaid): all of what it makes there, or the one `item` named by its `itemId`, in its place. In the background too,
+       *  and beside a turn in flight. */
       Schema.Struct({
         kind: Schema.Literal("media"),
         node,
@@ -129,6 +129,9 @@ const over = <N extends Schema.Top>(node: N) => {
         item: Schema.optionalKey(Schema.String),
         ...guard,
       }),
+      /** One picture or sound taken off the turn, by its `itemId`, beside a turn in flight. What the turn says and every
+       *  other item stand. */
+      Schema.Struct({ kind: Schema.Literal("removeMedia"), node, itemId: Schema.String, ...guard }),
     ] as const,
   }
 }

@@ -9,6 +9,7 @@ import { callTroubles } from "./detail.ts"
 import {
   inlineOutput,
   inputOf,
+  mediaOf,
   notesOf,
   outputHash,
   piecesOf,
@@ -112,6 +113,8 @@ const fieldsOf = (source: TreeSource, node: Obj, facts: NodeFacts, prompts: Set<
       const body = source.body(str(at<NoteMeta>(note, "bodyHash")) ?? "") ?? ""
       out.push({ field: `kept note ${key}`, text: `${key}\n${str(at<NoteMeta>(note, "summary")) ?? ""}\n${body}` })
     }
+  for (const m of mediaOf(node))
+    out.push({ field: `${m.kind} of ${m.from}`, text: [m.label ?? "", m.item ?? "", m.mime, m.hash].join("\n") })
   const prompt = systemPromptHash(node)
   if (prompt && !prompts.has(prompt)) {
     prompts.add(prompt)

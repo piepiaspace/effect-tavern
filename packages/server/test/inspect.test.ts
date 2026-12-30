@@ -275,6 +275,7 @@ test("--json is one value of a stated shape, and failures say their code and exi
       sibling: null,
       tools: 0,
       failedTools: 0,
+      media: 0,
       troubles: [{ where: "narrate", code: "upstream", message: "quota exhausted" }],
       excerpt: "他为何发抖？",
       leaves: 1,
@@ -390,6 +391,67 @@ test("consecutive chat steps report carried prefix deltas and flag prefix diverg
       assert.match(text, /prefix diverged at #1/)
       assert.equal(text.split("UNIQUE_SYSTEM_PROMPT_MARKER").length - 1, 1)
     } finally {
+      data.close()
+    }
+  }))
+
+test("what companions and outside tools made is told of each turn: by its record, a chat's call, or its text alone", () =>
+  withTempDir("tavern-inspect-media-", async (dir) => {
+    const file = join(dir, "tavern.db")
+    const data = open(file)
+    const db = new Database(file)
+    const [lamp, bell, map, old] = ["a", "b", "c", "d"].map((c) => c.repeat(64))
+    try {
+      const story = data.stories.create(CardId.make("ferry"))
+      const picture = { itemId: "i1", agent: "companion:illustrator", hash: lamp, ext: "png", mime: "image/png" }
+      const sound = { itemId: "s1", agent: "companion:voice", hash: bell, ext: "mp3", mime: "audio/mpeg" }
+      const turn = {
+        parent: null,
+        input: { text: "看" },
+        reply: [{ type: "text", text: "灯亮着。" }],
+        proseStatus: "generated",
+        theaters: {},
+        generatedMedia: { illustrations: [{ ...picture, afterParagraph: 1, label: "渡口的灯" }], audio: [sound] },
+      }
+      db.query("insert into node(story,id,json) values (?,0,?)").run(story, JSON.stringify(turn))
+      db.query("update story set head=0 where id=?").run(story)
+      const drew = { toolCallId: "d", name: "mcp__lab__draw", input: {}, status: "completed" as const }
+      const media = [{ hash: map, ext: "png", mime: "image/png", kind: "image" as const }]
+      const parts = [{ type: "tool-call" as const, call: { ...drew, media } }]
+      const chat = data.chats.create({}, { input: { text: "画" }, status: "generated", steps: [{ parts }] }).chat.id
+      const blob = db.query("insert into media_blob values (?,?,?,4,1)")
+      for (const [hash, ext, mime] of [
+        [lamp, "png", "image/png"],
+        [map, "png", "image/png"],
+        [old, "png", "image/png"],
+      ])
+        blob.run(hash, ext, mime)
+      db.query("insert into node_media values (?,0,?)").run(story, lamp)
+      db.query("insert into node_media values (?,0,?)").run(chat, map)
+      db.query("insert into legacy_node_media values (?,0,?)").run(story, old)
+
+      const made = async (...args: string[]) =>
+        (await asked(dir, file, "turn", "0", ...args)).result.media.map((m: Record<string, unknown>) => [
+          m["kind"],
+          m["from"],
+          m["item"],
+          m["hash"],
+          m["held"],
+        ])
+      assert.deepEqual(await made("--story", String(story)), [
+        ["image", "companion:illustrator", "i1", lamp, true],
+        ["audio", "companion:voice", "s1", bell, false],
+        ["image", "its text", null, old, true],
+      ])
+      assert.deepEqual(await made("--chat", String(chat)), [["image", "mcp__lab__draw", null, map, true]])
+      const page = await told(dir, file, "turn", "0", "--story", String(story))
+      assert.match(page, /渡口的灯/)
+      assert.match(page, /audio · companion:voice · s1 .*not in the library/)
+      assert.match(await told(dir, file, "summary", "--story", String(story)), /2 media/)
+      assert.match(await told(dir, file, "tree", "--story", String(story)), /2 media/)
+      assert.match(await told(dir, file, "search", "渡口的灯", "--story", String(story)), /companion:illustrator/)
+    } finally {
+      db.close()
       data.close()
     }
   }))

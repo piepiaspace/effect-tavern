@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import type { NodeId } from "./ids.ts"
 // A story's revision (#348 FR-10 ③): one token that moves on every change a reader could have painted from (the head
 // moved, a node written or amended in place, a node's notes, the story's policy) and on nothing else (a
 // trace filed beside a node, the background's own work: motifs, a dream, a companion's picture, which changes nothing a
@@ -20,8 +21,15 @@ export interface RevisionClock {
   readonly now: () => Revision
   /** The story moved: the next revision, the current one from now. */
   readonly tick: () => Revision
-  /** A node was written by the background's own work: the revision stands, and the timeline reads otherwise. */
-  readonly touch: () => void
+  /** Nodes were written by the background's own work: the revision stands, and the timeline reads otherwise. */
+  readonly touch: (nodes?: readonly NodeId[]) => void
+  /** Those writes, counted: what a reader that holds the timeline reads again without a command having moved it. */
+  readonly content: {
+    /** Moves with every `touch` and never back, a restart included: it opens at the time the clock did, in ms. */
+    readonly now: () => number
+    /** The nodes written since `at`; undefined when `at` is from before this clock or no time at all: whoever asks reads them all. */
+    readonly since: (at: number) => readonly NodeId[] | undefined
+  }
   /** What a stored copy of the timeline is good for (its ETag): moves with the revision and with every `touch`. */
   readonly tag: () => string
 }
@@ -29,12 +37,19 @@ export interface RevisionClock {
 /** A story's clock. `epoch` names this holder's run of it; one clock per story, kept across the story's sessions. */
 export const revisionClock = (epoch: string = crypto.randomUUID().slice(0, 8)): RevisionClock => {
   let n = 0
-  let touched = 0
+  const opened = Date.now()
+  let touched = opened
+  const written = new Map<NodeId, number>()
   return {
     now: () => `${epoch}.${n}`,
     tick: () => `${epoch}.${++n}`,
-    touch: () => {
+    touch: (nodes = []) => {
       touched++
+      for (const id of nodes) written.set(id, touched)
+    },
+    content: {
+      now: () => touched,
+      since: (at) => (at >= opened ? [...written].flatMap(([id, when]) => (when > at ? [id] : [])) : undefined),
     },
     tag: () => `${epoch}.${n}.${touched}`,
   }

@@ -180,7 +180,7 @@ const TurnFooter = (props: {
         : emptyConsumed),
     { equals: sameIds },
   )
-  const options = () => suggestions(storyCard.current?.layer.theaters, props.node, ownConsumed())
+  const options = () => suggestions(storyCard.current?.layer, props.node)
   return (
     <>
       <Show when={!isEditing(props.node.id)}>

@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite"
 import { Effect } from "effect"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
-import { ExternalMcpId, SecretId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ExternalMcpId, SecretId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashBytes } from "@effect-tavern/runtime/src/storage.ts"
 import { prose } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
@@ -72,6 +72,67 @@ test("startup sweeps expired leases and a node adopts only its own run's staged 
       assert.equal(await media.has(shared), true)
       data.media.finish("other")
       assert.equal(await media.has(shared), false)
+    } finally {
+      await Effect.runPromise(lib.close)
+      db.close()
+      data.close()
+    }
+  }))
+
+test("a story deleted while its media is being written leaves no bytes behind, and takes none another story shows", () =>
+  withTempDir("mcp-race-", async (dir) => {
+    using remote = mcpDouble({
+      tools: [
+        { name: "draw", call: () => ({ content: [{ type: "image", mimeType: "image/png", data: btoa("a lamp") }] }) },
+      ],
+    })
+    const data = open(dir + "/db")
+    const db = new Database(data.file)
+    const pool = memoryMediaCas()
+    const written = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const go = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    let puts = 0
+    const lib = library({
+      data,
+      media: {
+        ...pool,
+        put: async (hash, bytes) => {
+          await pool.put(hash, bytes)
+          const n = puts++
+          written[n]?.resolve()
+          await go[n]?.promise
+        },
+      },
+    })
+    try {
+      await lib.externalMcp.put(id, { url: remote.url, name: "Lab" })
+      const stories = [0, 1].map(() => data.stories.create(CardId.make("ferry")))
+      const draw = (n: number) => {
+        const [tool] = lib.externalMcp.forRole(() => mount("draw"), { story: () => stories[n] }).offer()
+        return Effect.runPromise(Effect.flip(tool.call({}, `run-${n}`)))
+      }
+      const hash = hashBytes(new TextEncoder().encode("a lamp"))
+      // both runs put the same picture and both stories go: whichever fails last takes it back
+      const first = draw(0)
+      await written[0].promise
+      const second = draw(1)
+      await written[1].promise
+      for (const story of stories) lib.stories.del(story)
+      go[0].resolve()
+      assert.equal((await first).code, "media_error")
+      assert.equal(await pool.has(hash), true, "the other run's put is still out")
+      go[1].resolve()
+      assert.equal((await second).code, "media_error")
+      assert.deepEqual([pool.size(), db.query("select hash from media_blob").values()], [0, []])
+
+      // one that something else points at stays
+      const kept = data.stories.create(CardId.make("ferry"))
+      await pool.put(hash, new TextEncoder().encode("a lamp"))
+      data.media.stage("kept", kept, { hash, ext: "png", mime: "image/png", bytes: 6 })
+      assert.equal((await draw(0)).code, "media_error")
+      assert.equal(await pool.has(hash), true)
+      data.media.finish("kept")
+      assert.equal(pool.size(), 0)
     } finally {
       await Effect.runPromise(lib.close)
       db.close()

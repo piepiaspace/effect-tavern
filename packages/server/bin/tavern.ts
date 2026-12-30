@@ -61,6 +61,7 @@ import { agentCommand } from "../src/cli/agents.ts"
 import { externalMcpCommand } from "../src/cli/external-mcp.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
 import { inspectCommand } from "../src/cli/inspect.ts"
+import { mediaCommands } from "../src/cli/media.ts"
 import { draftsCommand, receiptsCommand } from "../src/cli/receipts.ts"
 import { openHost } from "../src/host.ts"
 import { mcpOf } from "../src/outside-door.ts"
@@ -358,6 +359,7 @@ const tree = (world: World) => {
         else for (const d of diagnostics) note(`${d.level} ${d.rule} ${d.path}: ${d.message}`)
       }),
   ).pipe(Command.withDescription("Run read-only semantic consistency review and emit path-addressed warnings"))
+  const media = mediaCommands(world, hosted)
   const card = Command.make("card").pipe(
     Command.withDescription("Cards: a file offline, the shelf, the author model"),
     Command.withSubcommands([
@@ -367,6 +369,7 @@ const tree = (world: World) => {
       cardList,
       cardExport,
       cardRemove,
+      media.card,
       compile,
       sort,
       review,
@@ -556,7 +559,7 @@ const tree = (world: World) => {
     `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}`,
   ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, do, export, policy, pack, window, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, policy, media, pack, window, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -668,6 +671,7 @@ const tree = (world: World) => {
           "Show each stage’s policy, resolved mode and source at the story head. Enable or disable a stage or use card to clear the override.",
         ),
       ),
+      media.story,
       Command.make(
         "pack",
         {

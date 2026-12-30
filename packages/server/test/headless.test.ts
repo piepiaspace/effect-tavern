@@ -77,7 +77,8 @@ test("a host without a page serves the API alone", async () => {
           JSON.stringify(es)
             .replace(/"runId":"[^"]+"/g, '"runId":"*"')
             .replace(/"story":\{"kind":"story","id":\d+/g, '"story":{"kind":"story","id":0')
-            .replace(/"updated":\d+/g, '"updated":0'),
+            .replace(/"updated":\d+/g, '"updated":0')
+            .replace(/"contentRevision":\d+/g, '"contentRevision":0'),
         ) as unknown
       assert.deepEqual(unnamed(wired(localEvents)), unnamed(remoteEvents))
       assert.ok(!JSON.stringify(localEvents).includes("PRIVATE FICTION"))

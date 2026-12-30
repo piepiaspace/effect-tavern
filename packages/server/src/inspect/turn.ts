@@ -1,6 +1,6 @@
 // `turn` and `failed`: nodes read in full (detail.ts), laid out for a person.
 import type { OmittedItem } from "@effect-tavern/runtime/src/trace.ts"
-import { clipOf, detailOf, type CallView, type Detail, type NamedText, type Step } from "./detail.ts"
+import { clipOf, detailOf, type CallView, type Detail, type MediaView, type NamedText, type Step } from "./detail.ts"
 import { usageLine, type NodeFacts } from "./facts.ts"
 import { block, flat, heading, more, named, seconds, size, troubleBlock, troubleLine } from "./print.ts"
 import { at, json, Refusal, str, type Cut, type Obj } from "./raw.ts"
@@ -14,6 +14,17 @@ const namedLines = (what: string, t: NamedText): string[] => [
   `${what} ${flat(t.name)}${t.about ? ` · ${flat(t.about)}` : ""}${t.hash ? ` · ${size(t.bytes)} ${t.hash.slice(0, 16)}` : ""}${t.found ? "" : " · its text is not in the file"}`,
   ...(t.text.text ? block(t.text, "  ") : []),
 ]
+
+const mediaLine = (m: MediaView): string =>
+  `  ${[
+    m.kind,
+    flat(m.from),
+    ...(m.item === null ? [] : [flat(m.item)]),
+    ...(m.label ? [flat(m.label)] : []),
+    ...(m.bytes === null ? [] : [size(m.bytes)]),
+    `${flat(m.mime)} ${m.hash.slice(0, 16)}`,
+    ...(m.held === false ? ["not in the library"] : []),
+  ].join(" · ")}`
 
 const stepLines = (s: Step): string[] => {
   if (s.kind === "stage") return [`  ${s.name} ${s.status}${s.error ? `  ${troubleLine(s.error, 200)}` : ""}`]
@@ -87,6 +98,7 @@ const lines = (d: Detail, full: boolean): string[] => {
     ...(d.systemPrompt ? namedLines("", d.systemPrompt).map((l, i) => (i ? l : l.trimStart())) : []),
     ...(d.steps.length ? ["steps", ...d.steps.flatMap(stepLines)] : []),
     ...d.notes.flatMap((n) => namedLines("note", n)),
+    ...(d.media.length ? ["media", ...d.media.map(mediaLine)] : []),
     ...(calls.length ? [`calls${full ? "" : " (--full: with their requests and replies)"}`, ...calls] : []),
   ]
   const fields = d.fields.filter((f) => !["[]", "{}", "null"].includes(f.value.text))

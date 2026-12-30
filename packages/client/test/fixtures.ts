@@ -40,10 +40,12 @@ export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
   pack: null,
   persona: null,
   policy: null,
+  mediaAgents: null,
   updated: 1,
   turns: 0,
   last: null,
   busy: null,
+  contentRevision: 0,
   ...overrides,
 })
 
@@ -83,6 +85,7 @@ export const makeCardView = (
     tokens: { head: 0 },
     fiction: [],
     local: { id: `local:${id}`, name: "", card: id },
+    mediaAgents: [],
     pack: null,
     persona: null,
     personaChoice: "follow",

@@ -135,3 +135,24 @@ describe("the one mapping from a caller's command to the story's", () => {
     assert.throws(() => decodeCommand({ kind: "advance", expectedRevision: "" }))
   })
 })
+
+describe("what the background writes", () => {
+  it("is counted apart from the revision, and names the nodes to read again since any count before it", () => {
+    const clock = revisionClock("t")
+    const [a, b] = [NodeId.make(1), NodeId.make(2)]
+    const opened = clock.content.now()
+    const revision = clock.now()
+    clock.touch([a])
+    const first = clock.content.now()
+    clock.touch([b])
+    clock.touch([a])
+    assert.ok(opened < first && first < clock.content.now())
+    assert.equal(clock.now(), revision)
+    assert.deepEqual(clock.content.since(opened), [a, b])
+    assert.deepEqual(clock.content.since(clock.content.now() - 1), [a])
+    assert.deepEqual(clock.content.since(clock.content.now()), [])
+    clock.tick()
+    assert.deepEqual(clock.content.since(clock.content.now()), [], "a command says its own")
+    for (const at of [opened - 1, Number.NaN]) assert.equal(clock.content.since(at), undefined)
+  })
+})

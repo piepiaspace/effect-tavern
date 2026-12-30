@@ -4,7 +4,10 @@ export { assignModel, editWorks, fillModel, languageWorks, normalizeDelta, overl
 export {
   agentIdOf,
   cardAgents,
+  isBuiltinRole,
+  isCardRole,
   isCompanion,
+  isShippedCompanion,
   resolveAgents,
   resolveWork,
   type ResolvedAgent,

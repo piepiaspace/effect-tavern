@@ -8,6 +8,7 @@ import type {
   ChatTurn,
   ToolOutputPayload,
 } from "@effect-tavern/runtime/src/chat.ts"
+import type { GeneratedMedia, MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
 import type { NoteDeltaOp, NoteMeta, NoteRecallSnapshot } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { Polished, Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { TextAttachment, TurnInput } from "@effect-tavern/runtime/src/prompt-input.ts"
@@ -151,6 +152,44 @@ const excerptOf = (node: Obj, input: Obj): string => {
   return chars.length > EXCERPT ? `${chars.slice(0, EXCERPT).join("")}…` : line
 }
 
+/** A picture or a sound an outside tool made, as the node's records name it: by the role that made it for the turn, or
+ *  by the chat's tool call that brought it. One an older library's text alone gives the address of is no record's. */
+export interface MediaFact {
+  readonly kind: string // "image" | "audio"
+  readonly from: string
+  readonly item: string | null
+  readonly label: string | null
+  readonly mime: string
+  readonly hash: string
+}
+type Placed = NonNullable<GeneratedMedia["illustrations"]>[number]
+export const mediaOf = (node: Obj): MediaFact[] => {
+  const out: MediaFact[] = []
+  const add = (kind: string, from: string, m: Obj) => {
+    const hash = str(at<Placed>(m, "hash"))
+    if (hash === undefined) return
+    const item = str(at<Placed>(m, "itemId")) ?? null
+    out.push({
+      kind,
+      from,
+      item,
+      label: str(at<Placed>(m, "label")) ?? null,
+      mime: str(at<Placed>(m, "mime")) ?? "?",
+      hash,
+    })
+  }
+  const made = at<Turn>(node, "generatedMedia")
+  if (isObj(made)) {
+    for (const m of objs(at<GeneratedMedia>(made, "illustrations"))) add("image", str(at<Placed>(m, "agent")) ?? "?", m)
+    for (const m of objs(at<GeneratedMedia>(made, "audio"))) add("audio", str(at<Placed>(m, "agent")) ?? "?", m)
+  }
+  for (const p of piecesOf(node))
+    if (p.tool)
+      for (const m of objs(at<ChatToolCallFact>(p.tool.fact, "media")))
+        add(str(at<MediaAsset>(m, "kind")) ?? "?", p.tool.name, m)
+  return out
+}
+
 /** What is kept of a node once its JSON is let go: a library is read a row at a time. */
 export interface NodeFacts {
   readonly id: number
@@ -163,6 +202,7 @@ export interface NodeFacts {
   readonly troubles: Trouble[]
   readonly tools: number
   readonly toolFailures: number
+  readonly media: number
   readonly names: string[] // the hashes it names
 }
 
@@ -189,6 +229,7 @@ export const factsOf = (id: number, parent: number | null, bytes: number, node: 
     troubles: troublesOf(node, status),
     tools,
     toolFailures,
+    media: mediaOf(node).length,
     names,
   }
 }

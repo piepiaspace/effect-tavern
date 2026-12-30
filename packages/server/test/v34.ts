@@ -5,8 +5,13 @@ import type { Database } from "bun:sqlite"
 import { extractNodeText } from "../src/sqlite-search.ts"
 import { WRITES_SQL } from "../src/sqlite-writes.ts"
 
+/** A fresh install before a node's text and its records held its media apart, and before a story named its media roles. */
+export const asV51 = (db: Database) =>
+  db.exec("drop table legacy_node_media; alter table story drop column media_agents; pragma user_version=51;")
+
 /** A fresh install before roles and the independent budget. */
 export function asV47(db: Database) {
+  asV51(db)
   db.exec(`drop trigger card_agents_changed; drop trigger card_agents_removed; drop trigger agent_receipt_removed;
     drop table agent_role; drop table budget;
     create table routing (id integer primary key check (id = 1), json text not null);

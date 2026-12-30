@@ -473,7 +473,7 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
                       <Show when={props.node && ill().made}>
                         {(made) => (
                           <span class="acts">
-                            <MakeAgain node={props.node!.id} agent={made().agent} item={made().hash} />
+                            <MakeAgain node={props.node!.id} agent={made().agent} item={made().itemId} />
                           </span>
                         )}
                       </Show>

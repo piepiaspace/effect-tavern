@@ -2,148 +2,30 @@
 // handles a model names pictures by and mends in its loop, what a node and its rows keep, what a run given up leaves
 // behind (nothing), one item made again, and companions that stay silent until the player has set one up.
 import assert from "node:assert/strict"
-import { Database } from "bun:sqlite"
 import { Effect } from "effect"
-import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { AgentDefinition } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { ExternalMcpId, type NodeId } from "@effect-tavern/runtime/src/ids.ts"
-import { hashBytes } from "@effect-tavern/runtime/src/storage.ts"
-import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { readStage } from "@effect-tavern/runtime/support/script.ts"
 import { test, vi } from "vite-plus/test"
-import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { memoryMediaCas } from "../src/media-cas.ts"
 import { call } from "./chat-driver.ts"
 import { collect, withServer, withTempDir } from "./helpers.ts"
-
-const ILLUSTRATOR = "companion:illustrator"
-const VOICE = "companion:voice"
-const studio = ExternalMcpId.make("studio")
-const PAINT = "mcp__studio__paint"
-const SPEAK = "mcp__studio__speak"
-const grant = (...tools: string[]) => ({ externalMcp: [{ serverId: studio, tools }] })
-const PROSE = "The gate stands open.\n\nA lamp swings over the water."
-const card: Card = {
-  ...chat,
-  pipeline: {
-    lookup: false,
-    narrate: true,
-    polish: false,
-    theater: false,
-    record: false,
-    offstage: true,
-    dream: false,
-  },
-}
-const drawn = (subject: string) => hashBytes(new TextEncoder().encode(subject))
-const sees = (o: FakeCall, tool: string) => !!o.tools?.some((t) => t.name === tool)
-const said = (o: FakeCall) => JSON.stringify(o.prompt)
-/** Whether a tool has answered in this run yet: the task itself speaks of `media:1`. */
-const made = (o: FakeCall) => o.prompt.some((m) => m.role === "tool")
-const commits = (value: unknown, id = "commit") => call("commit", value, id)
-
-/** A story one turn past its opening. `script` answers each call a companion makes, in order; `hold` keeps the server's
- *  answer to a tool back until it is let go. */
-const staged = async (
-  file: string,
-  script: (o: FakeCall, n: number) => FakeReply,
-  {
-    grants = { [ILLUSTRATOR]: ["paint"] },
-    held = false,
-    of = card,
-    narrate = () => ({ text: PROSE }),
-  }: {
-    grants?: Record<string, readonly string[]>
-    held?: boolean
-    of?: Card
-    narrate?: (o: FakeCall) => FakeReply
-  } = {},
-) => {
-  const gate = Promise.withResolvers<void>()
-  const reached = Promise.withResolvers<void>()
-  if (!held) gate.resolve()
-  const tool = (name: string, title: string, type: "image" | "audio", mimeType: string) => ({
-    name,
-    title,
-    call: async (args: Record<string, unknown>) => {
-      reached.resolve()
-      await gate.promise
-      return {
-        content: (args["subjects"] as string[]).map((subject) => ({ type, mimeType, data: btoa(subject) })),
-      }
-    },
-  })
-  const remote = mcpDouble({
-    tools: [tool("paint", "Paint a scene", "image", "image/png"), tool("speak", "Speak a line", "audio", "audio/mpeg")],
-  })
-  const data = open(file)
-  const db = new Database(data.file)
-  const media = memoryMediaCas()
-  const asked: FakeCall[] = []
-  const faults: unknown[] = []
-  const model = fake((o) => {
-    if (!sees(o, PAINT) && !sees(o, SPEAK)) return narrate(o)
-    const n = asked.push(o)
-    try {
-      return script(o, n)
-    } catch (e) {
-      faults.push(e) // the run would only fail of it
-      throw e
-    }
-  })
-  const lib = library({ data, media, model: () => model })
-  await lib.externalMcp.put(studio, { url: remote.url, name: "Studio" })
-  lib.cards.install(of, { via: "file" })
-  for (const [id, tools] of Object.entries(grants)) lib.agents.set(id, grant(...tools))
-  const story = lib.stories.create(of.id)
-  await collect(lib.submit(story, { kind: "greet" }))
-  const turn = async (text: string) => {
-    const events = await collect(lib.submit(story, { kind: "advance", input: { text } }))
-    assert.deepEqual(
-      events.filter((e) => e.kind === "error"),
-      [],
-    )
-    return lib.session(story).log.head!
-  }
-  const making = () => lib.stories.list()[0].making
-  return {
-    lib,
-    story,
-    remote,
-    asked,
-    media,
-    turn,
-    making,
-    settled: async () => {
-      await vi.waitFor(() => assert.equal(making(), undefined))
-      if (faults.length) throw faults[0]
-    },
-    reached: reached.promise,
-    letGo: gate.resolve,
-    node: (id: NodeId) => lib.session(story).log.nodes.get(id)!,
-    shown: (id: NodeId) =>
-      lib
-        .session(story)
-        .timeline()
-        .nodes.find((n) => n.id === id)!.media,
-    stored: (id: NodeId) =>
-      (db.query("select json from node where story=? and id=?").values(story, id) as [string][])[0][0],
-    edges: (id: NodeId) =>
-      (db.query("select hash from node_media where node=? order by hash").values(id) as [string][]).flat(),
-    leases: () => db.query("select lease from media_stage").values(),
-    blobs: () => (db.query("select hash from media_blob order by hash").values() as [string][]).flat(),
-    end: async () => {
-      gate.resolve()
-      await Effect.runPromise(lib.close)
-      db.close()
-      data.close()
-      await remote.kill()
-    },
-  }
-}
+import {
+  card,
+  commits,
+  drawn,
+  grant,
+  ILLUSTRATOR,
+  made,
+  PAINT,
+  paintsOnce,
+  said,
+  sees,
+  SPEAK,
+  staged,
+  VOICE,
+} from "./media-studio.ts"
 
 test("a slow picture never holds the turn: the next is accepted while it is drawn, and it lands where it belongs", () =>
   withTempDir("media-slow-", async (dir) => {
@@ -168,7 +50,9 @@ test("a slow picture never holds the turn: the next is accepted while it is draw
       t.letGo()
       await t.settled()
       const hash = drawn("lamp")
-      const kept = { agent: ILLUSTRATOR, hash, label: "The lamp", afterParagraph: 2, aspect: "3 / 4" }
+      const [{ itemId }] = t.pictures(first)
+      assert.match(itemId, /^[0-9a-f]{8}$/)
+      const kept = { itemId, agent: ILLUSTRATOR, hash, label: "The lamp", afterParagraph: 2, aspect: "3 / 4" }
       assert.deepEqual(t.node(first).generatedMedia, { illustrations: [{ ...kept, ext: "png", mime: "image/png" }] })
       assert.deepEqual(t.shown(first), { illustrations: [{ ...kept, url: `/__media/${hash}.png` }] })
       assert.deepEqual([t.edges(first), t.edges(second)], [[hash], [hash]])
@@ -211,7 +95,16 @@ test("a commit is checked against its own run's handles and mended in the loop; 
       assert.equal(t.asked.length, 6)
       const [gate, moth] = [drawn("gate"), drawn("moth")]
       assert.deepEqual(t.node(id).generatedMedia, {
-        illustrations: [{ agent: ILLUSTRATOR, hash: gate, ext: "png", mime: "image/png", afterParagraph: 1 }],
+        illustrations: [
+          {
+            itemId: t.pictures(id)[0].itemId,
+            agent: ILLUSTRATOR,
+            hash: gate,
+            ext: "png",
+            mime: "image/png",
+            afterParagraph: 1,
+          },
+        ],
       })
       assert.doesNotMatch(t.stored(id), /__media\//)
       assert.deepEqual(t.edges(id), [gate])
@@ -221,11 +114,6 @@ test("a commit is checked against its own run's handles and mended in the loop; 
       await t.end()
     }
   }))
-
-const paintsOnce = (o: FakeCall): FakeReply =>
-  made(o)
-    ? commits({ illustrations: [{ mediaRef: "media:1", afterParagraph: 1 }] })
-    : call(PAINT, { subjects: ["lamp"] }, "paint")
 
 test("cancelled or its turn dropped, a run writes nothing and leaves nothing behind", async () => {
   for (const how of ["cancel", "drop"] as const)
@@ -273,7 +161,7 @@ test("prose edited, a run on what it was ends and the new turn is pictured for i
     }
   }))
 
-test("prose turned over in place under a run is noticed when it would write: nothing is written or left", () =>
+test("prose turned over in place under a run ends it, and the turn is pictured as it now reads", () =>
   withTempDir("media-stale-", async (dir) => {
     const t = await staged(dir + "/db", paintsOnce, {
       held: true,
@@ -293,13 +181,14 @@ test("prose turned over in place under a run is noticed when it would write: not
       await t.reached
       assert.ok(t.node(id).polished)
       await collect(t.lib.submit(t.story, { kind: "showPolished", node: id, shown: false }))
-      assert.equal(t.making()?.length, 1, "it is still at it")
+      assert.equal(t.making()?.length, 1, "one run, begun on the narrator's own words")
       t.letGo()
       await t.settled()
-      assert.equal(t.asked.length, 2, "it went on to its commit")
-      assert.equal(t.node(id).generatedMedia, undefined)
-      assert.deepEqual([t.edges(id), t.leases(), t.blobs()], [[], [], []])
-      assert.equal(await t.media.has(drawn("lamp")), false)
+      const [before, after] = [t.asked[0], t.asked[1]].map(said)
+      assert.ok(!before.includes("not open but shut") && after.includes("not open but shut"))
+      assert.equal(t.asked.length, 3, "the first never reached its commit")
+      assert.equal(t.pictures(id).length, 1)
+      assert.deepEqual([t.edges(id), t.leases()], [[drawn("lamp")], []])
     } finally {
       await t.end()
     }
@@ -334,9 +223,9 @@ test("one item is made again in its own place, and the one it replaces is let go
       assert.deepEqual(shows(), [drawn("gate"), drawn("lamp")])
       const [line] = t.shown(id)!.audio!
       assert.deepEqual([line.agent, line.label, line.url], [VOICE, "A line", `/__media/${line.hash}.mp3`])
-      const events = await collect(
-        t.lib.submit(t.story, { kind: "media", node: id, agent: ILLUSTRATOR, item: drawn("gate") }),
-      )
+      const slots = () => t.pictures(id).map((m) => m.itemId)
+      const [gate, lampAt] = slots()
+      const events = await collect(t.lib.submit(t.story, { kind: "media", node: id, agent: ILLUSTRATOR, item: gate }))
       assert.deepEqual(
         events.filter((e) => e.kind === "change").map((e) => e.kind === "change" && e.node?.id),
         [id],
@@ -345,10 +234,11 @@ test("one item is made again in its own place, and the one it replaces is let go
       const [fresh, lamp] = shows()!
       assert.equal(lamp, drawn("lamp"))
       assert.notEqual(fresh, drawn("gate"))
+      assert.deepEqual(slots(), [gate, lampAt], "the place is the same one")
       assert.deepEqual(t.edges(id), [fresh, lamp, line.hash].sort())
       assert.equal(await t.media.has(drawn("gate")), false)
       assert.deepEqual(t.leases(), [])
-      const none = t.lib.submit.bind(t.lib, t.story, { kind: "media", node: id, item: drawn("gate") })
+      const none = t.lib.submit.bind(t.lib, t.story, { kind: "media", node: id, item: "gone" })
       assert.throws(none, /no companion made such an item/)
     } finally {
       await t.end()
@@ -378,6 +268,7 @@ test("a companion with no tool, no model or no offstage does nothing and says no
       })
       // the same library with no model for it: a tool alone begins nothing, and asked, it names the work that has none
       bare.lib.agents.set(ILLUSTRATOR, grant("paint"))
+      bare.lib.locals.write(card.id, { mediaAgents: [ILLUSTRATOR] })
       const data = open(dir + "/bare")
       const poor = library({ data })
       try {
@@ -439,6 +330,9 @@ test("a card's own companion makes media once the player grants it a tool, and a
       await t.turn("Look up.")
       assert.equal(t.making(), undefined, "declared is not granted")
       t.lib.agents.set(role, grant("paint"))
+      await t.turn("Look around.")
+      assert.equal(t.making(), undefined, "granted is not mounted")
+      t.lib.locals.write(card.id, { mediaAgents: [role] })
       const id = await t.turn("Look again.")
       await t.settled()
       assert.match(said(t.asked[0]), /Paint it as a mural/)
@@ -448,7 +342,7 @@ test("a card's own companion makes media once the player grants it a tool, and a
       )
       t.lib.cards.install({ ...card, id: "elsewhere" as Card["id"] }, { via: "file" })
       const other = t.lib.stories.create("elsewhere" as Card["id"])
-      assert.ok(!t.lib.session(other).mediaAgents().includes(role))
+      assert.ok(!t.lib.session(other).mediaMounted().includes(role))
     } finally {
       await t.end()
     }

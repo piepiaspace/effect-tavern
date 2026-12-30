@@ -21,7 +21,7 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
       const head = inner.log.head
       const c = inner.commit(written, meta)
       const moved = !!c.node || !!c.nodes?.length || !!c.dropped?.length || c.head !== head
-      if (moved && quiet) clock.touch()
+      if (moved && quiet) clock.touch([...(c.nodes ?? []), ...(c.node ? [c.node] : [])].map((t) => t.id))
       return { ...c, revision: moved && !quiet ? clock.tick() : clock.now() }
     },
   }
@@ -81,6 +81,8 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
     revision: clock.now,
     /** What a stored copy of its timeline is good for (revision.ts `tag`). */
     tag: clock.tag,
+    /** What the background has written beside it (revision.ts `content`). */
+    content: clock.content,
     chain,
     turnOf,
     commit,

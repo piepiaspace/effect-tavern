@@ -40,6 +40,14 @@ export interface FiledCallRow {
   readonly call: Obj | null
   readonly problem: string
 }
+/** A stored picture or sound a library holds for a node. `text`: by an address in its text alone, kept since before a
+ *  node's records named them (sqlite-media.ts `legacy_node_media`). */
+export interface HeldMedia {
+  readonly hash: string
+  readonly mime: string
+  readonly bytes: number
+  readonly text: boolean
+}
 /** Conversations read one node at a time, so a library is never held whole. */
 export interface TreeSource {
   readonly conversations: Conversation[]
@@ -53,6 +61,8 @@ export interface TreeSource {
   /** The model calls filed under a node (a library alone keeps them); `failed`: those that failed, of the whole tree. */
   readonly calls: (c: Conversation, node: number) => FiledCallRow[]
   readonly failedCalls: (c: Conversation) => { node: number; row: FiledCallRow }[]
+  /** What a library holds for a node; none from a file that carries no media (a backup). */
+  readonly media: (c: Conversation, node: number) => HeldMedia[] | undefined
   readonly close: () => void
 }
 /** What a file says of itself, and what this reading of it found missing. */

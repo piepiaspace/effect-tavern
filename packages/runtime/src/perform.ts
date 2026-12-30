@@ -10,6 +10,7 @@ import { expandInput } from "./names.ts"
 import { emitting } from "./pipeline/events.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import type { pipelineFor } from "./pipeline/run.ts"
+import { withoutItem } from "./pipeline/stages/media.ts"
 import type { StoryLog } from "./pipeline/story.ts"
 import { Rejected, toRejected } from "./rejected.ts"
 import { checkRevision, StaleRevision } from "./revision.ts"
@@ -229,8 +230,15 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
   const media = ({ node, agent, item }: Extract<SessionCommand, { kind: "media" }>): Events => {
     const S = now()
     return S.mediaAsked(node, agent, item)
-      .map((id) => S.prepareMedia(node, id, { asked: true, item })!)
+      .map((id) => S.prepareMedia(node, id, { asked: true, item })!.events)
       .reduce((all, events) => Stream.concat(all, events))
+  }
+
+  /** One made item off the turn, as quiet as its making was: nothing a command is decided on moves. */
+  const removeMedia = (nodeId: NodeId, itemId: string): Change => {
+    const left = withoutItem(turnOf(nodeId), itemId)
+    if (!left) throw new Rejected({ message: `node ${nodeId}: no made item ${itemId}` })
+    return now().scene.amend(nodeId, () => ({ node: left, fold: false, quiet: true }))!
   }
 
   /** One command, one stream, whatever its kind. `signal`: the player's Stop and a running stage's skip
@@ -265,6 +273,8 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
             return dream(a.node)
           case "media":
             return media(a)
+          case "removeMedia":
+            return once(() => removeMedia(a.node, a.itemId))
           case "checkout":
             return once(() => now().moveHead(Log.checkout(held.log, a.node)))
           case "drop":

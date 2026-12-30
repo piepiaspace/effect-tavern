@@ -243,7 +243,7 @@ export const Demand = (props: {
   const failed = read(error)
   const demands = () =>
     demandable(
-      view()?.layer?.theaters ?? [],
+      view()?.layer ?? { theaters: [] },
       props.node,
       view()?.media,
       view()?.catalogs,

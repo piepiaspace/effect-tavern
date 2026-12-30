@@ -5,8 +5,8 @@ import { toolJsonSchema, type LoopTool } from "@effect-tavern/provider/src/tools
 import type { AgentTool } from "./types.ts"
 
 export const DEFAULT_TOOL_EXEC_MS = 30_000
+/** An outside tool's one clock. It has no idle one: the MCP client passes on no progress, so silence says nothing. */
 export const DEFAULT_EXTERNAL_TOOL_EXEC_MS = 180_000
-export const DEFAULT_EXTERNAL_TOOL_IDLE_MS = 120_000
 
 const messageTokenUnits = new WeakMap<Message, number>()
 

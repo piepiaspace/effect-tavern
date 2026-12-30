@@ -8,6 +8,7 @@ import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
 import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
+import type { Failure } from "./projection.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
 import type { WindowView } from "./budget.ts"
@@ -86,6 +87,7 @@ export interface CardView {
   compiledViewScripts?: Readonly<Record<string, string>>
   state?: StateSpec
   local: Local
+  mediaAgents: readonly string[] // the roles that make media by themselves here: the story's own, else the card's
   pack: PackId | null
   persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)
   cardPersonaLabel?: string // the card default’s name or opening sentence, including when another persona is picked
@@ -117,6 +119,8 @@ export interface StoredStory {
   pack: PackId | null
   persona: PersonaId | null
   policy: PipelinePolicy | null // the player's stage policy for the story, the outer clamp (plan.ts); null: none
+  // the roles that make media by themselves after its turns; empty, none of them; null, the card's (`Local.mediaAgents`)
+  mediaAgents: readonly string[] | null
   updated: number
   turns: number
   last: Input | null
@@ -149,15 +153,24 @@ export interface Activity {
   preparing?: NodeId // the next turn's notes, given up when the player goes on
   keeping?: NodeId // the branch's notes, kept under later turns
   making?: readonly Making[] // what the media companions are making, beside any turn
+  mediaFailures?: readonly MediaFailure[] // the runs of theirs that failed, each until another is begun in its place
+  contentRevision: number // moves with every node the background writes (revision.ts `content`), for `GET /nodes?since=`
 }
 /** One companion at work on one turn (story-turn.ts). */
 export interface Making {
   readonly node: NodeId
   readonly agent: string
-  /** The one item it makes again, by its hash. */
+  /** The one item it makes again, by its `itemId`. */
   readonly item?: string
   /** The outside tool it is waiting on. */
   readonly label?: string
+}
+/** A companion's run that made nothing, and why: the player hears of one nobody was listening to here alone. */
+export interface MediaFailure extends Omit<Making, "label"> {
+  readonly at: number
+  readonly failure: Failure
+  /** The failed call among the node's (the Inspector's, an incident chat's); absent when it failed before any was made. */
+  readonly callSeq?: number
 }
 export interface StoryRow extends StoredStory, Activity {}
 export interface Listing {

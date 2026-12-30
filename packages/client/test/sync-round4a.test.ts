@@ -61,9 +61,11 @@ const makeStoryRow = (id: number, cardId: string, updated: number, turns: number
   persona: null,
   policy: null,
   updated,
+  mediaAgents: null,
   turns,
   last: { text: `act ${turns}` },
   busy: null,
+  contentRevision: 0,
 })
 
 test("normal chat turn completion patches chatRows & held in place with 0 GET /chats and 0 GET /chats/:id refetches", async () => {

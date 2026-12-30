@@ -2,7 +2,7 @@
 // state is written after record has settled it, and one composer theater at most contends for the input box.
 import type { Card } from "./card.ts"
 import type { Diagnostic } from "./lint.ts"
-import { compileTheaterSchema, composersFor, inputPhaseProblem, viewedTheaters } from "./theater.ts"
+import { compileTheaterSchema, composersFor, inputPhaseProblem } from "./theater.ts"
 
 const declarations = (card: Card): Diagnostic[] =>
   (card.theaters ?? []).flatMap((t) => {
@@ -21,7 +21,7 @@ const declarations = (card: Card): Diagnostic[] =>
   })
 
 const composers = (card: Card): Diagnostic[] => {
-  const [slot, ...idle] = composersFor(card.theaters ?? [], viewedTheaters(card.views))
+  const [slot, ...idle] = composersFor(card.theaters ?? [], card.views)
   return idle.map((t) => ({
     rule: "composer-slot",
     level: "warn",

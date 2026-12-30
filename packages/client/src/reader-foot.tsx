@@ -11,7 +11,6 @@ import { Close, Insert, Warning } from "./icons.tsx"
 import { dismiss } from "./story-events.ts"
 import { suggestions } from "./record.ts"
 import { Analyze, Failed, Settlement } from "./stage-failures.tsx"
-import { claimedNodeTheaters } from "./theater-blocks.tsx"
 import { turn } from "./turn.ts"
 import { draft, drafting, error, log, lost, stageNames, working } from "./turn-state.ts"
 
@@ -115,7 +114,7 @@ export const StreamFoot = (props: { readonly node: Node | undefined }) => {
       const node = props.node
       const card = storyCard.current
       if (!node || open() || busy()) return []
-      return suggestions(card?.layer.theaters, node, claimedNodeTheaters(card, node, true))
+      return suggestions(card?.layer, node)
     },
     { equals: (a, b) => a.length === b.length && a.every((s, i) => s === b[i]) },
   )

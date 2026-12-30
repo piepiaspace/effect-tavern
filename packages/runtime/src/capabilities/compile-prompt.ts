@@ -130,7 +130,10 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
         return on("record", recordDocument(record, codeMode, capabilities))
       }
       case "theater": {
-        const call = theaterCall({ ...input.input, execution })
+        const call = yield* Effect.try({
+          try: () => theaterCall({ ...input.input, execution }),
+          catch: toRejected,
+        })
         return call.document ? on("record", call.document(execution === "agent")) : skip(call.skipped)
       }
       case "dream": {

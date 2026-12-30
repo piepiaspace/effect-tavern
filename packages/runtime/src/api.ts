@@ -28,7 +28,6 @@ import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.t
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import { type AppearancePrefs, PRESET_KEYS } from "./theme.ts"
-import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { OutsideSettings } from "./outside.ts"
@@ -39,6 +38,7 @@ import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
+import type { TimelineSnapshot } from "./timeline-snapshot.ts"
 import { LogicTrigger, StopQuery } from "./session-command.ts"
 import { WindowBudget, WindowSetting } from "./budget.ts"
 import type { Call } from "./session.ts"
@@ -87,22 +87,7 @@ export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
 
-/** A story before its first turn as its views read it (frontend/project.ts `eligibleEmptyViews`): the guarded views
- *  whose `when` holds on the card's starting state, as a node's `applicableViews` hold on its turn. */
-export interface EmptyStory {
-  readonly applicableViews?: readonly string[]
-  /** Where the card has views: its starting state and what its code derives from it, what a view mounted there reads
-   *  as `state` and `derived`. */
-  readonly state?: Schema.Json
-  readonly derived?: Readonly<Record<string, Schema.Json>>
-}
-
-/** A story's log as a client reads it (`GET /nodes`): the revision it stands at, and the story before its first turn
- *  (`empty`), what a head of null shows. */
-export interface TimelineSnapshot extends L.Snapshot<TimelineNode> {
-  readonly revision: Revision
-  readonly empty: EmptyStory
-}
+export type { EmptyStory, TimelineSnapshot } from "./timeline-snapshot.ts"
 
 /** A pack written whole under its route's id; `default` marks it the install's default. */
 export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean; readonly rev?: string }
@@ -184,6 +169,8 @@ export const BindingsPayload = Schema.Struct({ names: Names })
 /** A card's local tags and persona pick (`PUT /cards/:id/local`); the server decodes it itself. */
 export const LocalMetadataPayload = Schema.Struct({
   tags: LocalSchema.fields.tags,
+  /** Left as it is when absent; empty, none. */
+  mediaAgents: LocalSchema.fields.mediaAgents,
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
 })
 export const ForkPayload = Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) })
@@ -203,6 +190,8 @@ export const StoryPatchPayload = strictStruct({
   follow: Schema.optionalKey(Schema.Literal(true)),
   /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
   policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
+  /** The roles that make media by themselves after its turns, whole: empty, none of them; null, as the card has it. */
+  mediaAgents: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
@@ -226,6 +215,7 @@ export const ReviewPayload = Schema.Struct({ card: Card })
 
 const StoryHeader = { "x-tavern-story": Schema.optionalKey(Schema.String) }
 const withStory = { headers: StoryHeader }
+const NodesQuery = { since: Schema.optionalKey(Schema.String) }
 
 // ── Endpoint groups ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -392,7 +382,8 @@ const PreviewActPayload = Schema.Struct({
 const StoryGroup = HttpApiGroup.make("story")
   .add(get("card", "/card", ok<CardView>(), withStory))
   .add(get("context", "/context", ok<ActiveContextView>(), { headers: StoryHeader, query: { node: Schema.String } }))
-  .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), withStory))
+  // `since` (a `contentRevision`): of the nodes, only those the background has written after it
+  .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), { headers: StoryHeader, query: NodesQuery }))
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))

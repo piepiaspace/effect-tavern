@@ -64,10 +64,17 @@ export const picks = (data: Data) => {
     const picked = personaOf(on.id, on.yields, p.persona)
     return { on, picked, rows: rowsFrom(p, picked, story?.pack, local) }
   }
-  /** Per-session reader for `(rows, policy)` cached against `data.configVersion()`: 0 SQL queries and identical
-   *  `Rows` references while unchanged, immediate reload on any config/asset/story-meta write. */
+  /** Per-session reader for `(rows, policy, mediaAgents)` cached against `data.configVersion()`: 0 SQL queries and
+   *  identical `Rows` references while unchanged, immediate reload on any config/asset/story-meta write. */
   const storyRows = (cardId: CardId, storyId: StoryId) => {
-    let cache: { version: number; rows: Rows; policy: PipelinePolicy | undefined } | undefined
+    let cache:
+      | {
+          version: number
+          rows: Rows
+          policy: PipelinePolicy | undefined
+          mediaAgents: readonly string[] | undefined
+        }
+      | undefined
     return () => {
       const version = data.configVersion()
       if (cache && cache.version === version) return cache
@@ -79,7 +86,12 @@ export const picks = (data: Data) => {
         picked.story?.pack,
         p,
       )
-      cache = { version, rows, policy: picked.story?.policy ?? undefined }
+      cache = {
+        version,
+        rows,
+        policy: picked.story?.policy ?? undefined,
+        mediaAgents: picked.story?.mediaAgents ?? undefined,
+      }
       return cache
     }
   }

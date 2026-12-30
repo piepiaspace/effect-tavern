@@ -3,13 +3,13 @@
 // answer names each by a short handle of this run (`media:1`), the commit is checked against what those handles stand
 // for while the loop can still mend it, and what leaves here names stored objects and nothing else.
 import { Effect, Schema } from "effect"
-import { isCompanion, type Check, type ResolvedAgent } from "../agents/index.ts"
+import { isCardRole, type Check, type ResolvedAgent } from "../agents/index.ts"
 import { blocks } from "../blocks.ts"
 import { mediaTask } from "../context-engine/prompts.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import type { ExternalTools, ForeignTool } from "../external-mcp.ts"
 import { foreignLoopTool } from "../external-tools.ts"
-import type { GeneratedMedia, MediaAsset } from "../generated-media.ts"
+import type { MadeMedia, MediaAsset } from "../generated-media.ts"
 import { mediaAspectError } from "../media.ts"
 import { runCommittedAgentStage } from "../stage-execution.ts"
 import { stageTools } from "../stage-tools/index.ts"
@@ -37,7 +37,7 @@ export interface MediaAgain {
   readonly was: string
 }
 
-/** What a companion proposes, as the records a node keeps. Every fault is one the model can mend in the loop it is in. */
+/** What a companion proposes, as what a node is to keep. Every fault is one the model can mend in the loop it is in. */
 export const acceptMedia = (
   proposal: MediaProposal,
   {
@@ -51,7 +51,7 @@ export const acceptMedia = (
     readonly resolve: (mediaRef: string) => MediaAsset | undefined
     readonly again?: MediaAgain | undefined
   },
-): Check<GeneratedMedia> => {
+): Check<MadeMedia> => {
   const problems: string[] = []
   const placed = new Set<string>()
   const take = (kind: MediaAsset["kind"], { mediaRef, label }: { mediaRef: string; label?: string }) => {
@@ -149,7 +149,7 @@ export const executeMedia = (run: MediaRun) =>
       defaults: MEDIA_BUDGET,
       commitSchema: MediaProposal,
       tools: {
-        ...stageTools("theater", run.view(isCompanion(role)), invocation.capabilities),
+        ...stageTools("theater", run.view(isCardRole(role)), invocation.capabilities),
         ...(invocation.capabilities.has("external") &&
           Object.fromEntries(run.tools.map((f) => [f.wire, foreignLoopTool(heard(f), lease)]))),
       },

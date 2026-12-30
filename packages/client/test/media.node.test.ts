@@ -619,7 +619,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
 
     // Initial (`undefined`): custom illustration theater + ordinary theater are demandable; composer and off are excluded.
     assert.deepEqual(
-      demandable(allTheaters, { prose: twoParaProse, theater: {} }, mediaDecl, ferryProjection.catalogs),
+      demandable({ theaters: allTheaters }, { prose: twoParaProse, theater: {} }, mediaDecl, ferryProjection.catalogs),
       [
         { value: "player_custom_sketch", label: "玩家自定速写" },
         { value: "diary", label: "船夫手记" },
@@ -629,7 +629,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     // Ordinary theater leaves once answered (`""` or `"..."`), while empty `[]` illustration table stays demandable!
     assert.deepEqual(
       demandable(
-        allTheaters,
+        { theaters: allTheaters },
         { prose: twoParaProse, theater: { diary: "今夜潮急。", player_custom_sketch: [] } },
         mediaDecl,
         ferryProjection.catalogs,
@@ -640,7 +640,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     // Out-of-range `afterParagraph` (`0` effective rows) stays in `Demand` menu!
     assert.deepEqual(
       demandable(
-        allTheaters,
+        { theaters: allTheaters },
         {
           prose: twoParaProse,
           theater: {
@@ -657,7 +657,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     // Once `>= 1` effective in-range row renders, the illustration theater leaves `Demand` (re-roll moves to `.illust` `<Die />`).
     assert.deepEqual(
       demandable(
-        allTheaters,
+        { theaters: allTheaters },
         {
           prose: twoParaProse,
           theater: {

@@ -1,6 +1,6 @@
 import { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
 export { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
-import { CardId, PackId, PersonaId, StoredPackId, entryResourceId } from "./ids.ts"
+import { CardId, PackId, PersonaId, StoredPackId, entryResourceId, type ProductId } from "./ids.ts"
 // Resolve the card and its single selected writing pack.
 import {
   entryFields,
@@ -16,15 +16,8 @@ import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, INVALID_NAME, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
-import {
-  checkTheater,
-  composersFor,
-  isComposerTheater,
-  Theater,
-  validateTheater,
-  viewedTheaters,
-  type Catalog,
-} from "./theater.ts"
+import { checkTheater, composersFor, isComposerTheater, Theater, validateTheater, type Catalog } from "./theater.ts"
+import { packTheaterProblem } from "./pack-theater.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 const paletteTag = Schema.Literals(PALETTE_TAGS)
 export type PaletteTag = typeof paletteTag.Type
@@ -49,6 +42,9 @@ export const Local = Schema.Struct({
   names: Schema.optionalKey(Names),
   persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
+  // the roles that make media by themselves after a turn of this card's stories, where a story says nothing of its own
+  // (library.ts `StoredStory.mediaAgents`); absent, none
+  mediaAgents: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type Local = typeof Local.Type
 
@@ -119,18 +115,6 @@ export const packIdCollections = (row: Layer): readonly [string, readonly { id: 
   ["polish.judges", row.polish?.judges],
 ]
 
-export const packTheaterProblem = (t: Theater): string | undefined => {
-  if (t.when) return "writing pack theaters cannot declare state-dependent when conditions"
-  if (t.inputPhase === "postState")
-    return 'writing pack theaters have no card state to wait for: inputPhase "postState" belongs to a card'
-  try {
-    checkTheater(t)
-    return undefined
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
-
 export const nameProblem = (key: string, value: string): string | undefined =>
   isManagedName(key) ? "user is supplied by persona.name" : nameOk(value) ? undefined : INVALID_NAME
 
@@ -188,6 +172,8 @@ export interface Resolved {
   frame: Item<Fragment>[] // effective persona
   tail: Item<Fragment>[]
   theaters: ResolvedTheater[]
+  /** The composer theater that has the place above the input box; none when no theater contends for it. */
+  composerSlot?: ProductId
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[]
   polish?: PolishConfig | undefined
@@ -316,7 +302,7 @@ export const resolveWithTrace = (
       ?.filter((t) => !cardIds.has(t.id) && !(cardComposer && isComposerTheater(t)))
       .map((t) => ({ ...checkTheater(t), from: pack.id })) ?? []),
   ]
-  const [, ...idle] = composersFor(declared, viewedTheaters(card?.views))
+  const [slot, ...idle] = composersFor(declared, card?.views)
   const raw = idle.length ? declared.filter((t) => !idle.includes(t)) : declared
   const asked = raw.map((t) => {
     const text = expand(t.text, names)
@@ -463,6 +449,7 @@ export const resolveWithTrace = (
       frame: frameEntries.map((x) => x.item),
       tail: tailEntries.map((x) => x.item),
       theaters: asked,
+      ...(slot && { composerSlot: slot.id }),
       entries,
       ...packPolish(card?.lexicon ?? [], pack, names),
       snippets: quick,

@@ -31,9 +31,15 @@ export function resolveWork(role: Pick<ResolvedAgent, "definition" | "delta">, w
   return { agent: id, work, contract, settings: own(role.delta.works, work) ?? {} }
 }
 
+type Role = Pick<ResolvedAgent, "definition"> | undefined
 /** A role a card brought with it. What it may read is decided by this origin, never by what its card declares. */
-export const isCompanion = (role: Pick<ResolvedAgent, "definition"> | undefined): boolean =>
-  !!role?.definition.id.startsWith("card:")
+export const isCardRole = (role: Role): boolean => !!role?.definition.id.startsWith("card:")
+/** One of the companions that ship (companions.ts). */
+export const isShippedCompanion = (role: Role): boolean => !!role?.definition.id.startsWith("companion:")
+/** One of the roles the tavern itself runs on (builtin.ts). */
+export const isBuiltinRole = (role: Role): boolean => !!role?.definition.id.startsWith("builtin:")
+/** @deprecated `isCardRole`. */
+export const isCompanion = isCardRole
 
 /** A theater's `agentRef` as a role id: a card's own companion by its local name, any role by its whole one. */
 export const agentIdOf = (ref: string, cardId: string | undefined) =>

@@ -77,6 +77,8 @@ export interface Words {
     media: (count: number, size: string) => string
     mediaMissing: (count: number) => string
     mediaMissingNext: string
+    /** What to do where none of the missing files is a card's own. */
+    mediaMadeNext: string
     mediaOrphans: (count: number, size: string) => string
     mediaOrphansNext: string
     noFailure: string
@@ -153,10 +155,11 @@ export const words: Record<Lang, Words> = {
       dataNew: (dir) => `${dir} 还没有建立，第一次启动时建立`,
       dataBroken: (dir) => `${dir} 读写不了`,
       dataBrokenNext: (dir) => `检查它的权限：chmod -R u+rw ${dir}`,
-      media: (n, size) => `卡片自带的 ${n} 个文件都在，${size}`,
-      mediaMissing: (n) => `卡片自带的 ${n} 个文件不见了`,
+      media: (n, size) => `${n} 个媒体文件都在，${size}`,
+      mediaMissing: (n) => `${n} 个媒体文件不见了`,
       mediaMissingNext: "从原来的文件夹或 .zip 重新安装用到它们的卡",
-      mediaOrphans: (n, size) => `${n} 个文件没有卡在用，${size}`,
+      mediaMadeNext: "在用到它们的那一轮里重新生成；--verbose 列出它们",
+      mediaOrphans: (n, size) => `${n} 个媒体文件没有被用到，${size}`,
       mediaOrphansNext: "留着无害，可以删去；--verbose 列出它们",
       free: (free) => `还剩 ${free}`,
       tight: (free) => `只剩 ${free}`,
@@ -258,10 +261,11 @@ export const words: Record<Lang, Words> = {
       dataNew: (dir) => `${dir} not made yet; the first start makes it`,
       dataBroken: (dir) => `${dir} cannot be read or written`,
       dataBrokenNext: (dir) => `Check its permissions: chmod -R u+rw ${dir}`,
-      media: (n, size) => `all ${n} files cards carry are there, ${size}`,
-      mediaMissing: (n) => `${n} files cards carry are missing`,
+      media: (n, size) => `all ${n} media files are there, ${size}`,
+      mediaMissing: (n) => `${n} media files are missing`,
       mediaMissingNext: "Install the cards that use them again from their folder or .zip",
-      mediaOrphans: (n, size) => `${n} files no card uses, ${size}`,
+      mediaMadeNext: "Make them again on the turns that show them; --verbose lists them",
+      mediaOrphans: (n, size) => `${n} media files nothing uses, ${size}`,
       mediaOrphansNext: "Harmless and safe to delete; --verbose lists them",
       free: (free) => `${free} free`,
       tight: (free) => `only ${free} free`,

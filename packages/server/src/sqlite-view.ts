@@ -22,9 +22,11 @@ export interface StoryHead {
   pack: PackId | null
   yields: boolean
   policy: PipelinePolicy | null // the player's stage policy for the story; null: none
+  mediaAgents: readonly string[] | null // the roles that make its media by themselves; null: the card's
   title: string | null
   cardTitle: string
 }
+const mediaAgentsOf = (v: unknown) => (v == null ? null : (JSON.parse(v as string) as readonly string[]))
 /** The stored policy: JSON its PATCH checked whole (api.ts `StoryPatchPayload`), or null. */
 const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy)
 const policyOf = (v: unknown): PipelinePolicy | null => (v == null ? null : decodePolicy(JSON.parse(v as string)))
@@ -34,6 +36,7 @@ export const storyHead = (r: Row): StoryHead => ({
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   yields: r["yields"] === 1,
   policy: policyOf(r["policy"]),
+  mediaAgents: mediaAgentsOf(r["media_agents"]),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   title: (r["title"] as string | null) ?? null,
   cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
@@ -48,6 +51,7 @@ export const storyRow = (r: Row): StoredStory => ({
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   policy: policyOf(r["policy"]),
+  mediaAgents: mediaAgentsOf(r["media_agents"]),
   updated: r["updated"] as number,
   turns: r["turns"] as number,
   last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,

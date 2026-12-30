@@ -1,9 +1,9 @@
-import { isGenerated } from "../generated-media.ts"
+import { isGenerated, type GeneratedAudio } from "../generated-media.ts"
 import type { MediaVariantTarget } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
 import type { Revision } from "../revision.ts"
 import type { Catalog } from "../theater.ts"
-import type { CommittedTurnView, HistoryDelta, TurnIllustration } from "./protocol.ts"
+import type { CommittedTurnView, HistoryDelta, TurnAudio, TurnIllustration } from "./protocol.ts"
 import type { ViewHistory } from "./schema.ts"
 // A view's history (FrontendSnapshot.history): the committed line, read once in a window and kept from then on by what
 // changed. Any host (the client, the CLI, an SDK host) keeps a view's history with these: `readerLine` reads the line
@@ -21,24 +21,25 @@ export interface TurnMedia {
   readonly address?: (path: string) => string | undefined
 }
 
+const madeOf = ({ itemId, agent, hash, label = "", url }: GeneratedAudio, media: TurnMedia | undefined): TurnAudio => {
+  const src = media?.address?.(url)
+  return { itemId, agent, hash, label, ...(src !== undefined && { src }) }
+}
+
 /** A node's pictures as a view draws them: each catalog item resolved as the reader resolves it (its occurrence in the
- *  turn picks its variant). One a companion made stands under that role's id, named by its hash. */
+ *  turn picks its variant), and each a companion made. */
 const illustrationsOf = (n: TimelineNode, media: TurnMedia | undefined): readonly TurnIllustration[] => {
   const placed = n.media?.illustrations
   if (!placed?.length) return []
   const seen = new Map<string, number>()
   return placed.map((ill) => {
-    if (isGenerated(ill)) {
-      const src = media?.address?.(ill.url)
+    if (isGenerated(ill))
       return {
-        catalog: ill.agent,
-        id: ill.hash,
+        kind: "generated",
+        ...madeOf(ill, media),
         afterParagraph: ill.afterParagraph,
-        label: ill.label ?? "",
-        ...(src !== undefined && { src }),
         ...(ill.aspect !== undefined && { aspect: ill.aspect }),
       }
-    }
     const key = `${ill.catalog}\0${ill.id}`
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
@@ -51,6 +52,7 @@ const illustrationsOf = (n: TimelineNode, media: TurnMedia | undefined): readonl
       occurrence,
     })
     return {
+      kind: "catalog",
       catalog: ill.catalog,
       id: ill.id,
       afterParagraph: ill.afterParagraph,
@@ -82,6 +84,7 @@ export const committedTurn = (
   events: n.events ?? [],
   sources: n.sources ?? [],
   illustrations: illustrationsOf(n, media),
+  audio: (n.media?.audio ?? []).map((m) => madeOf(m, media)),
   ...(n.over && { over: n.over }),
 })
 

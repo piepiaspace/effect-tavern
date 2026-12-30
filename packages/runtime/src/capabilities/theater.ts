@@ -1,6 +1,6 @@
-import { agentIdOf, isCompanion, openHandle } from "../agents/index.ts"
+import { agentIdOf, isCardRole, openHandle } from "../agents/index.ts"
 import { decisionAgent, openWork, roleForWork } from "../story-agents.ts"
-import { toRejected } from "../rejected.ts"
+import { Rejected, toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"
 import { observationFields, observeInput } from "./observation.ts"
@@ -12,7 +12,7 @@ import { Effect, Schema } from "effect"
 import { holds, type State as Paths } from "../cond.ts"
 import { cond } from "../phrase.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
-import { Catalog, compileTheaterSchema, Theater, theaterAsk, theaterInputPhase } from "../theater.ts"
+import { Catalog, compileTheaterSchema, inputPhaseProblem, Theater, theaterAsk, theaterInputPhase } from "../theater.ts"
 import { CardId } from "../ids.ts"
 import { ModelRouter, type CallAbout } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
@@ -68,9 +68,12 @@ const wrapTheaterSchema = (id: string, compiled: Schema.Top) => {
 }
 
 /** The product's call: its answer's shape and its document for the model that writes it. None when it does not run
- *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
+ *  (an automatic product whose `when` does not hold, a shape with nothing left to take). One that reads the state in the
+ *  phase that has none is refused, whoever declared it. */
 export const theaterCall = (input: TheaterInput) => {
   const { theater: t, mode, context } = input
+  const phase = inputPhaseProblem(t)
+  if (phase) throw new Rejected({ message: `Theater ${t.id}: ${phase}` })
   if (mode === "auto" && t.when && !holds(t.when, context))
     return { skipped: `Automatic theater ${t.id}: when is false (${cond(t.when, (path) => path)}).` }
   const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
@@ -107,7 +110,7 @@ export const productRole = (
 export const executeTheater = (input: TheaterInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
-    const call = theaterCall(input)
+    const call = yield* Effect.try({ try: () => theaterCall(input), catch: toRejected })
     if (!call.document) return {}
     const { theater: t, mode } = input
     const about = {
@@ -124,7 +127,7 @@ export const executeTheater = (input: TheaterInput) =>
       role,
     })
     const messages = call.document(invocation.execution === "agent")
-    const companion = isCompanion(role)
+    const companion = isCardRole(role)
     const out =
       invocation.execution === "agent"
         ? yield* runCommittedAgentStage({
