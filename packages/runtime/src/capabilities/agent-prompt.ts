@@ -21,6 +21,7 @@ import {
   type Question,
   type ResolvedAgent,
 } from "../agents/index.ts"
+import { HOUSE_AGENTS } from "../agents/companions.ts"
 import type { DocPage } from "../catalog/docs.ts"
 import { defineOp, type Surface } from "../catalog/op.ts"
 import type { DocumentMessage } from "../document-builder.ts"
@@ -31,7 +32,7 @@ import { ExecutionMode } from "../plan.ts"
 import { textMessage, type Materials } from "../prompt-layout.ts"
 import { Rejected, toRejected } from "../rejected.ts"
 import { roleRequest, type DetailedRequest } from "../hat-request.ts"
-import { compilingRoles, defaultAgents } from "../story-agents.ts"
+import { compilingRoles, type ResolvedAgents } from "../story-agents.ts"
 import type { MessageSubzone, MessageZone, OmittedItem, SourceRef, Span } from "../trace.ts"
 import type { ModelRouter } from "./env.ts"
 import { observeInput } from "./observation.ts"
@@ -80,6 +81,10 @@ export type RoleCall = typeof RoleCall.Type
  *  open a loop would spend without end and step around what its own role was granted. */
 export const ROLE_SURFACES: readonly Surface[] = ["http", "sdk"]
 
+let house: ResolvedAgents | undefined
+/** The roles a call may name with no roster around it: every one that ships, companions too, as a tavern knows them. */
+const houseAgents = () => (house ??= resolveAgents({}, HOUSE_AGENTS))
+
 const roleOf = (call: RoleCall, router: Pick<ModelRouter["Service"], "agents" | "cardId">): ResolvedAgent => {
   if (call.delta?.externalMcp?.length)
     throw new Rejected({ message: "a call cannot grant outside tools: the player does, in the role's settings" })
@@ -87,7 +92,7 @@ const roleOf = (call: RoleCall, router: Pick<ModelRouter["Service"], "agents" | 
     const { id } = call.agent
     return resolveAgents(call.delta ? { [id]: call.delta } : {}, [call.agent])[id]
   }
-  const known = router.agents?.() ?? defaultAgents()
+  const known = router.agents?.() ?? houseAgents()
   const id = Object.hasOwn(known, call.agent) ? call.agent : agentIdOf(call.agent, router.cardId)
   if (!Object.hasOwn(known, id)) throw new Rejected({ message: `No agent ${call.agent}` })
   const { definition, delta } = known[id]

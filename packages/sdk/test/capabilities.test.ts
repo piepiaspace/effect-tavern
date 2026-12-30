@@ -10,6 +10,7 @@ import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { polish } from "@effect-tavern/sdk/polish"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
 import { divert, judgeTheaters, record, theater } from "@effect-tavern/sdk/record"
+import { createStorySession } from "@effect-tavern/sdk/story"
 import { act, holds, patch, story } from "@effect-tavern/sdk/world"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
@@ -207,6 +208,17 @@ test("a tavern's refusal is the capability's own failure; no tavern answering is
   }
   assert.equal((await refusal(stream())).code, "model-fault")
   assert.deepEqual(frames, [{ kind: "delta", part: { type: "text", text: "Rain" } }])
+})
+
+test("a story's stream cut before its end says so as its last event", async () => {
+  const on = tavern("http://tavern.test", { fetch: async () => new Response('data: {"kind":"stage"}\n\n') })
+  const session = await createStorySession({ tavern: on, story: 1 })
+  const events = []
+  for await (const e of session.execute({ kind: "advance", input: { text: "x" } })) events.push(e)
+  assert.deepEqual(
+    events.map((e) => (e.kind === "error" ? e.code : e.kind)),
+    ["stage", "unreachable"],
+  )
 })
 
 test("a tavern's provider and model are named together", () => {

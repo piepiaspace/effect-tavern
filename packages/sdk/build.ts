@@ -143,7 +143,7 @@ export async function verifyConsumerSurface() {
       look: agentTool({
         description: "Look.",
         input: { type: "object", properties: { of: { type: "string" } }, required: ["of"] },
-        execute: ({ of }: { of: string }) => of.length,
+        execute: ({ of }) => String(of).length,
       }),
     },
     validate: (value) => ({ ok: true, value: new Date(JSON.stringify(value)) }),

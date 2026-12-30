@@ -77,7 +77,7 @@ const letter = await theater({
 
 ### One role
 
-`/agent` runs one work of a role alone: a built-in one by its id, or your own as plain data (`AgentDefinition`), with this call's settings (`delta`) and `hat` over it.
+`/agent` runs one work of a role alone: one that ships by its id, or your own as plain data (`AgentDefinition`), with this call's settings (`delta`) and `hat` over it. The ids are the same in process and on a tavern: the four a tavern runs on (`BUILTIN_AGENTS`) and the media companions `companion:illustrator` and `companion:voice` (`COMPANION_AGENTS`); `HOUSE_AGENTS` is all of them.
 
 ```ts
 import { agentTool, runAgent, type AgentDefinition } from "@effect-tavern/sdk/agent"
@@ -114,7 +114,7 @@ const out = await runAgent({
     search: agentTool({
       description: "Search the ledger for a word.",
       input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
-      execute: ({ word }: { word: string }) => ledger.search(word),
+      execute: ({ word }) => ledger.search(String(word)), // JSON; an Effect Schema as `input` types it
     }),
   },
   validate: (value) => {
@@ -126,7 +126,10 @@ const out = await runAgent({
 if (out.kind === "json") console.log(out.value, out.prompt.traces, out.usage)
 ```
 
-- The result is by `kind`: `prose`, `text`, `json` or `decision`, each with the first request as sent (`prompt.messages`, `traces`, `omitted`), `usage` and `steps`. `streamAgent` yields the text as it is written; `compileAgentPrompt` compiles the document with no model.
+- The result is by `kind`: `prose`, `text`, `json` or `decision`, each with the first request as sent (`prompt.messages`, `traces`, `omitted`), `usage` and `steps`. `compileAgentPrompt` compiles the document with no model.
+- `streamAgent` yields the text as it is written, then one `output` frame. A `break` or `signal` cancels it, and `signal` cancels `runAgent` too; after an abort both throw. A tavern's stream that breaks off, or ends with no output, throws `unreachable` from either.
+- A JSON answer's `value` is typed as JSON. Pass `validate` to check it: `value` is then what `validate` returned.
+- The work stands alone. No story, no node and no media lease is made for it, so `companion:illustrator` answers with what the `tools` you pass gave it. Media that lands on a story's turn is made by the story's own commands (`/story`), where its host lends media tools.
 - `tools` or a `mailbox` make the work a loop. A tool result over 8 KiB is read a page at a time through `read_output`; a refusal by `validate` goes back to the model as `invalid_commit`; the last step is kept for the answer.
 - With `model: tavern(url)` the same call runs there. `tools`, `validate`, `mailbox` and `onEvent` stay in process, and a tavern refuses them.
 

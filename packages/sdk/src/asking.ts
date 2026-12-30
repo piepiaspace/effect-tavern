@@ -2,9 +2,18 @@
 // routes its calls: runtime capabilities/router.ts), or on a tavern over the wire (remote.ts), chosen by what the call
 // is handed. The only module of the SDK's capability faces that binds a model's driver (model.ts).
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import type { CapabilityError, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { ConnectionError, NoModel } from "@effect-tavern/provider/src/connection-errors.ts"
+import { COMPANION_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
+import { resolveAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import {
+  asCapabilityError,
+  capabilityOf,
+  type CapabilityError,
+  type ModelRouter,
+} from "@effect-tavern/runtime/src/capabilities/env.ts"
 import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
+import { toRejected } from "@effect-tavern/runtime/src/rejected.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { RolesInput, rolesOf } from "@effect-tavern/runtime/src/story-agents.ts"
 import { Effect, Schema } from "effect"
@@ -22,7 +31,7 @@ export interface ModelCall {
   readonly cadence?: CallCadence
   readonly sandbox?: Sandbox
   /** The roles that do the work: the player's settings by role id, the Hats those name, and the card whose companions
-   *  its theaters name. The built-in ones as they are when absent. */
+   *  its theaters name. The ones that ship, as they are, when absent. */
   readonly roles?: typeof RolesInput.Encoded
 }
 
@@ -31,29 +40,48 @@ type OwnModels = Omit<ModelCall, "model"> & {
 }
 
 const decodeRoles = Schema.decodeUnknownSync(RolesInput, { onExcessProperty: "error" })
+/** The roles a call names, with the companions that ship among them, as a tavern's own roster has them. */
+const rosterOf = (raw: typeof RolesInput.Encoded) => {
+  const roles = decodeRoles(stripUndefined(raw))
+  const named = rolesOf(roles)
+  const agents = { ...named.agents(), ...resolveAgents(roles.settings ?? {}, COMPANION_AGENTS) }
+  return { ...named, agents: () => agents }
+}
+
+/** Why what a call was handed cannot be used: a connection's own failure, or a refusal. */
+const refusalOf = (e: unknown) => (e instanceof NoModel || e instanceof ConnectionError ? e : toRejected(e))
+
 const routeOf = (on: OwnModels): RouteModels => {
   const { model } = on
   return {
     model:
-      typeof model === "function" ? (slot, task, agentRef) => modelOf(model(slot, task, agentRef)) : modelOf(model),
+      typeof model === "function"
+        ? (slot, task, agentRef) => {
+            try {
+              return modelOf(model(slot, task, agentRef))
+            } catch (e) {
+              throw refusalOf(e)
+            }
+          }
+        : modelOf(model),
     ...(on.decision && { decision: decisionOf(on.decision) }),
     ...(on.cadence && { cadence: on.cadence }),
-    ...(on.roles && rolesOf(decodeRoles(stripUndefined(on.roles)))),
+    ...(on.roles && rosterOf(on.roles)),
   }
 }
 /** The input of work that asks a model: what the call hands in, without the roles it runs as. */
 export const askedOf = ({ roles: _roles, ...call }: object & { readonly roles?: unknown }) => inputOf<object>(call)
 
-/** `work` on the caller's own models, with its sandbox when it has one. */
-const onModels = <A, E>(call: OwnModels, work: Effect.Effect<A, E, ModelRouter>): Effect.Effect<A, E> =>
-  routed(work, routeOf(call), call.sandbox)
-
-/** The operation's call on the caller's own models. */
+/** The operation's call on the caller's own models, with its sandbox when it has one. The models and the roles are read
+ *  when it runs: what is wrong with them fails it, and nothing throws where it is made. */
 export const run = <In extends CatalogOp["input"], I, O>(
   d: CatalogOp<string, In, CatalogOp["output"], I, O, ModelRouter>,
   call: OwnModels,
   compiled?: Compiled,
-) => onModels(call, through(d, askedOf(call), compiled))
+): Effect.Effect<O, CapabilityError> =>
+  Effect.try({ try: () => routeOf(call), catch: (e) => asCapabilityError(capabilityOf(d.name))(refusalOf(e)) }).pipe(
+    Effect.flatMap((models) => routed(through(d, askedOf(call), compiled), models, call.sandbox)),
+  )
 
 /** An operation's Effect face for work that asks a model, on the caller's models or on a tavern (with its cadence). */
 export const asking =

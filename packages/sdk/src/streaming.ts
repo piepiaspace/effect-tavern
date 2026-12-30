@@ -1,9 +1,8 @@
 // Work that writes as it goes, asked for whole or followed: each piece as it is written, then what it gave. A tavern
 // answers it over SSE alone; in process, the capability's trace sink feeds the stream.
 import {
-  capabilityOf,
-  CapabilityError,
   TraceSinkRef,
+  type CapabilityError,
   type CapabilityTraceEvent,
   type ModelRouter,
 } from "@effect-tavern/runtime/src/capabilities/env.ts"
@@ -11,7 +10,7 @@ import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { Effect, Option, Queue, Result, Stream } from "effect"
 import { askedOf, run, type ModelCall } from "./asking.ts"
 import { doorStream, isTavern } from "./remote.ts"
-import { kept, type Compiled } from "./run.ts"
+import { kept, type Cancel, type Compiled } from "./run.ts"
 
 /** Work as it goes: each piece of text (or reasoning) as it is written, then what it gave. */
 export type Frame<O> =
@@ -28,7 +27,7 @@ export const following =
     if (isTavern(model)) {
       const input = askedOf(call)
       const refused = kept(d.name, input, compiled)
-      return refused ? Stream.fail(refused) : doorStream<O, Frame<O>>(model, d.name, input, call.cadence)
+      return refused ? Stream.fail(refused) : doorStream<O>(model, d.name, input, call.cadence)
     }
     return Stream.callback<Frame<O>, CapabilityError>((queue) =>
       Effect.gen(function* () {
@@ -58,16 +57,26 @@ export const whole =
     )(call).pipe(
       Stream.filterMap((f) => (f.kind === "output" ? Result.succeed(f.output) : Result.failVoid)),
       Stream.runHead,
-      Effect.flatMap((out) =>
-        Option.isSome(out)
-          ? Effect.succeed(out.value)
-          : Effect.fail(
-              new CapabilityError({
-                capability: capabilityOf(d.name),
-                code: "unreachable",
-                message: "the stream ended with no output",
-              }),
-            ),
-      ),
+      Effect.map(Option.getOrThrow), // a door's stream gives its output or fails (remote.ts `doorStream`)
     )
   }
+
+/** Settles as an interruption once the caller's signal aborts. */
+const aborted = (signal: AbortSignal) =>
+  Effect.callback<never>((resume) => {
+    const stop = () => resume(Effect.interrupt)
+    if (signal.aborted) return stop()
+    signal.addEventListener("abort", stop, { once: true })
+    return Effect.sync(() => signal.removeEventListener("abort", stop))
+  })
+
+/** The plain face of work followed as it goes. A `break` or the caller's signal cancels it; after an abort the iteration
+ *  throws, as the promise of the same work rejects, so what was cut short is never read as finished. */
+export const iterated = <A, E>(stream: Stream.Stream<A, E>, { signal }: Cancel = {}): AsyncIterable<A> =>
+  Stream.toAsyncIterable(
+    signal
+      ? Stream.suspend(() =>
+          signal.aborted ? Stream.fromEffect(Effect.interrupt) : Stream.interruptWhen(stream, aborted(signal)),
+        )
+      : stream,
+  )

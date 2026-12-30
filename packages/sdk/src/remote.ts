@@ -5,6 +5,7 @@ import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { capabilityOf, CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { Effect, Queue, Schema, Stream } from "effect"
+import type { Frame } from "./streaming.ts"
 
 /** Where a tavern is, and which of its models a call runs on: the one its own work has there by default, or for every
  *  call a model one of its providers lists (`provider` and `model` together). */
@@ -144,27 +145,43 @@ export const door = <O>(
     (status, text) => capabilityFailure(name, text, status),
   )
 
-/** A streaming door's frames (serve-capabilities.ts): its prose as it is written (`delta`), then its `output`; its
- *  `error` frame fails the stream as the capability's failure. */
-export const doorStream = <O, F extends { readonly kind: "delta" } | { readonly kind: "output"; readonly output: O }>(
+/** A streaming door's frames (serve-capabilities.ts): its prose as it is written (`delta`), then its one `output`, held
+ *  until the tavern has said the stream is over, so an output is only ever a whole answer's. Its `error` frame fails the
+ *  stream as the capability's failure; one that breaks off, ends with no output or goes on after it is `unreachable`. */
+export const doorStream = <O>(
   t: Tavern,
   name: string,
   input: unknown,
   cadence?: CallCadence,
-): Stream.Stream<F, CapabilityError> =>
-  sse<F | ({ readonly kind: "error" } & Record<string, unknown>), CapabilityError>(
-    t,
-    `/capabilities/${name}${query(t, cadence)}`,
-    { method: "POST", body: input },
-    (message) => new CapabilityError({ capability: capabilityOf(name), code: "unreachable", message }),
-    (status, text) => capabilityFailure(name, text, status),
-  ).pipe(
-    Stream.mapEffect((frame) =>
-      frame.kind === "error" ? Effect.fail(capabilityFailureFromBody(name, frame)) : Effect.succeed(frame),
-    ),
-  )
+): Stream.Stream<Frame<O>, CapabilityError> =>
+  Stream.suspend(() => {
+    const unreachable = (message: string) =>
+      new CapabilityError({ capability: capabilityOf(name), code: "unreachable", message })
+    let output: Frame<O> | undefined
+    return sse<Frame<O> | ({ readonly kind: "error" } & Record<string, unknown>), CapabilityError>(
+      t,
+      `/capabilities/${name}${query(t, cadence)}`,
+      { method: "POST", body: input },
+      unreachable,
+      (status, text) => capabilityFailure(name, text, status),
+    ).pipe(
+      Stream.mapEffect((frame): Effect.Effect<Frame<O>, CapabilityError> => {
+        if (frame.kind === "error") return Effect.fail(capabilityFailureFromBody(name, frame))
+        if (output) return Effect.fail(unreachable("the tavern's stream broke: it went on after its output"))
+        if (frame.kind === "output") output = frame
+        return Effect.succeed(frame)
+      }),
+      Stream.filter((frame) => frame.kind === "delta"),
+      Stream.concat(
+        Stream.suspend(() =>
+          output ? Stream.succeed(output) : Stream.fail(unreachable("the tavern's stream ended with no output")),
+        ),
+      ),
+    )
+  })
 
-/** An SSE answer's frames, read as they come; the request is cancelled when the reader stops. A 204 is no frame. */
+/** An SSE answer's frames, read as they come; the request is cancelled when the reader stops. A 204 is no frame; an
+ *  answer that stops before its `end` was cut off, and is `unreachable`. */
 export const sse = <F, E>(
   t: Tavern,
   path: string,
@@ -189,7 +206,10 @@ export const sse = <F, E>(
       }).pipe(
         Effect.matchEffect({
           onFailure: (e) => Queue.fail(queue, e),
-          onSuccess: () => Queue.end(queue),
+          onSuccess: (ended) =>
+            ended
+              ? Queue.end(queue)
+              : Queue.fail(queue, unreachable("the tavern's stream broke: it stopped before its end")),
         }),
       )
     }),

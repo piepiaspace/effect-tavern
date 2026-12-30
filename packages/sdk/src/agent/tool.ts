@@ -9,7 +9,7 @@ import { Cause, Effect, Schema } from "effect"
 export type { LoopTool as AgentTool, ToolContext } from "@effect-tavern/provider/src/tools.ts"
 
 type InputSchema = Schema.Top & Schema.ConstraintDecoder<unknown>
-type JsonObjectSchema = Readonly<Record<string, Schema.Json>>
+type JsonObject = Readonly<Record<string, Schema.Json>>
 
 interface Does<I> {
   /** What the model is told the tool is for. */
@@ -50,30 +50,34 @@ const answered = (work: () => unknown): Effect.Effect<ToolResult> =>
     ),
   )
 
-export function agentTool<S extends InputSchema>(
-  tool: Does<S["Type"]> & {
-    /** What a call takes. An Effect Schema also types `execute`'s input. */
-    readonly input: S
-  },
-): LoopTool
-export function agentTool(tool: Does<never> & { readonly input: JsonObjectSchema }): LoopTool
-export function agentTool({
-  description,
-  input,
-  execute,
-  probe,
-  execMs,
-  idleMs,
-}: Does<never> & { readonly input: InputSchema | JsonObjectSchema }): LoopTool {
-  const run = (value: unknown, context: ToolContext) => answered(() => execute(value as never, context))
+interface Typed<S extends InputSchema> extends Does<S["Type"]> {
+  /** What a call takes. An Effect Schema also types `execute`'s input. */
+  readonly input: S
+}
+interface Plain extends Does<JsonObject> {
+  /** A JSON Schema of an object. A call is checked against it, but it types nothing: `execute` reads each field as
+   *  JSON. An Effect Schema types them. */
+  readonly input: JsonObject
+}
+const isTyped = (tool: Typed<InputSchema> | Plain): tool is Typed<InputSchema> => Schema.isSchema(tool.input)
+
+export function agentTool<S extends InputSchema>(tool: Typed<S>): LoopTool
+export function agentTool(tool: Plain): LoopTool
+export function agentTool(tool: Typed<InputSchema> | Plain): LoopTool {
+  const { description, probe, execMs, idleMs } = tool
   const limits = {
     ...(probe !== undefined && { probe }),
     ...(execMs !== undefined && { execMs }),
     ...(idleMs !== undefined && { idleMs }),
   }
-  if (Schema.isSchema(input)) return { ...loopTool(input, description, run), ...limits }
+  if (isTyped(tool)) {
+    const { input, execute } = tool
+    return { ...loopTool(input, description, (value, context) => answered(() => execute(value, context))), ...limits }
+  }
+  const { input, execute } = tool
+  if (input["type"] !== "object") throw new TypeError('a tool takes an object: its input opens with type "object"')
   // the model is shown the schema as written; a call is checked against it here
-  const check = Schema.decodeUnknownEffect(compileJsonSchema(input) as Schema.Codec<unknown>)
+  const check = Schema.decodeUnknownEffect(compileJsonSchema(input) as Schema.Codec<JsonObject>)
   return jsonTool({
     description,
     inputSchema: input,
@@ -81,7 +85,7 @@ export function agentTool({
     execute: (value, context) =>
       Effect.matchEffect(check(value), {
         onFailure: (e) => Effect.succeed<ToolResult>({ ok: false, code: "invalid_tool_call", message: e.message }),
-        onSuccess: (given) => run(given, context),
+        onSuccess: (given) => answered(() => execute(given, context)),
       }),
   })
 }

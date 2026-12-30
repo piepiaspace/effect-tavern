@@ -69,18 +69,18 @@ export const AgentRunInput = /* @__PURE__ */ (() =>
 export type RoleEvent = Exclude<AgentEvent, { readonly kind: "suspended" }>
 
 /** What a call hands in compiled, in process alone. */
-export interface AgentHandles<Accepted = unknown> {
+export interface AgentHandles {
   /** Tools the loop may call, by name. */
   readonly tools?: Readonly<Record<string, LoopTool>> | undefined
   /** A synchronous check of a `json` answer, and what it is taken as. In a loop a refusal goes back to the model as
    *  `invalid_commit`, to put right; in one request it fails the call. */
-  readonly validate?: ((value: Schema.Json, evidence: ReadonlyEvidence) => Check<Accepted>) | undefined
+  readonly validate?: ((value: Schema.Json, evidence: ReadonlyEvidence) => Check<unknown>) | undefined
   /** What is said to the loop while it runs. */
   readonly mailbox?: AgentMailbox | undefined
   /** The loop as it goes: its requests, tool calls and progress. */
   readonly onEvent?: ((event: RoleEvent) => void) | undefined
 }
-export type AgentRunCall<Accepted = unknown> = typeof AgentRunInput.Type & AgentHandles<Accepted>
+export type AgentRunCall = typeof AgentRunInput.Type & AgentHandles
 
 /** The request a run opened with, as it was sent. */
 export interface SentPrompt {
@@ -259,10 +259,10 @@ const readersOf = (work: string): ExecutableStage => {
 
 const slotOf = (work: string): ModelRouteSlot => (isStoryWork(work) ? phaseOfWork(work) : "direct")
 
-export const runRole = <Accepted = Schema.Json>(
-  call: AgentRunCall<Accepted>,
+export const runRole = (
+  call: AgentRunCall,
   { ports }: Pick<OpContext, "ports">,
-): Effect.Effect<AgentRunOutput<Accepted>, ModelFailure | Rejected | CapabilityError, ModelRouter> =>
+): Effect.Effect<AgentRunOutput<unknown>, ModelFailure | Rejected | CapabilityError, ModelRouter> =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
     const sink = yield* TraceSinkRef
@@ -368,13 +368,11 @@ export const runRole = <Accepted = Schema.Json>(
     const loop = { mailbox, onEvent }
     const looped = invocation.execution === "agent"
 
-    const end = Effect.gen(function* (): Effect.gen.Return<Answered<Accepted>, ModelFailure, ModelRouter> {
+    const end = Effect.gen(function* (): Effect.gen.Return<Answered<unknown>, ModelFailure, ModelRouter> {
       const { kind } = contract.completion
       if (answer) {
-        const check = (value: unknown): Check<Accepted> =>
-          validate
-            ? validate(value as Schema.Json, invocation.evidence.snapshot())
-            : { ok: true, value: value as Accepted }
+        const check = (value: unknown): Check<unknown> =>
+          validate ? validate(value as Schema.Json, invocation.evidence.snapshot()) : { ok: true, value }
         if (looped)
           return {
             kind: "json",
@@ -390,7 +388,7 @@ export const runRole = <Accepted = Schema.Json>(
               loop,
             }),
           }
-        let accepted: { readonly value: Accepted } | undefined
+        let accepted: { readonly value: unknown } | undefined
         yield* invocation.run(
           router.object(slot, answer as Schema.Codec<unknown>, () => document, {
             ...about,
@@ -425,5 +423,5 @@ export const agentRunOp = /* @__PURE__ */ defineOp({
   tier: "deferred",
   surfaces: ROLE_SURFACES,
   streams: true,
-  run: (call: AgentRunCall, ctx) => runRole<unknown>(call, ctx),
+  run: runRole,
 })

@@ -8,7 +8,9 @@ import { tavern } from "@effect-tavern/sdk"
 import {
   agentTool,
   BUILTIN_AGENTS,
+  COMPANION_AGENTS,
   compileAgentPrompt,
+  HOUSE_AGENTS,
   makeAgentMailbox,
   runAgent,
   streamAgent,
@@ -16,9 +18,11 @@ import {
   type AgentEvent,
   type AgentFrame,
   type AgentRunInput,
+  type CheckedAgentRunInput,
 } from "@effect-tavern/sdk/agent"
-import { runAgent as runAgentEffect } from "@effect-tavern/sdk/agent/effect"
-import { Effect, Schema } from "effect"
+import { runAgent as runAgentEffect, streamAgent as streamAgentEffect } from "@effect-tavern/sdk/agent/effect"
+import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
+import { Effect, Schema, Stream } from "effect"
 import { refusal } from "./support.ts"
 
 const oneshot = { packs: [], cadence: "oneshot" as const, budget: {} }
@@ -348,8 +352,8 @@ test("a tool's bad input and its failure are the model's to read, not the run's 
       street: agentTool({
         description: "A street.",
         input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-        execute: ({ name }: { name: string }) => {
-          throw Object.assign(new Error(`no ${name} here`), { code: "no_such_street" })
+        execute: ({ name }) => {
+          throw Object.assign(new Error(`no ${name as string} here`), { code: "no_such_street" })
         },
       }),
       sum: agentTool({
@@ -494,22 +498,202 @@ test("a tavern takes the same call as JSON and streams it; a compiled handle sta
   assert.deepEqual(sent[0].body, JSON.parse(JSON.stringify(tell)))
 
   const tools = { look: agentTool({ description: "x", input: { type: "object" }, execute: () => null }) }
-  const handles: Partial<AgentRunInput>[] = [
-    { tools },
-    { validate: (value) => ({ ok: true, value }) },
-    { mailbox: makeAgentMailbox() },
-    { onEvent: () => {} },
-  ]
-  for (const handle of handles)
-    for (const refused of [
+  const handles: Partial<AgentRunInput>[] = [{ tools }, { mailbox: makeAgentMailbox() }, { onEvent: () => {} }]
+  const validate: CheckedAgentRunInput<unknown>["validate"] = (value) => ({ ok: true, value })
+  for (const refused of [
+    () => runAgent({ ...tell, validate, model: on }),
+    () => collect(streamAgent({ ...tell, validate, model: on })),
+    ...handles.flatMap((handle) => [
       () => runAgent({ ...tell, ...handle, model: on }),
       () => collect(streamAgent({ ...tell, ...handle, model: on })),
-    ]) {
-      const e = await refusal(refused())
-      assert.deepEqual(
-        [e.capability, e.code, e.message],
-        ["agent", "rejected", "agent.run: a compiled handle stays in process; a tavern takes JSON"],
-      )
-    }
+    ]),
+  ]) {
+    const e = await refusal(refused())
+    assert.deepEqual(
+      [e.capability, e.code, e.message],
+      ["agent", "rejected", "agent.run: a compiled handle stays in process; a tavern takes JSON"],
+    )
+  }
   assert.equal(sent.length, 3)
+})
+
+/** A tavern answering with these SSE bytes; `open`, the answer goes on until its reader cancels it. */
+const streaming = (body: string, open = false) => {
+  const seen = { asked: 0, cancelled: 0 }
+  const on = tavern("http://tavern.test", {
+    fetch: async () => {
+      seen.asked++
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (c) => {
+            c.enqueue(new TextEncoder().encode(body))
+            if (!open) c.close()
+          },
+          cancel: () => {
+            seen.cancelled++
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  return { on, seen }
+}
+const sse = (...frames: unknown[]) => frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")
+const delta = { kind: "delta", part: { type: "text-delta", id: "1", text: "In 18" } }
+const output = { kind: "output", output: { kind: "prose", text: "In 1840.", status: "generated" } }
+const END = "event: end\n\n"
+
+test("the companions that ship are known by id here as on a tavern, under the settings a call gives them", async () => {
+  assert.deepEqual(HOUSE_AGENTS, [...BUILTIN_AGENTS, ...COMPANION_AGENTS])
+  const materials = { scene: "A stone bridge at dusk.", task: "Draw it." }
+  for (const { id, name } of COMPANION_AGENTS) {
+    const asked = { agent: id, work: "media", materials }
+    const compiled = compileAgentPrompt(asked)
+    assert.deepEqual([compiled.execution, compiled.capabilities], ["direct", []], name)
+    const { model, sent } = replies({ text: '{"year":1840}' }, { text: '{"year":1841}' })
+    const out = await runAgent({ ...asked, outputSchema: year, model })
+    assert.deepEqual([out.agent, out.kind === "json" && out.value], [id, { year: 1840 }])
+    assert.deepEqual(
+      sent[0].prompt.map((m) => m.role),
+      compiled.messages.map((m) => m.role),
+    )
+    const roles = { settings: { [id]: { works: { media: { userAdditions: "In ink." } } } } }
+    await runAgent({ ...asked, outputSchema: year, roles, model })
+    assert.ok(!seen(sent[0]).includes("In ink."))
+    assert.ok(seen(sent[1]).includes("In ink."))
+  }
+})
+
+test("a tavern's stream is a success only as deltas, one output and its end; every face fails alike", async () => {
+  const broken = {
+    "cut after a delta": sse(delta),
+    "cut after its output": sse(delta, output),
+    "ended with no output": sse(delta) + END,
+    "ended with nothing": END,
+    empty: "",
+    "two outputs": sse(output, output) + END,
+    "a delta after its output": sse(output, delta) + END,
+  }
+  const scene = { card: { id: "road", title: "Road" }, input: { text: "x" } } as unknown as Parameters<
+    typeof narrate
+  >[0]
+  for (const [how, body] of Object.entries(broken)) {
+    const { on } = streaming(body)
+    const got: string[] = []
+    const followed = async (frames: AsyncIterable<{ readonly kind: string }>) => {
+      for await (const f of frames) got.push(f.kind)
+    }
+    for (const face of [
+      () => runAgent({ ...tell, model: on }),
+      () => followed(streamAgent({ ...tell, model: on })),
+      () => Effect.runPromise(runAgentEffect({ ...tell, model: on })),
+      () => Effect.runPromise(Stream.runDrain(streamAgentEffect({ ...tell, model: on }))),
+      () => narrate({ ...scene, model: on }),
+      () => followed(narrateStream({ ...scene, model: on })),
+    ])
+      assert.equal((await refusal(face)).code, "unreachable", how)
+    // what was written is still read as it comes, and no output of a stream that broke is
+    assert.ok(!got.includes("output"), how)
+    assert.equal(got.length, body.startsWith(sse(delta)) ? 2 : 0, how)
+  }
+  // the tavern's own failure is told as it is, after an output too
+  const error = { kind: "error", code: "model-fault", message: "cut" }
+  for (const body of [sse(delta, error) + END, sse(output, error) + END])
+    assert.equal((await refusal(collect(streamAgent({ ...tell, model: streaming(body).on })))).code, "model-fault")
+})
+
+test("a break or an aborted signal cancels the tavern's answer; the break is silent and the abort is told", async () => {
+  const left = streaming(sse(delta), true)
+  for await (const f of streamAgent({ ...tell, model: left.on })) {
+    assert.equal(f.kind, "delta")
+    break
+  }
+  assert.equal(left.seen.cancelled, 1)
+
+  for (const follow of [streamAgent, narrateStream] as unknown as (typeof streamAgent)[]) {
+    const { on, seen } = streaming(sse(delta), true)
+    const stop = new AbortController()
+    const got: string[] = []
+    await assert.rejects(async () => {
+      for await (const f of follow({ ...tell, model: on, signal: stop.signal })) {
+        got.push(f.kind)
+        stop.abort()
+      }
+    }, /interrupted/)
+    assert.deepEqual([got, seen.cancelled], [["delta"], 1])
+    // aborted before it began, nothing is asked
+    await assert.rejects(collect(follow({ ...tell, model: on, signal: stop.signal })), /interrupted/)
+    assert.equal(seen.asked, 1)
+  }
+  // a signal that never aborts changes nothing
+  const whole = streaming(sse(delta, output) + END)
+  const { signal } = new AbortController()
+  assert.equal((await collect(streamAgent({ ...tell, model: whole.on, signal }))).text, "In 18")
+})
+
+test("an aborted signal stops a loop in process, its tool told", async () => {
+  const stop = new AbortController()
+  let told = false
+  const wait = agentTool({
+    description: "Wait.",
+    input: { type: "object" },
+    execute: (_, { signal }) =>
+      new Promise(() => {
+        signal.addEventListener("abort", () => (told = true))
+        stop.abort()
+      }),
+  })
+  const { model, sent } = replies(call("wait", {}))
+  await assert.rejects(
+    collect(
+      streamAgent({
+        agent: archivist,
+        work: "answer",
+        materials: { question: "When?" },
+        tools: { wait },
+        model,
+        signal: stop.signal,
+      }),
+    ),
+    /interrupted/,
+  )
+  assert.deepEqual([told, sent.length], [true, 1])
+})
+
+test("roles or a model that cannot be used fail the call as a CapabilityError, and nothing throws where it is made", async () => {
+  const silent = fake(() => assert.fail("no model is asked"))
+  const scribe = {
+    id: "scribe",
+    name: "Scribe",
+    description: "Writes.",
+    capabilities: [],
+    knowledge: [],
+    works: { sing: { ...oneshot, prompt: { parts: [] }, completion: { kind: "json" } } },
+  } satisfies AgentDefinition
+  const bad = {
+    "a companion's work": [{ roles: { card: { id: "town", agents: [scribe] } }, model: silent }, /cannot do "sing"/],
+    "a roles field": [{ roles: { setings: {} } as object, model: silent }, /setings/],
+    "a model's url": [{ model: { url: "nowhere", key: "k", model: "m" } }, /absolute URL/],
+    "a stage's model": [{ model: () => ({ url: "nowhere", key: "k", model: "m" }) }, /absolute URL/],
+  } as const
+  for (const [what, [on, says]] of Object.entries(bad)) {
+    const effect = runAgentEffect({ ...tell, ...on })
+    assert.ok(Effect.isEffect(effect), what)
+    const promise = runAgent({ ...tell, ...on })
+    const frames = streamAgent({ ...tell, ...on })
+    for (const e of [
+      await refusal(Effect.runPromise(effect)),
+      await refusal(promise),
+      await refusal(collect(frames)),
+      await refusal(Effect.runPromise(Stream.runDrain(streamAgentEffect({ ...tell, ...on })))),
+    ]) {
+      assert.deepEqual([e.capability, e.code], ["agent", "rejected"], what)
+      assert.match(e.message, says)
+    }
+  }
+})
+
+test("a tool by JSON Schema takes an object, and says so where it is made", () => {
+  assert.throws(() => agentTool({ description: "x", input: { type: "string" }, execute: () => null }), TypeError)
 })
