@@ -1,13 +1,21 @@
+import { agentIdOf } from "@effect-tavern/runtime/src/agents/index.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
+import {
+  theaterInputPhase,
+  theaterStateReads,
+  type Theater,
+  type TheaterInputPhase,
+} from "@effect-tavern/runtime/src/theater.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { BUILTIN, SWEEP, WORLDKEEPER } from "./agents.ts"
 import { autosize } from "./autosize.ts"
-import { ask, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, DialogFoot, Field, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import {
@@ -19,7 +27,6 @@ import {
   productMode,
   productModeLabel,
   productRole,
-  productSlot,
   productWiring,
   type ProductBindings,
   type ProductEditDraft,
@@ -40,9 +47,26 @@ const FILTERS: Record<ProductsTabProps["source"], readonly ProductFilter[]> = {
 interface EditingProduct extends ProductEditDraft {
   /** A card's product its code or state relies on: what it is shows as a fact, and a bound one stays on the card. */
   wired?: { role: Key; conditional: boolean; bound: boolean }
-  /** Its condition and its own shape as JSON, held by the kind it was read as: another kind takes another shape. */
-  source?: { kind: ProductKind; text: string }
+  /** Its condition and its own shape, which no field edits, held by the kind it was read as: another kind takes another
+   *  shape. */
+  source?: { kind: ProductKind; held: Pick<Theater, "when" | "schema"> }
 }
+
+/** A card's output that reads the state waits for it, whatever was picked. */
+const readsState = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text }).length > 0
+const phaseOf = (d: EditingProduct): TheaterInputPhase => (readsState(d) ? "postState" : d.inputPhase)
+
+type ProductCard = ProductBindings & Pick<Card, "id" | "agents">
+/** Whose work an output may be, by role id: the two built-in roles that write one, and the card's own companions. */
+const writers = (card: ProductCard): readonly Option<string>[] => [
+  ...[WORLDKEEPER, SWEEP].map((id) => ({ value: id, label: t(BUILTIN[id].name) })),
+  ...(card.agents ?? [])
+    .filter((agent) => agent.works["product"])
+    .map((agent) => ({ value: agentIdOf(agent.id, card.id), label: agent.name })),
+]
+/** A role as the card names it: its own companion by the local name, the one every output has by default by none. */
+const writerRef = (card: ProductCard, id: string): string | undefined =>
+  id === WORLDKEEPER ? undefined : (card.agents?.find((agent) => agentIdOf(agent.id, card.id) === id)?.id ?? id)
 
 export type ProductsTabProps =
   | {
@@ -56,7 +80,7 @@ export type ProductsTabProps =
       source: "card"
       theaters: readonly Theater[]
       state: StateSpec | undefined
-      card: ProductBindings
+      card: ProductCard
       reload: number
       onChange: (edit: (theaters: readonly Theater[]) => readonly Theater[]) => void
       onState: (edit: (state: StateSpec) => StateSpec) => void
@@ -100,6 +124,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
       label: "",
       mode,
       text: "",
+      inputPhase: "scene",
       on: true,
     })
   }
@@ -116,8 +141,10 @@ export const ProductsTab = (props: ProductsTabProps) => {
       mode: productMode(p),
       text: p.text ?? "",
       ...(p.judge && { judge: p.judge }),
+      inputPhase: theaterInputPhase(p),
+      ...(p.agentRef !== undefined && { agentRef: p.agentRef }),
       on: p.on !== false,
-      ...(wiring && { source: { kind: productKind(p), text: JSON.stringify(wiring, null, 2) } }),
+      ...(wiring && { source: { kind: productKind(p), held: wiring } }),
       ...(card &&
         isWiredProduct(p, card) && {
           wired: { role: productRole(p, card), conditional: p.when !== undefined, bound: isBoundProduct(p.id, card) },
@@ -128,11 +155,10 @@ export const ProductsTab = (props: ProductsTabProps) => {
   const persistDraft = async (): Promise<boolean> => {
     const d = editing()
     if (!d || !canSaveProduct(d)) return false
-    const { source } = props
+    const inputPhase = props.source === "card" ? phaseOf(d) : d.inputPhase
     await write((list) => {
       const was = list.find((p) => p.id === d.id)
-      const takesKind = !was || productKind(was) !== d.kind
-      const next = editedProduct(was, source === "card" && takesKind ? { ...d, id: productSlot(d, list) } : d)
+      const next = editedProduct(was, { ...d, inputPhase })
       return d.isNew ? [...list, next] : list.map((p) => (p === was ? next : p))
     })
     return true
@@ -260,6 +286,9 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     <Show when={p().when !== undefined}>
                       <span class={ROW_CLS.tag}>{t("prompts.modeConditional")}</span>
                     </Show>
+                    <Show when={p().when === undefined && theaterInputPhase(p()) === "postState"}>
+                      <span class={ROW_CLS.tag}>{t("packs.afterState")}</span>
+                    </Show>
                     <span class={ROW_CLS.tag}>{t(productRole(p(), bindings()))}</span>
                     <span class={ROW_CLS.tag}>{productModeLabel(productMode(p()))}</span>
                   </span>
@@ -373,6 +402,33 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     />
                   </Field>
                 </Show>
+                <Show when={props.source === "card" ? props.card : undefined}>
+                  {(card) => (
+                    <>
+                      <Field label={t("packs.timing")}>
+                        <Segment
+                          full
+                          label={t("packs.timing")}
+                          value={phaseOf(d())}
+                          options={[
+                            { value: "scene", label: t("packs.withProse"), disabled: readsState(d()) },
+                            { value: "postState", label: t("packs.afterState") },
+                          ]}
+                          onPick={(inputPhase) => setEditing({ ...d(), inputPhase })}
+                        />
+                      </Field>
+                      <Field label={t("packs.writer")}>
+                        <Menu
+                          label={t("packs.writer")}
+                          value={agentIdOf(d().agentRef ?? WORLDKEEPER, card().id)}
+                          options={writers(card())}
+                          placeholder={d().agentRef}
+                          onPick={(id) => setEditing({ ...d(), agentRef: writerRef(card(), id) })}
+                        />
+                      </Field>
+                    </>
+                  )}
+                </Show>
                 <Field label={t("packs.prompt")} for="product-prompt">
                   <div class="field-well polish-judge-well">
                     <Textarea
@@ -386,7 +442,7 @@ export const ProductsTab = (props: ProductsTabProps) => {
                   </div>
                 </Field>
                 <Show when={d().source?.kind === d().kind && d().source}>
-                  {(source) => <SourceField label={t("packs.wiring")} text={source().text} />}
+                  {(source) => <SourceField label={t("packs.wiring")} text={JSON.stringify(source().held, null, 2)} />}
                 </Show>
                 <Show when={formError()}>
                   {(msg) => (

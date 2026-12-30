@@ -224,7 +224,7 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
     assert.equal(JSON.stringify(s.log.nodes.get(t.id)), JSON.stringify(t))
     const node = yield* outcome(s.perform(again(t.id, "theater")))
     assert.deepEqual(node.theaters, { first: "one", second: "two", third: "three" })
-    products = [...products, { ...product("closed"), when: { any: [] } }]
+    products = [...products, { ...product("closed"), inputPhase: "postState", when: { any: [] } }]
     const events = yield* Stream.runCollect(s.perform(again(t.id, "theater")))
     assert.ok(events.every((e) => e.kind !== "change"))
   }),
@@ -432,7 +432,7 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
 
 it.effect("retrying a failed theater clears obsolete failures in one change without a call", () =>
   Effect.forEach(
-    [{ on: false }, { when: { any: [] } }] as const,
+    [{ on: false }, { inputPhase: "postState", when: { any: [] } }] as const,
     (change) =>
       Effect.gen(function* () {
         let product: Theater = notes

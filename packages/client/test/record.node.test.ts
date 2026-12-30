@@ -215,6 +215,18 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     "留",
   ])
   assert.deepEqual(suggestions(undefined, { theater: { next: ["走"] } }), [])
+  // two on at once are one slot: the first one's list alone, and it alone can be asked again there
+  const [next, ...others] = declaredTheaters
+  const moves = { ...next, id: ProductId.make("moves"), label: "招式" }
+  const node = { theater: { next: ["走"], moves: ["拔剑"] } }
+  assert.deepEqual(suggestions([moves, next], node), ["拔剑"])
+  assert.deepEqual(suggestions([{ ...moves, on: false }, next], node), ["走"])
+  assert.deepEqual(suggestions([moves, next], node, new Set([moves.id])), ["走"])
+  assert.deepEqual(suggestions([moves, next], { theater: { next: ["走"] } }), [])
+  const asked = (consumed?: ReadonlySet<string>) =>
+    demandable([moves, next, ...others], { theater: {} }, undefined, undefined, consumed, true).map((o) => o.value)
+  assert.deepEqual(asked(), ["moves", "diary"])
+  assert.deepEqual(asked(new Set([moves.id])), ["moves", "next", "diary"])
 })
 
 test("a data reading carries nested object and item annotations into its renderer", () => {

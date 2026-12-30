@@ -19,7 +19,7 @@ import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { failed, PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
-import { isAutoTheater, type Theater } from "../theater.ts"
+import { isAutoTheater, theaterInputPhase, type Theater, type TheaterInputPhase } from "../theater.ts"
 import { standingContextOf } from "../capabilities/prompt.ts"
 import { executeRecord, type EstablishedScene } from "../capabilities/record.ts"
 import { executeTheater } from "../capabilities/theater.ts"
@@ -45,6 +45,12 @@ type Context = ReturnType<ReturnType<Derived["at"]>["context"]>
 
 /** What a frozen plan says of how its theaters run. */
 export type TheaterForms = Pick<FrozenPlan, "theater" | "products">
+
+/** What a theater is written over: the branch before its turn, and the condition scope of its phase. */
+export interface TheaterWork {
+  readonly view: readonly Turn[]
+  readonly context: Context
+}
 
 export interface Reading {
   readonly input: Input
@@ -122,7 +128,8 @@ export const sceneFor = (
       state,
       compiled: compiledState,
       settleTurn: derived.settleTurn,
-      derived: here.derived,
+      // of the state being read, which a turn's own action or its record may have moved past the branch's
+      derived: here.context(state).derived as Readonly<Record<string, unknown>>,
       notes: here.notes(),
       anchorPath: path,
       activeWindowIds: new Set(node.boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
@@ -172,6 +179,14 @@ export const sceneFor = (
     return { view: path, pre, context }
   }
 
+  /** `scene`: as the turn opened, before anything it settles. `postState`: as the node folds now, its record and
+   *  whatever was written on it since included. */
+  const theaterWork = (phase: TheaterInputPhase, nodeId: NodeId): TheaterWork => {
+    const node = turnOf(nodeId)
+    const path = chain(node.parent)
+    return phase === "scene" ? sceneContext(path, node) : { view: path, context: derived.at([...path, node]).context() }
+  }
+
   const recordWork = (path: readonly Turn[], node: Turn) => {
     const { view, pre, context } = sceneContext(path, node)
     return {
@@ -188,7 +203,7 @@ export const sceneFor = (
     signal: TurnSignal,
     t: Theater,
     scene: EstablishedScene,
-    { context, view }: Pick<ReturnType<typeof sceneContext>, "context" | "view">,
+    { context, view }: TheaterWork,
     mode: TheaterMode,
     node: Turn,
     forms: TheaterForms,
@@ -202,7 +217,8 @@ export const sceneFor = (
       scene,
       mode,
       context,
-      ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
+      ...(theaterInputPhase(t) === "postState" &&
+        !compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
       catalogs,
       standingContext: standingContextOf(layer, context),
       asks: askedOf([t]),
@@ -339,6 +355,7 @@ export const sceneFor = (
     project,
     change,
     sceneContext,
+    theaterWork,
     theater,
     patch,
     amended,

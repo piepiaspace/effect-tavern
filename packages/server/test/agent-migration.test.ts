@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { validateTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
@@ -370,6 +371,77 @@ test("v51 gives each work what its role had, and a companion's asks to its produ
       )
       assert.equal(lib.checkpoints.get("card", card).standing.status, "clean")
       assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
+    } finally {
+      raw.close()
+      data.close()
+    }
+  }))
+
+test("v52 says postState on theaters that read the state, in every copy of a card, and leaves the others as they were", () =>
+  withTempDir("theater-phase-v51-", async (dir) => {
+    const file = join(dir, "library.db")
+    const db = new Database(file, { create: true })
+    db.exec("pragma foreign_keys=on")
+    upgrade(db, 0)
+    const quiet = { id: "inner", text: "心声，{{user}} 不知。" }
+    const pick = { type: "object", properties: { id: { type: "string", "x-catalog": "cg" } }, required: ["id"] }
+    const reading = [
+      { id: "late", text: "夜话", on: false, when: { all: [] } },
+      { id: "cg", text: "插图", schema: { type: "array", items: pick } },
+      { id: "tide", text: "潮位 {{ state.tide }}" },
+      { id: "moor", text: "泊在 {{/boat/moor}}" },
+    ]
+    /** The card as v51 had it, and as v52 has it. */
+    const book = (title: string, old: boolean) => ({
+      ...manuscript(true),
+      title,
+      catalogs: [{ id: "cg", items: [{ id: "pier" }] }],
+      theaters: [quiet, ...reading.map((t) => (old ? t : { ...t, inputPhase: "postState" }))],
+    })
+    const plain = CardId.make("plain")
+    const plainBody = { ...manuscript(true), theaters: [quiet] }
+    const [pin, head] = ["海上", "新章"].map((title) => blob(db, revision(book(title, true))))
+    const kept = blob(db, checkpointObject(checkpointValue("card", { id: plain, ...plainBody })))
+    const insert = db.query("insert into card(id,title,json,updated) values (?,'海上',?,1)")
+    insert.run(card, JSON.stringify(book("海上", true)))
+    insert.run(plain, JSON.stringify(plainBody))
+    const packs = db.query("select id,hash from anchor where kind='pack'").values()
+    db.exec(`
+      insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values
+        ('pin','card','book',1,'${pin}',1),('plain','card','plain',1,'${kept}',1);
+      insert into card_draft(id,card,base_card,base_hash,head_hash,summary,surface,created_at)
+        values('d','book','book','${pin}','${head}','s','chat',1);
+      insert into card_draft_step values('d',1,'${head}','s',1);
+      insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,created_at)
+        values('edit','drafts.open','s','card','book','${head}','${pin}','chat',1);
+      pragma user_version=51;`)
+    db.close()
+
+    const data = open(file)
+    const raw = new Database(file, { readonly: true })
+    try {
+      assert.equal(raw.query("pragma user_version").values()[0][0], latest)
+      assert.deepEqual(data.cards.get(card), book("海上", false))
+      assert.deepEqual(data.cards.get(plain), plainBody)
+      assert.deepEqual(raw.query("select id from card where id='book' and bytes!=length(cast(json as blob))").all(), [])
+      const [now, next] = ["海上", "新章"].map((title) => revision(book(title, false)).hash)
+      assert.deepEqual(raw.query("select id,hash from anchor where kind='card' order by id").values(), [
+        ["pin", now],
+        ["plain", kept],
+      ])
+      assert.deepEqual(raw.query("select id,hash from anchor where kind='pack'").values(), packs)
+      assert.deepEqual(raw.query("select base_hash,head_hash from card_draft").values(), [[now, next]])
+      assert.deepEqual(raw.query("select hash from card_draft_step").values(), [[next]])
+      assert.deepEqual(raw.query("select before_hash,after_hash from mutation_receipt").values(), [[next, now]])
+      for (const old of [pin, head]) assert.equal(data.writes.blob(old), undefined)
+      const lib = library({ data })
+      for (const id of [card, plain]) assert.equal(lib.checkpoints.get("card", id).standing.status, "clean")
+      // every theater is one a card may declare today
+      const { theaters = [] } = decodeCard({ id: card, ...(data.cards.get(card) as object) })
+      assert.equal(theaters.length, 5)
+      for (const t of theaters) assert.doesNotThrow(() => validateTheater(t))
+      assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
+      assert.deepEqual(raw.query(`select hash from blob where ${unreachable}`).all(), [])
     } finally {
       raw.close()
       data.close()

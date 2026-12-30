@@ -30,7 +30,7 @@ test("Inactive theaters and passages have the same persistence cost as plain cha
   const T = makeSession({
     card: {
       ...stateless,
-      theaters: [{ id: ProductId.make("scene"), text: "Scene", when: never }],
+      theaters: [{ id: ProductId.make("scene"), text: "Scene", inputPhase: "postState", when: never }],
       passages: [{ when: never, text: "Next" }],
       fiction: [],
     },
@@ -278,7 +278,7 @@ test("A failed record writes nothing; prose was persisted before record started"
         },
         initial: { score: 0, scene: { place: "inn" } },
       },
-      theaters: [{ id: ProductId.make("people"), text: "People", when: inWoods }],
+      theaters: [{ id: ProductId.make("people"), text: "People", inputPhase: "postState", when: inWoods }],
       fiction: [
         { id: "setting", text: "PLACE={{state.scene.place}} SCORE={{/score}}" },
         { id: "forest", text: "FOREST-ONLY", when: inWoods },
@@ -302,8 +302,8 @@ test("A failed record writes nothing; prose was persisted before record started"
     const one = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "enter" } })))
     assert.ok(prompts[0].includes("PLACE=inn SCORE=0"))
     assert.ok(!prompts[0].includes("FOREST-ONLY"))
-    assert.deepEqual(asked[0], [])
-    assert.deepEqual(one.theaters, {})
+    assert.deepEqual(asked[0], ["people"]) // its `when` holds on the state this turn recorded
+    assert.deepEqual(one.theaters, { people: "李鹤" })
     assert.equal(T.node(one.id).heading, "woods")
     assert.deepEqual(T.node(one.id).playerCatalog, []) // unlocked model lore is not a player command
     const two = await Effect.runPromise(
@@ -402,6 +402,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     const bgm: Theater = {
       id: ProductId.make("bgm"),
       text: "the track for this scene, if it changes",
+      inputPhase: "postState",
       schema: { type: "array", maxItems: 1, items: { type: "string", "x-catalog": "bgm" } },
     }
     const battle = { id: "battle", when: { path: "hp", op: "lt", value: 10 } } as const

@@ -3,8 +3,8 @@ import type { Schema } from "effect"
 import { NodeId, ProductId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import { ModelError } from "@effect-tavern/provider/src/fault.ts"
-import { Effect, Semaphore } from "effect"
+import { modelError, ModelError } from "@effect-tavern/provider/src/fault.ts"
+import { Effect, Result, Semaphore } from "effect"
 import { textOf } from "../../journal.ts"
 import { executePolish, planPolish, type PolishInput } from "../../capabilities/polish.ts"
 import { standingContextOf } from "../../capabilities/prompt.ts"
@@ -15,12 +15,12 @@ import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
 import { holds } from "../../cond.ts"
-import { isAutoTheater, type Theater } from "../../theater.ts"
+import { isAutoTheater, theaterInputPhase, type Theater, type TheaterInputPhase } from "../../theater.ts"
 import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
 import { failed } from "../../stage-state.ts"
-import type { Scene, Reading, TheaterForms } from "../scene.ts"
+import { readScene, type Scene, type Reading, type TheaterForms, type TheaterWork } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
@@ -31,7 +31,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     layer,
     theaters: listTheaters,
     established,
-    sceneContext,
+    theaterWork,
     theater,
     patch,
     concluded,
@@ -99,22 +99,30 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       return kind === "stop" ? ("stop" as const) : undefined
     })
 
-  /** Theaters of a node's scene, at once (`list`: the automatic ones of a turn, or those a rerun asks again): each
-   *  that answers is kept on the node as it lands. On the turn's own run (`gated`), those with a `judge` whose `when` holds are asked first, together,
-   *  of the decision model (#314): one it reads as clearly unrelated to the scene is skipped; anything else (a middle
-   *  or clear yes, no decision model, a failed or blocked call) generates. */
+  /** Theaters of a node's scene (`list`: the automatic ones of a turn, or those a rerun asks again), on two tracks by
+   *  their `inputPhase`: the `scene` ones start at once, the `postState` ones when `recorded` is through, on the node as
+   *  it folds then; a Stop before that leaves them unasked. Each that answers is kept on the node as it lands. On the
+   *  turn's own run (`gated`), those of a track with a `judge` whose `when` holds are asked first, together, of the
+   *  decision model (#314): one it reads as clearly unrelated to the scene is skipped; anything else (a middle or clear
+   *  yes, no decision model, a failed or blocked call) generates. */
   const theaters = (
     emit: Emit,
     signal: TurnSignal,
     nodeId: NodeId,
     list: readonly Theater[],
-    work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
     {
       forms,
+      recorded,
       buffer = false, // keep what answers for one commit instead of saving each as it lands
       gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
-    }: { forms: TheaterForms; buffer?: boolean; gated?: boolean },
+    }: {
+      forms: TheaterForms
+      /** Done when the turn's record is, whatever came of it; absent on a node already settled. */
+      recorded?: Effect.Effect<void>
+      buffer?: boolean
+      gated?: boolean
+    },
   ) =>
     Effect.gen(function* () {
       const outputs: Record<string, unknown> = {}
@@ -123,46 +131,60 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       let failure: ModelError | NoModel | ConnectionError | undefined
       const est = established(scene)
       if (!est) return { ran, failedProducts, failure, theaters: outputs }
-      const judged = gated ? list.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
-      const judgedIds = new Set(judged.map((p) => p.id))
-      const unjudged = judged.length ? list.filter((p) => !judgedIds.has(p.id)) : list
       const sem = Semaphore.makeUnsafe(4)
-      const runOne = (p: Theater) =>
-        sem.withPermit(
-          theater(emit, signal, p, est, work, "auto", scene, forms).pipe(
-            Effect.flatMap((got) => {
-              if (!Object.keys(got).length) return Effect.void
-              ran = true
-              if (!buffer) return saveTheaters(emit, nodeId, got)
-              Object.assign(outputs, got)
-              return Effect.void
-            }),
-            Effect.catch((e) =>
-              Effect.sync(() => {
-                failedProducts.push(p.id)
-                failure ??= e
+      const fail = (products: readonly Theater[], e: NonNullable<typeof failure>) =>
+        Effect.sync(() => {
+          failedProducts.push(...products.map((p) => p.id))
+          failure ??= e
+        })
+      const write = (own: readonly Theater[], work: TheaterWork) => {
+        const judged = gated ? own.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
+        const judgedIds = new Set(judged.map((p) => p.id))
+        const unjudged = judged.length ? own.filter((p) => !judgedIds.has(p.id)) : own
+        const runOne = (p: Theater) =>
+          sem.withPermit(
+            theater(emit, signal, p, est, work, "auto", scene, forms).pipe(
+              Effect.flatMap((got) => {
+                if (!Object.keys(got).length) return Effect.void
+                ran = true
+                if (!buffer) return saveTheaters(emit, nodeId, got)
+                Object.assign(outputs, got)
+                return Effect.void
               }),
+              Effect.catch((e) => fail([p], e)),
             ),
-          ),
-        )
-      const judgedBranch = judged.length
-        ? sem
-            .withPermit(
-              judgeTheaters({ scene: est, products: judged }).pipe(
-                bound(calls, emit, signal, { scene: { node: nodeId, path: chain(scene.parent) } }),
-              ),
-            )
-            .pipe(
-              Effect.flatMap(({ skip }) => {
-                const keep = skip.length ? judged.filter((p) => !skip.includes(p.id)) : judged
-                return Effect.forEach(keep, runOne, { concurrency: "unbounded", discard: true })
-              }),
-            )
-        : Effect.void
-      const unjudgedBranch = unjudged.length
-        ? Effect.forEach(unjudged, runOne, { concurrency: "unbounded", discard: true })
-        : Effect.void
-      yield* Effect.all([unjudgedBranch, judgedBranch], { concurrency: 2, discard: true })
+          )
+        const judgedBranch = judged.length
+          ? sem
+              .withPermit(
+                judgeTheaters({ scene: est, products: judged }).pipe(
+                  bound(calls, emit, signal, { scene: { node: nodeId, path: chain(scene.parent) } }),
+                ),
+              )
+              .pipe(
+                Effect.flatMap(({ skip }) => {
+                  const keep = skip.length ? judged.filter((p) => !skip.includes(p.id)) : judged
+                  return Effect.forEach(keep, runOne, { concurrency: "unbounded", discard: true })
+                }),
+              )
+          : Effect.void
+        const unjudgedBranch = unjudged.length
+          ? Effect.forEach(unjudged, runOne, { concurrency: "unbounded", discard: true })
+          : Effect.void
+        return Effect.all([unjudgedBranch, judgedBranch], { concurrency: 2, discard: true })
+      }
+      const track = (phase: TheaterInputPhase) =>
+        Effect.gen(function* () {
+          const own = list.filter((p) => theaterInputPhase(p) === phase)
+          if (!own.length) return
+          if (phase === "postState" && recorded) {
+            yield* recorded
+            if (yield* signal.isStopped) return
+          }
+          const work = yield* Effect.result(readScene(nodeId, () => theaterWork(phase, nodeId)))
+          yield* Result.isSuccess(work) ? write(own, work.success) : fail(own, modelError(work.failure))
+        })
+      yield* Effect.all([track("scene"), track("postState")], { concurrency: 2, discard: true })
       return { ran, failedProducts, failure, theaters: outputs }
     })
   /** The theaters' outcome on the node: the products that failed, or committed. */
@@ -171,15 +193,11 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
   /** The theaters run again on a node with no product named: those that failed there, and the automatic ones it
    *  lacks (enabled since, or whose `when` did not hold then). Every one answering commits the stage; a node whose
    *  theaters had committed stays as it was when one fails (what answered is kept), the failure the stream's. */
-  const theatersAgain = (
-    emit: Emit,
-    signal: TurnSignal,
-    nodeId: NodeId,
-    work: ReturnType<typeof sceneContext>,
-    forms: TheaterForms,
-  ) =>
+  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId, forms: TheaterForms) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
+      // a scene the card can no longer read refuses the run whole, before any of it is asked or written
+      yield* readScene(nodeId, () => theaterWork("scene", nodeId))
       const was = t.stages?.theater
       const list = listTheaters.filter(
         (p) => isAutoTheater(p) && (was?.failedProducts?.includes(p.id) || !(p.id in t.theaters)),
@@ -190,7 +208,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, signal, nodeId, list, work, t, { forms, buffer: was?.status === "committed" }),
+        theaters(emit, signal, nodeId, list, t, { forms, buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

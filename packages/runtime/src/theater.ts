@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Cond, expandState, holds, type State } from "./cond.ts"
+import { Cond, expandState, holds, STATE_HOLE, type State } from "./cond.ts"
 import { ProductId } from "./ids.ts"
 import {
   catalogCacheKey,
@@ -62,6 +62,12 @@ export const Theater = Schema.Struct({
   on: Schema.optionalKey(Schema.Boolean), // default true
   trigger: Schema.optionalKey(Schema.Literals(["demand", "turn"])), // default "turn"
   surface: Schema.optionalKey(Schema.Literals(["theater", "composer"])), // default "theater"
+  inputPhase: Schema.optionalKey(
+    Schema.Literals(["scene", "postState"]).annotate({
+      description:
+        'What it reads and when it runs. "scene" (default): the settled prose with no state, beside record. "postState": after record, with the state it left. Required on a card\'s theater with `when`, an `x-catalog` or a state placeholder in `text`; a writing pack\'s theaters are always "scene".',
+    }),
+  ),
   judge: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -74,6 +80,24 @@ export type Theater = typeof Theater.Type
 export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.surface === "composer"
 
 export const isAutoTheater = (t: Pick<Theater, "on" | "trigger">): boolean => t.on !== false && t.trigger !== "demand"
+
+export type TheaterInputPhase = NonNullable<Theater["inputPhase"]>
+
+/** `scene`: written from the established scene as it lands, beside record, and given no state. `postState`: written once
+ *  record is through, whatever its outcome, on the state it left. */
+export const theaterInputPhase = (t: Pick<Theater, "inputPhase">): TheaterInputPhase => t.inputPhase ?? "scene"
+
+type Composer = Pick<Theater, "id" | "surface" | "on">
+/** The composer theaters contending for the place above the input box, which is one slot: those that are on and that no
+ *  view draws (`viewed`). The first holds it, the others are not in play. */
+export const composersFor = <T extends Composer>(theaters: readonly T[], viewed?: ReadonlySet<string>): readonly T[] =>
+  theaters.filter((t) => isComposerTheater(t) && t.on !== false && !viewed?.has(t.id))
+export const composerSlot = <T extends Composer>(theaters: readonly T[], viewed?: ReadonlySet<string>): T | undefined =>
+  composersFor(theaters, viewed)[0]
+
+/** The theaters a card's views declare they draw, mounted or not. */
+export const viewedTheaters = (views: readonly { readonly consumes?: readonly string[] }[] = []): ReadonlySet<string> =>
+  new Set(views.flatMap((v) => v.consumes ?? []))
 
 const theaterSchemaCaches = new WeakMap<
   Theater,
@@ -129,7 +153,7 @@ export const renderTheater = (value: unknown): string => {
 export const theaterAsk = (theater: Theater, stateContext: State): string => expandState(theater.text, stateContext)
 
 /** Finds the first `x-catalog` reference in a theater's JSON Schema (used by media.ts for illustrations/bgm). */
-export const catalogOfTheater = (theater: Theater): string | undefined => {
+export const catalogOfTheater = (theater: Pick<Theater, "schema">): string | undefined => {
   const walk = (node: unknown): string | undefined => {
     if (!node || typeof node !== "object") return undefined
     if (Array.isArray(node)) {
@@ -150,8 +174,23 @@ export const catalogOfTheater = (theater: Theater): string | undefined => {
   return walk(theater.schema)
 }
 
-/** Validates a theater's static declaration (e.g., judge only on automatic theaters, valid JSON Schema). */
-export const validateTheater = (theater: Theater, catalogs: readonly Catalog[] = []): Theater => {
+/** What of a theater reads the state: its condition, a catalog's open items, a placeholder in its words. */
+export const theaterStateReads = (t: Pick<Theater, "when" | "schema" | "text">): readonly string[] => [
+  ...(t.when !== undefined ? ["when"] : []),
+  ...(catalogOfTheater(t) !== undefined ? ["x-catalog"] : []),
+  ...(t.text.search(STATE_HOLE) >= 0 ? ["a state placeholder in text"] : []),
+]
+
+/** Why a card's theater cannot be written in the phase it declares; none when it can. */
+export const inputPhaseProblem = (t: Pick<Theater, "when" | "schema" | "text" | "inputPhase">): string | undefined => {
+  const reads = theaterInputPhase(t) === "scene" ? theaterStateReads(t) : []
+  return reads.length
+    ? `inputPhase "scene" reads no state, and this theater has ${reads.join(" and ")}: set inputPhase: "postState"`
+    : undefined
+}
+
+/** What a theater must hold to wherever it is declared (e.g., judge only on automatic theaters, valid JSON Schema). */
+export const checkTheater = (theater: Theater, catalogs: readonly Catalog[] = []): Theater => {
   if (theater.judge && theater.trigger === "demand") {
     throw new Error(`${theater.id}: judge applies only to automatic theaters`)
   }
@@ -161,4 +200,11 @@ export const validateTheater = (theater: Theater, catalogs: readonly Catalog[] =
   }
   compileTheaterSchema(theater, catalogs)
   return theater
+}
+
+/** Validates a card theater's static declaration, the phase it is written in included. */
+export const validateTheater = (theater: Theater, catalogs: readonly Catalog[] = []): Theater => {
+  const phase = inputPhaseProblem(theater)
+  if (phase) throw new Error(`${theater.id}: ${phase}`)
+  return checkTheater(theater, catalogs)
 }

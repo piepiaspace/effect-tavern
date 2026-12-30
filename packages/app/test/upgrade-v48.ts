@@ -7,8 +7,8 @@ import { upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
-/** v51's requests: begin, setup, one read, one insert, everything moved, commit. */
-export const V51 = ["exec", "exec", "rows", "run", "exec", "exec"]
+/** The requests of v51, and of v52 after it: begin, setup, one read, one insert, everything moved, commit. */
+export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
 
 /** A companion as v50 had it, following another role, and as v51 has it. */
 const part = { kind: "hat" }
@@ -22,17 +22,22 @@ const old = {
 const { follows: _follows, model: _model, ...kept } = old
 const demands = { needs: ["tools", "structured"], prefers: ["prefill"], cost: "quality" }
 const now = { ...kept, works: { product: { prompt: { parts: [part] }, demands } } }
+/** One theater that reads the state and one that does not, as v51 had them and as v52 has them. */
+const inner = { id: "inner", text: "心声" }
+const tide = { id: "tide", text: "潮位 {{state.tide}}" }
+const theaters = [inner, tide]
+const phased = [inner, { ...tide, inputPhase: "postState" }]
 const rows = (db: Database, sql: string) =>
   db
     .query<{ key: string; json: string }, []>(sql)
     .all()
     .map(({ key, json }) => [key, JSON.parse(json)])
 
-/** v50 to v51 on a library with every shape the step moves. Expects the bridge's own `modes`, emptied before it. */
-function checkV51(db: Database, modes: string[]) {
-  const pin = checkpointObject({ id: "ferry", title: "Ferry", agents: [old] })
+/** v50 through v52 on a library with every shape the two steps move. Expects the bridge's own `modes`, emptied before it. */
+function checkV52(db: Database, modes: string[]) {
+  const pin = checkpointObject({ id: "ferry", title: "Ferry", agents: [old], theaters })
   db.query("insert into card(id,title,json,updated) values ('ferry','Ferry',?,1)").run(
-    JSON.stringify({ title: "Ferry", agents: [old] }),
+    JSON.stringify({ title: "Ferry", agents: [old], theaters }),
   )
   db.query("insert into blob(hash,encoding,body,byte_len,created_at) values (?,'utf8',?,?,1)").run(
     pin.hash,
@@ -52,8 +57,8 @@ function checkV51(db: Database, modes: string[]) {
   db.exec("pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, V51)
-  assert.deepEqual(db.query("pragma user_version").values(), [[51]])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...CARDS_MOVED])
+  assert.deepEqual(db.query("pragma user_version").values(), [[52]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
   assert.deepEqual(rows(db, "select role as key, json from agent_role order by role"), [
     [
@@ -74,9 +79,9 @@ function checkV51(db: Database, modes: string[]) {
     ["guide", { works: { product: { model, hat: "h" } } }],
   ])
   assert.deepEqual(rows(db, "select id as key, json from card where id='ferry'"), [
-    ["ferry", { title: "Ferry", agents: [now] }],
+    ["ferry", { title: "Ferry", agents: [now], theaters: phased }],
   ])
-  const moved = checkpointObject({ id: "ferry", title: "Ferry", agents: [now] })
+  const moved = checkpointObject({ id: "ferry", title: "Ferry", agents: [now], theaters: phased })
   assert.deepEqual(
     db
       .query("select a.hash, b.body, b.byte_len from anchor a join blob b on b.hash=a.hash where a.id='ferry'")
@@ -134,9 +139,22 @@ export function checkV48(send: (body: string) => string) {
     modes.length = 0
     upgrade(db, 47)
     // v48 crosses 6 times, v49 crosses 3 times (begin, single exec, pragma user_version = 49; commit), v50 crosses 4
-    // times on a library with no saved themes (begin, create, look for the old tables, commit), v51 crosses 6.
+    // times on a library with no saved themes (begin, create, look for the old tables, commit), v51 and v52 cross 6 each.
     const v50 = ["exec", "exec", "rows", "exec"]
-    assert.deepEqual(modes, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec", ...v50, ...V51])
+    assert.deepEqual(modes, [
+      "exec",
+      "exec",
+      "rows",
+      "run",
+      "exec",
+      "exec",
+      "exec",
+      "exec",
+      "exec",
+      ...v50,
+      ...CARDS_MOVED,
+      ...CARDS_MOVED,
+    ])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(
       db
@@ -184,7 +202,7 @@ export function checkV48(send: (body: string) => string) {
     assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [["guide"]])
     db.exec("update card set json=json_set(json,'$.agents[0].name','Other')")
     assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [])
-    checkV51(db, modes)
+    checkV52(db, modes)
   } finally {
     page.XMLHttpRequest = saved
   }

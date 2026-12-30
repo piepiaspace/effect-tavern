@@ -469,6 +469,7 @@ const photoView = {
 const album = {
   id: ProductId.make("album"),
   text: "Album",
+  inputPhase: "postState",
   schema: {
     type: "array",
     items: {

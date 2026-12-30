@@ -164,10 +164,11 @@ const labels = (node: Owned) => {
 const reruns = new Map<string, string[]>()
 const counted = () => WATCHED.map((w) => `${w} ${reruns.get(w)?.length ?? 0}`).join(", ")
 const total = () => WATCHED.reduce((n, w) => n + (reruns.get(w)?.length ?? 0), 0)
-const checkOnlyDemandMenusRerun = (why: string) => {
+/** `row`: what taking the head turn's own options off the page re-runs in its section. */
+const checkOnlyDemandMenusRerun = (why: string, row = 1) => {
   const sections = reruns.get("<Section>")?.length ?? 0
   const demands = reruns.get("<Demand>")?.length ?? 0
-  check(sections <= 1 && demands > 0 && demands <= 4, `${why}: only the head Demand menu updates: ${counted()}`)
+  check(sections <= row && demands > 0 && demands <= 4, `${why}: only the head Demand menu updates: ${counted()}`)
   for (const scope of ["<Prose>", "<Theater>", "<RecordSheet>"]) {
     check((reruns.get(scope)?.length ?? 0) === 0, `${why}: ${scope} stays untouched: ${counted()}`)
   }
@@ -212,12 +213,15 @@ const run = async () => {
   })
   try {
     // a composer output switched off
+    const offered = () => [...document.querySelectorAll<HTMLElement>(".panel .option")].map((o) => o.innerText)
+    check(offered().length === 2, `the head offers its lines: ${offered().join()}`)
     const cardReads = () => requests.filter((r) => r === "GET /card").length
     let reads = cardReads()
     await act(output("下一句"), "setChecked", false)
     await until(() => storyProduct("hints")?.on === false)
     check(storyProduct("hints")?.on === false && cardReads() > reads, "the composer switch is written and read back")
-    checkOnlyDemandMenusRerun("the composer switch")
+    check(!offered().length, `and its lines are offered no more: ${offered().join()}`)
+    checkOnlyDemandMenusRerun("the composer switch", 5)
     clearReruns()
 
     // a palette switch: the other wording of the group

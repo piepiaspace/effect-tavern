@@ -1,6 +1,6 @@
 import { NodeId, RunId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Schema } from "effect"
-import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
+import { composerSlot, viewedTheaters } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
 import { decodeCommand, type WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { InvalidRequest } from "./errors.ts"
@@ -95,7 +95,7 @@ export const play = async (
   if (options.user?.trim()) await host.wearName(story, options.user.trim())
   const [initialTimeline, view] = await Promise.all([host.timeline(story), host.card(story)])
   let head = initialTimeline.head
-  const suggestions = view.layer.theaters.filter(isComposerTheater)
+  const offered = composerSlot(view.layer.theaters, viewedTheaters(view.views)) ?? composerSlot(view.layer.theaters)
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
     if (options.jsonl) out(JSON.stringify(event))
@@ -133,7 +133,8 @@ export const play = async (
           out(
             `${p.path}: ${JSON.stringify(getAtPointer(detail.beforeState, p.path)) ?? "—"} → ${JSON.stringify(getAtPointer(detail.afterState, p.path)) ?? "—"}`,
           )
-        for (const p of suggestions) if (detail.theaters[p.id] !== undefined) out(JSON.stringify(detail.theaters[p.id]))
+        const next = offered && detail.theaters[offered.id]
+        if (next !== undefined) out(JSON.stringify(next))
         if (timeline) out(timeline.nodes.find((n) => n.id === head)?.prose ?? "")
       }
     }

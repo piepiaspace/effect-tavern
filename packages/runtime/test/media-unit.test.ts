@@ -352,6 +352,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
         id: "ferry_cg",
         label: "渡口插图",
         text: "按段落挑出插图",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -370,6 +371,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
         on: false,
         label: "随手速写",
         text: "按需补画一幅速写",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -387,6 +389,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
         id: "score",
         label: "江上曲目",
         text: "挑选本轮曲目",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 1,
@@ -460,7 +463,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   })
   assert.deepEqual(S.timelineNode(g0.id), S.projectTimeline(g0))
   // Turn 1: boat.aboard becomes true AND 潮位 moves 1 -> 2; theaters produce mist illustration & clear_water bgm.
-  // Note: during Turn 1's theater requests, pre-record 潮位 is 1, so only `misty_pier` and `clear_water` are open!
+  // Note: during Turn 1's theater requests, 潮位 is already the 2 its record wrote, so `night_crossing` is open with `misty_pier`.
   statePlans.push({ boat: { aboard: true, moor: "江心" }, tide: 2 })
   cgPlans.push([{ afterParagraph: 2, id: "misty_pier" }])
   scorePlans.push([{ id: "clear_water" }])
@@ -468,7 +471,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     S.perform({ kind: "advance", parent: g0.id, input: { text: "请渡客上船，解缆开船。" } }),
   )
   assert.ok(
-    recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"misty_pier"') && !p.includes('"night_crossing"')),
+    recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"misty_pier"') && p.includes('"night_crossing"')),
   )
   assert.ok(
     recordPrompts.some((p) => p.includes("score:") && p.includes('"clear_water"') && !p.includes('"night_rain"')),
@@ -482,7 +485,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     ],
     bgm: { catalog: "ferry_bgm", id: "clear_water" },
   })
-  // Turn 2: 潮位 starts at 2 (so `night_crossing` is now in the surviving pool!), 潮位 moves 2 -> 3 (unlocking lore.ledger.floor=1!),
+  // Turn 2: 潮位 moves 2 -> 3 (unlocking lore.ledger.floor=1!),
   // and empty `score: []` omits `media.bgm`!
   statePlans.push({ tide: 3 })
   cgPlans.push([

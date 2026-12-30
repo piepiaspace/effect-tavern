@@ -15,6 +15,7 @@ export const customSketch: Theater = {
   trigger: "demand",
   on: true,
   text: "补画速写",
+  inputPhase: "postState",
   schema: {
     type: "array",
     maxItems: 2,

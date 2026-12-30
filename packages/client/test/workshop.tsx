@@ -8,6 +8,7 @@ import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/sr
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
+import type { AgentDefinition } from "@effect-tavern/runtime/src/agents/index.ts"
 import { loreLayers, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -885,11 +886,29 @@ const run = async () => {
     id: ProductId.make("aside"),
     label: "雨夜旁白",
     text: "写一段雨声。",
+    inputPhase: "postState" as const,
     when: { path: "/warmth", op: "gte" as const, value: 5 },
+  }
+  const arbiter: AgentDefinition = {
+    id: "arbiter",
+    name: "裁判",
+    description: "裁定争议",
+    knowledge: [],
+    capabilities: [],
+    works: {
+      product: {
+        prompt: { parts: [{ kind: "input", slot: "task" }] },
+        packs: [],
+        completion: { kind: "json" },
+        cadence: "oneshot",
+        budget: {},
+      },
+    },
   }
   const wired: Card = {
     ...blank("wired", "圣女手记"),
     state: made.state,
+    agents: [arbiter],
     theaters: [inner, gatedAside],
     views: [{ id: ProductId.make("hud"), html: "<p></p>", consumes: [inner.id] }],
   }
@@ -947,26 +966,66 @@ const run = async () => {
     { ref: t("common.save"), action: "press" },
   )
   await settled()
+  const made3 = () => last().theaters?.[2]
+  const { id: ownId } = made3()!
   check(
-    last().theaters?.[2]?.id === "options" && last().theaters?.[2]?.surface === "composer",
-    `a card's own action options take the pack's slot: ${JSON.stringify(last().theaters?.[2])}`,
+    ownId.startsWith("th") && made3()?.surface === "composer" && !made3()?.inputPhase && !made3()?.agentRef,
+    `a card's own action options have an id of their own, and say no more than was picked: ${JSON.stringify(made3())}`,
   )
   const rekind = async (kind: "writing.kindTheater" | "writing.kindComposer") => {
     await openOutput("接下来")
     await act({ ref: t("packs.kind"), action: "setValue", args: [t(kind)] }, { ref: t("common.save"), action: "press" })
     await settled()
-    return last().theaters?.[2]
+    return made3()
   }
   const asTheater = await rekind("writing.kindTheater")
   check(
-    asTheater?.id.startsWith("th") && !asTheater.surface && last().theaters?.length === 3,
-    `action options made a theater give the pack's slot back: ${JSON.stringify(asTheater)}`,
+    asTheater?.id === ownId && !asTheater.surface && last().theaters?.length === 3,
+    `another kind keeps the id: ${JSON.stringify(asTheater)}`,
   )
-  const asOptions = await rekind("writing.kindComposer")
+  await rekind("writing.kindComposer")
+
+  // when it is written, and by whom: a placeholder of the state decides the first, and gives it back as it goes
+  const timing = () =>
+    [...dialog().querySelectorAll<HTMLElement>(`[aria-label="${t("packs.timing")}"] [role="radio"]`)].map(
+      (radio) =>
+        `${flat(radio.innerText)}${radio.getAttribute("aria-checked") === "true" ? "*" : ""}${radio.matches(":disabled, [aria-disabled='true']") ? "-" : ""}`,
+    )
+  const [scene, post] = [flat(t("packs.withProse")), flat(t("packs.afterState"))]
+  const showsTiming = (...now: string[]) => check(timing().join() === now.join(), `timing: ${timing().join()}`)
+  await openOutput("接下来")
+  showsTiming(`${scene}*`, post)
+  const prompt = (words: string) => act({ ref: t("packs.prompt"), action: "setValue", args: [words] })
+  await prompt("潮位 {{state.warmth}}，给出三条行动。")
+  showsTiming(`${scene}-`, `${post}*`)
+  await prompt("给出三条行动。")
+  showsTiming(`${scene}*`, post)
+  await act({ ref: t("packs.timing"), action: "setValue", args: [t("packs.afterState")] })
+  const writer = () => dialog().querySelector<HTMLElement>(`button[aria-label="${t("packs.writer")}"]`)!
+  check(flat(writer().innerText) === t("agents.worldkeeper"), `the default writes it: ${writer().innerText}`)
+  writer().click()
+  await quiet()
+  const roles = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')]
   check(
-    asOptions?.id === "options" && asOptions.surface === "composer",
-    `a theater made action options takes the slot: ${JSON.stringify(asOptions)}`,
+    roles()
+      .map((row) => flat(row.innerText))
+      .join() === [t("agents.worldkeeper"), t("agents.sweep"), "裁判"].join(),
+    `the card's companion stands among them: ${roles()
+      .map((row) => row.innerText)
+      .join()}`,
   )
+  roles().at(-1)!.click()
+  await quiet()
+  await act({ ref: t("common.save"), action: "press" })
+  await settled()
+  check(
+    made3()?.inputPhase === "postState" && made3()?.agentRef === "arbiter",
+    `both picks are kept, the companion by its local name: ${JSON.stringify(made3())}`,
+  )
+  check(outputRow(ownId).includes(post), `its row says it waits for the state: ${outputRow(ownId)}`)
+  await openOutput("雨夜旁白")
+  showsTiming(`${scene}-`, `${post}*`)
+  await act({ ref: t("common.cancel"), action: "press" })
   await openOutput("接下来")
   check(!sources().length, "a plain output shows no source")
   await press(t("common.delete"), dialog())

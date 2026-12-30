@@ -59,7 +59,7 @@ const holds = (text: string, secrets: Readonly<Record<string, string>>) =>
   Object.fromEntries(Object.entries(secrets).map(([k, v]) => [k, text.includes(v)]))
 const all = (of: object, value: boolean) => Object.fromEntries(Object.keys(of).map((k) => [k, value]))
 
-const play = (agentRef: string) => {
+const play = (agentRef: string, inputPhase?: "postState") => {
   const seen: string[] = []
   let at: readonly [number, number] = [0, 0]
   let refuse = false
@@ -79,7 +79,7 @@ const play = (agentRef: string) => {
       { id: "door", title: "Door", layers: [PUBLIC.lore], unlock: { all: [] }, activation: "on_demand" as const },
       { id: "mayor", title: "Mayor", layers: [PRIVATE.lore], unlock: { all: [] }, activation: "on_demand" as const },
     ],
-    theaters: [{ id: "witness", text: "A witness statement.", agentRef }],
+    theaters: [{ id: "witness", text: "A witness statement.", agentRef, ...(inputPhase && { inputPhase }) }],
     pipeline: { lookup: true, narrate: true, polish: false, record: false, offstage: false, theater: true },
   }
   const session = makeSession({
@@ -128,7 +128,7 @@ const play = (agentRef: string) => {
 
 it.effect("a companion's probes reach only what the turn told, on every way a theater runs", () =>
   Effect.gen(function* () {
-    const { session, seen, chapter, away } = play("arbiter")
+    const { session, seen, chapter, away } = play("arbiter", "postState")
     const turn = yield* outcome(session.perform({ kind: "advance", parent: chapter, input: { text: "Listen." } }))
     assert.deepEqual(turn.theaters, { witness: "I saw it." })
     yield* Stream.runDrain(
@@ -150,10 +150,30 @@ it.effect("a companion's probes reach only what the turn told, on every way a th
 
 it.effect("a built-in role still reads the branch and its library", () =>
   Effect.gen(function* () {
-    const { session, seen, chapter } = play(worldkeeper.id)
+    const { session, seen, chapter } = play(worldkeeper.id, "postState")
     yield* outcome(session.perform({ kind: "advance", parent: chapter, input: { text: "Listen." } }))
     assert.deepEqual(holds(seen[0], PRIVATE), all(PRIVATE, true))
   }),
+)
+
+it.effect("a theater of the scene is given no state to look at, companion or built-in", () =>
+  Effect.forEach(
+    ["arbiter", worldkeeper.id],
+    (agentRef) =>
+      Effect.gen(function* () {
+        const { session, seen, chapter } = play(agentRef)
+        const run = { kind: "advance", parent: chapter, input: { text: "Listen." } } as const
+        const turn = yield* outcome(session.perform(run))
+        const again = { kind: "runStage", node: turn.id, stage: "theater", product: ProductId.make("witness") } as const
+        yield* Stream.runDrain(session.perform(again))
+        assert.equal(seen.length, 2)
+        for (const text of seen) {
+          assert.match(text, /knock three times/)
+          assert.doesNotMatch(text, /state_read|whole|the captain lied/)
+        }
+      }),
+    { discard: true },
+  ),
 )
 
 it.effect("a turn that opens a chapter shows its companion no earlier turn", () =>

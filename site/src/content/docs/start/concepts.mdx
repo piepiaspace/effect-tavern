@@ -13,7 +13,7 @@ In ordinary literary play, the player writes a free-form input, the narrator str
 
 <TurnSpine lang="en" />
 
-The same turn spine also supports silent mechanical steps—walking a map, resting at camp, or skipping years off-camera. A full turn moves in order: first the card's deterministic `logic.act` runs if the turn carries an action, pure `when` chapter diverts in `storybook` advance on the resulting state, and the turn's stage plan freezes; next, the pending turn is saved before any model is called, locking in dice rolls and action verdicts; then optional `lookup` and `narrate` run—when the plan closes narration (`narrate: false`), the turn skips prose generation and lands with `proseStatus: "omitted"` and full rollback (zero model calls on a pure action turn, while an enabled `record` still runs if the caller explicitly supplied `facts`); after prose or established facts land, `polish`, `record` and parallel `theaters` run, followed by any triggered `passages`.
+The same turn spine also supports silent mechanical steps—walking a map, resting at camp, or skipping years off-camera. A full turn moves in order: first the card's deterministic `logic.act` runs if the turn carries an action, pure `when` chapter diverts in `storybook` advance on the resulting state, and the turn's stage plan freezes; next, the pending turn is saved before any model is called, locking in dice rolls and action verdicts; then optional `lookup` and `narrate` run—when the plan closes narration (`narrate: false`), the turn skips prose generation and lands with `proseStatus: "omitted"` and full rollback (zero model calls on a pure action turn, while an enabled `record` still runs if the caller explicitly supplied `facts`); after prose or established facts land, `polish` runs, then `record` with the `theaters` that read only the scene beside it, then the ones that read the state it left, and last any triggered `passages`.
 
 <Disclosure title="When each stage runs and what it does">
 
@@ -23,7 +23,7 @@ The same turn spine also supports silent mechanical steps—walking a map, resti
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
 | `narrate` | The plan enables narration (on by default; skips prose generation and lands `omitted` when off) | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
-| `record` | The plan enables settlement and the card declares `state` | Records what the prose or established facts changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
+| `record` | The plan enables settlement and the card declares `state` | Records what the prose or established facts changed into validated state patches (automatic `theaters` run in their own calls, beside it or after it) |
 | Background work | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a dream after 16,000 tokens of new prose, once the oldest prose it has not kept leaves the window, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; the branch's notes |
 
 </Disclosure>
@@ -60,7 +60,7 @@ A card's `state` is one tree, described by a JSON Schema: numbers, choices, swit
 
 Each turn settles state in a fixed order: first the `pre` patches of an opening, passage or pre-turn action, then what `record` wrote, and finally in-place `act` moves and your own hand edits in the order they happened.
 
-`theaters` hold side scenes and options for the player only. They are written after the prose, never change state and are never sent back to the story.
+`theaters` hold side scenes and options for the player only. They are written after the prose, never change state and are never sent back to the story. One that depends on the state (`inputPhase: "postState"`) waits for `record`; the rest are written beside it and arrive sooner.
 
 ## Prompts have a head and a tail
 

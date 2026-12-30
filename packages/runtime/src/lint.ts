@@ -40,13 +40,13 @@ import { ANY } from "./state-walk.ts"
 import { checkKnotPipelines, checkStorybook, firstTurns } from "./storybook.ts"
 import {
   catalogOfTheater,
-  compileTheaterSchema,
   DEFAULT_COMPOSER_THEATER_SCHEMA,
   DEFAULT_THEATER_SCHEMA,
   isComposerTheater,
   type MediaKind,
   type Theater,
 } from "./theater.ts"
+import { theaterLint } from "./theater-lint.ts"
 import { placementFaults } from "./frontend/placement.ts"
 import {
   consumableSurface,
@@ -725,20 +725,7 @@ const rules: Rule[] = [
       "a field next to a number or a comparison",
       "the narrator never sees numbers: put the text in a fiction variant with `when`",
     ),
-  // A theater's declaration: its schema is valid, and a judge gates only an automatic theater.
-  (card) =>
-    (card.theaters ?? []).flatMap((t): Diagnostic[] => {
-      const out: Diagnostic[] = []
-      const bad = (message: string) =>
-        out.push({ rule: "bad-theater", level: "error", path: `theaters.${t.id}`, message })
-      if (t.judge !== undefined && t.trigger === "demand") bad("judge applies only to automatic theaters")
-      try {
-        compileTheaterSchema(t)
-      } catch (cause) {
-        bad(`schema: ${cause instanceof Error ? cause.message : String(cause)}`)
-      }
-      return out
-    }),
+  theaterLint,
   // An x-catalog is resolved by id when the model picks; a name no catalog has fails the settlement.
   (card) =>
     [

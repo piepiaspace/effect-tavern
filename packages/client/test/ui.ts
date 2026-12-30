@@ -748,6 +748,7 @@ theaters:
   - id: custom_sketch
     trigger: demand
     label: 江岸速写
+    inputPhase: postState
     schema:
       type: array
       maxItems: 2

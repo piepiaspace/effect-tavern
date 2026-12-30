@@ -22,6 +22,7 @@ test("the card commands author, check, preview and run a card", async () => {
       {
         id: "pics",
         text: "Pics",
+        inputPhase: "postState",
         schema: { type: "string", "x-catalog": "missing_cat" },
       },
       {
@@ -230,6 +231,7 @@ test("the card commands author, check, preview and run a card", async () => {
           schema: { type: "array", items: { type: "string" }, maxItems: 4 },
           text: "Options",
           on: true,
+          inputPhase: "postState",
           when,
         },
       ],
@@ -345,6 +347,7 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
         on: true,
         trigger: "turn",
         surface: "theater",
+        inputPhase: "postState",
         when: { all: [] },
         schema: { type: "string" },
         text: "MODEL PROSE",
@@ -538,6 +541,7 @@ test("Scenario `expect.state` and catalog-backed theater validation", async () =
       {
         id: "mood",
         text: "Mood",
+        inputPhase: "postState",
         on: true,
         schema: {
           type: "object",

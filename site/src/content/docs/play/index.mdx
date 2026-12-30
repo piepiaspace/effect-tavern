@@ -60,7 +60,7 @@ When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
 
 ## Packs and cards
 
-Content from the card and the pack works together. In the same position, card entries come first. If both define a theater with the same ID, the card's version is used. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
+Content from the card and the pack works together. In the same position, card entries come first. If both define a theater with the same ID, the card's version is used. A card with action options of its own replaces the pack's, whatever their ID. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
 
 Names come from the card, then the pack, then the names you set for that card, with later ones taking priority. `{{user}}` always uses the active persona's name.
 

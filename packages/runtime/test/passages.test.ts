@@ -346,7 +346,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(C.timelineNode(child.parent!).stages?.record?.status, "committed")
   await Effect.runPromise(Stream.runDrain(C.perform({ kind: "skipStage", node: child.id, stage: "record" })))
   await Effect.runPromise(outcome(C.perform({ kind: "advance", parent: child.id, input: { text: "continue" } })))
-  // A theater asked again on a node reads the scene that node's own run read: a passage's opening, never its record.
+  // A theater asked again on a node reads what that node's own run read: the state its record left.
   {
     const prompts: unknown[] = []
     const order: string[] = []
@@ -357,6 +357,7 @@ test("a passage opens a new window over the state it carries on", async () => {
           {
             id: ProductId.make("track"),
             text: "Choose a track.",
+            inputPhase: "postState",
             schema: { type: "array", items: { type: "string", "x-catalog": "tracks" } },
           },
         ],
@@ -383,7 +384,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         outcome(T.perform({ kind: "runStage", node: id, stage: "theater", product: ProductId.make("track") })),
       )
       assert.deepEqual(prompts.at(-1), prompts[i])
-      assert.ok(!JSON.stringify(prompts[i]).includes('"post"'))
+      assert.ok(JSON.stringify(prompts[i]).includes('"post"'))
     }
   }
 })

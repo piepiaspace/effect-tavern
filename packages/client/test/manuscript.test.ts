@@ -1,12 +1,11 @@
 import { test } from "vite-plus/test"
-import { CardId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
 // untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
 // over card.fiction and card.lore.
 import { resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
@@ -32,7 +31,6 @@ import {
   isWiredProduct,
   productKind,
   productMode,
-  productSlot,
   shelfOf,
   setConditional,
   setPromptMode,
@@ -573,6 +571,7 @@ test("Media bindings, catalogs, and bound theaters survive untouched roundtrips 
         id: ProductId.make("ferry_cg"),
         label: "渡口插图",
         text: "按段落挑出插图",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -650,10 +649,15 @@ const staged: Card = {
       schema: mood,
       text: "写出{{char}}的心绪。\n",
     },
-    { id: ProductId.make("score"), label: "乐章", schema: track, text: "选一首。" },
+    { id: ProductId.make("score"), label: "乐章", schema: track, inputPhase: "postState", text: "选一首。" },
     { id: ProductId.make("next"), surface: "composer", schema: lines, text: "至多三条。" },
     { id: ProductId.make("forum"), schema: mood, text: "论坛反应。", judge: " 有人围观？ " },
-    { id: ProductId.make("rain"), text: "雨声。", when: { path: "/warmth", op: "gte", value: 5 } },
+    {
+      id: ProductId.make("rain"),
+      text: "雨声。",
+      inputPhase: "postState",
+      when: { path: "/warmth", op: "gte", value: 5 },
+    },
     { id: ProductId.make("aside"), label: "旁白", text: "一段旁白。", trigger: "demand" },
   ],
   media: { bgm: { theater: "score" } },
@@ -668,6 +672,8 @@ const draftOf = (p: Theater): ProductEditDraft => ({
   text: p.text,
   mode: productMode(p),
   ...(p.judge && { judge: p.judge }),
+  inputPhase: p.inputPhase ?? "scene",
+  ...(p.agentRef && { agentRef: p.agentRef }),
   on: p.on !== false,
 })
 
@@ -696,7 +702,10 @@ test("Editing an output's words or trigger keeps its schema, surface and conditi
     assert.deepEqual(errors(next), [])
     next.theaters!.forEach((p, i) => {
       const was = staged.theaters![i]
-      assert.deepEqual([p.id, p.schema, p.surface, p.when], [was.id, was.schema, was.surface, was.when])
+      assert.deepEqual(
+        [p.id, p.schema, p.surface, p.when, p.inputPhase],
+        [was.id, was.schema, was.surface, was.when, was.inputPhase],
+      )
       assert.deepEqual([p.text, p.trigger ?? "turn", p.judge], ["改过的提示词。", trigger, judge])
     })
   }
@@ -717,13 +726,18 @@ test("Only an output nothing relies on may change kind, and only a bound one mus
   )
 })
 
-test("A card's first new action options take the starter pack's slot, later ones an ID of their own", () => {
-  const pack = createStarterPack(PackId.make("starter")).theaters!.find((p) => p.surface === "composer")!
-  const first = productSlot({ id: ProductId.make("th-1"), kind: "composer" }, staged.theaters!)
-  assert.equal(first, pack.id)
-  assert.equal(productSlot({ id: ProductId.make("th-2"), kind: "composer" }, [{ id: first }]), "th-2")
-  assert.equal(productSlot({ id: ProductId.make("th-3"), kind: "theater" }, []), "th-3")
-  assert.match(productSlot({ id: first, kind: "theater" }, [{ id: first }]), /^th/)
+test("An output says when it is written and by whom only where the author chose otherwise", () => {
+  const aside: Theater = { id: ProductId.make("aside"), label: "旁白", text: "一段旁白。" }
+  const later = editedProduct(aside, { ...draftOf(aside), inputPhase: "postState", agentRef: "builtin:sweep" })
+  assert.deepEqual([later.inputPhase, later.agentRef], ["postState", "builtin:sweep"])
+  assert.deepEqual(
+    editedProduct(later, { ...draftOf(later), inputPhase: "scene", agentRef: undefined }),
+    editedProduct(aside, draftOf(aside)),
+  )
+  assert.ok(!("inputPhase" in editedProduct(undefined, { ...draftOf(aside), isNew: true })))
+  // one that says `scene` in so many words keeps them
+  const said: Theater = { ...aside, inputPhase: "scene" }
+  assert.deepEqual(editedProduct(said, draftOf(said)), said)
 })
 
 test("A draft opens on the tab that holds what it changed", () => {

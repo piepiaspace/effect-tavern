@@ -6,9 +6,8 @@ import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { holes, isManagedName } from "@effect-tavern/runtime/src/names.ts"
-import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { theaterInputPhase, type Theater, type TheaterInputPhase } from "@effect-tavern/runtime/src/theater.ts"
 import { type Key, t } from "./i18n.ts"
-import { newId } from "./id.ts"
 
 const PALETTE_LABEL: Record<PaletteTag, () => string> = {
   perspective: () => t("prompts.perspective"),
@@ -167,18 +166,6 @@ export const productWiring = (p: Theater): Pick<Theater, "when" | "schema"> | un
 export const isWiredProduct = (p: Theater, card: ProductBindings): boolean =>
   isBoundProduct(p.id, card) || productWiring(p) !== undefined
 
-// oxlint-disable-next-line tavern/no-id-assertion -- built-in product name (starter-pack.ts) is a nonempty trimmed literal.
-const OPTIONS_SLOT = "options" as ProductId
-/** The id a card's output is filed under as it takes its kind. The first action options take the starter pack's slot,
- *  so they stand in for the pack's own in play; a theater gives the slot back, or it would hide the pack's. */
-export const productSlot = (
-  draft: Pick<ProductEditDraft, "id" | "kind">,
-  taken: readonly Pick<Theater, "id">[],
-): ProductId => {
-  if (draft.kind === "composer") return taken.some((p) => p.id === OPTIONS_SLOT) ? draft.id : OPTIONS_SLOT
-  return draft.id === OPTIONS_SLOT ? newId("th") : draft.id
-}
-
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
 export const packHoles = (p: Partial<Layer>): string[] => {
   const entries = p.entries ?? []
@@ -220,6 +207,10 @@ export interface ProductEditDraft {
   text: string
   mode: ProductMode
   judge?: string
+  /** When it is written. Always `scene` in a pack, which has no state to wait for. */
+  inputPhase: TheaterInputPhase
+  /** The role that writes it, as the card names it; none for the one every output has by default. */
+  agentRef?: string
   on: boolean
 }
 
@@ -239,6 +230,10 @@ export function editedProduct(original: Theater | undefined, draft: ProductEditD
     ...((!original || demand !== (original.trigger === "demand")) && {
       trigger: demand ? ("demand" as const) : ("turn" as const),
     }),
+    ...(draft.inputPhase !== theaterInputPhase(original ?? {}) && {
+      inputPhase: draft.inputPhase === "postState" ? draft.inputPhase : undefined,
+    }),
+    agentRef: draft.agentRef,
     judge:
       draft.mode !== "auto"
         ? undefined

@@ -414,6 +414,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     const cg: Theater = {
       id: ProductId.make("ferry_cg"),
       text: "Pick illustration",
+      inputPhase: "postState",
       schema: {
         type: "array",
         maxItems: 2,

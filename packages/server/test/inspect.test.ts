@@ -11,6 +11,7 @@ import { Database } from "bun:sqlite"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { open } from "../src/data.ts"
+import { latest } from "../src/sqlite-schema.ts"
 import { asV47 } from "./v34.ts"
 import { withTempDir } from "./helpers.ts"
 import { asked, hashes, letter, longPrompt, noteBody, refusal, told, toolOutput, withFiles } from "./inspect-files.ts"
@@ -38,7 +39,7 @@ test("inspect reads v47 without migrating and reports the same conversations aft
       current.close()
     }
     const after = await asked(dir, "library.db")
-    assert.equal(after.version, 51)
+    assert.equal(after.version, latest)
     assert.deepEqual(after.result.conversations, before.result.conversations)
   }))
 

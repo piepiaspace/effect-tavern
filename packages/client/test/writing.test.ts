@@ -90,6 +90,7 @@ test("product editing, pack export, and reference entry modes preserve canonical
       label: "Updated",
       text: item.text,
       mode: "turn",
+      inputPhase: "scene",
       on: true,
     })
     assert.deepEqual(edited.schema, item.schema)
@@ -300,7 +301,16 @@ test("judge (#314): kept on an on_demand entry and an automatic theater, dropped
   const changed = layerOf<Layer>({ id: PackId.make("p"), name: "P" }, [{ ...item, judge: "K", from: undefined }])
   assert.equal(changed.entries?.[0].judge, "K")
   const theater = { id: ProductId.make("t"), role: "theater" as const, shape: { kind: "text" as const }, text: "T" }
-  const draft = { id: theater.id, isNew: false, kind: "theater" as const, label: "T", text: "T", judge: "J", on: true }
+  const draft = {
+    id: theater.id,
+    isNew: false,
+    kind: "theater" as const,
+    label: "T",
+    text: "T",
+    judge: "J",
+    inputPhase: "scene" as const,
+    on: true,
+  }
   assert.equal(editedProduct(theater, { ...draft, mode: "auto" }).judge, "J")
   assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, mode: "turn" }).judge, undefined)
   assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, mode: "manual" }).judge, undefined)

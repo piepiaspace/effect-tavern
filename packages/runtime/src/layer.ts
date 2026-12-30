@@ -16,7 +16,15 @@ import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, INVALID_NAME, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
-import { Theater, validateTheater, type Catalog } from "./theater.ts"
+import {
+  checkTheater,
+  composersFor,
+  isComposerTheater,
+  Theater,
+  validateTheater,
+  viewedTheaters,
+  type Catalog,
+} from "./theater.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 const paletteTag = Schema.Literals(PALETTE_TAGS)
 export type PaletteTag = typeof paletteTag.Type
@@ -113,8 +121,10 @@ export const packIdCollections = (row: Layer): readonly [string, readonly { id: 
 
 export const packTheaterProblem = (t: Theater): string | undefined => {
   if (t.when) return "writing pack theaters cannot declare state-dependent when conditions"
+  if (t.inputPhase === "postState")
+    return 'writing pack theaters have no card state to wait for: inputPhase "postState" belongs to a card'
   try {
-    validateTheater(t)
+    checkTheater(t)
     return undefined
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
@@ -298,10 +308,16 @@ export const resolveWithTrace = (
     })
   }
   const cardIds = new Set(card?.theaters?.map((t) => t.id))
-  const raw = [
+  // The place above the input box is one slot, and a card with any composer theater of its own, on or off, has it whole.
+  const cardComposer = card?.theaters?.some(isComposerTheater)
+  const declared = [
     ...(card?.theaters ?? []).map((t) => ({ ...validateTheater(t, card?.catalogs), from: "card" })),
-    ...(pack?.theaters?.filter((t) => !cardIds.has(t.id)).map((t) => ({ ...validateTheater(t), from: pack.id })) ?? []),
+    ...(pack?.theaters
+      ?.filter((t) => !cardIds.has(t.id) && !(cardComposer && isComposerTheater(t)))
+      .map((t) => ({ ...checkTheater(t), from: pack.id })) ?? []),
   ]
+  const [, ...idle] = composersFor(declared, viewedTheaters(card?.views))
+  const raw = idle.length ? declared.filter((t) => !idle.includes(t)) : declared
   const asked = raw.map((t) => {
     const text = expand(t.text, names)
     const { judge: rawJudge, ...bare } = t

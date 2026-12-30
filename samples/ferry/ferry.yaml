@@ -217,6 +217,7 @@ catalogs:
 theaters:
   - id: ferry_cg
     label: 渡口插图
+    inputPhase: postState
     schema:
       type: array
       maxItems: 2
@@ -230,6 +231,7 @@ theaters:
       若本轮正文呈现出鲜明的渡口风物或江上行船画面，按自然段序号（从 1 开始计数）在对应段落后选配至多两张插图；若画面平淡无须配图，返回空数组。
   - id: score
     label: 江上曲目
+    inputPhase: postState
     schema:
       type: array
       maxItems: 1

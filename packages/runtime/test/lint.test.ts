@@ -326,6 +326,7 @@ test("catalogs: an item's `when` is checked; a theater naming no catalog and dup
         {
           id: ProductId.make("pics"),
           text: "插图",
+          inputPhase: "postState",
           schema: {
             type: "object",
             properties: {
@@ -354,6 +355,7 @@ test("catalogs: an item's `when` is checked; a theater naming no catalog and dup
         {
           id: ProductId.make("bad_options"),
           text: "选项",
+          inputPhase: "postState",
           surface: "composer",
           trigger: "demand",
           judge: "本轮是否需要选项？",
@@ -488,6 +490,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       {
         id: ProductId.make("ferry_cg"),
         text: "插图",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -505,6 +508,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
         id: ProductId.make("sketch"),
         trigger: "demand",
         text: "速写",
+        inputPhase: "postState",
         schema: {
           type: "array",
           items: {
@@ -520,6 +524,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       {
         id: ProductId.make("score"),
         text: "配乐",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 1,
@@ -533,6 +538,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       {
         id: ProductId.make("tags"),
         text: "标签",
+        inputPhase: "postState",
         schema: {
           type: "array",
           items: {
@@ -575,6 +581,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       {
         id: ProductId.make("wrong_illust"),
         text: "错插图",
+        inputPhase: "postState",
         schema: {
           type: "array",
           items: { type: "object", properties: { id: { type: "string", "x-catalog": "bad_url" } }, required: ["id"] },
@@ -583,6 +590,7 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       {
         id: ProductId.make("wrong_bgm"),
         text: "错曲目",
+        inputPhase: "postState",
         // maxItems: 2 instead of 1
         schema: {
           type: "array",
@@ -671,6 +679,7 @@ test("bad-view (#342): view lint checks world contracts without policing HTML/CS
       {
         id: ProductId.make("cg"),
         text: "插画",
+        inputPhase: "postState",
         schema: {
           type: "array",
           items: {

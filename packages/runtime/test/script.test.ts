@@ -205,6 +205,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
       {
         id: ProductId.make("custom_cg"),
         text: "Scene illustrations",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -221,6 +222,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
       {
         id: ProductId.make("custom_score"),
         text: "Scene BGM",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 1,
@@ -235,6 +237,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
         id: ProductId.make("custom_demand_cg"),
         trigger: "demand",
         text: "On-demand illustration",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 2,
@@ -251,6 +254,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
       {
         id: ProductId.make("custom_zero_cap"),
         text: "Zero-cap enum table",
+        inputPhase: "postState",
         schema: {
           type: "array",
           maxItems: 0,

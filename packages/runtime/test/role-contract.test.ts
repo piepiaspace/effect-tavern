@@ -317,7 +317,7 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
       state,
       agents: [arbiter],
       theaters: [
-        { id: "witness", text: "A witness statement.", agentRef: "arbiter" },
+        { id: "witness", text: "A witness statement.", agentRef: "arbiter", inputPhase: "postState" },
         { id: "aside", text: "A quiet aside." },
       ],
       pipeline: { ...quiet, theater: true },
@@ -350,7 +350,12 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
     const compiled = yield* offstageCompiler.run({
       stage: "theater",
       input: {
-        theater: { id: ProductId.make("witness"), text: "A witness statement.", agentRef: "arbiter" },
+        theater: {
+          id: ProductId.make("witness"),
+          text: "A witness statement.",
+          agentRef: "arbiter",
+          inputPhase: "postState",
+        },
         mode: "auto",
         scene: { kind: "prose", prose: "The sail tore." },
         context: { state: state.initial },
@@ -455,7 +460,7 @@ it.effect("a retry asks a frozen loop in one request when its model has lost too
 
 it.effect("a stage asked for by hand runs in its own form though its turns leave it closed", () =>
   Effect.gen(function* () {
-    const witness = { id: "witness", text: "A witness statement.", agentRef: "arbiter" }
+    const witness = { id: "witness", text: "A witness statement.", agentRef: "arbiter", inputPhase: "postState" }
     const p = play({
       card: {
         state,

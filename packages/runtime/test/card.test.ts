@@ -75,6 +75,7 @@ const cg = {
 const pics = {
   id: ProductId.make("pics"),
   text: "pics",
+  inputPhase: "postState",
   schema: {
     type: "array",
     items: { type: "object", properties: { id: { type: "string", "x-catalog": "cg" } }, required: ["id"] },

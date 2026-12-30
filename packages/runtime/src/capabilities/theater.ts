@@ -12,7 +12,7 @@ import { Effect, Schema } from "effect"
 import { holds, type State as Paths } from "../cond.ts"
 import { cond } from "../phrase.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
-import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
+import { Catalog, compileTheaterSchema, Theater, theaterAsk, theaterInputPhase } from "../theater.ts"
 import { CardId } from "../ids.ts"
 import { ModelRouter, type CallAbout } from "./env.ts"
 import { defineOp } from "../catalog/op.ts"
@@ -31,7 +31,8 @@ export const TheaterInput = Schema.Struct({
   /** The scene's condition scope (`state`, `derived`, `meta`, `lore`): the product's `when`, its text's holes
    *  and its catalogs' gates read it. */
   context: Schema.Record(Schema.String, Schema.Json),
-  /** The state as the product may see it; none when the card keeps none. */
+  /** The state as the product may see it; none when the card keeps none. Read by a `postState` product alone: a `scene`
+   *  one is given no state, in its document or by a tool. */
   visibleState: Schema.optionalKey(Schema.Json),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
   standingContext: Schema.optionalKey(OffstageContext),
@@ -75,11 +76,12 @@ export const theaterCall = (input: TheaterInput) => {
   const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
   if (!compiled) return { skipped: `Theater ${t.id}: a required catalog field has no open item.` }
   const { prose, input: line } = sceneOf(input.scene)
+  const visibleState = theaterInputPhase(t) === "postState" ? input.visibleState : undefined
   const document = (agent: boolean) =>
     offstageFor({ ...input.standingContext, input: line })({
       stage: "record",
       agent,
-      state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
+      state: visibleState === undefined ? undefined : JSON.stringify(visibleState),
       asks: [`${t.id}: ${theaterAsk(t, context)}`],
       prose,
     })
@@ -118,6 +120,7 @@ export const executeTheater = (input: TheaterInput) =>
       slot: "record",
       about,
       execution: input.execution,
+      inputPhase: theaterInputPhase(t),
       role,
     })
     const messages = call.document(invocation.execution === "agent")

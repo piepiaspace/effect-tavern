@@ -22,6 +22,7 @@ import type { ExecutionMode } from "./plan.ts"
 import { Rejected, toRejected } from "./rejected.ts"
 import type { Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
+import type { TheaterInputPhase } from "./theater.ts"
 
 export type ResolvedAgents = Readonly<Record<string, ResolvedAgent>>
 export type StoryWork =
@@ -101,9 +102,11 @@ export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: strin
   return role
 }
 
-/** Only the story resources the host can supply to this work. StageView further limits reads to supplied inputs. */
-export const storyGrants = (work: StoryWork, sandbox: boolean) => {
+/** Only the story resources the host can supply to this work. StageView further limits reads to supplied inputs. A
+ *  product written in the `scene` phase has no state to read: record is still settling it. */
+export const storyGrants = (work: StoryWork, sandbox: boolean, inputPhase?: TheaterInputPhase) => {
   const capabilities = new Set<CapabilityPack>(["lore", "history", "notes", "state"])
+  if (inputPhase === "scene") capabilities.delete("state")
   if (work === "lookup") {
     capabilities.add("external")
     capabilities.add("decide")
@@ -131,9 +134,13 @@ const checkDemands = (role: ResolvedAgent, work: string, model: Model) => {
 export const storyForm = (
   work: StoryWork,
   role: ResolvedAgent,
-  { sandbox = false, tools }: { readonly sandbox?: boolean; readonly tools: () => boolean },
+  {
+    sandbox = false,
+    inputPhase,
+    tools,
+  }: { readonly sandbox?: boolean; readonly inputPhase?: TheaterInputPhase; readonly tools: () => boolean },
 ): ExecutionMode => {
-  const handle = openHandle(role, storyGrants(work, sandbox))
+  const handle = openHandle(role, storyGrants(work, sandbox, inputPhase))
   const form = handle.prepare(work, { tools: true }).execution
   return form === "agent" && !tools() ? handle.prepare(work, { tools: false }).execution : form
 }
@@ -155,6 +162,8 @@ export const loopRefusal = ({ definition, delta }: ResolvedAgent, work: string) 
 interface WorkOptions<Raw = unknown, Accepted = Raw> {
   readonly execution?: ExecutionMode | undefined
   readonly sandbox?: boolean
+  /** The phase a product is written in (theater.ts): what it may read follows from it. */
+  readonly inputPhase?: TheaterInputPhase | undefined
   readonly role?: ResolvedAgent | undefined
   /** Worn whatever the work's settings say: the hat a prompt compiler was handed. */
   readonly hat?: Hat | undefined
@@ -207,7 +216,7 @@ export const storyInvocation = <Raw = unknown, Accepted = Raw>(
       codec: options.codec,
       evidence: options.evidence,
     },
-    storyGrants(work, !!options.sandbox),
+    storyGrants(work, !!options.sandbox, options.inputPhase),
   )
 }
 

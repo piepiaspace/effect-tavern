@@ -20,7 +20,7 @@ import {
   type CompiledState,
   type ResolvedNode,
 } from "@effect-tavern/runtime/src/state.ts"
-import { isComposerTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { composerSlot, isComposerTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { countEffectiveIllustrations, illustrationTheaterIds, type Media } from "./media.ts"
 import { t } from "./i18n.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
@@ -133,17 +133,20 @@ export type Declared = Pick<Theater, "id" | "label" | "schema" | "on" | "trigger
 export const theater = <P extends Declared>(theaters: readonly P[]): P[] =>
   theaters.filter((p) => !isComposerTheater(p))
 
-/** A node's next-input suggestions: every item of the composer lists it holds, in the card's theater order. */
+/** The composer theater offered above the input box: the first that is on and that no view on the node draws. */
+const offered = (theaters: readonly Declared[] | undefined, consumedIds?: ReadonlySet<string>) =>
+  composerSlot(theaters ?? [], consumedIds)
+
+/** A node's next-input suggestions: what the one composer theater offered there answered. */
 export const suggestions = (
   theaters: readonly Declared[] | undefined,
   node: { readonly theater: Readonly<Record<string, unknown>> },
   consumedIds?: ReadonlySet<string>,
-): string[] =>
-  (theaters ?? []).flatMap((p) => {
-    if (consumedIds?.has(p.id)) return []
-    const v = node.theater[p.id]
-    return isComposerTheater(p) && Array.isArray(v) ? v.filter((x) => typeof x === "string") : []
-  })
+): string[] => {
+  const slot = offered(theaters, consumedIds)
+  const v = slot && node.theater[slot.id]
+  return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []
+}
 
 /** The products a node can still be asked for: ordinary theaters once, consumed products through the demand menu, and
  *  composer products at the head so their options can be generated or rerolled where they are shown. */
@@ -156,9 +159,10 @@ export const demandable = (
   head = false,
 ): { value: Declared["id"]; label: string }[] => {
   const illustIds = illustrationTheaterIds(media)
+  const slot = head ? offered(theaters, consumedIds) : undefined
   return theaters
     .filter((p) => {
-      if (isComposerTheater(p)) return (head || Boolean(consumedIds?.has(p.id))) && p.on !== false
+      if (isComposerTheater(p)) return p === slot || (Boolean(consumedIds?.has(p.id)) && p.on !== false)
       if (p.on === false) return false
       if (illustIds.has(p.id)) {
         return countEffectiveIllustrations(p, { prose: node.prose ?? "", theater: node.theater }, catalogs) === 0

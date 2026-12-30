@@ -246,6 +246,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
         {
           id: ProductId.make("scene"),
           on: true,
+          inputPhase: "postState",
           text: "At {{state.scene.place}}, score {{state.局势}}",
         },
       ],

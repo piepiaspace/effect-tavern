@@ -31,6 +31,7 @@ test("composer schemas must describe string arrays and keep their JSON Schema co
     id: ProductId.make("moves"),
     surface: "composer",
     text: "Options",
+    inputPhase: "postState",
     schema: { type: "array", minItems: 2, maxItems: 3, items: { type: "string", maxLength: 5 } },
   }
   validateTheater(theater)
@@ -56,6 +57,7 @@ test("composer item schemas may constrain strings through a catalog", () => {
     id: ProductId.make("moves"),
     surface: "composer",
     text: "Options",
+    inputPhase: "postState",
     schema: { type: "array", items: { type: "string", "x-catalog": "moves" }, maxItems: 2 },
   }
   validateTheater(theater, [catalog])

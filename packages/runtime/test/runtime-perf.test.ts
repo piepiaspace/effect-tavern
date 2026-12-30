@@ -346,6 +346,7 @@ test("lifecycle caches for visibleState, recordOutputSchema, compileTheaterSchem
   const theater: Theater = {
     id: ProductId.make("art"),
     text: "Pick art",
+    inputPhase: "postState",
     schema: { type: "object", properties: { id: { type: "string", "x-catalog": "moods" } }, required: ["id"] },
   }
   const thA1 = compileTheaterSchema(theater, catalogs, { state: { secret: 1 } })

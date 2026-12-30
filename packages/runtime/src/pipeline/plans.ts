@@ -23,7 +23,7 @@ import {
 } from "../plan.ts"
 import { Rejected } from "../rejected.ts"
 import type { KnotId } from "../storybook.ts"
-import type { Theater } from "../theater.ts"
+import { theaterInputPhase, type Theater } from "../theater.ts"
 import type { Scene } from "./scene.ts"
 import type { ModelServices } from "./calls.ts"
 import type { Routes } from "./routes.ts"
@@ -73,7 +73,8 @@ const productForms = (
     if (t.agentRef === undefined) return []
     const id = agentIdOf(t.agentRef, cardId)
     const tools = () => routes.takesTools("product", id)
-    return [[t.id, storyForm("product", roleForWork("product", agents?.(), id), { tools })] as const]
+    const role = roleForWork("product", agents?.(), id)
+    return [[t.id, storyForm("product", role, { tools, inputPhase: theaterInputPhase(t) })] as const]
   })
   return forms.length ? Object.fromEntries(forms) : undefined
 }

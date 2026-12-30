@@ -184,7 +184,7 @@ const author: AgentDefinition = {
       cadence: "session",
     },
     compile: authorWork(
-      "Compile the card's state (a JSON Schema and its initial value), its ending condition, its theaters' wiring and its bindings from selected prose and intent; a theater's text is the author's and stays empty, and slots are created only when explicitly requested. `views` names the theaters each view consumes: renaming or dropping one leaves that view empty.",
+      "Compile the card's state (a JSON Schema and its initial value), its ending condition, its theaters' wiring and its bindings from selected prose and intent; a theater's text is the author's and stays empty, one with a `when` or an `x-catalog` takes `inputPhase` postState, and slots are created only when explicitly requested. `views` names the theaters each view consumes: renaming or dropping one leaves that view empty.",
     ),
     sort: authorWork(
       "Place whole paragraph indices at lore.<new-id>.text, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",

@@ -179,7 +179,7 @@ const extractTheaterIllustrations = (
   catalogs: readonly Catalog[] | undefined,
 ): RawIllustrationRow[] => {
   if (!Array.isArray(value)) return []
-  const catalogId = catalogOfTheater(theater as Theater)
+  const catalogId = catalogOfTheater(theater)
   if (!catalogId) return []
   const cat = catalogs?.find((c) => c.id === catalogId)
   if (!cat) return []

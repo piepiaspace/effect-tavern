@@ -1,7 +1,7 @@
 import { stageMounts } from "../external-tools.ts"
 import type { ExternalTools } from "../external-mcp.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
-import { Effect, Option, Result, Stream } from "effect"
+import { Deferred, Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card, Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
@@ -15,6 +15,7 @@ import type { StageCommand } from "../session-command.ts"
 import type { Change, Events, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
 import type { KnotId } from "../storybook.ts"
+import { theaterInputPhase } from "../theater.ts"
 import type { ExecutionPlan, PipelinePolicy, StageExecution } from "../plan.ts"
 import { executeDivert } from "../capabilities/divert.ts"
 import { bound } from "./bind.ts"
@@ -174,9 +175,11 @@ export const pipelineFor = (
     })
 
   /** Record, the theaters and the storybook over a landed scene, as far as `gates` (the turn's plan) open them; `again`:
-   *  record run again on the node (the player's ask), with no theater. Record and the theaters run beside each other
-   *  and neither ends the other (#346): each concludes on the node, and a failure that leaves the stream failing
-   *  surfaces once both are done. */
+   *  record run again on the node (the player's ask), with no theater. The theaters are one stage on two tracks (#381):
+   *  those of the `scene` phase run beside record, and those of `postState` once it is through, off, skipped or failed
+   *  as it may be, on the state it left; a skip of the stage declines both. Record and the theaters never end one
+   *  another (#346): each concludes on the node, and a failure that leaves the stream failing surfaces once both are
+   *  done. */
   const settle = (
     emit: Emit,
     signal: TurnSignal,
@@ -240,13 +243,18 @@ export const pipelineFor = (
               }
               return "done"
             })
+      const recordThrough = yield* Deferred.make<void>()
       const playing =
         !again && gates.theater !== "off" && work.theaters.length
           ? guard(
               signal,
               nodeId,
               "theater",
-              theaters(emit, signal, nodeId, work.theaters, work, node, { gated: true, forms: gates }),
+              theaters(emit, signal, nodeId, work.theaters, node, {
+                gated: true,
+                forms: gates,
+                recorded: Deferred.await(recordThrough),
+              }),
             ).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
@@ -255,9 +263,13 @@ export const pipelineFor = (
               ),
             )
           : Effect.void
-      const [recordOutcome, theaterOutcome_] = yield* Effect.all([Effect.result(recording), Effect.result(playing)], {
-        concurrency: 2,
-      })
+      const [recordOutcome, theaterOutcome_] = yield* Effect.all(
+        [
+          Effect.result(recording).pipe(Effect.tap(() => Deferred.succeed(recordThrough, undefined))),
+          Effect.result(playing),
+        ],
+        { concurrency: 2 },
+      )
       if (Result.isFailure(recordOutcome)) return yield* Effect.fail(recordOutcome.failure)
       if (Result.isFailure(theaterOutcome_)) return yield* Effect.fail(theaterOutcome_.failure)
       if (recordOutcome.success !== "done" || (yield* signal.isStopped)) return
@@ -418,11 +430,11 @@ export const pipelineFor = (
         case "theater":
           return run((emit) =>
             Effect.gen(function* () {
-              const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
               const forms = askedAt(a.node, "theater")
-              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work, forms)
+              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, forms)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
+              const work = yield* readScene(a.node, () => scene.theaterWork(theaterInputPhase(p), a.node))
               const g = yield* guard(
                 signal,
                 a.node,

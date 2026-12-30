@@ -423,6 +423,7 @@ theaters:
   - id: inner
     surface: theater
     label: 理的心声
+    inputPhase: postState
     on: true
     schema:
       type: object
@@ -435,6 +436,7 @@ theaters:
       这一幕里{{char}}的神态与心底私语：expression 选最贴合她此刻表情的插图；mood 用两到四个字概括她眼下的神态或心绪（如“耳尖微红”“强装镇定”“满心欢喜”）；whisper 是她藏在心底、没有说出口的真实想法，简短一两句，保持她温柔又容易害羞的口吻。
   - id: score
     label: 教堂乐章
+    inputPhase: postState
     schema:
       type: array
       maxItems: 1
