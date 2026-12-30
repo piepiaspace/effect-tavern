@@ -11,11 +11,11 @@ import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Caret, Check, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
-import { paletteLabel, writingLine } from "./pack.ts"
+import { paletteLabel, productMode, writingLine } from "./pack.ts"
 import { PageBack } from "./page-back.tsx"
 import { prepareStory } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
-import { PolicyRows, saveStoryPolicy, storyPolicy } from "./policy-fields.tsx"
+import { PolicyReset, PolicyRows, saveStoryPolicy, type StageNotices, storyPolicy } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
@@ -148,6 +148,16 @@ export const WritingPage = () => {
     const source = p.from === "card" ? cid()! : p.from
     setError(null)
     if (!(await outputs.ask(outputKey(p), on, () => toggleAsset(owner, source, "products", p.id, on)))) failed()
+  }
+  // the theaters stage runs what comes by itself; with the outputs beside it all off, or all by hand, it has nothing to do
+  const theaterIdle = createMemo(() => {
+    const on = view()?.layer.theaters.filter(outputOn) ?? []
+    if (on.some((p) => productMode(p) !== "manual")) return undefined
+    return on.length ? "policy.manualOnly" : "policy.none"
+  })
+  const notices = (): StageNotices => {
+    const idle = theaterIdle()
+    return idle ? { theater: { label: t(idle), tone: "muted" } } : {}
   }
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
@@ -290,7 +300,7 @@ export const WritingPage = () => {
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
                     <section
-                      class="sw-card flex flex-col min-w-0 gap-1 py-2 px-3.5 rounded-card bg-surface-2 shadow-1"
+                      class="sw-card flex flex-col min-w-0 gap-1 py-2 px-3 rounded-card bg-surface-2 shadow-1"
                       aria-label={paletteLabel(group().tag)}
                     >
                       <div class="flex items-center flex-wrap justify-between gap-y-1.5 gap-x-3 min-w-0">
@@ -345,18 +355,19 @@ export const WritingPage = () => {
               <section class="flex flex-col flex-none gap-1.5" aria-labelledby="writing-policy">
                 <div class="flex items-center justify-between min-h-control-sm">
                   <h3 id="writing-policy">{t("policy.title")}</h3>
-                  <Show when={Object.keys(storyPolicy(sid(), ownStoryRow()?.policy) ?? {}).length}>
-                    <Button class="btn sm ghost" onClick={() => void savePolicy(sid(), null)}>
-                      {t("policy.reset")}
-                    </Button>
-                  </Show>
+                  <PolicyReset
+                    policy={storyPolicy(sid(), ownStoryRow()?.policy)}
+                    onReset={() => void savePolicy(sid(), null)}
+                  />
                 </div>
                 <PolicyRows
                   label={t("policy.title")}
+                  scope="story"
                   baseline={view()?.pipeline}
                   policy={storyPolicy(sid(), ownStoryRow()?.policy)}
                   plan={view()?.plan}
-                  onPick={(next) => void savePolicy(sid(), next ?? null)}
+                  notices={notices()}
+                  onPick={(next) => void savePolicy(sid(), next)}
                 />
               </section>
             )}

@@ -12,7 +12,7 @@ import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.
 import { ask, blurField, dialogHandle, Manuscript as ManuscriptText, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { StorybookFields } from "./storybook-fields.tsx"
-import { PolicyRows } from "./policy-fields.tsx"
+import { PolicyReset, PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
 import { Export, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
@@ -443,16 +443,16 @@ export const ManuscriptPage = () => {
               </div>
               <PersonaFields manuscript={manuscript()} write={write} />
               <section aria-labelledby="workshop-pipeline" class="workshop-toggle-section">
-                <div class="workshop-head flex items-center min-h-control-sm pl-0.5">
+                <div class="workshop-head flex items-center justify-between min-h-control-sm pl-0.5 mb-1.5">
                   <h2 id="workshop-pipeline">{t("policy.title")}</h2>
+                  <PolicyReset policy={manuscript().pipeline} onReset={() => write(({ pipeline: _p, ...m }) => m)} />
                 </div>
-                <div class="mt-1.5">
-                  <PolicyRows
-                    label={t("policy.title")}
-                    policy={manuscript().pipeline}
-                    onPick={(next) => write(({ pipeline: _pipeline, ...m }) => (next ? { ...m, pipeline: next } : m))}
-                  />
-                </div>
+                <PolicyRows
+                  label={t("policy.title")}
+                  scope="card"
+                  policy={manuscript().pipeline}
+                  onPick={(pipeline) => write((m) => ({ ...m, pipeline }))}
+                />
               </section>
               <StorybookFields cardId={here()!.id} card={here()!.card} manuscript={manuscript()} write={write} />
               <WorkshopAliases

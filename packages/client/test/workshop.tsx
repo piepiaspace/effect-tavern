@@ -825,15 +825,20 @@ const run = async () => {
   }
   const pipeline = () => held.get("made")?.pipeline
   const lookup = document.querySelector(`[aria-label="${t("policy.title")} · ${t("policy.lookup")}"]`)
+  const restore = `${t("policy.title")} · ${t("policy.reset")}`
+  check(!key(restore), "a card that declares no stage has nothing to restore")
   await setStage("lookup", false)
   check(await until(() => pipeline()?.lookup === false), "a stage turned off is written into the card")
   await setStage("lookup", true)
   check(await until(() => pipeline()?.lookup === true), "back on it is the card's own word")
-  await press(`${t("policy.title")} · ${t("policy.lookup")} · ${t("policy.release")}`)
+  check(lookup?.closest("li")?.dataset.from === "card", "read as the card's, never as something laid over it")
+  check(!document.querySelector(".policy-stage button:not([role=switch])"), "a row holds its switch alone")
+  await press(restore)
   check(
     await until(() => !pipeline() && held.get("made")?.storybook?.knots[0]?.pipeline?.narrate === false),
-    "released, it leaves the card, and a knot keeps its own",
+    "restored, the card declares nothing, and a knot keeps its own",
   )
+  check(!key(restore), "and there is nothing left to restore")
   await setStage("narrate", false)
   check(await until(() => pipeline()?.narrate === false), "workshop closes narration")
   check(lookup?.closest("li")?.dataset.from === "unasked", "undeclared lookup idles")

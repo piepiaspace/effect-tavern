@@ -33,7 +33,7 @@ import { page, type Page } from "../src/tab-state.ts"
 import { log } from "../src/turn-state.ts"
 import { strayCorners } from "./corners.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
-import { offAxis, overreach, pointerCursors, ragged, underfilled } from "./reach.ts"
+import { offAxis, offGrid, overflown, overreach, pointerCursors, ragged, underfilled } from "./reach.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -90,6 +90,16 @@ runBrowserFixture(
       manuscript: () => editCard(FERRY),
       "prompt-tree": () => openPromptTree({ owner: "play", cardId: FERRY, storyId: story }),
     }
+    const measure = (name: string) => {
+      for (const corner of strayCorners()) check(false, `${name} nests a corner off its container's: ${corner}`)
+      for (const key of overreach()) check(false, `${name} has a key reaching onto another: ${key}`)
+      for (const row of ragged()) check(false, `${name} has a ragged row: ${row}`)
+      for (const key of pointerCursors()) check(false, `${name} has a hand cursor: ${key}`)
+      for (const block of offAxis()) check(false, `${name} leaves its title's line: ${block}`)
+      for (const block of underfilled()) check(false, `${name} leaves its panel unfilled: ${block}`)
+      for (const key of offGrid()) check(false, `${name} has a switch off its grid: ${key}`)
+      for (const box of overflown()) check(false, `${name} is more than one screen: ${box}`)
+    }
     const visit = async (kind: PageKind, name: string, go: () => unknown) => {
       await openStory(story)
       await go()
@@ -98,12 +108,7 @@ runBrowserFixture(
         `${name} opens, not ${JSON.stringify(registry.get(page))}`,
       )
       await quiet()
-      for (const corner of strayCorners()) check(false, `${name} nests a corner off its container's: ${corner}`)
-      for (const key of overreach()) check(false, `${name} has a key reaching onto another: ${key}`)
-      for (const row of ragged()) check(false, `${name} has a ragged row: ${row}`)
-      for (const key of pointerCursors()) check(false, `${name} has a hand cursor: ${key}`)
-      for (const block of offAxis()) check(false, `${name} leaves its title's line: ${block}`)
-      for (const block of underfilled()) check(false, `${name} leaves its panel unfilled: ${block}`)
+      measure(name)
       visited.push(name)
     }
     for (const kind of Object.keys(PAGE_TIER) as PageKind[]) {
@@ -135,6 +140,36 @@ runBrowserFixture(
         requestCardTab(tab)
         open("card")
       })
+    // the flow on both its desks: a stage declared brings the heading's way back and a closed offstage holds dream, and
+    // neither moves a row or takes the page past its screen
+    const flow = [
+      ["writing", "writing/flow", () => open("writing")],
+      ["manuscript", "manuscript/flow", () => editCard(FERRY)],
+    ] as const
+    for (const [kind, name, go] of flow) {
+      await visit(kind, name, go)
+      const key = (label: string) =>
+        document.querySelector<HTMLButtonElement>(`.stage-card [aria-label="${t("policy.title")} · ${label}"]`)
+      const press = async (label: string) => {
+        key(label)?.click()
+        await quiet()
+      }
+      const boxes = () =>
+        JSON.stringify(
+          [...document.querySelectorAll(".policy-group, .policy-stage .switch")].map((el) =>
+            el.getBoundingClientRect(),
+          ),
+        )
+      const stood = boxes()
+      check(document.querySelectorAll(".policy-stage .switch").length === 7, `${name} has its seven switches`)
+      check(!key(t("policy.reset")), `${name} starts with nothing declared`)
+      await press(t("policy.offstage"))
+      check(key(t("policy.reset")) && key(t("policy.dream"))?.disabled, `${name} says offstage is closed`)
+      check(boxes() === stood, `${name} moves as a stage is declared: ${stood} to ${boxes()}`)
+      measure(`${name}, declared`)
+      await press(t("policy.reset"))
+      check(!key(t("policy.reset")) && boxes() === stood, `${name} is as it was once restored`)
+    }
     // the sidebar's card: a title that is only read, and four tiles two by two, the last the way into the workshop
     await openStory(story)
     await quiet()

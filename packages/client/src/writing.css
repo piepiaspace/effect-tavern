@@ -210,61 +210,48 @@
   transition: color var(--dur-1) var(--ease);
 }
 
-/* Policy stage tiles (policy-fields.tsx) */
+/* The flow's stages (policy-fields.tsx): a card to a group, three abreast on the columns the workshop's aliases stand on,
+   so the switches keep one line down each group and across all three. */
 .policy-scope {
   container: policy / inline-size;
 }
 .policy-groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.policy-group {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--space-1) + var(--space-half));
-  min-inline-size: 0;
-}
-.policy-group-label {
-  padding-inline: var(--space-half);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--ink-3);
-  white-space: nowrap;
-  user-select: none;
-}
-.policy-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  padding: 0;
-  margin: 0;
-  list-style: none;
 }
-.policy-stage {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+.policy-group {
   min-inline-size: 0;
-  min-block-size: var(--control-lg);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
   border-radius: var(--smooth-card);
   corner-shape: var(--corner);
   background: var(--surface-2);
   box-shadow: var(--shadow-1);
-  transition: opacity var(--dur-2) var(--ease);
-  &[data-from="unmet"],
-  &[data-from="unasked"] {
-    opacity: 0.52;
-    &:focus-within {
-      opacity: 0.9;
-    }
+  > ul {
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
   }
+}
+.policy-group-label {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: var(--leading-body);
+  color: var(--ink-3);
+  user-select: none;
+}
+.policy-stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--control-lg);
   .switch {
     width: 36px;
     height: 20px;
+    transition:
+      background var(--dur-2) var(--ease),
+      opacity var(--dur-2) var(--ease);
     .thumb {
       width: 16px;
       height: 16px;
@@ -273,8 +260,12 @@
       translate: 16px 0;
     }
   }
+  &[data-quiet] .switch:not(:disabled, :focus-visible) {
+    opacity: 0.52;
+  }
 }
 .policy-stage-label {
+  flex: 1;
   min-inline-size: 0;
   font-size: var(--text-footnote);
   font-weight: 550;
@@ -284,17 +275,28 @@
   text-overflow: ellipsis;
   user-select: none;
 }
-.policy-stage > .icon {
-  margin-inline-start: auto;
+.policy-notice {
+  flex: none;
   color: var(--ink-3);
-}
-@container policy (inline-size >= 24rem) {
-  .policy-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: var(--text-caption);
+  font-weight: 500;
+  white-space: nowrap;
+  &[data-tone="warn"] {
+    color: var(--warn);
+  }
+  /* a key's face reaches over the gaps beside it, so its word stands where a plain one does */
+  &:is(button) {
+    height: var(--control-sm);
+    margin-inline: calc(-1 * var(--space-1));
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    &:active {
+      background: var(--ghost-active);
+    }
   }
 }
-@container policy (inline-size >= 32rem) {
-  .policy-row[data-count="3"] {
+@container policy (inline-size >= 28rem) {
+  .policy-groups {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -322,8 +324,11 @@
   :is(.wtabs button, .sw-rail-item:not(:disabled), .sw-preview-btn):hover {
     color: var(--ink);
   }
-  .policy-stage:is([data-from="unmet"], [data-from="unasked"]):hover {
+  .policy-stage[data-quiet]:hover .switch:not(:disabled) {
     opacity: 0.9;
+  }
+  button.policy-notice:hover {
+    background: var(--ghost-hover);
   }
   :is(.pack-badge:not(:disabled), .writing-pick[aria-selected="true"]):hover {
     background: var(--alpha-2);

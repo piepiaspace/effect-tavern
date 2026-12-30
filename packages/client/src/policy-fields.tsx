@@ -6,14 +6,13 @@ import {
   type PipelineStage,
   type StandingPlan,
 } from "@effect-tavern/runtime/src/plan.ts"
+import { Button } from "@ui-sdk/solid/button"
 import { createMemo, For, Show } from "solid-js"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { pendingTable } from "./pending.ts"
 import { setStoryPolicy } from "./wire.ts"
 import { Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
-import { Restore } from "./icons.tsx"
-import { Tip } from "./tooltip.tsx"
 
 /** All policy controls edit the same whole declaration, including picks still in flight. */
 const pendingPolicies = pendingTable<PipelinePolicy | null>()
@@ -34,20 +33,62 @@ const runs = (state: boolean | FrozenStageState): boolean => state !== false && 
 export const narrates = (baseline?: PipelinePolicy, policy?: PipelinePolicy | null): boolean =>
   runs(resolvePolicy({ card: baseline, story: policy }).stages.narrate)
 
-/** The declaration with one stage taken out, back to what it inherits; none left is no declaration. */
-const released = (policy: PipelinePolicy | null | undefined, stage: PipelineStage): PipelinePolicy | undefined => {
-  const { [stage]: _, ...rest } = policy ?? {}
-  return Object.keys(rest).length ? rest : undefined
+/** What stands before a stage's switch while the stage runs: a word on why nothing comes of it, or a key to what it
+ *  still lacks. It never holds the switch, or the turn, back. */
+type StageNotice = {
+  readonly label: string
+  readonly tone?: "muted" | "warn"
+  readonly onAction?: () => void
 }
+export type StageNotices = Partial<Record<PipelineStage, StageNotice>>
+
+const Notice = (props: StageNotice & { stage: string }) => (
+  <Show
+    when={!!props.onAction}
+    fallback={
+      <span class="policy-notice" data-tone={props.tone}>
+        {props.label}
+      </span>
+    }
+  >
+    <Button
+      class="policy-notice"
+      data-tone={props.tone}
+      aria-label={`${props.stage} · ${props.label}`}
+      onClick={() => props.onAction?.()}
+    >
+      {props.label}
+    </Button>
+  </Show>
+)
+
+/** The flow heading's way back, there only while the layer being edited declares a stage of its own. */
+export const PolicyReset = (props: { policy: PipelinePolicy | null | undefined; onReset: () => void }) => (
+  <Show when={Object.keys(props.policy ?? {}).length}>
+    <Button
+      class="btn sm ghost"
+      aria-label={`${t("policy.title")} · ${t("policy.reset")}`}
+      onClick={() => props.onReset()}
+    >
+      {t("policy.reset")}
+    </Button>
+  </Show>
+)
 
 export const PolicyRows = (props: {
   label: string
+  /** Whose declaration `policy` is: the card's own, or one story's, over the card and its active knots (`baseline`). */
+  scope: "card" | "story"
   policy: PipelinePolicy | null | undefined
   baseline?: PipelinePolicy
   plan?: StandingPlan
-  onPick: (next: PipelinePolicy | undefined) => void
+  notices?: StageNotices
+  onPick: (next: PipelinePolicy) => void
 }) => {
-  const layers = () => ({ card: props.baseline, story: props.policy ?? undefined })
+  const layers = () => {
+    const own = props.policy ?? undefined
+    return props.scope === "card" ? { card: own } : { card: props.baseline, story: own }
+  }
   const policy = createMemo(() => resolvePolicy(layers()))
   const prediction = createMemo(() => standingPlan(layers()))
   const conflict = () => (props.plan && "conflict" in props.plan ? props.plan.conflict : undefined)
@@ -60,23 +101,26 @@ export const PolicyRows = (props: {
     }
     // idling by default reads as off, so one press asks for it; wanted without what it works on, a stage stays on
     const on = () => runs(policy().stages[stage]) && from() !== "unasked"
-    // a declaration that says what it would inherit is one still: a polish asked for by name runs where the default idles
-    const declared = () => props.policy?.[stage] !== undefined
+    const notice = () => (on() && from() !== "unmet" ? props.notices?.[stage] : undefined)
+    // dream is one of the offstage calls: with those closed it keeps what it is set to, and waits
+    const held = () => stage === "dream" && !policy().stages.offstage
+    const quiet = () => held() || from() === "unmet" || from() === "unasked" || notice()?.tone === "muted"
     return (
-      <li class="policy-stage" data-from={from()} data-runs={String(on())}>
-        <span class={["policy-stage-label", at() ? "text-warn" : on() ? "text-ink" : "text-ink-2"]}>
+      <li class="policy-stage" data-from={from()} data-quiet={quiet() ? "" : undefined}>
+        <span
+          class={["policy-stage-label", at() ? "text-warn" : quiet() ? "text-ink-3" : on() ? "text-ink" : "text-ink-2"]}
+        >
           {t(`policy.${stage}`)}
         </span>
-        <Show when={declared()}>
-          <Tip
-            class="icon sm"
-            label={`${label()} · ${t("policy.release")}`}
-            onClick={() => props.onPick(released(props.policy, stage))}
-          >
-            <Restore />
-          </Tip>
+        <Show when={notice()?.label}>
+          {(said) => <Notice label={said()} tone={notice()?.tone} onAction={notice()?.onAction} stage={label()} />}
         </Show>
-        <Switch label={label()} on={on()} onFlip={() => props.onPick({ ...props.policy, [stage]: !on() })} />
+        <Switch
+          label={label()}
+          on={on()}
+          disabled={held()}
+          onFlip={() => props.onPick({ ...props.policy, [stage]: !on() })}
+        />
       </li>
     )
   }
@@ -87,7 +131,7 @@ export const PolicyRows = (props: {
           {(group) => (
             <div class="policy-group">
               <span class="policy-group-label">{t(group.label)}</span>
-              <ul class="policy-row" data-count={group.stages.length}>
+              <ul aria-label={t(group.label)}>
                 <For each={group.stages}>{renderStage}</For>
               </ul>
             </div>

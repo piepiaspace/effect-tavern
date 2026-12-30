@@ -1,8 +1,9 @@
 // What a page's controls owe the hand and the eye, measured on the page as it stands, so a new view is held to all of it
 // by being opened (every-page.tsx): a small key's reach (controls.css, its ring under a finger) never lies over another
 // control or that one's ring; a field and what stands beside it are one height, and so are the buttons of a foot or a
-// toolbar; no control wears the hand cursor; a settings page's title and what stands under it start on one line; and a
-// workbench's toolbar and list fill the panel they are on, ending on one line as they start on one.
+// toolbar; no control wears the hand cursor; a settings page's title and what stands under it start on one line; a
+// workbench's toolbar and list fill the panel they are on, ending on one line as they start on one; the flow's switches
+// stand on one grid; and the two desks laid out as one screen scroll nowhere on a desktop.
 import { wide } from "../src/viewport.ts"
 
 const SLACK = 0.6
@@ -132,4 +133,49 @@ export const underfilled = (root: ParentNode = document): string[] => {
     }
   }
   return [...stray]
+}
+
+const apart = (a: number, b: number) => Math.abs(a - b) > SLACK
+
+/** The flow's switches (policy-fields.tsx) off the grid they stand on, in words: one line down a group, one line across
+ *  the groups abreast, rows of one height, and in the workshop the columns of the aliases under them. */
+export const offGrid = (root: ParentNode = document): string[] => {
+  const stray = new Set<string>()
+  for (const scope of all(root, ".policy-scope")) {
+    const groups = all(scope, ".policy-group").map((group) => ({
+      box: group.getBoundingClientRect(),
+      rows: all(group, ".policy-stage").map((row) => row.getBoundingClientRect()),
+      switches: all(group, ".switch"),
+    }))
+    const [first] = groups
+    const abreast = groups.every((group) => !apart(group.box.top, first.box.top))
+    for (const { rows, switches } of groups)
+      for (const [i, key] of switches.entries()) {
+        const off = key.getBoundingClientRect().right - switches[0].getBoundingClientRect().right
+        if (apart(off, 0)) stray.add(`${name(key)} ${off.toFixed(1)}px off its group's line`)
+        if (apart(rows[i].height, first.rows[0].height)) stray.add(`${name(key)} on a row of ${rows[i].height}`)
+        if (abreast && apart(rows[i].top, first.rows[i].top)) stray.add(`${name(key)} off the row beside it`)
+      }
+    if (!abreast || !scope.closest(".workshop-page")) continue
+    for (const [i, tile] of all(root, ".workshop-alias-grid > .workshop-alias-tile").entries()) {
+      const [own, its] = [tile.getBoundingClientRect(), groups[i].box]
+      if (apart(own.left, its.left) || apart(own.right, its.right))
+        stray.add(`${name(tile)} at ${own.left}-${own.right} under a group at ${its.left}-${its.right}`)
+    }
+  }
+  return [...stray]
+}
+
+/** The writing page and the card's desk, each laid out as one screen on a desktop. */
+const ONE_SCREEN = ".wpage, .wleft, .workshop-desk, .workshop-aside"
+
+/** What of a one-screen page scrolls or is cut on a desktop, in words. */
+export const overflown = (root: ParentNode = document): string[] => {
+  if (!wide()) return []
+  const over = (box: HTMLElement) => box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth
+  const size = (box: HTMLElement) =>
+    `${box.scrollWidth}x${box.scrollHeight} in ${box.clientWidth}x${box.clientHeight}, at ${innerWidth}x${innerHeight}`
+  return all(root, ONE_SCREEN)
+    .filter(over)
+    .map((box) => `${name(box)} ${size(box)}`)
 }

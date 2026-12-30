@@ -1,7 +1,7 @@
 import { CardId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
-import { flush, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage, standingLayers } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -17,11 +17,13 @@ import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
 import { close, takeWorkshopTarget } from "../src/pages.ts"
+import { PolicyRows } from "../src/policy-fields.tsx"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { outputLabel } from "../src/writing-outputs.tsx"
 import { makeStoryRow } from "./fixtures.ts"
+import { offGrid, overreach } from "./reach.ts"
 import { quiet, tracked, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
@@ -104,6 +106,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         label: "记事 " + i,
         text: "Theater body " + i,
         on: i === 0,
+        ...(i === 1 && { trigger: "demand" as const }),
       })),
     ],
   }
@@ -562,9 +565,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
-    const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
+    const segment = (stage: PipelineStage) => host.querySelector<HTMLButtonElement>(`[aria-label="${stageRow(stage)}"]`)
     const row = (stage: PipelineStage) => segment(stage)!.closest("li")!
-    const reset = () => host.querySelector("#writing-policy")?.parentElement?.querySelector("button")
+    const restore = `${t("policy.title")} · ${t("policy.reset")}`
+    const reset = () => host.querySelector(`[aria-label="${restore}"]`)
     const on = (stage: PipelineStage) => segment(stage)?.getAttribute("aria-checked") === "true"
     const policy = () => JSON.stringify(storyRow.policy)
     check(
@@ -592,46 +596,49 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     registry.set(runPlan, null)
     await act(stageRow("lookup"), "setChecked", false)
     check(policy() === '{"lookup":false,"record":false}', `a pick that matches the card is still one: ${policy()}`)
-    const free = (stage: PipelineStage) => `${stageRow(stage)} · ${t("policy.release")}`
-    const release = async (stage: PipelineStage) => {
-      host.querySelector<HTMLButtonElement>(`[aria-label="${free(stage)}"]`)!.click()
-      await quiet()
-    }
-    const released = (stage: PipelineStage) => !host.querySelector(`[aria-label="${free(stage)}"]`)
-    check(!released("lookup") && released("narrate"), "a declared stage alone offers its way back")
-    await release("lookup")
-    check(policy() === '{"record":false}' && released("lookup"), `which releases just that stage: ${policy()}`)
+    check(!host.querySelector(".policy-stage button:not([role=switch])"), "a row holds its switch alone")
     await act(stageRow("polish"), "setChecked", false)
     await act(stageRow("polish"), "setChecked", true)
-    check(policy() === '{"record":false,"polish":true}', `polish can be asked for by name: ${policy()}`)
+    check(policy() === '{"lookup":false,"record":false,"polish":true}', `polish can be asked for by name: ${policy()}`)
     edit({ page: "reader", under: [] })
     await quiet()
     edit({ page: "writing", under: ["reader"] })
     await quiet()
-    check(on("polish") && !released("polish"), "opened again it is still declared")
-    await release("polish")
-    check(on("polish") && policy() === '{"record":false}', `and released it is on by default: ${policy()}`)
+    check(row("polish").dataset.from === "story" && reset(), "opened again it is still declared")
     await act(stageRow("offstage"), "setChecked", false)
     check(
       row("offstage").dataset.from === "story" && row("dream").dataset.from === "unmet" && on("dream"),
       "a closed offstage keeps what dream is set to",
     )
-    await act(stageRow("dream"), "setChecked", false)
-    await act(stageRow("offstage"), "setChecked", true)
+    const refused = await agent.act({ steps: [{ ref: stageRow("dream"), action: "setChecked", args: [false] }] })
     check(
-      !on("dream") && policy() === '{"record":false,"offstage":true,"dream":false}',
-      `and dream could be set there: ${policy()}`,
+      segment("dream")!.disabled && !refused.ok && storyRow.policy?.dream === undefined,
+      "holds its switch, and writes nothing for it",
     )
+    await act(stageRow("offstage"), "setChecked", true)
+    check(!segment("dream")!.disabled && on("dream"), "opened again it hands dream back as it was")
+    await act(stageRow("dream"), "setChecked", false)
+    await act(stageRow("offstage"), "setChecked", false)
+    check(segment("dream")!.disabled && !on("dream"), "one turned off is held as well")
+    await act(stageRow("offstage"), "setChecked", true)
+    check(!on("dream") && storyRow.policy?.dream === false, "and comes back turned off")
     await act(stageRow("narrate"), "setChecked", false)
     check(!on("record"), "a stage without its ground still shows what it is set to")
     await act(stageRow("record"), "setChecked", true)
     check(on("record") && storyRow.policy?.record === true, "and can be set")
-    await act(stageRow("lookup"), "setChecked", true)
-    await act(stageRow("lookup"), "setChecked", false)
-    await release("lookup")
-    check(storyRow.policy?.lookup === undefined, "with narration off a lookup set and unset can be let go")
-    await act(t("policy.reset"), "press")
-    check(storyRow.policy === null && !reset() && !on("lookup"), "one reset releases the full policy")
+    await act(restore, "press")
+    check(storyRow.policy === null && !reset() && !on("lookup"), "one press lets go of the story's whole policy")
+    // what the outputs beside it leave the theaters stage to do by itself
+    const idle = () => row("theater").querySelector(".policy-notice")?.textContent
+    const dimmed = () => host.querySelectorAll(".policy-stage[data-quiet]").length
+    check(idle() === undefined && dimmed() === 0, `an output of every turn leaves its row plain: ${idle()}`)
+    await act(output(unnamed, "toggle"), "setChecked", false)
+    check(on("theater") && idle() === t("policy.none") && dimmed() === 1, `with none on, the row says so: ${idle()}`)
+    await act(output("记事 1", "toggle"), "setChecked", true)
+    check(idle() === t("policy.manualOnly") && dimmed() === 1, `with one that waits for a hand, that: ${idle()}`)
+    await act(stageRow("theater"), "setChecked", false)
+    check(idle() === undefined && dimmed() === 0, "a stage turned off says nothing more")
+    await act(restore, "press")
     const items = await openPicker()
     check(items.length === 3, "a story offers only the library packs and bare play")
     await act(t("writing.packChoices"), "setValue", "备选包")
@@ -685,5 +692,54 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   } finally {
     dispose()
     globalThis.fetch = originalFetch
+  }
+  await verifyNotices(agent, host)
+}
+
+/** The flow with a key on every stage, as narrow as a 1280px window has it (the workshop's desk): each keeps to its row,
+ *  no name is cut, and a press goes where the key leads, never to the switch. */
+async function verifyNotices(agent: ReturnType<typeof createAgent>, host: HTMLElement) {
+  const [noted, setNoted] = createSignal(false)
+  const pressed: string[] = []
+  const notice = (stage: PipelineStage) => ({
+    label: "选模型",
+    tone: "warn" as const,
+    onAction: () => void pressed.push(stage),
+  })
+  const notices = Object.fromEntries(PIPELINE_STAGES.map((stage) => [stage, notice(stage)]))
+  const dispose = render(
+    () => (
+      <div style={{ width: "min(526px, 100%)" }}>
+        <PolicyRows
+          label={t("policy.title")}
+          scope="card"
+          policy={{ polish: false }}
+          notices={noted() ? notices : undefined}
+          onPick={() => pressed.push("pick")}
+        />
+      </div>
+    ),
+    host,
+  )
+  try {
+    await quiet()
+    const boxes = () =>
+      JSON.stringify([...host.querySelectorAll(".policy-stage, .switch")].map((el) => el.getBoundingClientRect()))
+    const stood = boxes()
+    check(!host.querySelector(".policy-notice"), "with nothing to say a row is its name and its switch")
+    setNoted(true)
+    await quiet()
+    const keys = host.querySelectorAll("button.policy-notice").length
+    check(keys === PIPELINE_STAGES.length - 1, `a key on every stage that is on, none on the one off: ${keys}`)
+    check(boxes() === stood, "no row or switch moves for them")
+    for (const label of host.querySelectorAll(".policy-stage-label"))
+      check(label.scrollWidth <= label.clientWidth, `${label.textContent} is cut at ${label.clientWidth}px`)
+    const stray = [...offGrid(host), ...overreach(host)]
+    check(stray.length === 0, `the keys stand off the flow's grid: ${stray.join("; ")}`)
+    const ref = `${t("policy.title")} · ${t("policy.dream")} · 选模型`
+    const res = await agent.act({ steps: [{ ref, action: "press", args: [] }] })
+    check(res.ok && pressed.join() === "dream", `a key leads where it says: ${pressed.join()} ${res.error?.message}`)
+  } finally {
+    dispose()
   }
 }
