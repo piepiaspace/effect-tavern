@@ -1,8 +1,6 @@
-import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 // Install-wide settings layer (#33): providers, agent roles, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import {
@@ -14,25 +12,17 @@ import {
   Name,
   newId,
   Segment,
-  Tick,
   ToList,
   ToolMark,
   WrapMark,
   type Pane,
 } from "./controls.tsx"
-import { Caret, Close, Down, Expand, Export, Import, Send, Plus, Stack, Trash } from "./icons.tsx"
-import { hatRoles, NARRATOR, notesOn, roleLabel, templateConflicts, wearing, withHat } from "./agents.ts"
-import {
-  conflictText,
-  type HatNote,
-  noteText,
-  toolNameOk,
-  uniqueAssetName,
-  validToolInput,
-  withDeliver,
-} from "./connections.ts"
+import { Close, Down, Expand, Export, Import, Send, Plus, Stack, Trash } from "./icons.tsx"
+import { NARRATOR, notesOn, roleOf, settingsOf, templateConflicts } from "./agents.ts"
+import { conflictText, toolNameOk, uniqueAssetName, validToolInput, withDeliver } from "./connections.ts"
 import { parseHatFile, serializeHat } from "./hat-file.ts"
 import { MessageFields } from "./hat-message-fields.tsx"
+import { HatMount, toastNotes, wearers } from "./hat-mount.tsx"
 import { Agents } from "./agent-settings.tsx"
 import { Appearance } from "./appearance.tsx"
 import { Cards } from "./cards.tsx"
@@ -69,7 +59,6 @@ import { registry } from "./atom.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t, type Words, words } from "./i18n.ts"
 import { errorText } from "./response.ts"
-import { putAgent } from "./agent-wire.ts"
 import { deleteHat, reloadAsset, putHat, saveFile } from "./wire.ts"
 
 /** The arrows walk a list's rows, and Home and End reach its ends: the focus alone moves, and Enter opens the row, so
@@ -134,11 +123,6 @@ export const Settings = () => {
 }
 
 // ───────── 提示词模板 ─────────
-/** Which roles wear a template, in words. */
-const wearers = (hatId: string): string[] => wearing(agents(), hatId).map(roleLabel)
-const toastNotes = (notes: readonly HatNote[]) => {
-  for (const n of notes) notify.hint(`hat-note:${n}`, noteText(n))
-}
 type EntryRole = "system" | "user" | "assistant" | "tool"
 type Slot = "lead" | "head" | "turn" | "tail" | "review"
 interface MsgDraft {
@@ -328,7 +312,7 @@ const Templates = (props: Pane) => {
   }
   const saveDelivery = (next: Hat) => {
     const cur = hat()
-    const worn = roles().some((r) => r.definition.id === NARRATOR && r.hat === next.id)
+    const worn = settingsOf(roleOf(roles(), NARRATOR), "narrate").hat === next.id
     // the wrap's facts are said once already, as its switch's explanation
     const noted = (h: Hat | undefined) =>
       worn && h?.id === next.id ? notesOn(providerList(), roles(), h).filter((n) => n !== "wrap") : []
@@ -348,11 +332,6 @@ const Templates = (props: Pane) => {
     pin(h.id)
     setDraft(next)
     return save(next)
-  }
-  const toggleMount = (id: HatId, role: string, on: boolean) => {
-    const h = hat()
-    const noted = h?.id === id && role === NARRATOR && on ? notesOn(providerList(), roles(), h) : []
-    void putAgent(role, withHat(on ? id : undefined)).then(() => toastNotes(noted), saveFail)
   }
   const openModal = (s: Slot, index: number | null) => {
     const h = hat()
@@ -543,7 +522,6 @@ const Templates = (props: Pane) => {
                 onEdit={(f) => editSlot(s, f)}
               />
             )
-            const mountTargets = createMemo(() => wearers(h().id), { equals: sameArray })
             const conflicts = createMemo(() => templateConflicts(providerList(), roles(), h()), {
               equals: sameArray,
             })
@@ -565,36 +543,7 @@ const Templates = (props: Pane) => {
                     onCommit={rename}
                   />
                   <span class="spacer" />
-                  <Popover>
-                    <PopoverTrigger
-                      class={{ btn: true, sm: true, "hat-mount-btn": true, mounted: mountTargets().length > 0 }}
-                    >
-                      <Show when={mountTargets().length > 0}>
-                        <span class="flex-none size-1.5 rounded-pill bg-ok" aria-hidden="true" />
-                      </Show>
-                      <span class="max-w-28 overflow-hidden text-ellipsis">
-                        {mountTargets()[0] ?? t("settings.mountHat")}
-                      </span>
-                      <Show when={mountTargets().length > 1}>
-                        <span class="tabular-nums">+{mountTargets().length - 1}</span>
-                      </Show>
-                      <Caret class="caret" aria-hidden="true" />
-                    </PopoverTrigger>
-                    <PopoverContent class="popup-list hat-mount-pop" sideOffset={4} align="end">
-                      <PopoverTitle class="sr-only">{t("settings.mountHat")}</PopoverTitle>
-                      <For each={hatRoles(roles())} keyed={(r) => r.definition.id}>
-                        {(r) => (
-                          <Tick
-                            class="item hat-mount-item"
-                            on={r().hat === h().id}
-                            onFlip={() => toggleMount(h().id, r().definition.id, r().hat !== h().id)}
-                          >
-                            <span>{roleLabel(r())}</span>
-                          </Tick>
-                        )}
-                      </For>
-                    </PopoverContent>
-                  </Popover>
+                  <HatMount hat={h()} />
                   <Tip class="icon sm" label={t("promptTree.preview")} onClick={() => void previewHat()}>
                     <Stack aria-hidden="true" />
                   </Tip>

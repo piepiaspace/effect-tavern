@@ -7,6 +7,7 @@ import {
   openHandle,
   type ResolvedAgent,
   resolveAgents,
+  type WorkDelta,
 } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -94,8 +95,13 @@ export const makeCardView = (
 
 /** The built-in roles under these changes, as `GET /agents` answers. */
 export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] => Object.values(resolveAgents(deltas))
+/** A role's changes that are one model for each task named. */
+export const running = (model: NonNullable<WorkDelta["model"]>, ...works: readonly string[]): AgentDelta => ({
+  works: Object.fromEntries(works.map((work) => [work, { model }])),
+})
 /** The roles' routes over one table of changes: `answer` is undefined for a request that is not theirs, `puts` what was
- *  written, in order; `pages` is the handbook a role may carry, `hats` the templates one may wear. */
+ *  written, in order, and `batches` how many roles each batch wrote; `pages` is the handbook a role may carry, `hats` the
+ *  templates one may wear. */
 export const rolesHost = (
   start: AgentDeltas = {},
   definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
@@ -103,30 +109,56 @@ export const rolesHost = (
   hats: readonly Hat[] = [],
 ) => {
   let deltas = start
-  const puts: { readonly id: string; readonly delta: AgentDelta }[] = []
+  type Write = { readonly id: string; readonly delta: AgentDelta; readonly rev?: string }
+  const puts: Pick<Write, "id" | "delta">[] = []
+  const batches: number[] = []
+  const undos: { readonly id: string; readonly before: AgentDelta }[] = []
   const list = () => Object.values(resolveAgents(deltas, definitions))
+  /** All of them or none: one that moved since its `rev` refuses the rest with it. */
+  const write = (writes: readonly Write[]): Response => {
+    const roles = list()
+    const moved = ({ id, rev }: Write) => rev !== roles.find((r) => r.definition.id === id)?.revision
+    if (writes.some((w) => w.rev !== undefined && moved(w)))
+      return Response.json({ message: "stale", code: "asset-changed" }, { status: 409 })
+    const receipts = writes.map(({ id, delta }) => {
+      puts.push({ id, delta })
+      undos.push({ id, before: deltas[id] ?? {} })
+      deltas = { ...deltas, [id]: delta }
+      return { id: String(undos.length - 1), targetKind: "agent", targetId: id }
+    })
+    return Response.json({ agents: list(), receipts })
+  }
   return {
     puts,
+    batches,
     list,
     of: (id: string): AgentDelta => deltas[id] ?? {},
     put: (id: string, delta: AgentDelta) => (deltas = { ...deltas, [id]: delta }),
     answer: (method: string, path: string, body?: string): Response | undefined => {
       const [route, query] = path.split("?")
       if (route === "/agents") return Response.json(list())
+      if (route === "/agents/batch") {
+        const { writes } = JSON.parse(body ?? "{}") as { writes: readonly Write[] }
+        batches.push(writes.length)
+        return write(writes)
+      }
+      const undo = /^\/receipts\/(\d+)\/undo$/.exec(route)?.[1]
+      if (undo) {
+        const { id, before } = undos[Number(undo)]
+        deltas = { ...deltas, [id]: before }
+        return Response.json({ receipt: { targetKind: "agent", targetId: id }, state: "undone" })
+      }
       const [, id, told] = /^\/agents\/([^/]+)(\/instructions)?$/.exec(decodeURIComponent(route)) ?? []
       const role = list().find((r) => r.definition.id === id)
       if (!id || !role) return undefined
       if (told) {
         const work = new URLSearchParams(query).get("work") ?? Object.keys(role.definition.works)[0]
-        const hat = hats.find((h) => h.id === role.hat)
+        const worn = role.delta.works?.[work]?.hat
+        const hat = hats.find((h) => h.id === worn)
         return Response.json(openHandle(role).prepare(work, { pages, ...(hat && { hat }) }).instructions)
       }
       if (method !== "PUT") return Response.json(role)
-      const { delta, rev } = JSON.parse(body ?? "{}") as { delta: AgentDelta; rev?: string }
-      if (rev !== undefined && rev !== role.revision) return Response.json({ message: "stale" }, { status: 409 })
-      puts.push({ id, delta })
-      deltas = { ...deltas, [id]: delta }
-      return Response.json(list())
+      return write([{ id, ...(JSON.parse(body ?? "{}") as Omit<Write, "id">) }])
     },
   }
 }

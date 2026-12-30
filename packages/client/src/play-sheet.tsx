@@ -1,6 +1,7 @@
 // The reader's play sheet on a phone (#223): the strip's `card › story ▾` opens it over the story, a short sheet at
-// the thumb. Its head names the card and story in full. The upper block is the narrator's model and template, as the
-// settings' Agent page has them (agents.ts); the other roles are set there. The lower block is
+// the thumb. Its head names the card and story in full. The upper block is the narration's model and template, the
+// narrator's one task of them (agents.ts); its polish and the other roles are set in the settings' Agent page and are not
+// touched from here. The lower block is
 // this story's persona and writing pack (the drawer's workspace rows, stories.ts `personaLine` and pack.ts
 // `writingLine`), and a light foot leads to the prompt tree, the Inspector on the line's last node and the settings.
 // A pick on a menu is written at once and the sheet stays; the persona picker rises over it and returns to it; a row
@@ -9,7 +10,7 @@
 // shell mounts it only under 72rem, and nothing it imports is a page the app loads lazily.
 import { createMemo, For, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { NARRATOR, roleOf, withHat, withModel } from "./agents.ts"
+import { NARRATOR, roleOf, settingsOf, withHat, withModel } from "./agents.ts"
 import { hatOptions, modelOptions, pairKey, pairOf, staleHatOption, staleModelOption } from "./connections.ts"
 import { dialogHandle, type DialogHandle, Menu } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
@@ -70,7 +71,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
       a.length === b.length &&
       a.every((o, i) => o.value === b[i]?.value && o.label === b[i]?.label && o.wrap === b[i]?.wrap),
   })
-  const narrator = () => roleOf(roles(), NARRATOR)
+  const narration = () => settingsOf(roleOf(roles(), NARRATOR), "narrate")
   const story = () => lib()?.stories.find((s) => s.id === lib()?.current && s.card === at())
   const narrating = () => {
     const row = story()
@@ -171,11 +172,11 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               label={t("play.model")}
               placeholder={t("settings.unset")}
               disabled={busy()}
-              value={narrator()?.model && pairKey(narrator()!.model!)}
+              value={narration().model && pairKey(narration().model!)}
               options={pairs()}
-              stale={staleModelOption(list(), narrator()?.model, read(nameTable)().names)}
-              home={narrator()?.model?.provider}
-              onPick={(k) => save(withModel(pairOf(k)))}
+              stale={staleModelOption(list(), narration().model, read(nameTable)().names)}
+              home={narration().model?.provider}
+              onPick={(k) => save(withModel("narrate", pairOf(k)))}
             />
           </div>
           <div class="flex flex-col gap-1">
@@ -183,10 +184,10 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             <Menu
               label={t("play.hat")}
               disabled={busy() || !narrating()}
-              value={narrator()?.hat ?? ""}
+              value={narration().hat ?? ""}
               options={[{ value: "", label: t("settings.noHat") }, ...hatChoices()]}
-              stale={staleHatOption(hatList(), narrator()?.hat)}
-              onPick={(v) => save(withHat(v || undefined))}
+              stale={staleHatOption(hatList(), narration().hat)}
+              onPick={(v) => save(withHat("narrate", v || undefined))}
             />
           </div>
         </div>

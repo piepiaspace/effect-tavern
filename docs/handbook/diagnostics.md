@@ -57,6 +57,6 @@ When a turn _succeeded_ but missed an earlier story detail, check context delive
 
 Check schemas with `catalog.inspect` and test one variable at a time:
 
-- **`prompt.preview`:** Compiles `narrate` for a shelf `card` or `draft` under the live Narrator model, `hat`, `pack`, and `persona`. Pass an `opening` index (default `0`) or `scene: { state, events, activeKnots, history? }` from `world.act`. Returns the narrator's `execution` and `effort`, wire `messages`, `tool` definition, token counts (`ceiling` vs total), omissions, wire errors, and lint diagnostics without running `lookup`.
+- **`prompt.preview`:** Compiles `narrate` for a shelf `card` or `draft` under the live model and `hat` of the narrator's `narrate` work, `pack`, and `persona`. Pass an `opening` index (default `0`) or `scene: { state, events, activeKnots, history? }` from `world.act`. Returns the narrator's `execution` and `effort`, wire `messages`, `tool` definition, token counts (`ceiling` vs total), omissions, wire errors, and lint diagnostics without running `lookup`.
 - **`prompt.narrate` (`code.run` / capability door):** Hermetic `narrate` compiler taking full `card` JSON, `input.text`, `history`, `hat`, `roles` (role settings, their Hats and the card's companions) and `wire` flags independently of live routing.
 - **`prompt.offstage` (`code.run` / capability door):** Hermetic compiler for `lookup`, `polish`, `record`, `theater`, or `dream`, returning `{ slot, messages }` or `{ messages: [], skipped }` (runs without a live `DecisionModel`).

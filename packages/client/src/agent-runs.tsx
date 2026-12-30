@@ -1,16 +1,16 @@
-// What a role runs on: its model, or the one it follows, against what its work asks of a model; and its thinking effort.
+// What a task of a role runs on: its model, against what the task asks of one, and its thinking effort.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { Dynamic } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { saveRole } from "./agent-wire.ts"
-import { type Demand, demandsOf, type Feature, followed, followOn, withEffort, withModel } from "./agents.ts"
+import { type Demand, demandsOf, type Feature, settingsOf, withEffort, withModel } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { modelOptions, pairKey, pairOf, staleModelOption } from "./connections.ts"
 import { Menu } from "./controls.tsx"
 import { EffortSlider } from "./effort-slider.tsx"
 import { type Key, t } from "./i18n.ts"
 import { Insert, Model, Template, Wrench } from "./icons.tsx"
-import { agents, nameTable, providers } from "./library.ts"
+import { nameTable, providers } from "./library.ts"
 import { moveTo } from "./settings-navigation.ts"
 
 const FEATURES: Record<Feature, { readonly icon: typeof Wrench; readonly name: Key; readonly refused: Key }> = {
@@ -20,18 +20,15 @@ const FEATURES: Record<Feature, { readonly icon: typeof Wrench; readonly name: K
   reasoningBack: { icon: Model, name: "agents.feature.reasoningBack", refused: "agents.refused.reasoningBack" },
 }
 
-export const AgentRuns = (props: { role: ResolvedAgent }) => {
-  const roles = read(agents)
+export const AgentRuns = (props: { role: ResolvedAgent; work: string }) => {
   const list = read(providers)
   const names = read(nameTable)
   const id = () => props.role.definition.id
+  const settings = () => settingsOf(props.role, props.work)
   const pairs = createMemo(() => modelOptions(list(), names().names))
-  const lead = () => followed(roles(), props.role)
-  const demands = () => demandsOf(list(), props.role)
-  const follow = () => {
-    const to = lead()
-    return to ? [{ value: "", label: followOn(to, list(), names().names) }] : []
-  }
+  const demands = () => demandsOf(list(), props)
+  // a task left without a model does not run: a state of its own, so a picked one can be taken off again
+  const none = () => (settings().model ? [{ value: "", label: t("settings.unset") }] : [])
   return (
     <div class="general-group" role="group" aria-label={t("agents.runs")}>
       <div class="general-pref-row agent-model">
@@ -41,11 +38,11 @@ export const AgentRuns = (props: { role: ResolvedAgent }) => {
           <Menu
             label={t("agents.model")}
             placeholder={t("settings.unset")}
-            value={props.role.delta.model ? pairKey(props.role.delta.model) : lead() ? "" : undefined}
-            options={[...follow(), ...pairs()]}
-            stale={staleModelOption(list(), props.role.delta.model, names().names)}
-            home={props.role.model?.provider}
-            onPick={(k) => void saveRole(id(), withModel(k ? pairOf(k) : undefined))}
+            value={settings().model ? pairKey(settings().model!) : undefined}
+            options={[...none(), ...pairs()]}
+            stale={staleModelOption(list(), settings().model, names().names)}
+            home={settings().model?.provider}
+            onPick={(k) => void saveRole(id(), withModel(props.work, k ? pairOf(k) : undefined))}
           />
         </div>
         <Show when={pairs().length === 0}>
@@ -58,19 +55,26 @@ export const AgentRuns = (props: { role: ResolvedAgent }) => {
         </For>
       </div>
       <div class="general-pref-row">
-        <EffortSlider
-          value={props.role.delta.effort}
-          unsetLabel={
-            props.role.definition.model.cost === "economy" ? t("agents.effortEconomy") : t("agents.effortModel")
-          }
-          onPick={(v) => saveRole(id(), withEffort(v))}
-        />
+        {/* keyed by task: a level held while its write is on the way is never another task's */}
+        <Show when={props.work} keyed>
+          {(work) => (
+            <EffortSlider
+              value={settingsOf(props.role, work).effort}
+              unsetLabel={
+                props.role.definition.works[work].demands?.cost === "economy"
+                  ? t("agents.effortEconomy")
+                  : t("agents.effortModel")
+              }
+              onPick={(v) => saveRole(id(), withEffort(work, v))}
+            />
+          )}
+        </Show>
       </div>
     </div>
   )
 }
 
-/** What its work asks of a model, a mark each: faint where the model lacks it, a warning where the work then fails. */
+/** What the task asks of a model, a mark each: faint where the model lacks it, a warning where the task then fails. */
 const Demands = (props: { list: readonly Demand[] }) => (
   <Show when={props.list.length}>
     <span class="agent-demands">

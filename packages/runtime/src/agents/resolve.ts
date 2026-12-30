@@ -35,6 +35,10 @@ export function resolveWork(role: Pick<ResolvedAgent, "definition" | "delta">, w
 export const isCompanion = (role: Pick<ResolvedAgent, "definition"> | undefined): boolean =>
   !!role?.definition.id.startsWith("card:")
 
+/** A theater's `agentRef` as a role id: a card's own companion by its local name, any role by its whole one. */
+export const agentIdOf = (ref: string, cardId: string | undefined) =>
+  ref.includes(":") || !cardId ? ref : `card:${cardId}:${ref}`
+
 /** What a theater's request can put in a companion's prompt (request.ts, the `record` stage). */
 const PRODUCT_SLOTS = ["base", "standing", "reference", "scene", "task"] as const
 

@@ -1010,7 +1010,7 @@ a.btn {
     .setup {
       height: var(--control-sm);
       padding: 0 var(--space-2);
-      border-radius: var(--radius-sm);
+      border-radius: var(--radius);
       background: var(--warn-soft);
       color: var(--warn);
       font-weight: 600;

@@ -7,6 +7,7 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { lacksModel, stageTask, type TaskRef, theaterTask } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Caret, Check, Stack, StarFill } from "./icons.tsx"
@@ -20,7 +21,7 @@ import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
-import { cardTitle, packs, stories } from "./library.ts"
+import { agents, cardTitle, packs, stories } from "./library.ts"
 import { cardAlone, onCardPage, pendingLocalWrite, pickStoryPack, toggleAsset } from "./wire.ts"
 import { wide } from "./viewport.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
@@ -149,15 +150,33 @@ export const WritingPage = () => {
     setError(null)
     if (!(await outputs.ask(outputKey(p), on, () => toggleAsset(owner, source, "products", p.id, on)))) failed()
   }
+  const roles = read(agents)
+  /** A key to where a stage's model is picked, while its task has none. */
+  const picks = (task: TaskRef | undefined): StageNotices["theater"] =>
+    task && lacksModel(roles(), task)
+      ? { label: t("policy.pickModel"), tone: "warn", onAction: () => openSettings("agents", task.agent, task.work) }
+      : undefined
   // the theaters stage runs what comes by itself; with the outputs beside it all off, or all by hand, it has nothing to do
-  const theaterIdle = createMemo(() => {
+  const theaters = (): StageNotices["theater"] => {
     const on = view()?.layer.theaters.filter(outputOn) ?? []
-    if (on.some((p) => productMode(p) !== "manual")) return undefined
-    return on.length ? "policy.manualOnly" : "policy.none"
-  })
+    const auto = on.filter((p) => productMode(p) !== "manual")
+    if (!auto.length) return { label: t(on.length ? "policy.manualOnly" : "policy.none"), tone: "muted" }
+    return picks(auto.map((p) => theaterTask(p, cid())).find((task) => lacksModel(roles(), task)))
+  }
+  /** What each stage that would run still lacks. A stage with nothing to ask its model says nothing of it: a card with no
+   *  state settles none, and a pack that lets repeats be checks no imagery. */
   const notices = (): StageNotices => {
-    const idle = theaterIdle()
-    return idle ? { theater: { label: t(idle), tone: "muted" } } : {}
+    const card = view()
+    if (!card) return {}
+    return {
+      narrate: picks(stageTask("narrate")),
+      lookup: picks(stageTask("lookup")),
+      polish: picks(stageTask("polish")),
+      record: card.state && picks(stageTask("record")),
+      theater: theaters(),
+      offstage: card.layer.polish?.echo === false ? undefined : picks(stageTask("offstage")),
+      dream: picks(stageTask("dream")),
+    }
   }
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)

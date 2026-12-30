@@ -1,4 +1,4 @@
-import { CardId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { createSignal, flush, Show } from "solid-js"
@@ -8,9 +8,11 @@ import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
+import { NARRATOR, SWEEP, WORLDKEEPER } from "../src/agents.ts"
+import { pickedAtom, section, taskAtom } from "../src/settings-navigation.ts"
 import { activeOf, tabs } from "../src/tab-state.ts"
 import { card } from "../src/card-view.ts"
-import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
+import { agents, cards, locals, packs, stories, type Pack } from "../src/library.ts"
 import { log, runPlan } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -22,7 +24,7 @@ import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { outputLabel } from "../src/writing-outputs.tsx"
-import { makeStoryRow } from "./fixtures.ts"
+import { makeStoryRow, rolesOn, running } from "./fixtures.ts"
 import { offGrid, overreach } from "./reach.ts"
 import { quiet, tracked, withheld } from "./settle.ts"
 
@@ -213,6 +215,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (path === "/card") return Response.json(view(true))
     if (path === "/cards") return Response.json([view(false)])
     if (path === "/packs") return Response.json(library)
+    if (path === "/agents") return Response.json(registry.get(agents))
     if (path === "/stories") return Response.json(listing())
     if (path === "/cards/blank/local") return Response.json(saved)
     if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
@@ -639,6 +642,34 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await act(stageRow("theater"), "setChecked", false)
     check(idle() === undefined && dimmed() === 0, "a stage turned off says nothing more")
     await act(restore, "press")
+    // a stage that is on asks for a model while its own task has none, and its key leads to that task's settings
+    const lacking = () =>
+      PIPELINE_STAGES.filter((stage) => row(stage).querySelector('button.policy-notice[data-tone="warn"]')).join()
+    check(lacking() === "", `with the roles unread nothing is said: ${lacking()}`)
+    const pair = { provider: ProviderId.make("p"), model: ModelId.make("m") }
+    registry.set(agents, rolesOn({ [NARRATOR]: running(pair, "narrate") }))
+    await act(output(unnamed, "toggle"), "setChecked", true)
+    const asked = PIPELINE_STAGES.filter((stage) => on(stage) && stage !== "narrate" && stage !== "record")
+    check(asked.length > 2 && lacking() === asked.join(), `each that is on and has something to do asks: ${lacking()}`)
+    check(!PIPELINE_STAGES.some((stage) => segment(stage)?.disabled), "and holds nothing back")
+    registry.set(card, { ...view(true), state: { data: {}, initial: {} } } as unknown as CardView)
+    await quiet()
+    check(lacking().split(",").includes("record"), `a card with a state is settled, and asks: ${lacking()}`)
+    for (const [stage, agent, work] of [
+      ["record", WORLDKEEPER, "record"],
+      ["polish", NARRATOR, "polish"],
+      ["theater", WORLDKEEPER, "product"],
+      ["offstage", SWEEP, "motifs"],
+    ] as const) {
+      await act(`${stageRow(stage)} · ${t("policy.pickModel")}`, "press")
+      const at = [registry.get(section), registry.get(pickedAtom).agents, registry.get(taskAtom)[agent]]
+      check(at.join() === ["agents", agent, work].join(), `the key of ${stage} leads to its task: ${at.join()}`)
+      edit({ page: "writing", under: ["reader"] })
+      await quiet()
+    }
+    registry.set(agents, [])
+    registry.set(card, view(true))
+    await quiet()
     const items = await openPicker()
     check(items.length === 3, "a story offers only the library packs and bare play")
     await act(t("writing.packChoices"), "setValue", "备选包")

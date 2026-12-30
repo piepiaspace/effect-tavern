@@ -1,30 +1,37 @@
-// The built-in roles at once: a poster each, saying what it does and the model it runs on.
-// The head leads to the decision model, which answers the roles' yes-or-no questions and is set up under its provider. A
-// card's roles are in the list beside this, under their card.
+// The built-in roles at once: a poster each, saying what it does and what its tasks run on. The head sets one model over
+// every role's tasks and leads to the decision model, which answers the roles' yes-or-no questions and is set up under
+// its provider. A card's roles are in the list beside this, under their card.
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
-import { isBuiltin, roleAbout, roleName } from "./agents.ts"
+import { RoleModels } from "./agent-models.tsx"
+import { isBuiltin, modelsOf, roleAbout, roleName } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { pairLabel } from "./connections.ts"
-import { ToList } from "./controls.tsx"
+import { dialogHandle, ToList } from "./controls.tsx"
 import { DecisionGlyph, Family } from "./family.tsx"
 import { t } from "./i18n.ts"
+import { Model } from "./icons.tsx"
 import { agents, decision, nameTable, providers } from "./library.ts"
 import { DECISION } from "./providers.tsx"
 import { moveTo } from "./settings-navigation.ts"
+import { Tip } from "./tooltip.tsx"
 
 export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) => void }) => {
   const roles = read(agents)
   const list = read(providers)
   const names = read(nameTable)
   const dec = read(decision)
+  const batch = dialogHandle()
   return (
     <>
       <header class="detail-header">
         <ToList onBack={props.onBack} />
         <h2>{t("settings.agents")}</h2>
         <span class="spacer" />
+        <Tip class="icon" label={t("agents.models")} onClick={() => void batch.open()}>
+          <Model />
+        </Tip>
         <button
           type="button"
           class="btn agent-decision"
@@ -42,7 +49,14 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
         <div class="agent-posters">
           <For each={roles().filter(isBuiltin)} keyed={(r) => r.definition.id}>
             {(role) => {
-              const model = () => pairLabel(list(), role().model, names().names)
+              const runs = () => modelsOf(role())
+              /** The model all its tasks run on, while they do. */
+              const one = () => (runs().unset || runs().models.length > 1 ? undefined : runs().models[0])
+              const several = () => {
+                const { models, unset } = runs()
+                if (!models.length) return t("settings.unset")
+                return unset ? t("agents.unsetTasks", { n: unset }) : t("agents.severalModels", { n: models.length })
+              }
               return (
                 <button type="button" class="agent-poster" onClick={() => props.onPick(role().definition.id)}>
                   <span class="agent-print">
@@ -52,11 +66,11 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
                     <span class="agent-poster-name">{roleName(role())}</span>
                     <span class="agent-poster-about">{roleAbout(role())}</span>
                     <span class="agent-poster-model">
-                      <Show when={model()} fallback={<span>{t("settings.unset")}</span>}>
-                        {(label) => (
+                      <Show when={one()} fallback={<span>{several()}</span>}>
+                        {(pair) => (
                           <>
-                            <Family id={role().model!.model} />
-                            <span class="truncate">{label()}</span>
+                            <Family id={pair().model} />
+                            <span class="truncate">{pairLabel(list(), pair(), names().names)}</span>
                           </>
                         )}
                       </Show>
@@ -68,6 +82,7 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
           </For>
         </div>
       </div>
+      <RoleModels roles={roles()} controller={batch} />
     </>
   )
 }

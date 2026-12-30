@@ -84,12 +84,19 @@ export const takePackTarget = (id?: string) => {
   pendingPackTarget = undefined
   return target
 }
+/** The task each role's page last showed, by role: a link names one, and a way back finds it as it was left. */
+export const taskAtom = Atom.make<Readonly<Record<string, string>>>({}).pipe(Atom.keepAlive)
+export const pickTask = (role: string, work: string) => registry.update(taskAtom, (p) => ({ ...p, [role]: work }))
 /** Open the settings layer. Without a target section, desktop lands on the last visited section (default 模型服务)
  *  and mobile lands on the category index; with a section (and optional record `id`), both open directly on that
- *  destination so Back returns to the caller. */
-export const openSettings = (at?: Section, id?: string, target?: PackTarget) => {
+ *  destination so Back returns to the caller. A role's link may name the task its page shows, a pack's the entry. */
+export function openSettings(at?: Section, id?: string): void
+export function openSettings(at: "agents", id: string, work: string): void
+export function openSettings(at: "packs", id: string, target?: PackTarget): void
+export function openSettings(at?: Section, id?: string, target?: PackTarget | string) {
   const dest: Section = at ?? registry.get(section)
-  pendingPackTarget = dest === "packs" && id && target ? { ...target, id } : undefined
+  if (id && typeof target === "string") pickTask(id, target)
+  pendingPackTarget = dest === "packs" && id && typeof target === "object" ? { ...target, id } : undefined
   if (pendingPackTarget) bumpPackNavigation((n) => n + 1)
   const toNav = !at && !wide()
   setFromNav(toNav)

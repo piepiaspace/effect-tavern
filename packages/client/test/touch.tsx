@@ -36,7 +36,7 @@ import { page, tabs } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, rolesOn, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesOn, running, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -106,7 +106,7 @@ registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
 registry.set(
   agents,
-  rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } } }),
+  rolesOn({ [NARRATOR]: running({ provider: ProviderId.make("p"), model: ModelId.make("m-main") }, "narrate") }),
 )
 registry.set(tabs, {
   list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],

@@ -9,13 +9,13 @@ import { parseHatFile, serializeHat } from "../src/hat-file.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom, setPane } from "../src/settings-navigation.ts"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
-import { NARRATOR, roleOf, WORLDKEEPER } from "../src/agents.ts"
+import { NARRATOR, roleOf, settingsOf, WORLDKEEPER } from "../src/agents.ts"
 import { agents, cards, hats, providers } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { rolesHost } from "./fixtures.ts"
+import { rolesHost, running } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import { settingsRead } from "./settings-reads.ts"
 import "../src/app.css"
@@ -46,12 +46,12 @@ registry.set(hats, [
   },
 ])
 const pair = (model: string) => ({ provider: ProviderId.make("p"), model: ModelId.make(model) })
-const host = rolesHost({ [NARRATOR]: { model: pair("m-main") } })
+const host = rolesHost({ [NARRATOR]: running(pair("m-main"), "narrate", "polish") })
 registry.set(agents, host.list())
-const hatOf = (id: string) => roleOf(registry.get(agents), id)?.hat
-/** The narrator on another model, wearing the template at hand. */
+const hatOf = (id: string, work: string) => settingsOf(roleOf(registry.get(agents), id), work).hat
+/** The narration on another model, wearing the template at hand. */
 const narratorOn = (model: string) => {
-  host.put(NARRATOR, { model: pair(model), hat: HatId.make("hat-gemini") })
+  host.put(NARRATOR, { works: { narrate: { model: pair(model), hat: HatId.make("hat-gemini") } } })
   registry.set(agents, host.list())
 }
 
@@ -275,12 +275,17 @@ const run = async () => {
     )
   }
 
-  // The mount popover in the template's header: one row a role that wears a template, aligned and snug
+  // The mount popover in the template's header: a tick each task that wears one, under its role, aligned and snug
   document.querySelector<HTMLButtonElement>(".hat-mount-btn")?.click()
   await quiet()
   const mountItems = [...document.querySelectorAll<HTMLElement>(".hat-mount-pop .hat-mount-item")]
+  const heads = [...document.querySelectorAll(".hat-mount-pop h4")].map((el) => el.textContent).join()
+  check(heads === "主笔,世界书记,创作搭档,杂务", `the popover lists the roles: ${heads}`)
   const names = mountItems.map((el) => el.textContent?.trim()).join()
-  check(names === "主笔,世界书记,创作搭档,杂务", `the popover lists the roles that wear one: ${names}`)
+  check(
+    names === "叙事,润色,检索,结算,选取笔记,整理笔记,小剧场,编译卡片,归类段落,审阅卡片,意象检测,小剧场",
+    `and under each the tasks that wear one, a chat and a title not: ${names}`,
+  )
   const popBox = document.querySelector<HTMLElement>(".hat-mount-pop")!.getBoundingClientRect()
   const boxes = mountItems.map((el) => ({
     cb: el.querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
@@ -304,13 +309,18 @@ const run = async () => {
   roleHold = undefined
   await quiet()
   check(
-    host.puts.length === 2 && [NARRATOR, WORLDKEEPER].every((id) => hatOf(id) === "hat-gemini"),
-    `consecutive mount clicks keep both roles: ${JSON.stringify(host.puts)}`,
+    host.puts.length === 2 &&
+      ["narrate", "polish"].every((work) => hatOf(NARRATOR, work) === "hat-gemini") &&
+      !hatOf(WORLDKEEPER, "lookup"),
+    `consecutive mount clicks keep both tasks, and reach no other: ${JSON.stringify(host.puts)}`,
   )
-  check(host.of(NARRATOR).model?.model === "m-main", "and the role's model")
+  check(
+    ["narrate", "polish"].every((work) => host.of(NARRATOR).works?.[work]?.model?.model === "m-main"),
+    "and each task's model",
+  )
   mount(1)
   await quiet()
-  check(hatOf(WORLDKEEPER) === undefined, "a second press takes it off")
+  check(!hatOf(NARRATOR, "polish") && !!hatOf(NARRATOR, "narrate"), "a second press takes it off that task alone")
   check(
     [...document.querySelectorAll<HTMLElement>(".hat-scroll > .warn")].some((w) =>
       w.textContent?.includes("已关闭预填"),

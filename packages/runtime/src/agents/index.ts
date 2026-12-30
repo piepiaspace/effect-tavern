@@ -2,6 +2,7 @@ export * from "./definition.ts"
 export { BUILTIN_AGENTS } from "./builtin.ts"
 export { assignModel, editWorks, fillModel, languageWorks, normalizeDelta } from "./delta.ts"
 export {
+  agentIdOf,
   cardAgents,
   isCompanion,
   resolveAgents,

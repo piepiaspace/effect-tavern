@@ -101,10 +101,6 @@ export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: strin
   return role
 }
 
-/** A theater's `agentRef` as a role id: a card's own companion by its local name, any role by its whole one. */
-export const agentIdOf = (ref: string, cardId: string | undefined) =>
-  ref.includes(":") || !cardId ? ref : `card:${cardId}:${ref}`
-
 /** Only the story resources the host can supply to this work. StageView further limits reads to supplied inputs. */
 export const storyGrants = (work: StoryWork, sandbox: boolean) => {
   const capabilities = new Set<CapabilityPack>(["lore", "history", "notes", "state"])

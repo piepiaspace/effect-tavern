@@ -805,8 +805,16 @@ details.group {
 }
 .popup-list.hat-mount-pop {
   min-width: 0;
+  max-height: calc(var(--available-height, 100dvh) - 2 * var(--space-1));
   width: max-content;
   padding: var(--space-1);
+  h4 {
+    margin: 0;
+    padding: var(--space-2) var(--space-2) var(--space-1);
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+    font-weight: 600;
+  }
 }
 .popup-list .hat-mount-item {
   display: flex;

@@ -40,7 +40,7 @@ type StageNotice = {
   readonly tone?: "muted" | "warn"
   readonly onAction?: () => void
 }
-export type StageNotices = Partial<Record<PipelineStage, StageNotice>>
+export type StageNotices = { readonly [K in PipelineStage]?: StageNotice | undefined }
 
 const Notice = (props: StageNotice & { stage: string }) => (
   <Show
@@ -101,9 +101,9 @@ export const PolicyRows = (props: {
     }
     // idling by default reads as off, so one press asks for it; wanted without what it works on, a stage stays on
     const on = () => runs(policy().stages[stage]) && from() !== "unasked"
-    const notice = () => (on() && from() !== "unmet" ? props.notices?.[stage] : undefined)
     // dream is one of the offstage calls: with those closed it keeps what it is set to, and waits
     const held = () => stage === "dream" && !policy().stages.offstage
+    const notice = () => (on() && !held() && from() !== "unmet" ? props.notices?.[stage] : undefined)
     const quiet = () => held() || from() === "unmet" || from() === "unasked" || notice()?.tone === "muted"
     return (
       <li class="policy-stage" data-from={from()} data-quiet={quiet() ? "" : undefined}>

@@ -17,13 +17,13 @@ import { AppToasts } from "../src/toast.tsx"
 import { Home } from "../src/home.tsx"
 import { EFFORTS } from "../src/effort.ts"
 import { t } from "../src/i18n.ts"
-import { NARRATOR } from "../src/agents.ts"
+import { AUTHOR, NARRATOR } from "../src/agents.ts"
 import { agents, cards, providers, stories } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { page } from "../src/tab-state.ts"
 import { log, stage } from "../src/turn-state.ts"
 import { carrying, middleOf } from "./drag.ts"
-import { makeCardView, makeStoryRow, rolesOn, timelineNode } from "./fixtures.ts"
+import { makeCardView, makeStoryRow, rolesOn, running as runs, timelineNode } from "./fixtures.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { cardText, pngOf, tEXt } from "./png.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -101,14 +101,20 @@ runBrowserFixture(async ({ check, post }) => {
       models: [{ id: ModelId.make("tide-large") }, { id: ModelId.make("tide-small") }],
     },
   ])
-  registry.set(
-    agents,
-    rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("harbor"), model: ModelId.make("tide-large") } } }),
-  )
+  const tide = { provider: ProviderId.make("harbor"), model: ModelId.make("tide-large") }
+  registry.set(agents, rolesOn({ [NARRATOR]: runs(tide, "narrate"), [AUTHOR]: runs(tide, "chat") }))
   registry.set(cards, [
     makeCardView({ id: CardId.make("ferry"), title: "雨夜渡口" }),
     makeCardView({ id: CardId.make("tower"), title: "雨中灯塔" }),
   ])
+  await quiet()
+
+  // Playground runs on no role's model: a line with none picked says so beside the box, and leads to its own menu.
+  const models = () => names(".popup-list .item").join()
+  $(".composer .setup")?.click()
+  check(await until(() => models() === "tide-large,tide-small"), `a line without a model offers its menu: ${models()}`)
+  await key({ key: "Escape" })
+  check(await until(() => !models()), "and it closes")
   await quiet()
 
   // A long paste is a card; undo right after puts the words in the box; twenty lines are still the box's own.
@@ -311,7 +317,10 @@ runBrowserFixture(async ({ check, post }) => {
   $(".composer .model-key")!.click()
   await until(() => $$(".popup-list .item").length === 3)
   $$(".popup-list .item")[0].click()
-  check(await until(() => $(".composer .model-key")!.textContent.includes("tide-large")), "or follows the main one")
+  check(
+    await until(() => $(".composer .model-key")!.textContent.includes("tide-large")),
+    "or goes back to the author's own",
+  )
   await quiet()
 
   // The first line goes with all it holds; another written meanwhile waits, then goes by itself.

@@ -1,11 +1,16 @@
 // The settings page's Agent section (#380) in a real browser (test/ui.ts), over the runtime's own roles and a stand-in
-// server: the built-in roles at once, each with the model it runs on; one page for every role, whose lines a role has no
-// use for stay muted; each setting written to that role alone, on the page or in its dialog; what a model or a template
-// cannot do said where it is chosen; and what the role is told weighed task by task. On a phone the list, the role and
-// the way back.
+// server: the built-in roles at once, each with what its tasks run on; one page for every role, with the lines the task it
+// shows has a use for; each setting written to that task alone, on the page or in its dialog; one model over many tasks,
+// and the way back from it; what a model or a template cannot do said where it is chosen; and what each task is told
+// weighed. On a phone the list, the role and the way back.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { type AgentDefinition, BUILTIN_AGENTS, cardAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import {
+  type AgentDefinition,
+  type AgentDelta,
+  BUILTIN_AGENTS,
+  cardAgents,
+} from "@effect-tavern/runtime/src/agents/index.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -23,7 +28,7 @@ import { AppToasts } from "../src/toast.tsx"
 import { wide } from "../src/viewport.ts"
 import { strayCorners } from "./corners.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { rolesHost } from "./fixtures.ts"
+import { rolesHost, running } from "./fixtures.ts"
 import { offAxis, overreach, pointerCursors, ragged } from "./reach.ts"
 import { settingsRead } from "./settings-reads.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -50,8 +55,6 @@ const arbiter: AgentDefinition = {
   id: "arbiter",
   name: "裁判",
   description: "裁定船客与摆渡人的争议",
-  follows: WORLDKEEPER,
-  model: { needs: ["structured"], prefers: [], cost: "balanced" },
   knowledge: [],
   capabilities: [],
   works: {
@@ -66,6 +69,7 @@ const arbiter: AgentDefinition = {
       completion: { kind: "json" },
       cadence: "oneshot",
       budget: {},
+      demands: { needs: ["structured"] },
     },
   },
 }
@@ -94,10 +98,18 @@ const hatList: Hat[] = [
   { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
 ]
 const studio = ExternalMcpId.make("studio")
+/** The narrator's tasks on one model, the author's on two, the keeper with one of five set, and the rest with none. */
+const author: AgentDelta = {
+  works: {
+    ...running(pair("m-main"), "chat", "compile", "sort").works,
+    ...running(pair("m-able"), "review").works,
+  },
+}
 const host = rolesHost(
   {
-    [NARRATOR]: { model: pair("m-main") },
-    [AUTHOR]: { externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
+    [NARRATOR]: running(pair("m-main"), "narrate", "polish"),
+    [WORLDKEEPER]: running(pair("m-main"), "lookup"),
+    [AUTHOR]: { ...author, externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
   },
   [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge])],
   PAGES,
@@ -142,7 +154,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (withheld) return withheld
   }
   if (method === "PUT" && refuse) return Response.json({ message: "refused" }, { status: 500 })
-  if (path.startsWith("/agents")) return host.answer(method, path, init?.body as string) ?? Response.json({})
+  if (/^\/(agents|receipts)/.test(path)) return host.answer(method, path, init?.body as string) ?? Response.json({})
   return (method === "GET" ? settingsRead(url) : undefined) ?? Response.json({})
 })
 
@@ -157,13 +169,16 @@ const pressed = async (el: HTMLElement | undefined | null, what: string) => {
   el?.click()
   await quiet()
 }
-const triggerOf = (label: string) => document.querySelector<HTMLButtonElement>(`button.select[aria-label="${label}"]`)
+/** A menu by its name: the open dialog's, else the page's. */
+const triggerOf = (label: string) =>
+  (dialog() ?? document).querySelector<HTMLButtonElement>(`button.select[aria-label="${label}"]`)
 const reads = (label: string) => triggerOf(label)?.querySelector(".label")?.textContent
 const menu = () => document.querySelector(".popup-list[data-open]")
 const items = () => [...(menu()?.querySelectorAll<HTMLElement>(".item") ?? [])]
 const choose = async (trigger: HTMLElement | null | undefined, label: string, option: string) => {
   trigger?.click()
-  const at = () => items().find((el) => el.textContent?.trim() === option)
+  // a row says its detail after its name
+  const at = () => items().find((el) => el.ariaLabel?.split(" · ")[0] === option)
   const offered = await until(at)
   check(
     offered,
@@ -175,7 +190,14 @@ const choose = async (trigger: HTMLElement | null | undefined, label: string, op
   await quiet()
 }
 const pick = (label: string, option: string) => choose(triggerOf(label), label, option)
+/** Another of the role's tasks: side by side when there are two, else in a menu. */
+const task = async (name: string) => {
+  const side = all(".agent-task .seg-pill-item").find((el) => el.textContent === name)
+  await (side ? pressed(side, `task ${name}`) : pick("任务", name))
+}
 const last = () => host.puts.at(-1)
+/** What was last written to a task. */
+const wrote = (work: string) => last()?.delta.works?.[work]
 const says = () => JSON.stringify(last())
 /** The marks by the model, each by what it says: `!` one the work fails without, `-` one the model lacks. */
 const demands = () =>
@@ -188,11 +210,11 @@ const key = (name: string) =>
 // ───────── The page's lines and their dialogs ─────────
 const dialog = () => document.querySelector<HTMLElement>(".modal")
 const line = (name: string) =>
-  all(".agent-stack .agent-card").find((el) => el.querySelector(".agent-name")?.textContent === name)
+  all(".agent-stack :is(.agent-card, .agent-adds)").find((el) => el.querySelector(".agent-name")?.textContent === name)
 /** What a card says stands behind it: how much, and which. */
 const stands = (name: string) => line(name)?.querySelector(".agent-value")?.textContent
 const shows = (name: string) =>
-  [...(line(name)?.querySelectorAll(".tag, .agent-quiet, .agent-excerpt") ?? [])].map((el) => el.textContent).join()
+  [...(line(name)?.querySelectorAll(".tag, .agent-quiet") ?? [])].map((el) => el.textContent).join()
 /** Tags cut through by their card's edge: one it has no room for is left out whole. */
 const sliced = () =>
   all(".agent-held").flatMap((box) => {
@@ -202,16 +224,21 @@ const sliced = () =>
       return its.top < bottom - 1 && its.bottom > bottom + 1 ? [el.textContent] : []
     })
   })
-/** What opens a dialog stands two to a row, the two of one size. */
-const paired = (where: string) => {
-  const pairs = all(".agent-pair").map((el) => [...el.children].map((card) => card.getBoundingClientRect()))
-  const even = (row: DOMRect[]) =>
-    row.length === 2 &&
-    row[0].top === row[1].top &&
-    Math.abs(row[0].height - row[1].height) <= 1 &&
-    Math.abs(row[0].width - row[1].width) <= 1
-  const sizes = pairs.map((row) => row.map((b) => `${b.width}x${b.height}`).join()).join("; ")
-  check(pairs.length === 2 && pairs.every(even), `${where}: its cards stand in pairs: ${sizes}`)
+/** What opens a dialog stands side by side: a row of one size, which leaves no hole at its end. */
+const abreast = (where: string) => {
+  const rows = new Map<number, DOMRect[]>()
+  const end = document.querySelector(".agent-stack")!.getBoundingClientRect().right
+  for (const el of all(".agent-cards > *")) {
+    const box = el.getBoundingClientRect()
+    rows.set(box.top, [...(rows.get(box.top) ?? []), box])
+  }
+  const lines = [...rows.values()]
+  const even = (boxes: readonly DOMRect[], side: "width" | "height") =>
+    boxes.every((b) => Math.abs(b[side] - boxes[0][side]) <= 1)
+  check(
+    lines.every((row) => even(row, "width") && even(row, "height") && Math.abs(row.at(-1)!.right - end) <= 1),
+    `${where}: its cards stand even: ${lines.map((row) => row.map((b) => `${b.width}x${b.height}`).join()).join("; ")}`,
+  )
 }
 const opened = async (name: string) => {
   await pressed(line(name), `line ${name}`)
@@ -256,7 +283,7 @@ const steady = async () => {
   const moved = () => Math.max(...tops().map((top, i) => Math.abs(top - before[i])))
   const slow = Promise.withResolvers<Response>()
   withheld = slow.promise
-  const picking = pick("任务", "润色")
+  const picking = task("润色")
   check(await until(() => barred()), "its next task is on its way")
   check(tops().length === before.length && moved() < 1, `nothing moves while it is: ${moved()}`)
   slow.resolve(host.answer("GET", told.at(-1)!, undefined))
@@ -264,7 +291,7 @@ const steady = async () => {
   withheld = undefined
   check(await until(() => summed()), `polishing has instructions: ${shares().join()}`)
   check(tops().length === before.length && moved() < 1, `nor when they come: ${moved()}`)
-  await pick("任务", "叙事")
+  await task("叙事")
   check(await until(() => totals() === t("agents.noTokens")), "and back to nothing")
   check(barred() && shares().length === 0 && moved() < 1, `the track stands empty where it was: ${moved()}`)
 }
@@ -320,16 +347,14 @@ const held = () => {
       `a poster holds its words: ${el.textContent}, ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`,
     )
 }
+const posters = () => words(".agent-poster-model").join()
 const overview = async () => {
   check(heading() === t("settings.agents"), `with nothing picked the built-in roles show: ${heading()}`)
   check(
     words(".agent-poster-name").join() === "主笔,世界书记,创作搭档,杂务",
     `a poster a built-in role, a card's in the list alone: ${words(".agent-poster-name").join()}`,
   )
-  check(
-    all(".agent-poster-model").every((el) => el.textContent?.trim() === "m-main"),
-    "each names the model it runs on",
-  )
+  check(posters() === "m-main,4 项未配置,2 个模型,未选择", `each says what its tasks run on: ${posters()}`)
   check(!document.querySelector(".agent-poster .tag"), "and wears no tag")
   const boxes = all(".agent-poster").map((el) => el.getBoundingClientRect())
   if (wide())
@@ -368,39 +393,93 @@ const toOverview = async () => {
   await quiet()
 }
 
-/** Every line of a role's page in order, a muted one marked. */
-const lines = () =>
-  all(".agent-stack :is(.agent-name, .effort-name)").map(
-    (el) => `${el.textContent}${el.closest("[data-muted]") ? "-" : ""}`,
-  )
-const LINES = ["模型", "思考强度", "内置工具", "MCP 工具", "系统提示词", "提示词模板", "Skills", "附加指令"]
-const MUTED: Record<string, readonly string[]> = {
-  [NARRATOR]: ["MCP 工具", "Skills"],
-  [WORLDKEEPER]: ["Skills"],
-  [AUTHOR]: [],
-  [SWEEP]: ["MCP 工具", "Skills"],
-  [ARBITER]: ["内置工具", "MCP 工具", "提示词模板", "Skills", "附加指令"],
-  [JUDGE]: ["MCP 工具", "提示词模板", "Skills", "附加指令"],
+/** Every line of a role's page in order. */
+const lines = () => all(".agent-stack :is(.agent-name, .effort-name)").map((el) => el.textContent)
+/** What each role's page has on it, opened on the first of its tasks: a chat and a title wear no template, and a card's
+ *  role is told what its card says alone. */
+const RUNS = ["模型", "思考强度", "系统提示词"]
+const LINES: Record<string, readonly string[]> = {
+  [NARRATOR]: [...RUNS, "提示词模板", "附加指令", "内置工具"],
+  [WORLDKEEPER]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
+  [AUTHOR]: [...RUNS, "附加指令", "内置工具", "MCP 工具", "Skills"],
+  [SWEEP]: [...RUNS, "附加指令", "内置工具"],
+  [ARBITER]: RUNS,
+  [JUDGE]: [...RUNS, "内置工具"],
 }
+/** How each role's tasks are picked: two side by side, more in a menu, one not at all. */
+const TASKS: Record<string, string> = {
+  [NARRATOR]: "叙事,润色",
+  [WORLDKEEPER]: "menu",
+  [AUTHOR]: "menu",
+  [SWEEP]: "menu",
+  [ARBITER]: "",
+  [JUDGE]: "",
+}
+const tasks = () => (triggerOf("任务") ? "menu" : words(".agent-task .seg-pill-item").join())
 const skeleton = async () => {
-  for (const [id, muted] of Object.entries(MUTED)) {
+  for (const [id, want] of Object.entries(LINES)) {
     openSettings("agents", id)
     await quiet()
     check(await until(() => totals()), `${id}: its weights come`)
-    const want = LINES.map((name) => (muted.includes(name) ? `${name}-` : name))
-    check(lines().join() === want.join(), `${id} has the lines every role has: ${lines().join()}`)
+    check(lines().join() === want.join(), `${id} has the lines its task has a use for: ${lines().join()}`)
+    check(tasks() === TASKS[id], `${id}: its tasks are picked at the top: ${tasks()}`)
     check(
-      all(".agent-stack [data-muted]").every((el) => el.tagName === "DIV" && !!el.textContent?.includes("不适用")),
-      `${id}: a line of no use cannot be pressed, and says so`,
+      !!named(t("agents.models")) === (TASKS[id] !== ""),
+      `${id}: one model for all of them where there are several`,
     )
     const box = document.querySelector<HTMLElement>(".agent-scroll")!
     check(box.scrollHeight <= box.clientHeight, `${id} fits its page: ${box.scrollHeight} in ${box.clientHeight}`)
     const stack = document.querySelector(".agent-stack")!.getBoundingClientRect()
     const crest = document.querySelector(".detail-header .agent-tile")!.getBoundingClientRect()
     check(Math.abs(stack.right - crest.right) <= 1, `${id} ends on the head's line: ${stack.right}, ${crest.right}`)
-    paired(id)
+    abreast(id)
     plain(id)
   }
+}
+
+/** One model over many tasks: the tasks that have none, then every one, and the way back; a role's own page does its. */
+const together = async () => {
+  const keys = () => all<HTMLButtonElement>(".modal-foot .btn")
+  const offers = () => keys().map((el) => `${el.textContent}${el.disabled ? "-" : ""}`)
+  const open = async () => {
+    await pressed(named("批量设置模型"), "batch key")
+    check(await until(() => keys().length === 2), "one model for many tasks opens")
+  }
+  const before = JSON.stringify(host.list().map((r) => r.delta))
+  await open()
+  check(reads("模型") === "m-main", `the model most at hand is picked: ${reads("模型")}`)
+  check(
+    offers().join() === "填入未配置任务（9）,统一设为此模型（10）",
+    `each says how many it changes: ${offers().join()}`,
+  )
+  plain("the models' dialog")
+  await pressed(keys()[0], "fill key")
+  check(await until(() => !dialog()), "it is done and gone")
+  check(host.batches.join() === "4", `the roles with a task to fill are written at once: ${host.batches.join()}`)
+  check(posters() === "m-main,m-main,2 个模型,m-main", `none is left without, and none set is changed: ${posters()}`)
+  const undo = () => all(".app-toast button").find((el) => el.textContent === "撤销")
+  await until(undo)
+  await pressed(undo(), "the way back")
+  check(await until(() => posters() === "m-main,4 项未配置,2 个模型,未选择"), `and back: ${posters()}`)
+  check(JSON.stringify(host.list().map((r) => r.delta)) === before, "with every role as it was")
+  openSettings("agents", WORLDKEEPER)
+  await quiet()
+  await open()
+  await pick("模型", "m-able")
+  check(offers().join() === "填入未配置任务（4）,统一设为此模型（5）", `a role's page does its own: ${offers().join()}`)
+  await pressed(keys()[1], "assign key")
+  check(await until(() => !dialog()), "it is done and gone")
+  const models = Object.values(last()?.delta.works ?? {}).map((w) => w.model?.model)
+  check(last()?.id === WORLDKEEPER && models.join() === "m-able,m-able,m-able,m-able,m-able", `over each: ${says()}`)
+  await open()
+  check(
+    offers().join() === "填入未配置任务（0）-,统一设为此模型（0）-",
+    `then there is nothing to do: ${offers().join()}`,
+  )
+  await closed()
+  host.put(WORLDKEEPER, running(pair("m-main"), "lookup"))
+  registry.set(agents, host.list())
+  await toOverview()
 }
 
 const desktop = async () => {
@@ -408,6 +487,7 @@ const desktop = async () => {
   check(words(".master-list .agent-group").join() === "渡口,雾港", "a card's roles stand under its name")
   await skeleton()
   await toOverview()
+  await together()
 
   // a poster and the list both open the role
   await pressed(
@@ -416,24 +496,38 @@ const desktop = async () => {
   )
   check(heading() === "主笔" && rosterRow("主笔")?.ariaSelected === "true", `the poster opens the role: ${heading()}`)
 
-  // the model: the followers move with it; what it lacks is said
-  check(demands().join() === "当前模型已关闭预填-", `what the narrator prefers of its model: ${demands().join()}`)
+  // the model is the task's own; what it lacks is said
+  check(demands().join() === "当前模型已关闭预填-", `what the narration prefers of its model: ${demands().join()}`)
   check(!document.querySelector(".agent-model .warn"), "what it can do without is no warning")
   await pick("模型", "m-able")
-  check(last()?.id === NARRATOR && last()?.delta.model?.model === "m-able", `the model is the role's own: ${says()}`)
+  check(
+    last()?.id === NARRATOR &&
+      wrote("narrate")?.model?.model === "m-able" &&
+      wrote("polish")?.model?.model === "m-main",
+    `the model is the narration's alone: ${says()}`,
+  )
   check(demands().join() === "预填", `a model that has it: ${demands().join()}`)
-  openSettings("agents", WORLDKEEPER)
+  await task("润色")
+  check(
+    reads("模型") === "m-main" && demands().join() === "当前模型已关闭预填-",
+    `the polish has its: ${reads("模型")}`,
+  )
+  openSettings("agents", WORLDKEEPER, "record")
   await quiet()
-  check(heading() === "世界书记", `a link opens the role it names: ${heading()}`)
-  check(reads("模型") === "跟随主笔（m-able）", `a follower names what it follows: ${reads("模型")}`)
+  check(heading() === "世界书记" && reads("任务") === "结算", `a link opens the task it names: ${reads("任务")}`)
+  check(reads("模型") === "未选择" && demands().length === 2, `one with no model says so: ${reads("模型")}`)
   await pick("模型", "m-plain")
   check(
     demands().join() === "当前模型不支持工具调用-,当前模型不支持结构化输出-",
-    `the keeper's own model, short of both: ${demands().join()}`,
+    `the settling's own model, short of both: ${demands().join()}`,
   )
-  check(host.list().find((r) => r.definition.id === SWEEP)?.model?.model === "m-plain", "Sweep follows it there")
-  await pick("模型", "跟随主笔（m-able）")
-  check(!last()?.delta.model, `and back to following: ${says()}`)
+  check(
+    wrote("record")?.model?.model === "m-plain" && wrote("lookup")?.model?.model === "m-main" && !host.of(SWEEP).works,
+    `no other task and no other role moves with it: ${says()}`,
+  )
+  await pick("模型", "未选择")
+  check(!wrote("record") && reads("模型") === "未选择", `and it can be taken off again: ${says()}`)
+  await task("检索")
 
   // what it is told, weighed on the page by the task picked there
   const asked = () => told.at(-1)
@@ -444,13 +538,13 @@ const desktop = async () => {
   }
   const lookup = shares().join()
   check(summed(), `the bar and its legend are the same parts: ${lookup}; ${words(".agent-tokens li").join()}`)
-  await pick("任务", "结算")
+  await task("结算")
   check(asked()?.endsWith("work=record"), `another task is read for itself: ${asked()}`)
   check(await until(() => shares().join() !== lookup && summed()), `and weighs what it weighs: ${shares().join()}`)
   // another task's weights are gone when this one's are not there soon, and stay gone when they do not come
   const late = Promise.withResolvers<Response>()
   withheld = late.promise
-  const picking = pick("任务", "检索")
+  const picking = task("检索")
   check(await until(() => asked()?.endsWith("work=lookup") && !seen()), "a slow answer shows no other task's weights")
   check(barred(), "nor its text")
   late.resolve(Response.json({ message: "down" }, { status: 500 }))
@@ -461,21 +555,17 @@ const desktop = async () => {
   )
   check(!shares().length && !totals() && barred(), "and still shows no other task's")
   withheld = undefined
-  await pick("任务", "结算")
+  await task("结算")
   check(await until(() => summed() && seen() && !barred()), "a task that answers is read again")
 
   // the whole of it in a dialog, part by part; its task is the page's
   await reading()
   check(parts().join() === "builtin" && said("builtin").length > 100, `its built-in part is there: ${parts().join()}`)
-  const tasks = () => dialog()?.querySelector<HTMLElement>(".modal-body button.select")
-  check(
-    !!tasks() && tasks()?.offsetHeight === triggerOf("任务")?.offsetHeight,
-    `its tasks are as tall as the page's: ${tasks()?.offsetHeight}`,
-  )
+  const inside = () => dialog()?.querySelector<HTMLElement>(".modal-body button.select")
   check(summed(".agent-told"), `with its weight: ${shares(".agent-told").join()}`)
   plain("the prompt's dialog")
   const settling = said("builtin")
-  await choose(tasks(), "the dialog's tasks", "检索")
+  await choose(inside(), "the dialog's tasks", "检索")
   check(await until(() => parts().length && said("builtin") !== settling), "the dialog reads another task")
   await closed()
   check(reads("任务") === "检索" && shares().join() === lookup, `and the page follows it: ${shares().join()}`)
@@ -505,14 +595,14 @@ const desktop = async () => {
   check(!last()?.delta.packs, `and back to the default leaves nothing: ${says()}`)
   await closed()
 
-  // the narrator's template, against its model and against how it writes
-  openSettings("agents", NARRATOR)
+  // the narration's template, against its model and against how it writes
+  openSettings("agents", NARRATOR, "narrate")
   await quiet()
   await pick("模型", "m-main")
   await steady()
   check(stands("内置工具") === "" && shows("内置工具") === "未启用", `no pack is on: ${shows("内置工具")}`)
   await pick("提示词模板", "Claude 续写")
-  check(JSON.stringify(last()?.delta.hat) === '"hat-claude"', `its template: ${says()}`)
+  check(wrote("narrate")?.hat === hatList[0].id && !wrote("polish")?.hat, `its template: ${says()}`)
   const warned = () => all(".agent-hat > .warn").length
   const marked = () => !!rosterRow("主笔")?.querySelector(".p-mark")
   check(warned() === 1 && marked(), "a template the model refuses is said, and marked in the list")
@@ -523,6 +613,12 @@ const desktop = async () => {
   await reading()
   check(parts().join() === "hat" && said("hat") === "好的，", `and its text to read: ${said("hat")}`)
   await closed()
+  await task("润色")
+  check(reads("提示词模板") === "无模板" && warned() === 0, `the polish wears none: ${reads("提示词模板")}`)
+  await pick("提示词模板", "Claude 续写")
+  check(warned() === 0, "and wearing it sends no part of it that the model refuses")
+  await pick("提示词模板", "无模板")
+  await task("叙事")
   const research = async () => {
     await opened("内置工具")
     await pressed(named("叙事工具"), "research switch")
@@ -538,24 +634,27 @@ const desktop = async () => {
   check(slider()?.dataset["unset"] === "", "the effort is unset")
   let sent = host.puts.length
   await pressed(all(".effort-tick").at(-1), "effort level")
-  check(host.puts.length === sent + 1 && last()?.delta.effort === "max", `one press, one write: ${says()}`)
+  check(host.puts.length === sent + 1 && wrote("narrate")?.effort === "max", `one press, one write: ${says()}`)
+  await task("润色")
+  check(slider()?.dataset["unset"] === "", "another task's effort is its own")
+  await task("叙事")
   const thumb = document.querySelector<HTMLElement>(".effort-slider input, .effort-slider [role=slider]")
   thumb?.focus()
   for (const type of ["keydown", "keyup"]) {
     thumb?.dispatchEvent(new KeyboardEvent(type, { key: "ArrowLeft", bubbles: true, cancelable: true }))
     await quiet()
   }
-  check(host.puts.length === sent + 2 && last()?.delta.effort === "high", `a key steps it once: ${says()}`)
+  check(host.puts.length === sent + 2 && wrote("narrate")?.effort === "high", `a key steps it once: ${says()}`)
   await pressed(document.querySelector<HTMLElement>(".effort-reset"), "effort reset")
-  check(last()?.delta.effort === undefined && slider()?.dataset["unset"] === "", `and it is unset again: ${says()}`)
+  check(wrote("narrate")?.effort === undefined && slider()?.dataset["unset"] === "", `and it is unset again: ${says()}`)
   openSettings("agents", SWEEP)
   await quiet()
   const economy = () => slider()?.parentElement?.textContent?.includes("最低强度")
   check(economy(), "Sweep starts at minimum effort")
   await pressed(all(".effort-tick").at(-2), "Sweep effort")
-  check(last()?.id === SWEEP && last()?.delta.effort === "high", `Sweep overrides its minimum: ${says()}`)
+  check(last()?.id === SWEEP && wrote("title")?.effort === "high", `Sweep overrides its minimum: ${says()}`)
   await pressed(document.querySelector<HTMLElement>(".effort-reset"), "Sweep effort reset")
-  check(last()?.id === SWEEP && last()?.delta.effort === undefined && economy(), "Sweep returns to minimum effort")
+  check(last()?.id === SWEEP && !wrote("title") && economy(), "Sweep returns to minimum effort")
 
   // the author: what it cannot go without, the skills it carries, and what the player adds
   openSettings("agents", AUTHOR)
@@ -572,8 +671,8 @@ const desktop = async () => {
     words(".agent-model .warn").join() === t("agents.refused.tools"),
     `and said under the model, a preference it lacks is not: ${words(".agent-model .warn").join()}`,
   )
-  await pick("模型", "跟随主笔（m-main）")
-  check(!lacking() && !last()?.delta.model, `and following again clears it: ${says()}`)
+  await pick("模型", "m-main")
+  check(!lacking() && wrote("chat")?.model?.model === "m-main", `and one that does clears it: ${says()}`)
   check(stands("内置工具") === "1", `a pack it always has counts: ${stands("内置工具")}`)
   await opened("内置工具")
   check(
@@ -605,10 +704,7 @@ const desktop = async () => {
   check(await until(() => share("knowledge") > pointers + 1000), `its weight is in the bar: ${shares().join()}`)
   await closed()
 
-  check(
-    stands("附加指令") === "" && shows("附加指令") === "未设置",
-    `nothing is added: ${stands("附加指令")}, ${shows("附加指令")}`,
-  )
+  check(stands("附加指令") === "未设置", `nothing is added: ${stands("附加指令")}`)
   await opened("附加指令")
   sent = host.puts.length
   const yours = dialog()!.querySelector<HTMLTextAreaElement>("textarea")!
@@ -618,16 +714,20 @@ const desktop = async () => {
   await quiet()
   const draft = share("additions")
   check(
-    host.puts.length === sent && draft > 0 && stands("附加指令") === t("agents.tokens", { n: String(draft) }),
+    host.puts.length === sent && draft > 0 && stands("附加指令") === "用玩家的语言回答。",
     `typing counts at once and writes nothing: ${shares().join()}, ${stands("附加指令")}`,
   )
   plain("the additions' dialog")
   await closed()
   check(
-    host.puts.length === sent + 1 && last()?.delta.userAdditions === "用玩家的语言回答。",
+    host.puts.length === sent + 1 && wrote("chat")?.userAdditions === "用玩家的语言回答。",
     `leaving writes it once: ${says()}`,
   )
-  check(shows("附加指令") === "用玩家的语言回答。", `and the card reads it: ${shows("附加指令")}`)
+  await task("编译卡片")
+  check(stands("附加指令") === "未设置", `another task is told none of it: ${stands("附加指令")}`)
+  await pressed(all(".effort-tick").at(-1), "compiling's effort")
+  check(wrote("compile")?.effort === "max" && !!wrote("chat")?.userAdditions, `nor takes it away: ${says()}`)
+  await task("对话")
   check(await until(() => !barred() && share("additions") === draft), `at the weight it was typed: ${shares().join()}`)
   await reading()
   check(
@@ -682,22 +782,35 @@ const desktop = async () => {
   refuse = false
   await closed()
 
-  // back to the defaults, its model kept
-  await pick("模型", "m-able")
-  await pressed(named("恢复默认"), "reset key")
-  await pressed(
-    all("[data-agent-confirm]").find((el) => el.textContent?.trim() === "恢复默认"),
-    "confirmation",
+  // back to the defaults, a task at a time or the whole role, the models kept
+  const reset = async (label: string) => {
+    await pressed(named(label), `${label} key`)
+    const yes = () => all("[data-agent-confirm]").find((el) => el.textContent?.trim() === label)
+    await until(yes)
+    await pressed(yes(), "confirmation")
+  }
+  await reset("恢复当前任务")
+  check(
+    JSON.stringify(wrote("chat")) === JSON.stringify({ model: pair("m-main") }) &&
+      wrote("compile")?.effort === "max" &&
+      last()?.delta.knowledge?.["handbook/runtime"] === "always",
+    `a task's reset is its own: ${says()}`,
   )
-  check(JSON.stringify(last()?.delta) === JSON.stringify({ model: pair("m-able") }), `reset keeps the model: ${says()}`)
-  check(!named("恢复默认"), "nothing is left to reset")
+  check(!named("恢复当前任务") && !!named("恢复角色配置"), "nothing is left to reset on it, and more on the role")
+  await reset("恢复角色配置")
+  check(
+    Object.keys(last()?.delta ?? {}).join() === "works" &&
+      Object.values(last()?.delta.works ?? {}).every((w) => Object.keys(w).join() === "model"),
+    `the role's keeps every task's model and nothing else: ${says()}`,
+  )
+  check(!named("恢复角色配置"), "nothing is left to reset")
 
-  // models of two providers: a rail beside the list, opened on the provider of the pick, or of the model followed
+  // models of two providers: a rail beside the list, opened on the provider of the pick
   registry.set(providers, [
     provider,
     { ...provider, id: ProviderId.make("q"), name: "Other", models: [{ id: ModelId.make("x/m-main") }] },
   ])
-  openSettings("agents", NARRATOR)
+  openSettings("agents", NARRATOR, "polish")
   await quiet()
   const rows = () =>
     items()
@@ -706,7 +819,7 @@ const desktop = async () => {
   const railed = () => menu()?.querySelector('.menu-rail [aria-checked="true"] .p-name')?.textContent
   triggerOf("模型")?.click()
   check(
-    (await until(() => rows() === "m-able,m-main,m-plain")) && railed() === "Relay",
+    (await until(() => rows() === "未选择,m-able,m-main,m-plain")) && railed() === "Relay",
     `the menu opens on its provider, got ${railed()}: ${rows()}`,
   )
   key("ArrowLeft")
@@ -715,31 +828,26 @@ const desktop = async () => {
     "left steps from the list to the rail",
   )
   key("ArrowUp")
-  check(await until(() => rows() === "m-main" && railed() === "Other"), `up the rail, got ${railed()}: ${rows()}`)
+  check(
+    await until(() => rows() === "未选择,m-main" && railed() === "Other"),
+    `up the rail, got ${railed()}: ${rows()}`,
+  )
   key("ArrowRight")
   await quiet()
   check(
     document.activeElement?.getAttribute("role") === "option" && railed() === "Other",
     "right steps from the rail to the list, the provider kept",
   )
+  key("ArrowDown") // past the row that takes the model off
   key("Enter")
   await quiet()
-  check(last()?.delta.model?.provider === "q", `a pick under another provider is that provider's: ${says()}`)
-  openSettings("agents", WORLDKEEPER)
-  await quiet()
-  triggerOf("模型")?.click()
-  check(
-    (await until(() => rows() === "跟随主笔（m-main）,m-main")) && railed() === "Other",
-    `a role that follows opens on the provider it follows to, got ${railed()}: ${rows()}`,
-  )
-  key("Escape")
-  check(await until(() => !menu()), "Escape closes the menu")
+  check(wrote("polish")?.model?.provider === "q", `a pick under another provider is that provider's: ${says()}`)
   registry.set(providers, [provider])
 
   // a model that is gone, a card's role, and the names in English
-  host.put(NARRATOR, { model: pair("gone-model") })
+  host.put(NARRATOR, running(pair("gone-model"), "narrate"))
   registry.set(agents, host.list())
-  openSettings("agents", NARRATOR)
+  openSettings("agents", NARRATOR, "narrate")
   await quiet()
   check(
     reads("模型") === "gone-model" && triggerOf("模型")?.querySelector(".tag.warn")?.textContent === "已移除",
@@ -747,7 +855,10 @@ const desktop = async () => {
   )
   openSettings("agents", ARBITER)
   await quiet()
-  check(heading() === "裁判" && demands().join() === "结构化输出!", "a card's role says what it needs")
+  check(
+    heading() === "裁判" && demands().join() === "结构化输出!" && reads("模型") === "未选择",
+    `a card's role says what it needs, and runs on nobody else's model: ${reads("模型")}`,
+  )
   const does = () => document.querySelector(".detail-header .text-footnote")?.textContent
   check(does() === arbiter.description, `and what it does, in its card's words alone: ${does()}`)
   await reading()
@@ -755,7 +866,7 @@ const desktop = async () => {
   await closed()
   openSettings("agents", JUDGE)
   await quiet()
-  check(!named("恢复默认"), "as the card made it there is nothing to reset")
+  check(!named("恢复角色配置"), "as the card made it there is nothing to reset")
   await opened("内置工具")
   check(
     words(".agent-steps").join() === "最多 40 步" && !!named("核对公开事实"),
@@ -779,10 +890,11 @@ const desktop = async () => {
 const phone = async () => {
   const at = () => document.querySelector<HTMLElement>(".settings")?.dataset["pane"]
   check(at() === "list" && !document.querySelector(".detail-card")?.getClientRects().length, `the list first: ${at()}`)
-  for (const name of ["主笔", "世界书记", "创作搭档", "杂务", "裁判"]) {
+  const pages = { 主笔: NARRATOR, 世界书记: WORLDKEEPER, 创作搭档: AUTHOR, 杂务: SWEEP, 裁判: ARBITER }
+  for (const [name, id] of Object.entries(pages)) {
     await pressed(rosterRow(name), `row ${name}`)
     check(at() === "detail" && heading() === name, `${name} has the page: ${at()}, ${heading()}`)
-    check(lines().length === LINES.length, `${name} has every line: ${lines().join()}`)
+    check(lines().join() === LINES[id].join(), `${name} has its lines: ${lines().join()}`)
     const box = document.querySelector<HTMLElement>(".agent-scroll")!
     check(
       box.scrollWidth <= box.clientWidth,
@@ -799,7 +911,7 @@ const phone = async () => {
       box.scrollHeight > box.clientHeight || (under > 0 && under <= 17),
       `${name}: which stands at the page's foot: ${under} under it`,
     )
-    paired(name)
+    abreast(name)
     plain(name)
     if (name === "主笔") await steady()
     await pressed(document.querySelector<HTMLElement>(".detail-header .icon"), "way back")
@@ -819,6 +931,9 @@ const phone = async () => {
   chooseLocale("zh-CN")
   await quiet()
   check(at() === "detail" && heading() === "创作搭档", "a link goes straight to the role")
+  await pressed(named(t("agents.models")), "batch key")
+  plain("the models' dialog")
+  await closed()
   await reading()
   plain("the prompt's dialog")
   await closed()

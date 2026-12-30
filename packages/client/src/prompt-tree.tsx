@@ -524,7 +524,7 @@ export const PromptTreePage = () => {
                 <button
                   type="button"
                   class={{ "pt-conn": true, warn: isNone() }}
-                  onClick={() => openSettings("agents", NARRATOR)}
+                  onClick={() => openSettings("agents", NARRATOR, "narrate")}
                 >
                   <Show
                     when={!isNone()}
@@ -628,7 +628,7 @@ export const PromptTreePage = () => {
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
-                    <button type="button" class="btn sm" onClick={() => openSettings("agents", NARRATOR)}>
+                    <button type="button" class="btn sm" onClick={() => openSettings("agents", NARRATOR, "narrate")}>
                       {t("app.chooseModel")}
                     </button>
                   </div>

@@ -94,10 +94,19 @@ registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }) as never)
 registry.set(tabs, readerTabs())
-const host = rolesHost({ [NARRATOR]: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } } })
+/** The narrator's other task, set apart from the narration: nothing here reaches it. */
+const polish = { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") }, effort: "low" } as const
+const host = rolesHost({
+  [NARRATOR]: {
+    works: { narrate: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } }, polish },
+  },
+})
 registry.set(agents, host.list())
 
 const wrote = () => host.puts.at(-1)
+/** The narration as it was last written: the one task this sheet sets. */
+const narration = () => wrote()?.delta.works?.["narrate"]
+const kept = () => JSON.stringify(wrote()?.delta.works?.["polish"]) === JSON.stringify(polish)
 const requests: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -207,14 +216,17 @@ const run = async () => {
   await quiet()
   check(viaAgent.ok, `the narrator's model through the agent bridge: ${viaAgent.error?.message}`)
   const says = () => JSON.stringify(wrote())
-  check(wrote()?.id === NARRATOR && wrote()?.delta.model?.model === "m-narrate", `主笔模型 writes the role: ${says()}`)
+  check(
+    wrote()?.id === NARRATOR && narration()?.model?.model === "m-narrate" && kept(),
+    `叙事模型 writes narrate alone: ${says()}`,
+  )
   await pick(model, "m-main")
-  check(wrote()?.delta.model?.model === "m-main", `a click on 主笔模型 writes it: ${says()}`)
+  check(narration()?.model?.model === "m-main", `a click on 叙事模型 writes it: ${says()}`)
   check(sheet()?.hasAttribute("data-open"), "a pick leaves the sheet open")
   await pick(hat, "Claude 续写")
   check(
-    JSON.stringify(wrote()?.delta.hat) === '"hat-claude"' && wrote()?.delta.model?.model === "m-main",
-    `主笔模板 writes the role's template beside its model: ${says()}`,
+    JSON.stringify(narration()?.hat) === '"hat-claude"' && narration()?.model?.model === "m-main" && kept(),
+    `叙事模板 writes the narration's template beside its model, and the polish keeps its own: ${says()}`,
   )
 
   const narrates = async (policy: StoryRow["policy"]) => {
@@ -231,7 +243,7 @@ const run = async () => {
   await narrates(null)
   check(!triggerOf(hat)?.disabled, "narration back on wakes the template")
   await pick(hat, t("settings.noHat"))
-  check(wrote()?.delta.model?.model === "m-main" && !wrote()?.delta.hat, `无模板 takes it off the role: ${says()}`)
+  check(narration()?.model?.model === "m-main" && !narration()?.hat && kept(), `无模板 takes it off: ${says()}`)
 
   registry.set(agents, rolesHost().list())
   await quiet()

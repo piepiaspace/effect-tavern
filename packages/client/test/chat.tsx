@@ -1,5 +1,6 @@
 // A browser over a real library and a scripted model (test/ui.ts), with two injected transport failures.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
@@ -10,14 +11,14 @@ import { ChatPage } from "../src/chat-reader.tsx"
 import { failure, held, lost, outgoing, reattach, run, running } from "../src/chat-state.ts"
 import { draftSettings, lines, revisions, setLine } from "../src/chat-lines.ts"
 import { calls, listChats, patchChat } from "../src/chat-wire.ts"
-import { AUTHOR, NARRATOR } from "../src/agents.ts"
+import { AUTHOR, withAdditions } from "../src/agents.ts"
 import { putAgent } from "../src/agent-wire.ts"
 import { pickedAtom, section } from "../src/settings-navigation.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { close } from "../src/pages.ts"
-import { personas } from "../src/library.ts"
+import { personas, providers } from "../src/library.ts"
 import { req } from "../src/route.ts"
 import { putPersona } from "../src/wire.ts"
 import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
@@ -328,7 +329,7 @@ runBrowserFixture(async ({ check, post }) => {
   )
   await openChat(id)
   await quiet()
-  await putAgent(AUTHOR, (d) => ({ ...d, userAdditions: "Try another voice" }))
+  await putAgent(AUTHOR, withAdditions("chat", "Try another voice"))
   button(t("chat.runSettings"))!.click()
   await quiet()
   document.querySelector<HTMLButtonElement>(".drawer-foot .primary")!.click()
@@ -537,22 +538,33 @@ runBrowserFixture(async ({ check, post }) => {
   document.querySelector<HTMLButtonElement>(`.side-drawer [aria-label="${t("common.close")}"]`)!.click()
   await until(() => !document.querySelector(".side-drawer"))
   await quiet()
-  // the way to a model is to the role this draft would run on
+  // the way to a model is to where this draft's is picked
   const chosen = async () => {
     const before = registry.get(tabs)
     const go = [...document.querySelectorAll<HTMLButtonElement>(".chat-failure button")].find(
       (b) => b.textContent === t("app.chooseModel"),
     )
     go?.click()
-    const at = registry.get(section) === "agents" && registry.get(pickedAtom).agents
+    const at = registry.get(section)
+    const role = at === "agents" ? registry.get(pickedAtom).agents : undefined
     registry.set(tabs, before)
     await quiet()
-    return at
+    return role ?? at
   }
-  check((await chosen()) === NARRATOR, "a playground draft without a model is sent to the narrator")
+  check((await chosen()) === "providers", "with no model to pick from, the way is to the providers")
+  registry.set(providers, [
+    {
+      id: ProviderId.make("harbor"),
+      name: "Harbor",
+      enabled: true,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: "https://harbor.example/v1" } },
+      models: [{ id: ModelId.make("tide") }],
+    },
+  ])
   footModes()[1].click()
   await quiet()
-  check((await chosen()) === AUTHOR, "an agent draft to its author")
+  check((await chosen()) === AUTHOR, "an agent draft without a model is sent to its author's chat")
   footModes()[0].click()
   await quiet()
   const original = registry.get(tabs).active

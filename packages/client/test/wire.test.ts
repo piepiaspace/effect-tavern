@@ -408,7 +408,7 @@ test("A preview waits for the writes already on their way (an editor left with B
     putHat({ id: HatId.make("h"), name: "Hat" }),
     putPersona(PersonaId.make("p"), (p) => p),
     putPack(PackId.make("k"), (p) => p),
-    putAgent(NARRATOR, withHat(HatId.make("h"))),
+    putAgent(NARRATOR, withHat("narrate", HatId.make("h"))),
     pickStoryPack(StoryId.make(1), null),
   ].map((w) => w.catch(() => {}))
   const preview = fetchPreview({ facet: "hat" })
@@ -417,7 +417,10 @@ test("A preview waits for the writes already on their way (an editor left with B
   for (let i = 0; i < 20; i++) await Promise.resolve()
   assert.equal(order.includes("POST /api/preview"), false)
   assert.equal(held.size, 5)
-  const answer: Record<string, unknown> = { "PATCH /api/stories/1": { story: { id: 1 } } }
+  const answer: Record<string, unknown> = {
+    "PATCH /api/stories/1": { story: { id: 1 } },
+    [`PUT /api/agents/${encodeURIComponent(NARRATOR)}`]: { agents: [], receipts: [] },
+  }
   for (const [path, gate] of held) {
     for (let i = 0; i < 5; i++) await Promise.resolve()
     assert.equal(order.includes("POST /api/preview"), false, `the preview went out before ${path} answered`)
@@ -439,17 +442,20 @@ test("a role's edits go one after another, each on what the last one left; one c
     return host.answer(init?.method ?? "GET", url.replace("/api", ""), init?.body as string)!
   }
   registry.set(agents, host.list())
-  await putAgent(NARRATOR, (d) => d)
-  await putAgent(NARRATOR, withHat(undefined))
+  await putAgent(NARRATOR, (role) => role.delta)
+  await putAgent(NARRATOR, withHat("narrate", undefined))
   assert.deepEqual(sent, [])
   const model = { provider: ProviderId.make("p"), model: ModelId.make("m") }
-  await Promise.all([putAgent(NARRATOR, withHat(HatId.make("h"))), putAgent(NARRATOR, withModel(model))])
+  await Promise.all([
+    putAgent(NARRATOR, withHat("narrate", HatId.make("h"))),
+    putAgent(NARRATOR, withModel("polish", model)),
+  ])
   assert.deepEqual(
     host.puts.map((p) => p.delta),
-    [{ hat: "h" }, { hat: "h", model }],
+    [{ works: { narrate: { hat: "h" } } }, { works: { narrate: { hat: "h" }, polish: { model } } }],
   )
   const keeper = registry.get(agents).find((r) => r.definition.id === WORLDKEEPER)!
-  assert.deepEqual([keeper.model, keeper.modelSource, keeper.hat], [model, NARRATOR, undefined], "a follower moves too")
+  assert.deepEqual(keeper.delta, {}, "no other role moves with it")
   nextStream = undefined
 })
 

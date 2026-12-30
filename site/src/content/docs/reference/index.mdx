@@ -130,9 +130,21 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |
 | `/attach`, `/stop [run]`, `/quit` | Reconnects to a running turn, stops generation (the run named by its `[run …]` line, or whatever runs now) or exits |
 
-## Free chat and MCP
+## Roles and tasks
 
-Run `tavern agent list` to see roles and models, then `tavern agent show builtin:author --work chat` to inspect Tavern Author's settings and chat instructions. The command `tavern agent set <id> '<delta-json>' --rev <revision>` replaces all overrides for the role. Keep unrelated fields in the `delta` returned by `show` and pass the `revision` from the same read.
+Each role does several [tasks](/play/models/#choose-a-model-for-each-task), and each task has settings of its own.
+
+| Command | What it does |
+| --- | --- |
+| `tavern agent list` | Lists every role's tasks and the model each runs on |
+| `tavern agent show <id> [--work <task>]` | Shows a role's settings and instructions, or one task's with `--work` |
+| `tavern agent set <id> [--work <task>] '<json>' [--rev <revision>]` | Replaces a role's settings whole. With `--work`, replaces only that task's model, thinking effort, template and additional instructions |
+| `tavern agent fill --provider <id> --model <id> [role...]` | Gives the model to every task that has none |
+| `tavern agent assign --provider <id> --model <id> [role...]` | Sets the model on every task |
+
+For example, `tavern agent show builtin:author --work chat` shows the settings and instructions of Tavern Author's Chat task. `set` clears any field you leave out, so keep the other settings `show` returned and pass the `revision` from the same read. With no role named, `fill` and `assign` cover them all; add `--work <task>` to change that one task. They change models alone, and write everything or nothing.
+
+## Free chat and MCP
 
 Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. An Agent chat takes only `model` and `window` there; change the rest with `tavern agent set builtin:author`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
 
@@ -153,7 +165,7 @@ Runs one [capability](/reference/capabilities/) alone on the tavern's models, wi
 | `tavern receipts [--chat <id>] [--target <kind/id>]` | Lists the [writes left with a receipt](/reference/capabilities/#writes-and-receipts), newest first, each with its changes |
 | `tavern receipts undo <id>` | Takes that write back out, unless a later edit changed the same place |
 
-`narrate` prints its prose as it is written. Add `--jsonl` for one JSON line per event, or `--json` for the output alone. `--route <stage>` runs every call on that stage's model, and `--provider <id> --model <id>` on a model the tavern lists. A capability run alone writes no prompt cache; `--cadence burst` says its calls come back within minutes, and `--cadence session` turn after turn, as in an app's own conversation.
+`narrate` prints its prose as it is written. Add `--jsonl` for one JSON line per event, or `--json` for the output alone. Calls run on the model of the task they belong to, or with `--provider <id> --model <id>` on a model the tavern lists. A capability run alone writes no prompt cache; `--cadence burst` says its calls come back within minutes, and `--cadence session` turn after turn, as in an app's own conversation.
 
 ## Choose a library
 

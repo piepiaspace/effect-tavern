@@ -23,9 +23,7 @@ import {
 import { SelectTrigger } from "@ui-sdk/solid/select"
 import { ToolbarButton } from "@ui-sdk/solid/toolbar"
 import { createMemo, For, Show } from "solid-js"
-import { followOn, roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
-import { roleOfChat } from "./chat-connection.ts"
 import { modelOptions, pairKey, pairLabel, pairOf } from "./connections.ts"
 import { Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
@@ -33,10 +31,11 @@ import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Attach, Bot, Caret, Check, Model, Next, Plus, Write } from "./icons.tsx"
 import { KeepTail } from "./keep-tail.tsx"
-import { agents, nameTable, providers } from "./library.ts"
+import { nameTable, providers } from "./library.ts"
 import { Menu, type MenuController, type Option } from "./menu.tsx"
 
-const FOLLOW = "follow"
+/** The model menu's row for the author's own. */
+const AUTHORS = "author"
 
 const Ticked = () => (
   <MenuItemIndicator keepMounted class="tick" aria-hidden="true">
@@ -78,16 +77,13 @@ export const ChatTools = (props: {
 }) => {
   const ps = read(providers)
   const names = read(nameTable)
-  const roles = read(agents)
   const agent = () => props.settings.mode === "agent"
   const nameOf = (pair: ChatModelPair | null | undefined) =>
     pairLabel(ps(), pair ?? undefined, names().names) ?? t("settings.unset")
   const activeModel = () => props.settings.model ?? props.inherited.model
+  // Agent may run on the author's own model for its chat; Playground has only the one picked here
   const modelRows = createMemo<Option<string>[]>(() => [
-    {
-      value: FOLLOW,
-      label: followOn(roleOf(roles(), roleOfChat(props.settings)), ps(), names().names, props.inherited.model),
-    },
+    ...(agent() ? [{ value: AUTHORS, label: t("chat.authorModel", { model: nameOf(props.inherited.model) }) }] : []),
     ...modelOptions(ps(), names().names),
   ])
   const effortName = () => {
@@ -139,7 +135,7 @@ export const ChatTools = (props: {
       </Show>
       <Menu
         controller={props.models}
-        value={props.settings.model ? pairKey(props.settings.model) : FOLLOW}
+        value={props.settings.model ? pairKey(props.settings.model) : agent() ? AUTHORS : undefined}
         options={modelRows()}
         home={props.inherited.model?.provider}
         trigger={() => (
@@ -158,7 +154,7 @@ export const ChatTools = (props: {
             <Caret class="caret" aria-hidden="true" />
           </ToolbarButton>
         )}
-        onPick={(v) => props.patch({ model: v === FOLLOW ? null : pairOf(v) })}
+        onPick={(v) => props.patch({ model: v === AUTHORS ? null : pairOf(v) })}
       />
       <Show when={effortName()}>
         {(name) => (

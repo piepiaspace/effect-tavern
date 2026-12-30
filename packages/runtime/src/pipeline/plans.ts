@@ -1,4 +1,5 @@
-import { agentIdOf, loopRefusal, roleForWork, storyForm, type ResolvedAgents, type StoryWork } from "../story-agents.ts"
+import { agentIdOf } from "../agents/index.ts"
+import { loopRefusal, roleForWork, storyForm, type ResolvedAgents, type StoryWork } from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"

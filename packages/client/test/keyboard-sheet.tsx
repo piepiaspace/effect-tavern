@@ -11,7 +11,7 @@ import { NARRATOR } from "../src/agents.ts"
 import { agents, providers } from "../src/library.ts"
 import { Shell } from "../src/shell.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
-import { rolesOn } from "./fixtures.ts"
+import { rolesOn, running } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import type { InputCommand } from "./ui.ts"
 import "../src/app.css"
@@ -64,7 +64,7 @@ runBrowserFixture(async ({ check, post }) => {
     })),
   )
   const model = ModelId.make("harbor-large-preview-of-a-long-name-20261225")
-  registry.set(agents, rolesOn({ [NARRATOR]: { model: { provider: ProviderId.make("harbor"), model } } }))
+  registry.set(agents, rolesOn({ [NARRATOR]: running({ provider: ProviderId.make("harbor"), model }, "narrate") }))
   await quiet()
 
   // A name too long for the foot gives way in its middle: its end and the caret stay, clear of Send.

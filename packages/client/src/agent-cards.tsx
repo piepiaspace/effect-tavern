@@ -1,8 +1,7 @@
-// The small cards of a role's page (agent-settings.tsx), side by side in pairs: each opens a dialog and shows a little of
-// what stands there. One the role has no use for keeps its place, so that every role's page is the same page.
+// The small cards of a role's page (agent-tools.tsx), side by side: each opens a dialog and shows a little of what stands
+// there.
 import type { JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
-import { t } from "./i18n.ts"
 import { Next } from "./icons.tsx"
 
 /** `aside`: how much stands there, beside the way in; nothing where nothing does. */
@@ -16,16 +15,8 @@ export const DrillCard = (props: { label: string; aside?: JSX.Element; onOpen: (
     {props.children}
   </button>
 )
-export const MutedCard = (props: { label: string }) => (
-  <div class="agent-card" data-muted>
-    <span class="agent-card-head">
-      <span class="agent-name">{props.label}</span>
-    </span>
-    <Quiet>{t("agents.unavailable")}</Quiet>
-  </div>
-)
 /** What a card says when it has nothing to show. */
-export const Quiet = (props: { children: JSX.Element }) => <span class="agent-quiet">{props.children}</span>
+const Quiet = (props: { children: JSX.Element }) => <span class="agent-quiet">{props.children}</span>
 
 /** What is on, by name: as many as the card has room for, whole, the count above saying how many there are. */
 export const Held = (props: { list: readonly { readonly id: string; readonly name: string }[]; none: string }) => (

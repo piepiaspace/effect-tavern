@@ -6,25 +6,22 @@ import { createSelectController } from "@ui-sdk/solid/select"
 import { For, Show } from "solid-js"
 import { registry } from "./atom.ts"
 import { chatText } from "./attachment-wire.ts"
-import { roleOf } from "./agents.ts"
 import { read } from "./bridge.ts"
-import { roleOfChat } from "./chat-connection.ts"
 import { box, canWait, dropNext, editBox, recallLast, releaseNext, sendBox, takeNextBack, waiting } from "./chat-box.ts"
 import { cancelReviseLine } from "./chat-lines.ts"
-import { chatSettings } from "./chat-settings.ts"
+import { anyModel, chatSettings, chooseModel, offerModels } from "./chat-settings.ts"
 import { held, line, revision, running, stop } from "./chat-state.ts"
 import { ChatTools } from "./chat-tools.tsx"
 import { ComposerBox, TrayItem } from "./composer-box.tsx"
 import { t } from "./i18n.ts"
 import { Close } from "./icons.tsx"
 import { keepFocus } from "./ime.ts"
-import { agents, providers } from "./library.ts"
+import { providers } from "./library.ts"
 import { type ChatDraft, inputOf } from "./prompt-draft.ts"
 import { PromptMenu } from "./prompt-menu.tsx"
 import { KIND_NAMES, refKey, withoutRef, withRef } from "./prompt-refs.ts"
 import { QuoteKey } from "./quote-key.tsx"
 import { revisedTurn } from "./revision.ts"
-import { openSettings } from "./settings-navigation.ts"
 import { activeOf, conversationOf, tabs } from "./tab-state.ts"
 import { full, quoted, titleOf } from "./text-attachments.ts"
 import { notify } from "./toast.ts"
@@ -48,24 +45,25 @@ export const ChatComposer = (props: {
   const turns = read(line)
   const conversation = read(held)
   const providerList = read(providers)
-  const roles = read(agents)
   const run = read(running)
   const { settings, inherited, patch, locked, pickMode } = chatSettings()
   const files = createFileInputController()
   const models = createSelectController<string>()
+  // after the press that asks for it, or the menu takes that press for one outside it
+  const pickModel = () => void requestAnimationFrame(() => void models.open())
+  offerModels(pickModel)
   const chat = () => conversationOf(activeOf(strip()))
   const going = () => chat() !== null && run()
   const agent = () => settings().mode === "agent"
   const hasLine = () => filled(inputOf(draft()))
   const waits = () => hasLine() && room()
-  const setup = (): "providers" | "agents" | null =>
-    typeof chat() === "number"
-      ? null
-      : providerList().length === 0
-        ? "providers"
-        : roleOf(roles(), roleOfChat(settings()))?.model
-          ? null
-          : "agents"
+  /** What the next line lacks: any model to pick, or one picked. Said beside the box, which sends all the same. */
+  const setup = (): "providers" | "model" | null => {
+    const on = chat()
+    if (typeof on === "number" && conversation()?.id !== on) return null
+    if (settings().model ?? inherited().model) return null
+    return anyModel(providerList()) ? "model" : "providers"
+  }
   const revising = () => {
     const r = revised()
     const h = conversation()
@@ -125,11 +123,7 @@ export const ChatComposer = (props: {
             {(where) => (
               <TrayItem>
                 <div class="strip-line">
-                  <button
-                    type="button"
-                    class="setup"
-                    onClick={() => openSettings(where(), where() === "agents" ? roleOfChat(settings()) : undefined)}
-                  >
+                  <button type="button" class="setup" onClick={chooseModel}>
                     {t(where() === "providers" ? "app.goProviders" : "app.chooseModel")}
                   </button>
                 </div>
@@ -166,7 +160,7 @@ export const ChatComposer = (props: {
               <PromptMenu
                 editor={on()}
                 onRef={(ref) => editBox({ refs: withRef(registry.get(box).refs, ref) })}
-                onModel={() => requestAnimationFrame(() => void models.open())}
+                onModel={pickModel}
               />
             )}
           </Show>

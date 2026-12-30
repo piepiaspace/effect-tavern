@@ -1,25 +1,44 @@
-// The agent roles (#380) as the client reads and edits them: what a role lets the player set, read off its definition so
-// a card's role is drawn as a built-in one is; its changes as pure edits of an `AgentDelta` (wire.ts `putAgent`); how
-// its model answers what it needs; and where a template is worn. The Agent page (agent-settings.tsx), the play sheet,
-// the palette and the Templates page draw and write; this file only answers.
+// The agent roles (#380) as the client reads and edits them. A role does several tasks (its `works`), and each has its
+// own model, effort, template and additions; what the role may read and use is the role's. So a setting is read of a
+// role and a task and written as a pure edit (agent-wire.ts `putAgent`), read off the definition so that a card's role is
+// drawn as a built-in one is. Also here: how a task's model answers what it needs, where a template is worn, and whose
+// task each stage of a turn is. The Agent page (agent-settings.tsx), the play sheet, the palette, the reader's failures
+// and the Templates page draw and write; this file only answers.
 import type { Effort } from "@effect-tavern/provider/src/call.ts"
-import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import type { AgentDelta, ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import {
+  type AgentDelta,
+  agentIdOf,
+  assignModel,
+  capabilitiesFor,
+  editWorks,
+  fillModel,
+  languageWorks,
+  normalizeDelta,
+  type ResolvedAgent,
+  resolveWork,
+  type WorkContract,
+  type WorkDelta,
+} from "@effect-tavern/runtime/src/agents/index.ts"
 import type { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { projectHatForAgent } from "@effect-tavern/runtime/src/hat-projection.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
-import { capOf, type HatConflict, hatConflicts, type HatNote, hatNotes, pairLabel } from "./connections.ts"
+import { capOf, type HatConflict, hatConflicts, type HatNote, hatNotes } from "./connections.ts"
 import { type Key, t } from "./i18n.ts"
 import { cards } from "./library.ts"
-import { pairedModel } from "./pairs.ts"
+import { pairedModel, stalePair } from "./pairs.ts"
 
 export type KnowledgeMode = ResolvedAgent["knowledge"][string]
-type Definition = ResolvedAgent["definition"]
-type Pack = Definition["capabilities"][number]
-export type Feature = Definition["model"]["needs"][number]
+type Pack = ResolvedAgent["definition"]["capabilities"][number]
+export type Feature = NonNullable<NonNullable<WorkContract["demands"]>["needs"]>[number]
+/** A role's task: what a model, an effort, a template and additions are set on. */
+export interface RoleTask {
+  readonly role: ResolvedAgent
+  readonly work: string
+}
 
 export const NARRATOR = "builtin:narrator"
 export const WORLDKEEPER = "builtin:worldkeeper"
@@ -32,7 +51,7 @@ export const BUILTIN: Record<string, { readonly name: Key; readonly about: Key }
   [AUTHOR]: { name: "agents.author", about: "agents.authorAbout" },
   [SWEEP]: { name: "agents.sweep", about: "agents.sweepAbout" },
 }
-/** A role's packs, its work and the pages it may carry, as the player reads them; one a card names is said as it is. */
+/** A role's packs, its tasks and the pages it may carry, as the player reads them; one a card names is said as it is. */
 export const PACKS: Record<string, Key> = {
   narrate: "agents.pack.narrate",
   recall: "agents.pack.recall",
@@ -86,24 +105,20 @@ export const cardOf = (r: ResolvedAgent): string | undefined => {
   return cards().find((c) => c.id === card)?.title || card
 }
 /** A role named where nothing beside it says whose it is: two cards may each bring an Arbiter. */
-export const roleLabel = (r: ResolvedAgent): string => [roleName(r), cardOf(r)].filter(Boolean).join(" · ")
-/** The role whose model this one runs on while it has none of its own; none for the one the rest follow. */
-export const followed = (roles: readonly ResolvedAgent[], r: ResolvedAgent) => roleOf(roles, r.definition.follows)
-/** The model left to a role, as a menu says it: the role and what it runs on. */
-export const followOn = (
-  role: ResolvedAgent | undefined,
-  providers: readonly Provider[],
-  names: Names,
-  pair: Pair | null | undefined = role?.model,
-): string => {
-  const model = pairLabel(providers, pair ?? undefined, names) ?? t("settings.unset")
-  return role ? t("agents.followOn", { role: roleName(role), model }) : model
-}
+const roleLabel = (r: ResolvedAgent): string => [roleName(r), cardOf(r)].filter(Boolean).join(" · ")
+/** One of these tables' names for an id; an id it lacks is said as it is. */
+export const known = (table: Record<string, Key>, id: string) => (Object.hasOwn(table, id) ? t(table[id]) : id)
+export const workName = (work: string): string => known(WORKS, work)
+/** The tasks of a role a language model does; one asked of the decision model has nothing to set. */
+export const worksOf = (r: ResolvedAgent): readonly string[] => languageWorks(r.definition)
+/** A task named where nothing beside it says whose it is; a role of one task is its own name. */
+export const taskLabel = ({ role, work }: RoleTask): string =>
+  worksOf(role).length > 1 ? `${roleLabel(role)} · ${workName(work)}` : roleLabel(role)
+/** What the player set on a task; nothing for a role or a task there is not. */
+export const settingsOf = (role: ResolvedAgent | undefined, work: string): WorkDelta =>
+  role && Object.hasOwn(role.definition.works, work) ? resolveWork(role, work).settings : {}
 
 // ───────── What a role lets the player set ─────────
-const holds = (p: Pack, kind: Pack["capabilities"][number]["kind"]) => p.capabilities.some((c) => c.kind === kind)
-const packWith = (r: ResolvedAgent, kind: Pack["capabilities"][number]["kind"]) =>
-  r.definition.capabilities.find((p) => holds(p, kind))
 /** The packs the player may turn on or off; required packs stay always on. */
 export const optionalPacks = (r: ResolvedAgent): readonly Pack[] =>
   r.definition.capabilities.filter((p) => p.enabled !== "required")
@@ -123,128 +138,162 @@ export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
   )
   return steps.length ? Math.max(...steps) : undefined
 }
-const tells = (r: ResolvedAgent, kind: "hat" | "additions") =>
-  Object.values(r.definition.works).some((w) => w.prompt.parts.some((p) => p.kind === kind))
-/** Which settings a role has. One it has no use for keeps its line on the role's page, with nothing to set. */
-export const facesOf = (r: ResolvedAgent) => ({
-  hat: tells(r, "hat"),
-  additions: tells(r, "additions"),
-  external: !!packWith(r, "external"),
-})
+/** Whether servers' tools can be given to a role. */
+export const takesExternal = (r: ResolvedAgent): boolean =>
+  r.definition.capabilities.some((p) => p.capabilities.some((c) => c.kind === "external"))
+/** Whether a task has a place in its prompt for a template, or for what the player adds. */
+export const facesOf = ({ role, work }: RoleTask) => {
+  const { parts } = resolveWork(role, work).contract.prompt
+  return { hat: parts.some((p) => p.kind === "hat"), additions: parts.some((p) => p.kind === "additions") }
+}
 
-/** The work a role does that is told anything, in its definition's order; one asked of the decision model is not. */
-export const worksOf = (r: ResolvedAgent): readonly string[] =>
-  Object.entries(r.definition.works).flatMap(([id, w]) => (w.prompt.parts.length ? [id] : []))
-
-// ───────── What its model answers ─────────
-/** Whether a work runs as a loop: it may, and a pack it reads with is on. */
-const explores = (r: ResolvedAgent, w: Definition["works"][string]): boolean =>
-  "exploration" in w.completion &&
-  !!w.completion.exploration &&
-  r.definition.capabilities.some((p) => w.packs.includes(p.id) && packOn(r, p))
+// ───────── What a task's model answers ─────────
+/** Whether a task runs as a loop: it may, and something it reads with is on. */
+const loops = ({ role, work }: RoleTask): boolean => {
+  const { contract } = resolveWork(role, work)
+  const { completion } = contract
+  return "exploration" in completion && !!completion.exploration && capabilitiesFor(role, contract).size > 0
+}
 export interface Demand {
   readonly feature: Feature
   readonly needed: boolean
-  /** Undefined: the role runs on no model the providers list. */
+  /** Undefined: the task runs on no model the providers list. */
   readonly met: boolean | undefined
 }
-/** Each feature a role needs or prefers, against the model it runs on. Its own reading of `structured`: a model held to
+/** Each feature a task needs or prefers, against the model it runs on. Its own reading of `structured`: a model held to
  *  the schema by its wire or by a tool answers it, plain JSON does not. */
-export const demandsOf = (providers: readonly Provider[], r: ResolvedAgent): Demand[] => {
-  const on = pairedModel(providers, r.model)
+export const demandsOf = (providers: readonly Provider[], task: RoleTask): Demand[] => {
+  const { contract, settings } = resolveWork(task.role, task.work)
+  const on = pairedModel(providers, settings.model)
   const met = (feature: Feature) =>
     on && (feature === "structured" ? capOf(on.p, on.m, "structured") !== "json" : capOf(on.p, on.m, feature))
-  const { model, works, capabilities } = r.definition
-  const asked = Object.values(works).map((w) => w.demands)
-  // prose that looks things up as it is written needs tool calls; any other work is then answered in one request
-  const writes = Object.values(works).some((w) => w.completion.kind === "prose" && explores(r, w))
-  const needs = new Set<Feature>([
-    ...model.needs,
-    ...(writes ? (["tools"] as const) : []),
-    ...asked.flatMap((d) => d?.needs ?? []),
-  ])
-  const probes = capabilities.some((p) => p.enabled === "optional" && packOn(r, p))
-  const wants: Feature[] = [...(probes ? (["tools"] as const) : []), ...model.prefers]
-  const prefers = new Set([...wants, ...asked.flatMap((d) => d?.prefers ?? [])].filter((f) => !needs.has(f)))
+  // prose that looks things up as it is written needs tool calls; any other task is then answered in one request
+  const looks = loops(task) ? (["tools"] as const) : []
+  const prose = contract.completion.kind === "prose"
+  const needs = new Set<Feature>([...(contract.demands?.needs ?? []), ...(prose ? looks : [])])
+  const prefers = new Set<Feature>([...looks, ...(contract.demands?.prefers ?? [])].filter((f) => !needs.has(f)))
   return [
     ...[...needs].map((feature) => ({ feature, needed: true, met: met(feature) })),
     ...[...prefers].map((feature) => ({ feature, needed: false, met: met(feature) })),
   ]
 }
+/** Whether a task cannot run as it is set: its model gone or short of what it needs, or its template refused there. A
+ *  task with no model is not at fault; it is not set up (`modelsOf`). */
+export const isFaulty = (providers: readonly Provider[], hats: readonly Hat[], task: RoleTask): boolean =>
+  !!stalePair(providers, settingsOf(task.role, task.work).model) ||
+  demandsOf(providers, task).some((d) => d.needed && d.met === false) ||
+  taskConflicts(providers, hats, task).length > 0
+/** The models a role's tasks run on: each once, and how many tasks have none. */
+export const modelsOf = (role: ResolvedAgent): { readonly models: readonly Pair[]; readonly unset: number } => {
+  const each = worksOf(role).map((work) => settingsOf(role, work).model)
+  const set = each.filter((m) => m !== undefined)
+  return {
+    models: set.filter((m, i) => set.findIndex((x) => sameValue(x, m)) === i),
+    unset: each.length - set.length,
+  }
+}
 
 // ───────── Edits ─────────
-type Edit = (d: AgentDelta) => AgentDelta
-/** A field set, or taken out when it says nothing. */
+/** A role's settings as an edit leaves them. */
+export type Edit = (role: ResolvedAgent) => AgentDelta
 const set =
-  <K extends keyof AgentDelta>(key: K, value: AgentDelta[K] | undefined): Edit =>
-  (d) => {
-    const { [key]: _, ...rest } = d
-    return value === undefined ? (key in d ? rest : d) : { ...rest, [key]: value }
-  }
-const filled = <T extends object>(o: T): T | undefined => (Object.keys(o).length ? o : undefined)
+  <K extends keyof WorkDelta>(work: string, key: K, value: WorkDelta[K] | undefined): Edit =>
+  (role) =>
+    // an undefined setting leaves no key behind (delta.ts `normalizeDelta`)
+    editWorks(role, (settings) => ({ ...settings, [key]: value }), [work])
 
-/** Its own model, or (undefined) back to the one it follows. */
-export const withModel = (pair: Pair | undefined) => set("model", pair)
-export const withHat = (id: HatId | undefined) => set("hat", id)
-export const withEffort = (effort: Effort | undefined) => set("effort", effort)
+/** A task's own model, or (undefined) none. */
+export const withModel = (work: string, pair: Pair | undefined) => set(work, "model", pair)
+export const withHat = (work: string, id: HatId | undefined) => set(work, "hat", id)
+export const withEffort = (work: string, effort: Effort | undefined) => set(work, "effort", effort)
+/** What the player adds to a task's instructions; blank adds nothing. */
+export const withAdditions = (work: string, text: string) => set(work, "userAdditions", text.trim() ? text : undefined)
 export const withPack =
   (pack: Pack, on: boolean): Edit =>
-  (d) => {
-    const { [pack.id]: _, ...rest } = d.packs ?? {}
-    return set("packs", filled(on === (pack.enabled !== "optional") ? rest : { ...rest, [pack.id]: on }))(d)
+  ({ delta }) => {
+    const { [pack.id]: _, ...rest } = delta.packs ?? {}
+    return normalizeDelta({
+      ...delta,
+      packs: on === (pack.enabled !== "optional") ? rest : { ...rest, [pack.id]: on },
+    })
   }
 export const withKnowledge =
-  (r: ResolvedAgent, id: string, mode: KnowledgeMode): Edit =>
-  (d) => {
-    const { [id]: _, ...rest } = d.knowledge ?? {}
-    const own = r.definition.knowledge.find((k) => k.id === id)?.defaultMode
-    return set("knowledge", filled(mode === own ? rest : { ...rest, [id]: mode }))(d)
+  (id: string, mode: KnowledgeMode): Edit =>
+  ({ definition, delta }) => {
+    const { [id]: _, ...rest } = delta.knowledge ?? {}
+    const own = definition.knowledge.find((k) => k.id === id)?.defaultMode
+    return normalizeDelta({ ...delta, knowledge: mode === own ? rest : { ...rest, [id]: mode } })
   }
-/** What the player adds to a role's instructions; blank adds nothing. */
-export const withAdditions = (text: string) => set("userAdditions", text.trim() ? text : undefined)
 /** Tools of one server granted or taken back; a server left with none leaves the list. */
 export const withGrant =
   (serverId: ExternalMcpId, tools: readonly string[], on: boolean): Edit =>
-  (d) => {
-    const all = d.externalMcp ?? []
+  ({ delta }) => {
+    const all = delta.externalMcp ?? []
     const kept = (all.find((m) => m.serverId === serverId)?.tools ?? []).filter((x) => !tools.includes(x))
     const next = on ? [...kept, ...tools] : kept
     const rest = all.filter((m) => m.serverId !== serverId)
-    const list = next.length ? [...rest, { serverId, tools: next }] : rest
-    return set("externalMcp", list.length ? list : undefined)(d)
+    return normalizeDelta({ ...delta, externalMcp: next.length ? [...rest, { serverId, tools: next }] : rest })
   }
-/** Everything the player changed but the model it runs on. */
-export const reset: Edit = (d) => (d.model ? { model: d.model } : {})
-/** Whether a control of the role stands off its default: a change that says what the default says is none. */
-export const isChanged = (r: ResolvedAgent): boolean =>
-  !!(r.hat || r.effort || r.userAdditions?.trim() || r.externalMcp.length) ||
-  optionalPacks(r).some((p) => packOn(r, p) !== (p.enabled !== "optional")) ||
-  r.definition.knowledge.some((k) => r.knowledge[k.id] !== k.defaultMode)
-
-// ───────── Templates on roles ─────────
-const proseOf = (r: ResolvedAgent) => Object.values(r.definition.works).find((w) => w.completion.kind === "prose")
-/** The template as the role's prose sends it: written between tool calls, without its delivery and its ending prefill. */
-const narrated = (r: ResolvedAgent, hat: Hat): Hat => {
-  const prose = proseOf(r)
-  return (prose && explores(r, prose) && projectHatForAgent(hat).hat) || hat
+const modelOnly = ({ model }: WorkDelta): WorkDelta => (model ? { model } : {})
+/** Everything the player changed on a task but the model it runs on. */
+export const resetWork =
+  (work: string): Edit =>
+  (role) =>
+    editWorks(role, modelOnly, [work])
+/** Everything the player changed on a role, all its tasks, but the models they run on. */
+export const resetRole: Edit = (role) => {
+  const { works } = editWorks(role, modelOnly)
+  return works ? { works } : {}
 }
-/** The roles that wear a template at all, and those wearing this one. */
-export const hatRoles = (roles: readonly ResolvedAgent[]) => roles.filter((r) => facesOf(r).hat)
-export const wearing = (roles: readonly ResolvedAgent[], hatId: string) => roles.filter((r) => r.hat === hatId)
-/** What a role's template meets on the model it runs on. */
-export const roleConflicts = (
+/** One model over many tasks: to those that have none, or to every one. A plain write that nothing remembers. */
+export type ModelVerb = "fill" | "assign"
+export const withModels = (verb: ModelVerb, pair: Pair): Edit => {
+  const write = (verb === "fill" ? fillModel : assignModel)(pair)
+  return (role) => editWorks(role, write)
+}
+/** How many of the roles' tasks the verb would change. */
+export const reachOf = (roles: readonly ResolvedAgent[], verb: ModelVerb, pair: Pair | undefined): number =>
+  roles
+    .flatMap((role) => worksOf(role).map((work) => settingsOf(role, work).model))
+    .filter((model) => !model || (verb === "assign" && !!pair && !sameValue(model, pair))).length
+
+/** Whether a control of a task stands off its default. */
+export const isWorkChanged = ({ role, work }: RoleTask): boolean => {
+  const { hat, effort, userAdditions } = settingsOf(role, work)
+  return !!(hat || effort || userAdditions?.trim())
+}
+/** Whether any control of the role does: a change that says what the default says is none. */
+export const isChanged = (role: ResolvedAgent): boolean =>
+  worksOf(role).some((work) => isWorkChanged({ role, work })) ||
+  role.externalMcp.length > 0 ||
+  optionalPacks(role).some((p) => packOn(role, p) !== (p.enabled !== "optional")) ||
+  role.definition.knowledge.some((k) => role.knowledge[k.id] !== k.defaultMode)
+
+// ───────── Templates on tasks ─────────
+/** The template as the task sends it: in a loop, without its delivery and its ending prefill. */
+const sent = (task: RoleTask, hat: Hat): Hat => (loops(task) && projectHatForAgent(hat).hat) || hat
+/** Every task that wears a template at all, and those wearing this one. */
+export const hatTasks = (roles: readonly ResolvedAgent[]): readonly RoleTask[] =>
+  roles.flatMap((role) =>
+    worksOf(role)
+      .map((work) => ({ role, work }))
+      .filter((task) => facesOf(task).hat),
+  )
+export const wearing = (roles: readonly ResolvedAgent[], hatId: string): readonly RoleTask[] =>
+  hatTasks(roles).filter(({ role, work }) => settingsOf(role, work).hat === hatId)
+/** What a task's template meets on the model it runs on, in the part of it the task sends. */
+export const taskConflicts = (
   providers: readonly Provider[],
   hats: readonly Hat[],
-  r: ResolvedAgent,
-): HatConflict[] => {
-  const hat = hats.find((h) => h.id === r.hat)
+  task: RoleTask,
+): readonly HatConflict[] => {
+  const { contract, settings } = resolveWork(task.role, task.work)
+  const hat = hats.find((h) => h.id === settings.hat)
   if (!hat) return []
-  const review = hatConflicts(providers, [hat], r.model, hat.id, "review")
-  if (!proseOf(r)) return review
-  // the narrator sends both parts: its narration's own, and the revision's
-  return [...new Set([...hatConflicts(providers, [narrated(r, hat)], r.model, hat.id), ...review])]
+  const narrates = contract.prompt.parts.some((p) => p.kind === "hat" && p.slot !== "review.head")
+  return hatConflicts(providers, [sent(task, hat)], settings.model, hat.id, narrates ? "narrate" : "review")
 }
-/** A template's conflicts while it is edited: its own, and those on every role wearing it. */
+/** A template's conflicts while it is edited: its own, and those on every task wearing it. */
 export const templateConflicts = (
   providers: readonly Provider[],
   roles: readonly ResolvedAgent[],
@@ -252,15 +301,45 @@ export const templateConflicts = (
 ): HatConflict[] => [
   ...new Set([
     ...hatConflicts([], [hat], undefined, hat.id),
-    ...wearing(roles, hat.id).flatMap((r) => roleConflicts(providers, [hat], r)),
+    ...wearing(roles, hat.id).flatMap((task) => taskConflicts(providers, [hat], task)),
   ]),
 ]
-/** What a template does on the narrator's model, worn there. */
+/** What a template does on the narration's model, worn there. */
 export const notesOn = (
   providers: readonly Provider[],
   roles: readonly ResolvedAgent[],
   hat: Hat | undefined,
 ): HatNote[] => {
-  const narrator = roleOf(roles, NARRATOR)
-  return hat && narrator ? hatNotes(providers, [narrated(narrator, hat)], narrator.model, hat.id) : []
+  const role = roleOf(roles, NARRATOR)
+  if (!hat || !role) return []
+  const task = { role, work: "narrate" }
+  return hatNotes(providers, [sent(task, hat)], settingsOf(role, task.work).model, hat.id)
+}
+
+// ───────── Whose task a stage of a turn is ─────────
+/** Where a task's settings are: what a link to them carries. */
+export interface TaskRef {
+  readonly agent: string
+  readonly work: string
+}
+const STAGE_TASKS = {
+  narrate: { agent: NARRATOR, work: "narrate" },
+  passage: { agent: NARRATOR, work: "narrate" },
+  polish: { agent: NARRATOR, work: "polish" },
+  lookup: { agent: WORLDKEEPER, work: "lookup" },
+  record: { agent: WORLDKEEPER, work: "record" },
+  theater: { agent: WORLDKEEPER, work: "product" },
+  dream: { agent: WORLDKEEPER, work: "dream" },
+  offstage: { agent: SWEEP, work: "motifs" },
+} as const satisfies Record<string, TaskRef>
+/** The built-in task that does a stage. */
+export const stageTask = (stage: string | undefined): TaskRef =>
+  STAGE_TASKS[stage && Object.hasOwn(STAGE_TASKS, stage) ? (stage as keyof typeof STAGE_TASKS) : "narrate"]
+/** The task that writes a theater: its card's companion when it names one, else the built-in one. */
+export const theaterTask = (theater: { readonly agentRef?: string }, cardId: string | undefined): TaskRef =>
+  theater.agentRef ? { agent: agentIdOf(theater.agentRef, cardId), work: "product" } : STAGE_TASKS.theater
+/** Whether a task has no model to run on. False while the roles are not read yet, and for one there is not. */
+export const lacksModel = (roles: readonly ResolvedAgent[], { agent, work }: TaskRef): boolean => {
+  const role = roleOf(roles, agent)
+  return !!role && worksOf(role).includes(work) && !settingsOf(role, work).model
 }

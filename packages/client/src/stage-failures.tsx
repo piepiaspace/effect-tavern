@@ -4,8 +4,9 @@ import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Failure, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-import { NARRATOR } from "./agents.ts"
+import { lacksModel, stageTask, type TaskRef, theaterTask } from "./agents.ts"
 import { read } from "./bridge.ts"
+import { storyCard } from "./card-view.ts"
 import { failureBrief, failureText } from "./failure.ts"
 import type { Call } from "./inspect.ts"
 import { t } from "./i18n.ts"
@@ -13,19 +14,23 @@ import { Warning } from "./icons.tsx"
 import { childrenByParent } from "./reading-line.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
-import { isSettlingNode, stageNames, working } from "./turn-state.ts"
+import { isSettlingNode, log, stageNames, working } from "./turn-state.ts"
 import { AnalyzeKey } from "./chat-fault.tsx"
 import { analyze } from "./chat-pages.ts"
-import { stories } from "./library.ts"
+import { agents, stories } from "./library.ts"
 import { notify } from "./toast.ts"
 import { registry } from "./atom.ts"
 import { req } from "./route.ts"
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 
-/** The button into the setting a failure's next step is in; with no model anywhere, it is the one every role follows. */
-const Go = (props: { to: "agents" | "providers" }) => (
-  <button type="button" class="go" onClick={() => openSettings(props.to, props.to === "agents" ? NARRATOR : undefined)}>
-    {t(props.to === "agents" ? "app.chooseModel" : "app.goProviders")}
+/** The button into the setting a failure's next step is in: the task with no model, else the providers. */
+const Go = (props: { task?: TaskRef }) => (
+  <button
+    type="button"
+    class="go"
+    onClick={() => (props.task ? openSettings("agents", props.task.agent, props.task.work) : openSettings("providers"))}
+  >
+    {t(props.task ? "app.chooseModel" : "app.goProviders")}
   </button>
 )
 /** The way to have a story's failed node looked into. */
@@ -37,7 +42,8 @@ export const Analyze = (props: { node: NodeId }) => (
     }}
   />
 )
-export const Failed = (props: { error: Failure }) => (
+/** `task`: whose work it was, where the failure does not say itself. */
+export const Failed = (props: { error: Failure; task?: TaskRef }) => (
   <Switch
     fallback={
       <span class="failure-raw" data-selectable>
@@ -46,15 +52,29 @@ export const Failed = (props: { error: Failure }) => (
     }
   >
     <Match when={props.error.code === "no-model"}>
-      <Go to="agents" />
+      <Go
+        task={
+          props.error.agent && props.error.work
+            ? { agent: props.error.agent, work: props.error.work }
+            : (props.task ?? stageTask(props.error.phase))
+        }
+      />
     </Match>
     <Match when={props.error.code !== undefined && Object.hasOwn(connectionCodes, props.error.code)}>
-      <Go to="providers" />
+      <Go />
     </Match>
   </Switch>
 )
 
 type Stage = Phase | "theater" | "passage"
+/** Whose task a node's stage is. Theaters may each have a role of their own: of those that failed, one that still has no
+ *  model. */
+const taskOf = (node: Node | undefined, stage: Stage): TaskRef => {
+  const card = storyCard.current
+  const failed: readonly string[] = (stage === "theater" && node?.stages?.theater?.failedProducts) || []
+  const tasks = (card?.layer.theaters ?? []).filter((p) => failed.includes(p.id)).map((p) => theaterTask(p, card?.id))
+  return tasks.find((task) => lacksModel(agents(), task)) ?? tasks[0] ?? stageTask(stage)
+}
 /** Whether `call` is the stage's: a theater's calls run in record's phase and name their product, a passage narrates. */
 const callOf = (stage: Stage, c: Call): boolean => {
   if (stage === "theater") return c.phase === "record" && c.product !== undefined
@@ -96,7 +116,12 @@ const Upstream = (props: { node: NodeId; stage: Stage }) => {
 export const StageFailure = (props: { code: string | undefined; node: NodeId; stage: Stage }) => (
   <Show
     when={props.code === "upstream"}
-    fallback={<Failed error={{ code: props.code ?? "internal", message: t("app.stageInternalFailure") }} />}
+    fallback={
+      <Failed
+        error={{ code: props.code ?? "internal", message: t("app.stageInternalFailure") }}
+        task={taskOf(log().nodes.get(props.node), props.stage)}
+      />
+    }
   >
     <Upstream node={props.node} stage={props.stage} />
   </Show>
@@ -114,8 +139,11 @@ export const CallFault = (props: { call: Call; node: NodeId }) => (
   </Show>
 )
 
-const postStages = ["polish", "record", "theater", "passage"] as const
-const stageLabel = (stage: (typeof postStages)[number]) =>
+/** The stages that fail on a node whose prose stands, in the order they run. A lookup that failed left the turn to go on
+ *  without it, so it is neither retried nor skipped: it is said at the head alone, before the next line. */
+const settled = ["lookup", "polish", "record", "theater", "passage"] as const
+const atHead: ReadonlySet<string> = new Set(["lookup", "passage"])
+const stageLabel = (stage: (typeof settled)[number]) =>
   t(stage === "theater" ? "readings.aside" : stage === "passage" ? "readings.passage" : stageNames[stage])
 
 /** Its prose failed, or was stopped before any came: it narrates again in place while nothing follows it. */
@@ -155,12 +183,14 @@ export const Settlement = (props: { node: Node }) => {
           </div>
         </aside>
       </Show>
-      <For each={postStages}>
+      <For each={settled}>
         {(stage) => (
           <Show
             when={
               props.node.stages?.[stage]?.status === "failed" &&
-              (stage !== "passage" || !byParent().get(props.node.id)?.length)
+              (!atHead.has(stage) || !byParent().get(props.node.id)?.length) &&
+              // a turn that looks up again as it narrates again says so once
+              (stage !== "lookup" || !narratesAgain(props.node))
             }
           >
             <aside class="settlement">
@@ -173,24 +203,30 @@ export const Settlement = (props: { node: Node }) => {
               </div>
               <div class="btns">
                 <Analyze node={props.node.id} />
-                <button
-                  type="button"
-                  class="btn sm"
-                  disabled={busy()}
-                  aria-label={t("readings.retryStage", { stage: stageLabel(stage) })}
-                  onClick={() => turn.runStage(props.node.id, stage)}
-                >
-                  {t("common.retry")}
-                </button>
-                <button
-                  type="button"
-                  class="btn sm"
-                  disabled={busy()}
-                  aria-label={t("readings.skipStage", { stage: stageLabel(stage) })}
-                  onClick={() => turn.skipStage(props.node.id, stage)}
-                >
-                  {t("readings.skip")}
-                </button>
+                <Show when={stage !== "lookup" && stage}>
+                  {(post) => (
+                    <>
+                      <button
+                        type="button"
+                        class="btn sm"
+                        disabled={busy()}
+                        aria-label={t("readings.retryStage", { stage: stageLabel(stage) })}
+                        onClick={() => turn.runStage(props.node.id, post())}
+                      >
+                        {t("common.retry")}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn sm"
+                        disabled={busy()}
+                        aria-label={t("readings.skipStage", { stage: stageLabel(stage) })}
+                        onClick={() => turn.skipStage(props.node.id, post())}
+                      >
+                        {t("readings.skip")}
+                      </button>
+                    </>
+                  )}
+                </Show>
               </div>
             </aside>
           </Show>

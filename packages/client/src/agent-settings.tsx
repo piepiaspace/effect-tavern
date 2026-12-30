@@ -1,23 +1,39 @@
 // The settings page's Agent section (#380): the roles in a list, and beside it either the built-in ones as posters or the
-// one picked, on a page every role shares: what it runs on, its tools, and what it is told. A line shows the value in
-// force and writes the role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a
-// dialog from one of a pair of cards, and what a role has no use for stays, muted. A phone goes from the list to a role
-// and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
+// one picked, on a page every role shares. A role does several tasks, and the page shows one of them, picked at its top:
+// what it runs on and what it is told (agent-runs.tsx, agent-prompt.tsx) are that task's; what the role may read and use
+// (agent-tools.tsx) stands under them, the same whichever is shown. A line shows the value in force and writes the
+// role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a dialog. A phone goes from
+// the list to a role and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createMemo, For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
+import { RoleModels } from "./agent-models.tsx"
 import { AgentOverview } from "./agent-overview.tsx"
 import { AgentPrompt } from "./agent-prompt.tsx"
 import { AgentRuns } from "./agent-runs.tsx"
 import { AgentTools } from "./agent-tools.tsx"
 import { saveRole } from "./agent-wire.ts"
-import { cardOf, demandsOf, isBuiltin, isChanged, reset, roleAbout, roleConflicts, roleName, roleOf } from "./agents.ts"
+import {
+  cardOf,
+  isBuiltin,
+  isChanged,
+  isFaulty,
+  isWorkChanged,
+  resetRole,
+  resetWork,
+  roleAbout,
+  roleName,
+  roleOf,
+  settingsOf,
+  workName,
+  worksOf,
+} from "./agents.ts"
 import { read } from "./bridge.ts"
-import { ask, blurField, type Pane, ToList } from "./controls.tsx"
+import { ask, blurField, dialogHandle, Menu, type Pane, Segment, ToList } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Restore, Stack, Warning } from "./icons.tsx"
+import { Model, Restore, Stack, Warning } from "./icons.tsx"
 import { agents, hats, providers } from "./library.ts"
-import { stalePair } from "./pairs.ts"
+import { pickTask, taskAtom } from "./settings-navigation.ts"
 import { Tip } from "./tooltip.tsx"
 
 export const Agents = (props: Pane) => {
@@ -79,10 +95,7 @@ const Roster = (props: {
     <For each={props.roles} keyed={(r) => r.definition.id}>
       {(role) => {
         const id = () => role().definition.id
-        const faulty = () =>
-          !!stalePair(list(), role().model) ||
-          demandsOf(list(), role()).some((d) => d.needed && d.met === false) ||
-          roleConflicts(list(), hatList(), role()).length > 0
+        const faulty = () => worksOf(role()).some((work) => isFaulty(list(), hatList(), { role: role(), work }))
         return (
           <button
             type="button"
@@ -106,9 +119,17 @@ const Roster = (props: {
 
 const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
   const id = () => props.role.definition.id
+  const works = () => worksOf(props.role)
+  const shown = read(taskAtom)
+  const work = () => works().find((w) => w === shown()[id()]) ?? works()[0]
+  const batch = dialogHandle()
   const restore = () => {
     const at = id()
-    ask(t("agents.confirmReset", { name: roleName(props.role) }), () => void saveRole(at, reset), "agents.reset")
+    ask(
+      t("agents.confirmResetRole", { name: roleName(props.role) }),
+      () => void saveRole(at, resetRole),
+      "agents.resetRole",
+    )
   }
   return (
     <>
@@ -120,8 +141,13 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
         </div>
         <span class="spacer" />
         <Show when={isChanged(props.role)}>
-          <Tip class="icon sm" label={t("agents.reset")} onClick={restore}>
+          <Tip class="icon sm" label={t("agents.resetRole")} onClick={restore}>
             <Restore />
+          </Tip>
+        </Show>
+        <Show when={works().length > 1}>
+          <Tip class="icon sm" label={t("agents.models")} onClick={() => void batch.open()}>
+            <Model />
           </Tip>
         </Show>
         {/* the role's print closes the head: the title alone stands on the page's line (test/reach.ts) */}
@@ -134,11 +160,71 @@ const Detail = (props: { role: ResolvedAgent; onBack: () => void }) => {
           <span class="agent-print agent-plate">
             <AgentCrest id={id()} />
           </span>
-          <AgentRuns role={props.role} />
+          <Show when={works().length > 1}>
+            <Task role={props.role} work={work()} />
+          </Show>
+          <AgentRuns role={props.role} work={work()} />
+          <AgentPrompt role={props.role} work={work()} />
           <AgentTools role={props.role} />
-          <AgentPrompt role={props.role} />
         </div>
       </div>
+      <RoleModels roles={[props.role]} controller={batch} />
     </>
+  )
+}
+
+/** Which task the page shows: two stand side by side, more are in a menu. One that cannot run as it is set is marked. */
+const Task = (props: { role: ResolvedAgent; work: string }) => {
+  const list = read(providers)
+  const hatList = read(hats)
+  const id = () => props.role.definition.id
+  const options = createMemo(() =>
+    worksOf(props.role).map((work) => {
+      const state = !settingsOf(props.role, work).model
+        ? t("settings.unset")
+        : isFaulty(list(), hatList(), { role: props.role, work })
+          ? t("agents.faulty")
+          : undefined
+      return { value: work, label: workName(work), state }
+    }),
+  )
+  const pick = (work: string) => (blurField(), pickTask(id(), work))
+  const restore = () => {
+    const [at, work] = [id(), props.work]
+    ask(
+      t("agents.confirmResetTask", { name: roleName(props.role), work: workName(work) }),
+      () => void saveRole(at, resetWork(work)),
+      "agents.resetTask",
+    )
+  }
+  return (
+    <div class="agent-task">
+      <Show
+        when={options().length > 2}
+        fallback={
+          <Segment
+            label={t("agents.work")}
+            value={props.work}
+            options={options().map(({ state, ...o }) => ({ ...o, dot: !!state, ...(state && { tip: state }) }))}
+            onPick={pick}
+          />
+        }
+      >
+        <Menu
+          label={t("agents.work")}
+          value={props.work}
+          options={options().map(({ state, ...o }) => ({
+            ...o,
+            ...(state && o.value !== props.work && { detail: state }),
+          }))}
+          onPick={pick}
+        />
+      </Show>
+      <Show when={isWorkChanged(props)}>
+        <Tip class="icon sm" label={t("agents.resetTask")} onClick={restore}>
+          <Restore />
+        </Tip>
+      </Show>
+    </div>
   )
 }

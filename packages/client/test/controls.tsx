@@ -63,8 +63,10 @@ import { AppTooltip, Tip } from "../src/tooltip.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
 import { cards, locals, personas, providers, secrets, stories } from "../src/library.ts"
 import { composition, updateComposition } from "../src/composition.ts"
+import { WORLDKEEPER } from "../src/agents.ts"
+import { pickedAtom, section as settingsSection, stepOut, taskAtom } from "../src/settings-navigation.ts"
 import { tabs, page } from "../src/tab-state.ts"
-import { log, stage } from "../src/turn-state.ts"
+import { log, stage, stageNames } from "../src/turn-state.ts"
 import { card } from "../src/card-view.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -375,6 +377,7 @@ render(
           node={{
             ...timelineNode(1, null, "正文"),
             stages: {
+              lookup: { status: "failed", code: "no-model" },
               polish: { status: "failed", error: "private SDK message sk-example123" },
               record: { status: "failed", code: "no-model" },
               theater: { status: "failed", code: "provider-no-key" },
@@ -708,6 +711,26 @@ const run = async () => {
     footerButtons.has(t("app.chooseModel")) && footerButtons.has(t("app.goProviders")),
     "stage failures route to model and provider settings",
   )
+  // The turn went on without its lookup: the strip leads to that task's settings, and has nothing to retry or skip.
+  const lookup = t(stageNames.lookup)
+  const strip = [...document.querySelectorAll("footer.actions .settlement")].find(
+    (el) => el.querySelector("p")?.textContent === lookup,
+  )
+  check(strip, "a failed lookup is said")
+  for (const key of ["readings.retryStage", "readings.skipStage"] as const)
+    check(!strip!.querySelector(`[aria-label="${t(key, { stage: lookup })}"]`), `a failed lookup has no ${key}`)
+  const [wasAt, tabsBefore] = [registry.get(settingsSection), registry.get(tabs)]
+  strip!.querySelector<HTMLButtonElement>(".go")!.click()
+  check(
+    registry.get(settingsSection) === "agents" &&
+      registry.get(pickedAtom).agents === WORLDKEEPER &&
+      registry.get(taskAtom)[WORLDKEEPER] === "lookup",
+    "it leads to the lookup's own settings",
+  )
+  stepOut()
+  registry.set(settingsSection, wasAt)
+  registry.set(tabs, tabsBefore)
+  await quiet()
   for (const n of [3, 4])
     check(
       !document.querySelector(`[aria-label="${t("readings.stagesOf", { n })}"]`),

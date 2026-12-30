@@ -1,5 +1,5 @@
-/* The settings' Agent section (agent-settings.tsx): the roster's tiles, the posters, a role's page of three groups, and
-   what its dialogs hold. */
+/* The settings' Agent section (agent-settings.tsx): the roster's tiles, the posters, a role's page, and what its dialogs
+   hold. */
 .agent-crest {
   display: block;
   width: 100%;
@@ -144,7 +144,7 @@
   max-width: 24rem;
 }
 
-/* One role: what it runs on, its tools, what it is told. What opens a dialog stands in pairs. */
+/* One role: the task shown, what it runs on and is told, then what the role may use, a card each side by side. */
 .agent-stack {
   display: flex;
   flex-direction: column;
@@ -176,10 +176,44 @@
     corner-shape: var(--corner);
   }
 }
-.agent-pair {
+.agent-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control);
+  > .select {
+    flex: 0 1 14rem;
+    min-width: 0;
+  }
+}
+.agent-shared {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  h3 {
+    margin: 0;
+    padding-inline: var(--space-4);
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+    font-weight: 600;
+  }
+}
+.agent-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+  > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  @container agent (width >= 34rem) {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    > :last-child:nth-child(odd) {
+      grid-column: auto;
+    }
+  }
 }
 .agent-card {
   display: flex;
@@ -189,21 +223,16 @@
   padding: var(--space-3) var(--space-4);
   border-radius: var(--smooth-card);
   corner-shape: var(--corner);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
   text-align: left;
-  &[data-muted] {
-    box-shadow: inset 0 0 0 1px var(--alpha-1);
-  }
-  &:not([data-muted]) {
-    background: var(--surface-2);
-    box-shadow: var(--shadow-1);
-    transition:
-      background var(--dur-1) var(--ease),
-      box-shadow var(--dur-1) var(--ease),
-      transform var(--dur-1) var(--ease);
-    &:active {
-      background: var(--ghost-active);
-      transform: scale(0.985);
-    }
+  transition:
+    background var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+  &:active {
+    background: var(--ghost-active);
+    transform: scale(0.985);
   }
 }
 .agent-card-head {
@@ -226,22 +255,35 @@
   max-height: calc(2 * var(--control-sm) + var(--space-1));
   overflow: clip;
 }
-.agent-quiet,
-.agent-excerpt {
+.agent-quiet {
+  color: var(--ink-3);
   font-size: var(--text-footnote);
   line-height: var(--control-sm);
 }
-.agent-quiet,
-[data-muted] .agent-name {
-  color: var(--ink-3);
-}
-.agent-excerpt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
+/* The row that opens what the player adds, its first words on it. */
+.agent-adds {
+  width: 100%;
+  text-align: left;
+  transition: background var(--dur-1) var(--ease);
+  &:active {
+    background: var(--ghost-active);
+  }
+  .agent-value {
+    display: block;
+    flex: 0 1 20rem;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-3);
+    text-align: end;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--ink-3);
+  }
 }
 .agent-line {
   display: flex;
@@ -483,7 +525,7 @@
       var(--shadow-1),
       inset 0 0 0 1px var(--line);
   }
-  button.agent-card:hover {
+  :is(.agent-card, .agent-adds):hover {
     background: var(--surface-3);
   }
 }

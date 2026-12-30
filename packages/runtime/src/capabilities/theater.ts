@@ -1,5 +1,5 @@
-import { isCompanion, openHandle } from "../agents/index.ts"
-import { agentIdOf, decisionAgent, openWork, roleForWork } from "../story-agents.ts"
+import { agentIdOf, isCompanion, openHandle } from "../agents/index.ts"
+import { decisionAgent, openWork, roleForWork } from "../story-agents.ts"
 import { toRejected } from "../rejected.ts"
 import { stageTools } from "../stage-tools/index.ts"
 import type { StageView } from "../context-engine/stage-view.ts"

@@ -276,6 +276,9 @@ export interface Failure {
   body?: string
   story?: StoryId
   at?: number
+  /** Whose work had no model to run on (code `no-model`), when the host says. */
+  agent?: string
+  work?: string
 }
 
 // ───────── The path's three projections ─────────

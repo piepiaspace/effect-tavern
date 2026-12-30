@@ -7,6 +7,7 @@ import { createFileInputController } from "@ui-sdk/solid/file-input"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { filled } from "@effect-tavern/runtime/src/prompt-input.ts"
 import { createSignal, flush, onSettled, For, Show } from "solid-js"
+import { lacksModel, stageTask } from "./agents.ts"
 import { autosize } from "./autosize.ts"
 import { storyText } from "./attachment-wire.ts"
 import { read } from "./bridge.ts"
@@ -37,9 +38,10 @@ import { notify } from "./toast.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { path } from "./reading-line.ts"
 import { revisedTurn } from "./revision.ts"
-import { preparing } from "./library.ts"
+import { agents, preparing } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
+import { openSettings } from "./settings-navigation.ts"
 import { log, working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
@@ -57,6 +59,15 @@ export const Composer = () => {
   const inStory = () => quick().filter((s) => !s.note)
   const toNarrator = () => quick().filter((s) => s.note)
   const keys = () => view()?.layer?.format ?? []
+  /** The narration's task while it has no model and the next line would be narrated. A word beside the box: it sends. */
+  const roles = read(agents)
+  const unset = () => {
+    const plan = view()?.plan
+    const task = stageTask("narrate")
+    return (!plan || !("stages" in plan) || plan.stages.narrate !== "off") && lacksModel(roles(), task)
+      ? task
+      : undefined
+  }
   // The note box is open. It is one state, not a tag per snippet: any number of note snippets
   // may go into that box; it clears after the send.
   const toNarratorOn = () => model().noteOpen
@@ -252,38 +263,55 @@ export const Composer = () => {
           return true
         }}
         tray={
-          // the note to the narrator: its own box in a strip, there only while it is in use (#117); × closes it, Escape
-          // on an empty one too
-          <TrayItem closed={!toNarratorOn()}>
-            <div class="strip-line note">
-              <span class="tag">{t("composer.noteTag")}</span>
-              <textarea
-                ref={[(el) => (noteBox = el), autosize(noteText)]}
-                class="note"
-                value={noteText()}
-                enterkeyhint="enter"
-                aria-label={t("composer.noteTag")}
-                onInput={(e) => updateComposition({ note: e.currentTarget.value })}
-                onCompositionStart={noteIme.compositionStart}
-                onCompositionEnd={noteIme.compositionEnd}
-                onKeyDown={(e) => {
-                  if (e.isComposing || noteIme.compositionActive()) return
-                  if (e.key === "Escape" && revise()) cancelRevise()
-                  else if (e.key === "Escape" && !noteText()) closeNote()
-                  else noteIme.keyDown(e)
-                }}
-              />
-              <button
-                type="button"
-                class="icon sm"
-                aria-label={t("composer.closeNote")}
-                onPointerDown={keepFocus}
-                onClick={closeNote}
-              >
-                <Close />
-              </button>
-            </div>
-          </TrayItem>
+          <>
+            <Show when={unset()}>
+              {(task) => (
+                <TrayItem>
+                  <div class="strip-line">
+                    <button
+                      type="button"
+                      class="setup"
+                      onClick={() => openSettings("agents", task().agent, task().work)}
+                    >
+                      {t("app.chooseModel")}
+                    </button>
+                  </div>
+                </TrayItem>
+              )}
+            </Show>
+            {/* the note to the narrator: its own box in a strip, there only while it is in use (#117); × closes it, Escape
+              on an empty one too */}
+            <TrayItem closed={!toNarratorOn()}>
+              <div class="strip-line note">
+                <span class="tag">{t("composer.noteTag")}</span>
+                <textarea
+                  ref={[(el) => (noteBox = el), autosize(noteText)]}
+                  class="note"
+                  value={noteText()}
+                  enterkeyhint="enter"
+                  aria-label={t("composer.noteTag")}
+                  onInput={(e) => updateComposition({ note: e.currentTarget.value })}
+                  onCompositionStart={noteIme.compositionStart}
+                  onCompositionEnd={noteIme.compositionEnd}
+                  onKeyDown={(e) => {
+                    if (e.isComposing || noteIme.compositionActive()) return
+                    if (e.key === "Escape" && revise()) cancelRevise()
+                    else if (e.key === "Escape" && !noteText()) closeNote()
+                    else noteIme.keyDown(e)
+                  }}
+                />
+                <button
+                  type="button"
+                  class="icon sm"
+                  aria-label={t("composer.closeNote")}
+                  onPointerDown={keepFocus}
+                  onClick={closeNote}
+                >
+                  <Close />
+                </button>
+              </div>
+            </TrayItem>
+          </>
         }
         chips={
           <>

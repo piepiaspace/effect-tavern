@@ -9,7 +9,7 @@ import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CommandData, CommandDataItem } from "@ui-sdk/solid/command"
 import type { JSX } from "@solidjs/web"
 import { openImportCard } from "./cards.tsx"
-import { AUTHOR, NARRATOR, roleOf, withHat, withModel } from "./agents.ts"
+import { AUTHOR, NARRATOR, roleOf, settingsOf, withHat, withModel } from "./agents.ts"
 import { hatOptions, modelOptions, pairKey, pairOf } from "./connections.ts"
 import { openPicker } from "./dialogs.tsx"
 import { BrandGlyph } from "./home.tsx"
@@ -135,16 +135,19 @@ export const buildCommandItems = (input: BuildInput) => {
   const models = modelOptions(input.providers, nameTable().names)
   const hats = hatOptions(input.hats)
   const agent = local?.mode === "agent"
-  const narrator = roleOf(input.roles, NARRATOR)
-  const curPair = tab ? (local?.model ?? roleOf(input.roles, agent ? AUTHOR : NARRATOR)?.model) : narrator?.model
+  const narration = settingsOf(roleOf(input.roles, NARRATOR), "narrate")
+  const author = agent ? settingsOf(roleOf(input.roles, AUTHOR), "chat") : undefined
+  const curPair = tab ? (local?.model ?? author?.model) : narration.model
   const curModelKey = curPair ? pairKey(curPair) : ""
-  const curHat = (tab ? local?.hat : narrator?.hat) ?? ""
+  const curHat = (tab ? local?.hat : narration.hat) ?? ""
   const story = !tab && input.activeStory?.card === input.cid ? input.activeStory : undefined
   const narrationOff = !!story && !narrates(input.cardView?.pipeline, storyPolicy(story.id, story.policy))
   const save = (edit: Parameters<typeof putAgent>[1]) =>
     void putAgent(NARRATOR, edit).catch(() => notify.error(t("common.saveFailed")))
-  const pickModel = (key: string) => () => (tab ? patch({ model: pairOf(key) }) : save(withModel(pairOf(key))))
-  const pickHat = (id: HatId | "") => () => (tab ? patch({ hat: id || null }) : save(withHat(id || undefined)))
+  const pickModel = (key: string) => () =>
+    tab ? patch({ model: pairOf(key) }) : save(withModel("narrate", pairOf(key)))
+  const pickHat = (id: HatId | "") => () =>
+    tab ? patch({ hat: id || null }) : save(withHat("narrate", id || undefined))
 
   const kwAgents = words(t("command.kwAgents"))
   const kwTemplates = words(t("command.kwTemplates"))

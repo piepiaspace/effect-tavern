@@ -8,6 +8,7 @@ import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
+import { ModelTasks } from "./agent-models.tsx"
 import { read } from "./bridge.ts"
 import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, TextInput, dialogHandle } from "./controls.tsx"
 import {
@@ -23,7 +24,7 @@ import {
 import { Next } from "./icons.tsx"
 import { EffortSlider } from "./effort-slider.tsx"
 import { formatTokens, ModelFactsBar } from "./model-badges.tsx"
-import { nameTable, providers } from "./library.ts"
+import { agents, nameTable, providers } from "./library.ts"
 import { registry } from "./atom.ts"
 import { putProvider, type Listed } from "./wire.ts"
 import { notify } from "./toast.tsx"
@@ -116,6 +117,12 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
             <>
               <div class="modal-body scroller gap-3 py-2">
                 <ModelFactsBar id={c().m.id} known={known()} />
+
+                <ModelTasks
+                  roles={read(agents)()}
+                  pair={{ provider: c().x.id, model: c().m.id }}
+                  off={!c().x.enabled}
+                />
 
                 <div class="field-group">
                   <span class="label">{t("models.endpointFormat")}</span>

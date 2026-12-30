@@ -2,8 +2,7 @@ import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.t
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Show } from "solid-js"
-import { roleOfChat } from "./chat-connection.ts"
-import { settingsHere } from "./chat-settings.ts"
+import { chooseModel } from "./chat-settings.ts"
 import { chatFailure } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -47,9 +46,9 @@ export const AnalyzeKey = (props: { onClick: () => void }) => (
 /** `onAnalyze`: opens the analysis of the turn that failed; none where no turn holds the failure, or it is under
  *  analysis already. */
 export const ChatFault = (props: { fault: Fault | ChatFailure; onAnalyze?: (() => void) | undefined }) => {
-  const target = (): "agents" | "providers" | undefined => {
+  const target = (): "model" | "providers" | undefined => {
     const code = props.fault.code
-    if (code === "no-model") return "agents"
+    if (code === "no-model") return "model"
     if (code && Object.hasOwn(connectionCodes, code)) return "providers"
   }
   const message = () => chatFailure(props.fault)
@@ -61,9 +60,9 @@ export const ChatFault = (props: { fault: Fault | ChatFailure; onAnalyze?: (() =
           <button
             class="btn sm"
             type="button"
-            onClick={() => openSettings(to(), to() === "agents" ? roleOfChat(settingsHere()) : undefined)}
+            onClick={() => (to() === "providers" ? openSettings("providers") : chooseModel())}
           >
-            {t(to() === "agents" ? "app.chooseModel" : "app.goProviders")}
+            {t(to() === "model" ? "app.chooseModel" : "app.goProviders")}
           </button>
         )}
       </Show>

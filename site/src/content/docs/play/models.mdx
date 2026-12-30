@@ -16,20 +16,24 @@ The provider adapter layer is centered on **API wire formats and endpoints**, or
 
 The adapter compiles the same request into all three wire formats and places prefix cache breakpoints according to prompt zones and call cadence (`oneshot`, `burst`, `session`). Effect Tavern sends no sampling parameters such as `temperature` or `top_p`, so the provider's defaults apply.
 
-## Choose a model for each role
+## Choose a model for each task
 
-Open **Settings → Agents → Narrator** and select a model. That one choice covers all four built-in roles. To use a different model for lookup and settlement, choose it under **Worldkeeper**.
+Open **Settings → Agents**. Each role does several tasks, and each task runs on its own model without following any other. To set up for the first time, press **Set models** at the top right of the overview, pick a model and press **Fill unset tasks**. Every task then has a model. **Use for all tasks** also replaces the ones already chosen. Both keys change models alone, and are also on each role's page and in each model's settings under **Providers**.
 
-| Role | Work | Default model source |
-| --- | --- | --- |
-| Narrator | Writes and polishes prose | Its own selection |
-| Worldkeeper | Looks up lore, settles state, keeps branch notes and writes theaters | Narrator |
-| Tavern Author | Handles Agent chats, card authoring and troubleshooting | Narrator |
-| Sweep | Titles chats and finds recurring motifs | Worldkeeper |
+| Role | Tasks |
+| --- | --- |
+| Narrator | Narrate, Polish |
+| Worldkeeper | Lookup, Settle, Pick notes, Keep notes, Theater |
+| Tavern Author | Chat, Compile card, Sort paragraphs, Review card |
+| Sweep | Name chat, Motif check, Theater |
 
-Roles share only the model they follow. Open a role to see what its system prompt costs for each task and read it in full, choose a prompt template, tools and skills, or write additional instructions. To try a model without role tools, select Playground in a free chat.
+To run a task on another model, open its role and pick the task at the top of the page. Thinking effort, the prompt template and additional instructions are set for each task too, beside what its system prompt costs and says. Tools and skills belong to the role and are shared by every task. The model and template you switch while reading apply only to the Narrator's **Narrate** task.
 
-In an Agent chat you can change the model for that conversation. Thinking effort, additional instructions and external tool grants belong to **Tavern Author**. It applies settings changes directly and leaves an undoable receipt in the conversation—only provider connection settings (endpoints, keys, headers and proxy) and external tool grants stay with the player. After upgrading, each Agent chat's own thinking effort and sampling settings are cleared, and instructions carry over to Tavern Author only if every chat that had any used the same text.
+A task without a model cannot run. The writing stand and the message box show where one is missing, but never stop you from sending.
+
+To try a model on its own, select Playground in a free chat. It belongs to no role, so its model is picked in the message box. An Agent chat uses the model of **Tavern Author**'s **Chat** task unless you change it for that conversation. It applies settings changes directly and leaves an undoable receipt in the conversation. Only provider connection settings (endpoints, keys, headers and proxy) and external tool grants stay with the player.
+
+When you upgrade, a role with a model of its own passes it to each of its tasks. A task that got its model by following another role is left unset, and one press of **Fill unset tasks** covers them all.
 
 A card can bring companions of its own. Each is listed under its card's title, and when one of its tools lets it work in a loop, the most steps a single run may take is shown with that tool under the role's **Built-in tools**. The card sets that number.
 
@@ -45,7 +49,7 @@ Lookup can use it to select entries, sections, and dormant notes without a langu
 
 ## Hats
 
-Some models need a particular message format to continue a story well. A `Hat` handles that difference, and appears in the interface as a **prompt template**. Choose or remove a template in the role's settings. Changing models keeps that role's template.
+Some models need a particular message format to continue a story well. A `Hat` handles that difference, and appears in the interface as a **prompt template**. Pick a task on its role's page to choose or remove its template, or tick the tasks that use a template beside that template's title. Changing models keeps the task's template.
 
 | Slot | Position |
 | --- | --- |
@@ -53,7 +57,7 @@ Some models need a particular message format to continue a story well. A `Hat` h
 | `narrate.head` | After the setting and before the history |
 | `narrate.turn` | After the history and before the player's input |
 | `narrate.tail` | At the very end of the narration request |
-| `review.head` | After the shared setting in every other stage, card authoring included. Motif checks use Worldkeeper's template, and chat titles use none |
+| `review.head` | After the shared setting in every other task, card authoring included. Agent chats and chat titles use no template |
 
 A slot can hold role messages or a tool handshake. When Narrator uses tools to research while writing, it keeps the messages and completed handshakes, skipping any final `assistant` prefill and the template's delivery settings. Researching while writing needs a model with tool calling. On any other model, a turn that writes prose is refused before anything is sent. Direct narration can end with an `assistant` message only when the connection supports prefill.
 

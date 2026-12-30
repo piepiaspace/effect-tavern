@@ -13,10 +13,18 @@ import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { AUTHOR, followOn, roleOf } from "./agents.ts"
-import { effortHere, entryOf, roleOfChat } from "./chat-connection.ts"
+import { AUTHOR } from "./agents.ts"
+import { effortHere, entryOf } from "./chat-connection.ts"
 import { chatSettings } from "./chat-settings.ts"
-import { modelOptions, pairKey, pairOf, hatOptions, staleHatOption, staleModelOption } from "./connections.ts"
+import {
+  hatOptions,
+  modelOptions,
+  pairKey,
+  pairLabel,
+  pairOf,
+  staleHatOption,
+  staleModelOption,
+} from "./connections.ts"
 import { DialogFoot, dialogHandle, Drawer, Menu, Modal, Segment, TextArea } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Bot, Close, Edit, Write } from "./icons.tsx"
@@ -169,7 +177,12 @@ const Body = (props: { retry: (() => void) | undefined }) => {
   const names = read(nameTable)
   const hatList = read(hats)
   const roles = read(agents)
-  const followLabel = () => followOn(roleOf(roles(), roleOfChat(settings())), ps(), names().names, inherited().model)
+  const agent = () => settings().mode === "agent"
+  /** Agent may run on the author's own model for its chat; Playground has only the one picked here. */
+  const authors = () => {
+    const model = pairLabel(ps(), inherited().model ?? undefined, names().names) ?? t("settings.unset")
+    return agent() ? [{ value: "", label: t("chat.authorModel", { model }) }] : []
+  }
   const effortLabel = () => {
     const level = effortHere(settings(), roles(), entryOf(ps(), settings().model ?? inherited().model)?.model)
     const match = EFFORTS.find(([v]) => v === level)
@@ -201,13 +214,14 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             small
             label={t("chat.set.model")}
             stale={staleModelOption(ps(), settings().model ?? undefined, names().names)}
-            value={settings().model ? pairKey(settings().model!) : ""}
-            options={[{ value: "", label: followLabel() }, ...pairs()]}
+            placeholder={t("settings.unset")}
+            value={settings().model ? pairKey(settings().model!) : agent() ? "" : undefined}
+            options={[...authors(), ...pairs()]}
             onPick={(v) => patch({ model: v ? pairOf(v) : null })}
           />
         </div>
         <Show
-          when={settings().mode === "agent"}
+          when={agent()}
           fallback={
             <>
               <div class="chat-setting">
@@ -264,7 +278,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             </>
           }
         >
-          <button type="button" class="tile chat-edit-setting" onClick={() => openSettings("agents", AUTHOR)}>
+          <button type="button" class="tile chat-edit-setting" onClick={() => openSettings("agents", AUTHOR, "chat")}>
             <span>{t("agents.author")}</span>
           </button>
         </Show>

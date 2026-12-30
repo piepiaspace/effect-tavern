@@ -1,17 +1,19 @@
 // A provider's model rows (test/ui.ts): on a phone the name has a line to itself and the row opens the model's settings,
-// where removing is; the test stays on the row. On a wide page every key is in the row. Providers, owners and models
-// are each listed by name, whatever order they are stored in.
+// where removing is; the test stays on the row. On a wide page every key is in the row. A model's settings give it to the
+// roles' tasks. Providers, owners and models are each listed by name, whatever order they are stored in.
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
+import { NARRATOR, worksOf } from "../src/agents.ts"
 import { registry } from "../src/atom.ts"
 import { modelOptions } from "../src/connections.ts"
 import { t } from "../src/i18n.ts"
-import { nameTable, providers } from "../src/library.ts"
+import { agents, nameTable, providers } from "../src/library.ts"
 import { Providers } from "../src/providers.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
+import { rolesHost, running } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import type { InputCommand } from "./ui.ts"
 import "../src/app.css"
@@ -22,6 +24,8 @@ const id = ProviderId.make("harbor")
 runBrowserFixture(async ({ check, post }) => {
   let tests = 0
   const writes: Provider[] = []
+  const elsewhere = { provider: ProviderId.make("elsewhere"), model: ModelId.make("m") }
+  const roles = rolesHost({ [NARRATOR]: running(elsewhere, "narrate") })
   globalThis.fetch = tracked(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString()
     if (url.includes("__")) return post(input, init)
@@ -37,6 +41,9 @@ runBrowserFixture(async ({ check, post }) => {
     }
     if (url.endsWith("/providers/harbor/models"))
       return Response.json(["glm-5.10", "zeta-1", "deepseek-v4", "glm-5.4"].map((m) => ({ id: m })))
+    const path = url.replace(/^.*\/api/, "")
+    if (/^\/(agents|receipts)/.test(path))
+      return roles.answer(init?.method ?? "GET", path, init?.body as string) ?? Response.json({})
     if (url.endsWith("/models/names")) return Response.json({ version: "", names: {} })
     return Response.json([])
   })
@@ -157,6 +164,41 @@ runBrowserFixture(async ({ check, post }) => {
     "a wide row keeps the test, the settings and removing side by side",
   )
   check(wide.offsetHeight < 48, `a wide row is one line: ${wide.offsetHeight}`)
+
+  // A model's settings give it to the tasks with none, then to every one; a provider that is off gives none.
+  const given = () => [...document.querySelectorAll<HTMLButtonElement>(`[aria-label="${t("agents.models")}"] button`)]
+  const offers = () => given().map((b) => `${b.textContent}${b.disabled ? "-" : ""}`)
+  const says = (n: number, all: number) =>
+    [t("agents.fill", { n }) + (n ? "" : "-"), t("agents.assign", { n: all }) + (all ? "" : "-")].join()
+  const runsOn = (work: string) => roles.of(NARRATOR).works?.[work]?.model
+  const total = roles.list().flatMap(worksOf).length
+  registry.set(agents, roles.list())
+  openRow(direct)
+  await until(done)
+  check(offers().join() === says(total - 1, total), `each key says how many tasks it changes: ${offers().join()}`)
+  given()[0].click()
+  await until(() => roles.batches.length === 1)
+  await quiet()
+  check(offers().join() === says(0, 1), `the one with a model of its own is left: ${offers().join()}`)
+  check(runsOn("narrate")?.model === elsewhere.model, "and it keeps it")
+  check(runsOn("polish")?.provider === id && runsOn("polish")?.model === direct, "the others run on this model")
+  given()[1].click()
+  await until(() => roles.batches.length === 2)
+  await quiet()
+  check(offers().join() === says(0, 0), `with none left to change, both keys are off: ${offers().join()}`)
+  check(runsOn("narrate")?.model === direct, "then every one does")
+  registry.update(providers, (list) => list.map((p) => ({ ...p, enabled: false })))
+  roles.put(NARRATOR, {})
+  registry.set(agents, roles.list())
+  await quiet()
+  check(
+    given().every((b) => b.disabled),
+    `a provider that is off gives its model to none: ${offers().join()}`,
+  )
+  registry.update(providers, (list) => list.map((p) => ({ ...p, enabled: true })))
+  await press(done)
+  await closed()
+  check(writes.length === 2, `and the model itself is not written: ${writes.length}`)
 
   // Stored in the order they were added; listed by name.
   const [harbor] = registry.get(providers)

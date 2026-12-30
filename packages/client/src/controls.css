@@ -557,6 +557,10 @@ p.warn {
     flex: none;
   }
 }
+/* what it says beside a name is measured by the row, not by the name's own length */
+.popup-list .item > .name:has(> .detail) {
+  flex: 1 1 auto;
+}
 :is(.select, .popup-list .item) .detail {
   flex: 0 1000 auto;
   min-width: 2em;
@@ -648,6 +652,16 @@ p.warn {
   &[data-checked],
   &[aria-pressed="true"] {
     color: var(--ink);
+  }
+  /* one that wants a look (its tip says why) */
+  &[data-dot]::after {
+    content: "";
+    align-self: flex-start;
+    width: 5px;
+    height: 5px;
+    margin: var(--space-1) 0 0 var(--space-half);
+    border-radius: var(--radius-pill);
+    background: var(--warn);
   }
   &.glyph {
     width: 34px;

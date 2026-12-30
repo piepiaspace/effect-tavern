@@ -10,6 +10,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blockedBy, type Blocked } from "./chat-connection.ts"
 import { ChatFault } from "./chat-fault.tsx"
+import { chooseModel } from "./chat-settings.ts"
 import { toIncident } from "./chat-pages.ts"
 import { lines } from "./chat-lines.ts"
 import { chatRows } from "./chat-rows.ts"
@@ -25,7 +26,7 @@ import { stageNames } from "./turn-state.ts"
 import { wireErrorText } from "./request-view.tsx"
 
 const start = () => void run({ kind: "send", input: { text: t("chat.analyzeLine") } })
-const mend = (b: Blocked) => openSettings(b.at, b.id)
+const mend = (b: Blocked) => (b.at === "model" ? chooseModel() : openSettings("providers", b.id))
 /** The conversations this page has started once: one that was refused is not asked again behind the player's back. */
 const started = new Set<StoryId>()
 
@@ -129,7 +130,7 @@ export const Incident = (props: { grant: ChatIncidentGrant }) => {
             <Show when={blocked()}>
               {(b) => (
                 <button type="button" class="btn sm primary" onClick={() => mend(b())}>
-                  {t(b().at === "agents" ? "app.chooseModel" : "app.goProviders")}
+                  {t(b().at === "model" ? "app.chooseModel" : "app.goProviders")}
                 </button>
               )}
             </Show>

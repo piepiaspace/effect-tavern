@@ -13,7 +13,7 @@ import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { NARRATOR, roleOf } from "./agents.ts"
+import { NARRATOR, roleOf, settingsOf } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { InlineSearch, Segment, Switch } from "./controls.tsx"
@@ -337,11 +337,11 @@ export const CardPage = () => {
                 </For>
               </ul>
               {/* said up front: Begin works without one (an opening calls no model), the first line sent does not */}
-              <Show when={!roleOf(roles(), NARRATOR)?.model}>
+              <Show when={!settingsOf(roleOf(roles(), NARRATOR), "narrate").model}>
                 <button
                   type="button"
                   class="self-start py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
-                  onClick={() => openSettings("agents", NARRATOR)}
+                  onClick={() => openSettings("agents", NARRATOR, "narrate")}
                 >
                   {t("app.chooseModel")}
                 </button>
