@@ -1,13 +1,7 @@
 import { storyExecution } from "./pipeline/plans.ts"
 import type { CapabilityPack } from "./agents/index.ts"
 import type { ResolvedAgents } from "./story-agents.ts"
-import {
-  type ExecutionMode,
-  type StageExecution,
-  standingPlan,
-  type StandingPlan,
-  type PipelinePolicy,
-} from "./plan.ts"
+import { type ExecutionMode, type StageExecution, standingPlan, type StandingPlan } from "./plan.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
 import { plainText, shownOnce, traceSource } from "./capabilities/prompt-parts.ts"
@@ -178,7 +172,6 @@ export type PreviewNarrateInput = {
     } & Assumed)
   | ({
       facet: "story"
-      policy?: PipelinePolicy
       card: Card | PreparedCard
       memo?: TurnMemoCore // the story's own (an open session's), whose settlements the preview reads
       cardId?: CardId
@@ -386,7 +379,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const active = scene?.activeKnots ?? here.activeKnots(state, gateEvents)
   const plan = standingPlan({
     card: card.pipeline,
-    story: story?.policy,
     knots: card.storybook?.knots.filter((k) => active.includes(k.id)),
     execution:
       opts.execution ??

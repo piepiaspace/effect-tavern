@@ -97,7 +97,7 @@ test("a shelf installs, replaces and removes cards", async () => {
   assert.throws(() => cards.text(CardId.make("none")), refused("no-card"))
 
   // remove: takes the card's stories and the player's local row on it along in one step
-  const story = data.stories.create(CardId.make("ri"), null, false)
+  const story = data.stories.create(CardId.make("ri"))
   data.locals.put({ id: "local", name: "ri", card: CardId.make("ri"), tags: ["x"] })
   removed.length = 0
   cards.remove(CardId.make("ri"))

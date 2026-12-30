@@ -1,11 +1,12 @@
 // Story public event projection + clean-completion `synced` frame builder for `library.ts`.
 import type { WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
+import type { Rows, StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
 import type { Activity, CardView, StoredStory } from "@effect-tavern/runtime/src/library.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Failure, RunStart, StorySync, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Phase, Session } from "@effect-tavern/runtime/src/session.ts"
+import type { StageExecution } from "@effect-tavern/runtime/src/plan.ts"
+import type { ResolvedAgents } from "@effect-tavern/runtime/src/story-agents.ts"
 import { timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Stream } from "effect"
 import { diagnose, publicFailure } from "./failure.ts"
@@ -21,6 +22,7 @@ export const projectStoryEvents = ({
   stream,
   storedRow,
   readStory,
+  standingOverrides,
   budget,
   activity,
 }: {
@@ -28,7 +30,12 @@ export const projectStoryEvents = ({
   session: Session
   stream: Stream.Stream<Out>
   storedRow: () => StoredStory | undefined
-  readStory: () => { rows: Rows; policy: PipelinePolicy | undefined }
+  readStory: () => { rows: Rows; choices: StoryChoices }
+  standingOverrides?: (choices: StoryChoices) => {
+    readonly agents: ResolvedAgents
+    readonly execution: StageExecution
+    readonly route: (agent: string, work: string) => { readonly tools: boolean } | undefined
+  }
   budget: () => WindowBudget
   activity: () => Activity
 }): Stream.Stream<PublicEvent> => {
@@ -64,8 +71,8 @@ export const projectStoryEvents = ({
       if (!stored) return Stream.empty
       let standingInfo: Pick<CardView, "plan" | "window" | "pipeline"> | undefined
       try {
-        const { rows, policy } = readStory()
-        standingInfo = session.standing(rows, policy, budget())
+        const { rows, choices } = readStory()
+        standingInfo = session.standing(rows, budget(), standingOverrides?.(choices))
       } catch {
         // Card may have been removed while the turn finished; omit standing fields so client falls back if needed.
       }

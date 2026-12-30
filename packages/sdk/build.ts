@@ -196,8 +196,9 @@ export async function verifyConsumerSurface() {
 
   const rows: StoryRows = {
     pack: { id: "pack-1", name: "Pack", theaters: [{ id: "aside", text: "Aside." }] },
-    local: { id: "local-1", name: "Local", card: "road", persona: "p-1" },
+    personaChoice: { kind: "persona", id: "p-1" },
     persona: { id: "p-1", name: "Traveller", text: "On foot." },
+    names: { hero: "Lin" },
   }
 
   compileNarratePrompt({ card, rows, input: { text: "走", invoke: ["card:guide"] } })

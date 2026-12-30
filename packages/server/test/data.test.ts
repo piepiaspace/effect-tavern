@@ -73,8 +73,13 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       card: "wuxia",
       persona: null,
       pack: null,
-      yields: false,
-      policy: null,
+      choices: {
+        pack: null,
+        persona: { kind: "none" },
+        names: {},
+        palette: {},
+        products: {},
+      },
       title: null,
       cardTitle: "wuxia",
     },
@@ -397,7 +402,7 @@ test("v0.35.0 (user_version 32) library upgrades cleanly to latest", () => {
 
     const upgraded = open(file)
     try {
-      assert.deepEqual(upgraded.stories.get(StoryId.make(1))?.policy, { dream: false })
+      assert.deepEqual(upgraded.stories.get(StoryId.make(1))?.choices.persona, { kind: "none" })
       const node = upgraded.store<L.Noded & Record<string, unknown>>(StoryId.make(1)).read()!.nodes[0]
       assert.equal(node["proseStatus"], "generated")
       assert.equal(node["handoff"], undefined)
@@ -493,11 +498,11 @@ test("v38 upgrades frozen execution modes and sparse story policies without chan
     assert.equal(db.query("pragma user_version").values()[0][0], latest)
     assert.deepEqual(
       db
-        .query("select policy from story order by id")
+        .query("select choices from story order by id")
         .values()
         .flat()
-        .map((v) => v && JSON.parse(String(v))),
-      [{ lookup: true, dream: false, offstage: true }, null],
+        .map((v) => v && JSON.parse(String(v)).persona),
+      [{ kind: "none" }, { kind: "none" }],
     )
     assert.deepEqual(
       db

@@ -22,7 +22,6 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
@@ -88,8 +87,6 @@ export interface CliHost {
   create(card: string): Promise<StoryId>
   /** Wear a library persona with this name on a single story. */
   wearName(story: StoryId, user: string): Promise<void>
-  /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
-  setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
   /** The writing pack a story uses (`null`: none). */
   setPack(id: StoryId, pack: PackId | null): Promise<StoryRow>
   /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
@@ -287,10 +284,13 @@ export const host = (wire: Wire): CliHost => {
       const existing = personas.find((p) => p.name === name && p.text === "")
       const id = existing?.id ?? crypto.randomUUID()
       if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
-      await runApi(api.stories.patch({ params: { id: String(story) }, payload: { persona: StoredPersonaId.make(id) } }))
+      await runApi(
+        api.stories.patch({
+          params: { id: String(story) },
+          payload: { persona: { kind: "persona", id: StoredPersonaId.make(id) } },
+        }),
+      )
     },
-    setPolicy: async (id, policy) =>
-      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { policy } }))).story,
     setPack: async (id, pack) =>
       (
         await runApi(

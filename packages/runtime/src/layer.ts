@@ -1,167 +1,80 @@
-import { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
+import { PALETTE_TAGS } from "./palette.ts"
 export { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
-import { CardId, PackId, PersonaId, StoredPackId, entryResourceId, type ProductId } from "./ids.ts"
+import { entryResourceId, type CardId, type ProductId } from "./ids.ts"
 // Resolve the card and its single selected writing pack.
-import {
-  entryFields,
-  fixedPosition,
-  checkContextPolicies,
-  checkAssetIds,
-  AssetValidationError,
-  judgeMisplaced,
-} from "./lore.ts"
-import { Schema } from "effect"
-import { normalizeLore, personaName, wornPersona, type CardPersona, type Card } from "./card.ts"
+import { fixedPosition } from "./lore.ts"
+import { normalizeLore, personaName, wornPersona, type Card, type CardPersona } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
-import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
-import { expand, INVALID_NAME, isManagedName, nameOk, Names, unfilled, USER_NAME } from "./names.ts"
-import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
-import { checkTheater, composersFor, isComposerTheater, Theater, validateTheater, type Catalog } from "./theater.ts"
-import { packTheaterProblem } from "./pack-theater.ts"
+import type { Format, Fragment, Snippet, Slotted } from "./fragment.ts"
+import { expand, INVALID_NAME, unfilled, USER_NAME, type Names } from "./names.ts"
+import type { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
+import {
+  checkTheater,
+  composersFor,
+  initialProductMode,
+  isComposerTheater,
+  productChoiceKey,
+  type Catalog,
+  type ProductRunMode,
+  type Theater,
+  validateTheater,
+} from "./theater.ts"
+export { initialProductMode, productChoiceKey, ProductRunMode } from "./theater.ts"
+export {
+  decodeLayer,
+  decodeLocal,
+  decodeStoredLayer,
+  entryProblem,
+  entryTexts,
+  Layer,
+  Local,
+  nameProblem,
+  PackEntry,
+  packIdCollections,
+  PackPaletteError,
+  paletteIssues,
+  type PaletteTag,
+} from "./pack-schema.ts"
+import { entryProblem, entryTexts, nameProblem, type Layer, type PackEntry } from "./pack-schema.ts"
+export {
+  PersonaChoice,
+  StoredPersonaChoice,
+  StoryPaletteChoices,
+  StoryProductChoices,
+  StoryNarratorChoice,
+  StoredStoryNarratorChoice,
+  StoryChoices,
+  StoryChoicesDraft,
+  normalizeNarratorChoice,
+  initialPalette,
+  initialProducts,
+  initialPersonaChoice,
+  cleanStoryNames,
+  defaultStoryChoices,
+} from "./story-choices.ts"
+import type { PersonaChoice, StoryPaletteChoices, StoryProductChoices } from "./story-choices.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
-const paletteTag = Schema.Literals(PALETTE_TAGS)
-export type PaletteTag = typeof paletteTag.Type
-export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String, tag: Schema.optionalKey(paletteTag) })
-export type PackEntry = typeof PackEntry.Type
-export const Layer = Schema.Struct({
-  id: PackId,
-  name: Schema.String,
-  theaters: Schema.optionalKey(Schema.Array(Theater)),
-  entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
-  lexicon: Schema.optionalKey(Schema.Array(LexiconEntry)),
-  polish: Schema.optionalKey(PolishConfig),
-  snippets: Schema.optionalKey(Schema.Array(Snippet)),
-  format: Schema.optionalKey(Schema.Array(Format)),
-  names: Schema.optionalKey(Names),
-})
-export type Layer = typeof Layer.Type
-export const Local = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  card: CardId,
-  names: Schema.optionalKey(Names),
-  persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
-  tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
-})
-export type Local = typeof Local.Type
-
-export const entryProblem = (e: PackEntry): string | undefined => {
-  if (!e.id.trim()) return "an entry id is empty"
-  if (e.id.includes("/")) return "an entry id has no /"
-  if (e.id.includes("#")) return "an entry id has no #"
-  const secs = e.sections ?? []
-  if (e.at === "tail" && !fixedPosition({ ...e, enabled: true }))
-    return "tail requires an unsectioned, model-readable always entry"
-  if (!e.text.trim() && !secs.length) return "entry text is empty"
-  if (judgeMisplaced(e)) return "judge needs a model-readable on_demand entry"
-  if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
-  const seen = new Set<string>()
-  for (const s of secs) {
-    if (!s.id.trim()) return "a section id is empty"
-    if (s.id.includes("#")) return "a section id has no #"
-    if (seen.has(s.id)) return `${s.id} is declared twice`
-    seen.add(s.id)
-    if (!s.text.trim()) return `section ${s.id} text is empty`
-  }
-  return undefined
-}
-
-export class PackPaletteError extends Schema.TaggedError<PackPaletteError>()("tavern/PackPaletteError", {
-  code: Schema.Literals(["pack-palette-tag", "pack-palette-full", "pack-palette-active"]),
-  index: Schema.Number,
-  tag: Schema.optional(paletteTag),
-}) {
-  override get message() {
-    const { code, index, tag } = this
-    return code === "pack-palette-active" && tag !== undefined
-      ? `entries[${index}]: ${tag} allows at most 1 enabled entry`
-      : tag !== undefined
-        ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
-        : `entries[${index}]: unknown palette tag`
-  }
-}
-
-const isPaletteTag = Schema.is(paletteTag)
-export function paletteIssues(entries: unknown): PackPaletteError[] {
-  if (!Array.isArray(entries)) return []
-  const counts = new Map<PaletteTag, number>()
-  const active = new Set<PaletteTag>()
-  const issues: PackPaletteError[] = []
-  for (const [index, entry] of entries.entries()) {
-    const tag: unknown = entry?.tag
-    if (tag === undefined) continue
-    if (!isPaletteTag(tag)) {
-      issues.push(new PackPaletteError({ code: "pack-palette-tag", index }))
-      continue
-    }
-    const count = (counts.get(tag) ?? 0) + 1
-    counts.set(tag, count)
-    if (count > PALETTE_LIMIT[tag]) issues.push(new PackPaletteError({ code: "pack-palette-full", index, tag }))
-    if (entry?.enabled !== false) {
-      if (active.has(tag)) issues.push(new PackPaletteError({ code: "pack-palette-active", index, tag }))
-      else active.add(tag)
-    }
-  }
-  return issues
-}
-
-export const packIdCollections = (row: Layer): readonly [string, readonly { id: string }[] | undefined][] => [
-  ...(["entries", "lexicon", "snippets", "format", "theaters"] as const).map(
-    (field): [string, readonly { id: string }[] | undefined] => [field, row[field]],
-  ),
-  ["polish.judges", row.polish?.judges],
-]
-
-export const nameProblem = (key: string, value: string): string | undefined =>
-  isManagedName(key) ? "user is supplied by persona.name" : nameOk(value) ? undefined : INVALID_NAME
-
-export const entryTexts = (e: PackEntry): string[] =>
-  [e.title, e.summary, e.judge, e.text, ...(e.sections ?? []).flatMap((s) => [s.title, s.text])].filter(
-    (text) => text !== undefined,
-  )
-
-const decodeRow = Schema.decodeUnknownSync(Layer)
-const decodeStoredRow = Schema.decodeUnknownSync(Layer.mapFields((fields) => ({ ...fields, id: StoredPackId })))
-export const decodeLocal = Schema.decodeUnknownSync(Local)
-const readLayer = (value: unknown, decode: typeof decodeRow): Layer => {
-  if (value && typeof value === "object" && "entries" in value) {
-    checkContextPolicies(value.entries)
-    const [paletteErr] = paletteIssues(value.entries)
-    if (paletteErr) throw paletteErr
-  }
-  const row = decode(value)
-  for (const [field, items] of packIdCollections(row)) checkAssetIds(field, items)
-  for (const [index, t] of (row.theaters ?? []).entries()) {
-    const detail = packTheaterProblem(t)
-    if (detail) throw new AssetValidationError({ field: "theaters", index, reason: "invalid-item", detail })
-  }
-  return row
-}
-export const decodeLayer = (value: unknown): Layer => {
-  const row = readLayer(value, decodeRow)
-  for (const [index, entry] of (row.entries ?? []).entries()) {
-    if (/[/#]/.test(entry.id) || entry.sections?.some((section) => !section.id.trim() || section.id.includes("#")))
-      throw new AssetValidationError({
-        field: "entries",
-        index,
-        reason: "invalid-item",
-        detail: "invalid entry or section ID",
-      })
-  }
-  return row
-}
-export const decodeStoredLayer = (value: unknown): Layer => readLayer(value, decodeStoredRow)
 
 // ───────── resolve ─────────
 export interface Rows {
   pack?: Layer | undefined
-  local?: Local | undefined
-  // An inherited library persona yields as a whole to the card.
-  persona?: { id?: string; name: string; text: string; yields?: boolean } | null | undefined
+  /** Explicit 3-way persona choice (`card` | `persona` | `none`). When omitted, falls back to inline `persona` or card persona. */
+  personaChoice?: PersonaChoice | undefined
+  /** Resolved library persona record (or direct inline persona). `null` silences even a card's own persona. */
+  persona?: { id?: string; name: string; text: string } | null | undefined
+  /** Story-bound name bindings (replaces `Local.names`). */
+  names?: Names | undefined
+  /** Story-bound palette selections, keyed by `PaletteTag` -> entry id or `null`. */
+  palette?: StoryPaletteChoices | undefined
+  /** Story-bound product run modes, keyed by `${from}:${productId}`. */
+  products?: StoryProductChoices | undefined
+  /** True when resolving an existing persisted story: master `"auto"` theaters added after snapshotting resolve to `"manual"`. */
+  persistedProducts?: boolean | undefined
 }
-export type From = string // "card" | "local" | "harness" | a pack's id
+export type From = string // "card" | "story" | "harness" | a pack's id
 export type Item<T> = T & { from: From; persona?: CardPersona }
 export type ResolvedTheater = Item<Theater> & {
+  mode: ProductRunMode
   rawText?: string // original wording when name expansion changed the text
 }
 export interface Resolved {
@@ -242,8 +155,8 @@ export const resolveWithTrace = (
     }
   }
   // ───────── names ─────────
-  const { persona, useCard } = wornPersona(card, rows.persona)
-  const personaFrom = useCard ? "card" : "local"
+  const { persona, useCard } = wornPersona(card, rows.persona, rows.personaChoice)
+  const personaFrom: From = useCard ? "card" : "story"
   const pairs: [string, string][] = []
   const rejectName = (kind: SourceRef["kind"], from: From, key: string, raw: string, why: string, path: string) => {
     const source = sourceOf(kind, from, path, { label: key, rawText: raw })
@@ -266,7 +179,7 @@ export const resolveWithTrace = (
   }
   bindNames("card", "card", card?.names)
   if (pack) bindNames("pack", pack.id, pack.names)
-  bindNames("local", "local", rows.local?.names)
+  bindNames("story", "story", rows.names)
   const rawName = persona?.name
   const boundName = personaName(persona)
   if (boundName) pairs.push([USER_NAME, boundName])
@@ -293,11 +206,28 @@ export const resolveWithTrace = (
   const cardIds = new Set(card?.theaters?.map((t) => t.id))
   // The place above the input box is one slot, and a card with any composer theater of its own, on or off, has it whole.
   const cardComposer = card?.theaters?.some(isComposerTheater)
+  const resolveProductMode = (from: From, t: Theater): ProductRunMode => {
+    const key = productChoiceKey(from, t.id)
+    if (rows.products && Object.hasOwn(rows.products, key)) return rows.products[key]
+    const master = initialProductMode(t)
+    if (rows.persistedProducts) return master === "auto" ? "manual" : master
+    return master
+  }
+  const withMode = (from: From, t: Theater): Item<Theater> & { mode: ProductRunMode } => {
+    const mode = resolveProductMode(from, t)
+    return {
+      ...t,
+      from,
+      mode,
+      on: mode !== "off",
+      trigger: mode === "manual" ? "demand" : "turn",
+    }
+  }
   const declared = [
-    ...(card?.theaters ?? []).map((t) => ({ ...validateTheater(t, card?.catalogs), from: "card" })),
+    ...(card?.theaters ?? []).map((t) => withMode("card", validateTheater(t, card?.catalogs))),
     ...(pack?.theaters
       ?.filter((t) => !cardIds.has(t.id) && !(cardComposer && isComposerTheater(t)))
-      .map((t) => ({ ...checkTheater(t), from: pack.id })) ?? []),
+      .map((t) => withMode(pack.id, checkTheater(t))) ?? []),
   ]
   const [slot, ...idle] = composersFor(declared, card?.views)
   const raw = idle.length ? declared.filter((t) => !idle.includes(t)) : declared
@@ -312,31 +242,53 @@ export const resolveWithTrace = (
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
   // `/` joins row and entry, `#` joins entry and section: an entry id holding either is refused; sections mirror card
   // lore's ceiling (8) and non-empty unique `#`-free ids with non-empty text.
+  if (pack && rows.palette) {
+    for (const tag of PALETTE_TAGS) {
+      if (!Object.hasOwn(rows.palette, tag)) continue
+      const selected = rows.palette[tag]
+      if (selected == null) continue
+      const found = pack.entries?.some((e) => e.tag === tag && e.id === selected)
+      if (!found) {
+        const why = `selected ${tag} entry "${selected}" is missing from pack "${pack.name}"`
+        const source = sourceOf("pack", pack.id, `entries.${selected}`, {
+          label: tag,
+          entryId: `${pack.id}/${selected}`,
+        })
+        dropped.push({ from: pack.id, kind: "entry", id: selected, why })
+        omitted.push({ category: "entry", id: selected, label: tag, reason: "invalid", detail: why, source })
+      }
+    }
+  }
   const written =
     pack?.entries?.flatMap((e) => {
       const from = pack.id
       const label = e.title?.trim()
       const why = entryProblem(e)
-      if (e.enabled === false) {
-        // Unselected mutually-exclusive palette options are not omitted entries.
-        if (e.tag === undefined) {
-          omitted.push({
-            category: "entry",
-            id: e.id,
-            ...(label && { label }),
-            reason: "disabled",
-            preview: e.text,
-            source: sourceOf("pack", from, `entries.${e.id}`, {
-              label,
-              entryId: `${from}/${e.id}`,
-              ...(!why && { resourceId: entryResourceId("pack", `${from}/${e.id}`) }),
-              rawText: e.text,
-            }),
-          })
-        }
+      if (e.tag !== undefined) {
+        const hasChoice =
+          rows.palette !== undefined && Object.hasOwn(rows.palette, e.tag) && rows.palette[e.tag] !== undefined
+        const active = hasChoice ? rows.palette![e.tag] === e.id : e.enabled !== false
+        if (!active) return []
+      } else if (e.enabled === false) {
+        omitted.push({
+          category: "entry",
+          id: e.id,
+          ...(label && { label }),
+          reason: "disabled",
+          preview: e.text,
+          source: sourceOf("pack", from, `entries.${e.id}`, {
+            label,
+            entryId: `${from}/${e.id}`,
+            ...(!why && { resourceId: entryResourceId("pack", `${from}/${e.id}`) }),
+            rawText: e.text,
+          }),
+        })
         return []
       }
-      if (!why) return [{ ...e, id: `${from}/${e.id}`, from }]
+      if (!why) {
+        const { enabled: _enabled, ...rest } = e
+        return [{ ...rest, id: `${from}/${e.id}`, from }]
+      }
       const source = sourceOf("pack", from, `entries.${e.id}`, {
         ...(label && { label }),
         entryId: e.id,

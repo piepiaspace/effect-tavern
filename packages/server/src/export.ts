@@ -30,7 +30,7 @@ export const backup = (x: Exported, at = new Date()) => ({
     id: x.story.id,
     title: x.story.title,
     starred: x.story.starred,
-    policy: x.story.policy,
+    choices: x.story.choices,
     updated: x.story.updated,
   },
   snapshot: x.snapshot,

@@ -167,13 +167,15 @@ test("a failing background preparation clears preparing cleanly without breaking
   }
 })
 
-test("the player closing offstage ends the motifs in flight, unwritten; a policy that leaves offstage open leaves them", async () => {
-  for (const policy of [{ offstage: false }, { dream: false }] as const) {
+test("closing offstage on the card's pipeline ends motifs in flight, unwritten; closing dream alone leaves them", async () => {
+  for (const pipeline of [{ offstage: false }, { dream: false }] as const) {
     const { lib, story, anchor, data, call, release } = await holdingMotifs()
     try {
-      lib.stories.patch(story, { policy })
-      const closed = policy.offstage === false
-      assert.equal(call.abortSignal?.aborted, closed, JSON.stringify(policy))
+      const cardId = lib.stories.list().find((s) => s.id === story)!.card
+      const { card } = lib.cards.whole(cardId)
+      lib.cards.save(cardId, { ...card, pipeline })
+      const closed = pipeline.offstage === false
+      assert.equal(call.abortSignal?.aborted, closed, JSON.stringify(pipeline))
       release.resolve()
       await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
       assert.deepEqual(lib.session(story).log.nodes.get(anchor)!.motifs, closed ? undefined : [MOTIF])

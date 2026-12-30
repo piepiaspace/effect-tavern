@@ -18,13 +18,20 @@ const turn = (id: number, parent: number | null, input: Turn["input"], reply: Tu
   reply,
   theaters: {},
 })
+const choices = {
+  pack: null,
+  persona: { kind: "none" as const },
+  names: {},
+  palette: {},
+  products: {},
+}
 const story = {
   kind: "story" as const,
   id: StoryId.make(7),
   card: CardId.make("wuxia"),
   title: "竹林夜话",
   starred: true,
-  policy: { dream: false } as const,
+  choices,
   persona: null,
   pack: null,
   updated: 1700000000000,
@@ -91,7 +98,7 @@ test("a story exports as Markdown", () => {
       id: 7,
       title: "竹林夜话",
       starred: true,
-      policy: { dream: false },
+      choices,
       updated: 1700000000000,
     },
     snapshot,

@@ -24,7 +24,6 @@ import {
   resolve,
   resolveWithTrace,
   type Layer,
-  type Local,
   type Rows,
 } from "../src/layer.ts"
 
@@ -37,9 +36,6 @@ const collect = (s: Stream.Stream<Event, unknown>) =>
   Effect.runPromise(Stream.runCollect(s)).then((c) => [...c] as Event[])
 const nodeOf = (es: readonly Event[]) => es.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
 const row = (id: string, r: Partial<Layer> = {}): Layer => ({ id: PackId.make(id), name: id, ...r })
-function here(r: Partial<Local> = {}): Local {
-  return { id: "local", name: "local", card: chat.id, ...r }
-}
 
 test("an empty layer adds nothing", () => {
   // nothing to draw on an empty layer: no product, no quick input, no fragment of the harness's own
@@ -69,7 +65,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
   {
     const starter = createStarterPack()
     const bare = resolve(card, {})
-    const selected = resolve(card, { pack: packA, local: here({ names: { d: "local" } }) })
+    const selected = resolve(card, { pack: packA, names: { d: "story" } })
     assert.deepEqual(
       bare.standing.map((m) => m.text),
       ["CARD"],
@@ -78,7 +74,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       selected.standing.map((m) => m.text),
       ["CARD", "A", "VOICE-A"],
     )
-    assert.deepEqual(selected.names, { a: "C", b: "A", c: "A", d: "local" })
+    assert.deepEqual(selected.names, { a: "C", b: "A", c: "A", d: "story" })
     // pack overrides card on matching pattern `p`; distinct patterns from both layers are preserved
     assert.deepEqual(
       selected.lexicon.map((e) => [e.pattern, e.from, e.tag]),
@@ -291,17 +287,17 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
   // A card identity and a library identity never supply each other's missing field.
   {
     const ri = await loadCard("ri")
-    const inherited = { name: "张三", text: "剑客", yields: true }
-    for (const [card, pick, name, profile] of [
-      [ri, inherited, undefined, ri.persona!.text],
-      [ri, { name: "张三", text: "" }, "张三", undefined],
-      [{ ...ri, persona: { name: "罗伊" } }, { name: "", text: "剑客" }, undefined, "剑客"],
-      [ri, { name: "", text: "" }, undefined, undefined],
-      [ri, null, undefined, undefined],
-      [ri, { name: "", text: "{{state.missing}}" }, undefined, undefined],
-      [ri, { name: "张三", text: " {{state.missing}} " }, "张三", undefined],
+    for (const [card, rows, name, profile] of [
+      [ri, { personaChoice: { kind: "card" as const } }, undefined, ri.persona!.text],
+      [ri, { persona: { name: "张三", text: "" } }, "张三", undefined],
+      [{ ...ri, persona: { name: "罗伊" } }, { persona: { name: "", text: "剑客" } }, undefined, "剑客"],
+      [ri, { persona: { name: "", text: "" } }, undefined, undefined],
+      [ri, { personaChoice: { kind: "none" as const } }, undefined, undefined],
+      [ri, { persona: null }, undefined, undefined],
+      [ri, { persona: { name: "", text: "{{state.missing}}" } }, undefined, undefined],
+      [ri, { persona: { name: "张三", text: " {{state.missing}} " } }, "张三", undefined],
     ] as const) {
-      const r = resolve(card, { persona: pick })
+      const r = resolve(card, rows)
       const persona = staged(r, {}).frame.find((fragment) => fragment.persona)?.persona
       assert.equal(r.names.user, name)
       assert.equal(persona?.name || undefined, name)
@@ -383,14 +379,9 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     // no fallback name: `user` is a hole like any other; a disabled fragment is not in force; a section is scanned
     assert.deepEqual(R.holes, ["user", "sec", "place"])
     assert.equal(R.standing.find((f) => f.source?.entryId === "setting")!.text, "S {{place}}")
-    // a persona, a local name, a player's slot text over the card's: each closes its hole
+    // a persona and story name bindings close their holes
     const named = resolve(card, {
-      local: {
-        id: "local",
-        name: "local",
-        card: card.id,
-        names: { sec: "节", place: "山" },
-      },
+      names: { sec: "节", place: "山" },
       persona: { name: "阿青", text: "P" },
     })
     assert.deepEqual(named.holes, [])
@@ -412,7 +403,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       { ...chat, greetings: [], lore: [] },
       {
         persona: null,
-        local: here({ names: { user: "local" } }),
+        names: { user: "story" },
         pack: row("base", {
           names: { user: "pack" },
           theaters: [{ id: ProductId.make("aside"), text: "{{char}} 对 {{user}} 的旁白" }],

@@ -180,7 +180,7 @@ test("Installation-level checkpoints through the wire, without a story header", 
     assert.equal((await response.json()).code, code)
     assert.equal(data.packs.get("rejected"), undefined)
   }
-  // Enabling a tagged entry atomically turns off siblings with the same tag; disabling it leaves the group at zero.
+  // Palette entries are chosen per story (never mutating the master pack via toggle).
   l.packs.put({
     id: "exclusive",
     name: "Exclusive",
@@ -190,35 +190,16 @@ test("Installation-level checkpoints through the wire, without a story header", 
       { id: "e1", tag: "echo", text: "Echo" },
     ],
   })
-  const switched = await wire(
-    new Request("http://localhost/packs/exclusive/toggle", {
-      method: "PUT",
-      body: JSON.stringify({ kind: "entries", id: "p2", enabled: true }),
-    }),
-  )
-  assert.equal(switched.status, 200)
-  assert.deepEqual(
-    data.packs.get("exclusive")?.entries?.map((e) => [e.id, e.enabled !== false]),
-    [
-      ["p1", false],
-      ["p2", true],
-      ["e1", true],
-    ],
-  )
-  const cleared = await wire(
-    new Request("http://localhost/packs/exclusive/toggle", {
-      method: "PUT",
-      body: JSON.stringify({ kind: "entries", id: "p2", enabled: false }),
-    }),
-  )
-  assert.equal(cleared.status, 200)
-  assert.deepEqual(
-    data.packs.get("exclusive")?.entries?.map((e) => [e.id, e.enabled !== false]),
-    [
-      ["p1", false],
-      ["p2", false],
-      ["e1", true],
-    ],
+  assert.equal(
+    (
+      await wire(
+        new Request("http://localhost/packs/exclusive/toggle", {
+          method: "PUT",
+          body: JSON.stringify({ kind: "entries", id: "p2", enabled: true }),
+        }),
+      )
+    ).status,
+    404,
   )
   l.packs.del("exclusive")
   l.packs.put({ id: "p", name: "First", default: true })
@@ -232,29 +213,20 @@ test("Installation-level checkpoints through the wire, without a story header", 
   assert.equal(data.packs.list().find((p) => p.id === "p")?.name, "First")
   assert.deepEqual(data.personas.list(), [{ id: "who", name: "Old", text: "First" }])
   l.packs.put({ id: "p", name: "Second", entries: [{ id: "line", text: "P", activation: "always" }] })
-  l.locals.write(id, { persona: null, tags: ["shelf"] })
+  l.locals.write(id, { tags: ["shelf"] })
   const a = l.stories.create(id),
     b = l.stories.create(id)
   for (const story of [a, b]) l.stories.patch(story, { pack: PackId.make("p") })
-  l.toggle("pack", "p", { kind: "entries", id: "line", enabled: false })
-  assert.deepEqual(
-    [a, b].map((story) => l.view(id, story).layer.entries.length),
-    [0, 0],
-  )
   const copy = l.packs.fork("p")
   assert.equal(l.view(id, a).pack, "p")
   l.stories.patch(a, { pack: copy.id })
-  l.toggle("pack", copy.id, { kind: "entries", id: "line", enabled: true })
-  assert.deepEqual(
-    [a, b].map((story) => l.view(id, story).layer.entries.length),
-    [1, 0],
-  )
+  l.packs.put({ ...copy, entries: [{ id: "line", text: "P2", activation: "always" }] })
   assert.equal(l.checkpoints.get("pack", copy.id).standing.status, "drifted")
   await apply("pack", "p", "revert")
   assert.equal(l.view(id, b).pack, "p")
   l.packs.del("p")
   assert.equal(l.view(id, b).pack, null)
-  assert.deepEqual(l.locals.read(id), { card: id, name: id, id: "local", tags: ["shelf"], persona: null })
+  assert.deepEqual(l.locals.read(id), { card: id, name: id, id: "local", tags: ["shelf"] })
   l.hats.put({ id: HatId.make("h"), name: "First" })
   const initial = await get("hat", "h")
   assert.equal(initial.standing.updatedAt, null)
@@ -351,16 +323,14 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await locals(), { [chat.id]: { id: "local", name: chat.id, card: chat.id } })
     const setting = (field: string, value: object) =>
       fetch(`${base}/cards/${chat.id}/local/${field}`, { method: "PUT", body: JSON.stringify(value) })
-    await local({ persona: null, tags: ["shelf"] })
-    const put = await setting("names", { names: { place: "渡口" } })
-    assert.deepEqual(await put.json(), {
+    const savedLocal = await local({ tags: ["shelf"] })
+    assert.deepEqual(await savedLocal.json(), {
       id: "local",
       name: chat.id,
       card: chat.id,
-      names: { place: "渡口" },
       tags: ["shelf"],
-      persona: null,
     })
+    assert.equal((await setting("names", { names: { place: "渡口" } })).status, 404)
     assert.equal((await setting("pack", { pack: null })).status, 404)
     const shelved = ((await (await fetch(`${base}/cards`)).json()) as { id: string }[]).map((c) => c.id)
     const batch = await locals()
@@ -521,9 +491,13 @@ test("the HTTP API over a real listener", () =>
       assert.equal(res.status, 400, JSON.stringify(stages))
     }
     assert.deepEqual(await (await fetch(base + "/nodes")).json(), before)
-    for (const path of ["/cards/%20x%20/toggle", "/packs/%20x%20/toggle", "/checkpoints/persona/%20x%20"]) {
-      const response = await fetch(base + path, path.endsWith("toggle") ? { method: "PUT", body: "{}" } : {})
+    for (const path of ["/checkpoints/persona/%20x%20"]) {
+      const response = await fetch(base + path)
       assert.equal(response.status, 400)
+    }
+    for (const path of ["/cards/x/toggle", "/packs/x/toggle"]) {
+      const response = await fetch(base + path, { method: "PUT", body: "{}" })
+      assert.equal(response.status, 404)
     }
     const bad = await post({ kind: "fly" })
     assert.equal(bad.status, 400)
@@ -592,9 +566,11 @@ test("the HTTP API over a real listener", () =>
     assert.equal((await persona("empty", { name: "", text: "" })).status, 200)
     await persona("empty")
     assert.deepEqual(await (await fetch(`${base}/personas`)).json(), [monk])
-    await local({ persona: "monk" })
     const opened = (await (
-      await fetch(`${base}/stories`, { method: "POST", body: JSON.stringify({ card: chat.id }) })
+      await fetch(`${base}/stories`, {
+        method: "POST",
+        body: JSON.stringify({ card: chat.id, choices: { persona: { kind: "persona", id: "monk" } } }),
+      })
     ).json()) as {
       current: number
       stories: { id: number }[]
@@ -696,7 +672,11 @@ test("the HTTP API over a real listener", () =>
     const starred = await row({ method: "PATCH", body: JSON.stringify({ starred: true }) })
     assert.deepEqual([starred.title, starred.starred, starred.updated], ["竹林夜话", true, acted.updated])
     assert.equal((await fetch(`${base}/stories/${story}`, { method: "PATCH", body: '{"starred":"yes"}' })).status, 400)
-    const onNun = (await row({ method: "PATCH", body: JSON.stringify({ persona: "nun" }) })) as Row & {
+    await persona("nun", { name: "尼姑", text: "" })
+    const onNun = (await row({
+      method: "PATCH",
+      body: JSON.stringify({ persona: { kind: "persona", id: "nun" } }),
+    })) as Row & {
       persona: unknown
     }
     assert.deepEqual([onNun.persona, onNun.updated], ["nun", acted.updated]) // this story's alone, like a star
@@ -765,6 +745,7 @@ test("the HTTP API over a real listener", () =>
     ) // body-less still opens
     await fetch(`${base}/stories/${story}`, { method: "DELETE" })
     story = first
+    await persona("nun")
     assert.deepEqual(await (await persona("monk")).json(), []) // the pick goes with it (test/library.test.ts)
 
     // A hat is a library row a role wears by id: put and worn by the Narrator,
@@ -822,16 +803,34 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await marked(await pack({ ...kit, default: true })), ["kit"])
     assert.deepEqual(await marked(await pack()), [])
     assert.deepEqual(await marked(await pack({ ...player.pack, default: true }, "starter")), ["starter"])
-    // 代称: the local row keeps the player's table, a bad value is refused at the boundary, /cards/<id> reads it back
-    assert.equal((await setting("names", { names: { char: "两\n行" } })).status, 400)
-    await setting("names", { names: { char: "依瑞丝" } })
-    assert.deepEqual(((await (await local()).json()) as { names: unknown }).names, { char: "依瑞丝" })
-    const view = (await (await fetch(`${base}/cards/${chat.id}`)).json()) as {
+    // 代称: story choices keep the player's table (local/names route is gone), a bad value is refused at the boundary
+    assert.equal((await setting("names", { names: { char: "依瑞丝" } })).status, 404)
+    assert.equal(
+      (
+        await fetch(`${base}/stories/${story}`, {
+          method: "PATCH",
+          body: JSON.stringify({ names: { char: "两\n行" } }),
+        })
+      ).status,
+      400,
+    )
+    assert.equal(
+      (
+        await fetch(`${base}/stories/${story}`, {
+          method: "PATCH",
+          body: JSON.stringify({ names: { char: "依瑞丝" } }),
+        })
+      ).status,
+      200,
+    )
+    const view = (await (await fetch(`${base}/card`)).json()) as {
+      choices: { names: unknown }
       layer: { names: unknown; holes: unknown }
     }
+    assert.deepEqual(view.choices.names, { char: "依瑞丝" })
     assert.deepEqual(view.layer.names, { char: "依瑞丝" })
     assert.deepEqual(view.layer.holes, [])
-    await setting("names", { names: {} })
+    await fetch(`${base}/stories/${story}`, { method: "PATCH", body: JSON.stringify({ names: {} }) })
   }))
 
 // Many cards, one process (#116). The library binds no card: an empty one lists nothing and names no story; a card's

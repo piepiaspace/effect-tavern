@@ -29,7 +29,6 @@ import {
 } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
-import { PIPELINE_STAGES, type PipelineStage, type PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import {
   APP_DEFAULT_RECENT_TOKENS,
   budgetRevision,
@@ -529,16 +528,6 @@ const tree = (world: World) => {
   )
 
   const storyId = Argument.Int("id").pipe(Argument.withDescription("numeric story id"))
-  type Setting = { [K in PipelineStage]: readonly [K, PipelinePolicy[K]] }[PipelineStage]
-  const stageSetting = (s: string): Option.Option<Setting> => {
-    const [name, mode, extra] = s.split("=")
-    const stage = PIPELINE_STAGES.find((stage) => stage === name)
-    if (!stage || extra !== undefined) return Option.none()
-    if (mode === "card" || mode === "off") return Option.some([stage, mode === "off" ? false : undefined] as Setting)
-    return mode === "on" ? Option.some([stage, true] as const) : Option.none()
-  }
-  const policyWord = (v: PipelinePolicy[PipelineStage] | "off" | "direct" | "agent") =>
-    v === undefined ? "card" : typeof v === "string" ? v : v ? "on" : "off"
   /** A ceiling as typed: tokens, `none` (no ceiling of the player's), or `default` (the app's: undefined). */
   const ceilingOf = (s: string): Option.Option<WindowSetting | undefined> =>
     s === "default"
@@ -556,7 +545,7 @@ const tree = (world: World) => {
     `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}`,
   ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, do, export, policy, pack, window, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, pack, window, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -627,47 +616,6 @@ const tree = (world: World) => {
             out(await host.export(StoryId.make(id), c.json ? "json" : Option.getOrElse(format, () => "md" as const)))
           }),
       ).pipe(Command.withDescription("Export a story as Markdown or JSON")),
-      Command.make(
-        "policy",
-        {
-          id: storyId,
-          set: Argument.String("stage=on|off|card").pipe(
-            Argument.filterMap(stageSetting, (s) => `${s}: use stage=on|off|card`),
-            Argument.withDescription(`a stage (${PIPELINE_STAGES.join(", ")}) on, off or card`),
-            Argument.variadic(),
-          ),
-        },
-        ({ id, set }) =>
-          hosted(async (host, c) => {
-            const story = StoryId.make(id)
-            const row = (await host.list()).find((s) => s.id === story)
-            if (!row) throw new Error(`no story ${id}`)
-            const next: { -readonly [K in PipelineStage]?: PipelinePolicy[K] } = { ...row.policy }
-            for (const [stage, v] of set) {
-              if (v === undefined) delete next[stage]
-              else next[stage] = v
-            }
-            const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
-            // the plan a line at the head would run, as the story's view carries it (resolved on the server)
-            const { plan } = await host.card(story)
-            const runs = (s: PipelineStage) =>
-              plan && "stages" in plan ? [policyWord(plan.stages[s]), plan.from[s]] : []
-            const refused = plan && "conflict" in plan ? [plan.conflict] : []
-            out(
-              c.json
-                ? JSON.stringify({ id, policy, plan })
-                : [
-                    `Story ${id}`,
-                    ...PIPELINE_STAGES.map((s) => [s, policyWord(policy?.[s]), ...runs(s)].join("\t")),
-                    ...refused.map((k) => `conflict\t${k.stage}\t${k.left}\t${k.right}`),
-                  ].join("\n"),
-            )
-          }),
-      ).pipe(
-        Command.withDescription(
-          "Show each stage’s policy, resolved mode and source at the story head. Enable or disable a stage or use card to clear the override.",
-        ),
-      ),
       Command.make(
         "pack",
         {

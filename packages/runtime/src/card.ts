@@ -113,17 +113,25 @@ export const personaName = (p?: CardPersona): string | undefined =>
   p?.name && nameOk(p.name) ? p.name.trim() || undefined : undefined
 export const personaLabel = (p?: CardPersona): string =>
   personaName(p) ?? (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
-/** The persona a card is drawn under (layer.ts): none when the player set none (`worn` null), the card's own when the
- *  player's yields to it or there is none, else the player's. */
-export const wornPersona = <W extends { readonly yields?: boolean | undefined }>(
+/** The persona a card is drawn under (layer.ts): explicit 3-way choice (`card` | `persona` | `none`), or direct inline
+ *  `worn` when no choice is supplied (`null` silences even the card's own persona; `undefined` wears the card's own). */
+export const wornPersona = <W extends CardPersona>(
   card: { persona?: CardPersona } | undefined,
   worn: W | null | undefined,
-) => {
-  const useCard = !!card && (!worn || !!worn.yields) && hasCardPersona(card)
-  return {
-    persona: worn === null ? undefined : useCard ? card.persona : worn,
-    useCard,
+  choice?: { readonly kind: "card" | "persona" | "none" },
+): { readonly persona: CardPersona | W | undefined; readonly useCard: boolean } => {
+  if (choice) {
+    if (choice.kind === "none") return { persona: undefined, useCard: false }
+    if (choice.kind === "card") {
+      const useCard = !!card && hasCardPersona(card)
+      return { persona: useCard ? card.persona : undefined, useCard }
+    }
+    return { persona: worn ?? undefined, useCard: false }
   }
+  if (worn === null) return { persona: undefined, useCard: false }
+  if (worn !== undefined) return { persona: worn, useCard: false }
+  const useCard = !!card && hasCardPersona(card)
+  return { persona: useCard ? card.persona : undefined, useCard }
 }
 
 // ───────── Greetings, Passages, Card ─────────

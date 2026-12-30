@@ -20,7 +20,7 @@ const fixtureTheaters: readonly Theater[] = [
     id: ProductId.make("inner"),
     label: "人物心声",
     surface: "theater",
-    on: false,
+    trigger: "demand",
     text: "What the character thought this scene but did not say.",
   },
 ]
@@ -41,9 +41,13 @@ export const recordingPlayer: Rows = {
   },
 }
 
-/** The standard theaters, every one off: a theater (`inner`) to demand, nothing else asked. */
+/** The standard theaters, every one manual (`trigger: "demand"`): `inner` to demand, nothing else asked automatically. */
 export const theatersOff: Rows = {
-  pack: { id: PackId.make("starter"), name: "基础写作包", theaters: fixtureTheaters.map((t) => ({ ...t, on: false })) },
+  pack: {
+    id: PackId.make("starter"),
+    name: "基础写作包",
+    theaters: fixtureTheaters.map((t) => ({ ...t, on: true, trigger: "demand" as const })),
+  },
 }
 
 export const cardNames = ["wuxia", "yandao", "banxing", "ri"]

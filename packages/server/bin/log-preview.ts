@@ -89,7 +89,6 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
         secret: secret.id,
         models: [{ id: ModelId.make(model) }],
       })
-    lib.toggle("pack", "starter", { kind: "products", id: "options", enabled: false })
     const story = (title: string, o: { setting?: string; named?: string } = {}) => {
       const { id } = lib.cards.create()
       lib.cards.save(id, {
@@ -101,7 +100,7 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
         },
         ...(o.setting && { lore: [{ id: "setting", activation: "always", text: o.setting }] }),
       })
-      const s = lib.stories.create(id)
+      const s = lib.stories.create(id, { products: { "starter:options": "off" } })
       if (o.named) data.stories.title(s, o.named)
       return s
     }

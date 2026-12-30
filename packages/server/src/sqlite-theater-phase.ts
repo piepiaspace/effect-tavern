@@ -1,22 +1,34 @@
 // v52 (#391): the four roles that ship are all there are. A card's companions, what was set on them and a theater's choice
 // of writer go. A card's theater that reads the state says it is written after record, and a writing pack's reads none.
+// Per-story choices move onto `story.choices` (dropping `story.yields`, `story.policy`, `local.names`, `local.persona`).
 // Keep the test of what reads the state here as v52 had it: neither the current decoders nor a later placeholder decides
 // what this step writes.
 import type { Database } from "bun:sqlite"
+import { PALETTE_TAGS } from "@effect-tavern/runtime/src/palette.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { AGENT_ROLE_SQL, cardBodies, MOVE_CARDS } from "./sqlite-agent-roles.ts"
+import { STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
 import { unreachableV47 } from "./sqlite-queries.ts"
 
 interface Theater {
+  id?: string
   text?: string
   schema?: object
   when?: object
+  on?: boolean
+  trigger?: string
   agentRef?: string
   inputPhase?: string
+}
+interface PackEntryRow {
+  id?: string
+  tag?: string
+  enabled?: boolean
 }
 interface Asset {
   agents?: unknown[]
   theaters?: Theater[]
+  entries?: PackEntryRow[]
 }
 
 const HOLE = /\{\{\s*(?:\/[^{}\s]+|(?:state|lore|meta|derived)\.[^{}\s]+)\s*\}\}/
@@ -98,11 +110,37 @@ const ROLES = `
     delete from mutation_receipt where target_kind='agent'
       and target_id not in ('builtin:narrator','builtin:worldkeeper','builtin:author');`
 
-/** Six bridge requests with the transaction's own two, as v51's: setup, one read, one insert, then everything moves. A
- *  theater that reads no state is left unsaid, so a card with nothing to change keeps the revision it had. */
+const modeOf = (t: Theater): "auto" | "manual" | "off" =>
+  t.on === false ? "off" : t.trigger === "demand" ? "manual" : "auto"
+
+const paletteOf = (entries: readonly PackEntryRow[] | undefined): Record<string, string | null> => {
+  const out: Record<string, string | null> = {}
+  const list = entries ?? []
+  for (const tag of PALETTE_TAGS) {
+    const group = list.filter((e) => e.tag === tag && typeof e.id === "string")
+    if (!group.length) continue
+    const active = group.find((e) => e.enabled !== false)
+    out[tag] = active?.id ?? null
+  }
+  return out
+}
+
+const cleanNames = (raw: unknown): Record<string, string> => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k !== "user" && typeof v === "string") out[k] = v
+  }
+  return out
+}
+
+/** Fixed number of bridge statements whatever the library holds: setup, card/pack/role rewrite, single-query read of
+ *  story/card/pack/local state, bulk insert of StoryChoices, `story` rebuild (preserving `sqlite_sequence` and
+ *  indexes), and `local` cleanup. */
 export function migrateTheaterPhase(db: Database) {
   db.exec(`${ROLES}
-    create temp table moved(kind text, was text, body text, hash text, primary key(kind,was));`)
+    create temp table moved(kind text, was text, body text, hash text, primary key(kind,was));
+    create temp table _story_choices(id integer primary key, persona text, choices text not null);`)
   const moved = db
     .query<{ kind: "card" | "blob" | "pack" | "packBlob"; key: string; body: string }, []>(
       `${cardBodies("theaters", "agents")} union all ${PACK_BODIES}`,
@@ -120,4 +158,107 @@ export function migrateTheaterPhase(db: Database) {
   db.exec(`${MOVE_CARDS}${MOVE_PACKS}
     delete from blob where hash in (select was from moved where kind in ('blob','packBlob')) and ${unreachableV47};
     drop table moved;`)
+
+  // Snapshot StoryChoices for every existing story row in one fixed read + one bulk write.
+  const snapRow = db
+    .query<{ snap: string }, []>(
+      `select json_object(
+        'cards', coalesce((select json_group_array(json_object(
+          'id', id,
+          'hasPersona', case when trim(coalesce(json_extract(json,'$.persona.name'),''))!=''
+            or trim(coalesce(json_extract(json,'$.persona.text'),''))!='' then 1 else 0 end,
+          'theaters', json_extract(json,'$.theaters')
+        )) from card), json('[]')),
+        'packs', coalesce((select json_group_array(json_object(
+          'id', id,
+          'entries', json_extract(json,'$.entries'),
+          'theaters', json_extract(json,'$.theaters')
+        )) from pack), json('[]')),
+        'locals', coalesce((select json_group_array(json_object(
+          'card', card,
+          'names', json_extract(json,'$.names')
+        )) from local where json_type(json,'$.names') = 'object'), json('[]')),
+        'personas', coalesce((select json_group_array(id) from persona), json('[]')),
+        'stories', coalesce((select json_group_array(json_object(
+          'id', id, 'card', card, 'persona', persona, 'yields', yields, 'pack', pack
+        )) from story where kind = 'story'), json('[]')),
+        'seq', (select seq from sqlite_sequence where name = 'story')
+      ) as snap`,
+    )
+    .get()!
+  const snap = JSON.parse(snapRow.snap) as {
+    cards: { id: string; hasPersona: number; theaters: Theater[] | null }[]
+    packs: { id: string; entries: PackEntryRow[] | null; theaters: Theater[] | null }[]
+    locals: { card: string; names: unknown }[]
+    personas: string[]
+    stories: { id: number; card: string; persona: string | null; yields: number; pack: string | null }[]
+    seq: number | null
+  }
+
+  const cardsById = new Map(
+    snap.cards.map((c) => [c.id, { hasPersona: c.hasPersona === 1, theaters: c.theaters ?? [] }]),
+  )
+  const packsById = new Map(snap.packs.map((p) => [p.id, { entries: p.entries ?? [], theaters: p.theaters ?? [] }]))
+  const namesByCard = new Map(snap.locals.map((l) => [l.card, cleanNames(l.names)]))
+  const personaIds = new Set(snap.personas)
+
+  const migratedStories = snap.stories.map((s) => {
+    const cardInfo = cardsById.get(s.card)
+    const hasCardP = cardInfo?.hasPersona ?? false
+    const packInfo = s.pack != null ? packsById.get(s.pack) : undefined
+    const alivePersona = s.persona != null && personaIds.has(s.persona) ? s.persona : null
+    const personaChoice =
+      s.persona === null
+        ? s.yields === 1 && hasCardP
+          ? { kind: "card" as const }
+          : { kind: "none" as const }
+        : s.yields === 1 && hasCardP
+          ? { kind: "card" as const }
+          : alivePersona !== null
+            ? { kind: "persona" as const, id: alivePersona }
+            : hasCardP
+              ? { kind: "card" as const }
+              : { kind: "none" as const }
+    const nextPersona = personaChoice.kind === "persona" ? personaChoice.id : null
+    const products: Record<string, "auto" | "manual" | "off"> = {}
+    for (const t of cardInfo?.theaters ?? []) {
+      if (typeof t.id === "string") products[`card:${t.id}`] = modeOf(t)
+    }
+    if (s.pack != null && packInfo) {
+      for (const t of packInfo.theaters) {
+        if (typeof t.id === "string") products[`${s.pack}:${t.id}`] = modeOf(t)
+      }
+    }
+    const choices = {
+      persona: personaChoice,
+      names: namesByCard.get(s.card) ?? {},
+      palette: packInfo ? paletteOf(packInfo.entries) : {},
+      products,
+    }
+    return { id: s.id, persona: nextPersona, choices: JSON.stringify(choices) }
+  })
+
+  db.query(
+    `insert into _story_choices (id, persona, choices)
+       select json_extract(value, '$.id'), json_extract(value, '$.persona'), json_extract(value, '$.choices')
+       from json_each(?)`,
+  ).run(JSON.stringify(migratedStories))
+  const mark = Number.isSafeInteger(snap.seq) ? snap.seq! : 0
+  db.exec(`${storyTableSql("story_v52")};
+    insert into story_v52 (id, kind, card, title, head, next, updated, starred, persona, pack, choices, turns, last_input, first_input)
+      select s.id, 'story', s.card, s.title, s.head, s.next, s.updated, s.starred, sc.persona, s.pack, sc.choices, s.turns, s.last_input, s.first_input
+      from story s join _story_choices sc on sc.id = s.id
+      where s.kind = 'story';
+    insert into story_v52 (id, kind, card, title, head, next, updated, starred, persona, pack, choices, turns, last_input, first_input, chat, chat_grant)
+      select id, 'chat', null, title, head, next, updated, starred, null, null, null, turns, last_input, first_input, chat, chat_grant
+      from story where kind = 'chat';
+    drop table story;
+    alter table story_v52 rename to story;
+    ${STORY_INDEXES_SQL};
+    delete from sqlite_sequence where name = 'story';
+    insert into sqlite_sequence (name, seq) select 'story', max(coalesce(max(id), 0), ${mark}) from story;
+    drop table _story_choices;
+    update local set json = json_remove(json, '$.names', '$.persona')
+      where json_type(json, '$.names') is not null or json_type(json, '$.persona') is not null;
+    delete from local where not exists (select 1 from json_each(local.json) where key not in ('id', 'name', 'card'));`)
 }

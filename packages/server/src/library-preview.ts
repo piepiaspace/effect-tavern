@@ -8,8 +8,9 @@ import { resolveWork } from "@effect-tavern/runtime/src/agents/index.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
+import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Rows, StoryChoices, StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
+import { withStoryNarrator } from "@effect-tavern/runtime/src/story-agents.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import {
   previewNarrate,
@@ -48,8 +49,8 @@ export const previewer =
     resolveRows: (
       card: Card,
       cardId: CardId,
-      story?: { persona: PersonaId | null; yields: boolean; pack?: PackId | null },
-    ) => { rows: Rows }
+      target?: StoryHead | { readonly draft?: StoryChoicesDraft },
+    ) => { rows: Rows; choices: StoryChoices }
     row: (id: StoryId) => StoryHead | undefined
     session: (id: StoryId, pre?: StoryHead) => Session
     bodies: (id: StoryId) => ReadBodies
@@ -73,6 +74,7 @@ export const previewer =
     const input = req.input && req.facet === "story" ? hydrateInput(req.input, bodies(req.storyId)) : req.input
     const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 
+    let activeChoices: StoryChoices | undefined
     const at =
       req.facet === "hat"
         ? { facet: "hat" as const }
@@ -97,13 +99,18 @@ export const previewer =
                 cardId = req.cardId
                 card = readCard(cardId)
               } else throw new PreviewError({ status: 400, message: "a card facet names a cardId or a candidateCard" })
-              const { rows } = resolveRows(preparedOf(card).card, cardId)
+              const resolved = resolveRows(
+                preparedOf(card).card,
+                cardId,
+                req.choices ? { draft: req.choices } : undefined,
+              )
+              activeChoices = resolved.choices
               return {
                 facet: "card" as const,
                 card,
                 cardId,
-                rows,
-                packNames: packNamesOf(rows),
+                rows: resolved.rows,
+                packNames: packNamesOf(resolved.rows),
                 ...(req.scene && { scene: req.scene }),
                 ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
                 ...assumed(req),
@@ -117,14 +124,14 @@ export const previewer =
               const nodeId = req.nodeId === undefined ? log.head : req.nodeId
               if (nodeId !== null && !log.nodes.has(nodeId))
                 throw new PreviewError({ status: 404, message: `no node ${nodeId}` })
-              const { rows } = resolveRows(card.card, storyRow.card, storyRow)
+              const resolved = resolveRows(card.card, storyRow.card, storyRow)
+              activeChoices = resolved.choices
               return {
                 facet: "story" as const,
-                policy: storyRow.policy ?? undefined,
                 card,
                 cardId: storyRow.card,
-                rows,
-                packNames: packNamesOf(rows),
+                rows: resolved.rows,
+                packNames: packNamesOf(resolved.rows),
                 storyId: req.storyId,
                 memo,
                 nodeId,
@@ -134,7 +141,7 @@ export const previewer =
               }
             })()
 
-    const agents = conn.agents()
+    const agents = withStoryNarrator(conn.agents(), activeChoices?.narrator)
     const own = resolveWork(agents["builtin:narrator"], "narrate").settings
     const pair = pinned ? undefined : own.model
     let entry: ReturnType<typeof routedEntry> | undefined
@@ -210,7 +217,7 @@ export const previewer =
       ...at,
       agents,
       budget: conn.budget(),
-      execution: conn.execution(),
+      execution: conn.executionFor(agents),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(input !== undefined && { input }),

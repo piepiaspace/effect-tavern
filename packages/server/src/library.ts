@@ -1,16 +1,26 @@
 // Story and chat sessions share one library. Sessions read current rows and connections on each request.
-import { CardId, NodeId, PackId, PersonaId, type RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, NodeId, PackId, type RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
 import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { resolveWork } from "@effect-tavern/runtime/src/agents/index.ts"
+import { withStoryNarrator } from "@effect-tavern/runtime/src/story-agents.ts"
 import { author } from "./author.ts"
 import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
-import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts"
-import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
+import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
+import {
+  decodeLayer,
+  decodeStoredLayer,
+  type Layer,
+  type Local,
+  type Rows,
+  type StoryChoices,
+  type StoryChoicesDraft,
+} from "@effect-tavern/runtime/src/layer.ts"
 import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { catalogPorts } from "./library-ports.ts"
@@ -45,7 +55,6 @@ import { connections } from "./library-connections.ts"
 import { projectStoryEvents, type PublicError, type PublicEvent } from "./library-events.ts"
 import { exporter } from "./library-export.ts"
 import { storageLibrary } from "./library-storage.ts"
-import { toggles } from "./library-toggles.ts"
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
@@ -126,25 +135,41 @@ export const library = ({
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
     ...pureOpt,
   })
-  const { rowsOf, resolveRows, storyRows } = picks(data)
+  const { rowsFromChoices, resolveRows, storyRows } = picks(data)
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
-  /** A persona id not of the current form (one an older library stored) names a persona only when that row is here. */
-  const storedOnly = (id: PersonaId | null | undefined): id is PersonaId =>
-    typeof id === "string" && !Schema.is(PersonaId)(id)
-  const checkPersonaReference = (id: PersonaId | null | undefined) => {
-    if (storedOnly(id) && !data.personas.get(id)) throw new InvalidRequest({ message: "Invalid persona ID" })
-  }
   const decodeShelf = Schema.decodeUnknownSync(LocalMetadataPayload)
+  const standingOverrides = (choices: StoryChoices) => {
+    const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
+    return {
+      agents: effectiveAgents,
+      execution: conn.executionFor(effectiveAgents),
+      route: (agent: string, work: string) => conn.route(effectiveAgents[agent], work),
+    }
+  }
   /** A story's plan and window at its head (session.ts `standing`), its budget from the same view. */
-  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window" | "pipeline"> =>
-    session(story.id, story).standing(rows, story.policy ?? undefined, conn.budgetIn(r.budget))
+  const standing = (
+    story: StoryHead,
+    rows: Rows,
+    choices: StoryChoices,
+    r: ViewRows,
+  ): Pick<CardView, "plan" | "window" | "pipeline"> =>
+    session(story.id, story).standing(rows, conn.budgetIn(r.budget), standingOverrides(choices))
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
-    const picks = fetchedPicks(r)
+    const p = fetchedPicks(r)
     const c = prepared.card
     const local = r.local ?? { id: "local", name: c.id, card: c.id }
-    const { on, picked, rows } = resolveRows(c, c.id, r.story, picks)
+    const { choices, persona, rows } = resolveRows(c, c.id, r.story, p)
     const { meta, ...rest } = cardView(prepared, rows)
     const compiledViewScripts = compileViewScripts(prepared.views)
+    const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
+    const narrateSettings = resolveWork(effectiveAgents["builtin:narrator"], "narrate").settings
+    const narrator =
+      narrateSettings.model !== undefined || narrateSettings.hat !== undefined
+        ? {
+            ...(narrateSettings.model !== undefined && { model: narrateSettings.model }),
+            ...(narrateSettings.hat !== undefined && { hat: narrateSettings.hat }),
+          }
+        : undefined
     return {
       ...meta,
       ...rest,
@@ -152,12 +177,12 @@ export const library = ({
       origin: r.card!.origin,
       ...(r.assets && { assets: r.assets }),
       local,
+      choices,
       pack: rows.pack?.id ?? null,
-      persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
+      persona: persona?.id ?? null,
       cardPersonaLabel: personaLabel(c.persona) || undefined,
-      ...(r.story && standing(r.story, rows, r)),
-      personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-      follows: hasCardPersona(c) ? null : picks.defaultPersona(),
+      ...(narrator && { narrator }),
+      ...(r.story && standing(r.story, rows, choices, r)),
     }
   }
   const row = (id: StoryId) => data.stories.get(id)
@@ -175,24 +200,43 @@ export const library = ({
     const store = data.store<Logged>(id, logbook.traceLost)
     const upstream = `${epoch}-${id}`
     const readStory = storyRows(cardId, id)
+    const storyAgents = () => withStoryNarrator(conn.agents(), readStory().choices.narrator)
     const session = makeSession({
       // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
       rows: () => readStory().rows,
       model: (phase, onExchange, task) => {
-        const { role, work } = conn.workAt(phase, task)
+        const agents = storyAgents()
+        const { role, work } = conn.workAtFor(agents, phase, task)
         return conn.model(role, work, onExchange, upstream)
       },
-      route: (agent, work) => conn.route(conn.agents()[agent], work),
-      agents: conn.agents,
+      route: (agent, work) => conn.route(storyAgents()[agent], work),
+      agents: storyAgents,
       decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
       hat: conn.hat,
       budget: conn.budget,
       evidence: data.evidence(id),
+      // External MCP stays live on every tool call so revoked role grants take effect immediately (§3.5).
       external: externalMcp.forRole(() => conn.externalGrants("builtin:worldkeeper", "lookup")),
-      storyPolicy: () => readStory().policy,
-      execution: conn.execution,
+      execution: () => conn.executionFor(storyAgents()),
+      freezeRun: () => {
+        const { rows, choices } = readStory()
+        const prepared = cards.prepared(cardId)
+        const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
+        const frozen = conn.freeze(effectiveAgents, upstream)
+        return {
+          prepared,
+          rows,
+          agents: frozen.agents,
+          model: frozen.model,
+          route: frozen.route,
+          hat: frozen.hat,
+          decision: frozen.decision,
+          budget: frozen.budget,
+          execution: frozen.execution,
+        }
+      },
       revision: clocks.of(id),
       sessionId: upstream,
       ...(runCodeModeEffect && { runCodeModeEffect }),
@@ -228,6 +272,7 @@ export const library = ({
       stream,
       storedRow: () => data.stories.list(undefined, story)[0],
       readStory,
+      standingOverrides,
       budget: conn.budget,
       activity: () => activity(story),
     })
@@ -283,24 +328,17 @@ export const library = ({
       return data.calls(id).get(node)
     },
     exists,
-    /** Each card preference write replaces its own fields. */
+    /** Shelf filing metadata per card (`tags` only; runtime story choices live on each story). */
     locals: {
       read: localOf,
       /** Every card on the shelf with its row, each as `read` answers it: one statement whatever the shelf holds
        *  (the app's library is a synchronous request a statement, #226). A row whose card is gone is left out. */
       all: (): Record<string, Local> => data.locals.all(),
       write: (card: CardId, value: unknown) => {
-        const fields = readInput(decodeShelf, value)
-        checkPersonaReference(fields.persona)
-        const { tags, persona } = fields
-        return data.locals.edit(card, { persona, tags: tags?.length ? tags : undefined }, ["tags", "persona"])
-      },
-      names: (card: CardId, names: NonNullable<Local["names"]>) => {
-        const { user: _user, ...bindings } = names
-        return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
+        const { tags } = readInput(decodeShelf, value)
+        return data.locals.edit(card, { tags: tags?.length ? tags : undefined }, ["tags"])
       },
     },
-    toggle: toggles(data, cards),
     calls: (id: StoryId) => data.calls(id),
     stories: {
       /** A row: its card, the player's title or none (the client prints "New story"), the star, the turns and the last
@@ -308,20 +346,16 @@ export const library = ({
        *  same greeting, so no line of the text tells them apart: a name the player gave does, and the last line they
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] => data.stories.list(card).map((s) => ({ ...s, ...activity(s.id) })),
-      /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack and the stage policy (whole; null clears; closing dream ends one in flight).
-       *  Checked whole, written in one batch, returning the row off its head. */
+      /** One story's own metadata and play choices (`PATCH /stories/:id`), written atomically in one batch. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
-        const story = data.stories.patch(id, next, storedOnly(change.persona))
+        const story = data.stories.patch(id, next)
         if (!story) throw new NoStory({ id })
-        if (change.policy !== undefined) sessions.peek(id)?.turn.policyChanged()
         clocks.patched(id, change)
         return { ...story, ...activity(id) }
       },
-      /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
-       *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
-      create: (card: CardId): StoryId => data.stories.new(card),
+      /** A new, empty story of `card`, snapshotting install defaults merged with any initial pre-story `choices`. */
+      create: (card: CardId, choices?: StoryChoicesDraft): StoryId => data.stories.new(card, choices),
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: StoryId) => {
         if (!exists(id)) throw new InvalidRequest({ message: `no story ${id}` })
@@ -348,7 +382,7 @@ export const library = ({
         const removed = session.stripAttachment(node, hash)
         return removed && { ok: true as const, ...removed }
       },
-      export: exporter({ data, cards, rowsOf }),
+      export: exporter({ data, cards, rowsFromChoices }),
     },
     /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
@@ -382,7 +416,7 @@ export const library = ({
         const id = "id" in rest ? rest.id : undefined
         const existing = typeof id === "string" && !Schema.is(PackId)(id) && data.packs.get(id) !== undefined
         const r = readInput(existing ? decodeStoredLayer : decodeLayer, rest)
-        if (["card", "local", "base", "harness"].includes(r.id))
+        if (["card", "local", "story", "base", "harness"].includes(r.id))
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })

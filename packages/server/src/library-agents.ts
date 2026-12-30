@@ -69,12 +69,13 @@ export const agentLibrary = ({
     return cached
   }
   const agents = () => config().agents
+  const workAtFor = (target: ReturnType<typeof resolveAgents>, phase: Phase, task?: string) => {
+    const work: StoryWork = isStoryWork(task) ? task : phase === "direct" ? "dream" : phase
+    return { role: roleForWork(work, target), work }
+  }
   /** The role and the work a story's or a capability's call is of: the ones the call names, else the one role of
    *  the stage it is made in. */
-  const workAt = (phase: Phase, task?: string) => {
-    const work: StoryWork = isStoryWork(task) ? task : phase === "direct" ? "dream" : phase
-    return { role: roleForWork(work, agents()), work }
-  }
+  const workAt = (phase: Phase, task?: string) => workAtFor(agents(), phase, task)
   /** Every listed model by its provider, indexed once for each configuration. */
   const routes = () =>
     (config().routes ??= new Map(
@@ -95,14 +96,16 @@ export const agentLibrary = ({
   /** Whether a work's model can loop. One with no model counts as able, and its call says what is missing. */
   const takesTools = (role: ResolvedAgent, work: string) => route(role, work)?.tools ?? true
   const budget = () => (config().budget ??= budgetIn(data.budget.read()))
+  const executionFor = (target: ReturnType<typeof resolveAgents>): StageExecution =>
+    storyExecution({
+      sandbox,
+      agents: target,
+      tools: (work) => takesTools(roleForWork(work, target), work),
+    })
   const execution = (): StageExecution => {
     const current = config()
     if (current.execution) return current.execution
-    return (current.execution = storyExecution({
-      sandbox,
-      agents: current.agents,
-      tools: (work) => takesTools(roleForWork(work, current.agents), work),
-    }))
+    return (current.execution = executionFor(current.agents))
   }
   const list = () => Object.values(agents())
   const get = (id: string) => {
@@ -135,8 +138,10 @@ export const agentLibrary = ({
   return {
     agents,
     workAt,
+    workAtFor,
     route,
     execution,
+    executionFor,
     budget,
     budgetIn,
     setBudget: (setting?: WindowSetting, rev?: string) => {

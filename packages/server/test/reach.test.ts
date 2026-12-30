@@ -86,7 +86,7 @@ test("a command reaches its library in process or over a listener", async () => 
       await h.wearName(story, "阿青")
       assert.equal((await h.card(story)).layer.names.user, "阿青")
       assert.equal((await h.card(other)).layer.names.user, undefined)
-      assert.equal(lib.locals.read(CardId.make("cli")).names?.user, undefined)
+      assert.equal((await h.card(story)).choices.names.user, undefined)
       assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
       const events: CliEvent[] = []
       await h.submit(story, { kind: "advance", input: { text: "hello" } }, (e) => events.push(e))

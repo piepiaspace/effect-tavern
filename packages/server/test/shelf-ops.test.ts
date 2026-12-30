@@ -177,7 +177,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     const starter = await preview(lamp)
     assert.deepEqual(starter.pack, { id: "starter", name: "基础写作包" })
     assert.equal(storyPack(), "starter")
-    assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "default" })
+    assert.deepEqual(starter.persona, { id: "monk", name: "行脚僧", from: "pick" })
     const ferry = dirSource(new URL("../../../samples/ferry/", import.meta.url).pathname)
     await lib.cards.installFrom(ferry, { via: "file" })
     for (const card of [lifeOfPi.id, CardId.make("ferry")]) {
@@ -196,7 +196,7 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
     assert.deepEqual((await preview("named")).persona, { name: "阿良", from: "card" })
     assert.deepEqual((await preview("unnamed")).persona, { label: "无名剑客。", from: "card" })
 
-    // Disabling the player character warns on preserved persona and {{user}} without blocking shelf writes or toggles
+    // Disabling a lore entry via card save preserves card persona
     const ensembleId = CardId.make("ensemble-preserved")
     lib.cards.install(
       {
@@ -208,7 +208,8 @@ test("prompt.preview says the pack and persona a new story of the card takes, an
       },
       { via: "workshop" },
     )
-    lib.toggle("card", ensembleId, { kind: "entries", id: "rule", enabled: false })
+    const cur = lib.cards.get(ensembleId)
+    lib.cards.save(ensembleId, { ...cur, lore: cur.lore.map((e) => ({ ...e, enabled: false })) })
     assert.equal(lib.cards.get(ensembleId).lore[0]?.enabled, false)
     assert.deepEqual(lib.cards.get(ensembleId).persona, { name: "阿良", text: "退隐刀客。" })
     const validated = await call("cards.validate", { card: lib.cards.get(ensembleId) })

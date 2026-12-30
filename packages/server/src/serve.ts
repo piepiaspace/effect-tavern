@@ -185,7 +185,9 @@ export const handle = (
     h
       .handle("list", ({ headers }) => reply(() => stories(storyFromHeader(headers["x-tavern-story"]))))
       .handle("create", ({ headers, payload }) =>
-        reply(() => stories(storyFromHeader(headers["x-tavern-story"]), lib.stories.create(payload.card))),
+        reply(() =>
+          stories(storyFromHeader(headers["x-tavern-story"]), lib.stories.create(payload.card, payload.choices)),
+        ),
       )
       .handle("deleteMany", ({ headers, payload }) =>
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
@@ -266,9 +268,6 @@ export const handle = (
             return lib.packs.fork(id, body.fallbackName)
           })
         }),
-      )
-      .handle("toggle", ({ params, payload }) =>
-        reply(() => lib.toggle("pack", routeId(PackId, params.id, lib.packs.list), payload)),
       )
       .handle("put", ({ params, payload: { rev, ...body } }) =>
         reply(() => {
@@ -410,14 +409,7 @@ export const handle = (
           const id = routeId(CardId, params.id)
           return withMissingCardCheck(id, () => lib.locals.write(id, payload))
         }),
-      )
-      .handle("setLocalNames", ({ params, payload }) =>
-        reply(() => {
-          const id = routeId(CardId, params.id)
-          return withMissingCardCheck(id, () => lib.locals.names(id, payload.names))
-        }),
-      )
-      .handle("toggle", ({ params, payload }) => reply(() => lib.toggle("card", routeId(CardId, params.id), payload))),
+      ),
   )
 
   const DepotsLive = HttpApiBuilder.group(TavernApi, "depots", (h) =>

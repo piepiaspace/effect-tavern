@@ -10,7 +10,7 @@ import { open } from "../../server/src/data.ts"
 import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { withTempDir } from "../../server/test/helpers.ts"
 import { asV34, seedV34 } from "../../server/test/v34.ts"
-import { CARDS_MOVED, checkV48 } from "./upgrade-v48.ts"
+import { CARDS_MOVED, checkV48, V52_MOVED } from "./upgrade-v48.ts"
 
 type Call = { mode: string; sql: string; params?: never[] }
 const reply = (db: Database, c: Call) => {
@@ -90,7 +90,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         send(body: string) {
           const c = JSON.parse(body) as Call
           modes.push(c.mode)
-          if (c.sql === "pragma foreign_keys = on") throughV35 = modes.length
+          if (c.sql === "pragma foreign_keys = on" && throughV35 === 0) throughV35 = modes.length
           if (c.sql === "pragma user_version = 37; commit") throughV37 = modes.length
           if (c.sql === "pragma user_version = 38; commit") throughV38 = modes.length
           if (c.sql === "pragma user_version = 39; commit") throughV39 = modes.length
@@ -138,10 +138,15 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
       assert.equal(throughV47 - throughV45, 12)
-      const [v48, v50, moves] = [modes.slice(throughV47, -16), modes.slice(-16, -12), modes.slice(-12)]
+      const tailLen = CARDS_MOVED.length + V52_MOVED.length
+      const [v48, v50, moves] = [
+        modes.slice(throughV47, -(tailLen + 4)),
+        modes.slice(-(tailLen + 4), -tailLen),
+        modes.slice(-tailLen),
+      ]
       assert.deepEqual(v48, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
       assert.deepEqual(v50, ["exec", "exec", "rows", "exec"])
-      assert.deepEqual(moves, [...CARDS_MOVED, ...CARDS_MOVED])
+      assert.deepEqual(moves, [...CARDS_MOVED, ...V52_MOVED])
       return throughV35
     })
     assert.equal(counts[0], counts[1])

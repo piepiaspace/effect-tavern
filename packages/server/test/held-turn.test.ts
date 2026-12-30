@@ -86,7 +86,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
   const lib = library({ data: counted, model: (phase) => (phase === "narrate" ? gated : base) })
   lib.cards.install(card, { via: "file" })
   lib.packs.put(pack)
-  const story = StoryId.make(data.stories.create(card.id, null, false, pack.id))
+  const story = lib.stories.create(card.id, { pack: pack.id })
   const wire = handle(lib)
   const send = (path: string, method = "GET", body?: unknown) =>
     wire(
@@ -107,11 +107,8 @@ test("a held turn records on the assembly it began with; what follows is on the 
   const turn = collect(lib.submit(story, { kind: "advance", input: { text: "go" } }))
   await entered.promise
 
-  // under the held turn: a pack theater toggle, a save of the card's lore and heading, a save of its state, a timeline
-  assert.equal(
-    (await send(`/packs/${pack.id}/toggle`, "PUT", { kind: "products", id: "aside", enabled: false })).status,
-    200,
-  )
+  // under the held turn: disable the pack theater on this story, save the card's lore/heading and state, read timeline
+  assert.equal((await send(`/stories/${story}`, "PATCH", { products: { [`${pack.id}:aside`]: "off" } })).status, 200)
   await save((c) => ({ ...c, heading: "score", lore: [{ id: "gate", text: "NEW LORE 渡口新事。" }] }))
   await save((c) => ({
     ...c,

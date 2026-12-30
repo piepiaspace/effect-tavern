@@ -102,7 +102,7 @@ test("Spans match content slices verbatim & omitted records explain yields, over
       ],
       theaters: [{ id: ProductId.make("scrap"), text: "Write to {{char}}.", on: true }],
     },
-    persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}.", yields: false },
+    persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}." },
   }
 
   const hat: Hat = {
@@ -603,10 +603,10 @@ test("Preview persona names reflect bindings and labels only summarize unnamed p
   const unnamed = { ...card, persona: { text } }
   assert.deepEqual(personaUnder(unnamed, {}), { label: "A traveler.", from: "card" })
   assert.deepEqual(personaUnder({ ...card, persona: { name: " Lin ", text } }, {}), { name: "Lin", from: "card" })
-  assert.deepEqual(personaUnder(card, { persona: { id: "p", text, name: " Lin ", yields: true } }), {
+  assert.deepEqual(personaUnder(card, { persona: { id: "p", text, name: " Lin " } }), {
     id: "p",
     name: "Lin",
-    from: "default",
+    from: "pick",
   })
   assert.deepEqual(personaUnder(unnamed, { persona: { id: "p", text, name: "" } }), {
     id: "p",

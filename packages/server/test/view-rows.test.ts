@@ -6,8 +6,9 @@ import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
 // were), on the fixture cards.
-import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts"
-import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.ts"
+import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
+import { defaultStoryChoices, type StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
@@ -25,29 +26,43 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
   const c = prepared.card
   const local = data.locals.get(card) ?? { id: "local", name: card, card }
   const current = story === undefined ? undefined : data.stories.get(story)
-  const on = current
-    ? { id: current.persona, yields: current.yields }
-    : local.persona !== undefined
-      ? { id: local.persona, yields: false }
-      : { id: hasCardPersona(c) ? null : data.personas.fallback(), yields: true }
-  const picked = storyPersona(on.id, on.yields, (id) => data.personas.list().find((p) => p.id === id))
-  const own = data.locals.get(card)
-  const packId = current ? current.pack : data.packs.default()
-  const rows = { pack: packId === null ? undefined : data.packs.get(packId), local: own, persona: picked }
+  const choices: StoryChoices = current
+    ? current.choices
+    : defaultStoryChoices(
+        c,
+        (() => {
+          const defPack = data.packs.default()
+          return defPack === null ? undefined : data.packs.get(defPack)
+        })(),
+        data.personas.fallback(),
+      )
+  const pack = choices.pack === null ? undefined : data.packs.get(choices.pack)
+  const picked =
+    choices.persona.kind === "persona"
+      ? data.personas.list().find((p) => p.id === (choices.persona as { kind: "persona"; id: PersonaId }).id)
+      : undefined
+  const rows = {
+    pack,
+    personaChoice: choices.persona,
+    persona: picked,
+    names: choices.names,
+    palette: choices.palette,
+    products: choices.products,
+    persistedProducts: current !== undefined,
+  }
   const { meta, ...rest } = cardView(prepared, rows)
   return {
     ...meta,
     ...rest,
     origin: data.cards.row(card)!.origin,
     local,
+    choices,
     pack: rows.pack?.id ?? null,
-    persona: on.yields && hasCardPersona(c) ? null : (picked?.id ?? null),
+    persona: picked?.id ?? null,
     cardPersonaLabel: personaLabel(c.persona) || undefined,
-    personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-    follows: hasCardPersona(c) ? null : data.personas.fallback(),
-    // a story with no turn yet: no knot active, the card's pipeline under the story's policy
+    // a story with no turn yet: no knot active, the card's pipeline
     ...(current && {
-      plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),
+      plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }) }),
       window: storyWindow(lib, current.id),
     }),
   }
@@ -79,32 +94,28 @@ test("viewRows names exactly the candidates, and the view over them is the view 
 
   let checked = 0
   for (const card of cardIds)
-    for (const localPersona of [undefined, null, monk] as const)
+    for (const tags of [undefined, ["favorite"]] as const)
       for (const defaultPack of [null, tide] as const)
         for (const defaultPersona of [null, nun] as const) {
           data.locals.del(card)
-          if (localPersona !== undefined) data.locals.put({ id: "local", name: card, card, persona: localPersona })
+          if (tags !== undefined) data.locals.put({ id: "local", name: card, card, tags: [...tags] })
           data.packs.mark(defaultPack)
           data.personas.mark(defaultPersona)
           const stories: (StoryId | undefined)[] = [
             undefined,
-            data.stories.create(card, monk, false, kit), // a pick and a pack of its own
-            data.stories.create(card, null, true, null), // following, no pack
-            data.stories.create(card, null, false, tide), // explicitly none
+            data.stories.create(card, { persona: { kind: "persona", id: monk }, pack: kit }),
+            data.stories.create(card, { persona: { kind: "card" }, pack: null }),
+            data.stories.create(card, { persona: { kind: "none" }, pack: tide }),
           ]
           for (const story of stories) {
-            const at = `${card} local(${localPersona}) default(${defaultPack},${defaultPersona}) story ${story}`
+            const at = `${card} tags(${tags?.join(",") ?? "none"}) default(${defaultPack},${defaultPersona}) story ${story}`
             const rows = data.viewRows({ cardId: card, ...(story !== undefined && { storyId: story }), held: [] })
             const s = story === undefined ? undefined : data.stories.get(story)!
             const own = data.locals.get(card)
             const named = (ids: (string | null | undefined)[], have: readonly string[]) =>
               [...new Set(ids.filter((id): id is string => typeof id === "string" && have.includes(id)))].sort()
             assert.deepEqual(sorted(rows.packs), named([s?.pack, defaultPack], ["starter", kit, tide]), `${at}: packs`)
-            assert.deepEqual(
-              sorted(rows.personas),
-              named([s?.persona, own?.persona, defaultPersona], [monk, nun]),
-              `${at}: personas`,
-            )
+            assert.deepEqual(sorted(rows.personas), named([s?.persona, defaultPersona], [monk, nun]), `${at}: personas`)
             assert.deepEqual(rows.defaults, { pack: defaultPack, persona: defaultPersona }, at)
             assert.deepEqual(rows.local, own, at)
             assert.equal(rows.card?.id, card, at)
@@ -121,7 +132,7 @@ test("viewRows names exactly the candidates, and the view over them is the view 
           }
           for (const story of stories) if (story !== undefined) data.stories.del(story)
         }
-  assert.equal(checked, cardIds.length * 3 * 2 * 2 * 4)
+  assert.equal(checked, cardIds.length * 2 * 2 * 2 * 4)
   data.close()
 })
 
@@ -169,7 +180,7 @@ test("a story's window is cut to the budget row's ceiling alone, whatever model 
   const data = open(":memory:")
   const lib = library({ data })
   lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
-  const story = data.stories.create(CardId.make("chat"), null, true, null)
+  const story = data.stories.create(CardId.make("chat"), { persona: { kind: "card" }, pack: null })
   for (const id of ["narrator", "main"])
     lib.providers.put({
       id: ProviderId.make(id),

@@ -3,6 +3,7 @@ import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Option, Schema } from "effect"
 import {
   AgentDelta,
+  normalizeDelta,
   openHandle,
   resolveAgents,
   resolveWork,
@@ -14,10 +15,12 @@ import {
 } from "./agents/index.ts"
 import { ModelRouter, type CallAbout, type ModelRouteSlot } from "./capabilities/env.ts"
 import { Hat, normalizeHatDelivery } from "./fragment.ts"
+import type { StoryNarratorChoice } from "./layer.ts"
 import type { ExecutionMode } from "./plan.ts"
 import { Rejected, toRejected } from "./rejected.ts"
 import type { Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
+import { revisionHash } from "./storage.ts"
 import type { TheaterInputPhase } from "./theater.ts"
 
 export type ResolvedAgents = Readonly<Record<string, ResolvedAgent>>
@@ -68,6 +71,35 @@ export const isStoryWork = (work: string | undefined): work is StoryWork =>
 
 let defaults: ResolvedAgents | undefined
 export const defaultAgents = () => (defaults ??= resolveAgents({}))
+
+/** Apply a story's minimal narrator override (`model`, `hat`) onto `builtin:narrator`'s `narrate` work alone.
+ *  - `model: Pair` overrides `narrate.model`; `null`/`undefined` keeps host `narrate.model`.
+ *  - `hat: HatId` wears that Hat on `narrate`; `null` explicitly wears no Hat; `undefined` keeps host `narrate.hat`. */
+export const withStoryNarrator = (
+  agents: ResolvedAgents,
+  narrator: StoryNarratorChoice | undefined,
+): ResolvedAgents => {
+  if (!narrator || (narrator.model == null && narrator.hat === undefined)) return agents
+  const base = agents["builtin:narrator"]
+  if (!base) return agents
+  const prevWork = base.delta.works?.["narrate"] ?? {}
+  const nextWork = { ...prevWork }
+  if (narrator.model != null) nextWork.model = narrator.model
+  if (narrator.hat === null) delete nextWork.hat
+  else if (narrator.hat !== undefined) nextWork.hat = narrator.hat
+  const delta = normalizeDelta({
+    ...base.delta,
+    works: { ...base.delta.works, narrate: nextWork },
+  })
+  return {
+    ...agents,
+    "builtin:narrator": {
+      ...base,
+      delta,
+      revision: revisionHash(delta),
+    },
+  }
+}
 
 /** The roles a caller outside any tavern works with: the player's settings by role id, and the Hats those name. */
 export const RolesInput = /* @__PURE__ */ (() =>

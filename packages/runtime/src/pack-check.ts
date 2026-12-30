@@ -11,7 +11,7 @@ import { isManagedName, unfilled } from "./names.ts"
 import { isValidPattern } from "./polish.ts"
 import { tokens } from "./tokens.ts"
 
-export const RESERVED_PACK_IDS = new Set(["card", "local", "base", "harness"])
+export const RESERVED_PACK_IDS = new Set(["card", "local", "story", "base", "harness"])
 
 export interface PackCheckReport {
   id?: string

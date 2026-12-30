@@ -64,16 +64,40 @@ const clearedWorks = (key: "hat" | "model", gone: string, ...params: string[]) =
       ...params,
     ),
   )
-/** A Hat gone, off the works that wore it. */
-export const unwornSteps = (hat: string) => clearedWorks("hat", "value->>'$.hat' is ?1", hat)
-/** The bindings to a provider's models it no longer lists; all of them once it is gone. */
-export const unboundSteps = (provider: string, listed: readonly string[] = []) =>
-  clearedWorks(
+/** A Hat gone, off the works and per-story narrator overrides that wore it. */
+export const unwornSteps = (hat: string): Step[] => [
+  ...clearedWorks("hat", "value->>'$.hat' is ?1", hat),
+  run(
+    `update story set choices = case
+       when json_remove(json_extract(choices, '$.narrator'), '$.hat') = '{}'
+         then json_remove(choices, '$.narrator')
+       else json_set(choices, '$.narrator', json_remove(json_extract(choices, '$.narrator'), '$.hat'))
+     end
+     where kind = 'story' and json_extract(choices, '$.narrator.hat') = ?1`,
+    hat,
+  ),
+]
+/** The bindings to a provider's models it no longer lists; all of them once it is gone (roles and stories). */
+export const unboundSteps = (provider: string, listed: readonly string[] = []): Step[] => [
+  ...clearedWorks(
     "model",
     `(value->>'$.model.provider' is ?1 and value->>'$.model.model' not in (select value from json_each(?2)))`,
     provider,
     JSON.stringify(listed),
-  )
+  ),
+  run(
+    `update story set choices = case
+       when json_remove(json_extract(choices, '$.narrator'), '$.model') = '{}'
+         then json_remove(choices, '$.narrator')
+       else json_set(choices, '$.narrator', json_remove(json_extract(choices, '$.narrator'), '$.model'))
+     end
+     where kind = 'story'
+       and json_extract(choices, '$.narrator.model.provider') is ?1
+       and json_extract(choices, '$.narrator.model.model') not in (select value from json_each(?2))`,
+    provider,
+    JSON.stringify(listed),
+  ),
+]
 /** Every tool granted of an MCP server, taken back. */
 export const revokedSteps = (server: string) =>
   clearedRoles(

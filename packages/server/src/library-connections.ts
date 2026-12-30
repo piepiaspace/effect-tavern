@@ -1,7 +1,9 @@
 // A role's work names its model here and nothing else: its effort and Hat go on where it is opened (story-agents.ts
 // `roleInvocation`). The host binds a connection only when the work runs.
 import { resolveWork, type ResolvedAgent, type ResolvedWork } from "@effect-tavern/runtime/src/agents/index.ts"
+import type { ResolvedAgents } from "@effect-tavern/runtime/src/story-agents.ts"
 import { agentLibrary, envPhase } from "./library-agents.ts"
+import { freezeConnections } from "./library-connections-freeze.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   bind,
@@ -111,9 +113,27 @@ export const connections = ({
     return found ? normalizeHatDelivery(found) : undefined
   }
   const roles = agentLibrary({ data, sandbox, env, pinned, hatOf: hat })
-  const { agents, workAt } = roles
+  const { agents, workAt, workAtFor } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), secrets: vaultSecrets, ...options })
+  /** Freeze providers, secrets, proxy, hats, decision, budget, and execution once at Run entry for `frozenAgents`. */
+  const freeze = (frozenAgents: ResolvedAgents, upstream?: string) =>
+    freezeConnections({
+      providers: data.providers.list(),
+      secrets: data.secrets.list(),
+      vaultSecrets: vaultSecrets(),
+      proxy: installProxy(),
+      decisionConfig: decision(),
+      budget: roles.budget(),
+      hatOf: hat,
+      frozenAgents,
+      pinned,
+      sandbox,
+      env,
+      upstream,
+      modelEntry,
+      workAtFor,
+    })
   /** A pair as the session runs it: the flattened connection, bound. `session`: the conversation a story's calls name
    *  upstream (provider connection.ts `SESSION_HEADER`). */
   const resolve = (pair: Pair, onExchange?: CompileOptions["onExchange"], session?: string): Model => {
@@ -298,6 +318,7 @@ export const connections = ({
     pinned,
     network,
     ...roles,
+    freeze,
     routedEntry,
     secretOf,
     hat,

@@ -72,7 +72,7 @@ const story = (o: { narrate: (call: FakeCall, n: number) => FakeReply; model?: P
     assert.ok(p.facet === "story")
     return p
   }
-  const standing = () => S.standing(theatersOff, undefined, budget()).window
+  const standing = () => S.standing(theatersOff, budget()).window
   const grow = async (turns: number) => {
     let parent = laid(S, { text: "The pier." }).node!.id
     for (let i = 1; i <= turns; i++)

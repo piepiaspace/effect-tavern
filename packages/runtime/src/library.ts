@@ -1,4 +1,4 @@
-import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.ts"
+import type { CardId, DepotId, HatId, NodeId, PackId, Pair, PersonaId, StoryId } from "./ids.ts"
 import type { Revision } from "./revision.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting } from "./card.ts"
@@ -6,7 +6,8 @@ import type { StateSpec } from "./state.ts"
 import type { ViewSpec } from "./frontend/schema.ts"
 import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
-import type { Local, shown } from "./layer.ts"
+import type { Local, StoryChoices, shown } from "./layer.ts"
+export type { PersonaChoice, ProductRunMode, StoryChoices, StoryChoicesDraft, StoryNarratorChoice } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
@@ -86,23 +87,15 @@ export interface CardView {
   compiledViewScripts?: Readonly<Record<string, string>>
   state?: StateSpec
   local: Local
+  /** Story choices in force for this view: persisted on a story view, or the initial defaults a new story would start with on a bare card view. */
+  choices: StoryChoices
   pack: PackId | null
-  persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)
-  cardPersonaLabel?: string // the card default’s name or opening sentence, including when another persona is picked
-  personaChoice: "follow" | "none" | "picked"
-  follows: string | null // what following the install's default gives on this card: that persona, or none where the card does not inherit
+  persona: PersonaId | null
+  cardPersonaLabel?: string // the card default's name or opening sentence, including when another persona is picked
+  /** Effective narrator model and hat for this view (`choices.narrator` over host `builtin:narrator.narrate`). */
+  narrator?: { readonly model?: Pair; readonly hat?: HatId }
   layer: ReturnType<typeof shown>
   timelineKey: string // opaque (session.ts `timelineKey`): equal keys, equal `timeline()`; a client compares it with === and nothing else
-}
-/** Decode a persisted story pick. Only an explicit null silences the card persona. */
-export const storyPersona = (
-  id: string | null | undefined,
-  yields: boolean,
-  find: (id: string) => Persona | undefined,
-) => {
-  if (id == null) return id === null && !yields ? null : undefined
-  const persona = find(id)
-  return persona && { ...persona, yields }
 }
 /** A conversation as the library keeps it (server sqlite-stories.ts, sqlite-chats.ts): a story of a card, or a free
  *  chat (chat.ts) with no card under it. One table and one log tree for both, told apart by `kind`, never by a card
@@ -116,7 +109,7 @@ export interface StoredStory {
   starred: boolean
   pack: PackId | null
   persona: PersonaId | null
-  policy: PipelinePolicy | null // the player's stage policy for the story, the outer clamp (plan.ts); null: none
+  choices: StoryChoices
   updated: number
   turns: number
   last: Input | null

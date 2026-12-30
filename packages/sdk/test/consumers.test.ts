@@ -344,7 +344,6 @@ test("level 3: a story runs by commands over the app's own store, and goes on af
     card: lighthouseCard,
     rows: {
       pack: { id: "plain-pack", name: "Plain Pack" },
-      local: { id: "local-1", name: "Local", card: "lighthouse" },
       persona: { name: "Visitor", text: "A wet coat." },
     },
     model,
@@ -402,12 +401,11 @@ test("level 3: boolean stage overrides enable Record on a model without tools an
   }
 })
 
-test("level 3: story and card policies reject legacy modes and external MCP mounts", async () => {
+test("level 3: card pipeline rejects legacy modes and external MCP mounts", async () => {
   const rejected = (e: unknown) => e instanceof TavernError && e.code === "rejected"
   for (const raw of [{ record: "agent" }, { record: "direct" }, { externalMcp: [] }]) {
-    const policy = raw as unknown as LocalStory["policy"]
-    await assert.rejects(createStorySession({ card: lighthouseCard, policy }), rejected)
-    await assert.rejects(createStorySession({ card: { ...lighthouseCard, pipeline: policy } }), rejected)
+    const pipeline = raw as unknown as NonNullable<LocalStory["card"]["pipeline"]>
+    await assert.rejects(createStorySession({ card: { ...lighthouseCard, pipeline } }), rejected)
   }
 })
 
@@ -586,7 +584,7 @@ test("level 3: missing model fails cleanly with no-model while preserving commit
     const fullStagesCard = {
       ...baseRoad,
       lexicon: [{ id: "stone", pattern: "青石板" }],
-      theaters: [{ id: "mood", on: false, text: "Scene mood." }],
+      theaters: [{ id: "mood", trigger: "demand", text: "Scene mood." }],
     } satisfies CardInput
     const noModelB = await createStorySession({
       card: fullStagesCard,
@@ -784,7 +782,10 @@ test("documented SDK recipes: L2 retrieve+compile with card.logic and view host 
     ["Fail"],
   )
 
-  const session = await createStorySession({ card: roadCard, sandbox, policy: { narrate: false, lookup: undefined } })
+  const session = await createStorySession({
+    card: { ...roadCard, pipeline: { narrate: false, lookup: undefined } },
+    sandbox,
+  })
   try {
     // Explicit `undefined` on optional properties matches JSON wire round-trip behavior on previewAct and execute
     const previewed = await session.previewAct({ type: "walk", payload: undefined }, { seed: undefined })

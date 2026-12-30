@@ -24,15 +24,24 @@ import { PlannedWrite, type CardDraft } from "./catalog/writes.ts"
 import { opsFor } from "./catalog/surfaces.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
-import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
+import { CardId, ModelId, RunId, StoryId, StoredPackId } from "./ids.ts"
+import {
+  Local as LocalSchema,
+  StoryChoicesDraft,
+  StoryPaletteChoices,
+  StoryProductChoices,
+  StoredPersonaChoice,
+  StoredStoryNarratorChoice,
+  type Layer,
+  type Local,
+} from "./layer.ts"
+export type { PersonaChoice, ProductRunMode, StoryChoices, StoryChoicesDraft, StoryNarratorChoice } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import { type AppearancePrefs, PRESET_KEYS } from "./theme.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { OutsideSettings } from "./outside.ts"
 import { ExternalMcpPayload, type ExternalMcpServer } from "./external-mcp.ts"
-import { PipelinePolicy } from "./plan.ts"
 import type { PreviewActResult } from "./frontend/protocol.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
@@ -165,32 +174,29 @@ export const SecretUpdatePayload = Schema.Struct({
 })
 export const TestProviderPayload = Schema.Struct({ model: Schema.optionalKey(ModelId) })
 export const ProxyPayload = Schema.NullOr(ProxySetting)
-export const BindingsPayload = Schema.Struct({ names: Names })
-/** A card's local tags and persona pick (`PUT /cards/:id/local`); the server decodes it itself. */
+/** A card's shelf tags (`PUT /cards/:id/local`); the server decodes it itself. */
 export const LocalMetadataPayload = Schema.Struct({
   tags: LocalSchema.fields.tags,
-  persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
 })
 export const ForkPayload = Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) })
-export const TogglePayload = Schema.Struct({
-  kind: Schema.Literals(["entries", "products", "lexicon", "fiction"]),
-  id: Schema.String,
-  enabled: Schema.Boolean,
-})
 /** A session action on one story: open it. */
 export const StoryUpdatePayload = strictStruct({ open: Schema.Literal(true) })
-/** One story's own metadata; the story's row comes back alone. */
+/** One story's own metadata and play choices; applied atomically and the story's row comes back alone. */
 export const StoryPatchPayload = strictStruct({
   title: Schema.optionalKey(Schema.NullOr(Schema.String)),
   starred: Schema.optionalKey(Schema.Boolean),
-  persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
   pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
-  follow: Schema.optionalKey(Schema.Literal(true)),
-  /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
-  policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
+  persona: Schema.optionalKey(StoredPersonaChoice),
+  names: Schema.optionalKey(Names),
+  palette: Schema.optionalKey(StoryPaletteChoices),
+  products: Schema.optionalKey(StoryProductChoices),
+  narrator: Schema.optionalKey(Schema.NullOr(StoredStoryNarratorChoice)),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
-export const NewStoryPayload = Schema.Struct({ card: CardId })
+export const NewStoryPayload = Schema.Struct({
+  card: CardId,
+  choices: Schema.optionalKey(StoryChoicesDraft),
+})
 export const NewCardPayload = Schema.Struct({ title: Schema.optionalKey(Schema.String) })
 /** The card is the server's to judge (`card-invalid` with its diagnostics), so the contract only names its type. */
 export const WholeCardPayload = Schema.Struct({ card: ok<CardType>(), rev: Schema.optionalKey(Schema.String) })
@@ -268,7 +274,6 @@ const PacksGroup = HttpApiGroup.make("packs")
   .add(post("transfer", "/pack-transfers", ok<PackTransferResult>(), { payload: ok<typeof PackTransfer.Type>() }))
   .add(get("list", "/packs", ok<readonly Layer[]>()))
   .add(post("fork", "/packs/:id/fork", ok<Layer>(), { payload: ForkPayload }))
-  .add(put("toggle", "/packs/:id/toggle", ok<{ ok: true; pack: Layer }>(), { payload: TogglePayload }))
   .add(put("put", "/packs/:id", ok<readonly Layer[]>(), { payload: ok<PackPayload>() }))
   .add(del("remove", "/packs/:id", ok<readonly Layer[]>()))
 
@@ -351,8 +356,6 @@ const CardsGroup = HttpApiGroup.make("cards")
   .add(put("saveWhole", "/cards/:id/whole", ok<CardSaveResult>(), { payload: WholeCardPayload }))
   .add(get("local", "/cards/:id/local", ok<Local>()))
   .add(put("setLocal", "/cards/:id/local", ok<Local>(), { payload: ok<typeof LocalMetadataPayload.Type>() }))
-  .add(put("setLocalNames", "/cards/:id/local/names", ok<Local>(), { payload: BindingsPayload }))
-  .add(put("toggle", "/cards/:id/toggle", ok<{ ok: true; card: CardRow }>(), { payload: TogglePayload }))
 
 const DepotsGroup = HttpApiGroup.make("depots")
   .add(get("list", "/depots", ok<readonly DepotRow[]>()))

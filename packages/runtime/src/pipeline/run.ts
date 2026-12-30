@@ -16,7 +16,7 @@ import type { Change, Events, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
 import type { KnotId } from "../storybook.ts"
 import { theaterInputPhase } from "../theater.ts"
-import type { ExecutionPlan, PipelinePolicy, StageExecution } from "../plan.ts"
+import type { ExecutionPlan, StageExecution } from "../plan.ts"
 import { executeDivert } from "../capabilities/divert.ts"
 import { bound } from "./bind.ts"
 import { offstageOver } from "../capabilities/prompt.ts"
@@ -42,9 +42,7 @@ export const pipelineFor = (
     readonly external?: ExternalTools | undefined
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
-    /** The story's policy: the player's outer clamp (plan.ts). */
-    readonly story?: () => PipelinePolicy | undefined
-    /** The card as it stands now (its latest version). */
+    /** The card in force for this run (frozen at run entry). */
     readonly card: () => Card
     readonly execution: () => StageExecution
   },
@@ -60,7 +58,7 @@ export const pipelineFor = (
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const routes = routesOf(models)
   const { freeze, withExternal } = stageMounts(runtime.external)
-  const { planOf, planAt, askedAt, clamped, standing, unwritable, ahead } = plansFor(scene, story, derived, {
+  const { planOf, planAt, askedAt, standing, unwritable, ahead } = plansFor(scene, story, derived, {
     ...runtime,
     freeze,
     models,
@@ -383,15 +381,13 @@ export const pipelineFor = (
     turn,
     sibling,
     greet,
-    /** One stage of a node run again on the player's ask. A stage the story's policy closes is refused; record and the
-     *  theaters need the scene the node established, polish its prose; narrate, a node whose prose failed or was
-     *  stopped before any (narration.ts `retry`), the stages after it following as in its turn. */
+    /** One stage of a node run again on the player's ask. Record and the theaters need the scene the node established,
+     *  polish its prose; narrate, a node whose prose failed or was stopped before any (narration.ts `retry`), the
+     *  stages after it following as in its turn. */
     runStage: (a: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal): Events => {
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
       if (a.stage !== "passage") {
-        const closed = clamped(a.stage)
-        if (closed) return Stream.fail(closed)
         if (a.stage !== "narrate" && (a.stage === "polish" ? !proseOf(t) : !scene.established(t)))
           return refuse(
             a.stage === "polish"
@@ -434,6 +430,8 @@ export const pipelineFor = (
               if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, execution)
               const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
+              if (p.mode === "off" || p.on === false)
+                return yield* new Rejected({ message: `${a.product}: disabled in this story` })
               const work = yield* readScene(a.node, () => scene.theaterWork(theaterInputPhase(p), a.node))
               const g = yield* guard(
                 signal,

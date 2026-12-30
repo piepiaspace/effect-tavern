@@ -7,8 +7,9 @@ import { upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47, asV51 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
-/** The requests of v51, and of v52 after it: begin, setup, one read, one insert, everything moved, commit. */
+/** The requests of v51 (6) and v52 (12: foreign_keys off/on + rebuild + StoryChoices snapshot). */
 export const CARDS_MOVED = ["exec", "exec", "rows", "run", "exec", "exec"]
+export const V52_MOVED = ["exec", "exec", "exec", "rows", "run", "exec", "rows", "run", "exec", "rows", "exec", "exec"]
 
 /** A companion as v50 had it, following another role. */
 const part = { kind: "hat" }
@@ -50,7 +51,18 @@ const rows = (db: Database, sql: string) =>
 /** v50 through v52 on a library with every shape the two steps move. Expects the bridge's own `modes`, emptied before it. */
 function checkV52(db: Database, modes: string[]) {
   asV51(db)
-  db.query("insert into pack(id,name,json) values ('ink','Ink',?)").run(JSON.stringify({ theaters: packed }))
+  // Update tea's story row to have v51 pack/policy/local metadata so v52 migrates a populated story row too.
+  db.exec(`update story set persona=null, yields=0, pack='ink', policy='{"dream":false}' where id=1;
+    insert into local(card,json) values ('tea','{"id":"local","name":"tea","card":"tea","names":{"char":"掌柜"},"persona":"gone","tags":["keep"]}');`)
+  db.query("insert into pack(id,name,json) values ('ink','Ink',?)").run(
+    JSON.stringify({
+      entries: [
+        { id: "pov.first", tag: "perspective", text: "第一人称", enabled: false },
+        { id: "pov.second", tag: "perspective", text: "第二人称", enabled: true },
+      ],
+      theaters: packed,
+    }),
+  )
   db.exec(`insert into media_blob(hash,ext,mime,byte_len,created_at) values ('${PICTURE}','png','image/png',4,1);
     insert into node_media(story,node,hash) values (1,1,'${PICTURE}')`)
   const pin = checkpointObject({ id: "ferry", title: "Ferry", agents: [old], theaters })
@@ -82,7 +94,7 @@ function checkV52(db: Database, modes: string[]) {
   db.exec("pragma user_version = 50")
   modes.length = 0
   upgrade(db, 50)
-  assert.deepEqual(modes, [...CARDS_MOVED, ...CARDS_MOVED])
+  assert.deepEqual(modes, [...CARDS_MOVED, ...V52_MOVED])
   assert.deepEqual(db.query("pragma user_version").values(), [[52]])
   assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
   assert.deepEqual(rows(db, "select role as key, json from agent_role order by role"), [
@@ -103,7 +115,32 @@ function checkV52(db: Database, modes: string[]) {
   assert.deepEqual(rows(db, "select id as key, json from card where id='ferry'"), [
     ["ferry", { title: "Ferry", theaters: phased }],
   ])
-  assert.deepEqual(rows(db, "select id as key, json from pack where id='ink'"), [["ink", { theaters: unread }]])
+  assert.deepEqual(rows(db, "select id as key, json from pack where id='ink'"), [
+    [
+      "ink",
+      {
+        entries: [
+          { id: "pov.first", tag: "perspective", text: "第一人称", enabled: false },
+          { id: "pov.second", tag: "perspective", text: "第二人称", enabled: true },
+        ],
+        theaters: unread,
+      },
+    ],
+  ])
+  assert.deepEqual(rows(db, "select id as key, choices as json from story where id=1"), [
+    [
+      1,
+      {
+        persona: { kind: "none" },
+        names: { char: "掌柜" },
+        palette: { perspective: "pov.second" },
+        products: { "ink:inner": "auto", "ink:tide": "auto", "ink:pick": "auto" },
+      },
+    ],
+  ])
+  assert.deepEqual(rows(db, "select card as key, json from local where card='tea'"), [
+    ["tea", { id: "local", name: "tea", card: "tea", tags: ["keep"] }],
+  ])
   assert.deepEqual(db.query("select story,node,hash from node_media").values(), [[1, 1, PICTURE]])
   const moved = checkpointObject({ id: "ferry", title: "Ferry", theaters: phased })
   assert.deepEqual(
@@ -177,16 +214,16 @@ export function checkV48(send: (body: string) => string) {
       "exec",
       ...v50,
       ...CARDS_MOVED,
-      ...CARDS_MOVED,
+      ...V52_MOVED,
     ])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(
       db
-        .query(`select json_type(policy,'$.lookup'), json_type(policy,'$.offstage'),
-      json_type(policy,'$.externalMcp'), json_type(json,'$.commandStages'), json_type(json,'$.commandStages.record'),
-      json_extract(json,'$.frozenPlan.lookup') from story join node on story.id=node.story`)
+        .query(`select json_type(choices,'$.persona'), json_type(json,'$.commandStages'),
+      json_type(json,'$.commandStages.record'), json_extract(json,'$.frozenPlan.lookup')
+      from story join node on story.id=node.story`)
         .values(),
-      [["true", "false", null, "object", "true", "direct"]],
+      [["object", "object", "true", "direct"]],
     )
     assert.deepEqual(
       db

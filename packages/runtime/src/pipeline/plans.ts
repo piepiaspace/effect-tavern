@@ -7,12 +7,10 @@ import type { Derived } from "../derived.ts"
 import type { NodeId } from "../ids.ts"
 import { suppliedBy } from "../journal.ts"
 import {
-  closedBy,
   DEFAULT_FROZEN_PLAN,
   EXECUTABLE_STAGES,
   type ExecutableStage,
   type StageExecution,
-  PIPELINE_STAGES,
   resolvePlan,
   standingLayers,
   type ExecutionPlan,
@@ -60,7 +58,6 @@ export const executionOf = (
     tools: (work) => (work === "record" && !hasState) || routes.takesTools(work),
   })
 
-const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
 const CLOSED: ExecutionPlan["stages"] = {
   lookup: "off",
   narrate: "off",
@@ -76,9 +73,7 @@ export const plansFor = (
   story: StoryLog,
   derived: Derived,
   runtime: {
-    /** The story's policy: the player's outer clamp. */
-    readonly story?: () => PipelinePolicy | undefined
-    /** The card as it stands now (its latest version): work outside a turn reads an edit made since it began. */
+    /** The card in force for this run (frozen at run entry). */
     readonly card: () => Card
     readonly freeze: (plan: ExecutionPlan) => ExecutionPlan
     readonly execution: () => StageExecution
@@ -87,13 +82,11 @@ export const plansFor = (
   },
 ) => {
   const { routes, models } = runtime
-  /** The card's layer as it stands now under the story's policy `story`. */
-  const layersOf = (story: PipelinePolicy | undefined): { card?: PipelinePolicy; story?: PipelinePolicy } => {
+  /** The card's pipeline layer. */
+  const layers = (): { card?: PipelinePolicy } => {
     const card = runtime.card().pipeline
-    return { ...(card && { card }), ...(story && { story }) }
+    return card ? { card } : {}
   }
-  /** The card's and the story's layers of the plan, as they stand now. */
-  const layers = () => layersOf(runtime.story?.())
   const knotsOf = (ids: readonly KnotId[]) => (scene.card.storybook?.knots ?? []).filter((k) => ids.includes(k.id))
   /** A turn's plan over the knots active once its pre has settled. */
   const planOf = ({
@@ -140,28 +133,24 @@ export const plansFor = (
     if (stages[stage] !== "off") return stages
     return { ...stages, [stage]: runtime.execution()[stage] ?? DEFAULT_FROZEN_PLAN[stage] }
   }
-  /** The story's own `false` for a stage a player asks to run on a node: the outer clamp holds there too. */
-  const clamped = (stage: "narrate" | "polish" | "record" | "theater") =>
-    layers().story?.[stage] === false ? new Rejected({ message: `the story's policy closes ${stage}` }) : undefined
-  /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): the story's closing pass
-   *  over it (plan.ts `closedBy`), so what the story's policy has closed since is closed, with what stood on it;
-   *  and a loop whose model has lost its tool calls since is asked for in one request (its prose is refused instead: `unwritable`).
-   *  Nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
+  /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): a loop whose model has
+   *  lost its tool calls since is asked for in one request (its prose is refused instead: `unwritable`). Nothing else
+   *  of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
   const standing = (frozen: ExecutionPlan["stages"]): ExecutionPlan["stages"] => {
-    const stages = { ...closedBy({ stages: frozen, from: FROZEN }, layers().story).stages }
+    const stages = { ...frozen }
     for (const stage of EXECUTABLE_STAGES)
       if (stage !== "narrate" && stages[stage] === "agent" && !routes.takesTools(workOfStage(stage)))
         stages[stage] = "direct"
     return stages
   }
   /** The plan a player's line at `id` (the head; null, an empty story) would freeze now, before its pre moves
-   *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
-   *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */
-  const ahead = (id: NodeId | null, policy: PipelinePolicy | undefined) =>
+   *  anything: the knots active there and the card as it stands. What a story's view shows; a turn resolves its own,
+   *  and the event that carries it says what it froze. */
+  const ahead = (id: NodeId | null) =>
     standingLayers({
       knots: knotsOf(derived.at(story.chain(id)).activeKnots()),
-      ...layersOf(policy),
+      ...layers(),
       execution: runtime.execution(),
     })
-  return { planOf, planAt, askedAt, clamped, standing, unwritable, ahead }
+  return { planOf, planAt, askedAt, standing, unwritable, ahead }
 }

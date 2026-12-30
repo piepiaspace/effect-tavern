@@ -9,6 +9,7 @@ import { KnotId } from "./storybook.ts"
 import type { Card } from "./card.ts"
 import type { Hat } from "./fragment.ts"
 import { CardId, HatId, NodeId, StoryId } from "./ids.ts"
+import { StoryChoicesDraft } from "./layer.ts"
 
 /** A snapshot for one hypothetical narrate request. Only the transcript comes from history. */
 export const PreviewScene = Schema.Struct({
@@ -37,6 +38,7 @@ export const PreviewRequest = Schema.Union([
     facet: Schema.Literal("card"),
     cardId: Schema.optional(CardId),
     candidateCard: Schema.optional(Schema.Unknown),
+    choices: Schema.optional(StoryChoicesDraft),
     scene: Schema.optional(PreviewScene),
     greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
   }),

@@ -78,7 +78,7 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   const walk = await played(S.perform({ kind: "advance", action: { type: "move", payload: { to: "field" } } }))
   assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], ["off", "knot"])
   // the plan a line at the head would run, before its pre moves anything: the chapter's, and what it leaves unmet
-  const ahead = S.standing(plain, undefined, windowBudget()).plan
+  const ahead = S.standing(plain, windowBudget()).plan
   assert.ok("stages" in ahead)
   assert.deepEqual(
     [ahead.from.narrate, ahead.from.lookup, ahead.from.record, ahead.stages.record, ahead.from.offstage],
@@ -93,14 +93,15 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   const boss = await played(S.perform({ kind: "advance", action: { type: "move", payload: { to: "boss" } } }))
   assert.deepEqual([boss.plan?.stages.narrate, boss.plan?.from.narrate], ["direct", "knot"])
   assert.deepEqual(
-    S.standing(plain, undefined, windowBudget()).plan,
+    S.standing(plain, windowBudget()).plan,
     boss.plan,
     "at the boss's node a line would run the plan the boss turn froze",
   )
-  const { plan: clamped, pipeline } = S.standing(plain, { narrate: false }, windowBudget())
-  assert.equal(pipeline?.narrate, true, "the card view retains the active knot baseline under a story override")
-  assert.ok("stages" in clamped)
-  assert.deepEqual([clamped.stages.narrate, clamped.from.narrate], ["off", "story"], "the policy given clamps it")
+  assert.equal(
+    S.standing(plain, windowBudget()).pipeline?.narrate,
+    true,
+    "the card view retains the active knot baseline",
+  )
   assert.ok(boss.phases.includes("narrate"))
   assert.notEqual(prose(boss.node), "")
   assert.equal(boss.node.parent, walk.node.id)
@@ -139,13 +140,13 @@ test("knots active together that disagree on a stage refuse the turn before any 
   assert.match(await refused(S.perform({ kind: "advance", input: { text: "Look." } })), /loud.*quiet|quiet.*loud/)
   assert.equal(S.log.nodes.size, size)
   assert.deepEqual(
-    S.standing(plain, undefined, windowBudget()).plan,
+    S.standing(plain, windowBudget()).plan,
     { conflict: { stage: "narrate", left: "loud", right: "quiet" } },
     "the head's plan names them",
   )
 })
 
-test("with the story's policy closing every stage, no model is asked, in the turn or after it", async () => {
+test("with the card's pipeline closing every stage, no model is asked, in the turn or after it", async () => {
   const closed = {
     lookup: false,
     narrate: false,
@@ -156,12 +157,11 @@ test("with the story's policy closing every stage, no model is asked, in the tur
     dream: false,
   } as const
   const S = makeSession({
-    card: { ...board, theaters: [{ id: ProductId.make("aside"), text: "aside", on: true }] },
+    card: { ...board, pipeline: closed, theaters: [{ id: ProductId.make("aside"), text: "aside", on: true }] },
     rows: () => plain,
     model: (phase) => fake(() => assert.fail(`${phase} asked its model`)),
     decision: () => fakeDecision(() => assert.fail("the decision model was asked")),
     preparePure: bunPreparePure,
-    storyPolicy: () => closed,
   })
   laid(S, { text: "At the gate." })
   const t = await played(
@@ -186,27 +186,6 @@ test("with the story's policy closing every stage, no model is asked, in the tur
   assert.equal(S.prepareDream(t.node.id), undefined)
 })
 
-test("a stage the story closes is not run, though the card and the command ask for it", async () => {
-  const seen: FakeCall[] = []
-  const S = makeSession({
-    card: { ...chat, pipeline: { record: true, polish: true } },
-    rows: () => plain,
-    model: () => scripted(seen),
-    storyPolicy: () => ({ record: false, polish: false }),
-  })
-  laid(S, { text: "Opening." })
-  const t = await played(
-    S.perform({ kind: "advance", input: { text: "Wait." }, stages: { record: true, polish: true } }),
-  )
-  assert.deepEqual(
-    [t.plan?.stages.record, t.plan?.from.record, t.plan?.stages.polish, t.plan?.from.polish],
-    ["off", "story", "off", "story"],
-  )
-  assert.ok(t.phases.includes("narrate"))
-  assert.ok(!t.phases.includes("record") && !t.phases.includes("polish"))
-  assert.ok(!seen.some((o) => ["record", "polish"].includes(readStage(o).phase)))
-})
-
 test("facts go to record as the established scene; the player's line never does", async () => {
   const seen: FakeCall[] = []
   const S = makeSession({ card: board, rows: () => plain, model: () => scripted(seen), preparePure: bunPreparePure })
@@ -226,12 +205,11 @@ test("facts go to record as the established scene; the player's line never does"
   assert.equal(prose(t.node), "")
 })
 
-test("an edit keeps the player's own words unpolished, though the story forces polish on", async () => {
+test("an edit keeps the player's own words unpolished, though the card asks for polish", async () => {
   const S = makeSession({
-    card: chat,
+    card: { ...chat, pipeline: { polish: true } },
     rows: () => plain,
     model: () => scripted(),
-    storyPolicy: () => ({ polish: true }),
   })
   laid(S, { text: "Opening." })
   const first = await played(S.perform({ kind: "advance", input: { text: "Wait." } }))

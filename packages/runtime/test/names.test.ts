@@ -7,7 +7,7 @@ import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import { decodeCard, type Card } from "../src/card.ts"
-import { decodeLayer, decodeLocal, resolve, type Layer, type Rows } from "../src/layer.ts"
+import { decodeLayer, resolve, type Layer, type Rows } from "../src/layer.ts"
 import { expand, holes, Names } from "../src/names.ts"
 import { makeSession, type Event } from "../src/session.ts"
 import { chat, loadCard, plain } from "./cards/index.ts"
@@ -28,7 +28,6 @@ test("The value's lock, at every layer's boundary", () => {
   assert.deepEqual(names({ char: "依瑞丝" }), { char: "依瑞丝" })
   for (const bad of ["两\n行", "两\r行", "含 {{x}} 洞", "{{"]) {
     assert.throws(() => names({ char: bad }))
-    assert.throws(() => decodeLocal({ id: "local", name: "L", card: "c", names: { char: bad } }))
     assert.throws(() => decodeLayer({ id: "p", name: "P", names: { char: bad } }))
     assert.throws(() => decodeCard({ ...chat, names: { char: bad } }))
   }
@@ -74,7 +73,6 @@ test("A session: known and unknown names at each entry point", async () => {
       { id: ProductId.make("gone"), text: "TOWN-NO {{missing}}", on: true },
     ],
   }
-  const local = { id: "local", name: "local", card: card.id }
   const player: Rows = {
     pack: {
       ...pack,
@@ -84,7 +82,7 @@ test("A session: known and unknown names at each entry point", async () => {
         { activation: "always" as const, id: "u", text: "TAIL-NO {{missing}}", at: "tail" },
       ],
     },
-    local: { ...local, names: { given: "玩家给的" } },
+    names: { given: "玩家给的" },
     persona,
   }
   let rows = player
@@ -194,7 +192,7 @@ test("A session: known and unknown names at each entry point", async () => {
   assert.equal(nodeOf(asked).turn.theaters.blk, "DEMANDED")
   // Replay: the name that filled a told entry taken away, the old node keeps what it was told and nothing throws; the
   // card's own text now has an open hole, and the next turn still runs.
-  rows = { ...player, local }
+  rows = { ...player, names: {} }
   assert.deepEqual(
     S.node(n2.id).delivered.map((d) => d.text),
     ["HELD 玩家给的."],
@@ -219,7 +217,7 @@ test("A session: known and unknown names at each entry point", async () => {
         }),
       ),
     )
-    rows = { ...player, persona: { name: "乙", text: "" }, local: { ...local, names: { later: "新词" } } }
+    rows = { ...player, persona: { name: "乙", text: "" }, names: { later: "新词" } }
     assert.deepEqual(nodeOf(await collect(s.perform({ kind: "swipe", node: first.id }))).turn.input, {
       text: "甲 {{later}}",
       note: "附言 甲",
@@ -262,7 +260,7 @@ test("A session: known and unknown names at each entry point", async () => {
         {
           id: ProductId.make("q"),
           text: "Q {{missing}}",
-          on: false,
+          trigger: "demand",
         },
       ],
     })
@@ -287,8 +285,10 @@ test("A session: known and unknown names at each entry point", async () => {
     // only the effective persona can supply this name
     const worn = at(hello, { ...plain, persona: { name: "林默", text: "P" } })
     assert.deepEqual(laid(worn, worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
-    const local = at(hello, { ...plain, local: { id: "local", name: "local", card: chat.id, names: { user: "阿青" } } })
-    assert.deepEqual(laid(local, local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
+    const storyUser = at(hello, { ...plain, names: { user: "阿青" } })
+    assert.deepEqual(laid(storyUser, storyUser.greetings[0]).node!.turn.reply, [
+      { type: "text", text: "早安，{{user}}" },
+    ])
 
     // A nameless ensemble card keeps the pack's unresolved character name.
     const yandao = await loadCard("yandao")
@@ -374,13 +374,11 @@ test("What a client reads: the holes nothing fills, derived from the text", () =
     snippets: [{ id: "quick", name: "s", text: "{{j}}", after: "{{k}}" }],
     names: { h: "H" },
   }
-  const on = { id: "local", name: "local", card: chat.id }
   // in order of appearance, `user` a hole like any other, the disabled fragment and the pack's own name out
-  const mounted = { pack: kit, local: on }
+  const mounted = { pack: kit }
   assert.deepEqual(view(shelf, mounted), ["b", "c", "d", "e", "a", "user", "f", "g", "i", "j", "k"])
-  // a player's name fills it; a slot the player's fragment overrides does not go out, so its hole is not one
-  const mine = { ...on, entries: [{ activation: "always" as const, id: "style", text: "plain" }], names: { b: "B" } }
-  assert.deepEqual(view(shelf, { local: mine }), ["c", "d", "e", "a", "user", "f"])
+  // a story's name fills it
+  assert.deepEqual(view(shelf, { names: { b: "B" } }), ["c", "d", "e", "a", "user", "f"])
   // guard lines
   assert.deepEqual(view({ ...chat, guard: ["{{m}}"] }), ["m"])
   // the persona's own text is scanned; its name fills `user`

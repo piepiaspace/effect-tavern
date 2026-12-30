@@ -9,10 +9,10 @@ const forget = (removed: string) => `
   delete from agent_role where card=old.id and role in (${removed});
   delete from mutation_receipt where target_kind='agent' and target_id in (
     select 'card:' || old.id || ':' || role from (${removed}));`
-/** A fresh install from when a card had roles of its own beside the four that ship. A companion's settings went with it
- *  when it was changed (its values, in whatever order its keys were) or its card was deleted. */
+/** A fresh install from when a card had roles of its own beside the four that ship and `story` still held `yields`/`policy`. */
 export const asV51 = (db: Database) =>
-  db.exec(`drop table agent_role;
+  db.exec(`pragma foreign_keys = off;
+drop table agent_role;
 create table agent_role(card text not null default '', role text not null, json text not null, primary key(card,role));
 create trigger card_agents_changed after update of json on card
 when json_extract(old.json,'$.agents') is not json_extract(new.json,'$.agents') begin${forget(`
@@ -26,6 +26,43 @@ create trigger card_agents_removed after delete on card begin${forget(
     "select value->>'id' as role from json_each(old.json,'$.agents')",
   )}
 end;
+create table story_v51 (
+  id integer primary key autoincrement,
+  kind text not null default 'story' check (kind in ('story', 'chat')),
+  card text,
+  title text,
+  head integer,
+  next integer not null default 0,
+  updated integer not null,
+  starred integer not null default 0,
+  persona text,
+  yields integer not null default 0,
+  pack text,
+  turns integer not null default 0,
+  last_input text,
+  first_input text,
+  policy text,
+  chat text,
+  chat_grant text,
+  check (
+    (kind = 'story' and card is not null and chat is null and chat_grant is null) or
+    (kind = 'chat' and card is null and persona is null and yields = 0 and pack is null and policy is null
+      and chat is not null)
+  )
+);
+insert into story_v51 (id, kind, card, title, head, next, updated, starred, persona, yields, pack, turns, last_input, first_input, policy, chat, chat_grant)
+  select id, kind, card, title, head, next, updated, starred, persona,
+    case when kind = 'story' and json_extract(choices, '$.persona.kind') = 'card' then 1 else 0 end,
+    pack, turns, last_input, first_input, null, chat, chat_grant
+  from story;
+drop table story;
+alter table story_v51 rename to story;
+create index story_card_updated on story(card, updated desc, id desc) where kind = 'story';
+create index story_kind_updated on story(kind, updated desc, id desc);
+create index story_updated_id on story(updated desc, id desc);
+create index story_persona on story(persona) where persona is not null;
+create index story_pack on story(pack) where pack is not null;
+pragma foreign_keys = on;
 pragma user_version=51;`)
 
 /** A fresh install before roles and the independent budget. */

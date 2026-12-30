@@ -95,22 +95,29 @@ export const removeAssetSteps = (
   ...targetGoneSteps(kind, id),
   ...gcFinishSteps(),
 ]
-const removeEmptyLocals = () =>
-  run("delete from local where not exists (select 1 from json_each(local.json) where key not in ('id','name','card'))")
 const putNamedSteps = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown): Step[] => [
   ...initialAnchor(kind, id, checkpointObject(checkpointValue(kind, value))),
   run(`insert or replace into ${kind}(id,name,json) values(?,?,?)`, id, name, json),
 ]
 const personaDelRelated = (id: string): Step[] => [
   run("delete from persona_default where persona=?", id),
-  run("update story set persona=null,yields=1 where persona=?", id),
-  run("update local set json=json_remove(json,'$.persona') where json_extract(json,'$.persona')=?", id),
-  removeEmptyLocals(),
+  run(
+    `update story set
+       persona = null,
+       choices = json_set(choices, '$.persona', json(
+         case when exists (
+           select 1 from card c where c.id = story.card
+             and (trim(coalesce(json_extract(c.json,'$.persona.name'),'')) != ''
+               or trim(coalesce(json_extract(c.json,'$.persona.text'),'')) != '')
+         ) then '{"kind":"card"}' else '{"kind":"none"}' end
+       ))
+     where kind = 'story' and persona = ?`,
+    id,
+  ),
 ]
 const packDelRelated = (id: string): Step[] => [
   run("delete from pack_default where pack=?", id),
-  run("update story set pack=null where pack=?", id),
-  removeEmptyLocals(),
+  run("update story set pack=null, choices=json_set(choices,'$.palette',json('{}')) where kind='story' and pack=?", id),
 ]
 
 const putPackSteps = (pack: Layer, mark?: unknown): Step[] => {

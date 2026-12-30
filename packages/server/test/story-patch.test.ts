@@ -1,18 +1,13 @@
 import { test } from "vite-plus/test"
-import { PackId, PersonaId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// `PATCH /stories/:id` (one story's own metadata, answered with its row alone) beside `PUT /stories/:id` (the session
-// actions, answered with the listing): each endpoint one body type and one answer type. A patch is one data write
-// that reads its own story's row back (the line walked for that story alone: app/test/page.test.ts sees the SQL), and
-// no listing beside it.
+import { HatId, ModelId, PackId, PersonaId, ProviderId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+// `PATCH /stories/:id` (one story's own metadata and play choices, answered with its row alone) beside
+// `PUT /stories/:id` (the session actions, answered with the listing): each endpoint one body type and one answer type.
 import type { Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import assert from "node:assert/strict"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { handle } from "../src/serve.ts"
-import { collect } from "./helpers.ts"
-import { fake } from "@effect-tavern/provider"
-import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -27,41 +22,68 @@ const setup = () => {
     stories: {
       ...data.stories,
       list: (card, only) => (listed.push(["list", only]), list(card, only)),
-      patch: (id, change, checkPersona) => (listed.push(["patch", id]), patch(id, change, checkPersona)),
+      patch: (id, change) => (listed.push(["patch", id]), patch(id, change)),
     },
   }
   const lib = library({ data: spied })
   lib.cards.install(chat, { via: "file" })
-  lib.packs.put({ id: PackId.make("kit"), name: "Kit", entries: [{ id: "k", text: "KIT" }] })
+  lib.packs.put({
+    id: PackId.make("kit"),
+    name: "Kit",
+    entries: [
+      { id: "pov.first", tag: "perspective", text: "First", enabled: false },
+      { id: "pov.third", tag: "perspective", text: "Third", enabled: true },
+    ],
+    theaters: [{ id: "aside", text: "Aside.", on: true }],
+  })
   lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
+  lib.hats.put({ id: HatId.make("h1"), name: "Hat 1" })
+  lib.providers.put({
+    id: ProviderId.make("p1"),
+    name: "P1",
+    enabled: true,
+    defaultFormat: "openai-compatible",
+    endpoints: { "openai-compatible": { url: "http://localhost:1" } },
+    models: [{ id: ModelId.make("m1") }],
+  })
   const wire = handle(lib)
   const send = (method: string, path: string, body: unknown) =>
     wire(new Request(`http://localhost${path}`, { method, body: JSON.stringify(body) }))
   return { data, lib, listed, send }
 }
 
-test("PATCH /stories/:id writes one story's metadata and answers its row alone, read off its own line", async () => {
+test("PATCH /stories/:id writes one story's metadata and choices and answers its row alone", async () => {
   const { data, lib, listed, send } = setup()
   const others = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
   const story = lib.stories.create(chat.id)
-  assert.equal(data.stories.list(undefined, story)[0].policy, null, "a new story follows its card")
   for (const [body, check] of [
     [{ title: "  渡口 " }, (s: StoryRow) => s.title === "渡口"],
     [{ starred: true }, (s: StoryRow) => s.starred],
-    [{ pack: "kit" }, (s: StoryRow) => s.pack === "kit"],
-    [{ persona: "monk" }, (s: StoryRow) => s.persona === "monk"],
-    [{ persona: null }, (s: StoryRow) => s.persona === null],
-    [{ follow: true }, (s: StoryRow) => s.persona === null],
-    [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.pack === null],
-    [{ policy: { dream: false } }, (s: StoryRow) => JSON.stringify(s.policy) === '{"dream":false}'],
-    // whole, not merged: the stages it leaves out follow the card again
     [
-      { policy: { record: false, lookup: true } },
-      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":true,"record":false}',
+      { pack: "kit" },
+      (s: StoryRow) =>
+        s.pack === "kit" && s.choices.palette.perspective === "pov.third" && s.choices.products["kit:aside"] === "auto",
     ],
-    [{ policy: {} }, (s: StoryRow) => s.policy === null], // a policy that declares nothing is none
-    [{ policy: { offstage: false } }, (s: StoryRow) => s.policy?.offstage === false],
-    [{ policy: null }, (s: StoryRow) => s.policy === null],
+    [{ palette: { perspective: "pov.first" } }, (s: StoryRow) => s.choices.palette.perspective === "pov.first"],
+    [{ palette: { perspective: null } }, (s: StoryRow) => s.choices.palette.perspective === null],
+    [{ products: { "kit:aside": "off" } }, (s: StoryRow) => s.choices.products["kit:aside"] === "off"],
+    [{ names: { char: "船老大" } }, (s: StoryRow) => s.choices.names["char"] === "船老大"],
+    [
+      { persona: { kind: "persona", id: "monk" } },
+      (s: StoryRow) => s.persona === "monk" && s.choices.persona.kind === "persona",
+    ],
+    [{ persona: { kind: "none" } }, (s: StoryRow) => s.persona === null && s.choices.persona.kind === "none"],
+    [{ persona: { kind: "card" } }, (s: StoryRow) => s.persona === null && s.choices.persona.kind === "card"],
+    [
+      { narrator: { model: { provider: "p1", model: "m1" }, hat: "h1" } },
+      (s: StoryRow) => s.choices.narrator?.model?.model === "m1" && s.choices.narrator?.hat === "h1",
+    ],
+    [
+      { narrator: { hat: null } },
+      (s: StoryRow) => s.choices.narrator?.model === undefined && s.choices.narrator?.hat === null,
+    ],
+    [{ narrator: null }, (s: StoryRow) => s.choices.narrator === undefined],
+    [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.pack === null],
   ] as const) {
     listed.length = 0
     const r = await send("PATCH", `/stories/${story}`, body)
@@ -72,68 +94,54 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     const { contentRevision, ...row } = answer.story
     assert.equal(typeof contentRevision, "number")
     assert.deepEqual(row, { ...data.stories.list(undefined, story)[0], busy: null })
-    assert.deepEqual(listed, [["patch", story]], JSON.stringify(body)) // one write, read back with it
+    assert.deepEqual(listed, [["patch", story]], JSON.stringify(body))
   }
   for (const other of others) assert.deepEqual(data.stories.get(other)?.pack, "starter")
-  // what PATCH refuses: a session action, a field it does not know, a mistyped value, a pack or persona not here
+  // what PATCH refuses: session action, unknown field, mistyped value, removed legacy fields
   for (const body of [
     { open: true },
     { color: "red" },
     { starred: "yes" },
-    { dreaming: false }, // the old switch is no field
-    { budget: { ceiling: 6000 } }, // nor a window ceiling of the story's own: the install's is every story's
-    { policy: "off" },
+    { dreaming: false },
+    { budget: { ceiling: 6000 } },
+    { follow: true },
+    { policy: { dream: false } },
     { mediaAgents: [] },
-    { policy: { dream: "off" } },
-    { policy: { lookup: "direct" } },
-    { policy: { record: "agent" } },
-    { policy: { externalMcp: [] } },
-    { policy: { dreaming: false } }, // a stage the policy does not name
+    { persona: "monk" },
+    { products: { "kit:aside": "invalid" } },
   ])
     assert.equal((await send("PATCH", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
   assert.notEqual((await send("PATCH", `/stories/${story}`, { pack: "gone" })).status, 200)
+  assert.notEqual((await send("PATCH", `/stories/${story}`, { narrator: { hat: "gone" } })).status, 200)
   assert.equal((await send("PATCH", "/stories/999", { title: "x" })).status, 404)
 })
 
-test("a story's policy survives a restart and clamps its turns over the card and the command", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "tavern-story-policy-"))
+test("a story's choices survive a restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-story-choices-"))
   const file = join(dir, "tavern.db")
-  const phases: string[] = []
-  const model = fake((call) => {
-    const doc = readStage(call)
-    phases.push(doc.phase)
-    return defaultAnswer(doc, { options: [] })
-  })
   try {
     const before = open(file)
     const lib = library({ data: before })
-    lib.cards.install({ ...chat, pipeline: { record: true } }, { via: "file" })
-    const story = lib.stories.create(chat.id)
-    lib.stories.patch(story, { policy: { record: false, theater: false } })
+    lib.cards.install(chat, { via: "file" })
+    const story = lib.stories.create(chat.id, {
+      palette: { perspective: "pov.first" },
+      products: { "starter:options": "off" },
+      names: { char: "阿青" },
+    })
     await Effect.runPromise(lib.close)
     before.close()
 
     const data = open(file)
-    const again = library({ data, model: () => model })
+    const again = library({ data })
     try {
-      assert.deepEqual(again.stories.list()[0].policy, { record: false, theater: false })
-      // the story's view carries the plan a line at its head would run: the story's clamp over the card's pipeline
-      const viewed = again.storyView(story).plan
-      assert.ok(viewed && "stages" in viewed)
-      assert.deepEqual(
-        [viewed.stages.record, viewed.from.record, viewed.from.theater, viewed.from.narrate],
-        ["off", "story", "story", "default"],
-      )
+      const row = again.stories.list()[0]
+      assert.equal(row.choices.palette.perspective, "pov.first")
+      assert.equal(row.choices.products["starter:options"], "off")
+      assert.equal(row.choices.names["char"], "阿青")
+      const view = again.storyView(story)
+      assert.equal(view.choices.palette.perspective, "pov.first")
+      assert.equal(view.layer.theaters.find((t) => t.id === "options")?.mode, "off")
       assert.equal(again.view(chat.id).plan, undefined, "a card's view with no story has none")
-      await collect(again.submit(story, { kind: "greet" }))
-      const events = await collect(
-        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: true } }),
-      )
-      const plan = events.find((e) => e.kind === "plan")
-      assert.ok(plan && plan.kind === "plan")
-      assert.deepEqual([plan.plan.stages.record, plan.plan.from.record], ["off", "story"])
-      assert.ok(phases.includes("narrate"))
-      assert.ok(!phases.includes("record"), phases.join(" "))
     } finally {
       await Effect.runPromise(again.close)
       data.close()
@@ -186,16 +194,14 @@ test("stories.patch skips card loading with no open session and succeeds when th
     lib.cards.install(chat, { via: "file" })
     const story = lib.stories.create(chat.id)
     cardSnapshots = 0
-    // Title/star/policy edits with no open session never load or prepare the card
     assert.equal(lib.stories.patch(story, { title: "雾港" }).title, "雾港")
     assert.equal(lib.stories.patch(story, { starred: true }).starred, true)
-    assert.deepEqual(lib.stories.patch(story, { policy: { dream: false } }).policy, { dream: false })
+    assert.equal(lib.stories.patch(story, { names: { hero: "林" } }).choices.names["hero"], "林")
     assert.equal(cardSnapshots, 0)
 
-    // Even when the card is missing from the shelf, renaming/starring/clearing the policy still succeeds
     hideCard = true
     assert.equal(lib.stories.patch(story, { title: "遗失卡片" }).title, "遗失卡片")
-    assert.equal(lib.stories.patch(story, { policy: null }).policy, null)
+    assert.equal(lib.stories.patch(story, { persona: { kind: "none" } }).choices.persona.kind, "none")
     assert.equal(cardSnapshots, 0)
   } finally {
     data.close()

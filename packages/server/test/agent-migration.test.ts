@@ -199,7 +199,7 @@ test("v48 moves every card reference together, deduplicates equal revisions and 
       assert.deepEqual(data.budget.read(), { ceiling: 8000 })
       assert.deepEqual(data.agents.list(), { "builtin:author": on(AUTHORING, { userAdditions: "direct" }) })
       const switches = { lookup: true, record: true, dream: true, offstage: false }
-      assert.deepEqual(data.stories.get(StoryId.make(1))?.policy, switches)
+      assert.deepEqual(data.stories.get(StoryId.make(1))?.choices.persona, { kind: "none" })
       const read = (sql: string) => JSON.parse(String(raw.query(sql).values()[0][0]))
       assert.deepEqual(read("select chat from story where id=2"), { mode: "agent" })
       assert.deepEqual(read("select json from node where story=1"), { commandStages: switches, frozenPlan })

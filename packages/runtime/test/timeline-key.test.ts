@@ -250,8 +250,5 @@ it("an invoked pack entry turned off keeps its chip title on past turns", () => 
   assert.deepEqual(chip(off), [{ resourceId: pin, title: "老艄公的规矩", source: "pack" }])
   assert.deepEqual(chip(off), chip(rows))
   // the names in force spell it, as they did when it was on
-  assert.equal(
-    chip({ ...off, local: { id: "l", name: "l", card: card.id, names: { char: "阿公" } } })[0].title,
-    "阿公的规矩",
-  )
+  assert.equal(chip({ ...off, names: { char: "阿公" } })[0].title, "阿公的规矩")
 })

@@ -11,7 +11,6 @@ import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import { decodeLayer, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import type { PreviewActResult } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import * as Commands from "@effect-tavern/runtime/src/session-command.ts"
@@ -28,7 +27,7 @@ import { stripUndefined, type Sandbox } from "../run.ts"
 
 /** A card as JSON (or already decoded): `createStorySession` decodes and validates it at the boundary. */
 export type CardInput = typeof Card.Encoded
-/** The player's writing pack, local row and persona as JSON (or already decoded). */
+/** The player's writing pack, persona and story choices as JSON (or already decoded). */
 export type StoryRows = typeof StoryRowsSchema.Encoded
 /** A command as JSON: the runtime's `WireCommand` with its ids as plain numbers and strings; a `node` left out is the
  *  head when it runs, an `expectedRevision` the revision it was decided on (a stale one answers `stale-revision`). */
@@ -72,10 +71,8 @@ export interface LocalStory {
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
   readonly store?: StoryStore
-  /** The player's writing pack, persona and their own row on the card. */
+  /** The player's writing pack, persona and per-story choices on the card. */
   readonly rows?: StoryRows
-  /** The player's stage policy, the outer clamp over the card, its knots and any command. */
-  readonly policy?: PipelinePolicy
   /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling). Absent, the whole
    *  epoch is kept. */
   readonly budget?: typeof WindowRequest.Encoded
@@ -121,7 +118,6 @@ const publicEvent = (s: Session, e: Out): StoryEvent | undefined => {
 }
 
 const decodeStoryRows = Schema.decodeUnknownSync(StoryRowsSchema, { onExcessProperty: "error" })
-const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy, { onExcessProperty: "error" })
 const decodeBudget = Schema.decodeUnknownSync(WindowRequest, { onExcessProperty: "error" })
 const decodeRoles = Schema.decodeUnknownSync(RolesInput, { onExcessProperty: "error" })
 const readRows = (raw: StoryRows | undefined): Rows => {
@@ -130,19 +126,21 @@ const readRows = (raw: StoryRows | undefined): Rows => {
   const rows = decodeStoryRows(cleaned)
   return {
     ...(rows.pack && { pack: decodeLayer(cleaned.pack) }),
-    ...(rows.local && { local: rows.local }),
+    ...(rows.personaChoice !== undefined && { personaChoice: rows.personaChoice }),
     ...(rows.persona !== undefined && { persona: rows.persona }),
+    ...(rows.names !== undefined && { names: rows.names }),
+    ...(rows.palette !== undefined && { palette: rows.palette }),
+    ...(rows.products !== undefined && { products: rows.products }),
   }
 }
 
 const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { card, rows, budget, policy, roles } = yield* Effect.try({
+    const { card, rows, budget, roles } = yield* Effect.try({
       try: () => ({
         card: decodeCard(stripUndefined(o.card)),
         rows: readRows(o.rows),
         roles: o.roles && decodeRoles(stripUndefined(o.roles)),
-        policy: o.policy === undefined ? undefined : decodePolicy(stripUndefined(o.policy)),
         budget: o.budget && decodeBudget(stripUndefined(o.budget)),
       }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
@@ -167,7 +165,6 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           budget: () => held,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
           evidence: storyEvidence(store, () => session.log),
-          ...(policy && { storyPolicy: () => policy }),
         })
         return session
       },

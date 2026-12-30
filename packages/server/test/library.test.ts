@@ -51,8 +51,8 @@ const stocked = (data: Data, ...cards: Card[]) => {
 }
 const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
 
-// A card-owned theater can be enabled on the stand with no pack. The very next turn records it.
-test("A card-owned theater can be enabled on the stand with no pack", async () => {
+// A card-owned theater can be enabled on a single story without mutating the card or drifting its checkpoint.
+test("A card-owned theater can be enabled per story with no pack and leaves the card clean", async () => {
   const card: Card = {
     ...(await loadCard("yandao")),
     theaters: [{ id: ProductId.make("notes"), text: "Summarize.", on: false }],
@@ -61,12 +61,12 @@ test("A card-owned theater can be enabled on the stand with no pack", async () =
     data: stocked(open(":memory:"), card),
     model: () => fake((o) => defaultAnswer(readStage(o), canned)),
   })
-  const story = lib.stories.create(card.id)
-  lib.stories.patch(story, { pack: null })
-  assert.equal(lib.session(story).layer.theaters.find((p) => p.id === "notes")?.on, false)
-  lib.toggle("card", card.id, { kind: "products", id: "notes", enabled: true })
-  assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, true)
-  assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, true)
+  const story = lib.stories.create(card.id, { pack: null })
+  assert.equal(lib.session(story).layer.theaters.find((p) => p.id === "notes")?.mode, "off")
+  lib.stories.patch(story, { products: { "card:notes": "auto" } })
+  assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, false)
+  assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, undefined)
+  assert.equal(lib.checkpoints.get("card", card.id).standing.status, "clean")
   await Effect.runPromise(
     Stream.runDrain(lib.turn(story).start({ kind: "advance", parent: null, input: { text: "推开城门。" } })),
   )
@@ -88,10 +88,10 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const b = solo.stories.create(chat.id)
     assert.throws(() => solo.stories.create(CardId.make("nowhere")), /no card nowhere/)
     const sessions = [solo.session(a), solo.session(b)]
-    solo.locals.names(chat.id, { char: "写入" })
+    solo.stories.patch(a, { names: { char: "写入" } })
     assert.deepEqual(
       sessions.map((s) => s.layer.names["char"]),
-      ["写入", "写入"],
+      ["写入", undefined],
     )
     solo.stories.del(b)
     assert.throws(() => solo.session(b), /no story/)
@@ -206,16 +206,17 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     lib.packs.put({ id: "test", name: "", entries })
     assert.equal(lib.packs.fork("test", "Writing pack").name, "Writing pack")
     assert.throws(() => lib.packs.fork("test"), /needs a name/)
-    for (const [kind, id] of [
-      ["pack", "test"],
-      ["card", card.id],
-    ] as const) {
-      for (const entry of entries) {
-        lib.toggle(kind, id, { kind: "entries", id: entry.id, enabled: false })
-        assert.equal(lib.checkpoints.get(kind, id).standing.status, "drifted")
-        lib.toggle(kind, id, { kind: "entries", id: entry.id, enabled: true })
-        assert.equal(lib.checkpoints.get(kind, id).standing.status, "clean")
-      }
+    for (const entry of entries) {
+      const off = entries.map((e) => (e.id === entry.id ? { ...e, enabled: false } : e))
+      const on = entries.map((e) => (e.id === entry.id ? { ...e, enabled: true } : e))
+      lib.packs.put({ id: "test", name: "", entries: off })
+      assert.equal(lib.checkpoints.get("pack", "test").standing.status, "drifted")
+      lib.packs.put({ id: "test", name: "", entries: on })
+      assert.equal(lib.checkpoints.get("pack", "test").standing.status, "clean")
+      lib.cards.save(card.id, { ...card, lore: off })
+      assert.equal(lib.checkpoints.get("card", card.id).standing.status, "drifted")
+      lib.cards.save(card.id, { ...card, lore: on })
+      assert.equal(lib.checkpoints.get("card", card.id).standing.status, "clean")
     }
   }
   // The turn in flight is the story's (runtime story-turn.ts), crossed in process as the wire crosses it. Three stories, two on one
@@ -311,14 +312,13 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
     assert.equal(lib.attach(p), undefined)
 
-    // the persona: each story's own pick; the card's default reaches a story only at its creation
+    // the persona: each story's own explicit 3-way choice (`card` | `persona` | `none`)
     lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
-    lib.stories.patch(r, { persona: PersonaId.make("monk") })
+    lib.stories.patch(r, { persona: { kind: "persona", id: PersonaId.make("monk") } })
     await run(lib.turn(p).start(act("who")))
     assert.equal(seen.at(-1)!.includes("你是路过的行脚僧。"), false)
     await run(lib.turn(r).start(act("who")))
     assert.equal(seen.at(-1)!.includes("你是路过的行脚僧。"), true)
-    // its name is `user`: the story’s pick names the player, while the card has its own nameless identity
     assert.deepEqual(
       [
         lib.view(other.id, r).layer.names.user,
@@ -327,23 +327,20 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
       ],
       ["行脚僧", undefined, undefined],
     )
-    lib.locals.write(chat.id, { persona: "monk" })
-    assert.equal(lib.view(chat.id).layer.names.user, "行脚僧")
-    const s = lib.stories.create(chat.id)
+    const s = lib.stories.create(chat.id, { persona: { kind: "persona", id: PersonaId.make("monk") } })
     assert.deepEqual(
       [p, q, s].map((id) => lib.stories.list().find((x) => x.id === id)!.persona),
-      [null, null, "monk"], // the default copied into the new story only
+      [null, null, "monk"],
     )
-    lib.stories.patch(s, { persona: null }) // a pick on one story leaves its card's default and its siblings alone
+    lib.stories.patch(s, { persona: { kind: "none" } })
     assert.deepEqual(
-      [lib.locals.read(chat.id).persona, lib.stories.list().find((x) => x.id === q)!.persona],
-      ["monk", null],
+      [lib.stories.list().find((x) => x.id === s)!.persona, lib.stories.list().find((x) => x.id === q)!.persona],
+      [null, null],
     )
   }
-  // The install's default persona (#170): the first persona made takes the mark; a new story on a card that leaves the pick
-  // open takes it, copied; an explicit none does not; on a card with its own frame persona the
-  // default yields as a whole and an explicit pick overrides; a change of
-  // default leaves a running story alone; deleting the default clears the mark and moves it to nobody.
+  // The install's default persona: the first persona made takes the mark; a new story on a card without its own
+  // persona takes it as an explicit `{ kind: "persona", id }`; on a card with its own persona, a new story starts with
+  // `{ kind: "card" }`; a change of default leaves running stories alone; deleting the default clears the mark.
   {
     const { persona: _persona, ...withoutPersona } = chat
     const plain: Card = { ...withoutPersona, id: CardId.make("plain") }
@@ -351,30 +348,29 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const lib = library({ data: stocked(data, chat, plain), model })
     const persona = (id: number) => lib.stories.list().find((x) => x.id === id)!.persona
     const marked = () => lib.personas.list().flatMap((p) => (p.default ? [p.id] : []))
-    assert.equal(persona(lib.stories.create(plain.id)), null) // no persona yet: nothing to inherit
+    assert.equal(persona(lib.stories.create(plain.id)), null) // no persona yet
     lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
     lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。" })
     assert.deepEqual(marked(), ["monk"]) // the first, and only the first
     const first = lib.stories.create(plain.id)
     assert.deepEqual([persona(first), persona(lib.stories.create(chat.id))], ["monk", null])
     assert.deepEqual([lib.view(plain.id).persona, lib.view(chat.id).persona], ["monk", null])
-    assert.equal(lib.view(plain.id).follows, "monk")
+    assert.deepEqual(lib.view(plain.id).choices.persona, { kind: "persona", id: "monk" })
+    assert.deepEqual(lib.view(chat.id).choices.persona, { kind: "card" })
     assert.equal(lib.view(plain.id).layer.names.user, "行脚僧")
-    // following takes the card's whole persona, while an explicit pick replaces it
     const slot = (id: number) => lib.session(StoryId.make(id)).layer.frame.find((f) => f.id === "persona")!
     const worn = lib.stories.create(chat.id)
     assert.deepEqual([slot(worn).from, lib.session(worn).layer.names.user], ["card", undefined])
-    lib.stories.patch(worn, { persona: PersonaId.make("monk") })
-    assert.deepEqual([slot(worn).from, slot(worn).persona?.text], ["local", "你是路过的行脚僧。"])
-    lib.stories.patch(worn, { follow: true }) // back on what the card gives: inherited again
+    lib.stories.patch(worn, { persona: { kind: "persona", id: PersonaId.make("monk") } })
+    assert.deepEqual([slot(worn).from, slot(worn).persona?.text], ["story", "你是路过的行脚僧。"])
+    lib.stories.patch(worn, { persona: { kind: "card" } })
     assert.equal(slot(worn).from, "card")
-    // an explicit pick stands over the default on any card, an explicit none on a card that would inherit
-    lib.locals.write(chat.id, { persona: "nun" })
-    assert.equal(persona(lib.stories.create(chat.id)), "nun")
-    lib.locals.write(plain.id, { persona: null })
-    assert.equal(lib.locals.read(plain.id).persona, null)
-    assert.deepEqual([persona(lib.stories.create(plain.id)), lib.view(plain.id).persona], [null, null])
-    lib.locals.write(plain.id, {}) // absent again: the default
+    // pre-story draft overrides default on create
+    assert.equal(
+      persona(lib.stories.create(chat.id, { persona: { kind: "persona", id: PersonaId.make("nun") } })),
+      "nun",
+    )
+    assert.equal(persona(lib.stories.create(plain.id, { persona: { kind: "none" } })), null)
     // the mark moves; the running story keeps its persona
     lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。", default: true })
     assert.deepEqual([marked(), persona(first), persona(lib.stories.create(plain.id))], [["nun"], "monk", "nun"])
@@ -388,38 +384,33 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。", default: false }) // cleared
     assert.deepEqual([marked(), lib.view(plain.id).persona], [[], null])
   }
-  // A persona deleted is gone from every card and story it was picked on; the others' picks stay, and an empty map is
-  // no map.
+  // A persona deleted is gone from every story it was picked on; cards with their own persona fall back to `card`,
+  // cards without fall back to `none`.
   {
     const data = open(":memory:")
     const lib = over(data)
     lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
-    lib.cards.install({ ...chat, id: "third" }, { via: "file" })
-    for (const [card, persona] of [
-      [chat.id, "monk"],
-      ["other", "monk"],
-      ["third", "nun"],
-    ] as const)
-      lib.locals.write(CardId.make(card), { persona })
+    lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。" })
     const [a, b] = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
-    lib.stories.patch(b, { persona: PersonaId.make("nun") })
-    lib.stories.patch(a, { persona: null })
-    assert.equal(lib.view(chat.id, a).personaChoice, "none")
-    lib.stories.patch(a, { follow: true })
-    assert.equal(lib.view(chat.id, a).personaChoice, "follow")
+    lib.stories.patch(b, { persona: { kind: "persona", id: PersonaId.make("nun") } })
+    lib.stories.patch(a, { persona: { kind: "none" } })
+    assert.deepEqual(lib.view(chat.id, a).choices.persona, { kind: "none" })
+    lib.stories.patch(a, { persona: { kind: "card" } })
+    assert.deepEqual(lib.view(chat.id, a).choices.persona, { kind: "card" })
     assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
-    lib.stories.patch(a, { persona: PersonaId.make("monk") })
+    lib.stories.patch(a, { persona: { kind: "persona", id: PersonaId.make("monk") } })
     lib.personas.del("monk")
-    assert.equal(lib.view(chat.id, a).personaChoice, "follow")
+    assert.deepEqual(lib.view(chat.id, a).choices.persona, { kind: "card" })
     assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
-    const picks = () => [chat.id, "other", "third"].map((c) => lib.locals.read(CardId.make(c)).persona)
-    assert.deepEqual([lib.personas.list(), picks()], [[], [undefined, undefined, "nun"]])
     assert.deepEqual(
       [a, b].map((id) => lib.stories.list().find((x) => x.id === id)!.persona),
       [null, "nun"],
     )
     lib.personas.del("nun")
-    assert.deepEqual(picks(), [undefined, undefined, undefined])
+    assert.deepEqual(
+      [a, b].map((id) => lib.stories.list().find((x) => x.id === id)!.persona),
+      [null, null],
+    )
     // A pack the same way: off every story it hung on, and no longer the default; a card's view shows the default pack's
     // quick inputs before the harness's, and an open session reads the row on its next request.
     const starter = lib.packs.list().find((p) => p.default)!
@@ -530,15 +521,11 @@ test("Worldkeeper plans both lookup and record from the bound model's tool suppo
   const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
   lib.agents.set("builtin:worldkeeper", onWorks("builtin:worldkeeper", { model: pair("plain") }))
   assert.deepEqual(planned(), ["direct", "default", "direct", "default"])
-  lib.stories.patch(story, { policy: { lookup: true, record: true } })
-  assert.deepEqual(planned(), ["direct", "story", "direct", "story"])
   lib.agents.set("builtin:worldkeeper", {
     works: { lookup: { model: pair("m") }, record: { model: pair("plain") } },
   })
-  assert.deepEqual(planned(), ["agent", "story", "direct", "story"], "each work by its own model")
+  assert.deepEqual(planned(), ["agent", "default", "direct", "default"], "each work by its own model")
   lib.agents.set("builtin:worldkeeper", {})
-  assert.deepEqual(planned(), ["agent", "story", "agent", "story"])
-  lib.stories.patch(story, { policy: null })
   assert.deepEqual(planned(), automatic)
 })
 
@@ -1015,13 +1002,17 @@ test("a multi-field story patch with a refused reference changes nothing", () =>
       pack: player.pack!.id,
       title: "渡口",
       starred: true,
-      persona: PersonaId.make(" ghost", { disableChecks: true }),
-      follow: true,
+      persona: { kind: "persona", id: PersonaId.make(" ghost", { disableChecks: true }) },
     },
     "Invalid persona ID",
   )
   refused(
-    { title: "渡口", starred: true, persona: PersonaId.make("monk"), pack: PackId.make("nowhere") },
+    {
+      title: "渡口",
+      starred: true,
+      persona: { kind: "persona", id: PersonaId.make("monk") },
+      pack: PackId.make("nowhere"),
+    },
     "no pack nowhere",
   )
   assert.deepEqual(
@@ -1032,7 +1023,7 @@ test("a multi-field story patch with a refused reference changes nothing", () =>
     () =>
       lib.stories.patch(StoryId.make(999), {
         pack: PackId.make("nowhere"),
-        persona: PersonaId.make(" ghost", { disableChecks: true }),
+        persona: { kind: "persona", id: PersonaId.make(" ghost", { disableChecks: true }) },
       }),
     NoStory,
   )
@@ -1040,7 +1031,7 @@ test("a multi-field story patch with a refused reference changes nothing", () =>
     pack: null,
     title: " 渡口 ",
     starred: true,
-    persona: PersonaId.make("monk"),
+    persona: { kind: "persona", id: PersonaId.make("monk") },
   })
   assert.deepEqual([patched.pack, patched.title, patched.starred, patched.persona], [null, "渡口", true, "monk"])
   assert.deepEqual(

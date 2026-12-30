@@ -18,7 +18,7 @@ import type { Input, Turn as TurnOf } from "./journal.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { Revision, RevisionClock, StaleRevision } from "./revision.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
-import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
+import type { ExecutionPlan } from "./plan.ts"
 import * as Log from "./log.ts"
 import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
@@ -32,7 +32,7 @@ import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
 import { performer } from "./perform.ts"
 import { detach } from "./attachment-cas.ts"
-import { sameFlags, sameValue } from "./same.ts"
+import { sameFlags } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
@@ -170,6 +170,9 @@ export const outcome = <E>(events: Stream.Stream<Event, E>): Effect.Effect<Turn,
       return last.value.node.turn
     }),
   )
+import { defaultFreezeRun, sameRows, type RunSnapshot } from "./session-freeze.ts"
+export type { RunSnapshot } from "./session-freeze.ts"
+
 export const makeSession = ({
   card,
   rows,
@@ -183,9 +186,9 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   external,
-  storyPolicy,
   agents = defaultAgents,
   execution,
+  freezeRun,
   revision,
   sessionId,
 }: {
@@ -212,10 +215,10 @@ export const makeSession = ({
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
   external?: import("./external-mcp.ts").ExternalTools
-  /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
-   *  the outer clamp over the card, its knots and any command (plan.ts). */
-  storyPolicy?: () => PipelinePolicy | undefined
   execution?: () => StageExecution
+  /** Optional Run-entry freeze hook: resolves and freezes card, rows, agents, models, routes, hats, decision, budget,
+   *  and execution ONCE at the start of a Run so mid-run edits never leak into later stages. */
+  freezeRun?: () => RunSnapshot
   revision?: RevisionClock
   sessionId?: string
 }) => {
@@ -228,29 +231,39 @@ export const makeSession = ({
   const core = makeTurnMemoCore()
   const routes = routesOf({ model: modelFor, route })
 
-  /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
-   *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly, budget: () => WindowBudget = budgetOf) => {
-    const derived = derivedFor(core, A, budget)
+  /** Everything one assembly decides, over the story's state. A turn freezes a `RunSnapshot` before its stream starts
+   *  and keeps it through lookup, narrate, polish, record, theaters and passage; a synchronous read uses the current
+   *  configuration. External MCP stays live so revoked tool grants take effect immediately. */
+  const scope = (A: Assembly, snap?: RunSnapshot, budgetOverride?: () => WindowBudget, liveCard = false) => {
+    const activeBudget = snap ? () => snap.budget : (budgetOverride ?? budgetOf)
+    const activeAgents = snap ? () => snap.agents : agents
+    const activeModel = snap ? snap.model : modelFor
+    const activeRoute = snap ? snap.route : route
+    const activeHat = snap ? snap.hat : hat
+    const activeDecision = snap ? snap.decision : decisionFor
+    const activeRoutes = snap ? routesOf({ model: activeModel, route: activeRoute }) : routes
+    const activeExecution = snap
+      ? () => snap.execution ?? executionOf(activeRoutes, !!runCodeModeEffect, snap.agents, !A.prepared.state.isEmpty)
+      : (execution ?? (() => executionOf(activeRoutes, !!runCodeModeEffect, activeAgents(), !A.prepared.state.isEmpty)))
+    const derived = derivedFor(core, A, activeBudget)
     const pipeline = pipelineFor(
       A,
       story,
       derived,
       {
-        model: modelFor,
-        route,
-        decision: decisionFor,
-        hat,
-        agents,
+        model: activeModel,
+        route: activeRoute,
+        decision: activeDecision,
+        hat: activeHat,
+        agents: activeAgents,
         ...(sessionId && { sessionId }),
       },
       {
         external,
         evidence: contextPort,
         runCodeModeEffect,
-        story: storyPolicy,
-        card: () => getPrepared().card,
-        execution: execution ?? (() => executionOf(routes, !!runCodeModeEffect, agents(), !A.prepared.state.isEmpty)),
+        card: liveCard ? () => getPrepared().card : () => A.prepared.card,
+        execution: activeExecution,
       },
     )
     const { change } = pipeline.scene
@@ -268,45 +281,50 @@ export const makeSession = ({
   let cachedAssembly:
     | {
         prepared: PreparedCard
-        pack: Rows["pack"]
-        local: Rows["local"]
-        persona: Rows["persona"]
+        rows: Rows
         onFlags: readonly (boolean | undefined)[] | undefined
         value: Assembly
         scope?: ReturnType<typeof scope>
       }
     | undefined
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
-  const assembly = (r: Rows = rows()) => {
-    const prepared = getPrepared()
+  const assembly = (r: Rows = rows(), prepared: PreparedCard = getPrepared()) => {
     if (
       cachedAssembly &&
       cachedAssembly.prepared === prepared &&
       (!fixed || sameFlags(cachedAssembly.onFlags, fixed.card.theaters)) &&
-      sameValue(cachedAssembly.pack, r.pack) &&
-      sameValue(cachedAssembly.local, r.local) &&
-      sameValue(cachedAssembly.persona, r.persona)
+      sameRows(cachedAssembly.rows, r)
     ) {
-      cachedAssembly.pack = r.pack
-      cachedAssembly.local = r.local
-      cachedAssembly.persona = r.persona
+      cachedAssembly.rows = r
       return cachedAssembly.value
     }
     const value = assemble(prepared, r)
-    cachedAssembly = {
-      prepared,
-      pack: r.pack,
-      local: r.local,
-      persona: r.persona,
-      onFlags: fixed?.card.theaters?.map((t) => t.on),
-      value,
-    }
+    cachedAssembly = { prepared, rows: r, onFlags: fixed?.card.theaters?.map((t) => t.on), value }
     return value
   }
   const now = () => {
     const A = assembly()
     if (cachedAssembly?.value === A) return (cachedAssembly.scope ??= scope(A))
     return scope(A)
+  }
+  /** Freeze a single coherent snapshot for one Run (all stages inside the Run see the exact same config). */
+  const openRunSnapshot = (): RunSnapshot =>
+    freezeRun
+      ? freezeRun()
+      : defaultFreezeRun({
+          prepared: getPrepared(),
+          rows: rows(),
+          agents: agents(),
+          model: modelFor,
+          route,
+          hat,
+          decision: decisionFor,
+          budget: budgetOf(),
+          execution: execution?.(),
+        })
+  const openRun = () => {
+    const snap = openRunSnapshot()
+    return scope(assemble(snap.prepared, snap.rows), snap)
   }
 
   const { act, previewAct } = actsFor(
@@ -317,8 +335,8 @@ export const makeSession = ({
   )
   const { note, setNote, forgetNote } = notesFor(now, chain, contextPort)
   return {
-    /** The story's one write: a command (session-command.ts), its stream (perform.ts). */
-    perform: performer({ now, story, act, setNote, forgetNote }),
+    /** The story's one write: a command (session-command.ts), its stream (perform.ts). Freezes its Run config once at entry. */
+    perform: performer({ now: openRun, story, act, setNote, forgetNote }),
     note,
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** Resource snapshots currently resident on the path at `nodeId` (permanent and in-window deliveries). */
@@ -404,20 +422,45 @@ export const makeSession = ({
     },
     /** The imagery recent scenes keep reaching for, kept on `id` for the next turn to avoid (pipeline/stages/motifs.ts). */
     prepareMotifs: (id: NodeId, active: () => boolean): Events | undefined => {
-      const A = assembly()
-      return scope(A).prepareMotifs(id, () => active() && assembly() === A)
+      const snap = openRunSnapshot()
+      const A = assemble(snap.prepared, snap.rows)
+      return scope(A, snap).prepareMotifs(id, () => active() && now().planAt(id).offstage)
     },
     /** The plan a line at the head would freeze (plans.ts `ahead`) and the window it stands on (derived.ts
      *  `window`), under the rows and the budget the caller read. */
-    standing: (r: Rows, stages: PipelinePolicy | undefined, budget: WindowBudget) => {
-      const S = scope(assembly(r), () => budget)
-      return { ...S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
+    standing: (
+      r: Rows,
+      budget: WindowBudget,
+      overrides?: {
+        readonly agents?: ResolvedAgents
+        readonly execution?: StageExecution
+        readonly route?: ModelServices["route"]
+      },
+    ) => {
+      const A = assembly(r)
+      const S = overrides
+        ? scope(A, {
+            prepared: A.prepared,
+            rows: r,
+            agents: overrides.agents ?? agents(),
+            model: modelFor,
+            route: overrides.route ?? route,
+            hat,
+            decision: decisionFor,
+            budget,
+            ...(overrides.execution && { execution: overrides.execution }),
+          })
+        : scope(A, undefined, () => budget)
+      return { ...S.ahead(held.log.head), window: S.derived.at(chain(held.log.head)).window().view }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
      *  `offstage` opens motifs there, its `dream` the story's own dreams. */
     planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
-    prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
+    prepareDream: (id: NodeId, asked?: boolean): Events | undefined => {
+      const snap = openRunSnapshot()
+      return scope(assemble(snap.prepared, snap.rows), snap, undefined, true).prepareDream(id, asked)
+    },
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
     /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */

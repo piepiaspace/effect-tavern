@@ -61,7 +61,7 @@ export const DEFAULT_FROZEN_PLAN = {
   dream: "agent",
 } as const satisfies FrozenPlan
 
-export type PlanSource = "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked"
+export type PlanSource = "default" | "card" | "knot" | "command" | "unmet" | "unasked"
 
 export interface ExecutionPlan {
   readonly stages: FrozenPlan
@@ -109,8 +109,6 @@ export interface PlanInput {
   /** The knots active once pre-logic and pure diverts have settled. */
   readonly knots?: readonly KnotPolicy[]
   readonly card?: PipelinePolicy
-  /** The player's policy for this story: the outer clamp. */
-  readonly story?: PipelinePolicy
   /** What the command establishes itself: prose it supplies, facts it declares. Supplied prose is the caller's
    *  (polished only when a layer asks for it) or the player's: their own words, or prose they keep as it stands, never
    *  polished, whatever any layer says. */
@@ -119,13 +117,12 @@ export interface PlanInput {
 
 /** Resolve declarations over already merged knots. No particular turn, supplied prose or facts are assumed. */
 export const resolvePolicy = (input: {
-  readonly story?: PipelinePolicy | null
   readonly command?: PipelinePolicy
   readonly knot?: PipelinePolicy
   readonly card?: PipelinePolicy
   readonly execution?: StageExecution
 }) => {
-  const sources = ["story", "command", "knot", "card"] as const
+  const sources = ["command", "knot", "card"] as const
   const stages: { -readonly [K in PipelineStage]: FrozenPlan[K] } = { ...DEFAULT_FROZEN_PLAN }
   const from = {} as Record<PipelineStage, (typeof sources)[number] | "default">
   for (const stage of PIPELINE_STAGES) {
@@ -138,20 +135,18 @@ export const resolvePolicy = (input: {
   return { stages, from } as const
 }
 
-/** Resolves the frozen plan in two passes. The first is intent: per stage the first declared of the story’s explicit true
- *  (the player forcing a stage on), the command, the merged knots, the card and the default, each stage on only where
- *  what it works on holds:
+/** Resolves the frozen plan over command, merged knots, card and default declarations, each stage on only where what it
+ *  works on holds:
  *  - narrate: no prose supplied by the command (a turn has one prose);
  *  - polish: prose, narrated or supplied by the caller (never the player's own);
  *  - record, theater: an established scene — prose, or explicit facts (their models read what happened, never an
  *    unresolved intent);
  *  - dream: an open offstage;
  *  - lookup, offstage: nothing.
- *  Wanted without it, a stage is off (`unmet`), and `Rejected` when the command itself asked for it, unless the story
- *  closes that stage anyway. The default asks lookup and polish only of a narrated turn: recall nothing will read, or a
- *  rewrite of prose the caller supplied, is not what an undeclared stage should do; any explicit request is honoured.
- *  The second pass is the story's `false` (`closedBy`): it only closes, and never refuses. Stages are otherwise
- *  independent: closing record leaves theater as it is. Conflicting active knots are `Rejected` before anything else. */
+ *  Wanted without it, a stage is off (`unmet`), and `Rejected` when the command itself asked for it. The default asks
+ *  lookup and polish only of a narrated turn: recall nothing will read, or a rewrite of prose the caller supplied, is
+ *  not what an undeclared stage should do; any explicit request is honoured. Conflicting active knots are `Rejected`
+ *  before anything else. */
 export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Rejected> => {
   const merged = mergeKnotPolicies(input.knots ?? [])
   if (merged.conflicts.length) return Result.fail(new Rejected({ message: conflictMessage(merged.conflicts[0]) }))
@@ -159,9 +154,8 @@ export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Reje
   return refused ? Result.fail(refused) : Result.succeed(plan)
 }
 
-/** The plan as it stands before a turn freezes one, for a reader to show (a story's view, `tavern story policy`, a
- *  card view's snapshot): per stage its value and the layer that decided it, or the two active knots whose
- *  disagreement refuses the turn. */
+/** The plan as it stands before a turn freezes one, for a reader to show (a story's view, a card view's snapshot): per
+ *  stage its value and the layer that decided it, or the two active knots whose disagreement refuses the turn. */
 export type StandingPlan = ExecutionPlan | { readonly conflict: PolicyConflict }
 
 /** The plan a player's line would freeze over these layers: no command, nothing supplied (`resolvePlan`). */
@@ -213,24 +207,12 @@ const settle = (want: Want, supplied: Supplied) => {
   return { plan: { stages, from } as ExecutionPlan, unmet }
 }
 
-/** The story's policy as the last pass over a plan: it only closes. A stage the story says `false` is closed, and so
- *  is every stage that stood on one it closed, on the same ground the plan was resolved on (a closed offstage closes
- *  dream; a closed narrate, the prose polish, record and theater read unless the turn supplies its own). Every reading
- *  of the story's clamp goes through here: a turn's plan, and a frozen one run again in place (pipeline/plans.ts). */
-export const closedBy = (plan: ExecutionPlan, story: PipelinePolicy | undefined, supplied: Supplied = {}) =>
-  settle((s) => (story?.[s] === false ? ["story", false] : [plan.from[s], plan.stages[s]]), supplied).plan
-
-/** Intent, then the story's closing pass; `refused` names the first stage the command asked for and cannot have
- *  whatever the story says. */
+/** Intent over command, knots, card and default; `refused` names the first stage the command asked for and cannot have. */
 const resolved = (input: PlanInput, knots: PipelinePolicy): { plan: ExecutionPlan; refused?: Rejected } => {
-  const opened = input.story && Object.fromEntries(Object.entries(input.story).filter(([, v]) => v !== false))
   const { command, card, execution } = input
-  const policy = resolvePolicy({ story: opened, command, knot: knots, card, execution })
+  const policy = resolvePolicy({ command, knot: knots, card, execution })
   const supplied = input.supplied ?? {}
   const intent = settle((s) => [policy.from[s], policy.stages[s]], supplied)
-  const asked = PIPELINE_STAGES.find(
-    (s) => !!input.command?.[s] && input.story?.[s] !== false && intent.unmet[s] !== undefined,
-  )
-  const plan = closedBy(intent.plan, input.story, supplied)
-  return { plan, ...(asked && { refused: new Rejected({ message: intent.unmet[asked]! }) }) }
+  const asked = PIPELINE_STAGES.find((s) => !!input.command?.[s] && intent.unmet[s] !== undefined)
+  return { plan: intent.plan, ...(asked && { refused: new Rejected({ message: intent.unmet[asked]! }) }) }
 }

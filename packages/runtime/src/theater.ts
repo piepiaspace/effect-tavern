@@ -75,9 +75,20 @@ export const Theater = Schema.Struct({
 })
 export type Theater = typeof Theater.Type
 
+export const ProductRunMode = Schema.Literals(["auto", "manual", "off"])
+export type ProductRunMode = typeof ProductRunMode.Type
+
+/** Initial per-story product mode derived from an author's or pack's declared `on` and `trigger`. */
+export const initialProductMode = (t: Pick<Theater, "on" | "trigger">): ProductRunMode =>
+  t.on === false ? "off" : t.trigger === "demand" ? "manual" : "auto"
+
+/** Collision-free key for a product mode choice: `${from}:${id}` (`"card:inner"` or `"${packId}:options"`). */
+export const productChoiceKey = (from: string, id: string): string => `${from}:${id}`
+
 export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.surface === "composer"
 
-export const isAutoTheater = (t: Pick<Theater, "on" | "trigger">): boolean => t.on !== false && t.trigger !== "demand"
+export const isAutoTheater = (t: Pick<Theater, "on" | "trigger"> & { readonly mode?: ProductRunMode }): boolean =>
+  t.mode !== undefined ? t.mode === "auto" : t.on !== false && t.trigger !== "demand"
 
 export type TheaterInputPhase = NonNullable<Theater["inputPhase"]>
 
@@ -88,12 +99,14 @@ export const theaterInputPhase = (t: Pick<Theater, "inputPhase">): TheaterInputP
 /** The composer theaters contending for the place above the input box, which is one slot: those that are on and that no
  *  view of the card declares it draws, mounted on a turn or not. The first holds it, the others are not in play. A
  *  story's is decided once, where its layer is merged (layer.ts `Resolved.composerSlot`), and read there by all. */
-export const composersFor = <T extends Pick<Theater, "id" | "surface" | "on">>(
+export const composersFor = <T extends Pick<Theater, "id" | "surface" | "on"> & { readonly mode?: ProductRunMode }>(
   theaters: readonly T[],
   views: readonly { readonly consumes?: readonly string[] }[] = [],
 ): readonly T[] => {
   const viewed = new Set(views.flatMap((v) => v.consumes ?? []))
-  return theaters.filter((t) => isComposerTheater(t) && t.on !== false && !viewed.has(t.id))
+  return theaters.filter(
+    (t) => isComposerTheater(t) && (t.mode !== undefined ? t.mode !== "off" : t.on !== false) && !viewed.has(t.id),
+  )
 }
 
 const theaterSchemaCaches = new WeakMap<

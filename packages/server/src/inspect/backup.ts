@@ -115,7 +115,11 @@ export const backupOf = (raw: unknown, bytes: number): Opened | undefined => {
   if (exported !== undefined) facts["exported"] = exported
   if (isObj(card)) facts["card"] = card
   if (kind === "chat") facts["settings"] = at<ChatBackup["chat"]>(about, "settings") ?? null
-  if (kind === "story") facts["policy"] = at<StoryBackup["story"]>(about, "policy") ?? null
+  if (kind === "story") {
+    const choices = at<StoryBackup["story"]>(about, "choices")
+    if (choices !== undefined) facts["choices"] = choices
+    if ("policy" in about) facts["policy"] = about["policy"] ?? null
+  }
   const grant = at<ChatBackup>(raw, "grant")
   if (grant !== undefined) facts["grant"] = grant
   if (kind === "unknown" || !hasTree) facts["keys"] = keysOf(raw)

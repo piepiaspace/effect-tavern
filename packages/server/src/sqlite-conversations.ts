@@ -18,8 +18,8 @@ import { gcSteps, unreachableBeforeWrites } from "./sqlite-queries.ts"
 import { extractNodeText } from "./sqlite-search.ts"
 import { TOOL_REF_SQL } from "./sqlite-refs.ts"
 
-/** The `story` table under `name`: the schema's, and v35's rebuild before it takes the name. */
-export const storyTableSql = (name: string) => `create table if not exists ${name} (
+/** The v35 `story` table shape, kept for v34 -> v35 historical upgrades before v52 rebuilds it without `yields`/`policy`. */
+const storyTableSqlV35 = (name: string) => `create table if not exists ${name} (
   id integer primary key autoincrement,
   kind text not null default 'story' check (kind in ('story', 'chat')),
   card text,
@@ -41,6 +41,30 @@ export const storyTableSql = (name: string) => `create table if not exists ${nam
     (kind = 'story' and card is not null and chat is null and chat_grant is null) or
     (kind = 'chat' and card is null and persona is null and yields = 0 and pack is null and policy is null
       and chat is not null)
+  )
+)`
+
+/** The v52 `story` table under `name`: per-story choices live in `choices`, `yields` and `policy` are gone. */
+export const storyTableSql = (name: string) => `create table if not exists ${name} (
+  id integer primary key autoincrement,
+  kind text not null default 'story' check (kind in ('story', 'chat')),
+  card text,
+  title text,
+  head integer,
+  next integer not null default 0,
+  updated integer not null,
+  starred integer not null default 0,
+  persona text,
+  pack text,
+  choices text,
+  turns integer not null default 0,
+  last_input text,
+  first_input text,
+  chat text,
+  chat_grant text,
+  check (
+    (kind = 'story' and card is not null and choices is not null and chat is null and chat_grant is null) or
+    (kind = 'chat' and card is null and persona is null and pack is null and choices is null and chat is not null)
   )
 )`
 
@@ -158,7 +182,7 @@ export function migrateConversations(db: Database) {
       input == null ? null : chatInputOf(input),
     ]),
   )
-  db.exec(`${storyTableSql("story_v35")};
+  db.exec(`${storyTableSqlV35("story_v35")};
     insert into story_v35 (${STORY_COLUMNS})
       select id, 'story', card, title, head, next, updated, starred, persona, yields, pack, turns, last_input, policy
       from story where card not in (${BUILTIN})`)

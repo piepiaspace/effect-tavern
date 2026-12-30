@@ -230,8 +230,9 @@ const steps: readonly UpgradeStep[] = [
   // v50 -> v51: a role's model, effort, Hat and instructions on each of its works; a companion follows no role
   { run: migrateAgentWorks },
   // v51 -> v52 (#391): the four roles that ship are all there are, so no card carries one and no theater names one; a
-  // card's theater that reads the state says it is written after record, and a pack's reads none
-  { run: migrateTheaterPhase },
+  // card's theater that reads the state says it is written after record, and a pack's reads none; story choices move
+  // onto `story.choices`, dropping `story.yields`, `story.policy`, `local.names` and `local.persona`.
+  { run: migrateTheaterPhase, rebuilds: true },
 ]
 
 export const latest = baseline + steps.length

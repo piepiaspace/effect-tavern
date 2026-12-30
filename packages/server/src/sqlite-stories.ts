@@ -2,8 +2,9 @@
 // (sqlite-search.ts), and its log tree as log.ts's Store (sqlite-log.ts): a node a row, a Change written in one batch
 // with the nodes' searchable text, the notes they name and the calls they file. The row keeps the head line's turns and
 // last input, so a listing never walks a line. A free chat's rows are sqlite-chats.ts's.
-import type { CardId, ObjectId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 import type { Hit, StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Noded, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
@@ -11,7 +12,7 @@ import type { Database } from "bun:sqlite"
 import { batch, rows, run } from "./sqlite-batch.ts"
 import { mediaGcStep } from "./sqlite-media.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
-import { newStory, patchStory } from "./sqlite-pack-edits.ts"
+import { newStory, patchStory, type StoryPatchChange } from "./sqlite-pack-edits.ts"
 import {
   STORY_LIST,
   STORY_LIST_BY_CARD,
@@ -51,8 +52,8 @@ export const storyStore = (
      *  `last` is its input: what the manager previews, since every story of a card opens on the same greeting. Every
      *  line is walked once, each node read by its key and only its input extracted. */
     stories: {
-      new: (card: CardId) => {
-        const id = newStory(db, card)
+      new: (card: CardId, choices?: StoryChoicesDraft) => {
+        const id = newStory(db, card, choices)
         bump()
         return id
       },
@@ -85,25 +86,29 @@ export const storyStore = (
         q("update story set starred = ? where id = ? and kind = 'story'").run(starred ? 1 : 0, id)
         bump()
       },
-      /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
-      patch: (
-        id: StoryId,
-        change: Parameters<typeof patchStory>[2],
-        checkPersona: Parameters<typeof patchStory>[3],
-      ) => {
-        const res = patchStory(db, id, change, checkPersona)
+      patch: (id: StoryId, change: StoryPatchChange) => {
+        const res = patchStory(db, id, change)
         bump()
         return res
       },
-      create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId => {
+      create: (card: CardId, choices?: StoryChoicesDraft): StoryId => {
+        const rawChoices = {
+          persona: choices?.persona ?? { kind: "none" as const },
+          names: choices?.names ?? {},
+          palette: choices?.palette ?? {},
+          products: choices?.products ?? {},
+          ...(choices?.narrator ? { narrator: choices.narrator } : {}),
+        }
+        const personaCol = rawChoices.persona.kind === "persona" ? rawChoices.persona.id : null
+        const packCol = choices?.pack ?? null
         const id = StoryId.make(
           Number(
-            q(`insert into story (card, updated, persona, yields, pack) values (?, ${nextStoryUpdate}, ?, ?, ?)`).run(
+            q(`insert into story (card, updated, persona, pack, choices) values (?, ${nextStoryUpdate}, ?, ?, ?)`).run(
               card,
               Date.now(),
-              persona,
-              yields ? 1 : 0,
-              pack,
+              personaCol,
+              packCol,
+              JSON.stringify(rawChoices),
             ).lastInsertRowid,
           ),
         )

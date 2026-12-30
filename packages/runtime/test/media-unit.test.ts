@@ -368,7 +368,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
       },
       {
         id: "scene_sketch",
-        on: false,
+        trigger: "demand",
         label: "随手速写",
         text: "按需补画一幅速写",
         inputPhase: "postState",

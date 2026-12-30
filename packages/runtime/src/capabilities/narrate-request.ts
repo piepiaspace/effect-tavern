@@ -8,7 +8,8 @@ import { Card } from "../card.ts"
 import { ExternalEvidence } from "../external-evidence.ts"
 import { Hat } from "../fragment.ts"
 import { ResourceId } from "../ids.ts"
-import { Layer, Local } from "../layer.ts"
+import { Layer, StoryPaletteChoices, StoryProductChoices, StoredPersonaChoice } from "../layer.ts"
+import { Names } from "../names.ts"
 import { ExecutionMode } from "../plan.ts"
 import { narratorMessages, projectModelTranscript } from "../projection.ts"
 import { TurnInput } from "../prompt-input.ts"
@@ -19,20 +20,22 @@ import { tryCapability, type CapabilityError } from "./env.ts"
 import { compileNarrate, type CompiledPrompt, type NarratePromptInput } from "./prompt.ts"
 import { branchOf, TranscriptTurn } from "./transcript.ts"
 
-/** The player's rows on a card: their pack, their local row, their persona. */
+/** The player's writing pack, persona and story choices on a card. */
 export const StoryRows = Schema.Struct({
   pack: Schema.optionalKey(Layer),
-  local: Schema.optionalKey(Local),
+  personaChoice: Schema.optionalKey(StoredPersonaChoice),
   persona: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
         id: Schema.optionalKey(Schema.String),
         name: Schema.String,
         text: Schema.String,
-        yields: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   ),
+  names: Schema.optionalKey(Names),
+  palette: Schema.optionalKey(StoryPaletteChoices),
+  products: Schema.optionalKey(StoryProductChoices),
 })
 
 /** A lore body as it was delivered: frozen at its revision. */

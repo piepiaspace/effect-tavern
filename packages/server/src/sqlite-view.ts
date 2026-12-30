@@ -2,56 +2,66 @@ import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/i
 // What a card's view stands on, in one read (`viewRows`): the story's row, the card's local row and origin, the two
 // install defaults, the packs and personas any of them may name, picked by the ids those rows hold, and the budget row
 // (the ceiling a story's window is cut to, library-agents.ts `budgetIn`). One `batch` is
-// one crossing of the app's /__db bridge; which candidate wins is library.ts's (`personaFor`, `storyPersona`, the
-// pack rule), never a second copy of it in SQL. Read at a top-level boundary only: the app's Go `dbBatch` refuses to
+// one crossing of the app's /__db bridge. Read at a top-level boundary only: the app's Go `dbBatch` refuses to
 // open a transaction inside one.
 import type { Origin, Persona, StoredStory } from "@effect-tavern/runtime/src/library.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
-import { Schema } from "effect"
-import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
-import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
+import { normalizeNarratorChoice, type Layer, type Local, type StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
 import { readBatch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { STORY_ROW, parse, type Row } from "./sqlite-queries.ts"
 import { mediaUrl } from "@effect-tavern/runtime/src/generated-media.ts"
-/** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
+/** The row's own columns that a request needs (identity, card, persona, pack, choices) and what names its turns. */
 export interface StoryHead {
   id: StoryId
   card: CardId
   persona: PersonaId | null
   pack: PackId | null
-  yields: boolean
-  policy: PipelinePolicy | null // the player's stage policy for the story; null: none
+  choices: StoryChoices
   title: string | null
   cardTitle: string
 }
-/** The stored policy: JSON its PATCH checked whole (api.ts `StoryPatchPayload`), or null. */
-const decodePolicy = Schema.decodeUnknownSync(PipelinePolicy)
-const policyOf = (v: unknown): PipelinePolicy | null => (v == null ? null : decodePolicy(JSON.parse(v as string)))
-export const storyHead = (r: Row): StoryHead => ({
-  id: StoryId.make(Number(r["id"])),
-  card: CardId.make(r["card"] as string, { disableChecks: true }),
-  persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
-  yields: r["yields"] === 1,
-  policy: policyOf(r["policy"]),
-  pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
-  title: (r["title"] as string | null) ?? null,
-  cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
-})
+export const decodeStoredChoices = (raw: unknown, pack: PackId | null): StoryChoices => {
+  const parsed = raw == null ? {} : (JSON.parse(raw as string) as Partial<StoryChoices>)
+  const narrator = normalizeNarratorChoice(parsed.narrator)
+  return {
+    pack,
+    persona: parsed.persona ?? { kind: "none" },
+    names: parsed.names ?? {},
+    palette: parsed.palette ?? {},
+    products: parsed.products ?? {},
+    ...(narrator && { narrator }),
+  }
+}
+export const storyHead = (r: Row): StoryHead => {
+  const pack = r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true })
+  return {
+    id: StoryId.make(Number(r["id"])),
+    card: CardId.make(r["card"] as string, { disableChecks: true }),
+    persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+    pack,
+    choices: decodeStoredChoices(r["choices"], pack),
+    title: (r["title"] as string | null) ?? null,
+    cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
+  }
+}
 /** A row of the story listing (sqlite-queries.ts `STORY_LIST`). */
-export const storyRow = (r: Row): StoredStory => ({
-  kind: "story",
-  id: StoryId.make(Number(r["id"])),
-  card: CardId.make(r["card"] as string, { disableChecks: true }),
-  title: (r["title"] as string | null) ?? null,
-  starred: r["starred"] === 1,
-  persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
-  pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
-  policy: policyOf(r["policy"]),
-  updated: r["updated"] as number,
-  turns: r["turns"] as number,
-  last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
-})
+export const storyRow = (r: Row): StoredStory => {
+  const pack = r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true })
+  return {
+    kind: "story",
+    id: StoryId.make(Number(r["id"])),
+    card: CardId.make(r["card"] as string, { disableChecks: true }),
+    title: (r["title"] as string | null) ?? null,
+    starred: r["starred"] === 1,
+    persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+    pack,
+    choices: decodeStoredChoices(r["choices"], pack),
+    updated: r["updated"] as number,
+    turns: r["turns"] as number,
+    last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
+  }
+}
 export const personaRow = (r: Row): Persona => ({
   id: PersonaId.make(r["id"] as string, { disableChecks: true }),
   name: r["name"] as string,
@@ -101,11 +111,9 @@ export function pickRows(
     ),
     rows(
       `select id, name, json from persona where id in (?1, (select persona from story where id=?2),
-         (select json_extract(json,'$.persona') from local where card=?3),
          (select persona from persona_default where id=1))`,
       persona,
       story,
-      cardId,
     ),
     ...(storyId !== undefined ? [rows(STORY_ROW, storyId)] : []),
   ]
@@ -175,10 +183,8 @@ export function viewRows(
     ),
     rows(
       `select id, name, json from persona where id in ((select persona from story where id=?1),
-         (select json_extract(json,'$.persona') from local where card=${cardOf}),
          (select persona from persona_default where id=1))`,
       story,
-      card,
     ),
     rows(
       `select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=${cardOf}`,

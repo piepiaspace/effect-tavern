@@ -49,16 +49,16 @@ export const packUnder = ({ pack }: Rows): PackUnder =>
     : { none: "the player has no default pack, so a new story of this card has none" }
 
 export const personaUnder = (card: Card, rows: Rows): PersonaUnder => {
-  const { persona, useCard } = wornPersona(card, rows.persona)
+  const { persona, useCard } = wornPersona(card, rows.persona, rows.personaChoice)
   if (persona) {
     const name = personaName(persona)
     const label = !name && personaLabel(persona)
     const identity = name ? { name } : label ? { label } : {}
     if (useCard) return { ...identity, from: "card" }
     const picked = rows.persona
-    return { ...(picked?.id && { id: picked.id }), ...identity, from: picked?.yields ? "default" : "pick" }
+    return { ...(picked?.id && { id: picked.id }), ...identity, from: "pick" }
   }
-  if (rows.persona === null) return { none: "the player set this card to no persona" }
+  if (rows.personaChoice?.kind === "none" || rows.persona === null) return { none: "the story is set to no persona" }
   return { none: "the player has no default persona and picked none for this card" }
 }
 

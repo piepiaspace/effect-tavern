@@ -118,47 +118,9 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.ok(existsSync(join(elsewhere, "tavern.db")))
     const { id } = JSON.parse(await done("story", "new", "one", "--json"))
     assert.equal(JSON.parse(await done("story", "list", "--json"))[0].id, id)
-    // the policy as stored, and the plan a line at the head would run as the story's view carries it
-    const told = async (...set: string[]) => JSON.parse(await done("story", "policy", String(id), ...set, "--json"))
-    const policy = async (...set: string[]) => {
-      const { plan: _, ...rest } = await told(...set)
-      return rest
-    }
-    const fresh = await told()
-    assert.deepEqual(fresh.policy, null)
-    assert.deepEqual(fresh.plan.stages, {
-      lookup: "agent",
-      narrate: "direct",
-      polish: "direct",
-      record: "agent",
-      theater: "direct",
-      offstage: true,
-      dream: "agent",
-    })
-    assert.ok(Object.values(fresh.plan.from).every((s) => s === "default"))
-    const closed = await told("dream=off", "record=on")
-    assert.deepEqual(closed.policy, { dream: false, record: true })
-    assert.deepEqual(
-      [closed.plan.stages.dream, closed.plan.from.dream, closed.plan.stages.record, closed.plan.from.record],
-      ["off", "story", "agent", "story"],
-    )
-    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: true })
-    // one stage at a time: the rest stand; `card` hands a stage back to the card
-    assert.deepEqual(await policy("record=off"), { id, policy: { dream: false, record: false } })
-    for (const bad of ["record=direct", "record=agent", "offstage=agent", "lookup=true"])
-      assert.equal((await run(["story", "policy", String(id), bad])).code, 2, bad)
-    assert.deepEqual(await policy("record=card", "offstage=off"), { id, policy: { dream: false, offstage: false } })
-    assert.equal(
-      await done("story", "policy", String(id)),
-      `Story ${id}\n` +
-        "lookup\tcard\tagent\tdefault\n" +
-        "narrate\tcard\tdirect\tdefault\npolish\tcard\tdirect\tdefault\n" +
-        "record\tcard\tagent\tdefault\ntheater\tcard\tdirect\tdefault\n" +
-        "offstage\toff\toff\tstory\ndream\toff\toff\tstory\n",
-    )
-    assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
-    assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
-    assert.ok((await done("story", "--help")).includes("policy"))
+    // removed story policy subcommand is rejected as unknown
+    assert.equal((await run(["story", "policy", String(id)])).code, 2)
+    assert.ok(!(await done("story", "--help")).includes("policy"))
     // The CLI edits one role at the revision it read. A stale reset cannot erase a newer edit.
     const narrator = "builtin:narrator"
     const agent = async (...args: string[]) => JSON.parse(await done("agent", ...args, "--json"))

@@ -594,7 +594,7 @@ test("configVersion invalidates on config/asset/story writes, skips pickRows whe
       lib.personas.put({ id: PersonaId.make("u1"), name: "U1", text: "You are U1." }),
     )
     await checkInvalidation("local edit", () => lib.locals.write(chatCard.id, { tags: ["shelf"] }))
-    await checkInvalidation("story policy patch", () => lib.stories.patch(story, { policy: { dream: false } }))
+    await checkInvalidation("story choices patch", () => lib.stories.patch(story, { names: { hero: "林" } }))
 
     // Cold open of a chat via lib.chats.get(id) reads data.chats.get(id) ONCE (not twice).
     const { chat } = data.chats.create({}, { input: { text: "冷启动" }, status: "generated", steps: [] })

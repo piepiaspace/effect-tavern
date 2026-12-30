@@ -7,9 +7,9 @@ export const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["js
 // A row of `story` is a conversation (runtime library.ts `StoredConversation`): `kind` says a story of a card or a free
 // chat, and every read of one kind names it, so a chat's id never opens as a story nor a story's as a chat.
 export const STORY_ROW =
-  "select s.id, s.card, s.persona, s.pack, s.yields, s.policy, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ? and s.kind = 'story'"
+  "select s.id, s.card, s.persona, s.pack, s.choices, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ? and s.kind = 'story'"
 const STORY_LIST_COLS =
-  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.policy, s.updated, s.turns, s.last_input as last from story s where s.kind = 'story'"
+  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.choices, s.updated, s.turns, s.last_input as last from story s where s.kind = 'story'"
 /** All stories in display order (uses `story_kind_updated`). */
 export const STORY_LIST = `${STORY_LIST_COLS} order by s.updated desc, s.id desc`
 /** One card's stories in display order (uses `story_card_updated`). */
