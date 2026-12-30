@@ -361,8 +361,8 @@ const fixtures: FixtureEntry[] = [
   ],
   [
     "test/agents.tsx",
-    (s) => `on a phone a role is one page under the list, in ${s.length} writes`,
-    ["--window-size=390,844", COARSE],
+    (s) => `on a small phone a role is one page under the list, all of it in sight, in ${s.length} writes`,
+    ["--window-size=360,732", COARSE],
   ],
   ["test/templates.tsx", (s) => `a template is edited, worn by a role and named, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],

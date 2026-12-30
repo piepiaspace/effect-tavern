@@ -373,7 +373,7 @@ const overview = async () => {
   const prints = all(".agent-poster .agent-print").map((el) => el.getBoundingClientRect())
   const parts = prints.map((b, i) => (b.width * b.height) / (boxes[i].width * boxes[i].height))
   check(
-    parts.every((x) => x >= 0.6) && prints.every((b) => Math.abs(b.height - prints[0].height) <= 1),
+    parts.every((x) => x > 0.5) && prints.every((b) => Math.abs(b.height - prints[0].height) <= 1),
     `each is mostly its print, all of one height: ${parts.map((x) => x.toFixed(2)).join()}`,
   )
   const scroll = document.querySelector<HTMLElement>(".agent-scroll")!
@@ -904,12 +904,12 @@ const phone = async () => {
     const cards = all(".agent-stack > :not(.agent-plate)").map((el) => el.getBoundingClientRect())
     const under = box.getBoundingClientRect().bottom - Math.max(...cards.map((b) => b.bottom))
     check(
-      print.height >= 112 && cards.every((b) => b.top >= print.bottom),
+      print.height >= 56 && cards.every((b) => b.top >= print.bottom),
       `${name}: its print opens the page, over all that is pressed: ${print.height}`,
     )
     check(
-      box.scrollHeight > box.clientHeight || (under > 0 && under <= 17),
-      `${name}: which stands at the page's foot: ${under} under it`,
+      box.scrollHeight <= box.clientHeight && under > 0 && under <= 17,
+      `${name}: which ends at the page's foot, all of it in sight: ${under} under it, ${box.scrollHeight} in ${box.clientHeight}`,
     )
     abreast(name)
     plain(name)

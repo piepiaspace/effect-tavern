@@ -144,11 +144,15 @@
   max-width: 24rem;
 }
 
-/* One role: the task shown, what it runs on and is told, then what the role may use, a card each side by side. */
+/* One role: the task shown, what it runs on and is told, then what the role may use, a card each side by side. A phone
+   shows all of it at once: its blocks stand closer and a card names one line of what it holds. */
 .agent-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  @container agent (width >= 34rem) {
+    gap: var(--space-3);
+  }
   p {
     margin: 0;
   }
@@ -161,7 +165,8 @@
     }
   }
 }
-/* On a phone the role's print opens its page and takes whatever height is left, so what is pressed stands low. */
+/* On a phone the role's print opens its page and takes whatever height is left, so what is pressed stands low. It gives
+   way down to the least that still shows its subject; only then does the page scroll. */
 .agent-plate {
   display: none;
 }
@@ -171,7 +176,7 @@
   }
   .agent-plate {
     display: block;
-    flex: 1 0 7rem;
+    flex: 1 0 3.5rem;
     border-radius: var(--smooth-card);
     corner-shape: var(--corner);
   }
@@ -202,11 +207,12 @@
 .agent-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: var(--space-2);
   > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
   @container agent (width >= 34rem) {
+    gap: var(--space-3);
     grid-template-columns: none;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
@@ -247,13 +253,16 @@
     color: var(--ink-3);
   }
 }
-/* What a card shows of what it holds: two lines at most, no tag cut short. */
+/* What a card shows of what it holds: a line on a phone, two where there is room, no tag cut short. */
 .agent-held {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  max-height: calc(2 * var(--control-sm) + var(--space-1));
+  max-height: var(--control-sm);
   overflow: clip;
+  @container agent (width >= 34rem) {
+    max-height: calc(2 * var(--control-sm) + var(--space-1));
+  }
 }
 .agent-quiet {
   color: var(--ink-3);
@@ -303,6 +312,9 @@
   }
   > :is(.switch, .tag) {
     margin-inline-start: auto;
+  }
+  .agent-shares > & {
+    min-height: var(--control); /* a heading and its key, no field */
   }
 }
 .agent-name,
