@@ -4,7 +4,7 @@
    source order: reader.css (the flow, the composer), chrome.css (the Record pill and sheet, the readings, Options, the
    snippets menu, the manager, the picker), inspector.css (the Inspect page), timeline.css (the Timeline page), card.css
    (the card page), controls.css (the base controls every page shares: buttons, boxed inputs, the select, the
-   switch, tags, the drawer, the dialogs), settings.css (the settings page), agents.css (its Agent section), writing.css (the Writing page), shell.css (the shell: the canvas,
+   switch, tags, the drawer, the dialogs), settings.css (the settings page), agents.css (its Agent section), shell.css (the shell: the canvas,
    the sidebar, the stage card and its keys, the 读数 page, the phone's drawer; #117), home.css (the home page: its
    mechanism, title, action cards and composer; #209), workshop.css (the workshop's
    list and a card's manuscript). Structure names (.said,
@@ -22,7 +22,6 @@
 @import "./controls.css" layer(components);
 @import "./settings.css" layer(components);
 @import "./agents.css" layer(components);
-@import "./writing.css" layer(components);
 @import "./shell.css" layer(components);
 @import "./home.css" layer(components);
 @import "./chat.css" layer(components);

@@ -1,5 +1,5 @@
 import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
-// Writing pack assets and the single-card assembly shown in Settings and Writing.
+// Writing pack assets and the single-card assembly the pack editor and the workshop show.
 import type { Card, Gate, LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
@@ -194,10 +194,9 @@ export const withPackName = <R extends { names?: Layer["names"] }>(p: R, key: st
   return (Object.keys(next).length ? { ...base, names: next } : base) as R
 }
 
-export const writingLine = (id: string | null | undefined, packs: readonly Layer[]) => {
-  const pack = packs.find((p) => p.id === id)
-  return pack ? pack.name || t("prompts.untitled") : t("writing.noPack")
-}
+/** A writing pack by its name, or that there is none. */
+export const packLine = (pack: Layer | undefined): string =>
+  pack ? pack.name || t("prompts.untitled") : t("writing.noPack")
 
 export interface ProductEditDraft {
   id: ProductId

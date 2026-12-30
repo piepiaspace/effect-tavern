@@ -41,6 +41,7 @@ import { revisedTurn } from "./revision.ts"
 import { agents, preparing } from "./library.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
+import { narration as narrationAtom } from "./play-choices.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { log, working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
@@ -61,10 +62,13 @@ export const Composer = () => {
   const keys = () => view()?.layer?.format ?? []
   /** The narration's task while it has no model and the next line would be narrated. A word beside the box: it sends. */
   const roles = read(agents)
+  const narration = read(narrationAtom)
   const unset = () => {
     const plan = view()?.plan
     const task = stageTask("narrate")
-    return (!plan || !("stages" in plan) || plan.stages.narrate !== "off") && lacksModel(roles(), task)
+    return (!plan || !("stages" in plan) || plan.stages.narrate !== "off") &&
+      lacksModel(roles(), task) &&
+      !narration().model
       ? task
       : undefined
   }

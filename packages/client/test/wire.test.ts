@@ -8,14 +8,12 @@ import {
   fetchPreview,
   listen,
   nameStory,
-  pickStoryPack,
-  pickStoryPersona,
+  patchStory,
   putHat,
   putPack,
   putPersona,
   saveCard,
   send,
-  toggleAsset,
   wholeCard,
 } from "../src/wire.ts"
 import { putAgent, putBudget } from "../src/agent-wire.ts"
@@ -409,7 +407,7 @@ test("A preview waits for the writes already on their way (an editor left with B
     putPersona(PersonaId.make("p"), (p) => p),
     putPack(PackId.make("k"), (p) => p),
     putAgent(NARRATOR, withHat("narrate", HatId.make("h"))),
-    pickStoryPack(StoryId.make(1), null),
+    patchStory(StoryId.make(1), { pack: null }),
   ].map((w) => w.catch(() => {}))
   const preview = fetchPreview({ facet: "hat" })
   let sent = false
@@ -478,31 +476,9 @@ test("the recent transcript's ceiling is written under the revision it was read 
   nextStream = undefined
 })
 
-test("Return from Writing while a card output switch is still saving", async () => {
-  const held = Promise.withResolvers<Response>()
-  const started = Promise.withResolvers<void>()
-  const order: string[] = []
-  nextStream = (url) => {
-    if (url.endsWith("/toggle")) {
-      started.resolve()
-      return held.promise
-    }
-    if (url === "/api/preview") order.push("preview")
-    return Response.json([])
-  }
-  const write = toggleAsset("cards", "island", "products", "notes", false)
-  await started.promise
-  const read = fetchPreview({ facet: "card", cardId: CardId.make("island") })
-  await Bun.sleep(0)
-  order.push("saved")
-  held.resolve(Response.json({ ok: true }))
-  await Promise.all([read, write])
-  assert.deepEqual(order, ["saved", "preview"])
-  nextStream = undefined
-})
-
 // A story's metadata writes go out one after another: the row answered last is the row of the last write, whatever
 // order the answers come back in, and a preview waits for a persona pick still on its way.
+const monk = { kind: "persona", id: PersonaId.make("monk") } as const
 const storyRow = { id: StoryId.make(7), card: "island", title: null, starred: false, pack: null, persona: null }
 const listed = (row: object) =>
   registry.set(stories, {
@@ -524,10 +500,7 @@ test("two patches of one story answered newest first end on the later write's ro
     inFlight.push({ row: { ...server }, gate })
     return gate.promise
   }
-  const both = Promise.all([
-    pickStoryPersona(StoryId.make(7), PersonaId.make("monk")),
-    nameStory(StoryId.make(7), "渡口"),
-  ])
+  const both = Promise.all([patchStory(StoryId.make(7), { persona: monk }), nameStory(StoryId.make(7), "渡口")])
   await flush()
   while (inFlight.length) {
     for (const { row, gate } of inFlight.splice(0).reverse()) {
@@ -538,7 +511,7 @@ test("two patches of one story answered newest first end on the later write's ro
   }
   await both
   const row = registry.get(stories)!.stories[0]
-  assert.deepEqual([row.persona, row.title], ["monk", "渡口"])
+  assert.deepEqual([row.persona, row.title], [monk, "渡口"])
   nextStream = undefined
 })
 
@@ -553,7 +526,7 @@ test("a preview is not sent while a story's persona pick is on its way", async (
     }
     return held.promise
   }
-  const write = pickStoryPersona(StoryId.make(7), PersonaId.make("monk"))
+  const write = patchStory(StoryId.make(7), { persona: monk })
   const read = fetchPreview({ facet: "story", storyId: StoryId.make(7) })
   await flush()
   assert.equal(order.length, 0)

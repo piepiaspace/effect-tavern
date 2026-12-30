@@ -32,6 +32,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { activeOf, focusCard, page, tabs } from "./tab-state.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { agents, cards, hats, providers, stories } from "./library.ts"
+import { narration as narrationAtom, play as playAtom } from "./play-choices.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
 
@@ -137,6 +138,7 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
   const [scope, setScope] = createSignal<Scope>("all")
   const cmd = createCommandController()
   const [shelf, lib, list, roles, hatList] = [read(cards), read(stories), read(providers), read(agents), read(hats)]
+  const [play, narration] = [read(playAtom), read(narrationAtom)]
   const [busy, line, atCard, view, allTabs, pg] = [
     read(working),
     read(path),
@@ -180,6 +182,8 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
       busy: busy(),
       lastNode: line().at(-1)?.id,
       cardView: view(),
+      play: play(),
+      narration: narration(),
       activeStory: activeStory(),
       cid: activeCid(),
       onToggleSidebar: props.onToggleSidebar,

@@ -2,14 +2,14 @@
 // whose card draws a view with a stylesheet. While the manuscript autosaves the card (its stylesheet changed too) or
 // the settings page edits the story's pack, the covered reader asks for neither `/api/card` nor `/api/nodes`; closing
 // back to the reader asks for each exactly once, and the new stylesheet is in effect (stage-sync.ts). The start is a
-// reload on the Writing page, drawn as the App mounts; last, a history window the view declares under the reader is there
+// reload on the card's page, drawn as the App mounts; last, a history window the view declares under the reader is there
 // on the way back.
 import { render } from "@solidjs/web"
 import { CardId, ProductId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { App } from "../src/App.tsx"
 import { updateComposition } from "../src/composition.ts"
 import { t } from "../src/i18n.ts"
-import { boot, close, editCard, open, openPreviewEditor, openStory } from "../src/pages.ts"
+import { boot, close, editCard, openPreviewEditor, openStory } from "../src/pages.ts"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { log } from "../src/turn-state.ts"
@@ -79,15 +79,15 @@ const run = async () => {
   // A reload on a page whose code loads apart: the App's first frame has the page already, no blank stage before it.
   localStorage.setItem(
     "tabs",
-    JSON.stringify({ tabs: [{ story, card: "stage_sync", page: "writing", under: [] }], active: 0 }),
+    JSON.stringify({ tabs: [{ story, card: "stage_sync", page: "card", under: [] }], active: 0 }),
   )
   const entries = performance.getEntriesByType.bind(performance)
   performance.getEntriesByType = (type) =>
     type === "navigation" ? [{ type: "reload" } as PerformanceNavigationTiming] : entries(type)
   await boot()
   render(() => <App />, document.getElementById("root")!)
-  check(registry.get(page) === "writing", `the reload is back on its page: ${JSON.stringify(registry.get(page))}`)
-  check(document.querySelector(".wpage"), "the page is drawn as the App mounts")
+  check(registry.get(page) === "card", `the reload is back on its page: ${JSON.stringify(registry.get(page))}`)
+  check(document.querySelector(".cardsheet"), "the page is drawn as the App mounts")
   await quiet()
   await openStory(story)
   check(
@@ -183,42 +183,10 @@ const run = async () => {
   check(await until(() => registry.get(page) === "reader"), "close returns to the reader once more")
   check(await until(() => hudFrame()?.srcdoc.includes('"history":[')), "the view has the history it now declares")
 
-  // From the Writing page into the manuscript on a card's own output, and back to that page with the edit on it.
+  // The preview's link into the manuscript already under it, its outputs filtered to none: the way there still lands.
   const bare = await wholeCard("stage_sync")
   const tide = { id: ProductId.make("tide"), label: "潮声", text: "写一段潮声。", on: false }
   await saveCard({ ...bare.card, theaters: [tide] }, bare.rev)
-  open("writing")
-  const output = () => document.querySelector<HTMLElement>(".wprod-row .edit-product")
-  check(await until(() => output()?.textContent.includes("潮声")), "the Writing page lists the card's output")
-  output()!.click()
-  await quiet()
-  document.querySelector<HTMLElement>('[role="dialog"] .modal-foot button')!.click()
-  check(
-    await until(
-      () =>
-        registry.get(page) === "manuscript" &&
-        document.activeElement?.matches('.workshop-page [data-pack-item="tide"]') &&
-        !document.querySelector('[role="dialog"]'),
-    ),
-    `the output has the focus in its card's manuscript: ${document.activeElement?.outerHTML.slice(0, 160)}`,
-  )
-  await quiet()
-  check(document.activeElement?.getAttribute("data-pack-item") === "tide", "and keeps it once the page is at rest")
-  ;(document.activeElement as HTMLElement).click()
-  await quiet()
-  const prompt = document.querySelector<HTMLTextAreaElement>("#product-prompt")!
-  prompt.value = "写一段退潮。"
-  prompt.dispatchEvent(new InputEvent("input", { bubbles: true }))
-  await quiet()
-  document.querySelector<HTMLElement>('[role="dialog"] button[type="submit"]')!.click()
-  await quiet()
-  document.querySelector<HTMLElement>(".workshop-page > header button")!.click()
-  check(
-    await until(() => registry.get(page) === "writing" && output()?.textContent.includes("写一段退潮。")),
-    "Back returns to the Writing page, which reads the edit",
-  )
-
-  // The same card's manuscript already under the page left, its outputs filtered to none: the way back still lands.
   const id = CardId.make("stage_sync")
   const landed = () =>
     registry.get(page) === "manuscript" &&
@@ -235,15 +203,8 @@ const run = async () => {
   openPromptTree({ owner: "card", cardId: id })
   check(await until(() => registry.get(page) === "prompt-tree"), "the preview covers the manuscript")
   await quiet()
-  await openPreviewEditor(id, "manuscript", "products", "tide")
+  await openPreviewEditor(id, "products", "tide")
   check(await until(landed), "the preview's link lands on the output of the card it covers")
-  await hideOutput()
-  open("writing")
-  check(await until(() => registry.get(page) === "writing" && output()), "the Writing page covers the manuscript")
-  output()!.click()
-  await quiet()
-  document.querySelector<HTMLElement>('[role="dialog"] .modal-foot button')!.click()
-  check(await until(landed), "the Writing page's link lands on it too")
 }
 
 void run()

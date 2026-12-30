@@ -36,7 +36,6 @@ import feather from "kubai-icons/line/icons/feather"
 import fileText from "kubai-icons/line/icons/file-text"
 import gitCommit from "kubai-icons/line/icons/git-commit"
 import history from "kubai-icons/line/icons/history"
-import image from "kubai-icons/line/icons/image"
 import key from "kubai-icons/line/icons/key"
 import layers from "kubai-icons/line/icons/layers"
 import mail from "kubai-icons/line/icons/mail"
@@ -191,7 +190,7 @@ export const Reword = /* @__PURE__ */ make(wand)
 export const Polish = /* @__PURE__ */ make(sparkle) // the polished take of a turn's prose (take-switch.tsx)
 export const Edit = /* @__PURE__ */ make(squarePen)
 export const Bot = /* @__PURE__ */ make(bot)
-export const Write = /* @__PURE__ */ make(feather) // the Writing workbench (side.tsx, shell.tsx), distinct from Edit
+export const Write = /* @__PURE__ */ make(feather) // the play sheet (shell.tsx, side-tools.tsx), distinct from Edit
 export const Clue = /* @__PURE__ */ make(search)
 export const Read = /* @__PURE__ */ make(bookOpen) // lookup's read of entries (inspector.tsx)
 export const Record = /* @__PURE__ */ make(notebook)
@@ -235,7 +234,6 @@ export const Import = /* @__PURE__ */ make(download) // into the tavern
 export const Export = /* @__PURE__ */ make(upload) // out of the tavern
 export const Star = /* @__PURE__ */ make(star) // a story the player keeps first
 export const StarFill = /* @__PURE__ */ make(star, "fill")
-export const Picture = /* @__PURE__ */ make(image) // a story's pictures and sounds (play-sheet.tsx)
 export const Play = /* @__PURE__ */ make(play)
 export const Pause = /* @__PURE__ */ make(pause)
 export const SoundOn = /* @__PURE__ */ make(volume2)

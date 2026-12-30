@@ -7,7 +7,6 @@ import {
   ago,
   empty,
   matches,
-  openOn,
   personaLine,
   personaDisplayName,
   pieces,
@@ -102,8 +101,14 @@ test("starred stories come first, each group newest first", () => {
   assert.equal(personaDisplayName(people[0]), "你是行脚僧。")
   assert.equal(personaDisplayName({ name: "", text: "" }), "未命名人设")
   assert.equal(personaDisplayName({ name: " 阿青 ", text: "青城人。" }), "阿青")
-  const lib = { current: 1, stories: [row(1)] }
-  assert.equal(openOn(lib, "other"), undefined)
-  assert.equal(openOn(lib, "wuxia")?.id, 1)
-  assert.equal(personaLine(people, null, "other"), "不用人设")
+  // the card's own persona by its label, one of the player's by its name, and no one for none, a lost one or no choice
+  const monk = { kind: "persona", id: PersonaId.make("monk") } as const
+  assert.equal(personaLine(people, { kind: "card" }, "守夜人"), "守夜人")
+  assert.equal(personaLine(people, monk, "守夜人"), "你是行脚僧。")
+  assert.deepEqual(
+    [{ kind: "none" } as const, { ...monk, id: PersonaId.make("gone") }, undefined].map((choice) =>
+      personaLine(people, choice, "守夜人"),
+    ),
+    ["不用人设", "不用人设", "不用人设"],
+  )
 })

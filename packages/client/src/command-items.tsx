@@ -9,8 +9,8 @@ import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CommandData, CommandDataItem } from "@ui-sdk/solid/command"
 import type { JSX } from "@solidjs/web"
 import { openImportCard } from "./cards.tsx"
-import { AUTHOR, NARRATOR, roleOf, settingsOf, withHat, withModel } from "./agents.ts"
-import { hatOptions, modelOptions, pairKey, pairOf } from "./connections.ts"
+import { AUTHOR, roleOf, settingsOf } from "./agents.ts"
+import { hatOptions, modelOptions, pairKey, pairLabel, pairOf } from "./connections.ts"
 import { openPicker } from "./dialogs.tsx"
 import { BrandGlyph } from "./home.tsx"
 import { chooseLocale, localePick, t, type Key } from "./i18n.ts"
@@ -41,7 +41,6 @@ import {
 import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pages.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
-import { canPickPersona } from "./stories.ts"
 import { cardTitle, nameTable, type agents, type cards } from "./library.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Id } from "./turn-state.ts"
@@ -49,8 +48,9 @@ import type { Page } from "./tab-state.ts"
 import { add } from "./tabs.ts"
 import { choose as chooseTheme, pick as themePick } from "./theme.ts"
 import { notify } from "./toast.ts"
-import { narrates, storyPolicy } from "./policy-fields.tsx"
-import { putAgent } from "./agent-wire.ts"
+import { chooseNarrator, type narration, type play } from "./play-choices.ts"
+import { openPlaySheet } from "./play-sheet.tsx"
+import { narrates } from "./policy-fields.tsx"
 
 export type Scope = "all" | "context" | "actions" | "stories" | "cards" | "settings"
 export type IconFn = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
@@ -103,6 +103,8 @@ export interface BuildInput {
   busy: boolean
   lastNode: Id | undefined
   cardView: CardView | null
+  play: ReturnType<typeof play>
+  narration: ReturnType<typeof narration>
   activeStory: StoryRow | undefined
   cid: CardId | null
   onToggleSidebar?: () => void
@@ -120,61 +122,93 @@ export const buildCommandItems = (input: BuildInput) => {
     { value, ...item }
   )
   const tab = input.page === "chat" ? activeOf(registry.get(tabs)) : undefined
-  const held = registry.get(chat.held)
+  const chatHeld = registry.get(chat.held)
   const local =
     tab?.chat === "draft"
       ? registry.get(draftSettings)[tab.id]
-      : tab && held?.id === tab.chat
-        ? held.settings
+      : tab && chatHeld?.id === tab.chat
+        ? chatHeld.settings
         : undefined
   const patch = (settings: ChatSettingsPatch) => {
     if (tab?.chat === "draft") setDraftSettings(tab.id, settings)
-    else if (tab && held && held.id === tab.chat)
-      void chat.change(held.id, { settings }).catch(() => notify.error(t("chat.changeFailed")))
+    else if (tab && chatHeld && chatHeld.id === tab.chat)
+      void chat.change(chatHeld.id, { settings }).catch(() => notify.error(t("chat.changeFailed")))
   }
+  const onSettings = input.page === "settings"
+  const inPlayContext = !onSettings && input.page !== "workshop" && Boolean(input.activeStory || input.cid)
+  /** Whether the model and the template are what a story, or the card's next one, is played with (play-choices.ts). */
+  const playing = inPlayContext && !tab && input.play !== null
   const models = modelOptions(input.providers, nameTable().names)
   const hats = hatOptions(input.hats)
   const agent = local?.mode === "agent"
-  const narration = settingsOf(roleOf(input.roles, NARRATOR), "narrate")
+  const { narration } = input
   const author = agent ? settingsOf(roleOf(input.roles, AUTHOR), "chat") : undefined
   const curPair = tab ? (local?.model ?? author?.model) : narration.model
   const curModelKey = curPair ? pairKey(curPair) : ""
-  const curHat = (tab ? local?.hat : narration.hat) ?? ""
-  const story = !tab && input.activeStory?.card === input.cid ? input.activeStory : undefined
-  const narrationOff = !!story && !narrates(input.cardView?.pipeline, storyPolicy(story.id, story.policy))
-  const save = (edit: Parameters<typeof putAgent>[1]) =>
-    void putAgent(NARRATOR, edit).catch(() => notify.error(t("common.saveFailed")))
+  const curHat = tab ? local?.hat : narration.hat
+  const pickedModel = tab ? curModelKey : narration.own.model && pairKey(narration.own.model)
+  const pickedHat = tab ? (local?.hat ?? null) : narration.own.hat
+  const narrationOff = playing && !narrates(input.cardView?.pipeline)
+  const offersHat = tab ? !agent : playing
+  /** A conversation's settings wait for its run; a story's run keeps the choices it began with. */
+  const held = !!tab && input.busy
   const pickModel = (key: string) => () =>
-    tab ? patch({ model: pairOf(key) }) : save(withModel("narrate", pairOf(key)))
-  const pickHat = (id: HatId | "") => () =>
-    tab ? patch({ hat: id || null }) : save(withHat("narrate", id || undefined))
+    tab ? patch({ model: pairOf(key) }) : chooseNarrator({ model: pairOf(key) })
+  const pickHat = (hat: HatId | null) => () => (tab ? patch({ hat }) : chooseNarrator({ hat }))
 
   const kwAgents = words(t("command.kwAgents"))
   const kwTemplates = words(t("command.kwTemplates"))
   const kwAppearance = words(t("command.kwAppearance"))
   const kwGeneral = words(t("command.kwGeneral"))
 
-  const modelSubItems = models.map((o) =>
+  // a story that follows the narrator role lights the way back to it alone, and tells what the role holds
+  const followModel = playing
+    ? [
+        put(
+          "follow:model",
+          {
+            icon: Model,
+            meta: pairLabel(input.providers, narration.host.model, nameTable().names),
+            active: !narration.own.model,
+            run: () => chooseNarrator({ model: undefined }),
+          },
+          { label: t("play.followHost"), keywords: kwAgents },
+        ),
+      ]
+    : []
+  const modelRows = models.map((o) =>
     put(
       `model:${o.value}`,
-      { glyph: o.glyph, meta: o.detail, active: o.value === curModelKey, run: pickModel(o.value) },
-      { label: o.label, keywords: [o.value, o.provider?.name ?? "", ...kwAgents], disabled: input.busy },
+      { glyph: o.glyph, meta: o.detail, active: o.value === pickedModel, run: pickModel(o.value) },
+      { label: o.label, keywords: [o.value, o.provider?.name ?? "", ...kwAgents], disabled: held },
     ),
   )
-  const hatSubItems = [
+  const followHat = playing
+    ? [
+        put(
+          "follow:hat",
+          {
+            icon: Template,
+            meta: hats.find((o) => o.value === narration.host.hat)?.label ?? t("settings.noHat"),
+            active: narration.own.hat === undefined,
+            run: () => chooseNarrator({ hat: undefined }),
+          },
+          { label: t("play.followHost"), keywords: kwTemplates },
+        ),
+      ]
+    : []
+  const noHat = put(
+    "hat:",
+    { icon: Template, active: pickedHat === null, run: pickHat(null) },
+    { label: t("settings.noHat"), keywords: kwTemplates, disabled: held },
+  )
+  const hatRows = hats.map((o) =>
     put(
-      "hat:",
-      { icon: Template, active: curHat === "", run: pickHat("") },
-      { label: t("settings.noHat"), keywords: kwTemplates, disabled: input.busy },
+      `hat:${o.value}`,
+      { icon: Template, active: o.value === pickedHat, wrap: o.wrap, run: pickHat(o.value) },
+      { label: o.label, keywords: [o.value, ...kwTemplates], disabled: held },
     ),
-    ...hats.map((o) =>
-      put(
-        `hat:${o.value}`,
-        { icon: Template, active: o.value === curHat, wrap: o.wrap, run: pickHat(o.value) },
-        { label: o.label, keywords: [o.value, ...kwTemplates], disabled: input.busy },
-      ),
-    ),
-  ]
+  )
   const themeSubItems = (
     [
       ["system", "side.themeSystem", Shade],
@@ -202,54 +236,52 @@ export const buildCommandItems = (input: BuildInput) => {
     ),
   )
 
-  const onSettings = input.page === "settings"
-  const onWorkshopIndex = input.page === "workshop"
-  const inPlayContext = !onSettings && !onWorkshopIndex && Boolean(input.activeStory || input.cid)
   const storyMatchesCard = Boolean(input.activeStory && input.activeStory.card === input.cid)
 
   const contextItems: CommandDataItem[] = [
-    put(
-      "ctx:model",
-      { icon: Model, sub: true, meta: models.find((o) => o.value === curModelKey)?.label },
-      {
-        label: t("command.switchModel"),
-        keywords: kwAgents,
-        disabled: input.busy || modelSubItems.length === 0,
-        items: modelSubItems,
-      },
-    ),
-    ...(agent
-      ? []
-      : [
+    ...(tab || playing
+      ? [
+          put(
+            "ctx:model",
+            { icon: Model, sub: true, meta: models.find((o) => o.value === curModelKey)?.label },
+            {
+              label: t("command.switchModel"),
+              keywords: kwAgents,
+              disabled: held || modelRows.length === 0,
+              items: [...followModel, ...modelRows],
+            },
+          ),
+        ]
+      : []),
+    ...(offersHat
+      ? [
           put(
             "ctx:hat",
             { icon: Template, sub: true, meta: hats.find((o) => o.value === curHat)?.label },
             {
               label: t("command.switchTemplate"),
               keywords: kwTemplates,
-              disabled: input.busy || narrationOff,
-              items: hatSubItems,
+              disabled: held || narrationOff,
+              items: [...followHat, noHat, ...hatRows],
             },
           ),
-        ]),
+        ]
+      : []),
   ]
   if (inPlayContext) {
-    if (canPickPersona(input.cardView, input.cid)) {
+    if (playing)
       contextItems.push(
         put(
           "ctx:persona",
           { icon: User, run: () => openPicker() },
-          { label: t("command.switchPersona"), keywords: words(t("command.kwPersonas")), disabled: input.busy },
+          { label: t("command.switchPersona"), keywords: words(t("command.kwPersonas")) },
+        ),
+        put(
+          "ctx:writing",
+          { icon: Write, run: () => openPlaySheet() },
+          { label: t("command.switchWriting"), keywords: words(t("command.kwPacks")) },
         ),
       )
-    }
-    contextItems.push(
-      put(
-        "ctx:writing",
-        { icon: Write, navigates: true, run: nav(() => open("writing")) },
-        { label: t("command.switchWriting"), keywords: words(t("command.kwPacks")) },
-      ),
-    )
     if (storyMatchesCard) {
       contextItems.push(
         put(
@@ -412,13 +444,10 @@ export const buildCommandItems = (input: BuildInput) => {
             items: actionItems.filter((a) => a.value !== "act:language"),
           },
         ]
-  const directModels: CommandData = modelSubItems.length
-    ? [{ type: "group", label: t("command.groupModels"), items: modelSubItems }]
-    : []
+  const directModels: CommandData =
+    (tab || playing) && modelRows.length ? [{ type: "group", label: t("command.groupModels"), items: modelRows }] : []
   const directHats: CommandData =
-    !agent && !narrationOff && hats.length
-      ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
-      : []
+    offersHat && !narrationOff && hats.length ? [{ type: "group", label: t("settings.templates"), items: hatRows }] : []
   const fullData: CommandData =
     input.scope !== "all"
       ? groups[input.scope]

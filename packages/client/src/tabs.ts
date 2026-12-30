@@ -98,7 +98,7 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
   if (!current()) return
   if (dest.page === "settings") await wire.fetchSettings()
-  else if (dest.page === "writing" || kindOf(dest.page) === "inspect") void ensureExternalMcp()
+  else if (kindOf(dest.page) === "inspect") void ensureExternalMcp()
   if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }
@@ -360,7 +360,7 @@ export const restore = (
         (p === "settings" ||
           p === "workshop" ||
           (typeof p === "object" && "calls" in p && !!conversation) ||
-          (!!savedCard && (p === "card" || p === "manuscript" || p === "writing" || p === "prompt-tree")))
+          (!!savedCard && (p === "card" || p === "manuscript" || p === "prompt-tree")))
       const under = stackOf(x.under, false).filter(overlay)
       const page = overlay(x.page) ? x.page : (under.pop() ?? "chat")
       const card = page === "chat" ? null : (savedCard?.id ?? null)
@@ -377,11 +377,7 @@ export const restore = (
       list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
     } else if (x.story === null && savedCard) {
       const page: Page =
-        x.page === "workshop" ||
-        x.page === "manuscript" ||
-        x.page === "writing" ||
-        x.page === "settings" ||
-        x.page === "prompt-tree"
+        x.page === "workshop" || x.page === "manuscript" || x.page === "settings" || x.page === "prompt-tree"
           ? x.page
           : "card"
       const rawUnder = stackOf(x.under, true)

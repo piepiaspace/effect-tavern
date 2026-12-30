@@ -7,34 +7,26 @@ import { locals } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
 import { fetchCardOf, sameLocal } from "../src/wire.ts"
 
-const row = (names: Record<string, string>): Local => ({
-  id: "local",
-  name: "渡口",
-  card: CardId.make("ferry"),
-  persona: null,
-  names,
-  tags: ["岸"],
-})
+const row = (...tags: string[]): Local => ({ id: "local", name: "渡口", card: CardId.make("ferry"), tags })
 
 test("a card read that leaves the local row as it was keeps the locals dictionary", async () => {
-  let served = row({ place: "北岸" })
+  let served = row("岸")
   globalThis.fetch = (async () =>
     Response.json({ id: "ferry", title: "渡口", local: served, layer: { products: [] } })) as unknown as typeof fetch
-  const before = { ferry: row({ place: "北岸" }) }
+  const before = { ferry: row("岸") }
   registry.set(locals, before)
   await fetchCardOf("ferry")
   assert.equal(registry.get(card)?.id, "ferry")
   assert.equal(registry.get(locals), before)
-  served = row({ place: "南岸" })
+  served = row("岸", "渡")
   await fetchCardOf("ferry")
   assert.notEqual(registry.get(locals), before)
-  assert.equal(registry.get(locals).ferry.names?.place, "南岸")
+  assert.deepEqual(registry.get(locals).ferry.tags, ["岸", "渡"])
 })
 
-test("sameLocal compares every field of the row, names and tags by value", () => {
-  assert.ok(sameLocal(row({ a: "1", b: "2" }), row({ b: "2", a: "1" })))
-  assert.ok(!sameLocal(row({ a: "1" }), row({ a: "1", b: "2" })))
-  assert.ok(!sameLocal(row({}), { ...row({}), tags: ["岸", "渡"] }))
-  assert.ok(!sameLocal(row({}), { ...row({}), persona: undefined }))
-  assert.ok(!sameLocal(undefined, row({})))
+test("sameLocal compares every field of the row, tags by value", () => {
+  assert.ok(sameLocal(row("岸"), row("岸")))
+  assert.ok(!sameLocal(row("岸"), row("岸", "渡")))
+  assert.ok(!sameLocal(row("岸"), { ...row("岸"), name: "渡" }))
+  assert.ok(!sameLocal(undefined, row()))
 })

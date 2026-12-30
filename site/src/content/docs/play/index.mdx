@@ -1,6 +1,6 @@
 ---
 title: Writing Packs
-description: Choose a pack for a story, adjust the prose style, and move items between packs.
+description: Choose how a story is written, adjust the prose style, and move items between packs.
 sidebar:
   order: 3
   label: Writing Packs
@@ -10,22 +10,24 @@ sidebar:
 
 A writing pack holds prompts, theaters, polish rules, snippets, format keys and name bindings. Each story uses one pack, or none.
 
-## Choose a pack
+## Choose how a story is written
 
-Click the pack's name at the top of the writing stand to change it. The star marks the global default, which every new story starts with. You can also choose a pack before the story begins, and it starts with that one. A story remembers its pack, so changing the default later does not affect it.
+**Writing** opens over the story you are reading, from its key at the top of the page, from the sidebar, or on a phone from the card and story names at the top. It holds the narrator's model and template, your persona, the writing pack with its palette, and the outputs of the card and the pack. Each pick is saved to this story alone: other stories, the card, the pack and the Narrator's own settings stay as they are. A turn already running keeps what it began with, so a pick applies from the next one.
+
+On a card's page the same choices are a draft for its next story. The opening shows your persona and names, **View prompt** shows the prompt they make, and nothing is saved until you begin.
+
+A new story starts with the default pack set under **Settings → Writing packs**. A story remembers its pack, so changing the default later does not affect it.
 
 ## Adjust the style
 
-The writing stand's palette has four groups: narrative perspective, opening transition, player agency and turn length. Each group can have one active prompt. Click the active one again to turn the whole group off. Click the preview line to read the full text and jump to it in the pack.
+A pack's palette has up to four groups: narrative perspective, opening transition, player agency and turn length. Each group can have one active prompt. Click the active one again to turn the whole group off. Changing the pack starts the story on the new pack's palette.
 
-To add your own prompt to the palette, open **Settings → Writing packs → Prompts** and choose a **Palette group** for it. Each group has limited room, and disabled prompts still take up space.
+To add your own prompt to the palette, open **Settings → Writing packs → Prompts** and choose a **Palette group** for it. Each group has limited room, and disabled prompts still take up space. The prompt enabled there is the one new stories start with.
 
-In a story, **Stages** sets which stages its turns may run. They stand in three groups, **Prose**, **After turn** and **Background**, with one switch for each stage. A stage you leave alone follows the card, and a change applies to this story only. Once you change one, **Restore defaults** appears beside the heading and hands every stage back to the card.
-
-A stage the story closes never runs, whatever the card or a chapter asks. Turning off **Background notes** ends one in progress, and turning off **Offstage** turns it off too. When a stage that is on has no model yet, **Model** appears beside its switch and opens that task's [model settings](/play/models/).
+Each output is set to **Auto**, **Manual** or **Off**. Auto writes it whenever a turn calls for it, Manual only when you ask, and Off leaves it out.
 
 <Aside type="note" title="Edits affect every story that uses the pack">
-  Changes apply from the next turn. To adjust a single story, duplicate the pack and switch that story to the copy.
+  Changes to a prompt's text apply from the next turn. To rewrite one for a single story, duplicate the pack and switch that story to the copy.
 </Aside>
 
 ## Polish rules
@@ -62,7 +64,7 @@ When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
 
 Content from the card and the pack works together. In the same position, card entries come first. If both define a theater with the same ID, the card's version is used. A card with action options of its own replaces the pack's, whatever their ID. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
 
-Names come from the card, then the pack, then the names you set for that card, with later ones taking priority. `{{user}}` always uses the active persona's name.
+Names come from the card, then the pack, then the story's own, with later ones taking priority. `{{user}}` always uses the active persona's name.
 
 ## Organize and share
 

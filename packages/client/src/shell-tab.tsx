@@ -7,19 +7,7 @@ import { read } from "./bridge.ts"
 import { chatRows } from "./chat-rows.ts"
 import { ChatTitle } from "./chat-workspace.tsx"
 import { BrandGlyph } from "./home.tsx"
-import {
-  Card as CardGlyph,
-  Chat,
-  Chats,
-  Close,
-  Probe,
-  Settings,
-  Stack,
-  Status,
-  Tree,
-  Workshop,
-  Write,
-} from "./icons.tsx"
+import { Card as CardGlyph, Chat, Chats, Close, Probe, Settings, Stack, Status, Tree, Workshop } from "./icons.tsx"
 import { cards, cardTitle, stories } from "./library.ts"
 import { pick } from "./pages.ts"
 import { isHome, type Page, type Tab, tabs } from "./tab-state.ts"
@@ -69,8 +57,6 @@ export const StripTab = (props: { tab: Tab }) => {
         return <Tree />
       case "status":
         return <Status />
-      case "writing":
-        return <Write />
       case "prompt-tree":
         return <Stack />
       case "settings":

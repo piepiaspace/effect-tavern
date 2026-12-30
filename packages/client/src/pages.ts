@@ -7,6 +7,7 @@ import { closable } from "./back.ts"
 import "./reading-line.ts" // the reader's inline editor registers its closer ahead of the page stack's (below)
 import { host } from "./host.ts"
 import { latestOf } from "./stories.ts"
+import { draftOf, dropDraft } from "./play-choices.ts"
 import { reading } from "./reading.ts"
 import { entryOf } from "./frontend/opens.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
@@ -28,7 +29,6 @@ import type { Listing } from "./wire.ts"
 /** What each page reads when it opens. */
 const loads: Partial<Record<Kind, () => unknown>> = {
   settings: () => Promise.all([wire.fetchSettings(), loadAppearance()]),
-  writing: () => Promise.all([wire.fetchPacks(), ensureExternalMcp()]),
   inspect: ensureExternalMcp,
   workshop: wire.fetchCards,
 }
@@ -85,7 +85,7 @@ const restoreReturnFocus = (saved: HTMLElement | null): void => {
 
 /** A page over the current one. The same page again (the Inspect page walking to another node, or the settings moved
  *  to another section) replaces it: no return point, no reload. The reader is under every page, never over one:
- *  opening it drops whatever covered it (Begin on an empty story the player had browsed Settings or Writing from). */
+ *  opening it drops whatever covered it (Begin on an empty story the player had browsed Settings from). */
 export const open = (p: Page): void => {
   if (p === "reader") return toReader()
   const { page: at, under } = tab()
@@ -95,7 +95,7 @@ export const open = (p: Page): void => {
   void loads[kindOf(p)]?.()
 }
 /** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
-export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: NodeId }): void => {
+export const openSource = (p: "manuscript" | "settings" | "timeline" | { inspect: NodeId }): void => {
   const { page, under } = tab()
   const previous = under.at(-1)
   const same =
@@ -213,7 +213,7 @@ const onCard = (
 /** A card's page, by id: the open story's card as the view holds it, another read by id (no story of it needed).
  *  Where "新建故事" goes: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
- *  too: Begin's new story starts on the card's default persona (#170). Over the tab's own empty story, which Begin
+ *  too: Begin's new story starts on the card's defaults and what is drafted over them (play-choices.ts). Over the tab's own empty story, which Begin
  *  opens, it is that story's (wire.ts `cardAlone`). */
 export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
@@ -241,29 +241,23 @@ export const takeWorkshopTarget = (id: CardId): WorkshopTarget => {
 }
 
 /** A preview can show a sample or another card. Its editor opens on that card; Back restores the preview's tab. */
-export const openPreviewEditor = (
-  id: CardId,
-  page: "manuscript" | "writing",
-  workshopTab: WorkshopTab = "card",
-  itemId?: string,
-): Promise<void> => {
+export const openPreviewEditor = (id: CardId, workshopTab: WorkshopTab = "card", itemId?: string): Promise<void> => {
   const origin = tab()
   if (origin.card === id) {
-    if (page === "manuscript") workshopTarget = { id, tab: workshopTab, itemId }
-    openSource(page)
+    workshopTarget = { id, tab: workshopTab, itemId }
+    openSource("manuscript")
     return Promise.resolve()
   }
   return navigate(async (valid) => {
     const current = () => valid() && tab() === origin
     await wire.fetchCardOf(id, current)
     if (current()) {
-      if (page === "manuscript") workshopTarget = { id, tab: workshopTab, itemId }
+      workshopTarget = { id, tab: workshopTab, itemId }
       edit({
         card: id,
-        page,
+        page: "manuscript",
         under: [...origin.under, { page: "prompt-tree", story: origin.story, card: origin.card }],
       })
-      void loads[page]?.()
     }
   })
 }
@@ -373,15 +367,13 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
     void loads[kindOf(nextPage)]?.()
   })
 }
-/** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
- *  the player left meanwhile: the caller must not greet the story they are on now. */
-const newStory = async (
-  card: CardId,
-  keep: (under: Tab["under"]) => Tab["under"] = () => [],
-): Promise<StoryId | null> => {
+/** A new story of `card`, on the choices drafted for it, in the slots and the active tab, the page left as it is:
+ *  `begin` moves it once. Null when the player left meanwhile: the caller must not greet the story they are on now. */
+const newStory = async (card: CardId): Promise<StoryId | null> => {
   const made: { id: StoryId | null } = { id: null }
   await navigate(async (valid) => {
-    const listing = await wire.newStory(card)
+    const listing = await wire.newStory(card, draftOf(card))
+    dropDraft(card)
     if (!valid()) {
       await wire.fetchStories()
       return
@@ -389,17 +381,11 @@ const newStory = async (
     acceptListing(listing)
     await reading.activate(listing.current)
     if (!valid()) return
-    edit({ story: listing.current, card, chat: null, under: keep(tab().under) })
+    edit({ story: listing.current, card, chat: null, under: [] })
     made.id = listing.current
   })
   return made.id
 }
-/** An empty story of `card` made before Begin, which then opens it: what a writing pack picked with no story is kept
- *  on. The pages under stay, less those of the story the tab was on (its timeline, a turn): the new one has none. */
-export const prepareStory = (card: CardId): Promise<StoryId | null> =>
-  newStory(card, (under) =>
-    under.filter((p) => p !== "timeline" && p !== "status" && (typeof p !== "object" || "story" in p)),
-  )
 /** The opening sent to `story`: true once its node is on the timeline, false when another story took the slots.
  *  Rejects when the turn failed. A lost stream ends in one of these too (turn.ts `reconnect`). Not awaited inside
  *  `navigate`: the player can go elsewhere meanwhile. */
@@ -427,6 +413,7 @@ export const begin = async (cardId: CardId, opening: number, empty: StoryId | nu
   const origin = tab()
   const story = empty ?? (await newStory(cardId))
   if (story === null) return
+  await wire.settleAssetWrites("story") // the opening is told in the names the story has: a persona just picked is one
   turn.greet(opening)
   if (registry.get(card)?.greetings.length && !(await opened(story))) return
   const now = tab()
@@ -438,6 +425,7 @@ export const begin = async (cardId: CardId, opening: number, empty: StoryId | nu
 export const removeCard = async (id: CardId, beforeShed?: () => void): Promise<void> => {
   const deleted = (registry.get(stories)?.stories ?? []).filter((s) => s.card === id).map((s) => s.id)
   await wire.removeCard(id)
+  dropDraft(id)
   beforeShed?.()
   if (deleted.length) reading.drop(deleted)
   shed(id, deleted)

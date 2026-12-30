@@ -11,8 +11,8 @@ import {
 // 小剧场 menu; the version count; Swipe / Reword / Edit), the turn's 小剧场 between its prose and that row; the last
 // section carries the Options container, whose rows fill
 // the composer and never send. The frame around it is the shell's (shell.tsx, #117): the sidebar of cards and
-// stories with the persona and writing rows, the reader's keys (Timeline, Inspector, 读数), and under 72rem the
-// phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status and the portraits;
+// stories with the persona and writing tiles, the reader’s keys (写作, Timeline, Inspector, 读数), and under 72rem the
+// phone's drawer and sheets. The pages (home, card, Timeline, Settings, 读数: Status and the portraits;
 // Inspect) fill the stage card over the reader, which stays mounted under them so
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
 // @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; a turn's row and Record are
@@ -60,7 +60,6 @@ import {
   Settings,
   Timeline,
   Workshop,
-  WritingPage,
 } from "./page-chunks.ts"
 import { registry } from "./atom.ts"
 import { storyCard } from "./card-view.ts"
@@ -454,9 +453,6 @@ export const App = () => {
           </Show>
           <Show when={pg() === "timeline"}>
             <Timeline />
-          </Show>
-          <Show when={pg() === "writing"}>
-            <WritingPage />
           </Show>
           <Show when={pg() === "status"}>
             <StatusPage />

@@ -6,8 +6,8 @@ import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
 // were), on the fixture cards.
-import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
-import { defaultStoryChoices, type StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
+import { personaLabel, personaName } from "@effect-tavern/runtime/src/card.ts"
+import { defaultStoryChoices, namesOf, type StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
@@ -59,6 +59,14 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     choices,
     pack: rows.pack?.id ?? null,
     persona: picked?.id ?? null,
+    own: {
+      names: { ...namesOf(c.names), ...(personaName(c.persona) && { user: personaName(c.persona)! }) },
+      theaters: (c.theaters ?? []).map((x) =>
+        Object.fromEntries(
+          Object.entries(x).filter(([key]) => ["id", "label", "surface", "on", "trigger"].includes(key)),
+        ),
+      ) as unknown as CardView["own"]["theaters"],
+    },
     cardPersonaLabel: personaLabel(c.persona) || undefined,
     // a story with no turn yet: no knot active, the card's pipeline
     ...(current && {

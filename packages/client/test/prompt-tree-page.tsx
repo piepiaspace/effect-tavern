@@ -100,7 +100,7 @@ const storyFor = (nodeId?: number | null) =>
   previewNarrate({
     ...options,
     facet: "story",
-    policy: { lookup: true },
+    card: { ...card, pipeline: { lookup: true } },
     storyId: StoryId.make(3),
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),
@@ -312,7 +312,7 @@ async function run() {
     const shownPreview = storyFor()
     if (shownPreview.facet !== "story") throw Error("a story preview")
     const planModes = root.querySelector(".pt-group dl")?.textContent
-    if (!planModes?.includes([t("policy.lookup"), t("policy.story"), t("policy.agent")].join("")))
+    if (!planModes?.includes([t("policy.lookup"), t("policy.card"), t("policy.agent")].join("")))
       throw Error("Story preview must attribute each mode to the source of the selected branch plan")
     const shownWindow = shownPreview.story.window
     const cutSuffix = t("budget.cutAfter", { n: shownWindow.cut.cutAfter! })
@@ -494,14 +494,14 @@ async function run() {
     flush()
 
     // A page restored from disk has its tab address but no per-tab preview memory.
-    registry.set(tabs, { active: 3, list: [{ ...author, id: 3, under: ["writing"] }] })
+    registry.set(tabs, { active: 3, list: [{ ...author, id: 3, under: ["timeline"] }] })
     flush()
     await quiet()
     if (modeSwitch() || root.textContent?.includes("Locked vault"))
-      throw Error("Restored storyless Writing preview showed author controls or resources")
+      throw Error("Restored storyless play preview showed author controls or resources")
     if (sent()?.facet !== "card" || sent()?.cardId !== card.id)
-      throw Error(`Restored storyless Writing preview is not the card's default opening: ${JSON.stringify(sent())}`)
-    if (!root.querySelector("#pt-trial")) throw Error("Restored Writing preview lost its input")
+      throw Error(`Restored storyless play preview is not the card's default opening: ${JSON.stringify(sent())}`)
+    if (!root.querySelector("#pt-trial")) throw Error("Restored play preview lost its input")
     // restored over Settings it is the template picked there, with no card
     registry.set(tabs, { active: 5, list: [{ ...author, id: 5, under: ["settings"] }] })
     flush()

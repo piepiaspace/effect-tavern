@@ -1,4 +1,3 @@
-import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // The dialogs the library needs, mounted once by the shell and opened from anywhere (#117): a story's rename, the
 // delete confirm (one story, or the manager's checked set), the export's two formats, the card's story manager
 // (manager.tsx), the persona picker and the tag manager (#133: every word of `Local.tags` with its card count, an
@@ -17,24 +16,29 @@ import { Sheet } from "./sheet.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
 import { registry } from "./atom.ts"
-import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { locals, personas, stories } from "./library.ts"
-import { log } from "./turn-state.ts"
 import { deleteChats, openChat } from "./chat-pages.ts"
 import { chatRows, naming, retitle } from "./chat-rows.ts"
 import { change } from "./chat-state.ts"
-import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
-import { exportUrl, followStoryPersona, onDownload, nameStory, pickStoryPersona, putLocalMetadata } from "./wire.ts"
+import type { ChatRow, PersonaChoice, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { choose, play as playAtom } from "./play-choices.ts"
+import { personaDisplayName } from "./stories.ts"
+import { exportUrl, onDownload, nameStory, putLocalMetadata } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 // the picker's values: a persona's id, or one of two words no id takes (newId ids hold no `:`)
-const FOLLOW = ":follow"
+const CARD = ":card"
 const NONE = ":none"
-const pickOf = (v: string) =>
-  v === FOLLOW ? undefined : v === NONE ? null : registry.get(personas).find((p) => p.id === v)?.id
+const valueOf = (choice: PersonaChoice): string =>
+  choice.kind === "persona" ? choice.id : choice.kind === "card" ? CARD : NONE
+const choiceOf = (value: string): PersonaChoice | undefined => {
+  if (value === CARD) return { kind: "card" }
+  if (value === NONE) return { kind: "none" }
+  const picked = registry.get(personas).find((p) => p.id === value)
+  return picked && { kind: "persona", id: picked.id }
+}
 /** Two maps of card to words with the same cards, each with the same words in the same order. */
 const sameTags = (a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>) => {
   const keys = Object.keys(a)
@@ -74,7 +78,7 @@ export const openManager = (kind: Row["kind"] = "story"): void => {
   setManagingChats(kind === "chat")
   void manager.open()
 }
-/** The persona in force (the open story's, else the card's default), picked from the player's. */
+/** Who the player is in what is played (play-choices.ts): the card's own persona, one of theirs, or no one. */
 export const openPicker = (): void => void picker.open()
 export const openRename = (s: Row): void => (setRenaming(s), void rename.open())
 /** The one story a trash names, or the manager's checked set; its own list, so a cancel leaves the checks as they were. */
@@ -104,22 +108,11 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const lib = read(stories)
   const people = read(personas)
   const allLocals = read(locals)
-  const cardId = read(focusCard)
-  const allTabs = read(tabs)
-  const nodes = read(log)
   const view = read(card)
-  const enabled = () => canPickPersona(view(), cardId())
+  const play = read(playAtom)
   const picked = () => {
-    const v = view()
-    if (!v) return null
-    if (v.personaChoice === "follow" && v.persona === v.follows) return FOLLOW
-    return v.persona ?? NONE
-  }
-  const fallback = () => {
-    const v = view()
-    if (!v || v.id !== cardId()) return undefined
-    const p = people().find((p) => p.id === v.follows)
-    return v.cardPersonaLabel ?? (p ? personaDisplayName(p) : t("side.noPersona"))
+    const now = play()
+    return now && valueOf(now.choices.persona)
   }
   // the picker: the search over name and text, the rows it leaves; opened from the workspace's row, closed by a pick
   const [q, setQ] = createSignal("")
@@ -128,11 +121,15 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const hits = createMemo(() =>
     query() ? people().filter((p) => named(personaDisplayName(p)) || named(p.text)) : people(),
   )
-  const showFollow = () => enabled() && named(t("side.followDefault"))
+  const ofCard = () => view()?.cardPersonaLabel
+  const showCard = () => {
+    const label = ofCard()
+    return !!label && (named(label) || named(t("play.cardPersona")))
+  }
   const showNone = () => named(t("side.noPersona"))
   let pickerBox: HTMLDivElement | undefined
   const topPersonaChoice = (): string | null => {
-    if (showFollow()) return FOLLOW
+    if (showCard()) return CARD
     if (showNone()) return NONE
     return hits()[0]?.id ?? null
   }
@@ -142,26 +139,9 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     props.onLeave?.()
     openSettings("personas")
   }
-  /** Resetting a story re-resolves the card or library default on the server. */
-  const pick = (id: PersonaId | null | undefined) =>
-    void writePick(id).catch(() => notify.error(t("common.saveFailed")))
-  const writePick = async (id: PersonaId | null | undefined) => {
-    const c = cardId()
-    if (c === null || !enabled()) return
-    const tab = activeOf(allTabs())
-    const s = openOn(lib(), c)
-    const writeStory = (row: StoryRow) => (id === undefined ? followStoryPersona(row.id) : pickStoryPersona(row.id, id))
-    if (s && tab.page !== "card" && !tab.under.includes("card")) {
-      await writeStory(s)
-    } else {
-      // Begin reuses an empty story of this card, so give that story the new card pick too, after it: the stage then
-      // reads the card once, after the story's write.
-      const fresh = s && nodes().nodes.size === 0
-      await putLocalMetadata(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }), {
-        reports: !fresh,
-      })
-      if (fresh) await writeStory(s)
-    }
+  const pick = (value: string) => {
+    const persona = value === picked() ? undefined : choiceOf(value)
+    if (persona) void choose({ persona })
   }
   // the rename dialog: the confirm's shape with a field; Enter or Save names it, blank clears the name back to
   // "New story", Escape or Cancel keeps it
@@ -392,7 +372,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
         }
       >
-        <Show when={enabled()}>
+        <Show when={play()}>
           <div class={`picker ${sheetBody}`} ref={(el) => (pickerBox = el)}>
             <SearchField
               class="input-box sm"
@@ -413,13 +393,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                   if (choice !== null) {
                     e.preventDefault()
                     picker.close()
-                    pick(pickOf(choice))
+                    pick(choice)
                   }
                 }
               }}
             />
             <Show
-              when={showFollow() || showNone() || hits().length}
+              when={showCard() || showNone() || hits().length}
               fallback={
                 <div class={sheetEmpty}>
                   <span>{t("side.noPersonaMatch", { q: q().trim() })}</span>
@@ -436,14 +416,14 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                 onValueChange={(value) => {
                   const choice = value ?? picked()
                   picker.close()
-                  if (choice !== null) pick(pickOf(choice))
+                  if (choice !== null) pick(choice)
                 }}
               >
-                <Show when={showFollow()}>
-                  <ListboxItem value={FOLLOW} class={pickerItem}>
-                    <span class={pickerName}>{t("side.followDefault")}</span>
+                <Show when={showCard()}>
+                  <ListboxItem value={CARD} class={pickerItem}>
+                    <span class={pickerName}>{ofCard()}</span>
                     <Check class={pickerCheck} aria-hidden="true" />
-                    <Show when={fallback()}>{(label) => <span class={pickerBio}>{label()}</span>}</Show>
+                    <span class={pickerBio}>{t("play.cardPersona")}</span>
                   </ListboxItem>
                 </Show>
                 <Show when={showNone()}>

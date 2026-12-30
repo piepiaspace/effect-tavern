@@ -11,7 +11,7 @@ import { Pause, Play } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 
 /** One sound as a line to play and seek, wherever a sound stands. */
-export const AudioLine = (props: { src: string; label: string }) => {
+const AudioLine = (props: { src: string; label: string }) => {
   let el: HTMLAudioElement | undefined
   const [playing, setPlaying] = createSignal(false)
   const [at, setAt] = createSignal(0)

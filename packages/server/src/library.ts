@@ -11,10 +11,12 @@ import { withStoryNarrator } from "@effect-tavern/runtime/src/story-agents.ts"
 import { author } from "./author.ts"
 import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
-import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
+import { personaLabel, personaName } from "@effect-tavern/runtime/src/card.ts"
+import { USER_NAME } from "@effect-tavern/runtime/src/names.ts"
 import {
   decodeLayer,
   decodeStoredLayer,
+  namesOf,
   type Layer,
   type Local,
   type Rows,
@@ -161,6 +163,7 @@ export const library = ({
     const { choices, persona, rows } = resolveRows(c, c.id, r.story, p)
     const { meta, ...rest } = cardView(prepared, rows)
     const compiledViewScripts = compileViewScripts(prepared.views)
+    const user = personaName(c.persona)
     const effectiveAgents = withStoryNarrator(conn.agents(), choices.narrator)
     const narrateSettings = resolveWork(effectiveAgents["builtin:narrator"], "narrate").settings
     const narrator =
@@ -180,6 +183,16 @@ export const library = ({
       choices,
       pack: rows.pack?.id ?? null,
       persona: persona?.id ?? null,
+      own: {
+        names: { ...namesOf(c.names), ...(user && { [USER_NAME]: user }) },
+        theaters: (c.theaters ?? []).map(({ id, label, surface, on, trigger }) => ({
+          id,
+          ...(label !== undefined && { label }),
+          ...(surface !== undefined && { surface }),
+          ...(on !== undefined && { on }),
+          ...(trigger !== undefined && { trigger }),
+        })),
+      },
       cardPersonaLabel: personaLabel(c.persona) || undefined,
       ...(narrator && { narrator }),
       ...(r.story && standing(r.story, rows, choices, r)),

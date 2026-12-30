@@ -96,14 +96,14 @@ test("A card request already in flight is discarded when another card is picked"
   gate.release()
   await Promise.all([a, b])
   assert.deepEqual([at().card, registry.get(card)?.id, registry.get(page)], ["b", "b", "card"])
-  // Loading a card cannot reopen it over the Writing page chosen while waiting.
+  // Loading a card cannot reopen it over the page chosen while waiting.
   gate = hold("/api/cards/slow")
   const slow = showCard(CardId.make("slow"))
   await gate.seen
-  open("writing")
+  open("timeline")
   gate.release()
   await slow
-  assert.equal(registry.get(page), "writing")
+  assert.equal(registry.get(page), "timeline")
   // Opening a story and switching tabs use the same queue; arrive must not overwrite the new home tab.
   await openStory(StoryId.make(1))
   const first = at().id
@@ -129,14 +129,12 @@ test("A card request already in flight is discarded when another card is picked"
   await showCard(CardId.make("browse"))
   open("prompt-tree")
   const preview = at()
-  for (const editor of ["manuscript", "writing"] as const) {
-    await openPreviewEditor(CardId.make("c2"), editor)
-    assert.deepEqual([at().page, at().card], [editor, "c2"])
-    close()
-    await select(first)
-    assert.deepEqual(at(), preview)
-    assert.equal(registry.get(card)?.id, "browse")
-  }
+  await openPreviewEditor(CardId.make("c2"))
+  assert.deepEqual([at().page, at().card], ["manuscript", "c2"])
+  close()
+  await select(first)
+  assert.deepEqual(at(), preview)
+  assert.equal(registry.get(card)?.id, "browse")
   await openStoryPage(StoryId.make(2), { inspect: NodeId.make(2) })
   assert.deepEqual([at().story, at().page, registry.get(stories)?.current], [2, { inspect: 2 }, 2])
   close()
@@ -196,7 +194,7 @@ test("A card request already in flight is discarded when another card is picked"
   await openStory(StoryId.make(1))
   // Whoever goes elsewhere while the opening is on its way stays there: another page, another card's page, another story.
   for (const [go, expected] of [
-    [async () => open("writing"), ["writing", 3, "c3"]],
+    [async () => open("timeline"), ["timeline", 3, "c3"]],
     [() => showCard(CardId.make("other")), ["card", 3, "other"]],
     [() => openStory(StoryId.make(2)), ["reader", 2, "c2"]],
   ] as const) {

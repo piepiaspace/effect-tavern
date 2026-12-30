@@ -97,7 +97,7 @@ export const initialPalette = (
 
 /** Snapshot initial product run modes for a card and its selected pack, keyed as `${from}:${id}`. */
 export const initialProducts = (
-  card: Pick<Card, "theaters"> | undefined,
+  card: { readonly theaters?: readonly Pick<Theater, "id" | "on" | "trigger">[] } | undefined,
   pack: { readonly id: string; readonly theaters?: readonly Theater[] } | undefined,
 ): StoryProductChoices => {
   const out: Record<string, ProductRunMode> = {}
@@ -154,6 +154,37 @@ export const defaultStoryChoices = (
     names: cleanStoryNames(draft?.names),
     palette,
     products,
+    ...(narrator && { narrator }),
+  }
+}
+
+/** Whether a product choice is on one of the card's own outputs: a change of pack leaves those as they were set. */
+export const isCardChoice = (key: string): boolean => key.startsWith(productChoiceKey("card", ""))
+
+/** `choices` with a change made to them. The palette and the outputs change key by key; names and the narrator are
+ *  replaced whole. Another pack (`pack`, the one the change names) starts on its own palette and outputs, beside the
+ *  card's outputs as they were set. */
+export const changeChoices = (
+  choices: StoryChoices,
+  change: StoryChoicesDraft,
+  card: Parameters<typeof initialProducts>[0],
+  pack: (Parameters<typeof initialPalette>[0] & Parameters<typeof initialProducts>[1]) | undefined,
+): StoryChoices => {
+  const moved = change.pack !== undefined && change.pack !== choices.pack
+  const narrator = change.narrator === undefined ? choices.narrator : normalizeNarratorChoice(change.narrator)
+  const products = moved
+    ? {
+        ...initialProducts(card, undefined),
+        ...Object.fromEntries(Object.entries(choices.products).filter(([key]) => isCardChoice(key))),
+        ...initialProducts(undefined, pack),
+      }
+    : choices.products
+  return {
+    pack: change.pack === undefined ? choices.pack : change.pack,
+    persona: change.persona ?? choices.persona,
+    names: change.names === undefined ? choices.names : cleanStoryNames(change.names),
+    palette: { ...(moved ? initialPalette(pack) : choices.palette), ...change.palette },
+    products: { ...products, ...change.products },
     ...(narrator && { narrator }),
   }
 }

@@ -1,7 +1,7 @@
 // The stories as the left card and the manager (side.tsx) arrange them: starred first, the open one kept in view on
 // the card's four rows; the manager's search over the title here and over the turns on the server (its hits by
 // story id), the quick picks of the cleanup (#75), the preview a row carries. Pure over the rows the wire holds.
-import type { CardView, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Persona, PersonaChoice, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import { t } from "./i18n.ts"
 import { titleOf } from "./text-attachments.ts"
@@ -30,23 +30,18 @@ export const arranged = <R extends Pick<StoryRow, "starred" | "updated">>(rows: 
 /** The story most recently touched among `rows`: what a card picked on the shelf opens on. */
 export const latestOf = (rows: readonly StoryRow[]): StoryRow | undefined =>
   rows.reduce<StoryRow | undefined>((best, s) => (!best || s.updated > best.updated ? s : best), undefined)
-/** A matching open story on the focused card. */
-export const openOn = (
-  lib: { current: number | null; stories: readonly StoryRow[] } | null,
-  card: string | null,
-): StoryRow | undefined => lib?.stories.find((s) => s.id === lib.current && s.card === card)
-
 export const personaDisplayName = (p: Pick<Persona, "name" | "text">): string =>
   personaLabel(p) || t("settings.unnamedPersona")
 
-export const canPickPersona = (view: CardView | null, card: string | null): boolean => !!view && view.id === card
-
-/** The server resolves the persona for the current story or card page, including a following story’s snapshot. */
-export const personaLine = (people: readonly Persona[], view: CardView | null, card: string | null): string => {
-  if (!view || view.id !== card) return t("side.noPersona")
-  const picked = people.find((p) => p.id === view.persona)
-  if (picked) return personaDisplayName(picked)
-  return (view.personaChoice === "follow" && view.cardPersonaLabel) || t("side.noPersona")
+/** Who a choice makes the player: the card's own persona by its label, one of the player's own by its name, else no one. */
+export const personaLine = (
+  people: readonly Persona[],
+  choice: PersonaChoice | undefined,
+  cardPersonaLabel: string | undefined,
+): string => {
+  if (choice?.kind === "card") return cardPersonaLabel || t("side.noPersona")
+  const picked = choice?.kind === "persona" ? people.find((p) => p.id === choice.id) : undefined
+  return picked ? personaDisplayName(picked) : t("side.noPersona")
 }
 
 export const busyOn = (rows: readonly StoryRow[], card: string): boolean =>

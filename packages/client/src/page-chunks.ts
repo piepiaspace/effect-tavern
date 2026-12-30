@@ -14,7 +14,6 @@ export const Settings = lazy(() => import("./settings.tsx"), { export: "Settings
 export const ManuscriptPage = lazy(() => import("./workshop.tsx"), { export: "ManuscriptPage" })
 export const Workshop = lazy(() => import("./workshop-shelf.tsx"), { export: "Workshop" })
 export const Timeline = lazy(() => import("./timeline.tsx"), { export: "Timeline" })
-export const WritingPage = lazy(() => import("./writing.tsx"), { export: "WritingPage" })
 export const ChatPage = lazy(() => import("./chat-reader.tsx"), { export: "ChatPage" })
 export const ChatCalls = lazy(() => import("./chat-inspect.tsx"), { export: "ChatCalls" })
 /** Each lazily loaded page's code, by the page's kind. */
@@ -26,7 +25,6 @@ export const chunks: Partial<Record<string, { preload: () => Promise<unknown> }>
   manuscript: ManuscriptPage,
   workshop: Workshop,
   timeline: Timeline,
-  writing: WritingPage,
   chat: ChatPage,
   calls: ChatCalls,
 }

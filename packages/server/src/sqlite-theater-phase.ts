@@ -159,29 +159,30 @@ export function migrateTheaterPhase(db: Database) {
     delete from blob where hash in (select was from moved where kind in ('blob','packBlob')) and ${unreachableV47};
     drop table moved;`)
 
-  // Snapshot StoryChoices for every existing story row in one fixed read + one bulk write.
+  // Snapshot StoryChoices for every existing story row in one fixed read + one bulk write. Each list goes through
+  // `json()`: what a subquery answers is plain text to the app's SQLite, and would land in the object as a string.
   const snapRow = db
     .query<{ snap: string }, []>(
       `select json_object(
-        'cards', coalesce((select json_group_array(json_object(
+        'cards', json((select json_group_array(json_object(
           'id', id,
           'hasPersona', case when trim(coalesce(json_extract(json,'$.persona.name'),''))!=''
             or trim(coalesce(json_extract(json,'$.persona.text'),''))!='' then 1 else 0 end,
           'theaters', json_extract(json,'$.theaters')
-        )) from card), json('[]')),
-        'packs', coalesce((select json_group_array(json_object(
+        )) from card)),
+        'packs', json((select json_group_array(json_object(
           'id', id,
           'entries', json_extract(json,'$.entries'),
           'theaters', json_extract(json,'$.theaters')
-        )) from pack), json('[]')),
-        'locals', coalesce((select json_group_array(json_object(
+        )) from pack)),
+        'locals', json((select json_group_array(json_object(
           'card', card,
           'names', json_extract(json,'$.names')
-        )) from local where json_type(json,'$.names') = 'object'), json('[]')),
-        'personas', coalesce((select json_group_array(id) from persona), json('[]')),
-        'stories', coalesce((select json_group_array(json_object(
+        )) from local where json_type(json,'$.names') = 'object')),
+        'personas', json((select json_group_array(id) from persona)),
+        'stories', json((select json_group_array(json_object(
           'id', id, 'card', card, 'persona', persona, 'yields', yields, 'pack', pack
-        )) from story where kind = 'story'), json('[]')),
+        )) from story where kind = 'story')),
         'seq', (select seq from sqlite_sequence where name = 'story')
       ) as snap`,
     )

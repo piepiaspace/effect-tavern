@@ -34,11 +34,14 @@ export interface Lay {
   readonly expectedRevision?: Revision
 }
 
-/** What the writes stand on: the request's scope (session.ts), the story's log, and the notes' own writes. */
+/** What the writes stand on: the request's scope (session.ts), the story's log, and the notes' own writes. A command that
+ *  may reach a model opens a Run, on the configuration it starts with; one that only writes the log reads no
+ *  configuration at all. */
 export interface Writer {
   readonly now: () => ReturnType<typeof pipelineFor> & {
     readonly moveHead: (next: Parameters<StoryLog["held"]["commit"]>[0]) => Change
   }
+  readonly openRun: () => ReturnType<typeof pipelineFor>
   readonly story: StoryLog
   readonly act: (nodeId: NodeId, action: LogicTrigger) => Change
   readonly setNote: (id: NodeId, draft: { key: string; summary: string; body: string }) => Change
@@ -56,7 +59,7 @@ const once = (write: () => Change): Events =>
     }
   })
 
-export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
+export const performer = ({ now, openRun, story, act, setNote, forgetNote }: Writer) => {
   const { held, turnOf, rest, chain } = story
 
   /** The greet command: greeting `greeting` (0 by default; none on a card without greetings, when a note is given),
@@ -96,7 +99,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
       return Stream.succeed<Event>({ kind: "change", ...S.greet({ ...g, ...(patches.length && { patches }) }) })
     return emitting(
       (emit) =>
-        S.turn(emit, signal, {
+        openRun().turn(emit, signal, {
           parent: null,
           input: { text: "", note },
           from: "lookup",
@@ -109,7 +112,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
 
   /** A new turn: a child of `parent` (head when absent, a root when null), from its sources, the stages its plan opens. */
   const advance = (cmd: Extract<SessionCommand, { kind: "advance" }>, signal: TurnSignal): Events => {
-    const S = now()
+    const S = openRun()
     const prose = cmd.prose?.trim() ? cmd.prose : undefined
     return emitting(
       (emit) =>
@@ -130,7 +133,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
   /** The prose again over what the turn established before it; a word to the narrator joins this sibling's note. */
   const reword = (nodeId: NodeId, note: string | undefined, signal: TurnSignal): Events => {
     const turn = turnOf(nodeId)
-    const S = now()
+    const S = openRun()
     const extra = note && S.scene.named(note)
     return S.sibling(
       nodeId,
@@ -184,7 +187,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
     const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : shownReply(t)
     if (!textOf(reply))
       return Stream.fail(new Rejected({ message: `node ${nodeId}: no prose to keep under a revised line` }))
-    return S.sibling(nodeId, "record", signal, {
+    return openRun().sibling(nodeId, "record", signal, {
       prose: { reply, by: "player" },
       ...(patch.input && { input: expandInput(patch.input, S.scene.layer.names) }),
     })
@@ -220,7 +223,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
   const dream = (nodeId: NodeId): Events => {
     const pending = chain(nodeId).find((t) => t.proseStatus === "pending")
     if (pending) return Stream.fail(new Rejected({ message: `node ${pending.id}: its prose is still being written` }))
-    return now().prepareDream(nodeId, true) ?? Stream.empty
+    return openRun().prepareDream(nodeId, true) ?? Stream.empty
   }
 
   /** One command, one stream, whatever its kind. `signal`: the player's Stop and a running stage's skip
@@ -240,15 +243,15 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
           case "lay":
             return once(() => now().greet(a.greeting, a.parent ?? null, a.transition))
           case "swipe":
-            return now().sibling(a.node, "lookup", signal)
+            return openRun().sibling(a.node, "lookup", signal)
           case "reword":
             return reword(a.node, a.note, signal)
           case "edit":
             return edit(a.node, a, signal)
           case "runStage":
-            return now().runStage(a, signal)
+            return openRun().runStage(a, signal)
           case "skipStage":
-            return now().skipStage(a.node, a.stage, signal)
+            return openRun().skipStage(a.node, a.stage, signal)
           case "showPolished":
             return once(() => showPolished(a.node, a.shown))
           case "dream":

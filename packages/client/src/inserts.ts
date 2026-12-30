@@ -1,4 +1,4 @@
-// The quick inputs as the Writing page edits them (the 快捷输入 tab), pure: a format key and a snippet are both an
+// The quick inputs as a pack edits them (the 快捷输入 tab), pure: a format key and a snippet are both an
 // Insert (`text` before the caret, `after` behind it); the editor holds the two halves and whether the caret lands
 // between them (`after` present, a pair) or at the end (no `after`). A snippet adds its name and its
 // channel (note: a word to the narrator).

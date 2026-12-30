@@ -166,8 +166,8 @@ export const offGrid = (root: ParentNode = document): string[] => {
   return [...stray]
 }
 
-/** The writing page and the card's desk, each laid out as one screen on a desktop. */
-const ONE_SCREEN = ".wpage, .wleft, .workshop-desk, .workshop-aside"
+/** The card's desk, laid out as one screen on a desktop. */
+const ONE_SCREEN = ".workshop-desk, .workshop-aside"
 
 /** What of a one-screen page scrolls or is cut on a desktop, in words. */
 export const overflown = (root: ParentNode = document): string[] => {

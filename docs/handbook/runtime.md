@@ -43,22 +43,23 @@ Four rules hold across every run:
 3. **Contract governs delivery (`Domain Validation → Domain Output`).** `direct` and `agent` settle through the same validator into the same output shape. `lookup` commits lore deliveries, disclosures, and recalled notes; `narrate` is peek-only and streams prose; `record` extracts descriptive state and events; `polish` splices flagged passages; `theater` writes non-causal side products; `dream` consolidates revisable notes.
 4. **Log tree governs truth (`Turn` vs `Call.trace`).** Only validated `Domain Output` lands on causal `Turn` nodes. Intermediate probes, reasoning, and tool steps stay in `Call.trace` (a 200-node diagnostic window) and never enter `projectModelTranscript`.
 
-## Plan precedence and two-pass freeze (`plan.ts`)
+## Plan precedence (`plan.ts`)
 
 Each stage accepts only a boolean. Omit the key to inherit, use `true` to enable it or `false` to close it. Only the frozen history records `"off" | "direct" | "agent"`. A retry keeps the shape it originally ran with, except that a JSON stage whose model has lost tools since is asked for in one request. A stage run by hand while its automatic run is off takes the shape its role has now. `offstage` gates background model calls (dream and motifs).
 
 Worldkeeper can use tools for lookup and record. With no state to record, the stage makes zero requests. Otherwise a tools-capable model gets up to three steps and can commit immediately. A model without tools submits one structured answer. Both paths see the same visible state and pass the same checks. Narrator defaults to direct prose. Its tool loop is a role setting and has no one-request form: on a model without tools, a turn that would narrate is refused before its lookup (preview: `agent_needs_tools`). A turn that writes no prose of its own, such as a logic step or supplied prose, goes through.
 
-After pre-turn `logic.act` and pure `when` storybook diverts settle, `resolvePlan` runs two passes:
+After pre-turn `logic.act` and pure `when` storybook diverts settle, `resolvePlan` takes each stage from the first layer that declares it, in the order command, knots, card, default. Active `storybook` knots merge first (`mergeKnotPolicies`, ordered by `KnotId`): two active knots disagreeing on the same stage reject the turn with `PolicyConflict`, even when the command overrides that stage. Each stage then checks whether its ground holds:
 
-1. **Intent pass (`story` enabled switches `> command > knots > card > default`).** Active `storybook` knots merge first (`mergeKnotPolicies`, ordered by `KnotId`): two active knots disagreeing on the same stage reject the turn with `PolicyConflict`, even when a higher layer overrides that stage. Each stage then checks whether its ground holds:
-   - `narrate`: no prose supplied by the command.
-   - `lookup`: defaults on only when `narrate` runs (`unasked` otherwise, unless explicitly declared).
-   - `polish`: narrated prose, or caller-supplied prose when explicitly declared; player-authored prose is never polished.
-   - `record` and `theater`: an established scene (narrated prose, supplied prose, or explicit command `facts`).
-   - `dream`: `offstage: true`.
-     An unmet stage turns `"off"` (`from: "unmet"`), or rejects the turn if `command.stages` explicitly requested it and `story` did not close it.
-2. **Outer clamp (`closedBy`).** `story.policy` values of `false` apply last: they only close stages and re-check dependent ground (closing `narrate` without supplied prose or `facts` closes `polish`, `record`, and `theater`; closing `offstage` closes `dream`; closing `record` leaves `theater` open).
+- `narrate`: no prose supplied by the command.
+- `lookup`: defaults on only when `narrate` runs (`unasked` otherwise, unless explicitly declared).
+- `polish`: narrated prose, or caller-supplied prose when explicitly declared; player-authored prose is never polished.
+- `record` and `theater`: an established scene (narrated prose, supplied prose, or explicit command `facts`).
+- `dream`: `offstage: true`.
+
+An unmet stage turns `"off"` (`from: "unmet"`), or rejects the turn if `command.stages` explicitly requested it.
+
+Which stages run is the card's to declare; a story has no layer here. What a story owns is its `choices` (`story-choices.ts`): persona, names, writing pack, palette, the mode of each output (`auto`, `manual` or `off`), and the narrator's model and hat. `POST /stories` snapshots them from the library's defaults under an optional `choices` draft. `PATCH /stories/:id` changes them: palette and outputs key by key, and another pack brings its own of both while the card's outputs stay as set. Each run freezes the choices it starts with, so a change made meanwhile is read by the next. Editing a pack, a card's outputs or the Narrator role never rewrites a story's choices.
 
 ## Turn order and `StageView` tools
 
@@ -83,14 +84,14 @@ Partial catalogs show how many suggested entries, entries with a judge, and inpu
 
 ## Replay and branching
 
-| Operation                | Target                                     | Kept from the turn                                                                                  | Re-runs from                                                   |
-| ------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `retry` (narrate)        | In-place on failed/stopped unnarrated leaf | `pre` action/roll, `lookup` snapshot, `direction`, `frozenPlan` (clamped by current `story: false`) | `narrate`                                                      |
-| `reword`                 | New sibling                                | `pre` action/roll and `lookup` snapshot (optional new `note`)                                       | Fresh `frozenPlan` under current policy, then `narrate`        |
-| `swipe`                  | New sibling                                | Original turn input                                                                                 | Fresh node seed → `logic.act` → `lookup` → `narrate`           |
-| `edit`                   | New sibling                                | `pre` action/roll and `lookup` snapshot                                                             | Settlement (`record` / `theater`) over the player's prose      |
-| `showPolished`           | In-place on landed node                    | Everything, both takes of the prose included                                                        | Nothing; later turns read the take shown                       |
-| `runStage` / `skipStage` | In-place on landed node                    | Prose, `pre`, and later `amendments`                                                                | Failed `record` or `passage`; descendants refold automatically |
+| Operation                | Target                                     | Kept from the turn                                              | Re-runs from                                                   |
+| ------------------------ | ------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------- |
+| `retry` (narrate)        | In-place on failed/stopped unnarrated leaf | `pre` action/roll, `lookup` snapshot, `direction`, `frozenPlan` | `narrate`                                                      |
+| `reword`                 | New sibling                                | `pre` action/roll and `lookup` snapshot (optional new `note`)   | Fresh `frozenPlan` under current policy, then `narrate`        |
+| `swipe`                  | New sibling                                | Original turn input                                             | Fresh node seed → `logic.act` → `lookup` → `narrate`           |
+| `edit`                   | New sibling                                | `pre` action/roll and `lookup` snapshot                         | Settlement (`record` / `theater`) over the player's prose      |
+| `showPolished`           | In-place on landed node                    | Everything, both takes of the prose included                    | Nothing; later turns read the take shown                       |
+| `runStage` / `skipStage` | In-place on landed node                    | Prose, `pre`, and later `amendments`                            | Failed `record` or `passage`; descendants refold automatically |
 
 ## Transcript `Budget` vs prefix cache
 

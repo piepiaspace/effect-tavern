@@ -51,6 +51,8 @@ export {
   initialPersonaChoice,
   cleanStoryNames,
   defaultStoryChoices,
+  changeChoices,
+  isCardChoice,
 } from "./story-choices.ts"
 import type { PersonaChoice, StoryPaletteChoices, StoryProductChoices } from "./story-choices.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
@@ -133,6 +135,43 @@ export const packPolish = (
   }
 }
 
+/** The names `layers` bind, a later one over an earlier; what cannot be a name is left out. */
+export const namesOf = (...layers: readonly (Names | undefined)[]): Names =>
+  Object.fromEntries(
+    layers.flatMap((layer) => Object.entries(layer ?? {})).filter(([key, value]) => !nameProblem(key, value)),
+  )
+
+/** The outputs a card and its pack put in play, the card's first, each with the mode it runs in. The pack's gives way
+ *  to the card's of the same id; the place above the input box is one slot, and a card with any composer output of its
+ *  own, on or off, has it whole. `persisted`: the choices are a story's own, so an output its card or pack gained since
+ *  runs only when asked for. A layer is merged from it, and a client lists a story's outputs by it. */
+export const theatersInPlay = <T extends Pick<Theater, "id" | "surface" | "on" | "trigger">>(
+  card: {
+    readonly theaters?: readonly T[] | undefined
+    readonly views?: readonly { readonly consumes?: readonly string[] }[] | undefined
+  },
+  pack: { readonly id: From; readonly theaters?: readonly T[] | undefined } | undefined,
+  products: StoryProductChoices | undefined,
+  persisted?: boolean,
+): { theaters: (Item<T> & { mode: ProductRunMode })[]; slot?: Item<T> } => {
+  const withMode = (from: From, t: T): Item<T> & { mode: ProductRunMode } => {
+    const key = productChoiceKey(from, t.id)
+    const initial = initialProductMode(t)
+    const mode =
+      products && Object.hasOwn(products, key) ? products[key] : persisted && initial === "auto" ? "manual" : initial
+    return { ...t, from, mode, on: mode !== "off", trigger: mode === "manual" ? "demand" : "turn" }
+  }
+  const cardIds = new Set(card.theaters?.map((t) => t.id))
+  const cardComposer = card.theaters?.some(isComposerTheater)
+  const ofPack = pack?.theaters?.filter((t) => !cardIds.has(t.id) && !(cardComposer && isComposerTheater(t)))
+  const declared = [
+    ...(card.theaters ?? []).map((t) => withMode("card", t)),
+    ...(ofPack ?? []).map((t) => withMode(pack!.id, t)),
+  ]
+  const [slot, ...idle] = composersFor(declared, card.views)
+  return { theaters: idle.length ? declared.filter((t) => !idle.includes(t)) : declared, ...(slot && { slot }) }
+}
+
 /** The one place a layer is merged. Playground can wear a writing pack without a card. */
 export const resolveWithTrace = (
   card: Card | undefined,
@@ -203,34 +242,9 @@ export const resolveWithTrace = (
       }),
     })
   }
-  const cardIds = new Set(card?.theaters?.map((t) => t.id))
-  // The place above the input box is one slot, and a card with any composer theater of its own, on or off, has it whole.
-  const cardComposer = card?.theaters?.some(isComposerTheater)
-  const resolveProductMode = (from: From, t: Theater): ProductRunMode => {
-    const key = productChoiceKey(from, t.id)
-    if (rows.products && Object.hasOwn(rows.products, key)) return rows.products[key]
-    const master = initialProductMode(t)
-    if (rows.persistedProducts) return master === "auto" ? "manual" : master
-    return master
-  }
-  const withMode = (from: From, t: Theater): Item<Theater> & { mode: ProductRunMode } => {
-    const mode = resolveProductMode(from, t)
-    return {
-      ...t,
-      from,
-      mode,
-      on: mode !== "off",
-      trigger: mode === "manual" ? "demand" : "turn",
-    }
-  }
-  const declared = [
-    ...(card?.theaters ?? []).map((t) => withMode("card", validateTheater(t, card?.catalogs))),
-    ...(pack?.theaters
-      ?.filter((t) => !cardIds.has(t.id) && !(cardComposer && isComposerTheater(t)))
-      .map((t) => withMode(pack.id, checkTheater(t))) ?? []),
-  ]
-  const [slot, ...idle] = composersFor(declared, card?.views)
-  const raw = idle.length ? declared.filter((t) => !idle.includes(t)) : declared
+  for (const t of card?.theaters ?? []) validateTheater(t, card?.catalogs)
+  const { slot, theaters: raw } = theatersInPlay<Theater>(card ?? {}, pack, rows.products, rows.persistedProducts)
+  for (const t of raw) if (t.from !== "card") checkTheater(t)
   const asked = raw.map((t) => {
     const text = expand(t.text, names)
     const { judge: rawJudge, ...bare } = t

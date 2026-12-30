@@ -1,138 +1,158 @@
-import { CardId, HatId, ModelId, NodeId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The reader's play sheet on a phone (#223) in a real browser (test/ui.ts), over a stand-in server: the strip's names
-// are a key with a name of its own and the Inspector is off the strip; the sheet's head names card and story in full;
-// a model and a template pick write the narrator's role (#380), each keeping the other; a story that narrates nothing
-// disables the template and keeps it; a running turn holds the menus and the persona only;
-// the persona picker rises over the sheet and leaves it open after a pick, and a system back closes the picker alone;
-// every way to a page closes the sheet. The headless window is 800px wide: a phone to the shell (under 72rem), though
-// its fine pointer keeps the menus' lists as popovers rather than bottom sheets.
+// The play sheet over the reader in a real browser (test/ui.ts), over a stand-in server and on both canvases: a drawer
+// from the reader's 写作 key on a desktop, a sheet from the strip's names on a phone, with the same choices in both.
+// Its head names card and story in full; the narrator's model and template, the persona, the pack, the palette and the
+// outputs each write the open story alone and leave the sheet up; another story of the same card, the narrator role,
+// the pack and the card stay as they were. A story whose card narrates nothing holds the template only, and a turn that
+// runs holds nothing. The persona picker rises over the sheet and returns to it, a system back closes one at a time,
+// and every way to a page closes the sheet.
+import {
+  CardId,
+  HatId,
+  ModelId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProductId,
+  ProviderId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import * as L from "@effect-tavern/runtime/src/log.ts"
-import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
-import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import { mountBack } from "../src/back.ts"
-import { t } from "../src/i18n.ts"
-import { Shell } from "../src/shell.tsx"
-import { activeOf, page, tabs, type Tabs } from "../src/tab-state.ts"
-import { card } from "../src/card-view.ts"
-import { NARRATOR } from "../src/agents.ts"
-import { agents, cards, hats, personas, providers, stories } from "../src/library.ts"
-import { log, openStreams } from "../src/turn-state.ts"
-import { registry } from "../src/atom.ts"
+import {
+  changeChoices,
+  defaultStoryChoices,
+  type StoryChoices,
+  type StoryChoicesDraft,
+} from "@effect-tavern/runtime/src/layer.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import * as L from "@effect-tavern/runtime/src/log.ts"
+import { NARRATOR } from "../src/agents.ts"
+import { registry } from "../src/atom.ts"
+import { mountBack } from "../src/back.ts"
+import { card } from "../src/card-view.ts"
+import { t } from "../src/i18n.ts"
+import { agents, cards, hats, packs, personas, providers, stories, type Pack } from "../src/library.ts"
+import { openPlaySheet } from "../src/play-sheet.tsx"
+import { Shell } from "../src/shell.tsx"
+import { page, tabs, type Tabs } from "../src/tab-state.ts"
+import { log, openStreams } from "../src/turn-state.ts"
+import { wide } from "../src/viewport.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, rolesHost, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesHost, running, servedCard, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
 const { check } = fixture
 
-const CARD = "long-card"
+const CARD = CardId.make("long-card")
 const CARD_TITLE = "雾港旧事：一张名字很长很长的角色卡"
 const STORY_TITLE = "第三夜，灯塔下那个没有名字的访客"
+const CARD_PERSONA = "灯塔守夜人"
+const pairTo = (model: string) => ({ provider: ProviderId.make("p"), model: ModelId.make(model) })
 const provider: Provider = {
   id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
-  models: [
-    { id: ModelId.make("m-main"), capabilities: { prefill: false } },
-    { id: ModelId.make("m-narrate") },
-    { id: ModelId.make("m-notools"), capabilities: { tools: false } },
-  ],
+  models: [{ id: ModelId.make("m-main") }, { id: ModelId.make("m-narrate") }],
 }
 const hatList: Hat[] = [
   { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
-  // tool handshakes in the review slots alone: a conflict on a model without tools only where review runs
-  { id: HatId.make("hat-review"), name: "复核握手", review: { head: [{ role: "tool", toolName: "ack", text: "ok" }] } },
 ]
-let storyRow: StoryRow = makeStoryRow({
-  id: StoryId.make(10),
-  card: CardId.make(CARD),
-  title: STORY_TITLE,
-  updated: Date.now(),
-  turns: 1,
-})
-const readerTabs = (): Tabs => ({
-  list: [{ chat: null, id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
+const people = [{ id: PersonaId.make("persona-a"), name: "阿青", text: "港口的信差" }]
+const asset: Card = {
+  id: CARD,
+  title: CARD_TITLE,
+  persona: { name: CARD_PERSONA },
+  fiction: [],
+  greetings: [],
+  lore: [],
+  guard: [],
+  theaters: [{ id: ProductId.make("aside"), label: "旁白", text: "A side scene." }],
+}
+const harbour: Pack = {
+  id: PackId.make("harbour"),
+  name: "雾港笔法",
+  entries: [
+    { id: "near", title: "近景", text: "Near.", tag: "perspective", activation: "always" },
+    { id: "far", title: "远景", text: "Far.", tag: "perspective", enabled: false, activation: "always" },
+  ],
+  theaters: [{ id: ProductId.make("letters"), label: "来信", text: "A letter." }],
+}
+const plain: Pack = { id: PackId.make("plain"), name: "白描" }
+const shelf = [harbour, plain]
+
+const row = (id: number, title: string): StoryRow =>
+  makeStoryRow({
+    id: StoryId.make(id),
+    card: CARD,
+    title,
+    choices: defaultStoryChoices(asset, harbour, null),
+    updated: id,
+    turns: 1,
+  })
+let rows = [row(10, STORY_TITLE), row(11, "第一夜")]
+const choicesOf = (id: number): StoryChoices => rows.find((r) => r.id === id)!.choices
+const viewOf = (id: number) =>
+  servedCard(asset, {
+    pack: shelf.find((p) => p.id === choicesOf(id).pack),
+    choices: choicesOf(id),
+    persisted: true,
+  })
+const readerTabs = (story = 10): Tabs => ({
+  list: [{ chat: null, id: 1, story: StoryId.make(story), card: CARD, page: "reader", under: [] }],
   active: 1,
 })
-const { meta, ...view } = cardView(
-  {
-    id: CardId.make(CARD),
-    title: CARD_TITLE,
-    fiction: [],
-    greetings: [],
-    lore: [],
-    guard: [],
-  },
-  {},
-)
-let personaChoice: "follow" | "none" | "picked" = "follow"
-const viewOf = () => ({
-  ...meta,
-  ...view,
-  origin: { via: "file" },
-  local: { id: "local", name: CARD, card: CARD },
-  pack: null,
-  persona: storyRow.persona,
-  plan: standingPlan({ story: storyRow.policy ?? undefined }),
-  personaChoice,
-  cardPersonaLabel: "灯塔守夜人",
-  follows: null,
-})
+const listing = () => ({ current: StoryId.make(10), stories: rows })
+const line = { nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }
+const host = rolesHost({ [NARRATOR]: running(pairTo("m-main"), "narrate") })
+
 registry.set(providers, [provider])
 registry.set(hats, hatList)
-registry.set(personas, [{ id: "persona-a", name: "阿青", text: "港口的信差" }] as never)
-registry.set(cards, [{ ...meta, title: CARD_TITLE, origin: { via: "file" } }])
-registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
-registry.set(card, viewOf() as never)
-registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }) as never)
+registry.set(personas, people)
+registry.set(packs, shelf)
+registry.set(cards, [servedCard(asset)])
+registry.set(stories, listing())
+registry.set(card, viewOf(10))
+registry.set(log, L.of(line))
 registry.set(tabs, readerTabs())
-/** The narrator's other task, set apart from the narration: nothing here reaches it. */
-const polish = { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") }, effort: "low" } as const
-const host = rolesHost({
-  [NARRATOR]: {
-    works: { narrate: { model: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } }, polish },
-  },
-})
 registry.set(agents, host.list())
 
-const wrote = () => host.puts.at(-1)
-/** The narration as it was last written: the one task this sheet sets. */
-const narration = () => wrote()?.delta.works?.["narrate"]
-const kept = () => JSON.stringify(wrote()?.delta.works?.["polish"]) === JSON.stringify(polish)
-const requests: string[] = []
+const writes: string[] = []
+/** What each story was asked to change, in order. */
+const changes: StoryChoicesDraft[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   const body = typeof init?.body === "string" ? init.body : ""
-  requests.push(`${method} ${path}`)
+  if (method !== "GET") writes.push(`${method} ${path}`)
   const role = host.answer(method, path, body)
   if (role) return role
-  if (method === "PATCH" && path === "/stories/10") {
-    const update = JSON.parse(body) as Pick<StoryRow, "policy"> | { follow?: true; persona?: string | null }
-    if ("policy" in update) {
-      storyRow = { ...storyRow, policy: update.policy }
-      return Response.json({ story: storyRow })
-    }
-    const { follow, persona } = update
-    personaChoice = follow ? "follow" : persona ? "picked" : "none"
-    storyRow = { ...storyRow, persona: persona == null ? null : PersonaId.make(persona) }
-    return Response.json({ story: storyRow })
+  const story = /^\/stories\/(\d+)$/.exec(path)
+  if (method === "PATCH" && story) {
+    const change = JSON.parse(body) as StoryChoicesDraft
+    changes.push(change)
+    const pack = shelf.find((p) => p.id === change.pack)
+    rows = rows.map((r) =>
+      r.id === Number(story[1]) ? { ...r, choices: changeChoices(r.choices, change, asset, pack) } : r,
+    )
+    return Response.json({ story: rows.find((r) => r.id === Number(story[1])) })
   }
-  if (method === "GET" && path === "/card") return Response.json(viewOf())
-  // the settings page's own reads when 全部设置 opens it: what the sheet was showing
-  if (method === "GET" && path === "/providers") return Response.json([provider])
-  if (method === "GET" && path === "/hats") return Response.json(hatList)
-  if (method === "GET" && path === "/nodes") return Response.json({ nodes: [timelineNode(1, null, "正文")], head: 1 })
-  if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
+  if (path === "/card") return Response.json(viewOf(Number(new Headers(init?.headers).get("x-tavern-story") ?? 10)))
+  if (path === "/stories") return Response.json(listing())
+  // the settings page's own reads when the sheet leads there: what the sheet was showing
+  if (path === "/providers") return Response.json([provider])
+  if (path === "/hats") return Response.json(hatList)
+  if (path === "/packs") return Response.json(shelf)
+  if (path === "/personas") return Response.json(people)
+  if (path === "/nodes") return Response.json(line)
+  if (path === "/turn") return new Response(null, { status: 204 })
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
   return Response.json([])
 })
@@ -140,212 +160,201 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 const agent = createAgent()
 render(() => <Shell>{null}</Shell>, document.getElementById("root")!)
 
-const sheet = () => document.querySelector<HTMLElement>(".sheet.fit")
+const sheet = () => document.querySelector<HTMLElement>(wide() ? ".side-drawer" : ".sheet.fit")
 const picker = () => document.querySelector<HTMLElement>(".picker")
-const crumb = () => document.querySelector<HTMLButtonElement>(".strip button.crumb")
-const triggerOf = (label: string) =>
-  document.querySelector<HTMLButtonElement>(`.play button.select[aria-label="${label}"]`)
-const triggerText = (label: string) => triggerOf(label)?.querySelector(".label")?.textContent?.trim()
-const button = (text: string) =>
+/** What opens it: the reader's own key beside the stage, or the names on the phone's strip. */
+const key = () =>
+  document.querySelector<HTMLButtonElement>(
+    wide() ? `.stage-keys button[aria-label="${t("side.writing")}"]` : ".strip button.crumb",
+  )
+const named = (label: string) =>
   [...(sheet()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-    (b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text,
+    (b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   )
-const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".play-row")]
-const personaRow = () => rows()[0]
-const pick = async (label: string, optionText: string) => {
-  const trigger = triggerOf(label)
-  check(trigger, `no menu named ${label} in the sheet`)
-  if (!trigger) return
-  trigger.click()
+const menu = (label: string) => sheet()?.querySelector<HTMLButtonElement>(`.play button.select[aria-label="${label}"]`)
+const says = (label: string) => menu(label)?.querySelector(".label")?.textContent?.trim()
+const pick = async (label: string, option: string) => {
+  const trigger = menu(label)
+  trigger?.click()
   const items = () => {
-    const id = trigger.getAttribute("aria-controls")
-    const root = (id && document.getElementById(id)) || document.querySelector(".popup-list[data-open]")
-    return [...(root?.querySelectorAll<HTMLElement>(".item") ?? [])]
+    const list = document.getElementById(trigger?.getAttribute("aria-controls") ?? "")
+    return [...(list?.querySelectorAll<HTMLElement>(".item") ?? [])]
   }
-  const found = await until(() => items().find((el) => el.textContent?.trim() === optionText))
+  const found = () => items().find((el) => el.textContent?.trim().startsWith(option))
   check(
-    found,
-    `option "${optionText}" did not appear under ${label} (got ${items()
-      .map((e) => e.textContent)
-      .join(", ")})`,
+    await until(found),
+    `${label} offers ${option}, among ${items()
+      .map((el) => el.textContent)
+      .join(", ")}`,
   )
-  items()
-    .find((el) => el.textContent?.trim() === optionText)
-    ?.click()
+  found()?.click()
   await quiet()
 }
-const openSheet = async () => {
-  crumb()?.click()
-  return until(() => sheet()?.hasAttribute("data-open"))
+/** The next change asked of the open story, and that nothing else was written with it. */
+const asks = async (change: StoryChoicesDraft, how: () => unknown, what: string) => {
+  const [before, wrote] = [changes.length, writes.length]
+  await how()
+  await until(() => changes.length > before)
+  await quiet()
+  check(
+    JSON.stringify(changes.slice(before)) === JSON.stringify([change]),
+    `${what} asks for ${JSON.stringify(change)}: ${JSON.stringify(changes.slice(before))}`,
+  )
+  check(writes.slice(wrote).join() === "PATCH /stories/10", `${what} writes the story: ${writes.slice(wrote).join()}`)
+  check(sheet()?.hasAttribute("data-open"), `${what} leaves the sheet open`)
+}
+const acts = async (ref: string, action: string, ...args: unknown[]) => {
+  const res = await agent.act({ steps: [{ ref, action, args }] })
+  check(res.ok, `${ref} ${action}: ${res.error?.message}`)
+}
+const opened = async () => {
+  key()?.click()
+  const up = await until(() => sheet()?.hasAttribute("data-open"))
+  await quiet()
+  return up
 }
 const closed = () => until(() => !sheet())
-const backToReader = async () => {
-  registry.set(tabs, readerTabs())
-  await quiet()
-}
+const rail = () => [...(sheet()?.querySelectorAll<HTMLElement>(".sw-rail button") ?? [])]
+const lit = () => rail().filter((b) => b.getAttribute("aria-pressed") === "true" || b.hasAttribute("data-pressed"))
 
 const run = async () => {
   await quiet()
+  check(key(), "the reader has a key to the sheet")
+  check(key()?.getAttribute("aria-haspopup") === "dialog", "which says it opens a dialog")
+  if (!wide()) {
+    check(
+      key()?.getAttribute("aria-label") === t("play.open", { card: CARD_TITLE, story: STORY_TITLE }),
+      `the strip's names say what they open: ${key()?.getAttribute("aria-label")}`,
+    )
+    const [names, ...keys] = [".strip button.crumb", ".strip-start .icon", ".strip-end .icon"].map((at) =>
+      document.querySelector(at)?.getBoundingClientRect(),
+    )
+    check(
+      names && keys.every((k) => k && (k.right <= names.left || k.left >= names.right)),
+      "long names give way to the keys at either end",
+    )
+  }
 
-  // the strip: the names are the sheet's key, named for what it opens; Timeline stays, the Inspector is the sheet's
-  const key = crumb()
-  check(key, "the reader's strip has no names key")
-  const name = key?.getAttribute("aria-label") ?? ""
-  check(
-    name === t("play.open", { card: CARD_TITLE, story: STORY_TITLE }) && name !== `${CARD_TITLE} › ${STORY_TITLE}`,
-    `the names key says what it opens: ${name}`,
-  )
-  check(key?.getAttribute("aria-haspopup") === "dialog", "the names key advertises a dialog")
-  check(
-    !document.querySelector(`.strip button[aria-label="${t("side.inspector")}"]`),
-    "the phone strip holds no Inspector key",
-  )
-  check(document.querySelector(`.strip button[aria-label="${t("common.timeline")}"]`), "the strip keeps Timeline")
-
-  // the sheet: its head names card and story in full
-  check(await openSheet(), "the names key opens the play sheet")
-  await quiet()
-  const head = sheet()?.querySelector("h2")?.textContent ?? ""
-  check(head.includes(CARD_TITLE) && head.includes(STORY_TITLE), `the sheet's head carries both names: ${head}`)
+  check(await opened(), "the key opens the sheet")
+  const head = sheet()?.querySelector("h2, h3")?.textContent ?? ""
+  check(head.includes(CARD_TITLE) && head.includes(STORY_TITLE), `its head carries both names: ${head}`)
   // `closed` is no control: it lists what a folded section holds
   for (const e of agent.snapshot().filter((x) => !x.offPage && x.component !== "closed"))
     check(e.label, `${e.component} ${e.ref} has no name`)
+  check(!!named(t("play.allSettings")) === !wide(), "the settings are a way on from the phone alone")
 
-  // the narrator's model, through the agent bridge and by a click; the sheet stays
-  const model = t("play.model")
-  const hat = t("play.hat")
-  const viaAgent = await agent.act({ steps: [{ ref: model, action: "setValue", args: ["m-narrate"] }] })
-  await quiet()
-  check(viaAgent.ok, `the narrator's model through the agent bridge: ${viaAgent.error?.message}`)
-  const says = () => JSON.stringify(wrote())
+  // the narrator, here alone
+  const [model, hat] = [t("play.model"), t("play.hat")]
   check(
-    wrote()?.id === NARRATOR && narration()?.model?.model === "m-narrate" && kept(),
-    `叙事模型 writes narrate alone: ${says()}`,
+    parseFloat(getComputedStyle(menu(model)!).fontSize) < 16,
+    `its menus are set in the UI's size, not the prose's: ${getComputedStyle(menu(model)!).fontSize}`,
   )
-  await pick(model, "m-main")
-  check(narration()?.model?.model === "m-main", `a click on 叙事模型 writes it: ${says()}`)
-  check(sheet()?.hasAttribute("data-open"), "a pick leaves the sheet open")
-  await pick(hat, "Claude 续写")
-  check(
-    JSON.stringify(narration()?.hat) === '"hat-claude"' && narration()?.model?.model === "m-main" && kept(),
-    `叙事模板 writes the narration's template beside its model, and the polish keeps its own: ${says()}`,
+  check(says(model) === t("play.followHost") && says(hat) === t("play.followHost"), "a new story follows the role")
+  await asks({ narrator: { model: pairTo("m-narrate") } }, () => acts(model, "setValue", "m-narrate"), "a model")
+  await asks(
+    { narrator: { model: pairTo("m-narrate"), hat: HatId.make("hat-claude") } },
+    () => pick(hat, "Claude 续写"),
+    "a template, beside the model",
   )
+  await asks(
+    { narrator: { model: pairTo("m-narrate"), hat: null } },
+    () => pick(hat, t("settings.noHat")),
+    "no template at all",
+  )
+  check(says(hat) === t("settings.noHat"), `which is not following: ${says(hat)}`)
+  await asks({ narrator: { hat: null } }, () => pick(model, t("play.followHost")), "the role's model again")
+  await asks({ narrator: null }, () => pick(hat, t("play.followHost")), "and its template")
+  check(!host.puts.length, `the narrator role is never written: ${JSON.stringify(host.puts)}`)
 
-  const narrates = async (policy: StoryRow["policy"]) => {
-    storyRow = { ...storyRow, policy }
-    registry.set(stories, { current: storyRow.id, stories: [storyRow] })
-    await quiet()
-  }
-  await narrates({ narrate: false })
-  check(triggerOf(hat)?.disabled, "a story that narrates nothing disables the template before the card view refreshes")
-  check(
-    !triggerOf(model)?.disabled && triggerText(hat) === "Claude 续写",
-    "and keeps it, with the model still on offer",
-  )
-  await narrates(null)
-  check(!triggerOf(hat)?.disabled, "narration back on wakes the template")
-  await pick(hat, t("settings.noHat"))
-  check(narration()?.model?.model === "m-main" && !narration()?.hat && kept(), `无模板 takes it off: ${says()}`)
-
-  registry.set(agents, rolesHost().list())
+  registry.set(card, { ...viewOf(10), pipeline: { narrate: false } })
   await quiet()
-  check(triggerText(model) === t("settings.unset"), `with no model the menu says so: ${triggerText(model)}`)
-  registry.set(agents, host.list())
+  check(menu(hat)?.disabled && !menu(model)?.disabled, "a card that narrates nothing has no use for a template")
+  registry.set(card, viewOf(10))
   await quiet()
+  check(!menu(hat)?.disabled, "narration back on wakes it")
 
-  // a turn in flight: the menus and the persona are held, the rest is not
+  // a turn in flight keeps what it began with, so the next one may be chosen already
   registry.set(openStreams, 1)
   await quiet()
-  check(triggerOf(model)?.disabled, "running: the model menu is held")
-  check(triggerOf(hat)?.disabled, "running: the template menu is held")
-  check(personaRow()?.disabled, "running: the persona row is held")
-  check(rows()[1]?.disabled === false, "running: 写作 stays")
-  for (const k of [t("side.promptTree"), t("side.inspector"), t("play.allSettings")])
-    check(button(k)?.disabled === false, `running: ${k} stays`)
-  check(crumb()?.disabled === false, "running: the names key stays")
-  const held = agent.snapshot().find((e) => e.label === model)
-  check(
-    held?.disabled && held.actions.length === 0,
-    `running: the agent sees the model menu held: ${JSON.stringify(held)}`,
-  )
+  check(!sheet()?.querySelector(".play :disabled"), "a running turn holds none of the choices")
   registry.set(openStreams, 0)
   await quiet()
 
-  // the persona picker rises over the sheet; a pick returns to it
-  personaRow()?.click()
-  check(await until(() => picker()), "the persona row opens the picker")
-  await quiet()
-  check(sheet()?.hasAttribute("data-open"), "the sheet stays under the picker")
-  const option = [...document.querySelectorAll<HTMLElement>('.picker [data-slot="listbox-item"]')].find((el) =>
-    el.textContent?.includes("阿青"),
-  )
-  option?.click()
-  check(await until(() => !picker()), "a persona pick closes the picker")
-  await quiet()
-  check(sheet()?.hasAttribute("data-open"), "after a persona pick the sheet is still open")
-  check(requests.includes("PATCH /stories/10"), `the pick is written to the story: ${requests.join(", ")}`)
-  check(
-    document.querySelector(".play-row .val")?.textContent === "阿青",
-    `the persona row names the pick: ${document.querySelector(".play-row .val")?.textContent}`,
-  )
-
-  const optionNamed = (name: string) =>
+  // the persona: the card's own, one of the player's, or none
+  const persona = t("common.persona")
+  check(says(persona) === CARD_PERSONA, `the card's own persona is worn: ${says(persona)}`)
+  const option = (name: string) =>
     [...document.querySelectorAll<HTMLElement>('.picker [role="option"]')].find(
       (el) => el.querySelector(".name")?.textContent === name,
     )
-  for (const [previous, choice, label] of [
-    ["阿青", "不用人设", "不用人设"],
-    ["不用人设", "跟随默认人设", "灯塔守夜人"],
-  ]) {
-    personaRow()?.click()
-    check(await until(() => optionNamed(choice)), "the story offers " + choice)
-    check(
-      optionNamed("跟随默认人设")?.querySelector(".bio")?.textContent === "灯塔守夜人",
-      "the current card default appears before picking",
-    )
-    check(optionNamed(previous)?.getAttribute("aria-selected") === "true", "the story marks " + previous)
-    optionNamed(choice)!.click()
-    check(
-      await until(() => !picker() && personaRow()?.querySelector(".val")?.textContent === label),
-      "the story applies " + choice,
-    )
-  }
-  const activeView = registry.get(card)!
-  registry.update(personas, (p) => [...p, { id: PersonaId.make("persona-b"), name: "李四", text: "" }])
-  for (const [saved, currentDefault, selected] of [
-    [null, "persona-a", "不用人设"],
-    ["persona-a", "persona-b", "阿青"],
-  ] as const) {
-    registry.set(card, {
-      ...activeView,
-      cardPersonaLabel: undefined,
-      personaChoice: "follow",
-      persona: saved === null ? null : PersonaId.make(saved),
-      follows: currentDefault,
-    })
-    personaRow()?.click()
-    check(
-      await until(() => optionNamed(selected)?.getAttribute("aria-selected") === "true"),
-      "a stale snapshot marks " + selected,
-    )
-    check(
-      optionNamed("跟随默认人设")?.getAttribute("aria-selected") !== "true",
-      "a changed default requires a new pick",
-    )
-    check(
-      optionNamed("跟随默认人设")?.querySelector(".bio")?.textContent ===
-        (currentDefault === "persona-a" ? "阿青" : "李四"),
-      "follow previews the current default",
-    )
-    optionNamed("跟随默认人设")!.click()
+  const wear = async (name: string) => {
+    menu(persona)?.click()
+    check(await until(() => option(name)), `the picker offers ${name}`)
     await quiet()
+    check(sheet()?.hasAttribute("data-open"), "the sheet stays under the picker")
+    option(name)?.click()
+    check(await until(() => !picker()), `${name} closes the picker`)
   }
-  // a system back with the picker over the sheet closes the picker alone (back.ts), then the sheet; the sheet was
-  // opened by a touch, which a headless page never has (no entry is pushed before one)
+  await asks({ persona: { kind: "persona", id: people[0].id } }, () => wear("阿青"), "a persona")
+  check(says(persona) === "阿青", `the row names the pick: ${says(persona)}`)
+  await asks({ persona: { kind: "none" } }, () => wear(t("side.noPersona")), "no persona")
+  check(says(persona) === t("side.noPersona"), `and says there is none: ${says(persona)}`)
+  await asks({ persona: { kind: "card" } }, () => wear(CARD_PERSONA), "the card's own again")
+
+  // the palette is the pack's: one of a group, or none
+  check(rail().length === 2 && lit()[0]?.textContent === "近景", "the palette starts as the pack has it")
+  await asks({ palette: { perspective: "far" } }, () => rail()[1].click(), "another of the group")
+  check(lit().length === 1 && lit()[0].textContent === "远景", "which is the one lit")
+  await asks({ palette: { perspective: null } }, () => rail()[1].click(), "none of the group")
+  check(!lit().length, "which lights nothing")
+  const kept = rows
+  rows = rows.map((r) => (r.id === 10 ? { ...r, choices: { ...r.choices, palette: { perspective: "gone" } } } : r))
+  registry.set(stories, listing())
+  await quiet()
+  check(!lit().length, "a pick the pack has lost lights nothing")
+  check(sheet()?.querySelector(".play .tag.warn")?.textContent === t("settings.removed"), "and is told")
+  rows = kept
+  registry.set(stories, listing())
+  await quiet()
+
+  // the outputs: the card's and the pack's
+  await asks({ products: { "card:aside": "manual" } }, () => acts("旁白", "setValue", "manual"), "the card's output")
+  await asks({ products: { "harbour:letters": "off" } }, () => acts("来信", "setValue", "off"), "the pack's output")
+
+  // another pack brings its own palette and outputs, and leaves the card's as they were set
+  await asks({ pack: plain.id }, () => pick(t("settings.packs"), "白描"), "another pack")
+  check(!rail().length, "a pack without a palette shows none")
+  const labels = () => [...(sheet()?.querySelectorAll(".play-output > span") ?? [])].map((el) => el.textContent).join()
+  check(labels() === "旁白", `only the card's output is left: ${labels()}`)
+  check(choicesOf(10).products["card:aside"] === "manual", "as it was set")
+  await asks({ pack: null }, () => pick(t("settings.packs"), t("writing.noPack")), "no pack")
+  await asks({ pack: harbour.id }, () => pick(t("settings.packs"), "雾港笔法"), "the first pack again")
+  check(lit()[0]?.textContent === "近景", "on the palette it starts with")
+
+  // the other story of the card has its own
+  await asks({ palette: { perspective: "far" } }, () => rail()[1].click(), "a palette of this story's own")
+  registry.set(card, viewOf(11))
+  registry.set(tabs, readerTabs(11))
+  await quiet()
+  check(sheet()?.querySelector("h2, h3")?.textContent?.includes("第一夜"), "the sheet is the open story's")
+  check(lit().length === 1 && lit()[0].textContent === "近景", "the other story keeps its own palette")
+  check(
+    JSON.stringify(choicesOf(11)) === JSON.stringify(defaultStoryChoices(asset, harbour, null)),
+    "nothing it plays on was changed",
+  )
+  check(
+    writes.every((w) => w === "PATCH /stories/10"),
+    `nothing shared was written: ${writes.join(", ")}`,
+  )
+  registry.set(card, viewOf(10))
+  registry.set(tabs, readerTabs())
+  await quiet()
+
+  // a system back with the picker over the sheet closes the picker alone (back.ts), then the sheet
   const unmountBack = mountBack()
   touch()
   await quiet()
-  personaRow()?.click()
+  menu(persona)?.click()
   check(await until(() => picker()), "the picker opens again")
   check(
     await until(() => (history.state as { back?: number } | null)?.back === 2),
@@ -354,7 +363,7 @@ const run = async () => {
   history.back()
   check(await until(() => !picker()), "a back closes the picker")
   await quiet()
-  check(sheet()?.hasAttribute("data-open"), "a back with the picker open leaves the sheet open")
+  check(sheet()?.hasAttribute("data-open"), "and leaves the sheet open")
   history.back()
   check(await closed(), "a second back closes the sheet")
   await quiet()
@@ -362,37 +371,31 @@ const run = async () => {
   unmountBack()
 
   // every way to a page closes the sheet
-  const jumps: [what: string, press: () => void, landed: () => boolean][] = [
-    [t("side.writing"), () => rows()[1]?.click(), () => registry.get(page) === "writing"],
-    [t("side.promptTree"), () => button(t("side.promptTree"))?.click(), () => registry.get(page) === "prompt-tree"],
-    [
-      t("side.inspector"),
-      () => button(t("side.inspector"))?.click(),
-      () => JSON.stringify(registry.get(page)) === JSON.stringify({ inspect: 1 }),
-    ],
-    [t("play.allSettings"), () => button(t("play.allSettings"))?.click(), () => registry.get(page) === "settings"],
-    [
-      t("side.managePersonas"),
-      () => {
-        personaRow()?.click()
-        void until(() => picker()).then(() =>
-          [...document.querySelectorAll<HTMLButtonElement>(".sheet button")]
-            .find((b) => b.textContent?.trim() === t("side.managePersonas"))
-            ?.click(),
-        )
-      },
-      () => registry.get(page) === "settings" && !picker(),
-    ],
+  const at = () => JSON.stringify(registry.get(page))
+  const ways: [label: string, landed: string][] = [
+    [t("play.viewPrompt"), JSON.stringify("prompt-tree")],
+    [t("play.viewRecord"), JSON.stringify({ inspect: 1 })],
+    [t("writing.managePacks"), JSON.stringify("settings")],
+    ...(wide() ? [] : ([[t("play.allSettings"), JSON.stringify("settings")]] as [string, string][])),
   ]
-  for (const [what, press, landed] of jumps) {
-    check(await openSheet(), `the sheet opens again before ${what}`)
+  for (const [label, landed] of ways) {
+    check(await opened(), `the sheet opens again before ${label}`)
+    named(label)?.click()
+    check(await until(() => at() === landed), `${label} opens its page, not ${at()}`)
+    check(await closed(), `${label} closes the sheet`)
+    registry.set(tabs, readerTabs())
     await quiet()
-    press()
-    check(await until(landed), `${what} opens its page (${JSON.stringify(registry.get(page))})`)
-    check(await closed(), `${what} closes the sheet`)
-    await backToReader()
   }
-  check(activeOf(registry.get(tabs)).page === "reader", "back in the reader")
+  openPlaySheet()
+  await until(() => sheet()?.hasAttribute("data-open"))
+  menu(persona)?.click()
+  await until(() => picker())
+  await quiet()
+  ;[...document.querySelectorAll<HTMLButtonElement>("button")]
+    .find((b) => b.textContent?.trim() === t("side.managePersonas"))
+    ?.click()
+  check(await until(() => at() === JSON.stringify("settings")), `管理人设 opens the settings, not ${at()}`)
+  check(await until(() => !picker() && !sheet()), "and closes the picker and the sheet")
 }
 
-fixture.run(run, { endpoint: "/", snapshot: () => host.puts })
+fixture.run(run, { endpoint: "/", snapshot: () => changes })

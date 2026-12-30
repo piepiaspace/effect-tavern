@@ -1,23 +1,21 @@
 import { test } from "vite-plus/test"
-import { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, PackId } from "@effect-tavern/runtime/src/ids.ts"
 // Non-optimistic edits queue transformations, not documents computed before a preceding blur has saved.
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
-import { putLocalMetadata, putPack, stage } from "../src/wire.ts"
+import { putLocalMetadata, putPack } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
   name: "local",
   card: CardId.make("wuxia"),
-  names: { ally: "old" },
-  persona: null,
   tags: ["shelf"],
 }
 registry.set(locals, { wuxia: initial })
 const requests: {
-  body: Partial<Layer> & Pick<Local, "persona" | "tags">
+  body: Partial<Layer> & Pick<Local, "tags">
   reply: (response: Response) => void
 }[] = []
 let notify: (() => void) | undefined
@@ -36,7 +34,7 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   }) as typeof fetch
   let sent = requested()
   const tagged = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: ["shelf", "pinned"] }))
-  const mounted = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("nun") }))
+  const filed = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: [...(l.tags ?? []), "nun"] }))
   await sent
   assert.equal(requests.length, 1)
   assert.equal(registry.get(locals).wuxia, initial)
@@ -44,10 +42,10 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   requests[0].reply(Response.json({ ...initial, ...requests[0].body }))
   await tagged
   await sent
-  assert.deepEqual(requests[0].body, { persona: null, tags: ["shelf", "pinned"] })
-  assert.deepEqual(requests[1].body, { persona: "nun", tags: ["shelf", "pinned"] })
+  assert.deepEqual(requests[0].body, { tags: ["shelf", "pinned"] })
+  assert.deepEqual(requests[1].body, { tags: ["shelf", "pinned", "nun"] })
   requests[1].reply(Response.json({ ...initial, ...requests[0].body, ...requests[1].body }))
-  await mounted
+  await filed
   // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
   const saved = registry.get(locals).wuxia
   sent = requested()
@@ -55,17 +53,17 @@ test("A rejected write stays rejected, but does not block the next edit or enter
     putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: [] })),
     /offline/,
   )
-  const following = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("me") }))
+  const following = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: [...(l.tags ?? []), "me"] }))
   await sent
   sent = requested()
   requests[2].reply(Response.json({ message: "offline" }, { status: 500 }))
   await failed
   await sent
   assert.equal(registry.get(locals).wuxia, saved)
-  assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf", "pinned"] })
+  assert.deepEqual(requests[3].body, { tags: ["shelf", "pinned", "nun", "me"] })
   requests[3].reply(Response.json({ ...saved, ...requests[3].body }))
   await following
-  assert.equal(registry.get(locals).wuxia?.persona, "me")
+  assert.deepEqual(registry.get(locals).wuxia?.tags, ["shelf", "pinned", "nun", "me"])
   // putPack: the same chain over the `packs` atom (the body goes without its id; the list comes back)
   const pack: Layer = {
     id: PackId.make("p1"),
@@ -96,22 +94,4 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   requests[5].reply(Response.json([{ ...requests[5].body, id: "p1" }]))
   await packAt
   assert.equal(registry.get(packs)[0].entries![0].at, "tail")
-})
-
-test("A metadata write reports to the stage only when asked to", async () => {
-  globalThis.fetch = (async (_url: unknown, init: RequestInit) =>
-    Response.json({ ...registry.get(locals).wuxia, ...JSON.parse(init.body as string) })) as typeof fetch
-  const reported: unknown[] = []
-  const wrote = stage.wrote.bind(stage)
-  stage.wrote = <T>(write: Promise<T>) => (reported.push(write), write)
-  try {
-    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: ["read"] }))
-    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("me") }), { reports: false })
-    assert.equal(reported.length, 0)
-    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("you") }), { reports: true })
-    assert.equal(reported.length, 1)
-    assert.equal(registry.get(locals).wuxia?.persona, "you")
-  } finally {
-    stage.wrote = wrote
-  }
 })

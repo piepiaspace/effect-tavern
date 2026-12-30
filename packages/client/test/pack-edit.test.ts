@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
-// The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
+// The pack workbench's pure parts: the switch table against the sentences it compiles to, the
 // lexicon file format, prompt projection, and proper-noun holes over `Layer`.
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"

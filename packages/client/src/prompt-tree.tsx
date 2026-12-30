@@ -11,6 +11,8 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { NARRATOR } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
+import { draftOf } from "./play-choices.ts"
 import { Menu, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
 import { WindowTag } from "./budget-fields.tsx"
@@ -179,52 +181,34 @@ export const PromptTreePage = () => {
       ? stampOf(activeLog())
       : undefined
   })
+  // What the cut is played with: the story's own choices as last written, or, entered from play with no story, the
+  // card's draft.
+  const choices = createMemo(
+    () => {
+      const m = mem()
+      if (m.mode === "story" && m.storyId !== undefined) return lib()?.stories.find((s) => s.id === m.storyId)?.choices
+      return m.owner === "play" ? draftOf(m.cardId) : undefined
+    },
+    { equals: sameValue },
+  )
 
   // Narrow memo over request-affecting fields so selection / message-expand edits skip `buildPreviewRequest` and `JSON.stringify`.
   const requestInputs = createMemo(
     () => {
-      const m = mem()
-      return {
-        tab: tabId(),
-        owner: m.owner,
-        hatId: m.hatId,
-        cardId: m.cardId,
-        mode: m.mode,
-        storyId: m.storyId,
-        nodeId: m.nodeId,
-        greetingIndex: m.greetingIndex,
-        inputText: m.inputText,
-        inputNote: m.inputNote,
-        inputInvoke: m.inputInvoke,
-        live: liveLog(),
-        conn: stampOf(route()), // the narrate model, its hat and the recent transcript's ceiling
-        m,
-      }
+      const { selectedKey: _s, expandedMessages: _e, showOmitted: _o, showResources: _r, ...cut } = mem()
+      // `conn`: the narrate model, its hat and the recent transcript's ceiling
+      return { tab: tabId(), live: liveLog(), choices: choices(), conn: stampOf(route()), cut }
     },
-    {
-      equals: (a, b) =>
-        a.tab === b.tab &&
-        a.owner === b.owner &&
-        a.hatId === b.hatId &&
-        a.cardId === b.cardId &&
-        a.mode === b.mode &&
-        a.storyId === b.storyId &&
-        a.nodeId === b.nodeId &&
-        a.greetingIndex === b.greetingIndex &&
-        a.inputText === b.inputText &&
-        a.inputNote === b.inputNote &&
-        a.inputInvoke === b.inputInvoke &&
-        a.live === b.live &&
-        a.conn === b.conn,
-    },
+    { equals: sameValue },
   )
 
   // Fetch preview whenever the preview request parameters change.
   // Layout and selection edits leave the request key unchanged.
   const requestEntry = createMemo(
     () => {
-      const { tab, owner, hatId, cardId, mode, storyId, live, conn, m } = requestInputs()
-      const body = buildPreviewRequest(m)
+      const { tab, live, choices, conn, cut } = requestInputs()
+      const { owner, hatId, cardId, mode, storyId } = cut
+      const body = buildPreviewRequest(cut, choices)
       // Keep the outline mounted across edits within the same tab, owner, template, card, mode, and story
       // (including branch node, greeting and input). Switching any of those clears the outline so
       // unrelated or author-only data never lingers.
@@ -236,7 +220,7 @@ export const PromptTreePage = () => {
         mode,
         story: storyId,
       })
-      return { body, context, key: JSON.stringify([context, body, live, conn]) }
+      return { body, context, key: JSON.stringify([context, body, live, choices, conn]) }
     },
     { equals: (a, b) => a.key === b.key },
   )
@@ -399,7 +383,7 @@ export const PromptTreePage = () => {
     const m = mem()
     switch (dest.target.kind) {
       case "workshop":
-        void openPreviewEditor(dest.target.cardId, "manuscript", dest.target.tab, dest.target.itemId)
+        void openPreviewEditor(dest.target.cardId, dest.target.tab, dest.target.itemId)
         break
       case "pack":
         openSettings("packs", dest.target.packId, dest.target.location)

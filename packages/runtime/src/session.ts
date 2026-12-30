@@ -335,8 +335,9 @@ export const makeSession = ({
   )
   const { note, setNote, forgetNote } = notesFor(now, chain, contextPort)
   return {
-    /** The story's one write: a command (session-command.ts), its stream (perform.ts). Freezes its Run config once at entry. */
-    perform: performer({ now: openRun, story, act, setNote, forgetNote }),
+    /** The story's one write: a command (session-command.ts), its stream (perform.ts). One that may reach a model
+     *  freezes its Run config once at entry. */
+    perform: performer({ now, openRun, story, act, setNote, forgetNote }),
     note,
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** Resource snapshots currently resident on the path at `nodeId` (permanent and in-window deliveries). */

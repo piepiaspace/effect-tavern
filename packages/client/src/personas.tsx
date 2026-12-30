@@ -1,12 +1,12 @@
 // The settings page's 玩家人设 section: the personas a player writes as, each with the name and text sent for them.
 import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, Avatar, blurField, Manuscript, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus, Star, StarFill, Trash } from "./icons.tsx"
-import { cards, cardTitle, locals, personas } from "./library.ts"
+import { personas } from "./library.ts"
 import { pendingTable } from "./pending.ts"
 import { personaDisplayName } from "./stories.ts"
 import { notify } from "./toast.tsx"
@@ -19,17 +19,7 @@ const deleteFail = () => notify.error(t("common.deleteFailed"))
 
 export const Personas = (props: Pane) => {
   const people = read(personas)
-  const allLocals = read(locals)
-  const known = read(cards)
   const persona = () => people().find((p) => p.id === props.picked) ?? people()[0]
-  /** Local.persona read backwards: each persona's cards by title (the id when the card is not listed). */
-  const picks = createMemo(() => {
-    const by = new Map<string, string[]>()
-    for (const [c, l] of Object.entries(allLocals()))
-      if (l.persona) by.set(l.persona, [...(by.get(l.persona) ?? []), cardTitle(known().find((x) => x.id === c) ?? c)])
-    return by
-  })
-  const onCards = (id: string) => picks().get(id) ?? []
   let nameInput: HTMLInputElement | undefined
   let nameEdit = 0
   const [nameFailure, setNameFailure] = createSignal<string | null>(null)
@@ -94,7 +84,6 @@ export const Personas = (props: Pane) => {
               >
                 <Avatar name={x().name} />
                 <span class="p-name">{personaDisplayName(x())}</span>
-                <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
                 <Show when={isDefault(x())}>
                   <StarFill class="p-mark" aria-label={t("settings.defaultPersona")} />
                 </Show>

@@ -20,7 +20,6 @@ import { render } from "@solidjs/web"
 import { For } from "solid-js"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App } from "../src/App.tsx"
 import { chunks } from "../src/page-chunks.ts"
 import { openManager, openPicker } from "../src/dialogs.tsx"
@@ -36,7 +35,7 @@ import { page, tabs } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, rolesOn, running, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, rolesOn, running, servedCard, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -61,26 +60,14 @@ const storyRow: StoryRow = makeStoryRow({
   updated: Date.now(),
   turns: 2,
 })
-const { meta, ...view } = cardView(
-  {
-    id: CardId.make(CARD),
-    title: "测试卡",
-    summary: "卡片的简介，长按可以复制。",
-    fiction: [],
-    greetings: [],
-    lore: [],
-    guard: [],
-  },
-  {},
-)
-const viewOf = () => ({
-  ...meta,
-  ...view,
-  origin: { via: "file" },
-  local: { id: "local", name: CARD, card: CARD },
-  pack: null,
-  persona: null,
-  follows: null,
+const view = servedCard({
+  id: CardId.make(CARD),
+  title: "测试卡",
+  summary: "卡片的简介，长按可以复制。",
+  fiction: [],
+  greetings: [],
+  lore: [],
+  guard: [],
 })
 const fence = "```\n" + "一行很长的代码 ".repeat(40) + "\n```"
 const turns = [
@@ -100,9 +87,9 @@ const detail = {
   theaters: {},
 }
 registry.set(providers, [provider])
-registry.set(cards, [{ ...meta, origin: { via: "file" } }])
+registry.set(cards, [view])
 registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
-registry.set(card, viewOf() as never)
+registry.set(card, view)
 registry.set(log, L.of(nodes) as never)
 registry.set(
   agents,
@@ -117,7 +104,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
-  if (method === "GET" && path === "/card") return Response.json(viewOf())
+  if (method === "GET" && path === "/card") return Response.json(view)
   if (method === "GET" && path === "/agents") return Response.json(registry.get(agents))
   if (method === "GET" && path === "/providers") return Response.json([provider])
   if (method === "GET" && path === "/nodes") return Response.json(nodes)

@@ -1,7 +1,7 @@
 import { scrubPlayPreview } from "../src/play-preview.ts"
 import { test } from "vite-plus/test"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
-import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, NodeId, PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { close } from "../src/pages.ts"
 import { previewNarrate, type PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
@@ -80,6 +80,15 @@ test("A sample card the author applies makes the card facet on the same hat, and
   assert.deepEqual(resumed.inputInvoke, [tiger])
   assert.equal(resumed.inputText, "Look at the sea")
   assert.equal(resumed.selectedKey, "msg:0:span:1")
+})
+
+test("the card facet is cut on the choices drafted for its next story", () => {
+  const choices = { pack: PackId.make("harbour"), palette: { perspective: "far" } }
+  assert.deepEqual(buildPreviewRequest(defaultMemory("play", CardId.make("life-of-pi")), choices), {
+    facet: "card",
+    cardId: "life-of-pi",
+    choices,
+  })
 })
 
 test("with a story picked the sample is cut at the story's node, the template still worn", () => {
@@ -268,7 +277,7 @@ test("Play opens on the story it names, at its head unless a node is named", () 
   // Play opens on the story it names, at its head unless a node is named; its memory is the same card and story's alone
   registry.set(tabs, {
     active: 10,
-    list: [{ ...activeOf(registry.get(tabs)), page: "writing", under: ["reader"], story: StoryId.make(7) }],
+    list: [{ ...activeOf(registry.get(tabs)), page: "timeline", under: ["reader"], story: StoryId.make(7) }],
   })
   registry.set(stories, {
     current: StoryId.make(7),
@@ -294,7 +303,7 @@ test("the Timeline names an older node; the side panel afterwards opens on the h
   })
 })
 
-test("Writing previews the open story's head by naming no node", () => {
+test("Play previews the open story's head by naming no node", () => {
   previewFromPlay({ nodeId: NodeId.make(3) })
   previewFromPlay({ cardId: CardId.make("life-of-pi") })
   assert.equal(getPromptTreeMemory(10)!.nodeId, undefined)

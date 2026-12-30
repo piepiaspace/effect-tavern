@@ -1057,14 +1057,6 @@ details.group {
   line-height: 1;
   color: var(--ink-3);
 }
-.edit-product {
-  text-align: start;
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-}
 
 /* Desktop 3-card canvas under .shell-top */
 .settings[data-layout="single"] .detail-header {
@@ -1430,5 +1422,89 @@ details.group {
   }
   .settings .icon.boxed:hover:not(:disabled) {
     box-shadow: inset 0 0 0 1px var(--field-line-hover);
+  }
+}
+
+/* The pack editor (packs.tsx) and what a pack is picked from (pack-transfer.tsx) */
+.wmount {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  background: var(--surface-2);
+}
+.wmount-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.wmount-label {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--ink-3);
+  margin-right: var(--space-1);
+}
+.wpanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.mpair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-3);
+}
+
+.writing-picks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.writing-pick {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-lg);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-half) var(--space-3);
+  text-align: start;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--text-body);
+  font-weight: 500;
+  cursor: default;
+  outline: none;
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+  &[data-highlighted] {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+  &:active {
+    background: var(--alpha-2);
+  }
+  &[aria-selected="true"] {
+    background: var(--alpha-1);
+    color: var(--ink);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .writing-pick:hover {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+  .writing-pick[aria-selected="true"]:hover {
+    background: var(--alpha-2);
   }
 }

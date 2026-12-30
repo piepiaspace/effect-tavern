@@ -8,6 +8,8 @@ import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
 import type { Local, StoryChoices, shown } from "./layer.ts"
 export type { PersonaChoice, ProductRunMode, StoryChoices, StoryChoicesDraft, StoryNarratorChoice } from "./layer.ts"
+import type { Names } from "./names.ts"
+import type { Theater } from "./theater.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
@@ -61,10 +63,10 @@ export interface CardView {
   origin: Origin
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
-  pipeline?: PipelinePolicy // card + active knots before a story override, for the story policy controls
+  pipeline?: PipelinePolicy // the card's own with the active knots over it
   /** A story's view: the plan a player's line at its head would run now, resolved once on the server (session.ts
-   *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives
-   *  nothing. Absent on a card's view with no story. */
+   *  `plan`) over the knots active there, the card and the default; a client shows it and derives nothing. Absent on a
+   *  card's view with no story. */
   plan?: StandingPlan
   /** A story's view: the recent transcript's window at its head (budget.ts `WindowView`), its budget and its cut, the
    *  one a line there is narrated over. Read again with the plan; absent on a card's view with no story. */
@@ -91,6 +93,12 @@ export interface CardView {
   choices: StoryChoices
   pack: PackId | null
   persona: PersonaId | null
+  /** What the card alone brings to a story's choices, whatever they are: the names it binds, its persona's `user` among
+   *  them, and its outputs. What other choices come to is read off it with no request (layer.ts `theatersInPlay`). */
+  own: {
+    names: Names
+    theaters: readonly Pick<Theater, "id" | "label" | "surface" | "on" | "trigger">[]
+  }
   cardPersonaLabel?: string // the card default's name or opening sentence, including when another persona is picked
   /** Effective narrator model and hat for this view (`choices.narrator` over host `builtin:narrator.narrate`). */
   narrator?: { readonly model?: Pair; readonly hat?: HatId }

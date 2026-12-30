@@ -68,7 +68,7 @@ test("the page stack: `stepsOf` is the number of closes that reach the bottom", 
     [2, { chat: null, story: null, card: CardId.make("c1"), page: "settings", under: ["home", "card"] }],
     // nothing under and no story, or one gone from the library: home is what every page is over
     [1, { chat: null, story: null, card: CardId.make("c1"), page: "card", under: [] }],
-    [2, { chat: null, story: null, card: CardId.make("c1"), page: "writing", under: ["card"] }],
+    [2, { chat: null, story: null, card: CardId.make("c1"), page: "timeline", under: ["card"] }],
     [1, { chat: null, story: StoryId.make(9), card: CardId.make("c1"), page: "timeline", under: [] }],
     [1, { chat: "draft", story: null, card: null, page: "workshop", under: [] }],
   ]

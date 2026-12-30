@@ -1,5 +1,4 @@
-// What the pack editor (packs.tsx) and the Writing page (writing.tsx) share: keyboard blur helpers and the Save type.
-// Kept lean so the lazily loaded Writing page does not carry the rest of the pack editor.
+// What the pack editor (packs.tsx) and the workshop share: keyboard blur helpers and the Save type.
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 
 export type Save = (edit: (p: Layer) => Layer) => Promise<void>

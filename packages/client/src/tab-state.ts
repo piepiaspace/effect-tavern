@@ -7,7 +7,7 @@ import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { type ChatDraft, emptyChatDraft, isEmptyDraft } from "./prompt-draft.ts"
 
-/** The page over the reader: none, the card page, the Timeline, the settings, the Writing page (writing.tsx) or the
+/** The page over the reader: none, the card page, the Timeline, the settings or the
  *  Inspect page on one node. The reader stays mounted under it, so a turn in flight keeps streaming. "home" is no page
  *  over a story: the bottom of a home tab's stack (`isHome`), where a fresh start and "+" land (pages.ts, tabs.ts).
  *  "settings" is an install-wide layer over the canvas (App.tsx, settings.css), with its own three-column skeleton and
@@ -24,7 +24,6 @@ export type Page =
   | "manuscript"
   | "timeline"
   | "settings"
-  | "writing"
   | "status"
   | "prompt-tree"
   | { inspect: NodeId }

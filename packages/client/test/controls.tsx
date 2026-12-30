@@ -108,7 +108,7 @@ import { AttachmentsKey } from "../src/session-attachments.tsx"
 import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
-import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeCardView, makeChoices, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { DEFAULT_FROZEN_PLAN } from "@effect-tavern/runtime/src/plan.ts"
 const plan = { ...DEFAULT_FROZEN_PLAN, polish: "off", record: "agent" } as const
 import { createBrowserFixture } from "./fixture-runner.ts"
@@ -670,7 +670,7 @@ const run = async () => {
   const prevTabs = registry.get(tabs)
   registry.set(tabs, {
     active: 1,
-    list: [{ chat: null, id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
+    list: [{ chat: null, id: 1, story: StoryId.make(1), card: CardId.make("fixture"), page: "reader", under: [] }],
   })
   registry.set(personas, [{ id: "persona-a", name: "阿青", text: "" }] as never)
   openPicker()
@@ -1281,7 +1281,7 @@ const run = async () => {
         initial: { clue: 0 },
       },
     },
-    { local: localRow },
+    {},
   )
   registry.set(cards, [{ ...meta, origin: { via: "file" } }])
   registry.set(locals, { fixture: localRow })
@@ -1293,8 +1293,8 @@ const run = async () => {
     origin: { via: "file" },
     pack: null,
     persona: null,
-    personaChoice: "follow" as const,
-    follows: null,
+    choices: makeChoices(),
+    own: { names: {}, theaters: [] },
   })
   flush()
   const host = Object.assign(document.createElement("div"), {

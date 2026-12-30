@@ -20,7 +20,8 @@ import {
   type PortraitSlot,
 } from "@effect-tavern/runtime/src/media.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { compiledOf, condScope } from "./card-state.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
@@ -262,6 +263,16 @@ const safeHolds = (cond: Cond, state: State, events: readonly string[] | undefin
   } catch {
     return false
   }
+}
+
+/** What a catalog is called: by the portrait or the picture that draws from it, else its id. */
+export const catalogTitle = (c: Pick<CardView, "media" | "layer">, catalogId: string): string => {
+  const slot = c.media?.portraits?.find((s) => s.catalog === catalogId && s.label)
+  if (slot?.label) return slot.label
+  const pictures = new Set(c.media?.illustrations?.map((b) => b.theater))
+  return (
+    c.layer.theaters.find((p) => pictures.has(p.id) && p.label && catalogOfTheater(p) === catalogId)?.label ?? catalogId
+  )
 }
 
 const emptyGallery: ResolvedGallery = {

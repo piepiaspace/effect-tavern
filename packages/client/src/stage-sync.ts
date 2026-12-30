@@ -1,8 +1,8 @@
 import type { Page } from "./tab-state.ts"
 // When the active stage's card view and timeline are read again after an asset write (a pack, a card, a persona, a
 // player's row, a story's pick): the one place that decides it, by what the page on top draws. A covered workbench
-// (Tier 0) reads nothing and owes the card; the card page and the writing page (Tier 1) read the card once the writes
-// on their way have all landed and owe the timeline when its key moved; the reader's own pages (Tier 2) read the card,
+// (Tier 0) reads nothing and owes the card; the card page (Tier 1) reads the card once the writes
+// on their way have all landed and owes the timeline when its key moved; the reader's own pages (Tier 2) read the card,
 // then the nodes when the key moved or were owed. A page or tab moving onto Tier 1/2 makes up what is owed (`reveal`).
 // Whether the timeline moved is the server's word (`CardView.timelineKey`, compared with `!==` and nothing else). Every
 // read of the card or the nodes, whoever sends it, settles what it covers (`cardRead`, `nodesRead`), so a navigation's
@@ -22,7 +22,6 @@ export const PAGE_TIER: Record<PageKind, StageTier> = {
   manuscript: 0,
   "prompt-tree": 0, // sends its own POST /preview once writesLanded()
   card: 1,
-  writing: 1,
   reader: 2,
   timeline: 2,
   status: 2,

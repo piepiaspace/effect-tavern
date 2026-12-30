@@ -1,14 +1,4 @@
-/* Card new-story page (.manifest) + safe-area sticky cap for .wpage. */
-.wpage::before {
-  content: "";
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  flex: none;
-  height: var(--safe-top);
-  margin-bottom: calc(-1 * var(--safe-top));
-  background: var(--surface-1);
-}
+/* Card new-story page (.manifest). */
 .cardsheet {
   flex: 1;
   min-height: 0;

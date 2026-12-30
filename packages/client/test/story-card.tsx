@@ -1,28 +1,28 @@
 import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The reader under the Writing page and a shelf card's page (card-view.ts `storyCard`), in a real browser (test/ui.ts), over
-// the whole App on a stand-in server with a story of 50 turns. From the Writing page a theater output, a composer
-// output and a palette switch are flipped, each written and the card read again; then another card's page is opened
-// over the story, which puts that card in `card`. Output writes may update action menus for the head and view-consumed
-// products, while prose, theaters and record sheets stay untouched. Opening another card leaves the covered reader
+// The reader under the play drawer and a shelf card's page (card-view.ts `storyCard`), in a real browser (test/ui.ts), over
+// the whole App on a stand-in server with a story of 50 turns. In the drawer a composer output and a palette pick are
+// changed, each written to the story and the card read again; then another card's page is opened over the story, which
+// puts that card in `card`. An output's change may update action menus for the head and view-consumed products, while
+// prose, theaters and record sheets stay untouched. Opening another card leaves the covered reader
 // entirely unchanged. A write the reader does draw (the turn a demand failed on) is the counter's own check.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { OBSERVE } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import type { Local } from "@effect-tavern/runtime/src/layer.ts"
+import { changeChoices, defaultStoryChoices, type StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App } from "../src/App.tsx"
-import { pageCode, showCard } from "../src/pages.ts"
+import { open as openPage, pageCode, showCard } from "../src/pages.ts"
 import { reading } from "../src/reading.ts"
 import { card, storyCard } from "../src/card-view.ts"
 import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
 import { demanded, log } from "../src/turn-state.ts"
 import { page, tabs } from "../src/tab-state.ts"
 import { registry } from "../src/atom.ts"
+import { t } from "../src/i18n.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow, timelineNode } from "./fixtures.ts"
+import { makeStoryRow, servedCard, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -32,7 +32,7 @@ const agent = createAgent({ allow: () => true })
 
 const FERRY = CardId.make("ferry")
 const OTHER = CardId.make("other")
-let asset: Card = {
+const asset: Card = {
   id: FERRY,
   title: "渡口",
   fiction: [],
@@ -63,7 +63,7 @@ const otherAsset: Card = {
   lore: [],
   theaters: [{ id: ProductId.make("notes"), text: "Other notes." }],
 }
-let pack: Pack = {
+const pack: Pack = {
   id: PackId.make("starter"),
   name: "起手",
   entries: [
@@ -71,29 +71,18 @@ let pack: Pack = {
     { id: "quick", title: "Quick", text: "Second.", tag: "perspective", enabled: false, activation: "always" },
   ],
 }
-const local: Local = { id: "local", card: FERRY, name: "渡口" }
-const story: StoryRow = makeStoryRow({
+let story: StoryRow = makeStoryRow({
   id: StoryId.make(10),
   card: FERRY,
   title: "第一夜",
   pack: pack.id,
+  choices: defaultStoryChoices(asset, pack, null),
   updated: 0,
   turns: 50,
 })
-const viewOf = (c: Card, withPack: boolean) => {
-  const { meta, ...projection } = cardView(c, withPack ? { pack, local } : {})
-  return {
-    ...meta,
-    ...projection,
-    pack: withPack ? pack.id : null,
-    local: withPack ? local : { id: "local", card: c.id, name: c.title },
-    origin: { via: "file" as const },
-    persona: null,
-    personaChoice: "none" as const,
-    follows: null,
-  }
-}
-const shelf = () => [viewOf(asset, true), viewOf(otherAsset, false)]
+/** The story's card under its own choices, as `GET /card` answers. */
+const played = () => servedCard(asset, { pack, choices: story.choices, persisted: true })
+const shelf = () => [servedCard(asset, { pack }), servedCard(otherAsset)]
 const listing = () => ({ current: story.id, stories: [story] })
 // fifty turns, each with a 小剧场 answer and a ledger to open; the last offers lines above the input box
 const nodes = Array.from({ length: 50 }, (_, i) => ({
@@ -105,46 +94,35 @@ const timeline = { nodes, head: NodeId.make(50) }
 
 registry.set(stories, listing())
 registry.set(cards, shelf())
-registry.set(locals, { ferry: local })
+registry.set(locals, {})
 registry.set(packs, [pack])
-registry.set(card, viewOf(asset, true) as never)
+registry.set(card, played())
 registry.set(log, L.of(timeline) as never)
 registry.set(tabs, {
-  list: [{ chat: null, id: 1, story: story.id, card: FERRY, page: "writing", under: [] }],
+  list: [{ chat: null, id: 1, story: story.id, card: FERRY, page: "reader", under: [] }],
   active: 1,
 })
 
 const requests: string[] = []
+const changes: StoryChoicesDraft[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
   requests.push(`${method} ${path}`)
-  if (method === "PUT" && path === "/cards/ferry/toggle") {
-    asset = { ...asset, theaters: asset.theaters!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
-    return Response.json({ ok: true, card: viewOf(asset, true) })
+  if (method === "PATCH" && path === "/stories/10") {
+    const change = body as StoryChoicesDraft
+    changes.push(change)
+    story = { ...story, choices: changeChoices(story.choices, change, asset, pack) }
+    return Response.json({ story })
   }
-  if (method === "PUT" && path === "/packs/starter/toggle") {
-    const tag = pack.entries?.find((e) => e.id === body.id)?.tag
-    pack = {
-      ...pack,
-      entries: pack.entries?.map((e) =>
-        e.id === body.id
-          ? { ...e, enabled: body.enabled }
-          : body.enabled && e.tag === tag
-            ? { ...e, enabled: false }
-            : e,
-      ),
-    }
-    return Response.json({ ok: true, pack })
-  }
-  if (path === "/card") return Response.json(viewOf(asset, true))
-  if (path === "/cards/ferry") return Response.json(viewOf(asset, true))
-  if (path === "/cards/other") return Response.json(viewOf(otherAsset, false))
+  if (path === "/card") return Response.json(played())
+  if (path === "/cards/ferry") return Response.json(servedCard(asset, { pack }))
+  if (path === "/cards/other") return Response.json(servedCard(otherAsset))
   if (path === "/cards") return Response.json(shelf())
   if (path === "/packs") return Response.json([pack])
-  if (path === "/locals") return Response.json({ ferry: local })
+  if (path === "/locals") return Response.json({})
   if (path.startsWith("/stories")) return Response.json(listing())
   if (path === "/nodes") return Response.json(timeline)
   if (path === "/turn") return new Response(null, { status: 204 })
@@ -175,12 +153,6 @@ const checkOnlyDemandMenusRerun = (why: string, row = 1) => {
 }
 const clearReruns = () => reruns.clear()
 
-const output = (name: string) => {
-  const row = [...document.querySelectorAll(".wprod-row")].find(
-    (n) => n.querySelector(".wprod-title")?.textContent === name,
-  )
-  return row?.querySelector("[role=switch]")?.getAttribute("aria-label") ?? undefined
-}
 const act = async (ref: string | undefined, action: string, ...args: unknown[]) => {
   if (!ref) return void failures.push(`no control for ${action}`)
   const res = await agent.act({ steps: [{ ref, action, args }] })
@@ -194,16 +166,14 @@ const run = async () => {
   render(() => <App />, document.getElementById("root")!)
   // the story read in as a start reads it (boot): open, its nodes, its card, its turn
   await reading.activate(story.id)
-  await until(
-    () => document.querySelector(".wpage") && document.querySelectorAll(".panel main > section").length === 50,
-  )
+  await until(() => document.querySelectorAll(".panel main > section").length === 50)
   await quiet()
-  check(
-    registry.get(page) === "writing",
-    `the fixture starts on the Writing page: ${JSON.stringify(registry.get(page))}`,
-  )
-  check(document.querySelectorAll(".panel main > section").length === 50, "the reader under it holds 50 turns")
+  check(document.querySelectorAll(".panel main > section").length === 50, "the reader holds 50 turns")
   check(document.querySelectorAll(".panel .product.theater").length === 50, "each turn draws its 小剧场")
+
+  document.querySelector<HTMLElement>(`.stage-keys button[aria-label="${t("side.writing")}"]`)?.click()
+  check(await until(() => document.querySelector(".side-drawer .play")), "the reader's key opens the play drawer")
+  await quiet()
 
   const stop = OBSERVE!.records.subscribe("rerun", (event, live) => {
     const path = labels(live)
@@ -212,28 +182,42 @@ const run = async () => {
     if (hit) reruns.set(hit, [...(reruns.get(hit) ?? []), `${event.nodeName} in ${path.join(" ")}`])
   })
   try {
-    // a composer output switched off
+    // a composer output turned off
     const offered = () => [...document.querySelectorAll<HTMLElement>(".panel .option")].map((o) => o.innerText)
     check(offered().length === 2, `the head offers its lines: ${offered().join()}`)
     const cardReads = () => requests.filter((r) => r === "GET /card").length
+    const begun = requests.length
     let reads = cardReads()
-    await act(output("下一句"), "setChecked", false)
-    await until(() => storyProduct("hints")?.on === false)
-    check(storyProduct("hints")?.on === false && cardReads() > reads, "the composer switch is written and read back")
+    await act("下一句", "setValue", "off")
+    await until(() => storyProduct("hints")?.mode === "off")
+    check(storyProduct("hints")?.mode === "off" && cardReads() > reads, "the composer output is off and read back")
+    check(
+      JSON.stringify(changes) === JSON.stringify([{ products: { "card:hints": "off" } }]),
+      `as this story's choice: ${JSON.stringify(changes)}`,
+    )
     check(!offered().length, `and its lines are offered no more: ${offered().join()}`)
-    checkOnlyDemandMenusRerun("the composer switch", 5)
+    checkOnlyDemandMenusRerun("the composer output", 5)
     clearReruns()
 
-    // a palette switch: the other wording of the group
+    // a palette pick: the other wording of the group
     reads = cardReads()
     const pill = [...document.querySelectorAll<HTMLElement>(".sw-rail button")].find((b) => b.textContent === "Quick")
     await act(pill?.getAttribute("aria-label") ?? undefined, "setPressed", true)
     await until(() => cardReads() > reads)
     await quiet()
-    check(pack.entries?.find((e) => e.id === "quick")?.enabled === true, "the palette switch is written")
+    check(story.choices.palette.perspective === "quick", "the palette pick is written to the story")
     check(cardReads() > reads, "and the card read back")
-    check(total() === 0, `the palette switch leaves the reader untouched: ${counted()}`)
+    check(
+      requests.slice(begun).every((r) => r.startsWith("GET ") || r === "PATCH /stories/10"),
+      `nothing shared is written: ${requests.slice(begun).join(", ")}`,
+    )
+    check(total() === 0, `the palette pick leaves the reader untouched: ${counted()}`)
 
+    // a page over the reader puts its own keys away, which is no doing of the card's: covered first, then counted
+    openPage("timeline")
+    await until(() => registry.get(page) === "timeline")
+    await quiet()
+    clearReruns()
     // another shelf card's page over the story: `card` is that card, the reader keeps its own
     await showCard(OTHER)
     await until(() => registry.get(page) === "card" && registry.get(card)?.id === OTHER)

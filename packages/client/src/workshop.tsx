@@ -449,7 +449,6 @@ export const ManuscriptPage = () => {
                 </div>
                 <PolicyRows
                   label={t("policy.title")}
-                  scope="card"
                   policy={manuscript().pipeline}
                   onPick={(pipeline) => write((m) => ({ ...m, pipeline }))}
                 />

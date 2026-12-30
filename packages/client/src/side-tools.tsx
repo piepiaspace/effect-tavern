@@ -1,18 +1,21 @@
-// The workspace's four tiles (side.tsx), two by two: who the player is, the writing in force, the prompt tree of the
-// card's story, and the workshop with the card on its desk.
+// The workspace's four tiles (side.tsx), two by two: who the player is and the writing pack in force, each a way to
+// where it is chosen (dialogs.tsx, play-sheet.tsx), the prompt tree of what is played, and the workshop with the card on
+// its desk.
 import type { JSX } from "@solidjs/web"
 import type { CardRow } from "@effect-tavern/runtime/src/library.ts"
-import { createMemo, latest } from "solid-js"
+import { latest } from "solid-js"
 import { read } from "./bridge.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { openPicker } from "./dialogs.tsx"
 import { t } from "./i18n.ts"
 import { Stack, User, Workshop, Write } from "./icons.tsx"
-import { packs, personas, stories } from "./library.ts"
-import { writingLine } from "./pack.ts"
-import { editCard, open } from "./pages.ts"
-import { openPromptTree } from "./prompt-tree-state.ts"
-import { canPickPersona, personaLine } from "./stories.ts"
+import { personas } from "./library.ts"
+import { packLine } from "./pack.ts"
+import { editCard } from "./pages.ts"
+import { play as playAtom } from "./play-choices.ts"
+import { openPlaySheet } from "./play-sheet.tsx"
+import { previewFromPlay } from "./prompt-tree-state.ts"
+import { personaLine } from "./stories.ts"
 import { focusCard, page } from "./tab-state.ts"
 import { pickPage } from "./workspace-pages.ts"
 
@@ -23,6 +26,8 @@ const Tool = (props: {
   value: string
   disabled: boolean
   current?: boolean
+  /** It opens a sheet over the page, not a page. */
+  popup?: boolean
   onClick: () => void
 }) => (
   <button
@@ -30,6 +35,7 @@ const Tool = (props: {
     class="tile row"
     disabled={props.disabled}
     aria-current={props.current ? "page" : undefined}
+    aria-haspopup={props.popup ? "dialog" : undefined}
     onClick={() => props.onClick()}
   >
     <span class="lbl">
@@ -50,50 +56,38 @@ export const WorkspaceTools = (props: {
 }) => {
   const at = read(focusCard)
   const pg = read(page)
-  const lib = read(stories)
-  // the story the prompt tree previews from here: the open one when it is this card's, else the card's first
-  const playStory = () => {
-    const own = (lib()?.stories ?? []).filter((s) => s.card === at())
-    return (own.find((s) => s.id === lib()?.current) ?? own[0])?.id
-  }
-  // who the player is here (the open story's persona, else the card's default), and the writing in force: a change
-  // rewrites the cached prefix, no new story
+  const play = read(playAtom)
   const view = read(cardAtom)
   const people = read(personas)
-  const allPacks = read(packs)
-  const writing = createMemo(() => writingLine(view()?.pack, allPacks()))
-  const toPromptTree = () => {
-    const cardId = at()
-    if (cardId) openPromptTree({ owner: "play", cardId, storyId: playStory() })
-  }
-  const toWorkshop = () => {
+  const toPage = (kind: "prompt-tree" | "manuscript", go: (id: NonNullable<ReturnType<typeof at>>) => unknown) => {
     const id = at()
-    if (id !== null) void props.leaveFor(() => pickPage("manuscript", () => editCard(id)))
+    if (id !== null) void props.leaveFor(() => pickPage(kind, () => go(id)))
   }
   return (
     <div class="workspace-tools">
       <Tool
         icon={<User aria-hidden="true" />}
         label={t("common.persona")}
-        value={personaLine(people(), view(), at())}
-        disabled={!canPickPersona(view(), at())}
+        value={personaLine(people(), play()?.choices.persona, view()?.cardPersonaLabel)}
+        disabled={!play()}
+        popup
         onClick={() => props.openSheet(openPicker)}
       />
       <Tool
         icon={<Write aria-hidden="true" />}
         label={t("side.writing")}
-        value={writing()}
-        disabled={at() === null}
-        current={latest(pg) === "writing"}
-        onClick={() => void props.leaveFor(() => pickPage("writing", () => open("writing")))}
+        value={packLine(play()?.pack)}
+        disabled={!play()}
+        popup
+        onClick={() => props.openSheet(openPlaySheet)}
       />
       <Tool
         icon={<Stack aria-hidden="true" />}
         label={t("side.promptTree")}
         value={t("side.promptTreeHint")}
-        disabled={playStory() === undefined}
+        disabled={at() === null}
         current={latest(pg) === "prompt-tree"}
-        onClick={() => void props.leaveFor(() => pickPage("prompt-tree", toPromptTree))}
+        onClick={() => toPage("prompt-tree", (cardId) => previewFromPlay({ cardId }))}
       />
       <Tool
         icon={<Workshop aria-hidden="true" />}
@@ -101,7 +95,7 @@ export const WorkspaceTools = (props: {
         value={t("side.cardWorkshopHint")}
         disabled={!props.card}
         current={latest(pg) === "manuscript"}
-        onClick={toWorkshop}
+        onClick={() => toPage("manuscript", editCard)}
       />
     </div>
   )

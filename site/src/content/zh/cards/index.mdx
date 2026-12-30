@@ -89,7 +89,7 @@ sidebar:
 
 例如，`pipeline: { narrate: false }` 允许这一轮只推进机制。是否调用工具取决于[角色设置](/zh/play/models/)和模型能力。要让主笔查阅设定，在主笔的「内置工具」里打开「叙事工具」。查阅不会推进披露进度。
 
-计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。玩家给故事定的策略压在这一切之上：故事关闭的阶段一定不跑。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
+计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
 
 ## 常见错误
 

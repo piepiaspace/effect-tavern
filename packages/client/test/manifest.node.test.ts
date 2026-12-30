@@ -13,7 +13,7 @@ import { admitsOpening, chips, lead } from "../src/manifest.ts"
 import { activeStoryMatchesCard } from "../src/card-view.ts"
 import { galleryReadsEvent, resolveGallery } from "../src/media.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { makeCardView, makeStoryRow } from "./fixtures.ts"
+import { makeCardView, makeChoices, makeStoryRow } from "./fixtures.ts"
 import { assetsOf } from "./media-fixtures.ts"
 
 const view = (over: Partial<CardView>): CardView =>
@@ -88,8 +88,8 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
     origin: { via: "file" },
     pack: null,
     persona: null,
-    personaChoice: "follow" as const,
-    follows: null,
+    choices: makeChoices(),
+    own: { names: {}, theaters: [] },
   }
   assert.equal(galleryReadsEvent(ferryView), false)
   assert.equal(

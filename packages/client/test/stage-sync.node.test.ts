@@ -105,7 +105,7 @@ test("every page kind has a tier, inspect included", () => {
       .filter(([, t]) => t === 1)
       .map(([k]) => k)
       .sort(),
-    ["card", "writing"],
+    ["card"],
   )
 })
 
@@ -137,7 +137,7 @@ test("tier 0: a write that leaves the key alone owes the card only", async () =>
 })
 
 test("tier 1: one card read after the write; a moved key owes the nodes to the reader", async () => {
-  const s = stageOn("writing")
+  const s = stageOn("card")
   const w = s.write(true)
   w.land()
   await w.done
@@ -169,7 +169,7 @@ test("tier 2: card always, nodes only for a moved key on a story", async () => {
 })
 
 test("K rapid writes: one trailing card read, and no caller resolves before it lands", async () => {
-  const s = stageOn("writing")
+  const s = stageOn("card")
   const ws = [s.write(false), s.write(false), s.write(false)]
   s.holdCard()
   ws[0].land()
@@ -204,7 +204,7 @@ test("a write landing during a read gets a read of its own after it", async () =
 })
 
 test("a failed write rejects and owes nothing; beside a landed one it costs no extra read", async () => {
-  const s = stageOn("writing")
+  const s = stageOn("card")
   const lone = s.write(true)
   lone.fail()
   await assert.rejects(lone.done)
@@ -219,10 +219,10 @@ test("a failed write rejects and owes nothing; beside a landed one it costs no e
   assert.deepEqual(s.count, { card: 1, nodes: 0 })
 })
 
-test("a PromptReturn: writing over a preview, back to the preview, then to the reader", async () => {
-  // prompt-tree -> (openPreviewEditor) writing with { page: "prompt-tree", story, card } under it
+test("a PromptReturn: a page over a preview, back to the preview, then to the reader", async () => {
+  // prompt-tree -> a card page with { page: "prompt-tree", story, card } under it
   const s = stageOn("prompt-tree")
-  s.go("writing")
+  s.go("card")
   await s.sync.reveal()
   assert.deepEqual(s.count, { card: 0, nodes: 0 }, "nothing owed yet")
   const w = s.write(true)

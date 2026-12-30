@@ -23,14 +23,14 @@ import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
-import { make, registry } from "./atom.ts"
+import { type Atom, make, registry } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
 import type { ActiveContextView, NoteText, StorySync, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
 // `/locals`, `/cards/<id>/local`) are the snapshot, `POST /` is one action whose events come back as SSE. A story call (open, new, delete)
 // answers the listing with the story to be on (`current`, none on an empty library): the client names it on every
 // request after, and pages.ts lands on it (timeline cleared, the unified draft restored; a delete that leaves the open
-// story open only replaces the listing). A new story is of a card (`POST /stories {card}`); a card's page is readable
+// story open only replaces the listing). A new story is of a card (`POST /stories {card, choices?}`); a card's page is readable
 // before any story of it (`GET /cards/<id>`). The manager's search (`GET /stories/search`) and the exports
 // (`/stories/<id>/export.md|json`, plain links the browser downloads) are the manager's (stories.ts, side.tsx).
 // The drop command (`POST /`) takes a node and everything under it: the Timeline's branch delete.
@@ -41,7 +41,6 @@ import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
-import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import {
   fetchStories,
@@ -55,7 +54,7 @@ import { fetchExternalMcp } from "./external-mcp.ts"
 import { callStory as call, req, request } from "./route.ts"
 import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories, sameLocal } from "./story-wire.ts"
-import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local, StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type {
@@ -199,9 +198,9 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 /** On the card's page with no story to show: the card as a new story would take it. The tab's own story while nothing
- *  is in it is the one Begin opens, so the page and its tools stand on that story. */
-export const cardAlone = (t: Tab): boolean =>
-  onCardPage(t) && (registry.get(stories)?.current !== t.story || registry.get(log).nodes.size > 0)
+ *  is in it is the one Begin opens, so the page and its tools stand on that story. `get`: a derived atom's own. */
+export const cardAlone = (t: Tab, get: <A>(a: Atom<A>) => A = registry.get): boolean =>
+  onCardPage(t) && (get(stories)?.current !== t.story || get(log).nodes.size > 0)
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
   if (t.card === null) return
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
@@ -224,7 +223,7 @@ const applyStoryPlan = (synced: StorySync | undefined, clean: boolean): void => 
   readPlan()
 }
 /** The active stage's reads after asset writes (stage-sync.ts): every write below that changes what the card view
- *  says (packs, names, products, persona, snippets, format keys) reports to it as it is sent; a tab switched meanwhile
+ *  says (packs, story choices, personas, cards) reports to it as it is sent; a tab switched meanwhile
  *  keeps a read from landing on the wrong card. */
 export const stage = createStageSync({
   tier: () => tierOf(activeTab().page),
@@ -254,7 +253,9 @@ export const fetchLocals = async (): Promise<void> => registry.set(locals, await
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
 export const openStory = (id: StoryId): Promise<Listing> =>
   req("PUT /stories/:id", { params: { id }, payload: { open: true } })
-export const newStory = (card: CardId): Promise<Listing> => req("POST /stories", { payload: { card } })
+/** `choices`: what the player set on the card's page before it began (play-choices.ts), over what it starts with. */
+export const newStory = (card: CardId, choices?: StoryChoicesDraft): Promise<Listing> =>
+  req("POST /stories", { payload: { card, ...(choices && { choices }) } })
 export const deleteStory = (id: StoryId): Promise<Listing> => req("DELETE /stories/:id", { params: { id } })
 /** The cleanup: several at once (`DELETE /stories` with the ids), one listing back. */
 export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> => req("DELETE /stories", { payload: { ids } })
@@ -272,13 +273,6 @@ export const patchStory = (id: StoryId, change: RoutePayload<"PATCH /stories/:id
 export const nameStory = (id: StoryId, title: string): Promise<void> => patchStory(id, { title })
 /** Starred or not: the same write as a name. */
 export const starStory = (id: StoryId, starred: boolean): Promise<void> => patchStory(id, { starred })
-/** Follow the card's own persona or snapshot the current library default. */
-export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
-export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
-  stage.wrote(patchStory(id, { persona }))
-/** This story's stage policy, whole (null: the card's). */
-export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Promise<void> =>
-  stage.wrote(patchStory(id, { policy }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
@@ -305,49 +299,24 @@ export const deletePersona = (id: string): Promise<void> =>
   stage.wrote(
     (async () => {
       registry.set(personas, await req("DELETE /personas/:id", { params: { id } }))
-      await Promise.all([fetchLocals(), fetchStories()]) // the pick on any card or story it held is gone with it
+      await fetchStories() // any story played as it is on its card's own again
     })(),
   )
-export const pendingLocalWrite = () => pendingAssetWrite("local")
-/** Apply each edit to the last acknowledged local row for `cardId`, including edits queued in the same blur/click sequence. */
-type LocalMetadata = Pick<Local, "tags" | "persona">
-/** The card view wears the row's names and persona: a write of those reports to the stage, a tags-only one does
- *  not (the view's `local` is replaced in place). */
-export const writeLocal = (
-  cardId: CardId,
-  send: (row: Local) => Promise<Local>,
-  { reports = true }: { reports?: boolean } = {},
-): Promise<void> => {
-  const write = writes.local.run(cardId, async () => {
+/** The words the player files a card under. Each edit is made on the last row acknowledged, edits queued in the same
+ *  blur or click among them; the view's `local` is replaced in place, and nothing else it says moves. */
+export const putLocalMetadata = (cardId: CardId, edit: (row: Local) => Pick<Local, "tags">): Promise<void> =>
+  writes.local.run(cardId, async () => {
     const current = registry.get(locals)[cardId] ??
       (registry.get(card)?.id === cardId ? registry.get(card)?.local : undefined) ?? {
         id: "local",
         name: cardId,
         card: cardId,
       }
-    const saved = await send(current)
+    const { tags } = edit(current)
+    const saved = await req("PUT /cards/:id/local", { params: { id: cardId }, payload: { ...(tags && { tags }) } })
     registry.update(locals, (m) => ({ ...m, [cardId]: saved }))
     registry.update(card, (v) => (v?.id === cardId ? { ...v, local: saved } : v))
   })
-  return reports ? stage.wrote(write) : write
-}
-
-/** The row's tags and persona pick. `reports`: the stage re-reads the card after the write, as a persona pick the
- *  card view wears asks; a tags-only edit, or a pick a reporting story write follows, leaves it out. */
-export const putLocalMetadata = (
-  id: CardId,
-  edit: (row: Local) => LocalMetadata,
-  { reports = false }: { reports?: boolean } = {},
-) =>
-  writeLocal(
-    id,
-    (row) => {
-      const { persona, tags } = edit(row)
-      return req("PUT /cards/:id/local", { params: { id }, payload: { persona, tags } })
-    },
-    { reports },
-  )
-export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
 // The settings (/providers, /secrets, /agents, /budget, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -555,34 +524,11 @@ export const forkPack = async (id: string): Promise<Layer> => {
   await fetchPacks()
   return pack
 }
-
-export type ToggleKind = RoutePayload<"PUT /packs/:id/toggle">["kind"]
-/** A switch on a pack or a card: each answers its own row, which replaces the one in its list. */
-export const toggleAsset = (
-  owner: "cards" | "packs",
-  source: string,
-  kind: ToggleKind,
-  id: string,
-  enabled: boolean,
-): Promise<void> => {
-  const toggle = { params: { id: source }, payload: { kind, id, enabled } }
-  return stage.wrote(
-    owner === "packs"
-      ? writes.pack.run(source, async () => {
-          const { pack } = await req("PUT /packs/:id/toggle", toggle)
-          registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
-        })
-      : writes.card.run(source, async () => {
-          const { card: row } = await req("PUT /cards/:id/toggle", toggle)
-          registry.update(cards, (list) => list.map((c) => (c.id === source ? row : c)))
-        }),
-  )
-}
 export const deletePack = (id: string): Promise<void> =>
   stage.wrote(
     (async () => {
       registry.set(packs, await req("DELETE /packs/:id", { params: { id } }))
-      await Promise.all([fetchLocals(), fetchStories()])
+      await fetchStories()
     })(),
   )
 
@@ -593,9 +539,7 @@ export async function reloadAsset(kind: CheckpointKind, id: string): Promise<voi
     writes.hat.reloaded(id)
     return
   }
-  await stage.wrote<unknown>(
-    kind === "card" ? fetchCards() : kind === "pack" ? Promise.all([fetchPacks(), fetchLocals()]) : fetchPersonas(),
-  )
+  await stage.wrote<unknown>(kind === "card" ? fetchCards() : kind === "pack" ? fetchPacks() : fetchPersonas())
   if (kind !== "card") writes[kind].reloaded(id)
 }
 

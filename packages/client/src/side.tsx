@@ -6,7 +6,7 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // a dot while a turn runs on any of its stories), the free-chat space (#352, chat-workspace.tsx), and the workspace (one
 // card: its title; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the title (click a
 // word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); four tiles (side-tools.tsx): the
-// selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences), the
+// selected persona and writing pack (the open story’s, or the ones its next story starts with), the
 // prompt tree, and the workshop with this card on its desk; a search; its stories, starred first then newest, the open
 // one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens the card's page and makes no
 // story: a story begins at Begin). The top strip (the way one level up, side-up.tsx; this card's story manager at the

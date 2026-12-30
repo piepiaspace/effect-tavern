@@ -16,11 +16,6 @@ import { updateTimeline } from "./story-events.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
 import { contentRead, log, revision, runPlan, working } from "./turn-state.ts"
 
-const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
-  if (a === b) return true
-  const keys = Object.keys(a ?? {})
-  return keys.length === Object.keys(b ?? {}).length && keys.every((k) => a?.[k] === b?.[k])
-}
 /** Whether two reads of a card's local row say the same thing: a card read that changes nothing keeps the `locals`
  *  dictionary as it was, so the sidebar reading it is not flushed. */
 export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =>
@@ -30,10 +25,8 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     a.id === b.id &&
     a.name === b.name &&
     a.card === b.card &&
-    a.persona === b.persona &&
     a.tags?.length === b.tags?.length &&
-    (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
-    sameNames(a.names, b.names))
+    (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]))
 
 /** A listing read or answered by a write keeps the client's own `current`: to a request that names no story (a tab on
  *  a card's page) the server names its newest, and which story the client is on is its tabs' (tabs.ts). The first

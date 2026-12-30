@@ -1,6 +1,6 @@
 // `vp run verify:ui`: the browser fixtures in headless Chrome, each posting its result back here: the shared controls
 // through the agent bridge (test/controls.tsx), then the settings page's 卡片 section over a stand-in server
-// (test/cards.tsx), then the workshop's two pages the same way (test/workshop.tsx); the reader's phone play sheet
+// (test/cards.tsx), then the workshop's two pages the same way (test/workshop.tsx); the reader's play sheet
 // (test/play-sheet.tsx), the system's back over the whole app (test/back.tsx), and the reader on a touch screen and on a
 // mouse (test/touch.tsx, run once on each pointer) among the others. Every
 // page the app has is opened by test/every-page.tsx, and whatever Solid or an uncaught error says in any fixture's
@@ -347,6 +347,19 @@ const fixtures: FixtureEntry[] = [
     },
   ],
   [
+    "test/play-draft.tsx",
+    () =>
+      "a card's choices stay a draft until Begin makes one story of them, and the palette moves that story's narrator",
+    ["--window-size=1280,800", FINE],
+    () => {
+      const data = openData(":memory:")
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
+  [
     "test/decision-settings.tsx",
     () => "decision model selection, missing targets and connection tests work in a browser",
   ],
@@ -380,13 +393,13 @@ const fixtures: FixtureEntry[] = [
   ["test/prompt-tree-page.tsx", () => "preview refresh preserves focus, player visibility and source excerpts"],
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
   [
-    "test/writing-page.tsx",
-    () => "desktop writing palette and output pages preserve order, ownership and story choices",
+    "test/play-sheet.tsx",
+    (s) => `the play drawer writes this story alone and nothing shared, in ${s.length} writes`,
     ["--window-size=1280,800", FINE],
   ],
   [
-    "test/writing-page.tsx",
-    () => "mobile writing palette, output pages and empty-story reuse work in the stage",
+    "test/play-sheet.tsx",
+    (s) => `the play sheet at the thumb does the same and stacks the picker, in ${s.length} writes`,
     ["--window-size=390,844", COARSE],
   ],
   [
@@ -394,10 +407,6 @@ const fixtures: FixtureEntry[] = [
     () =>
       "output availability updates only the reader's Demand menus, while a palette switch and another card leave it alone",
     ["--window-size=1280,800", FINE],
-  ],
-  [
-    "test/play-sheet.tsx",
-    (s) => `the reader's play sheet routes, holds while running and stacks the picker, in ${s.length} writes`,
   ],
   [
     "test/prompt-sheet.tsx",
@@ -1101,7 +1110,7 @@ const HEAVY_ORDER = [
   "test/inspector.tsx",
   "test/templates.tsx",
   "test/agents.tsx",
-  "test/writing-page.tsx",
+  "test/play-sheet.tsx",
   "test/cards.tsx",
   "test/view-shell.tsx",
 ]

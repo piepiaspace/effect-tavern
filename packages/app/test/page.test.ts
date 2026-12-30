@@ -547,48 +547,22 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.match(whole.rev, /^[0-9a-f]{64}$/)
   // The page's SQLite bridge sees the same independent shelf and assembly writes as the server.
   const localPath = "/cards/wuxia/local"
-  const putLocal = async (suffix: string, body: object) => {
-    const response = await api(localPath + suffix, { method: "PUT", body: JSON.stringify(body) })
+  const putLocal = async (body: object) => {
+    const response = await api(localPath, { method: "PUT", body: JSON.stringify(body) })
     assert.equal(response.status, 200)
     return response.json()
   }
-  await putLocal("", { persona: null, tags: ["收藏"] })
   let before = bridgeRequests
-  const chosen = await putLocal("/names", { names: { place: "渡口" } })
+  assert.deepEqual((await putLocal({ tags: ["收藏"] })).tags, ["收藏"])
   assert.equal(bridgeRequests - before, 1)
-  assert.deepEqual([chosen.persona, chosen.tags, chosen.names], [null, ["收藏"], { place: "渡口" }])
   before = bridgeRequests
   const fork = await api("/packs/starter/fork", { method: "POST" })
   assert.equal(fork.status, 200)
   assert.equal(bridgeRequests - before, 2)
   const copy = await fork.json()
-  // Another editor changes an unrelated field after the first read. Retry against the new body in two more crossings.
-  const toggle = (owner: string, kind: string, id: string, enabled: boolean) =>
-    api(owner + "/toggle", { method: "PUT", body: JSON.stringify({ kind, id, enabled }) })
-  before = bridgeRequests
-  afterRead = () => db.query("update pack set name='Other editor' where id=?").run(copy.id)
-  assert.equal((await toggle("/packs/" + copy.id, "entries", "language", false)).status, 200)
-  assert.equal(bridgeRequests - before, 4)
-  assert.deepEqual(
-    db.query("select name,json_extract(json,'$.entries[0].enabled') from pack where id=?").values(copy.id),
-    [["Other editor", 0]],
-  )
-  // A deleted source cannot be resurrected by a stale toggle.
-  const vanished = await (await api("/packs/starter/fork", { method: "POST", body: "{}" })).json()
-  afterRead = () => db.query("delete from pack where id=?").run(vanished.id)
-  assert.equal((await toggle("/packs/" + vanished.id, "entries", "language", false)).status, 400)
-  assert.equal(db.query("select 1 from pack where id=?").get(vanished.id), null)
-  // Names and tags already committed by a second editor survive scoped local writes.
-  db.query("update local set json=json_set(json,'$.tags',json(?)) where card='wuxia'").run(JSON.stringify(["并发"]))
-  await putLocal("/names", { names: { char: "并发" } })
-  assert.deepEqual((await (await api(localPath)).json()).tags, ["并发"])
-  await putLocal("/names", { names: {} })
-  await putLocal("", { persona: null, tags: ["收藏"] })
-
   assert.equal((await api(`/packs/${copy.id}`, { method: "DELETE" })).status, 200)
-  const shelf = await (await api(localPath)).json()
-  assert.deepEqual([shelf.persona, shelf.tags, shelf.pack], [null, ["收藏"], undefined])
-  await putLocal("", {})
+  assert.deepEqual((await (await api(localPath)).json()).tags, ["收藏"])
+  await putLocal({})
   const target = await (await api("/packs/starter/fork", { method: "POST", body: "{}" })).json()
   const beforeMove = bridgeRequests
   const moved = await api("/pack-transfers", {
@@ -913,12 +887,16 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     })
   ).text()
   const nodeReads = () => statements.filter((s) => /select json from node/i.test(s.sql)).length
-  // PATCH /stories/<id>: checked, written and the one row read back, off this story's own line, in one crossing and
-  // with no transaction inside another
+  // PATCH /stories/<id>: read with what it names in one crossing, written and the one row read back in the next, off
+  // this story's own line and with no transaction inside another
+  const wanderer = { kind: "persona", id: "wanderer" }
   for (const body of [
-    { pack: "starter", persona: "wanderer", title: "渡", starred: false, follow: true },
-    { pack: "starter" },
-    { persona: "wanderer" },
+    { pack: "starter", persona: wanderer, title: "渡", starred: false },
+    { palette: { perspective: "pov.second" } },
+    { palette: { length: null } },
+    { products: { "card:aside": "off" } },
+    { names: { place: "渡口" } },
+    { narrator: { hat: null } },
     { title: "渡口" },
     { starred: true },
   ]) {
@@ -930,15 +908,34 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       body: JSON.stringify(body),
     })
     assert.equal(patched.status, 200, JSON.stringify(body))
-    assert.equal(bridgeRequests - before, 1, JSON.stringify(body))
+    assert.equal(bridgeRequests - before, 2, JSON.stringify(body))
     const { story: row, ...rest } = (await patched.json()) as { story: { id: number; title: string | null } }
     assert.deepEqual([row.id, Object.keys(rest)], [made.current, []])
     const lines = statements.filter((s) => /with recursive line/i.test(s.sql))
     assert.deepEqual(lines, [], "materialized story summary needs no recursive line walk")
   }
-  const patched = (await (await api("/stories")).json()) as {
-    stories: { id: number; title: string | null; starred: boolean; pack: string | null; persona: string | null }[]
+  // Another editor names the story between a change's read and its write: the name stands beside the change
+  afterRead = () => db.query("update story set title='Other editor' where id=?").run(made.current)
+  const beside = await api(`/stories/${made.current}`, {
+    method: "PATCH",
+    headers: json,
+    body: JSON.stringify({ products: { "card:aside": "manual" } }),
+  })
+  assert.equal(((await beside.json()) as { story: { title: string } }).story.title, "Other editor")
+  // what it no longer takes, and what names nothing in the library, leaves the story as it was
+  for (const body of [{ follow: true }, { persona: "wanderer" }, { pack: "gone" }, { narrator: { hat: "gone" } }])
+    assert.equal(
+      (await api(`/stories/${made.current}`, { method: "PATCH", headers: json, body: JSON.stringify(body) })).status,
+      400,
+      JSON.stringify(body),
+    )
+  type Row = {
+    id: number
+    title: string | null
+    starred: boolean
+    choices: { palette: object; products: object; [key: string]: unknown }
   }
+  const patched = (await (await api("/stories")).json()) as { stories: Row[] }
   // GET /stories/search: single /__db crossing for both >=3-char FTS5 and 1-char scan paths
   for (const q of ["雨夜", "竹林深"]) {
     before = bridgeRequests
@@ -946,8 +943,13 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     assert.equal(searched.status, 200, q)
     assert.equal(bridgeRequests - before, 1, `search(${q}) must cross /__db once`)
   }
-  const mine = patched.stories.find((s) => s.id === made.current)!
-  assert.deepEqual([mine.title, mine.starred, mine.pack, mine.persona], ["渡口", true, "starter", "wanderer"])
+  const [mine, untouched] = [made, other].map(({ current }) => patched.stories.find((s) => s.id === current)!)
+  assert.deepEqual([mine.title, mine.starred], ["Other editor", true])
+  const { palette, products, ...worn } = mine.choices
+  assert.deepEqual(worn, { pack: "starter", persona: wanderer, names: { place: "渡口" }, narrator: { hat: null } })
+  assert.deepEqual(palette, { ...untouched.choices.palette, perspective: "pov.second", length: null })
+  assert.deepEqual(products, { ...untouched.choices.products, "card:aside": "manual" })
+  assert.deepEqual(untouched.choices["persona"], { kind: "card" }, "another story of the card keeps its own")
   // warm GET /card: the story, its card's local row and origin, the defaults and the candidates in one crossing
   assert.equal((await api("/card", { headers: story })).status, 200)
   before = bridgeRequests
@@ -957,20 +959,16 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   before = bridgeRequests
   assert.equal((await api("/cards/wuxia")).status, 200)
   assert.equal(bridgeRequests - before, 1)
-  // a card toggle: read the card, write it; the shelf row comes back from what was written
+  // a palette change leaves the story's session, the pack and the shelf where they are
   await (await api("/nodes", { headers: story })).json() // the story's session is resident
-  before = bridgeRequests
-  const toggled = await api("/cards/wuxia/toggle", {
-    method: "PUT",
+  const shared = async () => [await (await api("/packs")).json(), await (await api("/cards")).json()]
+  const stood = await shared()
+  await api(`/stories/${made.current}`, {
+    method: "PATCH",
     headers: json,
-    body: JSON.stringify({ kind: "entries", id: "li", enabled: false }),
+    body: JSON.stringify({ palette: { perspective: null } }),
   })
-  assert.equal(toggled.status, 200)
-  assert.equal(bridgeRequests - before, 2)
-  const answered = (await toggled.json()) as { ok: true; card: { id: string; origin: { edited?: boolean } } }
-  const shelfRow = ((await (await api("/cards")).json()) as { id: string }[]).find((c) => c.id === "wuxia")
-  assert.deepEqual(answered, { ok: true, card: shelfRow })
-  assert.equal(answered.card.origin.edited, true)
+  assert.deepEqual(await shared(), stood)
   statements.length = 0
   assert.equal((await api("/nodes", { headers: story })).status, 200)
   assert.equal(nodeReads(), 0, "the resident session answers the nodes")
@@ -984,7 +982,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   await api(`/stories/${deep.current}`, {
     method: "PATCH",
     headers: json,
-    body: JSON.stringify({ pack: "starter", persona: "wanderer" }),
+    body: JSON.stringify({ pack: "starter", persona: wanderer }),
   })
   const sampleRow = db.query("select json from node where story = ? order by id limit 1").get(other.current) as {
     json: string

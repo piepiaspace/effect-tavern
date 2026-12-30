@@ -11,7 +11,10 @@ import {
 } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import { hasCardPersona, personaLabel, personaName, type Card } from "@effect-tavern/runtime/src/card.ts"
+import { defaultStoryChoices, namesOf, type Layer, type StoryChoices } from "@effect-tavern/runtime/src/layer.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 
 export const timelineNode = (id: number, parent: number | null, prose: string, text = `in${id}`): TimelineNode => ({
@@ -31,6 +34,15 @@ export const token = (resourceId: string) => ({
   source: "pack" as const,
 })
 
+/** A story's choices with nothing chosen but what a test names. */
+export const makeChoices = (overrides: Partial<StoryChoices> = {}): StoryChoices => ({
+  pack: null,
+  persona: { kind: "none" },
+  names: {},
+  palette: {},
+  products: {},
+  ...overrides,
+})
 export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
   kind: "story",
   id: StoryId.make(1),
@@ -39,7 +51,7 @@ export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
   starred: false,
   pack: null,
   persona: null,
-  policy: null,
+  choices: makeChoices(),
   updated: 1,
   turns: 0,
   last: null,
@@ -86,11 +98,44 @@ export const makeCardView = (
     local: { id: `local:${id}`, name: "", card: id },
     pack: null,
     persona: null,
-    personaChoice: "follow",
-    follows: null,
+    choices: makeChoices(),
+    own: { names: {}, theaters: [] },
     timelineKey: "",
     ...rest,
     layer: { ...emptyLayer(), ...layer },
+  }
+}
+
+/** A card as `GET /cards/<id>` serves it, or a story of it as `GET /card` does: under these choices, or the ones its next
+ *  story starts with. `persisted`: the choices are a story's own. */
+export const servedCard = (
+  c: Card,
+  on: { pack?: Layer; choices?: StoryChoices; persisted?: boolean; over?: Partial<CardView> } = {},
+): CardView => {
+  const { pack, choices = defaultStoryChoices(c, pack, null), persisted = false, over } = on
+  const { meta, ...projection } = cardView(c, {
+    pack,
+    personaChoice: choices.persona,
+    names: choices.names,
+    palette: choices.palette,
+    products: choices.products,
+    persistedProducts: persisted,
+  })
+  const user = hasCardPersona(c) ? personaName(c.persona) : undefined
+  return {
+    ...meta,
+    ...projection,
+    local: { id: "local", name: c.title ?? c.id, card: c.id },
+    origin: { via: "file" },
+    pack: choices.pack,
+    persona: choices.persona.kind === "persona" ? choices.persona.id : null,
+    cardPersonaLabel: personaLabel(c.persona) || undefined,
+    choices,
+    own: {
+      names: { ...namesOf(c.names), ...(user && { user }) },
+      theaters: (c.theaters ?? []).map(({ id, label, surface, on, trigger }) => ({ id, label, surface, on, trigger })),
+    },
+    ...over,
   }
 }
 

@@ -8,20 +8,19 @@
 // the player's first words start it.
 import { expandGreeting, type ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import type { ActiveContextView } from "@effect-tavern/runtime/src/projection.ts"
-import { catalogOfTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { NARRATOR, roleOf, settingsOf } from "./agents.ts"
+import { NARRATOR } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard } from "./cards.tsx"
 import { InlineSearch, Segment, Switch } from "./controls.tsx"
 import { NoOpening } from "./frontend/no-opening.tsx"
-import { Edit, Export, Next, Prev, Trash, Up } from "./icons.tsx"
+import { Edit, Export, Next, Prev, Trash, Up, Write } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, lead } from "./manifest.ts"
-import { galleryReadsEvent, resolveGallery } from "./media.ts"
+import { catalogTitle, galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { PageBack } from "./page-back.tsx"
@@ -37,10 +36,11 @@ import {
   type CardTab,
 } from "./pages.ts"
 import { activeStoryMatchesCard, card } from "./card-view.ts"
-import { agents, stories } from "./library.ts"
+import { stories } from "./library.ts"
+import { namesInPlay, narration as narrationAtom } from "./play-choices.ts"
+import { openPlaySheet } from "./play-sheet.tsx"
 import { log, working } from "./turn-state.ts"
 import { path } from "./reading-line.ts"
-import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardFile, fetchContext, fetchDetail, onDownload } from "./wire.ts"
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
@@ -48,16 +48,6 @@ import { t } from "./i18n.ts"
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
 const emptyPeeked: ReadonlySet<string> = new Set()
 export { openCard, openGallery, requestCardTab, type CardTab }
-
-const catalogTitle = (c: CardView, catalogId: string): string => {
-  const slot = c.media?.portraits?.find((s) => s.catalog === catalogId && s.label)
-  if (slot?.label) return slot.label
-  const boundIds = new Set(c.media?.illustrations?.map((b) => b.theater) ?? [])
-  for (const p of c.layer.theaters) {
-    if (boundIds.has(p.id) && p.label && catalogOfTheater(p) === catalogId) return p.label
-  }
-  return catalogId
-}
 
 /** What an opening runs to: its size, or that the model writes it once the story begins. */
 const lengthOf = (g: Greeting, unit = ""): string =>
@@ -96,7 +86,8 @@ export const CardPage = () => {
   const all = read(log)
   const line = read(path)
   const busy = read(working) // no new root under a turn in flight
-  const roles = read(agents)
+  const narration = read(narrationAtom)
+  const names = read(namesInPlay)
   const lib = read(stories)
   const id = createMemo(() => view()?.id)
   const [at, setAt] = createSignal(() => (id(), 0))
@@ -206,7 +197,7 @@ export const CardPage = () => {
   /** The openings as they read, the names in force; a hole still unfilled stays literal, marked (prose.tsx). */
   const openings = createMemo(() => {
     const c = view()
-    return c ? c.greetings.map((g) => expandGreeting(g, c.layer.names)) : []
+    return c ? c.greetings.map((g) => expandGreeting(g, names())) : []
   })
   const opening = () => openings()[at()]
   const listed = createMemo(() =>
@@ -279,6 +270,9 @@ export const CardPage = () => {
                   {c().title}
                 </h1>
                 <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
+                  <Tip class="icon sm" label={t("side.writing")} aria-haspopup="dialog" onClick={openPlaySheet}>
+                    <Write />
+                  </Tip>
                   <Tip class="icon sm" label={t("side.workshop")} onClick={() => void editCard(c().id)}>
                     <Edit />
                   </Tip>
@@ -337,7 +331,7 @@ export const CardPage = () => {
                 </For>
               </ul>
               {/* said up front: Begin works without one (an opening calls no model), the first line sent does not */}
-              <Show when={!settingsOf(roleOf(roles(), NARRATOR), "narrate").model}>
+              <Show when={!narration().model}>
                 <button
                   type="button"
                   class="self-start py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"

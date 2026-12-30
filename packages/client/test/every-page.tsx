@@ -90,15 +90,16 @@ runBrowserFixture(
       manuscript: () => editCard(FERRY),
       "prompt-tree": () => openPromptTree({ owner: "play", cardId: FERRY, storyId: story }),
     }
-    const measure = (name: string) => {
-      for (const corner of strayCorners()) check(false, `${name} nests a corner off its container's: ${corner}`)
-      for (const key of overreach()) check(false, `${name} has a key reaching onto another: ${key}`)
-      for (const row of ragged()) check(false, `${name} has a ragged row: ${row}`)
-      for (const key of pointerCursors()) check(false, `${name} has a hand cursor: ${key}`)
-      for (const block of offAxis()) check(false, `${name} leaves its title's line: ${block}`)
-      for (const block of underfilled()) check(false, `${name} leaves its panel unfilled: ${block}`)
-      for (const key of offGrid()) check(false, `${name} has a switch off its grid: ${key}`)
-      for (const box of overflown()) check(false, `${name} is more than one screen: ${box}`)
+    /** `root`: a sheet over the page, measured by itself. */
+    const measure = (name: string, root: ParentNode = document) => {
+      for (const corner of strayCorners(root)) check(false, `${name} nests a corner off its container's: ${corner}`)
+      for (const key of overreach(root)) check(false, `${name} has a key reaching onto another: ${key}`)
+      for (const row of ragged(root)) check(false, `${name} has a ragged row: ${row}`)
+      for (const key of pointerCursors(root)) check(false, `${name} has a hand cursor: ${key}`)
+      for (const block of offAxis(root)) check(false, `${name} leaves its title's line: ${block}`)
+      for (const block of underfilled(root)) check(false, `${name} leaves its panel unfilled: ${block}`)
+      for (const key of offGrid(root)) check(false, `${name} has a switch off its grid: ${key}`)
+      for (const box of overflown(root)) check(false, `${name} is more than one screen: ${box}`)
     }
     const visit = async (kind: PageKind, name: string, go: () => unknown) => {
       await openStory(story)
@@ -140,14 +141,11 @@ runBrowserFixture(
         requestCardTab(tab)
         open("card")
       })
-    // the flow on both its desks: a stage declared brings the heading's way back and a closed offstage holds dream, and
+    // the flow on the card's desk: a stage declared brings the heading's way back and a closed offstage holds dream, and
     // neither moves a row or takes the page past its screen
-    const flow = [
-      ["writing", "writing/flow", () => open("writing")],
-      ["manuscript", "manuscript/flow", () => editCard(FERRY)],
-    ] as const
-    for (const [kind, name, go] of flow) {
-      await visit(kind, name, go)
+    {
+      const name = "manuscript/flow"
+      await visit("manuscript", name, () => editCard(FERRY))
       const key = (label: string) =>
         document.querySelector<HTMLButtonElement>(`.stage-card [aria-label="${t("policy.title")} · ${label}"]`)
       const press = async (label: string) => {
@@ -250,7 +248,6 @@ runBrowserFixture(
         `.stage-card header button[aria-label="${label}"], .title > button[aria-label="${label}"]`,
       )
     const TOOLS = [
-      [t("side.writing"), "writing"],
       [t("side.promptTree"), "prompt-tree"],
       [t("side.cardWorkshop"), "manuscript"],
     ] as const
@@ -269,9 +266,27 @@ runBrowserFixture(
       await press(label, tile(label))
       await lands(kind, label)
     }
-    check(pageBack(t("common.backToStory")), "after all three, Back is the story's")
+    check(pageBack(t("common.backToStory")), "after both, Back is the story's")
     pageBack(t("common.backToStory"))?.click()
     await lands("reader", "Back")
+    // the play sheet is over the page, whichever it is opened from: no place of its own, and nothing left under it
+    const playing = () => document.querySelector<HTMLElement>(wide() ? ".side-drawer .play" : ".sheet.fit .play")
+    const play = async (over: PageKind, name: string) => {
+      await press(name, tile(t("side.writing")))
+      check(await until(playing), `${name} opens the play sheet`)
+      await quiet()
+      check(at() === over, `over ${over}, not ${at()}`)
+      const box = playing()!.closest<HTMLElement>(".side-drawer, .sheet")!
+      measure(name, box)
+      visited.push(name)
+      box.querySelector<HTMLElement>(`button[aria-label="${t("common.close")}"]`)?.click()
+      check(await until(() => !playing()), `${name} is put away`)
+      await quiet()
+      if (sidebar() && !wide()) await press("a close key", named(t("common.close")))
+      await until(() => wide() || !sidebar())
+      await quiet()
+    }
+    await play("reader", "play/reader")
     await goHome("the reader")
     for (const [label, kind] of TOOLS) {
       await press("the card", onShelf)
@@ -287,6 +302,7 @@ runBrowserFixture(
     await goHome("the free chat")
     await showCard(FERRY)
     await quiet()
+    await play("card", "play/card")
     pageBack(t("common.backToHome"))?.click()
     await lands("home", "Back from a card's page with no story")
     // an edit saves itself, and says so by nothing: no part of the page moves from the edit to the shelf holding it

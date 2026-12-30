@@ -30,7 +30,16 @@ import { packs, stories } from "../src/library.ts"
 import { page } from "../src/tab-state.ts"
 import { path } from "../src/reading-line.ts"
 import { registry } from "../src/atom.ts"
-import { dropNodes, fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
+import {
+  dropNodes,
+  fetchCards,
+  fetchNodes,
+  fetchPacks,
+  pendingPackWrite,
+  patchStory,
+  putPack,
+  stage,
+} from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -1189,7 +1198,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // Imported stationery owns its product and consumes only the answer. The story keeps it across unmount/remount.
   const packId = "stationery"
   const mount = async (on: boolean) => {
-    await pickStoryPack(registry.get(stories)!.current!, on ? PackId.make(packId) : null)
+    await stage.wrote(patchStory(registry.get(stories)!.current!, { pack: on ? PackId.make(packId) : null }))
     await quiet()
   }
   await putPack(PackId.make(packId), (p) => ({

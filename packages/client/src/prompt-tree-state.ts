@@ -12,6 +12,7 @@ import type {
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
+import type { StoryChoicesDraft } from "@effect-tavern/runtime/src/layer.ts"
 
 import { cardAlone, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
@@ -113,20 +114,7 @@ export type OpenPromptTreeOptions =
   /** No `storyId`: the card at its default opening. No `nodeId`: the story's head. */
   | { owner: "play"; cardId: CardId; storyId?: StoryId; nodeId?: NodeId | null }
 
-/** Whether a tab's memory was left by the same owner on the same subject: only then does an open resume it. */
-const sameContext = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean => {
-  if (mem.owner !== opts.owner) return false
-  switch (opts.owner) {
-    case "hat":
-      return mem.hatId === opts.hatId
-    case "card":
-      return mem.cardId === opts.cardId
-    case "play":
-      return mem.cardId === opts.cardId && mem.storyId === opts.storyId
-  }
-}
-
-/** Whether a tab's memory cuts what this open names, whoever opened it: the same template, card or story. */
+/** Whether a tab's memory cuts what this open names, whoever opened it: the same template or card, or play's story. */
 const sameSubject = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean => {
   switch (opts.owner) {
     case "hat":
@@ -134,9 +122,12 @@ const sameSubject = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolea
     case "card":
       return mem.cardId === opts.cardId
     case "play":
-      return sameContext(mem, opts)
+      return mem.owner === "play" && mem.cardId === opts.cardId && mem.storyId === opts.storyId
   }
 }
+/** Whether it was left by the same owner too: only then does an open resume it. */
+const sameContext = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean =>
+  mem.owner === opts.owner && sameSubject(mem, opts)
 
 /** Opens the Prompt Tree page on the active tab for the owner that names it. The tab's memory carries over only within
  *  the same owner's context; any other open starts clean. Over a Prompt Tree on the same subject (an editor a source
@@ -172,7 +163,7 @@ export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
   open("prompt-tree")
 }
 
-/** From Writing preview the open story's head, or the card at its default opening. Node tools name their branch. */
+/** From play preview the open story's head, or the card at its default opening. Node tools name their branch. */
 export const previewFromPlay = (target: { cardId: CardId } | { nodeId: NodeId }): void => {
   const tab = activeOf(registry.get(tabs))
   const story = registry.get(stories)?.stories.find((s) => s.id === tab.story)
@@ -184,9 +175,11 @@ export const previewFromPlay = (target: { cardId: CardId } | { nodeId: NodeId })
   openPromptTree({ owner: "play", cardId: target.cardId, storyId: own?.id })
 }
 
+/** What of a memory the request is made of; the rest is how the page draws it. */
+type PreviewCut = Omit<PromptTreeMemory, "selectedKey" | "expandedMessages" | "showOmitted" | "showResources">
 /** Pure builder for POST /api/preview payload from PromptTreeMemory: no card is the hat facet, a story picked is the
- *  story facet, else the card facet. */
-export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
+ *  story facet, else the card facet, on the `choices` drafted for its next story when play asks. */
+export const buildPreviewRequest = (mem: PreviewCut, choices?: StoryChoicesDraft): PreviewRequest => {
   const hasInput = mem.inputText.length > 0 || mem.inputNote.length > 0 || mem.inputInvoke.length > 0
   const input = hasInput
     ? {
@@ -211,6 +204,7 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
     facet: "card",
     cardId: mem.cardId,
     ...(mem.greetingIndex !== undefined && { greetingIndex: mem.greetingIndex }),
+    ...(choices && { choices }),
     ...common,
   }
 }

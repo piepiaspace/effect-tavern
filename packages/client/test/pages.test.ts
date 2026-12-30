@@ -106,8 +106,8 @@ test("a page opens over the one below and closes back to it", async () => {
   close()
   assert.equal(at(), "reader")
   open("card")
-  open("writing")
-  assert.equal(at(), "writing")
+  open("timeline")
+  assert.equal(at(), "timeline")
   close()
   assert.equal(at(), "card")
   assert.equal(backOf(activeOf(registry.get(tabs))), "story")
@@ -120,7 +120,7 @@ test("a page opens over the one below and closes back to it", async () => {
 test("Jumping to the preview's own editor returns to that page and keeps the preview under it (#219)", () => {
   // Jumping to the preview's own editor returns to that page and keeps the preview under it (#219): the two trade
   // places, neither stacked twice nor dropped; a different inspector node still gets its own return point.
-  for (const source of ["settings", "writing", "timeline", "manuscript", { inspect: NodeId.make(1) }] as const) {
+  for (const source of ["settings", "timeline", "manuscript", { inspect: NodeId.make(1) }] as const) {
     open(source)
     open("prompt-tree")
     openSource(source)
@@ -141,7 +141,7 @@ test("and back again: the Workshop's preview over the Prompt Tree it was jumped 
   openPromptTree({ owner: "card", cardId: CardId.make("first") })
   patchPromptTreeMemory(previewTab().id, { inputText: "Row on" })
   for (let i = 0; i < 2; i++) {
-    void openPreviewEditor(CardId.make("first"), "manuscript")
+    void openPreviewEditor(CardId.make("first"))
     assert.equal(at(), "manuscript")
     assert.deepEqual(previewTab().under, ["prompt-tree"])
     openPromptTree({ owner: "card", cardId: CardId.make("first") })
@@ -163,7 +163,7 @@ test("a Prompt Tree opened from Settings, jumped to the Workshop: the Workshop's
   open("settings")
   openPromptTree({ owner: "hat", hatId: HatId.make("h") })
   patchPromptTreeMemory(previewTab().id, { cardId: CardId.make("first") })
-  void openPreviewEditor(CardId.make("first"), "manuscript")
+  void openPreviewEditor(CardId.make("first"))
   assert.deepEqual([at(), previewTab().under], ["manuscript", ["settings", "prompt-tree"]])
   openPromptTree({ owner: "card", cardId: CardId.make("first") })
   assert.deepEqual([at(), previewTab().under], ["prompt-tree", ["settings", "manuscript"]])
@@ -181,7 +181,7 @@ test("the preview had applied another card than its tab's: the Workshop on that 
   open("settings")
   openPromptTree({ owner: "hat", hatId: HatId.make("h") })
   patchPromptTreeMemory(previewTab().id, { cardId: CardId.make("second") })
-  await openPreviewEditor(CardId.make("second"), "manuscript")
+  await openPreviewEditor(CardId.make("second"))
   assert.deepEqual([at(), previewTab().card], ["manuscript", "second"])
   openPromptTree({ owner: "card", cardId: CardId.make("second") })
   assert.deepEqual([at(), previewTab().card, previewTab().under], ["prompt-tree", "first", ["settings"]])
@@ -199,9 +199,9 @@ test("the preview had applied another card than its tab's: the Workshop on that 
 })
 
 test("the reader is under every page: opening it drops what covered it", () => {
-  // the reader is under every page: opening it drops what covered it (Begin after browsing Writing from the card page)
+  // the reader is under every page: opening it drops what covered it (Begin after browsing a page from the card's)
   open("card")
-  open("writing")
+  open("timeline")
   open("card")
   open("reader")
   assert.equal(at(), "reader")
@@ -254,7 +254,7 @@ test("an empty story that its reader can open is entered there: its stage takes 
 
 test("a story in progress lands in the reader", async () => {
   nodes = [node(0, null)]
-  open("writing")
+  open("timeline")
   asked.length = 0
   await openStory(StoryId.make(2))
   assert.deepEqual([at(), registry.get(stories)?.current, registry.get(log).nodes.size], ["reader", 2, 1])
@@ -351,13 +351,12 @@ test("The sidebar's pages are peers: one step back from any, and a tile's page p
   const first = CardId.make("first")
   const under = () => activeOf(registry.get(tabs)).under
   const picks = {
-    writing: () => pickPage("writing", () => open("writing")),
     "prompt-tree": () =>
       pickPage("prompt-tree", () => openPromptTree({ owner: "play", cardId: first, storyId: StoryId.make(1) })),
     manuscript: () => pickPage("manuscript", () => editCard(first)),
     card: () => pickPage("card", () => showCard(first)),
   }
-  const kinds = ["writing", "prompt-tree", "manuscript", "card"] as const
+  const kinds = ["prompt-tree", "manuscript", "card"] as const
   await openStory(StoryId.make(1))
   open("timeline")
   // each over each, from a page that is not of the sidebar's: the stack never grows, and that page is under them all
@@ -369,7 +368,7 @@ test("The sidebar's pages are peers: one step back from any, and a tile's page p
       assert.deepEqual([at(), under()], [to, cardUnder], `${from} then ${to}`)
       while (at() !== "timeline") close()
     }
-  for (const page of ["writing", "prompt-tree", "manuscript"] as const) {
+  for (const page of ["prompt-tree", "manuscript"] as const) {
     await picks[page]()
     await picks[page]()
     assert.equal(at(), "timeline", `${page} picked again is left`)
@@ -382,14 +381,14 @@ test("The sidebar's pages are peers: one step back from any, and a tile's page p
   await picks["prompt-tree"]()
   const id = activeOf(registry.get(tabs)).id
   patchPromptTreeMemory(id, { inputText: "试一句" })
-  await picks.writing()
+  await picks.manuscript()
   await picks["prompt-tree"]()
   assert.equal(getPromptTreeMemory(id)?.inputText, "试一句")
-  // Writing's own preview is no pick of the sidebar's: Back from it is Writing
-  await picks.writing()
+  // the workshop's own preview is no pick of the sidebar's: Back from it is the workshop
+  await picks.manuscript()
   open("prompt-tree")
   close()
-  assert.equal(at(), "writing")
+  assert.equal(at(), "manuscript")
   close()
   assert.equal(at(), "reader")
 })
@@ -409,7 +408,7 @@ test("Every page has a way out, named for where it leads, down to home where the
   await add()
   await showCard(CardId.make("lonely"))
   assert.equal(from(), "home")
-  open("writing")
+  open("timeline")
   assert.equal(from(), "page")
   close()
   close()

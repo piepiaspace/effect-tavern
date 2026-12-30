@@ -68,7 +68,8 @@
   height: calc(var(--strip) + var(--safe-top));
   padding: var(--safe-top) max(var(--space-2), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* the keys keep their width at either end; long names give way between them */
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
   align-items: center;
   gap: var(--space-2);
   flex: none;

@@ -1,15 +1,14 @@
 // The shell (#117): three layers on the canvas. The ground is the install's chrome: a thin top strip (the sidebar's fold
 // key at the far left, the tabs (tabs.ts), each naming its card › story, with a dot while its story runs or after it
 // landed unseen, and "+"; at the right end settings, theme and language) and the sidebar (side.tsx) in the left space. On it stands one entity, the stage card, which holds whatever the stage
-// shows: the reader (no strip: three keys, Timeline, Inspector and 读数, float at its top right), or a page that fills
-// it (the card page, Timeline, Inspector, Writing, Settings, 读数; each with its own head, pages.ts). The sidebar
+// shows: the reader (no strip: its keys, 写作, Timeline, Inspector and 读数, float at its top right), or a page that
+// fills it (the card page, Timeline, Inspector, Settings, 读数; each with its own head, pages.ts). The sidebar
 // folds to nothing (no icon rail): the key, a click on the stage's left edge, or a pull past the threshold; folded,
 // the pointer at the screen's left edge floats it over the stage (ground turned figure), and the key docks it in
 // place. The stage's edge drags the width inside a band with a detent under its floor (fold.ts, edge.tsx); a fold forgets
 // the width. The device remembers the fold and the width. Under 72rem there is no canvas: the stage card is the screen,
 // the reader's strip is ☰ (the sidebar as a drawer, whose workspace holds the persona and writing), `card › story ▾`
-// as a key that opens the play sheet (play-sheet.tsx: the model, template, persona and writing in place, and the
-// Inspector), and two keys, Timeline and 读数, with a third for the card's side dock when it has one (a drawer here,
+// as a key that opens the play sheet (play-sheet.tsx: what the story is played with, and the Inspector), and two keys, Timeline and 读数, with a third for the card's side dock when it has one (a drawer here,
 // frontend dock-drawer.tsx); home's strip names home in plain text. A card's stage adds a key to and from it (frontend
 // stage-chrome.tsx), and a minimal one on the reader trades all of this chrome for one capsule (`bare`): the reader's
 // keys and one for the sidebar, which floats over the stage as a folded one does (the drawer on the phone).
@@ -26,7 +25,7 @@ import { AppToasts } from "./toast.tsx"
 import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
-import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Tree } from "./icons.tsx"
+import { Back, Caret, List, Probe, Sidebar as SidebarGlyph, Plus, Status, Tree, Write } from "./icons.tsx"
 import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
@@ -221,16 +220,26 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <span class={{ s: true, unnamed: current()?.title === null }}>{storyTitle()}</span>
     </>
   )
-  /** The reader's keys: Timeline, Inspector, 读数 (when the card has one), one behaviour (a page in place, Escape and
-   *  Back to return); small on the canvas, the strip's size on the phone, where the Inspector is the play sheet's (its
-   *  foot) and the strip keeps two. They are the reader's, so no page they open is ever under them: no key has a
-   *  pressed state. */
-  const Keys = (keys: { inspector: boolean; small: boolean }) => (
+  /** The reader's keys: 写作 (the play sheet over the reader), then Timeline, Inspector and 读数 (when the card has
+   *  one), one behaviour (a page in place, Escape and Back to return); small on the canvas, the strip's size on the
+   *  phone, where the names open the play sheet, the Inspector is in its foot, and the strip keeps two (`all` false).
+   *  They are the reader's, so no page they open is ever under them: no key has a pressed state. */
+  const Keys = (keys: { all: boolean; small: boolean }) => (
     <>
+      <Show when={keys.all}>
+        <Tip
+          label={t("side.writing")}
+          class={{ icon: true, sm: keys.small }}
+          aria-haspopup="dialog"
+          onClick={openPlaySheet}
+        >
+          <Write />
+        </Tip>
+      </Show>
       <Tip label={t("common.timeline")} class={{ icon: true, sm: keys.small }} onClick={() => open("timeline")}>
         <Tree />
       </Tip>
-      <Show when={keys.inspector}>
+      <Show when={keys.all}>
         <Tip
           label={t("side.inspector")}
           class={{ icon: true, sm: keys.small }}
@@ -406,7 +415,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                         <StoryAttachmentsKey />
                       </Show>
                       <Show when={pg() !== "home"}>
-                        <Keys inspector={false} small={false} />
+                        <Keys all={false} small={false} />
                       </Show>
                       <Show when={pg() === "reader"}>
                         <DockKey />
@@ -420,15 +429,15 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               {/* no strip: the reader's keys float in the stage card's top right corner, over the blank beside the
                 prose column, and go with the reader when a page covers it. Bounded: at 72rem with the sidebar dragged
                 to its 320px ceiling the stage card is about 824px, `main` clamps to 672px, 76px of blank plus main's
-                padding is about 100px a side; three 26px keys, two 4px gaps and the 12px right inset are 98px. A
-                stage's own key and the attachments' (there only once a line had one) pass over the column's head in its
-                fade. They sit on the centre line of the
+                padding is about 100px a side; four 26px keys, three 4px gaps and the 12px right inset are 128px. At
+                that width the first of them, a stage's own key and the attachments' (there only once a line had one)
+                pass over the column's head in its fade. They sit on the centre line of the
                 sidebar's top row, their right edge under the install keys' on the strip above (shell.css); the column's
                 head (reader.css `--head`) is that row's height, so the first line starts under them */}
               <Show when={pg() === "reader" && !bare()}>
                 <div class="stage-keys">
                   <StoryAttachmentsKey small />
-                  <Keys inspector small />
+                  <Keys all small />
                   <StageKey />
                 </div>
               </Show>
@@ -447,7 +456,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                     <SidebarGlyph />
                   </Show>
                 </Tip>
-                <Keys inspector small />
+                <Keys all small />
               </StageCapsule>
             </Show>
             <div class="peek-scrim" aria-hidden="true" />
@@ -462,9 +471,8 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             <Sidebar inDrawer onLeave={leaveDrawer} />
           </DrawerContent>
         </Drawer>
-        {/* the play sheet: the phone's alone, so a viewport turned wide takes it away, open or not */}
-        <PlaySheet card={storyCard()} story={storyTitle()} unnamed={current()?.title === null} />
       </Show>
+      <PlaySheet onLeave={leaveDrawer} />
       {/* a dialog's way to a page (the persona picker's 管理人设, the manager's story) leaves the drawer and the play
         sheet under it */}
       <StoryDialogs

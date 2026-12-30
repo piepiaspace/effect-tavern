@@ -32,7 +32,7 @@ sidebar:
 | `Catalog` / `Frontend Provider` (`Card.views`) | 附件目录，以及通过 `window.tavern` 运行在沙箱里的 HTML/CSS/JS 视图 |
 | `Guard` / `Lexicon` | 语义润色依据的约束，以及需要局部润色的套话 |
 | `Notes` | 分支在近期正文之外记住的事，每条有键名和所依据的轮次 |
-| `Dream` | 后台整理分支 `Notes` 的任务，由卡片 `pipeline` 与故事策略中的 `dream` 阶段开关（默认开启） |
+| `Dream` | 后台整理分支 `Notes` 的任务，由卡片 `pipeline` 中的 `dream` 阶段开关（默认开启） |
 | `Passage` / `Boundary` | 记录后的过场，以及新一幕的分界 |
 | `Storybook` / `Knot` / `Divert` | 可选的外挂剧本图，只将当前活跃节点送入叙事，并按 `when` 或 `cue` 跳转推进 |
 
@@ -54,7 +54,7 @@ sidebar:
 | 名称 | 含义 |
 | --- | --- |
 | `Layer` / `Pack` | 可以重复使用的写作包；每个故事选择一个，也可以不用 |
-| `Local` | 一张卡片的本地标签、代称，以及新故事的默认人设 |
+| `Local` | 卡片在玩家书架上的标签 |
 | `Names` | 用来替换 `{{key}}` 的代称 |
 | `Connection` | 归属某个提供商（`anthropic` / `openai-compatible` / `gemini`）的语言模型与能力设置 |
 | `DecisionModel` | 专用概率判断连接，负责检索、小剧场门控、语义润色与剧本流转判断 |

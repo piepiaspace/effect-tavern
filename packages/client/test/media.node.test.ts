@@ -271,8 +271,8 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     const runtimeTheaters: Theater[] = [...(ferryCard.theaters ?? []), customSketch, disabledTheater]
     const layerTheaters: CardView["layer"]["theaters"] = [
       ...ferryProjection.layer.theaters,
-      { ...customSketch, from: "card" },
-      { ...disabledTheater, from: "card" },
+      { ...customSketch, from: "card", mode: "manual" },
+      { ...disabledTheater, from: "card", mode: "off" },
     ]
     const turnTheaters = {
       ferry_cg: [{ afterParagraph: 1, id: "night_crossing" }],

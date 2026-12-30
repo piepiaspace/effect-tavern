@@ -3,7 +3,7 @@ import { CardId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { bundleAssetPaths, hashMediaTuple, mediaExtOf } from "@effect-tavern/runtime/src/media.ts"
 import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import { makeStoryRow } from "./fixtures.ts"
+import { makeChoices, makeStoryRow } from "./fixtures.ts"
 
 export const storyRow = (id: number, cardId: string): StoryRow =>
   makeStoryRow({ id: StoryId.make(id), card: CardId.make(cardId), turns: 1 })
@@ -50,6 +50,6 @@ export const ferryShelf = {
   origin: { via: "file" as const },
   pack: null,
   persona: null,
-  personaChoice: "follow" as const,
-  follows: null,
+  choices: makeChoices(),
+  own: { names: {}, theaters: [] },
 }

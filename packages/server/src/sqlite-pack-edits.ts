@@ -4,15 +4,11 @@ import { InvalidRequest } from "./errors.ts"
 // Each interactive mutation commits in one native bridge call. Whole-asset edits check the rows used to build them.
 import type { Database } from "bun:sqlite"
 import {
-  cleanStoryNames,
+  changeChoices,
   defaultStoryChoices,
-  initialPalette,
-  initialProducts,
-  normalizeNarratorChoice,
   type Layer,
   type Local,
   type PersonaChoice,
-  type ProductRunMode,
   type StoryChoices,
   type StoryChoicesDraft,
   type StoryNarratorChoice,
@@ -119,44 +115,9 @@ export function patchStory(db: Database, id: StoryId, change: StoryPatchChange):
 
   const oldPack = current["pack"] == null ? null : PackId.make(current["pack"] as string, { disableChecks: true })
   const oldChoices = decodeStoredChoices(current["choices"], oldPack)
-  const nextPack = change.pack !== undefined ? change.pack : oldPack
-  const packChanged = change.pack !== undefined && nextPack !== oldPack
   const newPack = requestedPack !== null ? packRow(packRows[0]) : undefined
   const card = current["cardJson"] ? (JSON.parse(current["cardJson"] as string) as Pick<Card, "theaters">) : undefined
-
-  const nextPersonaChoice = change.persona !== undefined ? change.persona : oldChoices.persona
-  const nextPersonaCol = nextPersonaChoice.kind === "persona" ? nextPersonaChoice.id : null
-  const nextNames = change.names !== undefined ? cleanStoryNames(change.names) : oldChoices.names
-  const nextPalette: StoryPaletteChoices = packChanged
-    ? { ...initialPalette(newPack), ...change.palette }
-    : change.palette !== undefined
-      ? { ...oldChoices.palette, ...change.palette }
-      : oldChoices.palette
-
-  let nextProducts: StoryProductChoices
-  if (packChanged) {
-    const base: Record<string, ProductRunMode> = { ...initialProducts(card, undefined) }
-    for (const [k, v] of Object.entries(oldChoices.products)) {
-      if (k.startsWith("card:")) base[k] = v
-    }
-    Object.assign(base, initialProducts(undefined, newPack), change.products ?? {})
-    nextProducts = base
-  } else if (change.products !== undefined) {
-    nextProducts = { ...oldChoices.products, ...change.products }
-  } else {
-    nextProducts = oldChoices.products
-  }
-
-  const nextNarrator = change.narrator !== undefined ? normalizeNarratorChoice(change.narrator) : oldChoices.narrator
-
-  const nextChoices: StoryChoices = {
-    pack: nextPack,
-    persona: nextPersonaChoice,
-    names: nextNames,
-    palette: nextPalette,
-    products: nextProducts,
-    ...(nextNarrator && { narrator: nextNarrator }),
-  }
+  const next = changeChoices(oldChoices, change, card, newPack)
 
   const steps: Step[] = []
   if (change.title !== undefined)
@@ -174,9 +135,9 @@ export function patchStory(db: Database, id: StoryId, change: StoryPatchChange):
     steps.push(
       run(
         "update story set pack=?, persona=?, choices=? where id=? and kind='story'",
-        nextPack,
-        nextPersonaCol,
-        storedChoicesJson(nextChoices),
+        next.pack,
+        next.persona.kind === "persona" ? next.persona.id : null,
+        storedChoicesJson(next),
         id,
       ),
     )

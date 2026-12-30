@@ -163,7 +163,10 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     const sketchView = {
       ...view,
       media: { ...view.media, illustrations: [{ theater: "ferry_cg" }, { theater: "player_custom_sketch" }] },
-      layer: { ...view.layer, theaters: [...view.layer.theaters, { ...customSketch, from: "card" as const }] },
+      layer: {
+        ...view.layer,
+        theaters: [...view.layer.theaters, { ...customSketch, from: "card" as const, mode: "manual" as const }],
+      },
     }
     const pendingTurn = timelineNode(20, 1, "第一段渡口晚风。\n\n第二段芦苇摇晃。")
     registry.set(card, sketchView)
