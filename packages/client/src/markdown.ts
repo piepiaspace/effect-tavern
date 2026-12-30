@@ -12,7 +12,19 @@ import { fromMarkdown, type Options } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly" // CommonMark's flanking rules fail beside CJK punctuation (**“对吧？”**她): fixed
 import { gfm } from "micromark-extension-gfm"
-import { createBlocksCache, excerpt, FENCE, FENCE_CLOSE, isPlainProse, MAY_BE_BLOCK } from "./markdown-blocks.ts"
+import {
+  createBlocksCache,
+  detachString,
+  excerpt,
+  FENCE,
+  FENCE_CLOSE,
+  isPlainProse,
+  MAY_BE_BLOCK,
+  nextCodePoint,
+  prevCodePoint,
+} from "./markdown-blocks.ts"
+import { parseFastBlock } from "./markdown-fast.ts"
+import { promoteOpenTable, trimPendingWith } from "./markdown-live.ts"
 
 export { excerpt, isPlainProse }
 export type { PhrasingContent, RootContent }
@@ -23,63 +35,10 @@ const markdownOptions: Options = {
   mdastExtensions: [gfmFromMarkdown()],
 }
 
-// Characters or tokens (other than `*`) that can trigger inline Markdown, HTML, entities, escapes, or GFM autolinks.
-const OTHER_INLINE_META = /[_`~\\[\]<>!&]|https?:|www\.|@/i
 const ASCII_ALNUM = /[A-Za-z0-9]/
 const ASCII_PUNCT = /[!"#$%&'()+,\-./:;<=>?@^`{|}~]/
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-
-/** Fast-path a single-line plain paragraph that contains only non-nested `**strong**` / `*emphasis*` spans.
- *  Returns `null` on any ambiguous case (3+ `*`, nesting, flanking edge cases, unclosed marks) so `fromMarkdown` decides. */
-const parseSimpleStars = (s: string): PhrasingContent[] | null => {
-  const out: PhrasingContent[] = []
-  let i = 0
-  let textStart = 0
-  const n = s.length
-  while (i < n) {
-    if (s.charCodeAt(i) !== 42 /* * */) {
-      i++
-      continue
-    }
-    let run = 1
-    while (i + run < n && s.charCodeAt(i + run) === 42) run++
-    if (run > 2) return null // *** or longer: let fromMarkdown handle nesting/rules
-    const openEnd = i + run
-    const beforeOpen = prevCodePoint(s, i)
-    const afterOpen = nextCodePoint(s, openEnd)
-    if (afterOpen === "" || /\s/.test(afterOpen)) return null
-    if (beforeOpen !== "" && !/\s/.test(beforeOpen) && !UNICODE_PUNCT.test(beforeOpen) && UNICODE_PUNCT.test(afterOpen))
-      return null
-
-    // Find the matching closing run of the same length, rejecting any `*` inside (no nesting).
-    let j = openEnd
-    while (j < n && s.charCodeAt(j) !== 42) j++
-    if (j >= n || j === openEnd) return null
-    let closeRun = 0
-    while (j + closeRun < n && s.charCodeAt(j + closeRun) === 42) closeRun++
-    if (closeRun !== run) return null
-    const closeEnd = j + closeRun
-    const beforeClose = prevCodePoint(s, j)
-    const afterClose = nextCodePoint(s, closeEnd)
-    if (beforeClose === "" || /\s/.test(beforeClose)) return null
-    if (
-      afterClose !== "" &&
-      !/\s/.test(afterClose) &&
-      !UNICODE_PUNCT.test(afterClose) &&
-      UNICODE_PUNCT.test(beforeClose)
-    )
-      return null
-
-    if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
-    const inner: PhrasingContent[] = [{ type: "text", value: s.slice(openEnd, j) }]
-    out.push(run === 2 ? { type: "strong", children: inner } : { type: "emphasis", children: inner })
-    i = closeEnd
-    textStart = closeEnd
-  }
-  if (textStart < n) out.push({ type: "text", value: s.slice(textStart) })
-  return out
-}
 
 const LINES_CACHE_MAX = 64
 const linesCache = new Map<string, readonly string[]>()
@@ -140,7 +99,7 @@ export const blocks = (text: string): string[] => {
       if (m && m[0] === fence[0] && m.length >= fence.length && FENCE_CLOSE.test(line)) fence = undefined
     } else if (!line.trim()) {
       if (cur.length) {
-        for (const b of lines(cur.join("\n"))) out.push(b)
+        for (const b of lines(cur.join("\n"))) out.push(detachString(b))
         cur = []
       }
       if (nl >= 0) {
@@ -169,26 +128,6 @@ const MEND_AUTOLINK =
   /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*(?:>|$)|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*>)/y
 const MEND_BARE_URL = /(?:https?:\/\/|www\.)[^\s<>]+/iy
 const MEND_BARE_URL_BEFORE = /[\s([{"'“「『（【]/
-
-const prevCodePoint = (s: string, i: number): string => {
-  if (i <= 0) return ""
-  const lo = s.charCodeAt(i - 1)
-  if (lo >= 0xdc00 && lo <= 0xdfff && i >= 2) {
-    const hi = s.charCodeAt(i - 2)
-    if (hi >= 0xd800 && hi <= 0xdbff) return s.slice(i - 2, i)
-  }
-  return s[i - 1]
-}
-
-const nextCodePoint = (s: string, i: number): string => {
-  if (i >= s.length) return ""
-  const hi = s.charCodeAt(i)
-  if (hi >= 0xd800 && hi <= 0xdbff && i + 1 < s.length) {
-    const lo = s.charCodeAt(i + 1)
-    if (lo >= 0xdc00 && lo <= 0xdfff) return s.slice(i, i + 2)
-  }
-  return s[i]
-}
 
 /** Starting at `(` after `]`, scan a CommonMark link destination (+ optional title) and return the index after the
  *  closing `)`, or `s.length` while streaming an unclosed destination, so URLs containing `*`/`_`/`~` are not mended. */
@@ -281,13 +220,20 @@ export const mend = (block: string): string => {
     if (atLineStart && !codeSpan) {
       const nl = block.indexOf("\n", i)
       const lineEnd = nl < 0 ? n : nl > i && block.charCodeAt(nl - 1) === 13 /* \r */ ? nl - 1 : nl
-      const line = block.slice(i, lineEnd)
-      const m = FENCE.exec(line)?.slice(1).find(Boolean)
       if (fence) {
-        if (m && m[0] === fence[0] && m.length >= fence.length && FENCE_CLOSE.test(line)) fence = undefined
+        let p = i
+        const maxLead = Math.min(lineEnd, i + 3)
+        while (p < maxLead && block.charCodeAt(p) === 32) p++
+        if (p < lineEnd && block[p] === fence[0]) {
+          const line = block.slice(i, lineEnd)
+          const m = FENCE.exec(line)?.slice(1).find(Boolean)
+          if (m && m[0] === fence[0] && m.length >= fence.length && FENCE_CLOSE.test(line)) fence = undefined
+        }
         i = nl < 0 ? n : nl + 1
         continue
       }
+      const line = block.slice(i, lineEnd)
+      const m = FENCE.exec(line)?.slice(1).find(Boolean)
       if (m) {
         fence = m
         stack.length = 0
@@ -463,18 +409,30 @@ export const mend = (block: string): string => {
   return trimEnd === out.length ? out + closing : out.slice(0, trimEnd) + closing + out.slice(trimEnd)
 }
 
-/** One block parsed: its mdast children. Plain single-line paragraphs (and simple non-nested `*`/`**` prose) skip `fromMarkdown`. */
+/** Hold back trailing undecided syntax at the streaming edge so raw punctuation does not flash before `mend()`. */
+export const trimPending = (block: string): string => trimPendingWith(block, mend)
+
+/** Prepare a live streaming block for display: hold back undecided trailing marks, then close open spans. */
+export const prepareLive = (block: string): string => mend(trimPending(block))
+
+/** One block parsed: its mdast children. Fast-paths simple paragraphs, fences, GFM tables, and flat lists. */
 export const parse = (block: string): RootContent[] => {
   if (!block) return []
-  if (!block.includes("\n") && !block.includes("|") && !MAY_BE_BLOCK.test(block) && !OTHER_INLINE_META.test(block)) {
-    const trimmed = block.replace(/^[ \t]+|[ \t]+$/g, "")
-    if (!trimmed) return []
-    if (!trimmed.includes("*")) return [{ type: "paragraph", children: [{ type: "text", value: trimmed }] }]
-    const fast = parseSimpleStars(trimmed)
-    if (fast) return [{ type: "paragraph", children: fast }]
-  }
-  return fromMarkdown(block, markdownOptions).children
+  return parseFastBlock(block, markdownOptions) ?? fromMarkdown(block, markdownOptions).children
 }
+
+/** Parse a block prepared via `prepareLive()` (or raw when closed), promoting streaming pipe headers when `live`. */
+export const parsePrepared = (prepared: string, live: boolean): RootContent[] => {
+  if (!prepared) return []
+  if (live) {
+    const promoted = promoteOpenTable(prepared, markdownOptions)
+    if (promoted) return promoted
+  }
+  return parse(prepared)
+}
+
+/** Parse a live streaming block: hold back undecided marks, mend open spans, and promote streaming table headers. */
+export const parseLive = (block: string): RootContent[] => parsePrepared(prepareLive(block), true)
 
 /** The text under the marks: what a one-line preview or a menu row shows. */
 export const plain = (text: string): string =>

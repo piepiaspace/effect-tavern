@@ -23,6 +23,29 @@ export interface BlocksCacheEntry {
   result: string[]
 }
 
+/** Detach a substring from a larger parent string so V8 sliced strings do not pin old streaming buffers. */
+export const detachString = (s: string): string => (s.length ? ` ${s}`.slice(1) : "")
+
+export const prevCodePoint = (s: string, i: number): string => {
+  if (i <= 0) return ""
+  const lo = s.charCodeAt(i - 1)
+  if (lo >= 0xdc00 && lo <= 0xdfff && i >= 2) {
+    const hi = s.charCodeAt(i - 2)
+    if (hi >= 0xd800 && hi <= 0xdbff) return s.slice(i - 2, i)
+  }
+  return s[i - 1]
+}
+
+export const nextCodePoint = (s: string, i: number): string => {
+  if (i >= s.length) return ""
+  const hi = s.charCodeAt(i)
+  if (hi >= 0xd800 && hi <= 0xdbff && i + 1 < s.length) {
+    const lo = s.charCodeAt(i + 1)
+    if (lo >= 0xdc00 && lo <= 0xdfff) return s.slice(i, i + 2)
+  }
+  return s[i]
+}
+
 /** Small bounded LRU cache for incremental `blocks()` splitting so concurrent callers never evict an active stream. */
 export const createBlocksCache = (max = 8) => {
   const entries: BlocksCacheEntry[] = []

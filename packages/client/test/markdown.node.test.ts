@@ -6,7 +6,18 @@ import { fromMarkdown } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly"
 import { gfm } from "micromark-extension-gfm"
-import { blocks, blocksCacheStats, excerpt, isPlainProse, mend, parse, plain } from "../src/markdown.ts"
+import {
+  blocks,
+  blocksCacheStats,
+  excerpt,
+  isPlainProse,
+  mend,
+  parse,
+  parseLive,
+  prepareLive,
+  plain,
+  trimPending,
+} from "../src/markdown.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
 const inlines = (block: string, open = false) => {
@@ -299,4 +310,91 @@ test("isPlainProse: fast-path guard accepts plain prose and rejects all markdown
   ]) {
     assert.equal(isPlainProse(rich), false, `must reject rich syntax: ${rich}`)
   }
+})
+
+test("fast paths (inline code/del, fences, incremental tables & lists) match fromMarkdown exactly", () => {
+  const refOptions = {
+    extensions: [gfm(), cjkFriendlyExtension(), { disable: { null: ["codeIndented"] } }],
+    mdastExtensions: [gfmFromMarkdown()],
+  }
+  const shape = (ns: readonly unknown[]): unknown =>
+    ns.map((n) => {
+      const node = n as Record<string, unknown>
+      const out: Record<string, unknown> = { type: node.type }
+      if (node.value !== undefined) out.value = node.value
+      if (node.lang !== undefined) out.lang = node.lang
+      if (node.meta !== undefined) out.meta = node.meta
+      if (node.ordered !== undefined) out.ordered = node.ordered
+      if (node.start !== undefined) out.start = node.start
+      if (node.spread !== undefined) out.spread = node.spread
+      if (node.checked !== undefined) out.checked = node.checked
+      if (node.align !== undefined) out.align = node.align
+      if (Array.isArray(node.children)) out.children = shape(node.children)
+      return out
+    })
+
+  const cases = [
+    // Inline code + strikethrough + bold/em
+    "调用 `renderBlock(1)` 时，检查 **缓存** 并清理 ~~旧状态~~ 和 *提示*。",
+    "保留 ` a ` 边缘空格差异和 ``nested ` tick`` 场景",
+    "温度在 20~25度，不要误判 ~单波浪~ 为删除线",
+    "~~~三波浪~~~ 与 `未闭合",
+    // Fenced code blocks
+    '```ts title="demo"\nconst x = 1\nconsole.log(x)\n```',
+    "   ```js\n   indented()\n     deeper()\n   ```",
+    "~~~py\nx = 1\n~~~",
+    "```ts\nunclosed()\n",
+    "```ts\ncode\n```\ntrailing paragraph",
+    // Tables (with alignment, escaped pipes, inline code/bold)
+    "| ID | 名称 | 状态 |\n| ---: | --- | :---: |\n| 1 | **节点** | `ok` |\n| 2 | a\\|b | ~~off~~ |",
+    "| a | b |\n| - | - |\n| `x|y` | z |",
+    // Flat & complex lists
+    "- **条目 1**：`a` 与 ~~b~~\n- **条目 2**：*c*\n-",
+    "1. 第一项\n2. 第二项\n3. 第三项",
+    "- 父项\n  - 子项",
+    "- [x] 已完成\n- [ ] 待办",
+  ]
+  for (const s of cases) {
+    assert.deepEqual(shape(parse(s)), shape(fromMarkdown(s, refOptions).children), `AST mismatch for:\n${s}`)
+  }
+
+  // Incremental identity preservation for streaming tables and lists
+  const t1 = parse("| A | B |\n| --- | --- |\n| 1 | x |\n| 2 | y")[0] as { children: unknown[] }
+  const t2 = parse("| A | B |\n| --- | --- |\n| 1 | x |\n| 2 | yz")[0] as { children: unknown[] }
+  assert.equal(t1.children[0], t2.children[0], "streaming table must reuse header row reference")
+  assert.equal(t1.children[1], t2.children[1], "streaming table must reuse stable body row reference")
+  assert.notEqual(t1.children[2], t2.children[2], "streaming table must update modified last row")
+
+  const l1 = parse("- 第一项\n- 第二项\n- 第三")[0] as { children: unknown[] }
+  const l2 = parse("- 第一项\n- 第二项\n- 第三项")[0] as { children: unknown[] }
+  assert.equal(l1.children[0], l2.children[0], "streaming list must reuse stable first item reference")
+  assert.equal(l1.children[1], l2.children[1], "streaming list must reuse stable second item reference")
+  assert.notEqual(l1.children[2], l2.children[2], "streaming list must update modified last item")
+})
+
+test("trimPending / prepareLive / parseLive: holds back undecided trailing syntax and promotes streaming table headers", () => {
+  // Trailing lone block-level prefixes are held back
+  assert.equal(trimPending("- "), "")
+  assert.equal(trimPending("1."), "")
+  assert.equal(trimPending("```ts"), "")
+  assert.equal(trimPending("- 第一项\n- "), "- 第一项")
+  assert.equal(trimPending("- 第一项\n-"), "- 第一项")
+
+  // Dangling inline openers held back; closed delimiters preserved
+  assert.equal(trimPending("她说**"), "她说")
+  assert.equal(trimPending("她说~~"), "她说")
+  assert.equal(trimPending("她说["), "她说")
+  assert.equal(trimPending("她说</"), "她说")
+  assert.equal(trimPending("**粗体**"), "**粗体**")
+  assert.equal(prepareLive("她说**你"), "她说**你**")
+
+  // Partial closing fence prefix held back inside open code block
+  assert.equal(trimPending("```ts\nconst a = 1\n``"), "```ts\nconst a = 1")
+  assert.equal(trimPending("```ts\nconst a = 1"), "```ts\nconst a = 1")
+
+  // Streaming table header promotion before delimiter row arrives
+  const promoted = parseLive("| 角色 | 好感 | 状态 |")
+  assert.equal(promoted.length, 1)
+  assert.equal(promoted[0]?.type, "table")
+  assert.equal((promoted[0] as { children: unknown[] }).children.length, 1)
 })

@@ -2,6 +2,7 @@
 // text, so a landed turn never re-renders and the draft re-renders only the block being written, per frame; a
 // block that stops being the last one, or a draft that stops streaming, keeps its DOM (its text is the same
 // string). A link is a link only on http(s) or mailto; raw HTML and an image are text, as markdown.ts says.
+import type { ListItem, Table, TableRow } from "mdast"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
@@ -11,7 +12,16 @@ import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
 import { Die } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
-import { blocks, isPlainProse, mend, parse, type PhrasingContent, type RootContent } from "./markdown.ts"
+import {
+  blocks,
+  isPlainProse,
+  parse,
+  parsePrepared,
+  prepareLive,
+  type PhrasingContent,
+  type RootContent,
+} from "./markdown.ts"
+import { LiveNode, type LiveRenderers } from "./prose-live.tsx"
 import { resolveNodeIllustrations, type ResolvedIllustration } from "./media.ts"
 import { dismiss } from "./story-events.ts"
 import { storyCard } from "./card-view.ts"
@@ -279,8 +289,9 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
   const isPlain = createMemo(() => isPlainProse(props.text))
   const plainText = createMemo(() => (isPlain() ? props.text.replace(/^[ \t]+|[ \t]+$/g, "") : ""))
   // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
-  const text = createMemo(() => (isPlain() ? "" : props.open && props.last ? mend(props.text) : props.text))
-  const nodes = createMemo(() => (isPlain() ? emptyNodes : parse(text())))
+  const live = createMemo(() => !!props.open && props.last)
+  const text = createMemo(() => (isPlain() ? "" : live() ? prepareLive(props.text) : props.text))
+  const nodes = createMemo(() => (isPlain() ? emptyNodes : parsePrepared(text(), live())))
   let prevKey: string | readonly RootContent[] | undefined
   let prevLen = 0
   let prevBatches: BirthBatch[] = []
@@ -323,13 +334,17 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   )
   // Prose alone is one expression, one source for whatever draws the page: a long story is hundreds of these blocks.
-  // Only a block that holds a fence draws node by node.
-  const fenced = createMemo(() => !isPlain() && nodes().some((n) => n.type === "code"))
+  // A block holding a fence, table, or list draws node by node so streaming updates reuse stable Code/row/item DOM.
+  const structured = createMemo(
+    () => !isPlain() && nodes().some((n) => n.type === "code" || n.type === "table" || n.type === "list"),
+  )
   return (
     <Show when={!isPlain()} fallback={<PlainParagraph text={plainText()} reveal={reveal()} />}>
-      {fenced() ? (
+      {structured() ? (
         <For each={nodes()} keyed={false}>
-          {(n, i) => <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={!!props.open && props.last} />}
+          {(n, i) => (
+            <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={live()} renderers={liveRenderers} />
+          )}
         </For>
       ) : nodes().length ? (
         runAll(nodes(), reveal())
@@ -340,19 +355,48 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
   )
 }
 
-/** A node of the block being drawn. Prose re-renders with each frame's parse, as the block always has; a fence is the
- *  same Code from its first line to its last, its text and language passed in, so its copy key and the reader's
- *  selection in it outlive the frame, and its own characters blur in under `live`. */
-const LiveNode = (props: { node: RootContent; at: number; reveal?: RevealState; live: boolean }) => {
-  // the same fence parsed again on a frame that grew another node is the same fence
-  const fence = createMemo(() => (props.node.type === "code" ? props.node : undefined), {
-    equals: (a, b) => a === b || (!!a && !!b && a.value === b.value && a.lang === b.lang),
-  })
-  return (
-    <Show when={fence()} fallback={<>{runAt(props.node, props.at, props.reveal)}</>}>
-      {(c) => <Code text={c().value} lang={c().lang ?? undefined} live={props.live} />}
-    </Show>
-  )
+const tableRowLength = (row: TableRow): number => {
+  let total = 0
+  for (const cell of row.children) {
+    for (const c of cell.children) total += inlineLength(c)
+  }
+  return total
+}
+
+const renderTableCells = (row: TableRow, align: Table["align"], th: boolean, at: number, reveal?: RevealState) => {
+  if (!reveal) {
+    return row.children.map((c, i) => {
+      const kids = <>{c.children.map(inline)}</>
+      const colAlign = align?.[i] ?? undefined
+      return th ? (
+        <th style={{ "text-align": colAlign }}>{kids}</th>
+      ) : (
+        <td style={{ "text-align": colAlign }}>{kids}</td>
+      )
+    })
+  }
+  const prev = activeWalk
+  activeWalk = { offset: at, reveal }
+  try {
+    return row.children.map((c, i) => {
+      const kids = <>{c.children.map(inline)}</>
+      const colAlign = align?.[i] ?? undefined
+      return th ? (
+        <th style={{ "text-align": colAlign }}>{kids}</th>
+      ) : (
+        <td style={{ "text-align": colAlign }}>{kids}</td>
+      )
+    })
+  } finally {
+    activeWalk = prev
+  }
+}
+
+const liveRenderers: LiveRenderers = {
+  rowLength: tableRowLength,
+  itemLength: (item: ListItem) => blockLength(item.children),
+  renderCells: renderTableCells,
+  renderItem: runAt,
 }
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display and fresh
