@@ -20,12 +20,14 @@ import { flushDesk } from "../src/workshop-desk.ts"
 import { close, editCard, onKey, open } from "../src/pages.ts"
 import { registry } from "../src/atom.ts"
 import { draftSettings } from "../src/chat-lines.ts"
+import { agents } from "../src/library.ts"
 import { activeOf, draftKeyOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { DELAY } from "../src/card-desk.ts"
 import { ManuscriptPage } from "../src/workshop.tsx"
 import { Workshop } from "../src/workshop-shelf.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
+import { rolesOn } from "./fixtures.ts"
 import { due, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -996,10 +998,30 @@ const run = async () => {
   await openOutput("接下来")
   showsTiming(`${scene}*`, post)
   const prompt = (words: string) => act({ ref: t("packs.prompt"), action: "setValue", args: [words] })
+  const reads = () => dialog().querySelector(".product-reads")?.textContent ?? ""
+  const because = (...what: ("packs.readsWhen" | "packs.readsHole")[]) =>
+    [t("packs.readsState"), ...what.map((key) => t(key))].join(" · ")
+  check(reads() === "", `one that reads no state gives no reason: ${reads()}`)
   await prompt("潮位 {{state.warmth}}，给出三条行动。")
   showsTiming(`${scene}-`, `${post}*`)
+  check(reads() === because("packs.readsHole"), `one that has to wait says what of it reads the state: ${reads()}`)
   await prompt("给出三条行动。")
   showsTiming(`${scene}*`, post)
+  // whoever writes it with no model for the work: a key beside the pick leads to it, the output kept on the way
+  const pickModel = `${t("packs.writer")} · ${t("policy.pickModel")}`
+  check(!key(pickModel, dialog()), "with nothing known of the roles nothing is said")
+  registry.set(agents, rolesOn())
+  await quiet()
+  await prompt("给出四条行动。")
+  await press(pickModel, dialog())
+  check(await until(() => registry.get(page) === "settings"), "it opens the role's settings")
+  await settled()
+  check(made3()?.text === "给出四条行动。", `with what was written kept: ${JSON.stringify(made3())}`)
+  registry.set(agents, [])
+  close()
+  await quiet()
+  await openOutput("接下来")
+  await prompt("给出三条行动。")
   await act({ ref: t("packs.timing"), action: "setValue", args: [t("packs.afterState")] })
   const writer = () => dialog().querySelector<HTMLElement>(`button[aria-label="${t("packs.writer")}"]`)!
   check(flat(writer().innerText) === t("agents.worldkeeper"), `the default writes it: ${writer().innerText}`)
@@ -1023,8 +1045,13 @@ const run = async () => {
     `both picks are kept, the companion by its local name: ${JSON.stringify(made3())}`,
   )
   check(outputRow(ownId).includes(post), `its row says it waits for the state: ${outputRow(ownId)}`)
+  check(
+    outputRow(ownId).includes("裁判") && !outputRow("inner").includes(flat(t("agents.worldkeeper"))),
+    `and who writes it, where that is not the default: ${outputRow(ownId)}`,
+  )
   await openOutput("雨夜旁白")
   showsTiming(`${scene}-`, `${post}*`)
+  check(reads() === because("packs.readsWhen"), `a condition is a reason too: ${reads()}`)
   await act({ ref: t("common.cancel"), action: "press" })
   await openOutput("接下来")
   check(!sources().length, "a plain output shows no source")

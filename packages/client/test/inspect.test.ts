@@ -55,14 +55,14 @@ test("a plain turn shows narrate and record", () => {
   ])
 })
 
-test("a motifs call after settlement stays on its own line and leaves record as the landing", () => {
+test("a motifs call after settlement stands off-stage and leaves record as the landing", () => {
   const lines = chain(rows([call("narrate"), call("record"), call("direct")], { proseStatus: "generated" }), {
     landed: true,
     untold: true,
   })
-  assert.deepEqual(outline(lines), ["input", "call:0", ["record:1", ["call:1"]], "call:2", "untold"])
+  assert.deepEqual(outline(lines), ["input", "call:0", ["record:1", ["call:1"]], ["offstage:2", ["call:2"]], "untold"])
   assert.equal(landing(lines), "record:1")
-  assert.deepEqual(unfolded(lines), ["record:1"])
+  assert.deepEqual(unfolded(lines), ["record:1", "offstage:2"])
   assert.deepEqual(above(lines, "call:1"), ["record:1"])
 })
 
@@ -111,6 +111,55 @@ test("one run of record calls is one line: the settlement first, then the theate
     lines.flatMap((l) => (l.of.kind === "record" ? [l.of.landed] : [])),
     [false, true],
   )
+})
+
+test("theaters stand by the phase they were asked for in, whatever ended first; one that never said stays with the settlement", () => {
+  const theater = (id: string, inputPhase?: "scene" | "postState"): Call => ({
+    ...call("record"),
+    product: id,
+    asks: [{ id: ProductId.make(id), label: id, from: "card", ...(inputPhase && { inputPhase }) }],
+  })
+  const rs = rows(
+    [
+      call("narrate"),
+      theater("map", "postState"),
+      { ...call("direct"), task: "media" },
+      theater("old"),
+      theater("options", "scene"),
+      call("record"),
+    ],
+    { proseStatus: "generated" },
+  )
+  const lines = chain(rs, { landed: true, untold: false })
+  assert.deepEqual(outline(lines), [
+    "input",
+    "call:0",
+    ["scene:4", ["call:4"]],
+    ["record:3", ["call:5", "call:3"]],
+    ["postState:1", ["call:1"]],
+    ["offstage:2", ["call:2"]],
+  ])
+  assert.equal(landing(lines), "record:3")
+  // nothing settled: what the node keeps still stands between the two tracks
+  const unsettled = rows([call("narrate"), theater("map", "postState"), theater("options", "scene")], {
+    proseStatus: "generated",
+  })
+  assert.deepEqual(
+    chain(unsettled, { landed: true, untold: false }).map((l) => l.id),
+    ["input", "call:0", "scene:2", "record", "postState:1"],
+  )
+})
+
+test("a media call says how many pictures and sounds it gave the turn, or that it gave none", () => {
+  const plain = { product: () => undefined, label: (p: string) => p }
+  const row = (out: unknown) => rows([{ ...call("direct"), task: "media", out }], { proseStatus: "generated" })[0]
+  const made = row({ illustrations: [{ mediaRef: "media:1", label: "渡口", afterParagraph: 1 }], audio: [{}, {}] })
+  assert.deepEqual(directed(made), { pictures: ["渡口"], sounds: ["", ""] })
+  assert.deepEqual(digest(made, plain).pills, [
+    { word: "pictures", n: 1 },
+    { word: "sounds", n: 2 },
+  ])
+  assert.deepEqual(digest(row({}), plain).pills, [{ word: "none", tone: "soft" }])
 })
 
 test("calls side by side count once; a gap counts as nothing; one call without its start makes it the sum", () => {
@@ -654,7 +703,7 @@ test("a direct call filed under a task this client does not know reads by the na
   const rs = rows([call("narrate"), call("direct"), gone, gone], { proseStatus: "generated" })
   assert.deepEqual(rs.map(directRole), [undefined, "motifs", "fold-v0", "fold-v0"])
   assert.deepEqual(ordinals(rs), [undefined, undefined, 1, 2], "counted apart from motifs, by its own name")
-  const line = chain(rs, { landed: true, untold: false }).find((l) => l.of.kind === "call" && l.of.row === rs[2])
+  const line = flat(chain(rs, { landed: true, untold: false })).find((l) => l.of.kind === "call" && l.of.row === rs[2])
   assert.deepEqual(line?.of.kind === "call" && line.of.role, "fold-v0")
   assert.equal(directed(rs[2]), undefined, "its answer is not read as one of the known jobs'")
   assert.deepEqual(digest(rs[2], facts), { pills: [] })

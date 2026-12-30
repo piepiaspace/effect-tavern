@@ -4,7 +4,7 @@
 // pending before its first model call, so the draft streams over a node already in the log and that node lands in
 // place when the run settles it (story-events.ts `apply`); a passage opens a new draft under the node it follows. A failed
 // turn keeps its draft as a ghost under `error`.
-import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { ExecutionPlan, StandingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import type { EmptyStory } from "@effect-tavern/runtime/src/api.ts"
@@ -42,6 +42,9 @@ export const log = Atom.make<L.Log<Node>>(L.of<Node>())
 /** The revision the story stood at in what the client last read of it (`GET /nodes`, a change on a stream): what a
  *  view's write names it decided on (runtime revision.ts). Null before the story is read. */
 export const revision = Atom.make<Revision | null>(null)
+/** How far the background's own writes have been read into the log, and of which story (a timeline's `contentRevision`):
+ *  a listing that has gone further has something the log has not (story-wire.ts `watchBackground`). */
+export const contentRead = Atom.make<{ readonly story: StoryId; readonly at: number } | null>(null)
 /** The story before its first turn as its views read it (`GET /nodes`'s `empty`): what a head of null mounts. Read
  *  again with the nodes whenever the card or rows move the timeline (stage-sync.ts). */
 export const emptyStory = Atom.make<EmptyStory>({})

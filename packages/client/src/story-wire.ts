@@ -2,6 +2,7 @@ import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { Listing, Making, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import type { StorySync } from "@effect-tavern/runtime/src/projection.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
@@ -10,10 +11,10 @@ import { responseError, streamLost } from "./response.ts"
 import { callStory, req } from "./route.ts"
 import { registry } from "./atom.ts"
 import { card } from "./card-view.ts"
-import { making, stories } from "./library.ts"
+import { stories } from "./library.ts"
 import { updateTimeline } from "./story-events.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
-import { log, revision, runPlan, working } from "./turn-state.ts"
+import { contentRead, log, revision, runPlan, working } from "./turn-state.ts"
 
 const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
   if (a === b) return true
@@ -32,6 +33,7 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     a.persona === b.persona &&
     a.tags?.length === b.tags?.length &&
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
+    sameValue(a.mediaAgents, b.mediaAgents) &&
     sameNames(a.names, b.names))
 
 /** A listing read or answered by a write keeps the client's own `current`: to a request that names no story (a tab on
@@ -149,59 +151,97 @@ export const saveBeside = async (
 }
 
 const isOpen = (story: StoryId): boolean => registry.get(stories)?.current === story
-/** Reads what companions made of `made`. Reads and streams of one node come back in no order, so one that changed here
- *  while its read was out (another companion's, an edit) is read again: an answer never puts back what it predates. */
-const readMade = async (story: StoryId, made: ReadonlySet<NodeId>): Promise<void> => {
-  let due = made
-  while (due.size && isOpen(story)) {
+const rowOf = (story: StoryId | null | undefined): StoryRow | undefined =>
+  registry.get(stories)?.stories.find((s) => s.id === story)
+/** Reads what the background has written since the log was last read, and nothing else. Answers come back in no order:
+ *  one from before what is here is put aside, and one that ran beside another write to the same node (an edit) is asked
+ *  for again, so an answer never puts back what it predates. */
+const readBackground = async (story: StoryId): Promise<void> => {
+  for (;;) {
+    const from = registry.get(contentRead)
+    if (!isOpen(story) || from?.story !== story) return
     const before = registry.get(log).nodes
-    const { nodes } = await req("GET /nodes", { story })
-    if (!isOpen(story)) return
+    const { nodes, contentRevision } = await req("GET /nodes", { story, query: { since: String(from.at) } })
+    const read = registry.get(contentRead)
+    if (!isOpen(story) || read?.story !== story || contentRevision <= read.at) return
     const { nodes: shown, head } = registry.get(log)
-    const here = nodes.filter(({ id }) => due.has(id) && shown.has(id))
-    const updated = here.filter(({ id }) => shown.get(id) === before.get(id))
+    const here = nodes.filter(({ id }) => shown.has(id))
+    if (here.some(({ id }) => shown.get(id) !== before.get(id))) continue
+    const updated = here.filter((node) => !sameValue(shown.get(node.id), node))
     if (updated.length) updateTimeline({ updated, head })
-    due = new Set(here.filter((node) => !updated.includes(node)).map(({ id }) => id))
+    registry.set(contentRead, { story, at: contentRevision })
+    return
   }
 }
+/** Whether the listing says the background has written what the log has not read. */
+export const isBehind = (): boolean => {
+  const read = registry.get(contentRead)
+  const row = rowOf(registry.get(stories)?.current)
+  return !!row && read?.story === row.id && row.contentRevision > read.at
+}
+/** What runs beside the turns (a companion's media, notes, motifs) is known by the listing alone: whenever it has gone
+ *  further than the log, the nodes written since are read. A read that failed is asked for again by the next listing. */
+export const watchBackground = (): (() => void) => {
+  let reading = false
+  const look = (): void => {
+    const story = registry.get(stories)?.current
+    if (reading || story == null || !isBehind()) return
+    reading = true
+    void readBackground(story).then(
+      () => {
+        reading = false
+        look()
+      },
+      () => {
+        reading = false
+      },
+    )
+  }
+  const offs = [registry.subscribe(stories, look), registry.subscribe(contentRead, look)]
+  return () => offs.forEach((off) => off())
+}
 
-/** Has a companion make a turn's media, all of its own or the one item named. It answers once it is done, a failure
- *  thrown; the listing says while it is at it. */
-export const makeMedia = async (story: StoryId, node: NodeId, agent: string, item?: string): Promise<void> => {
-  const relist = () => void fetchStories().catch(() => {})
-  const response = await postAction({ kind: "media", node, agent, ...(item !== undefined && { item }) }, story)
-  let made = false
+/** Sends a command about a turn's media and reads what it made or took away. Runs beside a turn in flight. */
+const onMedia = async (
+  story: StoryId,
+  command: Extract<SessionCommand, { kind: "media" | "removeMedia" }>,
+  opened?: () => void,
+): Promise<void> => {
   const ended = await readStoryEvents(
-    response,
+    await postAction(command, story),
     (event) => {
       if (event.kind === "error") throw new Error(event.message)
-      if (event.kind === "change" && event.node?.id === node) made = true
     },
     undefined,
-    relist,
-  ).finally(relist)
+    opened,
+  )
   if (!ended) throw streamLost()
-  if (made) await readMade(story, new Set([node])).catch(() => {})
+  await readBackground(story).catch(() => {}) // the next listing asks again
+}
+const isSameWork = (a: Omit<Making, "label">, b: Omit<Making, "label">): boolean =>
+  a.node === b.node && a.agent === b.agent && a.item === b.item
+/** Has a companion make a turn's media, all of its own or the one item named. It answers once it is done; the listing
+ *  says while it is at it, and holds a run that failed (`mediaFailures`). One refused before it began is thrown. */
+export const makeMedia = async (story: StoryId, node: NodeId, agent: string, item?: string): Promise<void> => {
+  const about = { node, agent, ...(item !== undefined && { item }) }
+  try {
+    await onMedia(story, { kind: "media", ...about }, () => void fetchStories().catch(() => {}))
+  } catch (e) {
+    await fetchStories().catch(() => {})
+    if (!rowOf(story)?.mediaFailures?.some((f) => isSameWork(f, about))) throw e
+    return
+  }
+  void fetchStories().catch(() => {})
+}
+/** Takes one item off its turn. */
+export const removeMedia = async (story: StoryId, node: NodeId, itemId: string): Promise<void> => {
+  await onMedia(story, { kind: "removeMedia", node, itemId })
+  void fetchStories().catch(() => {}) // a run making it again, or one that failed to, went with it
 }
 /** Gives up what a companion is making. */
 export const cancelMedia = async (story: StoryId, { node, agent, item }: Omit<Making, "label">): Promise<void> => {
   await req("POST /stop", { story, query: { node: String(node), agent, item } })
   await fetchStories()
-}
-const jobOf = ({ node, agent, item = "" }: Making) => `${node}/${agent}/${item}`
-/** Where a companion began by itself, the listing alone says when it is done: its node is then read for what it made. */
-export const watchMaking = (): (() => void) => {
-  const now = () => ({ story: registry.get(stories)?.current ?? null, jobs: registry.get(making) })
-  let was = now()
-  return registry.subscribe(making, () => {
-    const before = was
-    was = now()
-    const { story } = was
-    if (story === null || story !== before.story) return
-    const left = new Set(was.jobs.map(jobOf))
-    const done = new Set(before.jobs.filter((job) => !left.has(jobOf(job))).map((job) => job.node))
-    if (done.size) void readMade(story, done).catch(() => {})
-  })
 }
 
 /** Keeps the branch's notes up to `node` (the dream command): the listing says while it goes on, and this answers

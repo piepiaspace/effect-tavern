@@ -33,9 +33,10 @@ const Go = (props: { task?: TaskRef }) => (
     {t(props.task ? "app.chooseModel" : "app.goProviders")}
   </button>
 )
-/** The way to have a story's failed node looked into. */
-export const Analyze = (props: { node: NodeId }) => (
+/** The way to have a story's failed node looked into. `label`: its name where a turn may show several. */
+export const Analyze = (props: { node: NodeId; label?: string }) => (
   <AnalyzeKey
+    label={props.label}
     onClick={() => {
       const story = registry.get(stories)?.current
       if (story != null) void analyze(story, props.node).catch(() => notify.error(t("chat.incidentFailed")))

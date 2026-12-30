@@ -7,12 +7,14 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { lacksModel, stageTask, type TaskRef, theaterTask } from "./agents.ts"
+import { stageWork, unsetWork } from "./active-work.ts"
+import { lacksModel, type TaskRef } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Caret, Check, Stack, StarFill } from "./icons.tsx"
 import { t, type Words, words } from "./i18n.ts"
-import { paletteLabel, productMode, writingLine } from "./pack.ts"
+import { hasMounts, MediaMounts, mountsOf } from "./media-mounts.tsx"
+import { paletteLabel, writingLine } from "./pack.ts"
 import { PageBack } from "./page-back.tsx"
 import { prepareStory } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
@@ -20,6 +22,7 @@ import { PolicyReset, PolicyRows, saveStoryPolicy, type StageNotices, storyPolic
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
+import { UnsetWork } from "./unset-work.tsx"
 import { card } from "./card-view.ts"
 import { agents, cardTitle, packs, stories } from "./library.ts"
 import { cardAlone, onCardPage, pendingLocalWrite, pickStoryPack, toggleAsset } from "./wire.ts"
@@ -151,33 +154,45 @@ export const WritingPage = () => {
     if (!(await outputs.ask(outputKey(p), on, () => toggleAsset(owner, source, "products", p.id, on)))) failed()
   }
   const roles = read(agents)
-  /** A key to where a stage's model is picked, while its task has none. */
-  const picks = (task: TaskRef | undefined): StageNotices["theater"] =>
-    task && lacksModel(roles(), task)
-      ? { label: t("policy.pickModel"), tone: "warn", onAction: () => openSettings("agents", task.agent, task.work) }
-      : undefined
-  // the theaters stage runs what comes by itself; with the outputs beside it all off, or all by hand, it has nothing to do
-  const theaters = (): StageNotices["theater"] => {
-    const on = view()?.layer.theaters.filter(outputOn) ?? []
-    const auto = on.filter((p) => productMode(p) !== "manual")
-    if (!auto.length) return { label: t(on.length ? "policy.manualOnly" : "policy.none"), tone: "muted" }
-    return picks(auto.map((p) => theaterTask(p, cid())).find((task) => lacksModel(roles(), task)))
+  /** A key to where a stage's model is picked, while a task of it has none. */
+  const picks = (tasks: readonly TaskRef[]): StageNotices["theater"] => {
+    const task = tasks.find((x) => lacksModel(roles(), x))
+    return (
+      task && {
+        label: t("policy.pickModel"),
+        tone: "warn",
+        onAction: () => openSettings("agents", task.agent, task.work),
+      }
+    )
   }
-  /** What each stage that would run still lacks. A stage with nothing to ask its model says nothing of it: a card with no
-   *  state settles none, and a pack that lets repeats be checks no imagery. */
+  /** What each stage that would run still lacks. The theaters stage runs what comes by itself: with the outputs beside it
+   *  all off, or all by hand, it has nothing to do, and says that. */
   const notices = (): StageNotices => {
     const card = view()
     if (!card) return {}
+    const { theater, ...rest } = stageWork(card, outputOn)
+    const idle = () =>
+      ({ label: t(card.layer.theaters.some(outputOn) ? "policy.manualOnly" : "policy.none"), tone: "muted" }) as const
     return {
-      narrate: picks(stageTask("narrate")),
-      lookup: picks(stageTask("lookup")),
-      polish: picks(stageTask("polish")),
-      record: card.state && picks(stageTask("record")),
-      theater: theaters(),
-      offstage: card.layer.polish?.echo === false ? undefined : picks(stageTask("offstage")),
-      dream: picks(stageTask("dream")),
+      ...Object.fromEntries(Object.entries(rest).map(([stage, tasks]) => [stage, picks(tasks)])),
+      theater: theater.length ? picks(theater) : idle(),
     }
   }
+  /** The story whose companions the page sets: the one it stands on, or none, for the card's own choice. */
+  const mountStory = () => (story() === undefined ? undefined : ownStoryRow())
+  /** All of it at once, where the stages above each name but their first. */
+  const unset = createMemo(
+    () => {
+      const card = view()
+      const row = mountStory()
+      if (!card || !row) return []
+      return unsetWork(roles(), card, { policy: storyPolicy(row.id, row.policy), media: mountsOf(card, row) }, outputOn)
+    },
+    {
+      equals: (a, b) => a.length === b.length && a.every((x, i) => x.role === b[i].role && x.work === b[i].work),
+    },
+  )
+  const unsetList = createPopoverController()
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
   const act = (write: Promise<unknown>) => {
@@ -374,10 +389,34 @@ export const WritingPage = () => {
               <section class="flex flex-col flex-none gap-1.5" aria-labelledby="writing-policy">
                 <div class="flex items-center justify-between min-h-control-sm">
                   <h3 id="writing-policy">{t("policy.title")}</h3>
-                  <PolicyReset
-                    policy={storyPolicy(sid(), ownStoryRow()?.policy)}
-                    onReset={() => void savePolicy(sid(), null)}
-                  />
+                  <div class="flex items-center gap-1">
+                    <Show when={unset().length}>
+                      <Popover controller={unsetList} presentation={wide() ? "popover" : "sheet"}>
+                        <PopoverTrigger type="button" class="policy-notice unset-work" data-tone="warn">
+                          {t("agents.unsetTasks", { n: unset().length })}
+                        </PopoverTrigger>
+                        <PopoverContent
+                          class="popup-list"
+                          aria-label={t("agents.unsetTasks", { n: unset().length })}
+                          side="bottom"
+                          align="end"
+                          sideOffset={4}
+                        >
+                          <UnsetWork
+                            tasks={unset()}
+                            onPick={({ role, work }) => {
+                              unsetList.close()
+                              openSettings("agents", role.definition.id, work)
+                            }}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </Show>
+                    <PolicyReset
+                      policy={storyPolicy(sid(), ownStoryRow()?.policy)}
+                      onReset={() => void savePolicy(sid(), null)}
+                    />
+                  </div>
                 </div>
                 <PolicyRows
                   label={t("policy.title")}
@@ -388,6 +427,17 @@ export const WritingPage = () => {
                   notices={notices()}
                   onPick={(next) => void savePolicy(sid(), next)}
                 />
+              </section>
+            )}
+          </Show>
+          <Show when={hasMounts(cid()) && view()}>
+            {(card) => (
+              <section
+                class="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                aria-labelledby="writing-media"
+              >
+                <h3 id="writing-media">{t("readings.media")}</h3>
+                <MediaMounts view={card()} story={mountStory()} onFailed={failed} />
               </section>
             )}
           </Show>

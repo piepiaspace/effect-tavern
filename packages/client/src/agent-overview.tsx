@@ -1,11 +1,11 @@
 // The built-in roles at once: a poster each, saying what it does and what its tasks run on. The head sets one model over
-// every role's tasks and leads to the decision model, which answers the roles' yes-or-no questions and is set up under
+// all of their tasks and leads to the decision model, which answers the roles' yes-or-no questions and is set up under
 // its provider. A card's roles are in the list beside this, under their card.
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { RoleModels } from "./agent-models.tsx"
-import { isBuiltin, modelsOf, roleAbout, roleName } from "./agents.ts"
+import { builtinRoles, modelsOf, roleAbout, roleName } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { pairLabel } from "./connections.ts"
 import { dialogHandle, ToList } from "./controls.tsx"
@@ -47,7 +47,7 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
       </header>
       <div class="detail-scroll scroller agent-scroll">
         <div class="agent-posters">
-          <For each={roles().filter(isBuiltin)} keyed={(r) => r.definition.id}>
+          <For each={builtinRoles(roles())} keyed={(r) => r.definition.id}>
             {(role) => {
               const runs = () => modelsOf(role())
               /** The model all its tasks run on, while they do. */
@@ -82,7 +82,7 @@ export const AgentOverview = (props: { onBack: () => void; onPick: (id: string) 
           </For>
         </div>
       </div>
-      <RoleModels roles={roles()} controller={batch} />
+      <RoleModels roles={builtinRoles(roles())} controller={batch} />
     </>
   )
 }

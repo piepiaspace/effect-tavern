@@ -36,6 +36,7 @@ const next: Asked = {
   schema: { type: "array", items: { type: "string" } },
   surface: "composer",
   from: "night",
+  inputPhase: "scene",
 }
 const usage = (input: number, output: number, cacheRead = 0) => ({ input, output, cacheRead, cacheWrite: 0 })
 const msgs: Call["msgs"] = [
@@ -344,6 +345,7 @@ render(
   document.getElementById("root")!,
 )
 
+const RECORD = t("inspector.record")
 const $ = <E extends HTMLElement>(sel: string) => document.querySelector<E>(sel)
 const lines = () => [...document.querySelectorAll<HTMLElement>(".trace .ln")].filter((el) => el.offsetParent)
 const names = () => lines().map((el) => el.querySelector(".nm")!.textContent.trim())
@@ -358,7 +360,7 @@ const toPane = (name: string) =>
     .click()
 
 const run = async () => {
-  check(await until(() => picked() === "record"), `opens on the record, not ${picked()}`)
+  check(await until(() => picked() === RECORD), `opens on the record, not ${picked()}`)
   await quiet()
   check(
     JSON.stringify(names()) ===
@@ -366,14 +368,16 @@ const run = async () => {
         t("inspector.input"),
         "lookup",
         "narrate",
-        "record",
+        t("inspector.scene"),
+        "接下来的行动",
+        RECORD,
         t("inspector.settle"),
         "阿列没说出口的话",
-        "接下来的行动",
-        `direct${t("inspector.dream")}`,
-        "directfold-v0",
         "lookup1",
         "lookup2",
+        t("inspector.offstage"),
+        `direct${t("inspector.dream")}`,
+        "directfold-v0",
         t("inspector.untold"),
         t("notes.title"),
       ]),
@@ -381,7 +385,7 @@ const run = async () => {
   )
   check(line("lookup")?.querySelector(".under")?.textContent === "1", "one refusal the lookup got past")
   check(!line("lookup")?.classList.contains("bad"), "a lookup that got past a refusal is not red")
-  check(line("record")?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
+  check(line(RECORD)?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
   if (phone) check(shows(".pane.pipeline") && !shows(".pane.node"), "the phone opens on the chain")
   const detailPane = () => $(".pane.node")
@@ -563,10 +567,10 @@ const run = async () => {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  line("record")?.click()
+  line(RECORD)?.click()
   await quiet()
   if (!line(t("inspector.settle"))) {
-    line("record")?.click()
+    line(RECORD)?.click()
     await quiet()
   }
 
@@ -579,7 +583,7 @@ const run = async () => {
     // the fold key only folds
     line("lookup")!.querySelector<HTMLElement>(".tw")!.click()
     check(await until(() => line(stepLabel(4))), "the fold key opens lookup's steps")
-    check(!shows(".pane.node") && picked() === "record", "the fold key picks nothing and stays on the chain")
+    check(!shows(".pane.node") && picked() === RECORD, "the fold key picks nothing and stays on the chain")
     const pane = $(".pane.pipeline")!
     pane.scrollTop = 120
     const was = pane.scrollTop

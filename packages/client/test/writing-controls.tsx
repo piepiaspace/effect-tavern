@@ -181,6 +181,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       if ("policy" in body && policyWrite) await withheld(policyWrite)
       if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
+      if ("mediaAgents" in body) storyRow = { ...storyRow, mediaAgents: body.mediaAgents }
       return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {
@@ -217,7 +218,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (path === "/packs") return Response.json(library)
     if (path === "/agents") return Response.json(registry.get(agents))
     if (path === "/stories") return Response.json(listing())
-    if (path === "/cards/blank/local") return Response.json(saved)
+    if (path === "/cards/blank/local") {
+      if (init?.method === "PUT") saved = { ...saved, ...body }
+      return Response.json(saved)
+    }
     if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
     return Response.json([])
   })
@@ -272,6 +276,68 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     check(label, role + " control for " + name)
     return label
   }
+  /** Who illustrates and voices a story: on the card's page its stories' default, in a story the card's choice until it
+   *  has its own. Nothing of it makes the desktop page scroll. */
+  const verifyMounts = async () => {
+    const media = t("readings.media")
+    const [illustrator, voice] = [t("agents.illustrator"), t("agents.voice")]
+    const key = (what: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${media} · ${what}"]`)
+    const still = (when: string) => {
+      const column = host.querySelector<HTMLElement>(".wleft")!
+      const pageEl = host.querySelector<HTMLElement>(".wpage")!
+      check(
+        pageEl.scrollWidth <= pageEl.clientWidth,
+        `${when}: the page scrolls sideways: ${pageEl.scrollWidth} in ${pageEl.clientWidth}`,
+      )
+      if (innerWidth !== 1280) return
+      check(
+        column.scrollHeight <= column.clientHeight && pageEl.scrollHeight <= pageEl.clientHeight,
+        `${when}: the desktop page has nothing to scroll: ${column.scrollHeight} in ${column.clientHeight}, ${pageEl.scrollHeight} in ${pageEl.clientHeight}`,
+      )
+    }
+    const own = () => JSON.stringify(storyRow.mediaAgents)
+    const stand = async (under: "card" | "reader") => {
+      edit({ page: "writing", under: [under] })
+      registry.set(card, view(under === "reader"))
+      await quiet()
+    }
+    const had = registry.get(agents)
+    registry.set(agents, rolesOn())
+    await quiet()
+    still("on the card's page")
+    await act(`${media} · ${illustrator}`, "setPressed", true)
+    check(
+      JSON.stringify(saved.mediaAgents) === '["companion:illustrator"]' && saved.tags?.[0] === "原标签",
+      `on the card's page it is the card's default, its tags kept: ${JSON.stringify(saved)}`,
+    )
+    check(own() === "null" && !key(t("policy.reset")), "and no story's own")
+    await stand("reader")
+    check(key(illustrator)?.ariaPressed === "true" && !key(t("policy.reset")), "a story begins with its card's")
+    await act(`${media} · ${voice}`, "setPressed", true)
+    check(own() === '["companion:illustrator","companion:voice"]', `one picked beside it is its own: ${own()}`)
+    check(key(`${illustrator} · ${t("readings.noModel")}`), "one without a model says so, and is mounted all the same")
+    still("with both mounted and neither set up")
+    const unset = host.querySelector<HTMLButtonElement>(".unset-work")
+    check(unset, "what has no model is counted once")
+    unset.click()
+    await quiet()
+    const tasks = [...document.querySelectorAll<HTMLElement>(`ul[aria-label="${t("readings.noModel")}"] button`)]
+    check(
+      unset.textContent === t("agents.unsetTasks", { n: tasks.length }) &&
+        [illustrator, voice].every((name) => tasks.some((el) => el.textContent?.includes(name))),
+      `every task that would run is listed: ${unset.textContent}, ${tasks.map((el) => el.textContent).join()}`,
+    )
+    unset.click()
+    await quiet()
+    await act(`${media} · ${t("policy.reset")}`, "press")
+    check(own() === "null" && !key(t("policy.reset")), `the card's choice is a key away: ${own()}`)
+    await stand("card")
+    await act(`${media} · ${illustrator}`, "setPressed", false)
+    check(saved.mediaAgents?.length === 0, "and the card's is taken off on its page")
+    registry.set(agents, had)
+    await quiet()
+    still("as the card has it")
+  }
   try {
     flush()
     await quiet()
@@ -296,6 +362,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         "phone stacks outputs below the scrollable palette",
       )
     }
+    await verifyMounts()
     check(
       groups()
         .map((g) => g.querySelector(".sw-title")?.textContent)

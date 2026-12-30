@@ -10,7 +10,14 @@ import type { WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { CardRow as ShelfCard, DepotRow, Making, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type {
+  CardRow as ShelfCard,
+  DepotRow,
+  Making,
+  MediaFailure,
+  Persona,
+  StoryRow,
+} from "@effect-tavern/runtime/src/library.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import * as Atom from "./atom.ts"
 
@@ -32,11 +39,20 @@ const background = (kind: "preparing" | "keeping") =>
 export const preparing = background("preparing")
 export const keeping = background("keeping")
 const nothing: readonly Making[] = []
+const noFailures: readonly MediaFailure[] = []
 /** What the open story's companions are making (runtime story-making.ts), each on its own node. */
 export const making = Atom.make(
   (get) => {
     const listing = get(stories)
     return listing?.stories.find((s) => s.id === listing.current)?.making ?? nothing
+  },
+  { equals: sameValue },
+)
+/** The runs of theirs that failed, each until another is begun in its place or the player has read it. */
+export const mediaFailures = Atom.make(
+  (get) => {
+    const listing = get(stories)
+    return listing?.stories.find((s) => s.id === listing.current)?.mediaFailures ?? noFailures
   },
   { equals: sameValue },
 )

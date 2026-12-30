@@ -1,6 +1,6 @@
 // One model over many tasks at once: given to those that have none, or to every one (agents.ts `withModels`). The keys say
-// how many tasks they would change, and are off when that is none. Opened over every role from the overview, over one
-// from its own page, and with the model already named from a provider's list (models.tsx).
+// how many tasks they would change, and are off when that is none. Opened over the built-in roles from the overview, over
+// one from its own page, and with the model already named from a provider's list (models.tsx).
 import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"

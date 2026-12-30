@@ -20,6 +20,7 @@ import {
   AUTHOR,
   BUILTIN,
   builtinPacks,
+  builtinRoles,
   COMPANIONS,
   demandsOf,
   type Edit,
@@ -30,7 +31,9 @@ import {
   isWorkChanged,
   KNOWLEDGE,
   lacksModel,
+  mediaLack,
   mediaMakers,
+  mediaRoles,
   modelsOf,
   NARRATOR,
   notesOn,
@@ -153,6 +156,16 @@ test("a companion can make a turn's media once it has a model and a tool, one of
   assert.deepEqual(makers({ [voice.id]: { externalMcp: ready.externalMcp } }), [], "no model")
   assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "harbour"), ["配音师"])
   assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "ferry"), ["配音师", "壁画师"])
+  assert.deepEqual(
+    [{}, running(pair("able"), "media"), ready].map((delta) => mediaLack(role(voice.id, { [voice.id]: delta }))),
+    ["model", "tool", undefined],
+    "what it still wants, the model first",
+  )
+  assert.deepEqual(
+    mediaRoles(rolesOn(), undefined).map(roleName),
+    ["插画师", "配音师"],
+    "one not set up is still listed",
+  )
   const own = role(illustrator.id)
   assert.deepEqual([packName(own, builtinPacks(own)[0]), takesExternal(own)], ["读取工具", true])
 })
@@ -333,6 +346,14 @@ test("one model fills the tasks that have none, or is set over them all, and tou
   const done = role(WORLDKEEPER, { [WORLDKEEPER]: assigned })
   assert.deepEqual([reachOf([done], "fill", model), reachOf([done], "assign", model)], [0, 0])
   assert.equal(reachOf(rolesOn(), "fill", model), rolesOn().flatMap(worksOf).length)
+})
+
+test("the roles a verb over every task means are the four built in: no companion, none of a card's", () => {
+  assert.deepEqual(
+    builtinRoles(withCard()).map((r) => r.definition.id),
+    BUILTIN_AGENTS.map((d) => d.id),
+  )
+  assert.equal(BUILTIN_AGENTS.length, 4)
 })
 
 test("what a role runs on is one model, several, or some tasks with none", () => {

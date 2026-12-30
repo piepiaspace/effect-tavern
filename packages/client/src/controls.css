@@ -653,6 +653,11 @@ p.warn {
   &[aria-pressed="true"] {
     color: var(--ink);
   }
+  /* several may be down at once, so each wears what a rail of one slides between */
+  &.mount[aria-pressed="true"] {
+    background: var(--surface-3);
+    box-shadow: var(--shadow-1);
+  }
   /* one that wants a look (its tip says why) */
   &[data-dot]::after {
     content: "";

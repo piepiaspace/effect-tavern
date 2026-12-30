@@ -219,7 +219,8 @@ const TurnFooter = (props: {
           />
         </footer>
       </Show>
-      <Show when={props.last && !busy() && options().length}>
+      {/* from the moment the prose stands: what still settles behind it holds the next send, never the choice */}
+      <Show when={props.last && props.node.proseStatus !== "pending" && options().length}>
         <Options items={options()} />
       </Show>
     </>
@@ -284,13 +285,13 @@ const Section = (props: {
                 </Show>
               }
             >
-              {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
+              {(text) => <Prose text={text()} node={props.node} n={props.n} lazyMedia={!props.recent} />}
             </Show>
           }
         >
           <ProseEditor text={prose(props.node)} label={t("app.editProse")} onDone={done} />
         </Show>
-        <TurnMedia node={props.node} />
+        <TurnMedia node={props.node} n={props.n} />
         <Show when={props.node.stages || narratesAgain(props.node)}>
           <Settlement node={props.node} />
         </Show>

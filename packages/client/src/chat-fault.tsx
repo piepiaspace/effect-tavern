@@ -36,8 +36,8 @@ export const statusText = (turn: Pick<ChatTurn, "status" | "truncation">) => {
 const PLAIN: ReadonlySet<string | undefined> = new Set(["rejected", "stale-revision", "connectionLost"])
 
 /** "Analyze in free chat" (#352), wherever a failed turn is read: its evidence frozen into a conversation bound to it. */
-export const AnalyzeKey = (props: { onClick: () => void }) => (
-  <button type="button" class="btn sm ghost" onClick={() => props.onClick()}>
+export const AnalyzeKey = (props: { label?: string | undefined; onClick: () => void }) => (
+  <button type="button" class="btn sm ghost" aria-label={props.label} onClick={() => props.onClick()}>
     <Probe aria-hidden="true" />
     {t("chat.incident")}
   </button>

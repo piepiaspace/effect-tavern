@@ -28,7 +28,7 @@ import {
 } from "@effect-tavern/runtime/src/frontend/host.ts"
 import { clearFaults, reportFault } from "./faults.ts"
 import { observeViewport } from "./viewport.ts"
-import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
+import { buildNodeSnapshot, enlarged, floorOf, runReaderControl } from "./snapshot.ts"
 import { log } from "../turn-state.ts"
 
 /** A view's call, as a sandbox hands it on. */
@@ -104,8 +104,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
         }
       },
       onLightbox: (catalog, item) => {
-        const hit = props.snapshot.media.catalogs[catalog]?.[item]
-        if (hit?.src) openLightbox({ src: hit.src, label: hit.label })
+        const picture = enlarged(props.snapshot, catalog, item)
+        if (picture) openLightbox(picture)
       },
       onRpc,
       onDiagnostic: report,

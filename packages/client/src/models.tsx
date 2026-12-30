@@ -9,6 +9,7 @@ import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers
 import { createSignal, For, Show, onSettled } from "solid-js"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { ModelTasks } from "./agent-models.tsx"
+import { builtinRoles } from "./agents.ts"
 import { read } from "./bridge.ts"
 import { DialogFoot, FORMAT, Menu, Modal, type Opener, Switch, TextInput, dialogHandle } from "./controls.tsx"
 import {
@@ -119,7 +120,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 <ModelFactsBar id={c().m.id} known={known()} />
 
                 <ModelTasks
-                  roles={read(agents)()}
+                  roles={builtinRoles(read(agents)())}
                   pair={{ provider: c().x.id, model: c().m.id }}
                   off={!c().x.enabled}
                 />

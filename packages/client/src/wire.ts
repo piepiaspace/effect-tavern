@@ -68,7 +68,7 @@ import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import { apply, updateTimeline } from "./story-events.ts"
-import { emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
+import { contentRead, emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
   agents,
@@ -131,6 +131,7 @@ export const readNodes = async (story: StoryId | null): Promise<() => void> => {
     registry.set(log, L.of(snapshot))
     registry.set(revision, snapshot.revision)
     registry.set(emptyStory, snapshot.empty)
+    registry.set(contentRead, story === null ? null : { story, at: snapshot.contentRevision })
     landed()
   }
 }
@@ -260,7 +261,7 @@ export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> => req(
 /** One story's own metadata (`PATCH /stories/:id`): its row comes back alone and takes that row's place in the
  *  listing; no other row moves. Each goes out once the story writes before it have answered, so an older row never
  *  lands over a newer one, and a read after `writesLanded` sees it. */
-const patchStory = (id: StoryId, change: RoutePayload<"PATCH /stories/:id">): Promise<void> =>
+export const patchStory = (id: StoryId, change: RoutePayload<"PATCH /stories/:id">): Promise<void> =>
   writes.story.run(String(id), async () => {
     const { story } = await req("PATCH /stories/:id", { params: { id }, payload: change })
     registry.update(stories, (prev) =>
@@ -312,7 +313,7 @@ export const pendingLocalWrite = () => pendingAssetWrite("local")
 type LocalMetadata = Pick<Local, "tags" | "persona">
 /** The card view wears the row's names and persona: a write of those reports to the stage, a tags-only one does
  *  not (the view's `local` is replaced in place). */
-const writeLocal = (
+export const writeLocal = (
   cardId: CardId,
   send: (row: Local) => Promise<Local>,
   { reports = true }: { reports?: boolean } = {},

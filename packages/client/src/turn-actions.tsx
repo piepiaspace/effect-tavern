@@ -3,7 +3,15 @@
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { type JSX } from "@solidjs/web"
-import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
+import {
+  createMenuController,
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+} from "@ui-sdk/solid/menu"
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { mediaMakers, roleName } from "./agents.ts"
 import { registry } from "./atom.ts"
@@ -126,12 +134,8 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
     !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   const stages = () => !!props.node.plan && (polish() || record())
-  const roles = read(agents)
-  const makers = createMemo(() => (props.node.prose ? mediaMakers(roles(), storyCard.current?.id) : []), {
-    equals: sameValue,
-  })
   return (
-    <Show when={!busy() && (stages() || makers().length > 0)}>
+    <Show when={!busy() && stages()}>
       <Show when={!props.menuOnly}>
         <SettleTurn node={props.node} />
       </Show>
@@ -143,27 +147,14 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
         icon={() => <More />}
         onAction={(id) => {
           if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
-          else make(props.node.id, id)
         }}
       >
-        <Show when={stages()}>
-          <MenuItem class="item" value="polish" disabled={!polish()}>
-            {t("readings.repolish")}
-          </MenuItem>
-          <MenuItem class="item" value="record" disabled={!record()}>
-            {t("readings.recalculate")}
-          </MenuItem>
-        </Show>
-        <For each={makers()} keyed={(r) => r.definition.id}>
-          {(role) => {
-            const id = () => role().definition.id
-            return (
-              <MenuItem class="item" value={id()} disabled={isMaking(props.node.id, id())}>
-                {t("readings.make", { name: roleName(role()) })}
-              </MenuItem>
-            )
-          }}
-        </For>
+        <MenuItem class="item" value="polish" disabled={!polish()}>
+          {t("readings.repolish")}
+        </MenuItem>
+        <MenuItem class="item" value="record" disabled={!record()}>
+          {t("readings.recalculate")}
+        </MenuItem>
       </LazyMenu>
     </Show>
   )
@@ -226,9 +217,11 @@ export const Rewrite = (props: {
   )
 }
 
-/** 小剧场 in a turn's row, beside the Record pill: a menu of the theater products the node can still be asked for (the
- *  `demand` action: one record call over the node's scene, the answer kept on the node, no turn), named by the card;
- *  nothing to ask for, no button. Not a sibling action (the demand runs no narrate). A failed demand has no draft to
+const MEDIA = "media/" // a companion's row in the menu, apart from a product that bears the same id
+/** What a turn can still be asked for, in its row beside the Record pill, in two kinds: 小剧场, the theater products (the
+ *  `demand` action: one record call over the node's scene, the answer kept on the node, no turn), named by the card; and
+ *  its pictures and sounds, by who makes them (turn-media.tsx). A demand waits for the turn in flight, media does not;
+ *  nothing to ask for, no button. Not a sibling action (neither runs a narrate). A failed demand has no draft to
  *  carry its ghost: the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
 export const Demand = (props: {
@@ -250,31 +243,64 @@ export const Demand = (props: {
       props.consumedIds,
       props.head,
     )
+  const roles = read(agents)
+  const makers = createMemo(
+    () => (props.node.prose && props.node.proseStatus !== "pending" ? mediaMakers(roles(), storyCard.current?.id) : []),
+    { equals: sameValue },
+  )
   return (
     <>
-      <Show when={demands().length}>
+      <Show when={demands().length || makers().length}>
         <LazyMenu
           lazy={props.lazy}
-          disabled={busy()}
+          disabled={busy() && !makers().length}
           label={t("readings.asideOf", { n: props.n })}
           tip={t("readings.aside")}
           align="start"
           icon={() => <Aside aria-hidden="true" />}
-          onAction={(id) => {
+          onAction={(value) => {
+            const maker = makers().find((role) => MEDIA + role.definition.id === value)
+            if (maker) return make(props.node.id, maker.definition.id)
+            const chosen = demands().find((product) => product.value === value)
+            if (!chosen) return
             dismiss()
-            const chosen = demands().find((product) => product.value === id)
-            if (chosen) turn.demand(props.node.id, chosen.value)
+            turn.demand(props.node.id, chosen.value)
           }}
         >
-          <For each={demands()} keyed={(o) => o.value}>
-            {(o) => (
-              <MenuItem value={o().value} class="item">
-                <span class="name">
-                  <span class="text">{o().label}</span>
-                </span>
-              </MenuItem>
-            )}
-          </For>
+          <Show when={demands().length}>
+            <MenuGroup>
+              <Show when={makers().length}>
+                <MenuGroupLabel>{t("writing.kindTheater")}</MenuGroupLabel>
+              </Show>
+              <For each={demands()} keyed={(o) => o.value}>
+                {(o) => (
+                  <MenuItem value={o().value} class="item" disabled={busy()}>
+                    <span class="name">
+                      <span class="text">{o().label}</span>
+                    </span>
+                  </MenuItem>
+                )}
+              </For>
+            </MenuGroup>
+          </Show>
+          <Show when={makers().length}>
+            <MenuGroup>
+              <MenuGroupLabel>{t("readings.media")}</MenuGroupLabel>
+              <For each={makers()} keyed={(r) => r.definition.id}>
+                {(role) => (
+                  <MenuItem
+                    value={MEDIA + role().definition.id}
+                    class="item"
+                    disabled={isMaking(props.node.id, role().definition.id)}
+                  >
+                    <span class="name">
+                      <span class="text">{t("readings.make", { name: roleName(role()) })}</span>
+                    </span>
+                  </MenuItem>
+                )}
+              </For>
+            </MenuGroup>
+          </Show>
         </LazyMenu>
       </Show>
       <Show

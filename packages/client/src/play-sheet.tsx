@@ -3,20 +3,24 @@
 // narrator's one task of them (agents.ts); its polish and the other roles are set in the settings' Agent page and are not
 // touched from here. The lower block is
 // this story's persona and writing pack (the drawer's workspace rows, stories.ts `personaLine` and pack.ts
-// `writingLine`), and a light foot leads to the prompt tree, the Inspector on the line's last node and the settings.
+// `writingLine`), the companions that picture and voice it (media-mounts.tsx), and what it would run without a model,
+// folded; and a light foot leads to the prompt tree, the Inspector on the line's last node and the settings.
 // A pick on a menu is written at once and the sheet stays; the persona picker rises over it and returns to it; a row
 // that opens a page closes it. While a turn runs the menus and the persona are held (the server reads the roles at
 // every stage call, so a change mid-turn would split it); the rest stays open to read. It is the phone's alone: the
 // shell mounts it only under 72rem, and nothing it imports is a page the app loads lazily.
 import { createMemo, For, onCleanup, Show } from "solid-js"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
+import { unsetWork } from "./active-work.ts"
 import { read } from "./bridge.ts"
 import { NARRATOR, roleOf, settingsOf, withHat, withModel } from "./agents.ts"
 import { hatOptions, modelOptions, pairKey, pairOf, staleHatOption, staleModelOption } from "./connections.ts"
 import { dialogHandle, type DialogHandle, Menu } from "./controls.tsx"
 import { openPicker } from "./dialogs.tsx"
-import { Probe, Settings, Stack, User, Write } from "./icons.tsx"
+import { Caret, Picture, Probe, Settings, Stack, User, Write } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
+import { hasMounts, MediaMounts, mountsOf } from "./media-mounts.tsx"
 import { open } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { Sheet } from "./sheet.tsx"
@@ -27,6 +31,7 @@ import { agents, hats, nameTable, packs, personas, providers, stories } from "./
 import { focusCard } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
+import { UnsetWork } from "./unset-work.tsx"
 import { writingLine } from "./pack.ts"
 import { notify } from "./toast.ts"
 import { narrates, storyPolicy } from "./policy-fields.tsx"
@@ -77,6 +82,26 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
     const row = story()
     return narrates(view()?.pipeline, row && storyPolicy(row.id, row.policy))
   }
+  /** The story read, with its card's view, once both are the same card's. */
+  const onStory = createMemo(
+    () => {
+      const row = story()
+      const card = view()
+      return row && card?.id === row.card ? { row, view: card } : undefined
+    },
+    { equals: (a, b) => a?.row === b?.row && a?.view === b?.view },
+  )
+  const unset = createMemo(
+    () => {
+      const on = onStory()
+      if (!on) return []
+      return unsetWork(roles(), on.view, {
+        policy: storyPolicy(on.row.id, on.row.policy),
+        media: mountsOf(on.view, on.row),
+      })
+    },
+    { equals: (a, b) => a.length === b.length && a.every((x, i) => x.role === b[i].role && x.work === b[i].work) },
+  )
   const save = (edit: Parameters<typeof putAgent>[1]) =>
     void putAgent(NARRATOR, edit).catch(() => notify.error(t("common.saveFailed")))
   /** A way to a page: the sheet goes first, so the page is not opened under it. */
@@ -206,6 +231,41 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             </span>
             <span class={playRowVal}>{writingLine(view()?.pack, allPacks())}</span>
           </button>
+          <Show when={hasMounts(at() ?? undefined) && onStory()}>
+            {(on) => (
+              <div class="play-media flex flex-wrap items-center min-h-control-lg px-3 py-1 gap-x-3 gap-y-1 rounded-base bg-alpha-1">
+                <span class={playRowLbl}>
+                  <Picture aria-hidden="true" />
+                  <span>{t("readings.media")}</span>
+                </span>
+                <div class="flex-1 min-w-0">
+                  <MediaMounts
+                    view={on().view}
+                    story={on().row}
+                    onFailed={() => notify.error(t("common.saveFailed"))}
+                    onSetUp={(agent) => leave(() => openSettings("agents", agent, "media"))}
+                  />
+                </div>
+              </div>
+            )}
+          </Show>
+          <Show when={unset().length}>
+            <Collapsible class="play-unset">
+              <CollapsibleTrigger class="btn ghost w-full justify-between">
+                <span>{t("agents.unsetTasks", { n: unset().length })}</span>
+                <Caret
+                  class="shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
+                  aria-hidden="true"
+                />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <UnsetWork
+                  tasks={unset()}
+                  onPick={({ role, work }) => leave(() => openSettings("agents", role.definition.id, work))}
+                />
+              </CollapsiblePanel>
+            </Collapsible>
+          </Show>
         </div>
       </div>
     </Sheet>

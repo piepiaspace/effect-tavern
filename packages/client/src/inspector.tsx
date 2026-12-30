@@ -1,4 +1,4 @@
-import { DirectResult, From, FROM, Icon, Part, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
+import { DirectResult, From, FROM, Icon, Part, Pills, PTEXT, toolName, type Glyph } from "./inspect-part.tsx"
 import { requestTraces } from "./external-mcp.ts"
 import { StepDetail } from "./inspect-step.tsx"
 import { NoteActions, NoteList } from "./notes.tsx"
@@ -11,6 +11,7 @@ import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
 import { HI, LO, LOOKUP } from "@effect-tavern/runtime/src/decision.ts"
+import { isGenerated } from "@effect-tavern/runtime/src/generated-media.ts"
 import { labels } from "@effect-tavern/runtime/src/phrase.ts"
 import {
   createEffect,
@@ -41,6 +42,7 @@ import {
   List,
   Model,
   Next,
+  Picture,
   Play,
   Prev,
   Read,
@@ -82,7 +84,6 @@ import {
   type Facts,
   type Line,
   type Op,
-  type Pill,
   type Recorded,
   type Row,
 } from "./inspect.ts"
@@ -151,32 +152,6 @@ const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) 
   </span>
 )
 
-const Pills = (props: { pills: readonly Pill[] }) => {
-  const word = (p: Pill) =>
-    p.word === "precheck"
-      ? t("inspector.precheck")
-      : p.word === "escalate"
-        ? t("inspector.escalate")
-        : p.word === "stopped"
-          ? t("common.stopped")
-          : p.word === "exhausted"
-            ? t("inspector.exhausted")
-            : p.word === "failed"
-              ? t("inspector.failed")
-              : p.word === "sentences"
-                ? t("inspector.sentences", { n: p.n ?? 0 })
-                : p.word === "motifs"
-                  ? t("inspector.motifsCount", { n: p.n ?? 0 })
-                  : p.word === "notes"
-                    ? t("notes.count", { n: p.n ?? 0 })
-                    : ""
-  return (
-    <For each={props.pills} keyed={false}>
-      {(p) => <span class={{ tag: true, [p().tone ?? "plain"]: true }}>{p().text ?? word(p())}</span>}
-    </For>
-  )
-}
-
 const is = <T extends { kind: string }, K extends T["kind"]>(o: T, k: K) =>
   o.kind === k ? (o as Extract<T, { kind: K }>) : undefined
 
@@ -187,6 +162,7 @@ const STAGE = {
   polish: Reword,
   record: Edit,
 } as const
+const JOB = { motifs: Reword, dream: Read, media: Picture } as const
 const opGlyph = (o: Op): Glyph => (o.error !== undefined ? Warning : Change)
 const theaterGlyph = (f: Facts, id: string): Glyph => (f.product(id)?.surface === "composer" ? Insert : Play)
 const glyphOf = (line: Line, facts: Facts): Glyph => {
@@ -200,6 +176,8 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
       return Read
     case "record":
       return RecordIcon
+    case "track":
+      return of.track === "offstage" ? List : Play
     case "step": {
       const ops = stepOps(of.step)
       return ops.some((o) => o.error !== undefined) ? Warning : ops[0] ? opGlyph(ops[0]) : Model
@@ -207,30 +185,28 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "call": {
       const c = of.row.call
       if (c.via === "decision") return Status
-      return c.product ? theaterGlyph(facts, c.product) : STAGE[c.phase]
+      if (c.product) return theaterGlyph(facts, c.product)
+      return of.role && knownRole(of.role) ? JOB[of.role] : STAGE[c.phase]
     }
   }
 }
+/** A call's line reads the facts as that call saw them, any other as the turn's last call for each product did. */
 const factsFor = (line: Line, facts: Facts): Facts =>
-  line.of.kind === "call" || line.of.kind === "step"
-    ? asAsked([line.of.row], facts)
-    : line.of.kind === "record"
-      ? asAsked(line.of.rows, facts)
-      : facts
+  line.of.kind === "call" || line.of.kind === "step" ? asAsked([line.of.row], facts) : facts
 /** Red: the line failed itself. The count: failures under it that did not fail it. */
 const trouble = (line: Line): { bad: boolean; under: number } => {
   const of = line.of
   if (of.kind === "call") return { bad: of.row.status === "failed", under: recovered(of.row) }
   if (of.kind === "step") return { bad: of.step.calls.some((c) => !c.result.ok), under: 0 }
-  if (of.kind !== "record") return { bad: false, under: 0 }
-  const bad = of.rows.findLast((r) => !r.call.product)?.status === "failed"
+  if (of.kind !== "record" && of.kind !== "track") return { bad: false, under: 0 }
+  const bad = of.kind === "record" && of.rows.findLast((r) => !r.call.product)?.status === "failed"
   return { bad, under: bad ? 0 : of.rows.filter((r) => r.status === "failed").length }
 }
 const spent = (line: Line): { ms?: number; usage?: Call["usage"] } => {
   const of = line.of
   if (of.kind === "call") return { ms: of.row.call.ms, usage: of.row.call.usage }
   if (of.kind === "step") return { ms: of.step.ms, usage: of.step.usage }
-  if (of.kind === "record" && of.rows.length) return { ms: busy(of.rows.map((r) => r.call)) }
+  if ((of.kind === "record" || of.kind === "track") && of.rows.length) return { ms: busy(of.rows.map((r) => r.call)) }
   return {}
 }
 
@@ -281,7 +257,8 @@ const Name = (props: { line: Line; facts: Facts }) => (
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
     <Match when={props.line.of.kind === "notes"}>{t("notes.title")}</Match>
-    <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
+    <Match when={props.line.of.kind === "record"}>{t("inspector.record")}</Match>
+    <Match when={is(props.line.of, "track")}>{(of) => <>{t(`inspector.${of().track}`)}</>}</Match>
     <Match when={is(props.line.of, "call")}>
       {(of) => (
         <>
@@ -636,6 +613,10 @@ const Detail = (props: {
 }) => {
   const of = () => props.line.of
   const facts = createMemo(() => factsFor(props.line, props.facts))
+  const kept = createMemo(() => {
+    const { illustrations = [], audio = [] } = props.node.media ?? {}
+    return new Set([...illustrations.filter(isGenerated), ...audio].map((m) => m.url))
+  })
   const call = () => {
     const x = of()
     return x.kind === "call" ? x.row.call : undefined
@@ -823,7 +804,7 @@ const Detail = (props: {
                 <p class="dim">{t("readings.none")}</p>
               </Show>
             </Match>
-            <Match when={is(of(), "record")}>
+            <Match when={is(of(), "record") ?? is(of(), "track")}>
               {(x) => (
                 <For each={x().rows} keyed={false}>
                   {(r) => <Answer row={r()} facts={facts()} q={props.q} node={props.node.id} />}
@@ -833,7 +814,7 @@ const Detail = (props: {
             <Match when={is(of(), "call")}>
               {(x) => <Answer row={x().row} facts={facts()} q={props.q} node={props.node.id} />}
             </Match>
-            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} q={props.q} />}</Match>
+            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} kept={kept()} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
         <Show when={call()?.msgs.length ? call() : undefined}>
@@ -898,17 +879,21 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
     const n = node()
     return v && n ? fields(compiledOf(v.state), n, whens(v)) : []
   })
+  const ran = createMemo(() => {
+    const n = node()
+    return n ? rows(trace(), n) : []
+  })
   const facts = createMemo((): Facts => {
     const v = view()
-    return {
+    return asAsked(ran(), {
       product: (id) => v?.layer.theaters.find((p) => p.id === id),
       label: labels(compiledOf(v?.state)),
-    }
+    })
   })
   const lines = createMemo(() => {
     const n = node()
     return n
-      ? chain(rows(trace(), n), {
+      ? chain(ran(), {
           landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
           notes: true,

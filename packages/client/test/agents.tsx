@@ -5,7 +5,12 @@
 // weighed. On a phone the list, the role and the way back.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { type AgentDefinition, type AgentDelta, cardAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import {
+  type AgentDefinition,
+  type AgentDelta,
+  cardAgents,
+  isBuiltinRole,
+} from "@effect-tavern/runtime/src/agents/index.ts"
 import { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
@@ -90,6 +95,10 @@ const judge: AgentDefinition = {
   },
 }
 const JUDGE = "card:harbour:arbiter"
+/** One whose name is longer than any line it stands on. */
+const longName = "沧江北岸青石渡口三十年来从不误时的夜航见证人与摆渡账目誊录者"
+const witness: AgentDefinition = { ...arbiter, id: "witness", name: longName }
+const WITNESS = "card:harbour:witness"
 const [ILLUSTRATOR, VOICE] = COMPANION_AGENTS.map((d) => d.id)
 const hatList: Hat[] = [
   { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
@@ -108,7 +117,7 @@ const host = rolesHost(
     [WORLDKEEPER]: running(pair("m-main"), "lookup"),
     [AUTHOR]: { ...author, externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
   },
-  [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge])],
+  [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge, witness])],
   PAGES,
   hatList,
 )
@@ -404,6 +413,7 @@ const LINES: Record<string, readonly string[]> = {
   [VOICE]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
   [ARBITER]: RUNS,
   [JUDGE]: [...RUNS, "内置工具"],
+  [WITNESS]: RUNS,
 }
 /** How each role's tasks are picked: two side by side, more in a menu, one not at all. */
 const TASKS: Record<string, string> = {
@@ -415,6 +425,7 @@ const TASKS: Record<string, string> = {
   [VOICE]: "",
   [ARBITER]: "",
   [JUDGE]: "",
+  [WITNESS]: "",
 }
 const tasks = () => (triggerOf("任务") ? "menu" : words(".agent-task .seg-pill-item").join())
 const skeleton = async () => {
@@ -450,13 +461,18 @@ const together = async () => {
   await open()
   check(reads("模型") === "m-main", `the model most at hand is picked: ${reads("模型")}`)
   check(
-    offers().join() === "填入未配置任务（11）,统一设为此模型（12）",
+    offers().join() === "填入未配置任务（7）,统一设为此模型（8）",
     `each says how many it changes: ${offers().join()}`,
   )
   plain("the models' dialog")
   await pressed(keys()[0], "fill key")
   check(await until(() => !dialog()), "it is done and gone")
-  check(host.batches.join() === "6", `the roles with a task to fill are written at once: ${host.batches.join()}`)
+  check(host.batches.join() === "2", `the roles with a task to fill are written at once: ${host.batches.join()}`)
+  const others = host.list().filter((r) => !isBuiltinRole(r))
+  check(
+    !JSON.stringify(others.map((r) => r.delta)).includes("m-main"),
+    "a companion and a card's role are left to their own pages",
+  )
   check(posters() === "m-main,m-main,2 个模型,m-main", `none is left without, and none set is changed: ${posters()}`)
   const undo = () => all(".app-toast button").find((el) => el.textContent === "撤销")
   await until(undo)
@@ -901,7 +917,9 @@ const phone = async () => {
     创作搭档: AUTHOR,
     杂务: SWEEP,
     插画师: ILLUSTRATOR,
+    配音师: VOICE,
     裁判: ARBITER,
+    [longName]: WITNESS,
   }
   for (const [name, id] of Object.entries(pages)) {
     await pressed(rosterRow(name), `row ${name}`)

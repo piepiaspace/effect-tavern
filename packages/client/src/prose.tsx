@@ -27,7 +27,7 @@ import { LiveNode, type LiveRenderers } from "./prose-live.tsx"
 import { resolveNodeIllustrations, type ResolvedIllustration } from "./illustrations.ts"
 import { dismiss } from "./story-events.ts"
 import { storyCard } from "./card-view.ts"
-import { agentName, MakeAgain } from "./turn-media.tsx"
+import { agentName, MediaActs, mediaName } from "./turn-media.tsx"
 import { working } from "./turn-state.ts"
 import { turn } from "./turn.ts"
 
@@ -403,8 +403,8 @@ const liveRenderers: LiveRenderers = {
 }
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display and fresh
- *  units blur in). */
-export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMedia?: boolean }) => {
+ *  units blur in). `node`, the `n`th turn of its line: whose pictures stand in it. */
+export const Prose = (props: { text: string; open?: boolean; node?: Node; n?: number; lazyMedia?: boolean }) => {
   const busy = read(working)
   const bs = createMemo(() => blocks(props.text), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
@@ -450,6 +450,13 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
                       label={ill().label || agentName(ill().catalog)}
                       lazy={props.lazyMedia}
                       lightbox
+                      triggerLabel={
+                        props.node && ill().made
+                          ? [mediaName(props.n ?? 1, props.node.media, ill().id), ill().label]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : undefined
+                      }
                     >
                       <Show when={ill().theaterId}>
                         {(theaterId) => (
@@ -473,7 +480,7 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
                       <Show when={props.node && ill().made}>
                         {(made) => (
                           <span class="acts">
-                            <MakeAgain node={props.node!.id} agent={made().agent} item={made().itemId} />
+                            <MediaActs node={props.node!} n={props.n ?? 1} agent={made().agent} item={made().itemId} />
                           </span>
                         )}
                       </Show>

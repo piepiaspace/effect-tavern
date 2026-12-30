@@ -1,6 +1,8 @@
 import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 // The Inspect projection: one turn as a chain of lines (`chain`), each naming what the detail beside it draws. `rows`
-// marks the last narrate of a stopped turn and groups record calls (settlement followed by theaters).
+// marks the last narrate of a stopped turn. What runs once the prose has landed stands by the track it ran on, whatever
+// ended first: the theaters written from the scene, the settlement, the theaters that waited for the state, and last the
+// off-stage jobs.
 // Tool steps sit below their call. The last record line is what the node keeps, so it stands without calls too (they go past the story's last 200 nodes). `drafted` reads a settlement's
 // answer as the values it wrote, by the fields' names. `regions` splits a request at its cache breakpoints: the head (byte-stable),
 // the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
@@ -12,6 +14,8 @@ import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
 import { directed, directRole, knownRole, type Directed } from "./inspect-direct.ts"
 export { directed, directRole, knownRole, type Directed }
+import type { Line } from "./inspect-chain.ts"
+export { above, chain, flat, landing, type Line, type Track, unfolded } from "./inspect-chain.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -39,84 +43,6 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn, "proseStatus">): R
               : "ok"
     return { phase: c.phase, status, call: c }
   })
-}
-
-/** What a line stands for, and the detail draws. */
-export type Subject =
-  | { kind: "input" }
-  | { kind: "untold" }
-  | { kind: "notes" }
-  | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
-  | { kind: "call"; row: Row; ord?: number; role?: string } // role: a direct call's job (inspect-direct.ts)
-  | { kind: "step"; row: Row; step: LoopStep }
-export interface Line {
-  id: string // stable as calls are filed: their place in the trace
-  of: Subject
-  kids?: Line[]
-}
-/** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
-export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean; notes?: boolean }): Line[] => {
-  const ords = ordinals(rs)
-  const call = (row: Row): Line => {
-    const i = rs.indexOf(row)
-    const id = `call:${i}`
-    const steps = nativeTrace(row.call.out)?.steps.filter((s) => s.calls.length || reasoning(s) || said(s)) ?? []
-    const role = directRole(row)
-    return {
-      id,
-      of: {
-        kind: "call",
-        row,
-        ...(ords[i] !== undefined && { ord: ords[i] }),
-        ...(role !== undefined && { role }),
-      },
-      ...(steps.length && {
-        kids: steps.map((step): Line => ({ id: `${id}:${step.index}`, of: { kind: "step", row, step } })),
-      }),
-    }
-  }
-  const out: Line[] = [{ id: "input", of: { kind: "input" } }]
-  for (const row of rs) {
-    const last = out.at(-1)!.of
-    if (row.phase === "record") {
-      if (last.kind === "record") last.rows.push(row)
-      else out.push({ id: `record:${rs.indexOf(row)}`, of: { kind: "record", rows: [row], landed: false } })
-    } else out.push(call(row))
-  }
-  const end = out.findLast((line) => line.of.kind === "record")?.of
-  if (end?.kind === "record") end.landed = true
-  else if (has.landed) out.push({ id: "record", of: { kind: "record", rows: [], landed: true } })
-  for (const line of out) {
-    if (line.of.kind === "record")
-      line.of.rows.sort(
-        (a, b) => Number(!!a.call.product) - Number(!!b.call.product) || (a.call.at ?? 0) - (b.call.at ?? 0),
-      )
-    if (line.of.kind === "record" && line.of.rows.length) line.kids = line.of.rows.map(call)
-  }
-  for (const kind of ["untold", "notes"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
-  return out
-}
-/** Every line, parents before their children. */
-export const flat = (lines: readonly Line[]): Line[] => lines.flatMap((l) => [l, ...flat(l.kids ?? [])])
-/** The line a turn opens on: what it recorded, else its last prose, else the player's input. */
-export const landing = (lines: readonly Line[]): string =>
-  (
-    lines.findLast((l) => l.of.kind === "record") ??
-    flat(lines).findLast((l) => l.of.kind === "call" && l.of.row.phase === "narrate")
-  )?.id ?? "input"
-/** The branches open at first: all but lookup's steps. */
-export const unfolded = (lines: readonly Line[]): string[] =>
-  lines.flatMap((l) =>
-    !l.kids || (l.of.kind === "call" && l.of.row.phase === "lookup") ? [] : [l.id, ...unfolded(l.kids)],
-  )
-/** The branches over a line, outermost first. */
-export const above = (lines: readonly Line[], id: string): string[] => {
-  for (const l of lines) {
-    if (l.kids?.some((k) => k.id === id)) return [l.id]
-    const under = l.kids ? above(l.kids, id) : []
-    if (under.length) return [l.id, ...under]
-  }
-  return []
 }
 
 const toolOutputText = (output: unknown): string => {
@@ -399,7 +325,18 @@ export const firstSentence = (text: string): string =>
   /^[^\n]*?(?:[。！？!?][”’"'」』）)]*|(?=\n)|$)/.exec(text.trim())![0].trim()
 
 /** An interface word a pill carries; the drawing turns it into the locale's word. */
-export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences" | "motifs" | "notes"
+export type Word =
+  | "precheck"
+  | "escalate"
+  | "stopped"
+  | "exhausted"
+  | "failed"
+  | "sentences"
+  | "motifs"
+  | "notes"
+  | "pictures"
+  | "sounds"
+  | "none"
 export type Tone = "ok" | "bad" | "warn" | "soft"
 /** A pill: the card's own text, or an interface word (`n` for its count). */
 export interface Pill {
@@ -558,11 +495,11 @@ export const digest = (r: Row, f: Facts): Digest => {
     }
     case "direct": {
       const d = directed(r)
-      const counts = (["motifs", "notes"] as const).flatMap((word) => {
+      const counts = (["motifs", "notes", "pictures", "sounds"] as const).flatMap((word): Pill[] => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []
       })
-      return { pills: counts }
+      return { pills: !counts.length && d?.pictures ? [{ word: "none", tone: "soft" }] : counts }
     }
     case "narrate": {
       return {

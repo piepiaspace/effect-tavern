@@ -5,8 +5,9 @@ import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { externalToolName } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
-import { Card, Check, Package, Read, Reword } from "./icons.tsx"
+import { Card, Check, Package, Picture, Play, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
+import type { Pill } from "./inspect.ts"
 import { Marked } from "./request-view.tsx"
 import { packs } from "./library.ts"
 
@@ -54,6 +55,36 @@ export const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; ch
   </section>
 )
 
+export const Pills = (props: { pills: readonly Pill[] }) => {
+  const word = (p: Pill) =>
+    p.word === "precheck"
+      ? t("inspector.precheck")
+      : p.word === "escalate"
+        ? t("inspector.escalate")
+        : p.word === "stopped"
+          ? t("common.stopped")
+          : p.word === "exhausted"
+            ? t("inspector.exhausted")
+            : p.word === "failed"
+              ? t("inspector.failed")
+              : p.word === "sentences"
+                ? t("inspector.sentences", { n: p.n ?? 0 })
+                : p.word === "motifs"
+                  ? t("inspector.motifsCount", { n: p.n ?? 0 })
+                  : p.word === "notes"
+                    ? t("notes.count", { n: p.n ?? 0 })
+                    : p.word === "none"
+                      ? t("readings.none")
+                      : p.word
+                        ? t(`inspector.${p.word}`, { n: p.n ?? 0 })
+                        : ""
+  return (
+    <For each={props.pills} keyed={false}>
+      {(p) => <span class={{ tag: true, [p().tone ?? "plain"]: true }}>{p().text ?? word(p())}</span>}
+    </For>
+  )
+}
+
 /** A tool as a person knows it: an external one by its server and title, any other by its own name. */
 export const toolName = (name: string): string => externalToolName(name) ?? name
 /** A call's title in a step: its tool, and what a script did beside it. */
@@ -63,12 +94,28 @@ export const callTitle = (name: string, kind: string | undefined = name === "com
     : kind === "inspect"
       ? `${name} · ${t("inspector.codeInspect")}`
       : toolName(name)
-/** An off-stage `direct` call's answer: the motifs it found, or the notes a dream kept. */
+const MADE = { pictures: Picture, sounds: Play } as const
+/** An off-stage `direct` call's answer: the motifs it found, the notes a dream kept, or what a companion made. */
 export const DirectResult = (props: { of: Directed; q: string }) => (
   <Show
-    when={props.of.motifs?.length || props.of.notes?.length || props.of.forget?.length}
+    when={Object.values(props.of).some((found) => found?.length)}
     fallback={<p class="dim">{t("readings.none")}</p>}
   >
+    <For each={["pictures", "sounds"] as const}>
+      {(kind) => (
+        <Show when={props.of[kind]?.length}>
+          {(n) => (
+            <Part icon={MADE[kind]} title={t(`inspector.${kind}`, { n: n() })}>
+              <div class="flex flex-wrap gap-1 empty:hidden">
+                <For each={props.of[kind]?.filter(Boolean)} keyed={false}>
+                  {(label) => <span class="tag">{label()}</span>}
+                </For>
+              </div>
+            </Part>
+          )}
+        </Show>
+      )}
+    </For>
     <Show when={props.of.motifs?.length}>
       <Part icon={Reword} title={t("inspector.motifs")}>
         <div class="flex flex-wrap gap-1">

@@ -78,7 +78,7 @@ const viewOf = () => ({
   ...meta,
   ...view,
   origin: { via: "file" },
-  local: { id: "local", name: CARD, card: CARD },
+  local: { id: "local", name: CARD, card: CARD, mediaAgents: ["companion:illustrator"] },
   pack: null,
   persona: storyRow.persona,
   plan: standingPlan({ story: storyRow.policy ?? undefined }),
@@ -117,9 +117,16 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const role = host.answer(method, path, body)
   if (role) return role
   if (method === "PATCH" && path === "/stories/10") {
-    const update = JSON.parse(body) as Pick<StoryRow, "policy"> | { follow?: true; persona?: string | null }
+    const update = JSON.parse(body) as
+      | Pick<StoryRow, "policy">
+      | Pick<StoryRow, "mediaAgents">
+      | { follow?: true; persona?: string | null }
     if ("policy" in update) {
       storyRow = { ...storyRow, policy: update.policy }
+      return Response.json({ story: storyRow })
+    }
+    if ("mediaAgents" in update) {
+      storyRow = { ...storyRow, mediaAgents: update.mediaAgents }
       return Response.json({ story: storyRow })
     }
     const { follow, persona } = update
@@ -207,7 +214,52 @@ const run = async () => {
   await quiet()
   const head = sheet()?.querySelector("h2")?.textContent ?? ""
   check(head.includes(CARD_TITLE) && head.includes(STORY_TITLE), `the sheet's head carries both names: ${head}`)
-  for (const e of agent.snapshot().filter((x) => !x.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+  // `closed` is no control: it lists what a folded section holds
+  for (const e of agent.snapshot().filter((x) => !x.offPage && x.component !== "closed"))
+    check(e.label, `${e.component} ${e.ref} has no name`)
+
+  // who illustrates and voices this story: the card's choice until it has its own, none being one
+  const [illustrator, voice] = [t("agents.illustrator"), t("agents.voice")]
+  const mount = (who: string) => button(`${t("readings.media")} · ${who}`)
+  const reset = () => button(`${t("readings.media")} · ${t("policy.reset")}`)
+  const mounted = () => [illustrator, voice].filter((who) => mount(who)?.ariaPressed === "true").join()
+  const own = () => JSON.stringify(storyRow.mediaAgents)
+  check(mounted() === illustrator && !reset(), `the story begins with the card's: ${mounted()}`)
+  mount(voice)?.click()
+  check(await until(() => own() === '["companion:illustrator","companion:voice"]'), `both are its own now: ${own()}`)
+  await quiet()
+  check(mounted() === [illustrator, voice].join() && reset(), `and say so: ${mounted()}`)
+  mount(voice)?.click()
+  await until(() => own() === '["companion:illustrator"]')
+  await quiet()
+  mount(illustrator)?.click()
+  check(await until(() => own() === "[]"), `none is kept as none: ${own()}`)
+  await quiet()
+  check(!mounted() && reset(), "with the card's a key away")
+  reset()?.click()
+  check(await until(() => own() === "null" && mounted() === illustrator), `which gives the card's back: ${mounted()}`)
+  await quiet()
+  check(
+    button(`${t("readings.media")} · ${illustrator} · ${t("readings.noModel")}`),
+    "one mounted without a model says so beside it",
+  )
+
+  // what this story runs with no model is one folded line, each a way to its setting
+  const folded = () => document.querySelector<HTMLButtonElement>(".play-unset > button")
+  check(folded()?.ariaExpanded === "false", "what has no model is folded away")
+  folded()?.click()
+  const lacking = () => [...document.querySelectorAll<HTMLElement>(".play-unset li button")]
+  check(await until(() => lacking().some((el) => el.offsetParent)), "and opens into the tasks")
+  check(
+    folded()?.textContent === t("agents.unsetTasks", { n: lacking().length }) &&
+      lacking().some((el) => el.textContent?.includes(illustrator)),
+    `counted and named: ${lacking()
+      .map((el) => el.textContent)
+      .join()}`,
+  )
+  check(sheet()!.scrollWidth <= sheet()!.clientWidth, "nothing leaves the sheet sideways")
+  folded()?.click()
+  await quiet()
 
   // the narrator's model, through the agent bridge and by a click; the sheet stays
   const model = t("play.model")
@@ -369,6 +421,11 @@ const run = async () => {
       () => JSON.stringify(registry.get(page)) === JSON.stringify({ inspect: 1 }),
     ],
     [t("play.allSettings"), () => button(t("play.allSettings"))?.click(), () => registry.get(page) === "settings"],
+    [
+      "a companion with no model",
+      () => button(`${t("readings.media")} · ${t("agents.illustrator")} · ${t("readings.noModel")}`)?.click(),
+      () => registry.get(page) === "settings",
+    ],
     [
       t("side.managePersonas"),
       () => {

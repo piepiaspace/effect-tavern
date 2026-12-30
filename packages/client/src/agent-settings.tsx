@@ -4,7 +4,7 @@
 // (agent-tools.tsx) stands under them, the same whichever is shown. A line shows the value in force and writes the
 // role's own changes (agents.ts, agent-wire.ts); what takes a list or a text to set opens in a dialog. A phone goes from
 // the list to a role and back, where the role's print opens its page and what is pressed stands under it, by the thumb.
-import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { isCardRole, isShippedCompanion, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { createMemo, For, Show } from "solid-js"
 import { AgentCrest } from "./agent-crests.tsx"
 import { RoleModels } from "./agent-models.tsx"
@@ -14,10 +14,9 @@ import { AgentRuns } from "./agent-runs.tsx"
 import { AgentTools } from "./agent-tools.tsx"
 import { saveRole } from "./agent-wire.ts"
 import {
+  builtinRoles,
   cardOf,
-  isBuiltin,
   isChanged,
-  isCompanion,
   isFaulty,
   isWorkChanged,
   resetRole,
@@ -39,13 +38,12 @@ import { Tip } from "./tooltip.tsx"
 
 export const Agents = (props: Pane) => {
   const roles = read(agents)
-  const builtin = createMemo(() => roles().filter(isBuiltin))
-  const companions = createMemo(() => roles().filter(isCompanion))
+  const builtin = createMemo(() => builtinRoles(roles()))
+  const companions = createMemo(() => roles().filter(isShippedCompanion))
   /** The roles the cards brought, under the card each came with. */
   const carded = createMemo(() => {
     const cards = new Map<string, ResolvedAgent[]>()
-    for (const r of roles())
-      if (!isBuiltin(r) && !isCompanion(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
+    for (const r of roles()) if (isCardRole(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
     return [...cards]
   })
   const current = () => roleOf(roles(), props.picked)

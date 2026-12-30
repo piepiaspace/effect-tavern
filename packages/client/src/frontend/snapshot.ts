@@ -54,6 +54,21 @@ export const toAbsoluteMediaUrl = (url: string | undefined): string | undefined 
   return new URL(url, window.location.href).href
 }
 
+/** The picture a view asks to see large: an item of a catalog of the card's, else one a companion made for a turn the
+ *  view was given, named by who made it and its own id. None without an address. */
+export const enlarged = (
+  { media, turn: head, history = [] }: Pick<FrontendSnapshot, "media" | "turn" | "history">,
+  catalog: string,
+  item: string,
+): { readonly src: string; readonly label: string } | undefined => {
+  const hit =
+    media.catalogs[catalog]?.[item] ??
+    [head, ...history]
+      .flatMap((shown) => shown?.illustrations ?? [])
+      .find((ill) => ill.kind === "generated" && ill.agent === catalog && ill.itemId === item)
+  return hit?.src === undefined ? undefined : { src: hit.src, label: hit.label }
+}
+
 /** Where a story's head views stand: the committed line, and how the last move of it came about. */
 export interface Settled {
   readonly story: string

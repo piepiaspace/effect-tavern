@@ -1,5 +1,3 @@
-import { agentIdOf } from "@effect-tavern/runtime/src/agents/index.ts"
-import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
@@ -13,9 +11,8 @@ import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { BUILTIN, SWEEP, WORLDKEEPER } from "./agents.ts"
 import { autosize } from "./autosize.ts"
-import { ask, DialogFoot, Field, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, DialogFoot, Field, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import {
@@ -28,13 +25,13 @@ import {
   productModeLabel,
   productRole,
   productWiring,
-  type ProductBindings,
   type ProductEditDraft,
   type ProductKind,
   type ProductMode,
 } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import { PackDirectory, PackSection, ROW_CLS, SourceField, usePackEditor } from "./pack-workbench.tsx"
+import { type ProductCard, WriterField, writerName } from "./product-writer.tsx"
 import { stateFields } from "./state-fields.ts"
 import { StateSection } from "./state-section.tsx"
 
@@ -52,21 +49,12 @@ interface EditingProduct extends ProductEditDraft {
   source?: { kind: ProductKind; held: Pick<Theater, "when" | "schema"> }
 }
 
-/** A card's output that reads the state waits for it, whatever was picked. */
-const readsState = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text }).length > 0
+/** A card's output that reads the state waits for it, whatever was picked: what of it does. */
+const stateReads = (d: EditingProduct) => theaterStateReads({ ...d.source?.held, text: d.text })
+const readsState = (d: EditingProduct) => stateReads(d).length > 0
+const readWord = (read: string): string =>
+  read === "when" ? t("packs.readsWhen") : read === "x-catalog" ? t("packs.readsCatalog") : t("packs.readsHole")
 const phaseOf = (d: EditingProduct): TheaterInputPhase => (readsState(d) ? "postState" : d.inputPhase)
-
-type ProductCard = ProductBindings & Pick<Card, "id" | "agents">
-/** Whose work an output may be, by role id: the two built-in roles that write one, and the card's own companions. */
-const writers = (card: ProductCard): readonly Option<string>[] => [
-  ...[WORLDKEEPER, SWEEP].map((id) => ({ value: id, label: t(BUILTIN[id].name) })),
-  ...(card.agents ?? [])
-    .filter((agent) => agent.works["product"])
-    .map((agent) => ({ value: agentIdOf(agent.id, card.id), label: agent.name })),
-]
-/** A role as the card names it: its own companion by the local name, the one every output has by default by none. */
-const writerRef = (card: ProductCard, id: string): string | undefined =>
-  id === WORLDKEEPER ? undefined : (card.agents?.find((agent) => agentIdOf(agent.id, card.id) === id)?.id ?? id)
 
 export type ProductsTabProps =
   | {
@@ -164,16 +152,15 @@ export const ProductsTab = (props: ProductsTabProps) => {
     return true
   }
 
-  const saveEditor = async () => {
+  const saveEditor = async (): Promise<boolean> => {
     const d = editing()
-    if (!d || !canSaveProduct(d)) return
+    if (!d || !canSaveProduct(d)) return false
     const finish = ed.beginSave()
-    if (!finish) return
-    if (await finish(persistDraft())) {
-      if (filter() !== "all" && filter() !== d.mode) setFilter("all")
-      if (query().trim()) setQuery("")
-      dlg.close()
-    }
+    if (!finish || !(await finish(persistDraft()))) return false
+    if (filter() !== "all" && filter() !== d.mode) setFilter("all")
+    if (query().trim()) setQuery("")
+    dlg.close()
+    return true
   }
 
   const removeEditing = async (d: EditingProduct) => {
@@ -288,6 +275,9 @@ export const ProductsTab = (props: ProductsTabProps) => {
                     </Show>
                     <Show when={p().when === undefined && theaterInputPhase(p()) === "postState"}>
                       <span class={ROW_CLS.tag}>{t("packs.afterState")}</span>
+                    </Show>
+                    <Show when={p().agentRef}>
+                      {(ref) => <span class={ROW_CLS.tag}>{writerName(ref(), bindings())}</span>}
                     </Show>
                     <span class={ROW_CLS.tag}>{t(productRole(p(), bindings()))}</span>
                     <span class={ROW_CLS.tag}>{productModeLabel(productMode(p()))}</span>
@@ -416,16 +406,19 @@ export const ProductsTab = (props: ProductsTabProps) => {
                           ]}
                           onPick={(inputPhase) => setEditing({ ...d(), inputPhase })}
                         />
+                        <Show when={readsState(d())}>
+                          <p class="product-reads m-0 text-caption text-ink-3">
+                            {[t("packs.readsState"), ...stateReads(d()).map(readWord)].join(" · ")}
+                          </p>
+                        </Show>
                       </Field>
-                      <Field label={t("packs.writer")}>
-                        <Menu
-                          label={t("packs.writer")}
-                          value={agentIdOf(d().agentRef ?? WORLDKEEPER, card().id)}
-                          options={writers(card())}
-                          placeholder={d().agentRef}
-                          onPick={(id) => setEditing({ ...d(), agentRef: writerRef(card(), id) })}
-                        />
-                      </Field>
+                      <WriterField
+                        card={card()}
+                        writer={d().agentRef}
+                        disabled={saving() || !canSaveProduct(d())}
+                        onPick={(agentRef) => setEditing({ ...d(), agentRef })}
+                        onLeave={saveEditor}
+                      />
                     </>
                   )}
                 </Show>

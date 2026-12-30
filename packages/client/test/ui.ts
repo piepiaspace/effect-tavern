@@ -695,8 +695,8 @@ type ScriptedTurnPlan = {
   narrateDelay?: number
   /** The narration's call fails, saying this. */
   fail?: string
-  /** The record call answers once the fixture posts `releaseRecord`. */
-  holdRecord?: boolean
+  /** Every call after the prose answers once the fixture posts `releaseRecord`, or the settlement alone does. */
+  holdRecord?: boolean | "settlement"
 }
 
 /** The sketch card's own files, a colour each. */
@@ -791,6 +791,7 @@ const turnMediaHost = async (): Promise<FixtureHost> => {
   let gate = Promise.withResolvers<void>()
   gate.resolve()
   let drawn = 0
+  let failing = false
   const reached = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const
   const tool = (which: 0 | 1, name: string, title: string, made: () => object) => ({
     name,
@@ -816,6 +817,7 @@ const turnMediaHost = async (): Promise<FixtureHost> => {
     const sees = (name: string) => o.tools?.some((x) => x.name === `mcp__studio__${name}`)
     const work = sees("paint") ? "paint" : sees("speak") ? "speak" : undefined
     if (!work) return { text: "第一段江风吹拂青石阶。\n\n第二段远浦渔火微明。" }
+    if (failing) throw new Error("the studio is closed")
     if (!o.prompt.some((m) => m.role === "tool"))
       return { text: "", toolCalls: [{ name: `mcp__studio__${work}`, input: {}, id: work }] }
     const input =
@@ -859,7 +861,9 @@ const turnMediaHost = async (): Promise<FixtureHost> => {
         return new Response("reached")
       },
       "/__fixture/tools": (req) => {
-        if (new URL(req.url).search === "?hold") gate = Promise.withResolvers()
+        const { search } = new URL(req.url)
+        failing = search === "?fail"
+        if (search === "?hold") gate = Promise.withResolvers()
         else gate.resolve()
         return new Response(null, { status: 204 })
       },
@@ -908,7 +912,7 @@ function createMediaUiHost(): FixtureHost {
       }
     }
     if (doc.phase === "record") {
-      if (currentTurn?.holdRecord) await recordGate.promise
+      if (currentTurn?.holdRecord === true || (currentTurn?.holdRecord && !doc.asked.length)) await recordGate.promise
       if (doc.asked.length > 0) {
         const index = demandPlans.findIndex((plan) => doc.asked.some((id) => Object.hasOwn(plan, id)))
         if (index >= 0) {

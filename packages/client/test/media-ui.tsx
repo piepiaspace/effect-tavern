@@ -30,7 +30,7 @@ import { packs, stories } from "../src/library.ts"
 import { page } from "../src/tab-state.ts"
 import { path } from "../src/reading-line.ts"
 import { registry } from "../src/atom.ts"
-import { fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
+import { dropNodes, fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -47,7 +47,7 @@ type ScriptedTurnPlan = {
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
-  holdRecord?: boolean
+  holdRecord?: boolean | "settlement"
 }
 
 const rawFetch = globalThis.fetch.bind(globalThis)
@@ -997,6 +997,35 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   check(sec1.querySelectorAll(".product.theater").length === 0, "initially zero generic .product.theater blocks")
   check(sec1.querySelectorAll(".illust").length === 0, "initially zero .illust figures")
 
+  // Choices written from the scene stand over the box once the prose is there, whatever is still settling, and one
+  // picked is in the box at once; sending waits for the turn.
+  await modelControl({
+    clear: true,
+    turns: [{ prose: "船家抬手，示意你上船。", canned: { options: ["招呼船家", "点灯"] }, holdRecord: "settlement" }],
+  })
+  const chips = () => [...document.querySelectorAll<HTMLButtonElement>(".options button")]
+  const chip = (text: string) => chips().find((el) => el.textContent?.includes(text))
+  const settling = () => registry.get(working) && !registry.get(log).nodes.get(NodeId.make(1))?.stages?.record
+  await sendLine("我走上埠头。")
+  check(await until(() => chip("招呼船家")), "the choices are offered over the box before the state settles")
+  check(settling(), "while the settlement still runs")
+  await quiet()
+  chip("招呼船家")?.click()
+  const box = () => document.querySelector<HTMLTextAreaElement>(".composer textarea:not(.note)")
+  check(await until(() => box()?.value.includes("招呼船家")), `one picked is in the box at once: ${box()?.value}`)
+  check(settling(), "with the settlement still under way")
+  await modelControl({ releaseRecord: true })
+  await waitTurnSettled(1)
+  check(chip("点灯"), "and they stand once it has settled")
+  if (box()) {
+    box()!.value = ""
+    box()!.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  }
+  await dropNodes(NodeId.make(1))
+  await fetchNodes()
+  check(await until(() => registry.get(log).head === 0), "back on the opening")
+  await quiet()
+
   // A committed turn can spend several frames on automatic products before its choices appear.
   const longTurn = {
     ...timelineNode(1, 0, "对岸灯火渐近。\n\n".repeat(32)),
@@ -1013,8 +1042,8 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: withChoices })
   await quiet()
   check(
-    !document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options"),
-    "choices wait for the record stream to finish",
+    document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options"),
+    "choices stand as soon as they are written, with the record stream still open",
   )
   apply({ kind: "streamEnd" })
   registry.set(openStreams, 0)
