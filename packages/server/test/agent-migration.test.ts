@@ -515,38 +515,3 @@ test("v52 leaves a pack's theaters what a pack can hold, in every copy, and keep
       data.close()
     }
   }))
-
-test("v52 dev libraries upgrade cleanly to v53 with legacy_node_media, story.media_agents and stamped generatedMedia itemIds", () =>
-  withTempDir("dev-v52-to-v53-", async (dir) => {
-    const file = join(dir, "library.db")
-    const db = new Database(file, { create: true })
-    db.exec("pragma foreign_keys=on")
-    upgrade(db, 0)
-    asV51(db)
-    const pic = "a".repeat(64)
-    const oldPic = "b".repeat(64)
-    db.exec(`
-      insert into story(id,card,updated) values(1,'ferry',1);
-      insert into media_blob(hash,ext,mime,byte_len,created_at) values
-        ('${pic}','png','image/png',4,1),('${oldPic}','png','image/png',4,1);
-      insert into node(story,id,json) values
-        (1,0,'{"reply":[{"type":"text","text":"![](/__media/${oldPic}.png)"}]}'),
-        (1,1,'{"reply":[{"type":"text","text":"scene"}],"generatedMedia":{"illustrations":[{"agent":"companion:illustrator","hash":"${pic}","ext":"png","mime":"image/png","afterParagraph":1}]}}');
-      insert into node_media(story,node,hash) values (1,0,'${oldPic}'),(1,1,'${pic}');
-      pragma user_version=52;`)
-    db.close()
-
-    const data = open(file)
-    const raw = new Database(file)
-    try {
-      assert.equal(raw.query("pragma user_version").values()[0][0], 53)
-      assert.deepEqual(raw.query("select story,node,hash from legacy_node_media").values(), [[1, 0, oldPic]])
-      assert.deepEqual(raw.query("select story,node,hash from node_media").values(), [[1, 1, pic]])
-      const node1 = JSON.parse(raw.query("select json from node where story=1 and id=1").values()[0][0] as string)
-      assert.equal(node1.generatedMedia.illustrations[0].itemId, "v52-1-1-1")
-      assert.equal(data.stories.list(undefined, StoryId.make(1))[0].mediaAgents, null)
-    } finally {
-      raw.close()
-      data.close()
-    }
-  }))

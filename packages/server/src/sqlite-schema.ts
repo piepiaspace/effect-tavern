@@ -18,7 +18,7 @@ import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableS
 import { ATTACHMENT_REF_SQL, NOTE_REF_SQL, TOOL_REF_SQL } from "./sqlite-refs.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
-import { migrateCompanionMedia, migrateTheaterPhase } from "./sqlite-theater-phase.ts"
+import { migrateTheaterPhase } from "./sqlite-theater-phase.ts"
 import { APPEARANCE_TABLE_SQL, migrateAppearance } from "./sqlite-themes.ts"
 import { VERSION_SQL, migrateVersions } from "./sqlite-versions.ts"
 import { RECEIPT_SQL, WRITES_SQL } from "./sqlite-writes.ts"
@@ -230,10 +230,9 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateAppearance },
   // v50 -> v51: a role's model, effort, Hat and instructions on each of its works; a companion follows no role
   { run: migrateAgentWorks },
-  // v51 -> v52 (#381): a card's theater that reads the state says it is written after record
+  // v51 -> v52 (#378): a card's theater that reads the state says it is written after record, and a pack's reads none; the
+  // media a node names in its text alone apart from what its records name; the roles a story has make media by themselves
   { run: migrateTheaterPhase },
-  // v52 -> v53 (#382): pack theater bounds, legacy_node_media apart from structured node_media, story.media_agents, itemId
-  { run: migrateCompanionMedia },
 ]
 
 export const latest = baseline + steps.length
