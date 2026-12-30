@@ -1,6 +1,6 @@
 // One story's log, public projections and action protocol. Each action captures a fresh assembly.
 // The turn and its single-stage actions share the pipeline in pipeline/run.ts.
-import { ModelId, type NodeId, ProviderId } from "./ids.ts"
+import type { NodeId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
@@ -37,6 +37,8 @@ import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
 import { executionOf } from "./pipeline/plans.ts"
+import { routesOf } from "./pipeline/routes.ts"
+import type { ModelServices } from "./pipeline/calls.ts"
 import { BUILTIN_AGENTS, cardAgents, resolveAgents } from "./agents/index.ts"
 import { defaultAgents, type ResolvedAgents } from "./story-agents.ts"
 import type { StageExecution } from "./plan.ts"
@@ -47,8 +49,7 @@ export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
 export type Phase = (typeof phases)[number]
 export type RouteStage = Phase | "author"
-export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
-export type Pair = typeof Pair.Type
+export { Pair } from "./ids.ts"
 
 export type { Node } from "./derived.ts" // internal complete projection; clients use projection.ts
 /** Where a narration's prose streams before it is written onto its pending node: under `parent`, with the turn's
@@ -170,6 +171,7 @@ export const makeSession = ({
   card,
   rows,
   model: modelFor,
+  route,
   decision: decisionFor,
   store,
   hat,
@@ -191,6 +193,8 @@ export const makeSession = ({
   rows: () => Rows // the player's rows on this card, read on every request (library.ts)
   /** The task selects the role while the phase keeps the existing call and trace name. */
   model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  /** What the settings say of a work's model without opening it (pipeline/routes.ts); none = the models are looked at. */
+  route?: ModelServices["route"]
   agents?: () => ResolvedAgents
   cardId?: string
   /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
@@ -221,6 +225,7 @@ export const makeSession = ({
   const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf } = story
   const core = makeTurnMemoCore()
+  const routes = routesOf({ model: modelFor, route })
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
@@ -239,14 +244,22 @@ export const makeSession = ({
       A,
       story,
       derived,
-      { model: modelFor, decision: decisionFor, hat, agents: roles, cardId: id, ...(sessionId && { sessionId }) },
+      {
+        model: modelFor,
+        route,
+        decision: decisionFor,
+        hat,
+        agents: roles,
+        cardId: id,
+        ...(sessionId && { sessionId }),
+      },
       {
         external,
         evidence: contextPort,
         runCodeModeEffect,
         story: storyPolicy,
         card: () => getPrepared().card,
-        execution: execution ?? (() => executionOf(modelFor, !!runCodeModeEffect, roles(), !A.prepared.state.isEmpty)),
+        execution: execution ?? (() => executionOf(routes, !!runCodeModeEffect, roles(), !A.prepared.state.isEmpty)),
       },
     )
     const { change } = pipeline.scene

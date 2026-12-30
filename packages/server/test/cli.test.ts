@@ -169,7 +169,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       "builtin:sweep",
       "builtin:worldkeeper",
     ])
-    const original = await agent("show", narrator, "--work", "narrate")
+    const original = await agent("show", narrator)
     assert.equal(original.definition.id, narrator)
     assert.deepEqual(original.delta, {})
     assert.ok(original.instructions)
@@ -346,10 +346,12 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.deepEqual(JSON.parse(await ok("story", "show", String(story), "--json", "--server", url)), now)
     const remoteAgent = async (...args: string[]) => JSON.parse(await ok("--server", url, "agent", ...args, "--json"))
     const sweep = "builtin:sweep"
-    const custom = { userAdditions: "Use a short title." }
-    const changed = await remoteAgent("set", sweep, JSON.stringify(custom))
+    const custom = { userAdditions: "Use a short title.", effort: "low" }
+    const changed = await remoteAgent("set", sweep, "--work", "title", JSON.stringify(custom))
     const shown = await remoteAgent("show", sweep, "--work", "title")
-    assert.deepEqual(shown.delta, custom)
+    assert.deepEqual([shown.agent, shown.work, shown.settings], [sweep, "title", custom])
+    assert.deepEqual(changed.delta, { works: { title: custom } })
+    assert.equal(changed.receipts[0].summary, "Sweep: title effort, title userAdditions")
     assert.equal(shown.revision, changed.revision)
     assert.ok(shown.instructions.system.includes(custom.userAdditions))
     assert.deepEqual((await remoteAgent("set", sweep, "{}", "--rev", shown.revision)).delta, {})

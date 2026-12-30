@@ -1,16 +1,18 @@
 // The developer's session: the library's own shelf (shelf.ts; a new library has no card until one is installed, from a
-// file, the workshop or a card library) on the local Anthropic connection, or on a scripted
-// model (MODEL=fake) that answers every stage well enough to drive the client; served in inspector mode. The library
+// file, the workshop or a card library) on the models its roles are set to, or on a scripted model (MODEL=fake) that
+// answers every stage well enough to drive the client; served in inspector mode. The library
 // (data.ts) is `tavern.db` under DATA, by default .dev/ at the repo root, so Vite re-evaluating this module after a
 // runtime/server edit, or a restart, keeps the stories; a second process on the same DATA fails fast on the lock
 // (data.ts `lock`); a `tavern` command on the same DATA reaches this session by the address the Vite plugin announces
 // (`announce` below, reach.ts). No card is bound: each request names its story and the story its card. An empty story opens on no
 // greeting: the player picks one on the card page (a greet is a root, and one picked on the server would stay as an
-// orphan root beside the player's). Which model runs each stage is the library's routing (the settings page);
-// MODEL=fake puts the scripted model over it. This module is the environment's entry: it reads the environment and
+// orphan root beside the player's). Which model runs each work is the role's own setting (the settings page), filled
+// once on an empty library from the machine's Anthropic key (tavern.ts `seed`); MODEL=fake puts the scripted model over
+// all of them. This module is the environment's entry: it reads the environment and
 // opens the store, tavern.ts builds the tavern from what it read.
-import { bind, fake, fakeText, type FakeCall, type CompileOptions } from "@effect-tavern/provider"
-import { localAnthropic, localAnthropicKey } from "@effect-tavern/provider/src/dev.ts"
+import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
+import { localAnthropicKey } from "@effect-tavern/provider/src/dev.ts"
+import { BUILTIN_AGENTS, editWorks } from "@effect-tavern/runtime/src/agents/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { prepareSandboxSync, type RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import { HatId } from "@effect-tavern/runtime/src/ids.ts"
@@ -23,7 +25,6 @@ import { open } from "./data.ts"
 import { fsMediaCas } from "./media-cas-fs.ts"
 import { fsLocalDepot } from "./read-source-dir.ts"
 import { levels, openLogbook, type Level } from "./logbook.ts"
-import { outbound } from "./proxy-host.ts"
 import { refresh } from "./names.ts"
 import { hostNames } from "./cli/config.ts"
 import { refuse, type Gate } from "./request-gate.ts"
@@ -37,12 +38,16 @@ const dir =
   (import.meta.url.includes("$bunfs") ? `${process.cwd()}/.dev` : resolve(import.meta.dirname, "../../../.dev"))
 mkdirSync(dir, { recursive: true })
 const data = open(`${dir}/tavern.db`)
-// HAT=<id> puts a library Hat on the Narrator, as Settings → Agents would
-if (Bun.env["HAT"])
-  data.agents.write("builtin:narrator", {
-    ...data.agents.read("builtin:narrator"),
-    hat: HatId.make(Bun.env["HAT"]),
-  })
+// HAT=<id> puts a library Hat on the Narrator's prose (`narrate`), as Settings → Agents would
+if (Bun.env["HAT"]) {
+  const hat = HatId.make(Bun.env["HAT"])
+  const definition = BUILTIN_AGENTS.find((role) => role.id === "builtin:narrator")!
+  const role = { definition, delta: data.agents.read(definition.id) }
+  data.agents.write(
+    definition.id,
+    editWorks(role, (own) => ({ ...own, hat }), ["narrate"]),
+  )
+}
 void refresh(data) // the model-name table, in the background: startup never waits on models.dev
 /** The library's pool of card files beside it, as the host keeps it (host.ts): Vite answers /__media/ from it. */
 export const media = fsMediaCas(join(dir, "cas"))
@@ -85,24 +90,9 @@ const answer = (o: FakeCall) => {
   }
 }
 
-/** The environment's model, in force for any stage the routing row does not name: the local Anthropic key, when the
- *  machine has one. */
-const live = async () => {
-  const conn = await localAnthropic()
-  if (!conn) return undefined
-  return (_phase: string, onExchange?: CompileOptions["onExchange"]) =>
-    bind(
-      { ...conn, effort: "low" },
-      {
-        onExchange,
-        fetch: (input, init) => outbound(input, init, conn.proxy ?? data.network.read() ?? undefined),
-        secrets: () => data.secrets.list().map((s) => s.value),
-      },
-    )
-}
 const scripted = Bun.env["MODEL"] === "fake"
 const scriptedModel = scripted && fake(answer)
-const model = scriptedModel ? () => scriptedModel : await live()
+const model = scriptedModel ? () => scriptedModel : undefined
 
 let devSandbox: ReturnType<typeof prepareSandboxSync> | undefined
 const getDevSandbox = () => {
@@ -131,7 +121,7 @@ const key = await localAnthropicKey()
 const { handler: wire } = tavern({
   data,
   model,
-  pinned: scripted, // MODEL=fake scripts every stage, whatever the routing says
+  pinned: scripted, // MODEL=fake scripts every work, whatever the roles are set to
   ...(key && { seed: { key } }), // a first start puts the local key in the vault (tavern.ts `seed`)
   scripted,
   page: true, // Vite serves it

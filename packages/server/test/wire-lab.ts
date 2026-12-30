@@ -15,7 +15,7 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
 import { post, sse } from "./chat-driver.ts"
-import { withServer, withTempDir } from "./helpers.ts"
+import { everyWork, withServer, withTempDir } from "./helpers.ts"
 import { asked } from "./inspect-files.ts"
 import { signatures, violations } from "./wire-contract.ts"
 
@@ -106,7 +106,7 @@ const labOf = (dir: string, mock: LLMock, mcp: MCPMock, alone: Alone) => {
             // every vendor is sent its own past reasoning: Claude's is off until a player turns it on
             models: [{ id: ModelId.make(model), capabilities: { reasoningBack: true } }],
           })
-        lib.agents.set("builtin:narrator", { model: pair("anthropic") })
+        everyWork(lib.agents.set, { model: pair("anthropic") })
       }
       await withServer(lib, (base) => use(base, lib, data))
     } finally {

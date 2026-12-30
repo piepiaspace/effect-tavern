@@ -30,6 +30,7 @@ import { makeRunGate } from "../src/run-gate.ts"
 import { makeRunSignal } from "../src/run-signal.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { chat } from "./cards/index.ts"
+import { onWorks } from "../support/wearing.ts"
 
 const EFFORTS = [undefined, "off", "high"] as const
 type Effort = (typeof EFFORTS)[number]
@@ -110,8 +111,8 @@ const chatOn = (model: Model, effort: Effort) => {
 }
 const turnOf = (S: ReturnType<typeof makeChatSession>): ChatTurn => S.log.nodes.get(NodeId.make(0))!
 const agentsAt = (effort: Effort): AgentDeltas => ({
-  "builtin:narrator": { packs: { narrate: true }, ...(effort && { effort }) },
-  ...(effort && { "builtin:sweep": { effort } }),
+  "builtin:narrator": { packs: { narrate: true }, ...(effort && onWorks("builtin:narrator", { effort })) },
+  ...(effort && { "builtin:sweep": onWorks("builtin:sweep", { effort }) }),
 })
 
 it.effect("one request, whole, streamed, structured or a step, waits as long as its model thinks", () =>

@@ -9,7 +9,6 @@ import { capabilityOf } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
-import { phases } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Option } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import type { CliHost } from "../cli-host.ts"
@@ -50,10 +49,6 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
         Flag.withDefault(false),
         Flag.withDescription("a streaming capability's frames, one JSON line each"),
       ),
-      route: Flag.Literals("route", phases).pipe(
-        Flag.withDescription("run every call on this stage's route instead of each call's own"),
-        Flag.optional,
-      ),
       provider: Flag.String("provider").pipe(
         Flag.withDescription("run every call on this provider's --model (both from the tavern's settings)"),
         Flag.optional,
@@ -66,7 +61,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
         Flag.optional,
       ),
     },
-    ({ name, list, file, jsonl, route, provider, model, cadence }) =>
+    ({ name, list, file, jsonl, provider, model, cadence }) =>
       Effect.gen(function* () {
         const json = yield* Json
         if (list || Option.isNone(name)) {
@@ -86,7 +81,6 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
           const input = Option.isSome(file) ? await Bun.file(at(file.value)).text() : ((await world.stdin?.()) ?? "")
           if (!input.trim()) throw new InvalidRequest({ message: `${door}: no input (stdin or --file)` })
           const query = {
-            ...(Option.isSome(route) && { route: route.value }),
             ...(Option.isSome(provider) && { provider: provider.value }),
             ...(Option.isSome(model) && { model: model.value }),
             ...(Option.isSome(cadence) && { cadence: cadence.value }),

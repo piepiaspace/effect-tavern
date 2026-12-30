@@ -19,9 +19,15 @@ export class ConnectionError extends Schema.TaggedError<ConnectionError>()("tave
   message: Schema.String,
 }) {}
 
-export class NoModel extends Schema.TaggedError<NoModel>()("tavern/NoModel", {}) {
+/** A work with no model to run on: the role and its work, when the caller knows which it asked for. */
+export class NoModel extends Schema.TaggedError<NoModel>()("tavern/NoModel", {
+  agent: Schema.optionalKey(Schema.String),
+  work: Schema.optionalKey(Schema.String),
+}) {
   readonly code = "no-model" as const
   override get message() {
-    return "no model: pick one under Settings, Agents"
+    const { agent, work } = this
+    if (agent === undefined || work === undefined) return "no model: pick one"
+    return `no model for ${work} on ${agent}: pick one under Settings, Agents`
   }
 }

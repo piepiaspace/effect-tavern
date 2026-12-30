@@ -7,6 +7,7 @@ import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { AGENT_ROLES_SQL, migrateAgentRoles } from "./sqlite-agent-roles.ts"
+import { migrateAgentWorks } from "./sqlite-agent-works.ts"
 import { migrateAttachments } from "./sqlite-attachments.ts"
 import { migrateCardPreferences } from "./sqlite-card-preferences.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
@@ -225,6 +226,8 @@ const steps: readonly UpgradeStep[] = [
   },
   // v49 -> v50: one appearance row in place of saved themes
   { run: migrateAppearance },
+  // v50 -> v51: a role's model, effort, Hat and instructions on each of its works; a companion follows no role
+  { run: migrateAgentWorks },
 ]
 
 export const latest = baseline + steps.length

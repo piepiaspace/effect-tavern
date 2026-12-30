@@ -8,7 +8,8 @@ import { configProposeOp, configReadOp, configTestProviderOp } from "../src/cata
 import { execute } from "../src/catalog/execute.ts"
 import type { OpContext } from "../src/catalog/op.ts"
 import { snapshotHash } from "../src/catalog/receipt.ts"
-import { applyWrite, providerFace } from "../src/catalog/writes.ts"
+import { providerFace } from "../src/catalog/provider-face.ts"
+import { applyWrite } from "../src/catalog/writes.ts"
 import { HatId, ModelId, ProviderId } from "../src/ids.ts"
 import { settingsHost } from "../support/settings-host.ts"
 
@@ -22,7 +23,9 @@ const VENDOR = {
 } satisfies Provider
 const HAT = { id: HatId.make("relay-hat"), name: "Relay hat", deliver: "text" }
 const PACK = { id: "pack-1", name: "基础写作包", entries: [] }
-const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } as const
+const DELTA = {
+  works: { narrate: { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } },
+} as const
 const narrator = { kind: "agent", id: "builtin:narrator" } as const
 const provider = { kind: "provider", id: "vendor" } as const
 
@@ -156,19 +159,19 @@ it.effect("a write that names a place twice, or a place inside another, is refus
     const propose = (set: readonly { path: string; value?: Schema.Json }[]) =>
       Effect.flip(configProposeOp.run({ target: narrator, set, summary: "Narrate on the spare" }, ctx))
     const twice = yield* propose([
-      { path: "/model/model", value: "main-spare" },
-      { path: "/model/provider", value: "vendor" },
-      { path: "/model/model", value: "none-such" },
+      { path: "/works/narrate/model/model", value: "main-spare" },
+      { path: "/works/narrate/model/provider", value: "vendor" },
+      { path: "/works/narrate/model/model", value: "none-such" },
     ])
     assert.equal(twice.code, "rejected")
-    assert.equal(twice.message, "config.propose: /model/model is named twice: name each place once")
+    assert.equal(twice.message, "config.propose: /works/narrate/model/model is named twice: name each place once")
     const inside = yield* propose([
-      { path: "/model/model", value: "main-spare" },
-      { path: "/model", value: DELTA.model },
+      { path: "/works/narrate/model/model", value: "main-spare" },
+      { path: "/works/narrate/model", value: DELTA.works.narrate.model },
     ])
     assert.equal(
       inside.message,
-      "config.propose: /model/model lies inside /model, which this write also sets: set one of them",
+      "config.propose: /works/narrate/model/model lies inside /works/narrate/model, which this write also sets: set one of them",
     )
     // a sibling whose name begins the same is another place: worked out as a change, not refused
     const sibling = yield* configProposeOp.run(
@@ -188,13 +191,13 @@ it.effect("a write that names a place twice, or a place inside another, is refus
         target: narrator,
         revision: snapshotHash(DELTA),
         changes: [
-          { path: "/model/model", from: "main", to: "main-spare" },
-          { path: "/model/model", from: "main", to: "main" },
+          { path: "/works/narrate/model/model", from: "main", to: "main-spare" },
+          { path: "/works/narrate/model/model", from: "main", to: "main" },
         ],
         summary: "Narrate on the spare",
       }),
     )
-    assert.equal(applied.message, "config.apply: /model/model is named twice: name each place once")
+    assert.equal(applied.message, "config.apply: /works/narrate/model/model is named twice: name each place once")
   }),
 )
 

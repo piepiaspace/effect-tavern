@@ -18,9 +18,9 @@ import { del, get, ok, patch, post, put, strictStruct, type PathParamNames } fro
 import { ChatsGroup } from "./api-chats.ts"
 import type { Diagnostic } from "./lint.ts"
 import type { DraftView, OpenedDraft } from "./catalog/drafts.ts"
-import type { ReceiptView } from "./catalog/receipt.ts"
+import type { MutationReceipt, ReceiptView } from "./catalog/receipt.ts"
 import { catalog, type AnsweredDoor, type Ops } from "./catalog/registry.ts"
-import type { CardDraft } from "./catalog/writes.ts"
+import { PlannedWrite, type CardDraft } from "./catalog/writes.ts"
 import { opsFor } from "./catalog/surfaces.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
@@ -306,7 +306,27 @@ const ProvidersGroup = HttpApiGroup.make("providers")
   .add(get("models", "/providers/:id/models", ok<ListedModel[]>()))
   .add(post("test", "/providers/:id/test", ok<Probe[]>(), { payload: TestProviderPayload }))
 
+/** A role's settings whole, as the player leaves them: a work or a switch left out is cleared. `rev`: the revision they
+ *  were decided on (`ResolvedAgent.revision`). */
 const AgentPayload = strictStruct({ delta: strictStruct(AgentDelta.fields), rev })
+/** Many roles in one step: each held to the revision it was read at, all of them written or none. `summary`: the line
+ *  each receipt carries; each says what it changed when there is none. */
+const AgentsPayload = strictStruct({
+  writes: Schema.Array(
+    strictStruct({ id: Schema.String, delta: strictStruct(AgentDelta.fields), rev: Schema.String }),
+  ).check(Schema.isMinLength(1)),
+  summary: Schema.optionalKey(PlannedWrite.fields.summary),
+})
+export interface AgentWrite {
+  readonly id: string
+  readonly delta: AgentDelta
+  readonly rev?: string
+}
+/** The roles as they stand after a write, and a receipt for each one it changed (undone at `POST /receipts/:id/undo`). */
+export interface AgentsWritten {
+  readonly agents: readonly ResolvedAgent[]
+  readonly receipts: readonly MutationReceipt[]
+}
 const BudgetPayload = strictStruct({ budget: Schema.optionalKey(WindowSetting), rev })
 const SettingsGroup = HttpApiGroup.make("settings")
   .add(get("modelNames", "/models/names", ok<NameTable>()))
@@ -323,7 +343,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
       query: { work: Schema.optionalKey(Schema.String) },
     }),
   )
-  .add(put("setAgent", "/agents/:id", ok<readonly ResolvedAgent[]>(), { payload: AgentPayload }))
+  .add(put("setAgent", "/agents/:id", ok<AgentsWritten>(), { payload: AgentPayload }))
+  .add(post("setAgents", "/agents/batch", ok<AgentsWritten>(), { payload: AgentsPayload }))
   // the install's recent transcript budget as resolved (a story's window rides its view, library.ts `CardView.window`)
   .add(get("budget", "/budget", WindowBudget))
   .add(put("setBudget", "/budget", WindowBudget, { payload: BudgetPayload }))

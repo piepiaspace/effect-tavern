@@ -7,6 +7,7 @@ import type { CompileOptions, Model } from "@effect-tavern/provider"
 import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
 import type { CardRow, CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { author } from "./author.ts"
+import { agentWrites } from "./library-agent-writes.ts"
 import { transferPack } from "./pack-transfer.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
@@ -73,6 +74,7 @@ export const library = ({
   media?: MediaCas
   /** Local directory card library backend (CLI/server hosts only; omitted in browser/WebView bundles). */
   localDepot?: LocalDepotProvider
+  /** A model handed in whole, for the works that name none (`pinned`: for every one): MODEL=fake's, a test's. */
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
   pinned?: boolean
   fetch?: Fetch
@@ -221,13 +223,17 @@ export const library = ({
     const upstream = `${epoch}-${id}`
     const readStory = storyRows(cardId, id)
     const agents = () => conn.forCard(cards.prepared(cardId).card)
+    const keeper = () => agents()["builtin:worldkeeper"]
     const session = makeSession({
       // cached per configVersion: 0 SQL queries and identical Rows references when unchanged, reloads on any write
       card: () => cards.prepared(cardId),
       rows: () => readStory().rows,
       cardId,
-      model: (phase, onExchange, task, agentRef) =>
-        conn.model(phase, onExchange, upstream, task, agentRef ? agents()[agentRef] : undefined),
+      model: (phase, onExchange, task, agentRef) => {
+        const { role, work } = conn.workAt(agents(), phase, task, agentRef)
+        return conn.model(role, work, onExchange, upstream)
+      },
+      route: (agent, work) => conn.route(agents()[agent], work),
       agents,
       decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
@@ -250,7 +256,7 @@ export const library = ({
       session,
       logbook.turn(id, title),
       () => sessions.evict(),
-      () => void conn.model("direct"),
+      () => void conn.model(keeper(), "dream"),
     )
     const opened = { session, turn, card: cardId, readStory }
     liveCards.set(cardId, (liveCards.get(cardId) ?? 0) + 1)
@@ -297,15 +303,10 @@ export const library = ({
     writeBlobs: data.writes.blobs,
     chats, // the free chats (library-chats.ts), a holder each beside the stories'
     outside,
-    /** The model a stage runs on, as every session reads it on its next request. */
-    model: conn.model,
-    defaultModel: conn.defaultModel,
-    author: author(
-      () => conn.model("author"),
-      conn.hat,
-      pureOpt,
-      () => conn.agents()["builtin:author"],
-    ),
+    /** The model a role's work runs on, as every session reads it on its next request. */
+    model: (agent: string, work: string) => conn.model(conn.roles.get(agent), work),
+    narrateModel: conn.narrateModel,
+    author: author(conn.model, conn.hat, pureOpt, () => conn.agents()["builtin:author"]),
     checkpoints: checkpointsWire({ data, cards, checkedHat: conn.checkedHat }),
     session,
     abort: () => {
@@ -453,7 +454,7 @@ export const library = ({
     secrets: conn.secrets,
     providers: conn.providers,
     network: data.network,
-    agents: conn.roles,
+    agents: { ...conn.roles, ...agentWrites(ports, conn.roles, outside.live) },
     setBudget: conn.setBudget,
     budget: conn.budget,
     decision: conn.decision,

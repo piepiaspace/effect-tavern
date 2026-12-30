@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, type OpPath } from "../capabilities/env.ts"
 import { ObjectId, StoryId } from "../ids.ts"
 import { revisionHash } from "../storage.ts"
-import { diffValues, pointerOf, threeWayMerge } from "./merge.ts"
+import { diffValues, mergeTarget, pointerOf } from "./merge.ts"
 import { Surface } from "./op.ts"
 import { credentialOverlap } from "./untrusted.ts"
 
@@ -59,7 +59,7 @@ export const undoStanding = (
     ? "undone"
     : current !== undefined &&
         (snapshotHash(current) === receipt.afterHash ||
-          (before !== undefined && after !== undefined && threeWayMerge(after, current, before).ok))
+          (before !== undefined && after !== undefined && mergeTarget(receipt.targetKind, after, current, before).ok))
       ? "undoable"
       : "conflict"
 
@@ -87,7 +87,7 @@ export const assertNoCredentialOverlap = (
 // ── Paths and the diff ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export { diffValues, pointerOf }
-/** A place in a JSON value as an RFC 6901 JSON Pointer (`/stages/narrate/model`, `/models/0/effort`); `""` is the
+/** A place in a JSON value as an RFC 6901 JSON Pointer (`/works/narrate/model`, `/models/0/effort`); `""` is the
  *  whole value. In an array, a segment of digits is an index and any other names the one entry whose `id` it is
  *  (`/lore/harbour/text`), so a change lands on the entry it means however the entries before it are counted. */
 export const JsonPointer = Schema.String.check(

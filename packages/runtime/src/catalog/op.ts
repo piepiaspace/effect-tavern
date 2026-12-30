@@ -119,6 +119,9 @@ export const shelfPort = (op: OpPath, ctx: OpContext): Effect.Effect<NonNullable
 /** What one call runs against, lent by the host per call. */
 export interface OpContext {
   readonly surface: Surface
+  /** The player's own hands: set by the doors that are theirs alone (the settings page, the command line, an undo they
+   *  asked for), never for a call a model or an outside program makes. It opens what only the player may change. */
+  readonly player?: true
   /** The incident a conversation is bound to, held by the host (never read from the caller's input or settings). */
   readonly incident?: ChatIncidentGrant
   /** The conversation the call is made in, held by the host: a receipt or a draft it leaves names it. */

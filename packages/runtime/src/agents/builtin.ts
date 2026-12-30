@@ -28,7 +28,9 @@ const input = (slot: string, text?: string, withTools?: string): PromptPart => (
 })
 const knowledge = { kind: "knowledge" } as const
 const additions = { kind: "additions" } as const
+type Demands = NonNullable<WorkContract["demands"]>
 const structured = (
+  demands: Demands,
   prompt: WorkContract["prompt"],
   cadence: WorkContract["cadence"] = "oneshot",
   packs: readonly string[] = [],
@@ -38,6 +40,7 @@ const structured = (
   packs,
   cadence,
   budget: {},
+  demands,
   completion: { kind: "json", ...(maxSteps && { exploration: { maxSteps } }) },
 })
 /** An off-stage pass: who is asking, what stands, then the material and the task. */
@@ -50,7 +53,12 @@ const analysis = (material: readonly string[], task?: string, withTools?: string
     ...material.map((slot) => input(slot)),
     input("task", task, withTools),
   )
-const product = structured(analysis(["reference", "scene"]), "oneshot", ["inspect"], 4)
+/** What each kind of work asks of its model. */
+const prose: Demands = { prefers: ["prefill"], cost: "quality" }
+const keeping: Demands = { prefers: ["tools", "structured"], cost: "balanced" }
+const authoring: Demands = { prefers: ["tools", "structured"], cost: "quality" }
+const quick: Demands = { prefers: ["structured"], cost: "economy" }
+const product = (demands: Demands) => structured(demands, analysis(["reference", "scene"]), "oneshot", ["inspect"], 4)
 const inspect = pack("inspect", "Theater tools", "optional", "lore", "history", "notes", "state")
 const decision: WorkContract = {
   prompt: prompt(),
@@ -64,7 +72,6 @@ const narrator: AgentDefinition = {
   id: "builtin:narrator",
   name: "Narrator",
   description: "Writes and polishes the prose.",
-  model: { needs: [], prefers: ["prefill"], cost: "quality" },
   knowledge: [],
   capabilities: [
     pack("narrate", "Narration tools", "optional", "lore", "history", "notes", "state"),
@@ -90,9 +97,16 @@ const narrator: AgentDefinition = {
       packs: ["narrate"],
       completion: { kind: "prose", exploration: { maxSteps: 8 }, continuation: { attempts: 1 } },
       budget: {},
+      demands: prose,
       cadence: "session",
     },
-    polish: structured(analysis(["reference", "draft"], polishTask(), polishTask(true)), "session", ["revision"], 4),
+    polish: structured(
+      prose,
+      analysis(["reference", "draft"], polishTask(), polishTask(true)),
+      "session",
+      ["revision"],
+      4,
+    ),
   },
 }
 
@@ -100,8 +114,6 @@ const worldkeeper: AgentDefinition = {
   id: "builtin:worldkeeper",
   name: "Worldkeeper",
   description: "Looks up lore, settles state and keeps notes.",
-  follows: narrator.id,
-  model: { needs: [], prefers: ["tools", "structured"], cost: "balanced" },
   knowledge: [],
   capabilities: [
     pack("recall", "Lookup tools", "default", "lore", "history", "notes", "state", "sandbox", "decide"),
@@ -112,20 +124,22 @@ const worldkeeper: AgentDefinition = {
   ],
   works: {
     lookup: structured(
+      keeping,
       analysis(["reference", "input"], lookupTask({}), lookupTask({ agent: true })),
       "session",
       ["recall", "external"],
       4,
     ),
     record: structured(
+      keeping,
       analysis(["reference", "scene"], recordTask({}), recordTask({ agent: true })),
       "session",
       ["settlement"],
       3,
     ),
-    dreamPick: structured(analysis(["reference"], DREAM_PICK)),
-    dream: structured(analysis(["reference"], DREAM, DREAM_AGENT), "burst", ["memory"], 8),
-    product,
+    dreamPick: structured(keeping, analysis(["reference"], DREAM_PICK)),
+    dream: structured(keeping, analysis(["reference"], DREAM, DREAM_AGENT), "burst", ["memory"], 8),
+    product: product(keeping),
   },
 }
 
@@ -136,13 +150,11 @@ For settings writes, check shared impact with config_read, preview with config_p
 
 Check signatures with catalog_inspect before code_run and return only needed fields.`
 const authorWork = (task: string) =>
-  structured(prompt(input("base", task), knowledge, additions, hat("review.head"), input("payload")))
+  structured(authoring, prompt(input("base", task), knowledge, additions, hat("review.head"), input("payload")))
 const author: AgentDefinition = {
   id: "builtin:author",
   name: "Tavern Author",
   description: "Helps write and test cards and manage settings.",
-  follows: narrator.id,
-  model: { needs: [], prefers: ["tools", "structured"], cost: "quality" },
   knowledge: [
     "handbook/runtime",
     "handbook/context-engine",
@@ -166,7 +178,7 @@ const author: AgentDefinition = {
         input("boundContext"),
       ),
       packs: ["workshop", "external"],
-      demands: { needs: ["tools"] },
+      demands: { ...authoring, needs: ["tools"] },
       completion: { kind: "text", tools: true },
       budget: { identicalToolSteps: 2 },
       cadence: "session",
@@ -193,8 +205,6 @@ const sweep: AgentDefinition = {
   id: "builtin:sweep",
   name: "Sweep",
   description: "Names chats, checks motifs and makes quick calls.",
-  follows: worldkeeper.id,
-  model: { needs: [], prefers: ["structured"], cost: "economy" },
   knowledge: [],
   capabilities: [inspect],
   works: {
@@ -203,15 +213,17 @@ const sweep: AgentDefinition = {
       packs: [],
       completion: { kind: "text", tools: false },
       budget: {},
+      demands: quick,
       cadence: "oneshot",
     },
     // the scenes alone: what repeats is judged without the story's standing context
     motifs: structured(
+      quick,
       prompt(input("base", STAGE_ROLE), additions, hat("review.head"), input("scene"), input("task", REVIEW_MOTIFS)),
     ),
     cue: decision,
     judge: decision,
-    product,
+    product: product(quick),
   },
 }
 

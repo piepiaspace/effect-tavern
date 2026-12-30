@@ -5,11 +5,11 @@ import { Effect } from "effect"
 import type { Hat } from "../fragment.ts"
 import { projectHatForAgent } from "../hat-projection.ts"
 import type { OmittedItem } from "../trace.ts"
-import { capabilitiesFor, workOf, type InvocationGrants } from "./capabilities.ts"
+import { capabilitiesFor, type InvocationGrants } from "./capabilities.ts"
 import type { CapabilityPack, WorkContract } from "./definition.ts"
 import { instructionsOf, layoutFor, type InstructionProjection, type PromptLayout } from "./instructions.ts"
 import { makeEvidenceLedger, type AnswerCodec, type Check, type EvidenceLedger, type Question } from "./question.ts"
-import type { ResolvedAgent } from "./resolve.ts"
+import { resolveWork, type ResolvedAgent } from "./resolve.ts"
 
 type Execution = "direct" | "agent"
 
@@ -73,7 +73,7 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
   return {
     role,
     prepare<Raw, Accepted>(work: string, question: Question<Raw, Accepted> = {}): PreparedInvocation<Raw, Accepted> {
-      const contract = workOf(role, work)
+      const { contract, settings } = resolveWork(role, work)
       const { model, pages } = question
       const enabled = capabilitiesFor(role, contract, grants)
       // a caller that asks for the loop where nothing is on to explore with means the work's optional packs
@@ -83,9 +83,8 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
       const capabilities = execution === "agent" ? available : new Set<CapabilityPack>()
       const worn = contract.prompt.parts.some((p) => p.kind === "hat") ? question.hat : undefined
       const { hat, omitted } = execution === "agent" ? projectHatForAgent(worn) : { hat: worn, omitted: [] }
-      const layout = layoutFor(role, contract, capabilities, { hat, pages })
-      const cost = contract.demands?.cost ?? role.definition.model.cost
-      const effort = role.effort ?? (cost === "economy" && model ? minEffort(model) : undefined)
+      const layout = layoutFor(role, work, capabilities, { hat, pages })
+      const effort = settings.effort ?? (contract.demands?.cost === "economy" && model ? minEffort(model) : undefined)
       const evidence = question.evidence ?? makeEvidenceLedger()
       const codec = question.codec
       const { activeMs, outputTokens } = contract.budget

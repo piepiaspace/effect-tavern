@@ -138,12 +138,12 @@ export const converse = async (lab: Lab, moves: readonly Move[], sweep: Format, 
     const ok = async (res: Response) => assert.ok(res.ok, res.ok ? "" : await res.text())
     lib.cards.install(full, { via: "file" })
     await ok(await post(`${base}/external-mcp/harbor`, { url: lab.mcpUrl(), name: "Harbor" }, "PUT"))
-    lib.agents.set("builtin:sweep", { model: pair(sweep) })
+    lib.agents.set("builtin:sweep", { works: { title: { model: pair(sweep) } } })
     for (const [i, move] of moves.entries()) {
       const what = `move ${i} ${JSON.stringify(move)}`
       const author = {
         externalMcp: [{ serverId: "harbor", tools: ["tide"] }],
-        ...(move.effort && { effort: move.effort }),
+        ...(move.effort && { works: { chat: { effort: move.effort } } }),
       }
       lib.agents.set("builtin:author", author as never)
       for (const step of move.calls)

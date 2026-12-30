@@ -22,6 +22,7 @@ When a turn _succeeded_ but missed an earlier story detail, check context delive
    - Local `wireError` or `protocol-conflict` fired before dispatch → fix capability overrides, hat slots, or sampling knobs.
    - Upstream `400` / `422` after dispatch → the endpoint rejected a shape local flags permitted (common on OpenAI-compatible proxies).
    - Upstream `404` / transport failure → compare `route.url` against `config.read` provider `facts` (`endpoints`, `defaultFormat`, `modelFormats`), and run `config.testProvider` (trying alternate `format` on the saved address) to distinguish a bad host, wrong path, or wrong wire protocol.
+   - `no-model` → nothing was sent: the work it names (`agent`, `work`) has no model. Set `/works/<work>/model` on that role; no other work's model stands in for it.
    - Agent loop ended without settlement → check terminal tool errors below.
 
 ## Preflight `ProtocolConflict` codes (`protocol.ts`)

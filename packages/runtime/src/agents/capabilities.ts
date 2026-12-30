@@ -1,16 +1,9 @@
-import { Rejected } from "../rejected.ts"
 import type { CapabilityPack, WorkContract } from "./definition.ts"
 import type { ResolvedAgent } from "./resolve.ts"
 
 /** The host may subtract resources before the direct tools and sandbox are both assembled. */
 export interface InvocationGrants {
   readonly capabilities?: ReadonlySet<CapabilityPack>
-}
-
-export const workOf = (role: ResolvedAgent, work: string): WorkContract => {
-  if (!Object.hasOwn(role.definition.works, work))
-    throw new Rejected({ message: `Unknown work ${work} on ${role.definition.id}` })
-  return role.definition.works[work]
 }
 
 export function capabilitiesFor(

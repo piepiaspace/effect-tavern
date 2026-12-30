@@ -63,11 +63,10 @@ test("a hatted Agent turn settles in its reserve, and the file tells where each 
     await lab.boot(undefined, async (base, lib, data) => {
       data.hats.put(HAT)
       lib.agents.set("builtin:narrator", {
-        model: pair("anthropic"),
-        hat: HAT.id,
+        works: { narrate: { model: pair("anthropic"), hat: HAT.id } },
         packs: { narrate: true },
       })
-      lib.agents.set("builtin:worldkeeper", { hat: HAT.id })
+      lib.agents.set("builtin:worldkeeper", { works: { record: { model: pair("anthropic"), hat: HAT.id } } })
       const { id } = lib.cards.create()
       lib.cards.save(id, {
         ...lib.cards.get(id),

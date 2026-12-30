@@ -22,6 +22,7 @@ import { library } from "../src/library.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
 import { shelf } from "../src/shelf.ts"
 import { collect } from "./helpers.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
 const PROSE = "他的手指慢慢松开。" + LONG
@@ -230,9 +231,10 @@ const scenario = async (
     { replace: true },
   )
   data.packs.put(player.pack!)
-  data.agents.write("builtin:narrator", { hat: variant === "hats" ? WRAP : REVIEW })
+  data.agents.write("builtin:narrator", onWorks("builtin:narrator", { hat: variant === "hats" ? WRAP : REVIEW }))
+  data.agents.write("builtin:sweep", { works: { motifs: { hat: REVIEW } } })
   data.agents.write("builtin:worldkeeper", {
-    hat: REVIEW,
+    ...onWorks("builtin:worldkeeper", { hat: REVIEW }),
     packs: { memory: variant === "sandbox", recall: variant === "sandbox" },
   })
   for (const h of hats) data.hats.put(h)

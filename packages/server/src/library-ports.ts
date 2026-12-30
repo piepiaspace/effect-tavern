@@ -7,8 +7,8 @@ import { ConnectionError, type Format, type Probe } from "@effect-tavern/provide
 import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
-import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
-import { TargetRefused, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { snapshotHash, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { TargetRefused, type TargetWrite, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
@@ -16,7 +16,7 @@ import { Effect } from "effect"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { InvalidRequest, PreviewError } from "./errors.ts"
 import { Refused, type Shelf } from "./shelf.ts"
-import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
+import { TARGET_MOVED, type StoredTarget, type WriteStore } from "./sqlite-writes.ts"
 
 type RoleProblems = (...args: Parameters<WritePorts["roleProblems"]>) => readonly string[]
 type TestProvider = (
@@ -30,10 +30,38 @@ const writePorts = (
   roleProblems: RoleProblems,
   testProvider?: TestProvider,
 ): WritePorts => {
-  const refused = (target: Parameters<WriteStore["read"]>[0]) => {
+  const refused = (target: TargetRef) => {
     const now = store.read(target)
-    return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.state.value) } : {}))
+    return new TargetRefused({ target, ...(now && { revision: snapshotHash(now.state.value) }) })
   }
+  /** Each write with its row as it stands, still what the write was decided on; then `land` puts them down together. */
+  const landing = (
+    writes: readonly TargetWrite[],
+    land: (held: readonly { write: TargetWrite; stored: StoredTarget }[]) => void,
+  ) =>
+    Effect.suspend(() => {
+      const held: { write: TargetWrite; stored: StoredTarget }[] = []
+      for (const write of writes) {
+        const stored = store.read(write.target)
+        if (!stored || snapshotHash(stored.state.value) !== write.expect) return Effect.fail(refused(write.target))
+        held.push({ write, stored })
+      }
+      try {
+        land(held)
+        return Effect.void
+      } catch (e) {
+        if (e instanceof InvalidRequest && e.message === TARGET_MOVED) {
+          const moved = writes.find((w) => {
+            const now = store.read(w.target)
+            return !now || snapshotHash(now.state.value) !== w.expect
+          })
+          return Effect.fail(refused((moved ?? writes[0]).target))
+        }
+        if (e instanceof Refused || e instanceof InvalidRequest)
+          return Effect.fail(new TargetRefused({ problem: e.message }))
+        throw e
+      }
+    })
   return {
     mediaPaths: (id) => Effect.sync(() => cards.media(CardId.make(id)).map((m) => m.path)),
     roleProblems: (id, delta) => Effect.sync(() => roleProblems(id, delta)),
@@ -58,20 +86,11 @@ const writePorts = (
       read: (t) => Effect.sync(() => store.read(t)?.state),
       list: (kind) => Effect.sync(() => store.list(kind)),
       write: (w) =>
-        Effect.suspend(() => {
-          const stored = store.read(w.target)
-          if (!stored || snapshotHash(stored.state.value) !== w.expect) return refused(w.target)
-          try {
-            if (w.target.kind === "card") cards.catalogWrite(w.value, [stored.held, ...store.markSteps(w)])
-            else store.land(w, stored)
-            return Effect.void
-          } catch (e) {
-            if (e instanceof InvalidRequest && e.message === TARGET_MOVED) return refused(w.target)
-            if (e instanceof Refused || e instanceof InvalidRequest)
-              return Effect.fail(new TargetRefused({ problem: e.message }))
-            throw e
-          }
+        landing([w], (held) => {
+          if (w.target.kind === "card") cards.catalogWrite(w.value, [held[0].stored.held, ...store.markSteps(w)])
+          else store.land(held)
         }),
+      writeAll: (writes) => landing(writes, store.land),
     },
     blob: (hash) => Effect.sync(() => store.blob(hash)),
     receipts: {

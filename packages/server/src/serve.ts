@@ -276,12 +276,7 @@ export const handle = (
           return lib.packs.put({ ...body, id }, rev)
         }),
       )
-      .handle("remove", ({ params }) =>
-        reply(() => {
-          const id = routeId(PackId, params.id, lib.packs.list)
-          return lib.packs.delAndList(id)
-        }),
-      ),
+      .handle("remove", ({ params }) => reply(() => lib.packs.delAndList(routeId(PackId, params.id, lib.packs.list)))),
   )
 
   const SecretsLive = HttpApiBuilder.group(TavernApi, "secrets", (h) =>
@@ -367,6 +362,7 @@ export const handle = (
       .handle("agent", ({ params }) => reply(() => lib.agents.get(params.id)))
       .handle("instructions", ({ params, query }) => reply(() => lib.agents.instructions(params.id, query.work)))
       .handle("setAgent", ({ params, payload }) => reply(() => lib.agents.set(params.id, payload.delta, payload.rev)))
+      .handle("setAgents", ({ payload }) => reply(() => lib.agents.setAll(payload.writes, payload.summary)))
       .handle("budget", () => reply(() => lib.budget()))
       .handle("setBudget", ({ payload }) => reply(() => lib.setBudget(payload.budget, payload.rev)))
       .handle("outside", () => reply(() => lib.outside.settings.read()))

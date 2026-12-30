@@ -6,6 +6,7 @@ import { Schema } from "effect"
 import { ObjectId } from "./ids.ts"
 export { ObjectId } from "./ids.ts"
 
+import { normalizeDelta } from "./agents/delta.ts"
 import { canonicalJson } from "./canonical-json.ts"
 import { normalizeHatDelivery } from "./hat-delivery.ts"
 import type { Hat } from "./fragment.ts"
@@ -19,6 +20,7 @@ export const revisionHash = (value: unknown) => digest(utf8ToBytes(canonicalJson
 export function normalizedAsset(kind: CheckpointKind | "provider" | "agent", value: unknown): Schema.Json {
   const asset = { ...(value as Record<string, unknown>) }
   if (kind === "hat") return normalizeHatDelivery(asset as unknown as Hat)
+  if (kind === "agent") return normalizeDelta(asset)
   if (kind === "provider") for (const key of ["endpoints", "secret", "headers", "proxy"]) delete asset[key]
   if (kind === "persona" || kind === "pack") delete asset.default
   if (kind === "card" || kind === "pack")

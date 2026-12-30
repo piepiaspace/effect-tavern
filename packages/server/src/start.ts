@@ -139,7 +139,7 @@ export const startEffect = (
       )
       const origin = local({ address: c.bind, port: server.port! })
       const url = `${origin}${root ? "" : "/api"}`
-      const model = c.fake ? "MODEL=fake" : lib.defaultModel()
+      const model = c.fake ? "MODEL=fake" : lib.narrateModel()
       logbook.host({ url, data: c.data, version: c.version, ...(model && { model }) })
       // beside the library's lock, where a command looks for its owner (reach.ts)
       yield* Effect.acquireRelease(

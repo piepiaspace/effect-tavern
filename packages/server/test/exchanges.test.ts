@@ -79,10 +79,10 @@ test("model exchanges are kept for the logbook and the trace", async () => {
       models: [{ id: ModelId.make("some-model") }],
     })
     lib.agents.set("builtin:narrator", {
-      model: { provider: ProviderId.make("relay"), model: ModelId.make("some-model") },
+      works: { narrate: { model: { provider: ProviderId.make("relay"), model: ModelId.make("some-model") } } },
     })
     const { id } = lib.cards.create()
-    // Worldkeeper follows this same relay. Isolate the two prose requests from the starter pack's theater.
+    // Only the prose is written on the relay; the starter pack's theater is not asked for.
     lib.cards.save(id, { ...lib.cards.get(id), pipeline: { theater: false } })
     const slow = lib.stories.create(id)
     const fast = lib.stories.create(id)

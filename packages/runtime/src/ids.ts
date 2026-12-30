@@ -1,3 +1,4 @@
+import { ModelId, ProviderId } from "@effect-tavern/provider/src/ids.ts"
 import { Schema } from "effect"
 
 const storedId = Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed())
@@ -65,6 +66,10 @@ export function parseResourceId(id: ResourceId) {
     item: slash < 0 ? entry : entry.slice(slash + 1),
   }
 }
+
+/** A model as a setting names it: the connection and the model it lists, one value and never a half of it. */
+export const Pair = /* @__PURE__ */ (() => Schema.Struct({ provider: ProviderId, model: ModelId }))()
+export type Pair = typeof Pair.Type
 
 export { ProviderId, SecretId, ModelId } from "@effect-tavern/provider/src/ids.ts"
 export { ExternalMcpId } from "./external-mcp-id.ts"

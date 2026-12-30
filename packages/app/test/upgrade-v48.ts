@@ -7,6 +7,85 @@ import { upgrade } from "../../server/src/sqlite-schema.ts"
 import { asV47 } from "../../server/test/v34.ts"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 
+/** v51's requests: begin, setup, one read, one insert, everything moved, commit. */
+export const V51 = ["exec", "exec", "rows", "run", "exec", "exec"]
+
+/** A companion as v50 had it, following another role, and as v51 has it. */
+const part = { kind: "hat" }
+const old = {
+  id: "guide",
+  name: "Guide",
+  follows: "builtin:worldkeeper",
+  model: { needs: ["tools"], prefers: ["prefill"], cost: "economy" },
+  works: { product: { prompt: { parts: [part] }, demands: { needs: ["structured"], cost: "quality" } } },
+}
+const { follows: _follows, model: _model, ...kept } = old
+const demands = { needs: ["tools", "structured"], prefers: ["prefill"], cost: "quality" }
+const now = { ...kept, works: { product: { prompt: { parts: [part] }, demands } } }
+const rows = (db: Database, sql: string) =>
+  db
+    .query<{ key: string; json: string }, []>(sql)
+    .all()
+    .map(({ key, json }) => [key, JSON.parse(json)])
+
+/** v50 to v51 on a library with every shape the step moves. Expects the bridge's own `modes`, emptied before it. */
+function checkV51(db: Database, modes: string[]) {
+  const pin = checkpointObject({ id: "ferry", title: "Ferry", agents: [old] })
+  db.query("insert into card(id,title,json,updated) values ('ferry','Ferry',?,1)").run(
+    JSON.stringify({ title: "Ferry", agents: [old] }),
+  )
+  db.query("insert into blob(hash,encoding,body,byte_len,created_at) values (?,'utf8',?,?,1)").run(
+    pin.hash,
+    pin.body,
+    pin.size,
+  )
+  db.query("insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values ('ferry','card','ferry',1,?,1)").run(
+    pin.hash,
+  )
+  const model = { provider: "p", model: "m" }
+  // the triggers' stand-in for a companion has no works, which no saved card is without
+  db.exec("update card set json=json_remove(json,'$.agents') where id='tea'; delete from agent_role")
+  const role = db.query("insert into agent_role(card,role,json) values (?,?,?)")
+  role.run("", "builtin:narrator", JSON.stringify({ model, hat: "h", packs: { skills: false } }))
+  role.run("", "builtin:sweep", JSON.stringify({ effort: "low", hat: "h", userAdditions: "短些" }))
+  role.run("ferry", "guide", JSON.stringify({ model, hat: "h", userAdditions: "轻声" }))
+  db.exec("pragma user_version = 50")
+  modes.length = 0
+  upgrade(db, 50)
+  assert.deepEqual(modes, V51)
+  assert.deepEqual(db.query("pragma user_version").values(), [[51]])
+  assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
+  assert.deepEqual(rows(db, "select role as key, json from agent_role order by role"), [
+    [
+      "builtin:narrator",
+      { works: { narrate: { model, hat: "h" }, polish: { model, hat: "h" } }, packs: { skills: false } },
+    ],
+    [
+      "builtin:sweep",
+      {
+        works: {
+          title: { effort: "low", userAdditions: "短些" },
+          motifs: { effort: "low", hat: "h", userAdditions: "短些" },
+          product: { effort: "low", hat: "h", userAdditions: "短些" },
+        },
+      },
+    ],
+    // its one work has a place for a Hat and none for the player's instructions
+    ["guide", { works: { product: { model, hat: "h" } } }],
+  ])
+  assert.deepEqual(rows(db, "select id as key, json from card where id='ferry'"), [
+    ["ferry", { title: "Ferry", agents: [now] }],
+  ])
+  const moved = checkpointObject({ id: "ferry", title: "Ferry", agents: [now] })
+  assert.deepEqual(
+    db
+      .query("select a.hash, b.body, b.byte_len from anchor a join blob b on b.hash=a.hash where a.id='ferry'")
+      .values(),
+    [[moved.hash, moved.body, moved.size]],
+  )
+  assert.deepEqual(db.query("select count(*) from blob where hash=?").values(pin.hash), [[0]])
+}
+
 export function checkV48(send: (body: string) => string) {
   const page = globalThis as { XMLHttpRequest?: unknown }
   const saved = page.XMLHttpRequest
@@ -55,9 +134,9 @@ export function checkV48(send: (body: string) => string) {
     modes.length = 0
     upgrade(db, 47)
     // v48 crosses 6 times, v49 crosses 3 times (begin, single exec, pragma user_version = 49; commit), v50 crosses 4
-    // times on a library with no saved themes (begin, create, look for the old tables, commit).
+    // times on a library with no saved themes (begin, create, look for the old tables, commit), v51 crosses 6.
     const v50 = ["exec", "exec", "rows", "exec"]
-    assert.deepEqual(modes, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec", ...v50])
+    assert.deepEqual(modes, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec", ...v50, ...V51])
     assert.deepEqual(db.query("pragma foreign_key_check").all(), [])
     assert.deepEqual(
       db
@@ -69,7 +148,7 @@ export function checkV48(send: (body: string) => string) {
     )
     assert.deepEqual(
       db
-        .query(`select json_type(a.json,'$.model'), json_type(b.json,'$.ceiling')
+        .query(`select json_type(a.json,'$.works.narrate.model'), json_type(b.json,'$.ceiling')
       from agent_role a, budget b where a.role='builtin:narrator'`)
         .values(),
       [["object", "null"]],
@@ -78,7 +157,13 @@ export function checkV48(send: (body: string) => string) {
       ['{"mode":"agent","window":{"ceiling":8000}}'],
     ])
     assert.deepEqual(db.query("select json from agent_role where role='builtin:author'").values(), [
-      ['{"userAdditions":"长话短说"}'],
+      [
+        JSON.stringify({
+          works: Object.fromEntries(
+            ["chat", "compile", "sort", "review"].map((work) => [work, { userAdditions: "长话短说" }]),
+          ),
+        }),
+      ],
     ])
     const after = checkpointObject({
       id: "tea",
@@ -99,6 +184,7 @@ export function checkV48(send: (body: string) => string) {
     assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [["guide"]])
     db.exec("update card set json=json_set(json,'$.agents[0].name','Other')")
     assert.deepEqual(db.query("select role from agent_role where card='tea'").values(), [])
+    checkV51(db, modes)
   } finally {
     page.XMLHttpRequest = saved
   }

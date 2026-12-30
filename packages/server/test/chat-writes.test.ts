@@ -46,12 +46,7 @@ const ports = catalogPorts(
   () => {
     throw new Error("these scenarios preview nothing")
   },
-  agentLibrary(
-    data,
-    false,
-    () => true,
-    (id) => data.hats.get(id),
-  ).roles.check,
+  agentLibrary({ data, sandbox: false, env: undefined, pinned: false, hatOf: (id) => data.hats.get(id) }).roles.check,
 ).writes!
 const seed = () => {
   data.providers.put(VENDOR)
@@ -112,10 +107,11 @@ it.effect("on SQLite: a write that lost to another one in between lands nothing"
     const write = {
       target: NARRATOR,
       revision: snapshotHash(r!.value),
-      changes: [{ path: "/hat", from: NARRATOR_DELTA.hat }],
+      changes: [{ path: "/works/narrate/hat", from: TOOL_HAT.id }],
       summary: "Take the hat off",
     }
-    const newer = { ...NARRATOR_DELTA, model: { provider: VENDOR.id, model: ModelId.make("spare") } }
+    const spare = { provider: VENDOR.id, model: ModelId.make("spare") }
+    const newer = { works: { narrate: { model: spare, hat: TOOL_HAT.id } } }
     data.agents.write(NARRATOR.id, newer)
     const refused = yield* Effect.flip(applyWrite("config.apply", owner, write))
     assert.equal(refused.code, "conflict")
@@ -194,7 +190,7 @@ it.effect("on SQLite: admin cannot add an MCP tool alongside an allowed edit to 
       ports: { writes: ports },
     }
     const write = { target, revision: snapshotHash(grants), summary: "Change author effort" }
-    const effort = { path: "/effort", to: "low" }
+    const effort = { path: "/works/chat/effort", to: "low" }
     const refused = yield* Effect.flip(
       execute(configApplyOp, { ...write, changes: [effort, { path: "/externalMcp/0/tools/-", to: "publish" }] }, admin),
     )
@@ -205,6 +201,6 @@ it.effect("on SQLite: admin cannot add an MCP tool alongside an allowed edit to 
 
     const applied = yield* execute(configApplyOp, { ...write, changes: [effort] }, admin)
     assert.deepEqual(applied.changes, [target])
-    assert.deepEqual(data.agents.read(target.id), { ...grants, effort: "low" })
+    assert.deepEqual(data.agents.read(target.id), { ...grants, works: { chat: { effort: "low" } } })
   }),
 )

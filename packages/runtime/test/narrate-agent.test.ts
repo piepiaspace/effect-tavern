@@ -33,7 +33,10 @@ const card = {
   pipeline: { lookup: false, narrate: true, record: false, theater: false, polish: false, offstage: false },
 } as const
 const agents = resolveAgents({
-  "builtin:narrator": { hat: hat.id, packs: { narrate: true }, userAdditions: "AUTHOR_MARK" },
+  "builtin:narrator": {
+    packs: { narrate: true },
+    works: { narrate: { hat: hat.id, userAdditions: "AUTHOR_MARK" } },
+  },
 })
 const connection = { prefill: false, tools: true, reasoningBack: false, hatId: hat.id }
 it.effect("a prefill hat stays out of Agent preview and play while fiction and the writing pack stay in", () =>

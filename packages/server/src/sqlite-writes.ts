@@ -12,15 +12,13 @@ import type { MutationReceipt, TargetRef } from "@effect-tavern/runtime/src/cata
 import {
   LOOSE_DRAFTS,
   STEPS_PER_DRAFT,
-  mergeProviderFace,
-  providerFace,
-  providerFacts,
   RECEIPTS_PER_TARGET,
   type CardDraft,
   type ListedKind,
   type TargetState,
   type TargetWrite,
 } from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { mergeProviderFace, providerFace, providerFacts } from "@effect-tavern/runtime/src/catalog/provider-face.ts"
 import type { Schema } from "effect"
 import type { Database } from "bun:sqlite"
 import { checkpointObject } from "./checkpoint.ts"
@@ -196,6 +194,7 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
 
   /** The receipt issued with its two values (and the oldest past what the target keeps let go), or the undo marked. */
   const markSteps = (w: TargetWrite): Step[] => {
+    if ("hold" in w.mark) return []
     if ("undo" in w.mark) {
       const expected = JSON.stringify(w.mark.undo.map((r) => [r.id, r.beforeHash, r.afterHash, r.conversation]))
       return [
@@ -291,9 +290,14 @@ export const writeStore = (db: Database, onConfigWrite?: () => void) => {
     read,
     list,
     markSteps,
-    /** A write of anything but a card, in one batch held to the row as read. Throws `TARGET_MOVED` when it moved. */
-    land: (w: TargetWrite, stored: StoredTarget) => {
-      batch(db, [stored.held, ...markSteps(w), ...valueSteps(w.target, w.value, stored)])
+    /** Writes of anything but a card, in one batch held to every row as read. Throws `TARGET_MOVED` when one moved. */
+    land: (writes: readonly { readonly write: TargetWrite; readonly stored: StoredTarget }[]) => {
+      batch(db, [
+        ...writes.map(({ stored }) => stored.held),
+        ...writes.flatMap(({ write, stored }) =>
+          "hold" in write.mark ? [] : [...markSteps(write), ...valueSteps(write.target, write.value, stored)],
+        ),
+      ])
       onConfigWrite?.()
     },
     blob: (hash: string): Json | undefined => {

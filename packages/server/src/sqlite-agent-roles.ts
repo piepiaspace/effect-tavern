@@ -125,6 +125,32 @@ const move = (table: string, column: string, filter = "1") =>
   `update ${table} set ${column}=m.hash from moved m
    where m.kind='blob' and m.was=${table}.${column} and ${filter};`
 
+/** Every body a card is kept in that has the key `named` somewhere: its row (`card`, under its id), and each revision an
+ *  anchor, a draft or a receipt holds (`blob`, under its hash). */
+export const cardBodies = (named: string) => `
+    select 'card' as kind, id as key, json as body from card where instr(json,'"${named}"')
+    union all select 'blob', hash, body from blob where hash in (
+      select hash from anchor where kind='card'
+      union select base_hash from card_draft union select head_hash from card_draft
+      union select hash from card_draft_step
+      union select before_hash from mutation_receipt where target_kind='card'
+      union select after_hash from mutation_receipt where target_kind='card'
+    ) and instr(body,'"${named}"')`
+
+/** Each body rewritten in the temp table `moved` (kind, was, body, hash) in the place of the one it was, every reference
+ *  to a revision with it. The old revisions are the caller's to collect. */
+export const MOVE_CARDS = `
+    update card set json=m.body, bytes=length(cast(m.body as blob)) from moved m where m.kind='card' and m.was=card.id;
+    insert or ignore into blob(hash,encoding,body,byte_len,created_at)
+      select m.hash,b.encoding,m.body,length(cast(m.body as blob)),b.created_at
+      from moved m join blob b on b.hash=m.was where m.kind='blob';
+    ${move("anchor", "hash", "anchor.kind='card'")}
+    ${move("card_draft", "base_hash")}
+    ${move("card_draft", "head_hash")}
+    ${move("card_draft_step", "hash")}
+    ${move("mutation_receipt", "before_hash", "target_kind='card'")}
+    ${move("mutation_receipt", "after_hash", "target_kind='card'")}`
+
 /** Six bridge requests including the upgrade transaction: setup, one read, one bulk insert, then all references
  *  move after their new bodies exist. A card blob may also be held as plain text or by a non-card receipt. */
 export function migrateAgentRoles(db: Database) {
@@ -143,14 +169,7 @@ export function migrateAgentRoles(db: Database) {
     select 'routing' as kind, '' as key, json as body from routing
     union all select distinct 'instructions', '', chat->>'agentPrompt' from story
       where chat->>'mode'='agent' and chat->>'agentPrompt' is not null
-    union all select 'card', id, json from card where instr(json,'"pipeline"')
-    union all select 'blob', hash, body from blob where hash in (
-      select hash from anchor where kind='card'
-      union select base_hash from card_draft union select head_hash from card_draft
-      union select hash from card_draft_step
-      union select before_hash from mutation_receipt where target_kind='card'
-      union select after_hash from mutation_receipt where target_kind='card'
-    ) and instr(body,'"pipeline"')`)
+    union all ${cardBodies("pipeline")}`)
     .all()
   const moved: { kind: string; was: string; body: string; hash?: string }[] = []
   const routing = sources.find((s) => s.kind === "routing")
@@ -174,16 +193,7 @@ export function migrateAgentRoles(db: Database) {
 
   db.exec(`insert into agent_role(role,json) select was,body from moved where kind='role';
     ${chatSettings}
-    update card set json=m.body, bytes=length(cast(m.body as blob)) from moved m where m.kind='card' and m.was=card.id;
-    insert or ignore into blob(hash,encoding,body,byte_len,created_at)
-      select m.hash,b.encoding,m.body,length(cast(m.body as blob)),b.created_at
-      from moved m join blob b on b.hash=m.was where m.kind='blob';
-    ${move("anchor", "hash", "anchor.kind='card'")}
-    ${move("card_draft", "base_hash")}
-    ${move("card_draft", "head_hash")}
-    ${move("card_draft_step", "hash")}
-    ${move("mutation_receipt", "before_hash", "target_kind='card'")}
-    ${move("mutation_receipt", "after_hash", "target_kind='card'")}
+    ${MOVE_CARDS}
     delete from blob where hash in (select hash from retired union select was from moved where kind='blob')
       and ${unreachableV47};
     drop table moved;

@@ -1,20 +1,34 @@
 import { Rejected } from "../rejected.ts"
 import { revisionHash } from "../storage.ts"
-import type { HatId } from "../ids.ts"
-import type { AgentDefinition, AgentDelta, AgentDeltas, KnowledgeMode } from "./definition.ts"
+import type { AgentDefinition, AgentDelta, AgentDeltas, KnowledgeMode, WorkContract, WorkDelta } from "./definition.ts"
 import { BUILTIN_AGENTS } from "./builtin.ts"
+import { normalizeDelta } from "./delta.ts"
 
 export interface ResolvedAgent {
   readonly definition: AgentDefinition
   readonly delta: AgentDelta
-  readonly model?: NonNullable<AgentDelta["model"]>
-  readonly modelSource?: string
-  readonly hat?: HatId
-  readonly effort?: AgentDelta["effort"]
   readonly knowledge: Readonly<Record<string, KnowledgeMode>>
   readonly externalMcp: NonNullable<AgentDelta["externalMcp"]>
-  readonly userAdditions?: string
   readonly revision: string
+}
+
+/** One role's one work: what it is held to and what the player set on it. */
+export interface ResolvedWork {
+  readonly agent: string
+  readonly work: string
+  readonly contract: WorkContract
+  readonly settings: WorkDelta
+}
+
+const own = <A>(entries: Readonly<Record<string, A>> | undefined, id: string) =>
+  entries && Object.hasOwn(entries, id) ? entries[id] : undefined
+
+/** The settings a work has are its own row and nothing else: no other work, role or install default is asked. */
+export function resolveWork(role: Pick<ResolvedAgent, "definition" | "delta">, work: string): ResolvedWork {
+  const { id, works } = role.definition
+  const contract = own(works, work)
+  if (!contract) throw new Rejected({ message: `Unknown work ${work} on ${id}` })
+  return { agent: id, work, contract, settings: own(role.delta.works, work) ?? {} }
 }
 
 /** A role a card brought with it. What it may read is decided by this origin, never by what its card declares. */
@@ -51,21 +65,16 @@ const checkCompanion = (d: AgentDefinition) => {
   }
 }
 
-/** Only local identifiers can name another companion. A card cannot declare its own library or network authority. */
+/** A card's companions under their whole ids. A card cannot declare its own library or network authority. */
 export function cardAgents(cardId: string, definitions: readonly AgentDefinition[]): readonly AgentDefinition[] {
-  const qualify = (id: string) => `card:${cardId}:${id}`
-  const local = new Set(definitions.map((d) => d.id))
-  if (local.size !== definitions.length) throw new Rejected({ message: "Duplicate companion id" })
+  if (new Set(definitions.map((d) => d.id)).size !== definitions.length)
+    throw new Rejected({ message: "Duplicate companion id" })
   return definitions.map((d) => {
     if (d.id.includes(":")) throw new Rejected({ message: "A companion needs a local id" })
     checkCompanion(d)
-    const follows = d.follows && local.has(d.follows) ? qualify(d.follows) : d.follows
-    if (d.follows && !local.has(d.follows) && !BUILTIN_AGENTS.some((b) => b.id === d.follows))
-      throw new Rejected({ message: `Unknown role ${d.follows}` })
     return {
       ...d,
-      id: qualify(d.id),
-      ...(follows && { follows }),
+      id: `card:${cardId}:${d.id}`,
       capabilities: d.capabilities.map((pack) => ({
         ...pack,
         capabilities: pack.capabilities.filter(
@@ -76,40 +85,18 @@ export function cardAgents(cardId: string, definitions: readonly AgentDefinition
   })
 }
 
-const own = <A>(entries: Readonly<Record<string, A>>, id: string) =>
-  Object.hasOwn(entries, id) ? entries[id] : undefined
-
-/** A follow edge carries a model only. Revisions cover the stored delta even when its model comes from elsewhere. */
+/** Each role as its definition and the player's settings make it. Its revision covers those settings alone. */
 export function resolveAgents(
   deltas: AgentDeltas,
   definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
 ): Readonly<Record<string, ResolvedAgent>> {
-  const registry = new Map(definitions.map((d) => [d.id, d]))
-  if (registry.size !== definitions.length) throw new Rejected({ message: "Duplicate agent id" })
-  const bindings = new Map<string, Pick<ResolvedAgent, "model" | "modelSource">>()
-  const binding = (definition: AgentDefinition) => {
-    const path = new Set<string>()
-    let current: AgentDefinition | undefined = definition
-    while (current && !bindings.has(current.id)) {
-      const { id, follows }: AgentDefinition = current
-      if (path.has(id)) throw new Rejected({ message: `Cyclic model inheritance at ${id}` })
-      path.add(id)
-      current = follows ? registry.get(follows) : undefined
-      if (follows && !current) throw new Rejected({ message: `Unknown role ${follows}` })
-    }
-    let result = current ? bindings.get(current.id)! : {}
-    for (const id of [...path].reverse()) {
-      const model = own(deltas, id)?.model
-      if (model) result = { model, modelSource: id }
-      bindings.set(id, result)
-    }
-    return result
-  }
+  if (new Set(definitions.map((d) => d.id)).size !== definitions.length)
+    throw new Rejected({ message: "Duplicate agent id" })
   return Object.fromEntries(
     definitions.map((definition) => {
-      const delta = own(deltas, definition.id) ?? {}
+      const delta = normalizeDelta(own(deltas, definition.id) ?? {})
       const knowledge = Object.fromEntries(
-        definition.knowledge.map(({ id, defaultMode }) => [id, own(delta.knowledge ?? {}, id) ?? defaultMode]),
+        definition.knowledge.map(({ id, defaultMode }) => [id, own(delta.knowledge, id) ?? defaultMode]),
       )
       const allowsExternal = definition.capabilities.some((p) => p.capabilities.some((c) => c.kind === "external"))
       return [
@@ -117,12 +104,8 @@ export function resolveAgents(
         {
           definition,
           delta,
-          ...binding(definition),
-          ...(delta.hat !== undefined && { hat: delta.hat }),
-          ...(delta.effort && { effort: delta.effort }),
           knowledge,
           externalMcp: allowsExternal ? (delta.externalMcp ?? []) : [],
-          ...(delta.userAdditions && { userAdditions: delta.userAdditions }),
           revision: revisionHash(delta),
         } satisfies ResolvedAgent,
       ]

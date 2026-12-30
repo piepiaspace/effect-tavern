@@ -10,7 +10,6 @@ import { ObjectId } from "../ids.ts"
 import { defineOp } from "./op.ts"
 import {
   Change,
-  diffValues,
   JsonPointer,
   MutationReceipt,
   ReceiptView,
@@ -18,6 +17,7 @@ import {
   TargetKind,
   TargetRef,
 } from "./receipt.ts"
+import { diffTarget } from "./merge.ts"
 import { applyWrite, plan, PlannedWrite, receiptView, undoReceipt, writePorts } from "./writes.ts"
 import { maskText, untrustedForModel } from "./untrusted.ts"
 
@@ -65,7 +65,7 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts (read-only endpoints, default/model formats, header names, proxy mode). Connection settings cannot be written; keys, header values and proxy addresses stay private.",
+    "List agent roles, providers, hats, packs and personas with revisions. Pass ids for full settings and provider facts (read-only endpoints, default/model formats, header names, proxy mode). An agent holds each work's own settings under /works/<work> (model, effort, hat, userAdditions); a work without a model has none to run on. Connection settings cannot be written; keys, header values and proxy addresses stay private.",
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
@@ -131,7 +131,7 @@ export const configProposeOp = /* @__PURE__ */ defineOp({
         ...(stale ? [`the setting stands at ${p.revision} now, not ${revision}: read it again`] : []),
         ...p.problems,
       ]
-      const changes = diffValues(p.current, p.after)
+      const changes = diffTarget(target.kind, p.current, p.after)
       if (!changes.length) problems.push("the change changes nothing")
       return {
         ok: problems.length === 0,

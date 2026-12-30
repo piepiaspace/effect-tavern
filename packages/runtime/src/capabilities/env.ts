@@ -9,7 +9,7 @@ import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
-import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { NoModel, type ConnectionError } from "@effect-tavern/provider/src/connection-errors.ts"
 import { Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
 import type { ExternalEvidence } from "../external-evidence.ts"
@@ -192,6 +192,18 @@ export const asCapabilityError =
   (e: ModelFailure | Rejected | CapabilityError): CapabilityError => {
     if (e instanceof CapabilityError) return e
     if (e instanceof Rejected) return new CapabilityError({ capability, code: "rejected", message: e.message })
+    if (e instanceof NoModel)
+      return new CapabilityError({
+        capability,
+        code: "no-model",
+        message: e.message,
+        fault: {
+          code: e.code,
+          message: e.message,
+          ...(e.agent !== undefined && { agent: e.agent }),
+          ...(e.work !== undefined && { work: e.work }),
+        },
+      })
     const fault = readFault(e)
     return new CapabilityError({
       capability,

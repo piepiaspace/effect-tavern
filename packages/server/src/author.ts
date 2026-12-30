@@ -1,4 +1,4 @@
-import { resolveAgents, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
+import { resolveAgents, resolveWork, type ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
 import { roleInvocation } from "@effect-tavern/runtime/src/story-agents.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { readInput } from "./request-input.ts"
@@ -25,10 +25,10 @@ import { selectedText, cardPaths } from "@effect-tavern/runtime/src/paths.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { Effect, Schema } from "effect"
 
-/** `model`: what the author stage runs on, read at each request; `hatOf`: the Hat the role wears, whose `review.head` stands
+/** `model`: what a work of the role runs on, read at each request; `hatOf`: the Hat it wears, whose `review.head` stands
  *  after the operation's own instruction, filled from the card's names. */
 export const author = (
-  model: () => Model,
+  model: (role: ResolvedAgent, work: string) => Model,
   hatOf: (id: string) => Hat | undefined,
   options?: { readonly preparePure?: (source: string) => PureInvoker },
   role: () => ResolvedAgent = () => resolveAgents({})["builtin:author"],
@@ -40,8 +40,9 @@ export const author = (
     input: unknown,
   ) => {
     const by = role()
-    const { invocation, resolved } = roleInvocation(by, operation, model(), {
-      hat: by.hat === undefined ? undefined : hatOf(by.hat),
+    const { hat } = resolveWork(by, operation).settings
+    const { invocation, resolved } = roleInvocation(by, operation, model(by, operation), {
+      hat: hat === undefined ? undefined : hatOf(hat),
       pages: PAGES,
     })
     const { messages } = layOut(invocation.layout, {

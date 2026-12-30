@@ -97,8 +97,8 @@ export type ChatStopped = typeof ChatStopped.Type
 
 // ───────── Settings ─────────
 
-/** What a conversation that names nothing runs on now: the main model and its connection's own effort and output cap
- *  (none when no main model is set). What the Run settings panel shows as inherited. */
+/** What a conversation that names nothing runs on now: in Agent, its role's chat model with that connection's own effort
+ *  and output cap. None when that work has no model, and always in a playground: it runs on the model picked in it. */
 export const ChatInherited = Schema.Struct({
   model: Schema.NullOr(ChatModelPair),
   effort: Schema.optionalKey(EffortLevel),

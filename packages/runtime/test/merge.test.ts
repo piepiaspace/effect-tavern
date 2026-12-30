@@ -3,7 +3,7 @@ import { it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
 import { test } from "vite-plus/test"
 import { canonicalJson } from "../src/canonical-json.ts"
-import { threeWayMerge, type MergeOutcome } from "../src/catalog/merge.ts"
+import { diffTarget, mergeTarget, threeWayMerge, type MergeOutcome } from "../src/catalog/merge.ts"
 import { diffValues, putAll } from "../src/catalog/receipt.ts"
 import { normalizedAsset, revisionHash } from "../src/storage.ts"
 
@@ -104,4 +104,32 @@ test("a switch left out and the same switch on are one revision; off is another"
   const hash = (value: unknown) => revisionHash(normalizedAsset("card", value))
   assert.equal(hash({ id: "x", lore: ids("a") }), hash({ lore: [{ enabled: true, id: "a" }], id: "x" }))
   assert.notEqual(hash({ id: "x", lore: ids("a") }), hash({ lore: [{ enabled: false, id: "a" }], id: "x" }))
+})
+
+test("a role's works merge one by one: the first of them written and the next are two edits", () => {
+  const [main, spare] = ["main", "spare"].map((model) => ({ provider: "vendor", model }))
+  const narrate = { works: { narrate: { model: main } } }
+  const polish = { works: { polish: { model: spare } } }
+  // the write that opened `works` undone after another work was set
+  const undone = mergeTarget("agent", narrate, { works: { ...narrate.works, ...polish.works } }, {})
+  assert.deepEqual(undone, { ok: true, value: polish })
+  // the first work's one setting undone after a second was set beside it
+  const beside = mergeTarget("agent", narrate, { works: { narrate: { model: main, effort: "low" } } }, {})
+  assert.deepEqual(beside, { ok: true, value: { works: { narrate: { effort: "low" } } } })
+  assert.deepEqual(mergeTarget("agent", narrate, narrate, {}), { ok: true, value: {} }, "nothing empty is left")
+  assert.deepEqual(mergeTarget("agent", {}, narrate, polish), {
+    ok: true,
+    value: { works: { ...narrate.works, ...polish.works } },
+  })
+  assert.deepEqual(diffTarget("agent", {}, narrate), [{ path: "/works/narrate/model", after: main }])
+})
+test("a model is merged whole: one side's provider never meets the other's model", () => {
+  const on = (provider: string, model: string) => ({ works: { narrate: { model: { provider, model } } } })
+  const at = "/works/narrate/model"
+  const m = mergeTarget("agent", on("a", "one"), on("b", "one"), on("a", "two"))
+  assert.deepEqual(result(m), [[at, "value"]])
+  assert.deepEqual(diffTarget("agent", on("a", "one"), on("b", "one")), [
+    { path: at, before: { provider: "a", model: "one" }, after: { provider: "b", model: "one" } },
+  ])
+  assert.deepEqual(result(mergeTarget("agent", {}, on("a", "one"), on("b", "one"))), [[at, "value"]])
 })

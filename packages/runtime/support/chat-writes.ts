@@ -27,7 +27,7 @@ import * as Log from "../src/log.ts"
 import { makeRunGate } from "../src/run-gate.ts"
 import type { Call } from "../src/session.ts"
 
-const MAIN: ChatModelPair = { provider: ProviderId.make("vendor"), model: ModelId.make("main") }
+export const MAIN: ChatModelPair = { provider: ProviderId.make("vendor"), model: ModelId.make("main") }
 /** A key, its reference and a credential header: none may reach what the model reads. */
 const KEY_SHAPES = /sk-live-|Bearer|vault-7/
 
@@ -48,7 +48,7 @@ export const TOOL_HAT: Hat = {
   tool: { name: "narrative" },
 }
 export const NARRATOR = { kind: "agent", id: "builtin:narrator" } as const
-export const NARRATOR_DELTA = { model: MAIN, hat: TOOL_HAT.id } as const satisfies AgentDelta
+export const NARRATOR_DELTA = { works: { narrate: { model: MAIN, hat: TOOL_HAT.id } } } as const satisfies AgentDelta
 
 const failedCall = {
   kind: "call",
@@ -155,7 +155,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
               {
                 target: NARRATOR,
                 revision: narrator.revision,
-                set: [{ path: "/hat" }],
+                set: [{ path: "/works/narrate/hat" }],
                 summary: "Take the tool-delivery hat off: this relay refuses tool_choice",
               },
               "p",
@@ -179,7 +179,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
           false,
         )
         assert.deepEqual(write.target, NARRATOR)
-        assert.deepEqual(write.changes, [{ path: "/hat", from: NARRATOR_DELTA.hat }])
+        assert.deepEqual(write.changes, [{ path: "/works/narrate/hat", from: TOOL_HAT.id }])
 
         // nothing of a key reached the model: not the incident, not the settings it read
         const prompts = JSON.stringify(m.asked.map((o) => o.prompt))
@@ -200,11 +200,11 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const { changes } = (applied.output as unknown as { value: { changes: Change[] } }).value
         assert.deepEqual(
           changes.toSorted((a, b) => a.path.localeCompare(b.path)),
-          [{ path: "/hat", before: TOOL_HAT.id }],
+          [{ path: "/works/narrate/hat", before: TOOL_HAT.id }],
         )
         const narrator = () => Effect.map(ports.targets.read(NARRATOR), (s) => s!.value)
         const repaired = yield* narrator()
-        assert.deepEqual(repaired, { model: MAIN })
+        assert.deepEqual(repaired, { works: { narrate: { model: MAIN } } })
 
         // the player's own undo, no model needed
         const undone = yield* undoReceipt("receipts.undo", owner(ports), receipt.id)
@@ -218,10 +218,10 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         const ctx = owner(ports)
         const second = yield* applyWrite("config.apply", ctx, write)
         const spare = { provider: VENDOR.id, model: ModelId.make("spare") }
-        manual(NARRATOR, { model: spare })
+        manual(NARRATOR, { works: { narrate: { model: spare } } })
         yield* undoReceipt("receipts.undo", ctx, second.receipt.id)
         const kept = yield* narrator()
-        assert.deepEqual(kept, { model: spare, hat: NARRATOR_DELTA.hat })
+        assert.deepEqual(kept, { works: { narrate: { model: spare, hat: TOOL_HAT.id } } })
       }),
   )
 

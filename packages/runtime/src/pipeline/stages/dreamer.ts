@@ -4,12 +4,13 @@
 // asks, on its node. The history outside the window is never folded or replaced:
 // it stays in the log, the search index and the notes, and comes back word for word when the window grows. A dream is
 // an offstage call: a plan whose `offstage` is closed at the node starts none, nor one whose `dream` is (run.ts
-// `planAt`). It asks direct's model with the standing context and its own reference, outside any turn: each request is
+// `planAt`). It asks its own works' models with the standing context and its own reference, outside any turn: each request is
 // a one-shot and writes no cache (provider cache.ts), its agent loop a burst (stage-execution.ts). It is not ended by
 // a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
 import { Effect } from "effect"
 import { DREAM_AFTER_TOKENS, freshTokens, freshTurns } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
+import { dreamWorks } from "../../context-engine/post-turn.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { dreamOn, dreamSlice } from "../../capabilities/dream.ts"
 import type { NodeId } from "../../ids.ts"
@@ -20,6 +21,7 @@ import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
 import { unsignalled } from "../signal.ts"
+import type { Routes } from "../routes.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import { sameScene, standsFor } from "./background.ts"
@@ -35,6 +37,7 @@ export const dreamerFor = (
   planAt: (id: NodeId) => ExecutionPlan["stages"],
   /** The same for a dream the player asks for, open whatever the plan says (plans.ts `askedAt`). */
   askedAt: (id: NodeId, stage: "dream") => ExecutionPlan["stages"],
+  routes: Routes,
 ) => {
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
    *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
@@ -65,8 +68,16 @@ export const dreamerFor = (
     }
     const slice = dreamSlice(branch)!
     const { anchor, path } = slice
+    // The story's own dream is not begun while a work it needs has no model: nothing was tried, so once there is one
+    // the next turn dreams at once. The player's says what is missing.
+    if (!asked) {
+      const works = dreamWorks(planAt(base).dream === "agent", () =>
+        contextEngine.notesFit(scene.derived.at(path).notes()),
+      )
+      if (!works.every((work) => routes.bound(work))) return
+      story.tried.add(base)
+    }
     const current = unchanged(anchor, path)
-    if (!asked) story.tried.add(base)
     return emitting(
       (emit) =>
         Effect.gen(function* () {

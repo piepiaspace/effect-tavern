@@ -15,6 +15,7 @@
     "./support/sandbox.ts": "./support/sandbox.ts",
     "./support/scenario.ts": "./support/scenario.ts",
     "./support/script.ts": "./support/script.ts",
+    "./support/wearing.ts": "./support/wearing.ts",
     "./support/yaml.ts": "./support/yaml.ts",
     "./bin/card.ts": "./bin/card.ts",
     "./bin/cli.ts": "./bin/cli.ts",

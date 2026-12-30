@@ -2,7 +2,9 @@
 // one by itself once a run of it lands, and any chat one again when the player asks. Beside the run gate, so the next
 // line never waits for a title, and off the trace, so the turn's requests stay the turn's. One request at a time for a
 // chat, whoever asks: the rest join it. A title lands only over the one it was asked over, so a name the player gives
-// meanwhile stands.
+// meanwhile stands. Nobody asked for the first one, so with no model to ask it is passed over in silence; the player
+// who asks is told.
+import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatTitled } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatSession } from "@effect-tavern/runtime/src/chat-session.ts"
@@ -41,16 +43,17 @@ export const chatTitles = ({
   opened: (id: StoryId) => Titling | undefined
 }) => {
   const asking = new Map<StoryId, Asking>()
-  /** Asks for a title; undefined when the conversation has no titleable turns yet. */
+  /** Asks for a title; undefined when the conversation has no titleable turns yet. Throws when the work has no model it
+   *  can reach. */
   const ask = (id: StoryId, log: Log<ChatTurn>, over: string | null): Asking | undefined => {
     const turns = titledTurns(path(log))
     if (!turns.length) return undefined
+    const role = conn.agents()["builtin:sweep"]
+    const model = conn.model(role, "title", undefined, `${epoch}-${id}`)
     const task: Asking = { over }
     asking.set(id, task)
     task.fiber = Effect.runFork(
       Effect.suspend(() => {
-        const role = conn.agents()["builtin:sweep"]
-        const { model } = conn.chatModel(role.model, undefined, `${epoch}-${id}`)
         const invocation = prepareTitle(role, model)
         return invocation.run(askTitle(model, turns, invocation))
       }).pipe(
@@ -80,7 +83,13 @@ export const chatTitles = ({
     const running = asking.get(h.id)
     if (running) return running
     if (h.titledAt?.at === at && h.titledAt.phase === phase) return undefined
-    const task = ask(h.id, log, null)
+    let task: Asking | undefined
+    try {
+      task = ask(h.id, log, null)
+    } catch (e) {
+      if (!(e instanceof NoModel || e instanceof ConnectionError)) throw e
+      return undefined
+    }
     if (task) h.titledAt = { at, phase }
     return task
   }

@@ -80,7 +80,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
           models: [{ id: ModelId.make("m") }],
         })
         again.agents.write("builtin:narrator", {
-          model: { provider: ProviderId.make("p"), model: ModelId.make("m") },
+          works: { narrate: { model: { provider: ProviderId.make("p"), model: ModelId.make("m") } } },
         })
         assert.deepEqual(reopened.storyView(story).window, after, cache)
         const shown = reopened.preview({ facet: "story", storyId: story })

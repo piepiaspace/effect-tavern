@@ -19,6 +19,7 @@ import { chatTurnOfLegacy, type LegacyNode } from "../src/sqlite-conversations.t
 import { latest } from "../src/sqlite-schema.ts"
 import { withTempDir } from "./helpers.ts"
 import { asV43, asV34, seedV34 } from "./v34.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 const BUILTIN = "_free-chat-1" // the id the built-in card took beside a player's `_free-chat`
 const rp = (id: number, parent: number | null, more: Record<string, unknown>) => ({
@@ -318,7 +319,9 @@ test("v36 tool chats become Agent chats, their one instruction Author's and no o
           .map((row) => row.settings),
         [{ systemPrompt: "plain" }, { mode: "agent" }, { mode: "agent" }, { mode: "agent" }, { mode: "agent" }],
       )
-      assert.deepEqual(data.agents.list(), { "builtin:author": { userAdditions: "guide" } })
+      assert.deepEqual(data.agents.list(), {
+        "builtin:author": onWorks("builtin:author", { userAdditions: "guide" }),
+      })
     } finally {
       data.close()
     }

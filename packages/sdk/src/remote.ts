@@ -3,14 +3,12 @@
 // `GET /nodes`). The tavern runs the call on its own models and sandbox; no key leaves the caller.
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { capabilityOf, CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
-import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { Effect, Queue, Schema, Stream } from "effect"
 
-/** Where a tavern is, and which of its models a call runs on: its own routing for each call by default, a stage's
- *  route for every call (`route`), or a model one of its providers lists (`provider` and `model` together). */
+/** Where a tavern is, and which of its models a call runs on: the one its own work has there by default, or for every
+ *  call a model one of its providers lists (`provider` and `model` together). */
 export interface TavernOptions {
-  readonly route?: Phase
   readonly provider?: string
   readonly model?: string
   readonly headers?: Readonly<Record<string, string>>
@@ -36,7 +34,6 @@ export const isTavern = (on: unknown): on is Tavern =>
 
 const query = (t: Tavern, cadence?: CallCadence) => {
   const q = new URLSearchParams()
-  if (t.route) q.set("route", t.route)
   if (cadence) q.set("cadence", cadence)
   if (t.provider !== undefined && t.model !== undefined) {
     q.set("provider", t.provider)

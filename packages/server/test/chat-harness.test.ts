@@ -158,7 +158,7 @@ test("a mid-run role edit keeps the frozen tool prefix, while length and HTTP er
     }),
   )
   const lib = library({ data: open(":memory:"), model: () => model })
-  lib.agents.set("builtin:author", { effort: "low" })
+  lib.agents.set("builtin:author", { works: { chat: { effort: "low" } } })
   await withServer(lib, async (base) => {
     const input = { text: "go" }
     const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent" } }))
@@ -166,7 +166,7 @@ test("a mid-run role edit keeps the frozen tool prefix, while length and HTTP er
     const url = `${base}/chats/${conversation}`
     await run.until("tool-end")
     try {
-      lib.agents.set("builtin:author", { userAdditions: "changed mid-run" })
+      lib.agents.set("builtin:author", { works: { chat: { userAdditions: "changed mid-run" } } })
     } finally {
       paused.resolve()
     }
@@ -204,7 +204,7 @@ test("mode is locked after creation, and Playground and Agent isolate their prom
   )
   const lib = library({ data: open(":memory:"), model: () => model })
   lib.packs.put({ id: "poems", name: "诗", entries: [{ id: "light", activation: "always", text: "pack-only" }] })
-  lib.agents.set("builtin:author", { userAdditions: "agent-only" })
+  lib.agents.set("builtin:author", { works: { chat: { userAdditions: "agent-only" } } })
   await withServer(lib, async (base) => {
     const input = { text: "continue" }
     const settings = { systemPrompt: "play-only", pack: "poems", effort: "high" }

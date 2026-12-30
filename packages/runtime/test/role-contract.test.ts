@@ -24,6 +24,7 @@ import { makeSession, outcome, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
+import { onWorks } from "../support/wearing.ts"
 import { chat } from "./cards/index.ts"
 
 const [narrator, worldkeeper] = BUILTIN_AGENTS
@@ -74,7 +75,7 @@ const play = (
 }
 const callsOf = (events: readonly Event[]) => events.flatMap((e) => (e.kind === "call" ? [e] : []))
 
-it.effect("a role with no effort of its own leaves the model's, in one request and in a loop alike", () =>
+it.effect("a work with no effort of its own leaves the model's, in one request and in a loop alike", () =>
   Effect.forEach(
     [
       { effort: undefined, expected: "high" },
@@ -82,12 +83,15 @@ it.effect("a role with no effort of its own leaves the model's, in one request a
     ],
     ({ effort, expected }) =>
       Effect.gen(function* () {
-        const own: AgentDelta = effort ? { effort } : {}
+        const own = (role: string): AgentDelta => (effort ? onWorks(role, { effort }) : {})
         const run = (loop: boolean) =>
           Effect.gen(function* () {
             const p = play({
               card: { state, pipeline: { ...quiet, record: true } },
-              agents: { [NARRATOR]: { ...own, packs: { narrate: loop } }, [WORLDKEEPER]: own },
+              agents: {
+                [NARRATOR]: { ...own(NARRATOR), packs: { narrate: loop } },
+                [WORLDKEEPER]: own(WORLDKEEPER),
+              },
               model: { effort: "high" },
             })
             const turn = yield* p.perform({ kind: "advance", input: { text: "The sail tore." } })
@@ -114,7 +118,7 @@ const withRecord = (parts: readonly PromptPart[]): readonly AgentDefinition[] =>
 it.effect("the declared parts decide the order a request goes out in, and an unknown one is refused before it", () =>
   Effect.gen(function* () {
     const card = { state, pipeline: { ...quiet, record: true } }
-    const agents = { [WORLDKEEPER]: { userAdditions: "Mind the rigging." } }
+    const agents = { [WORLDKEEPER]: { works: { record: { userAdditions: "Mind the rigging." } } } }
     const run = (parts: readonly PromptPart[]) =>
       Effect.gen(function* () {
         const p = play({ card, agents, definitions: withRecord(parts) })
@@ -168,14 +172,14 @@ const motifsTold = (agents: AgentDeltas) =>
     return said(sent.at(-1)!).join("\n")
   })
 
-it.effect("motifs wear the Worldkeeper's Hat, whatever the Sweep wears", () =>
+it.effect("motifs wear the Sweep's own Hat for them, whatever the Worldkeeper wears", () =>
   Effect.gen(function* () {
-    const sweep = { "builtin:sweep": { hat: HatId.make("sweep") } }
-    const told = yield* motifsTold({ [WORLDKEEPER]: { hat: HatId.make("keeper") }, ...sweep })
-    assert.match(told, /Hat of keeper\./)
-    assert.doesNotMatch(told, /Hat of sweep\./)
-    const bare = yield* motifsTold(sweep)
-    assert.doesNotMatch(bare, /Hat of /, "a bare Worldkeeper's motifs wear none")
+    const keeper = { [WORLDKEEPER]: onWorks(WORLDKEEPER, { hat: HatId.make("keeper") }) }
+    const told = yield* motifsTold({ ...keeper, "builtin:sweep": { works: { motifs: { hat: HatId.make("sweep") } } } })
+    assert.match(told, /Hat of sweep\./)
+    assert.doesNotMatch(told, /Hat of keeper\./)
+    const bare = yield* motifsTold({ ...keeper, "builtin:sweep": { works: { product: { hat: HatId.make("sweep") } } } })
+    assert.doesNotMatch(bare, /Hat of /, "motifs with none of their own wear none")
   }),
 )
 
@@ -219,7 +223,6 @@ const arbiter: AgentDefinition = {
   ...worldkeeper,
   id: "arbiter",
   name: "Arbiter",
-  follows: WORLDKEEPER,
   capabilities: [{ id: "look", label: "Look", enabled: "default", capabilities: [{ kind: "state" }] }],
   works: {
     product: {
@@ -320,7 +323,7 @@ it.effect("a companion's product runs in the form its turn froze, and is compile
       pipeline: { ...quiet, theater: true },
     }
     const id = `card:${chat.id}:arbiter`
-    const settings = { [id]: { userAdditions: "In verse.", effort: "low" as const } }
+    const settings = { [id]: { works: { product: { userAdditions: "In verse.", effort: "low" as const } } } }
     const definitions = [...BUILTIN_AGENTS, ...cardAgents(chat.id, [arbiter])]
     let refuse = false
     const p = play({
@@ -505,6 +508,42 @@ it.effect("a dream compiled offline takes the form its notes leave it", () =>
     assert.deepEqual([fits.execution, crowded.execution], ["direct", "agent"])
     assert.match(text(fits), /<note_bodies>/)
     assert.match(text(crowded), /notes_read/)
+  }),
+)
+
+it.effect("a dream that cannot loop over notes too many to show is compiled as the pick it opens with", () =>
+  Effect.gen(function* () {
+    const wears = (hat: string, additions: string) => ({ hat: HatId.make(hat), userAdditions: additions })
+    const roles = {
+      settings: { [WORLDKEEPER]: { works: { dreamPick: wears("pick", "PICKING"), dream: wears("keep", "KEEPING") } } },
+      hats: ["pick", "keep"].map((id) => ({
+        id: HatId.make(id),
+        name: id,
+        review: { head: [{ role: "user" as const, text: `HAT_${id}` }] },
+      })),
+    }
+    const compiled = (size: number, tools: boolean) =>
+      Effect.map(
+        offstageCompiler.run({
+          stage: "dream",
+          roles,
+          wire: { tools },
+          input: {
+            turns: [{ id: 1, prose: "The sail tore." }],
+            notes: ["a", "b", "c"].map((key) => ({ key, summary: key, text: "x".repeat(size), turnRefs: [] })),
+          },
+        }),
+        (c) => {
+          const text = JSON.stringify(c.messages)
+          return [c.execution, ["HAT_pick", "PICKING", "HAT_keep", "KEEPING"].filter((w) => text.includes(w))]
+        },
+      )
+    const crowded = yield* compiled(12_000, false)
+    const looped = yield* compiled(12_000, true)
+    const fits = yield* compiled(10, false)
+    assert.deepEqual(crowded, ["direct", ["HAT_pick", "PICKING"]])
+    assert.deepEqual(looped, ["agent", ["HAT_keep", "KEEPING"]])
+    assert.deepEqual(fits, ["direct", ["HAT_keep", "KEEPING"]])
   }),
 )
 

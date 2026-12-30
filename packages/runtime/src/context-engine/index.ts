@@ -15,12 +15,13 @@ export * from "./stage-view.ts"
 export * from "./shared.ts"
 
 export const createContextEngine = (deps: ContextEngineDeps) => {
-  const { prepareMotifs, runDream } = makePostTurn(deps)
+  const { prepareMotifs, runDream, notesFit } = makePostTurn(deps)
   return {
     prepareTurn: makePrepareTurn(deps),
     recalled: makeRecalled(deps),
     prepareMotifs,
     runDream,
+    notesFit,
     /** Where the story's history is searched and its notes' bodies read, and the code sandbox its Code Mode runs in. */
     evidence: deps.evidence,
     runCodeModeEffect: deps.runCodeModeEffect,

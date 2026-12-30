@@ -214,13 +214,13 @@ describe("agent settings under admin scope", () => {
   it.effect("allows a replacement retaining grants and keeps later player edits on undo", () =>
     Effect.gen(function* () {
       const { host, admin, write } = setup(grants)
-      const next = { ...grants, effort: "low" } satisfies AgentDelta
+      const next = { ...grants, works: { chat: { effort: "low" } } } satisfies AgentDelta
       const applied = yield* run<{ receipt: MutationReceipt; changes: unknown }>(
         "config.apply",
         { ...write, changes: [{ path: "", from: grants, to: next }] },
         admin,
       )
-      expect(applied.changes).toEqual([{ path: "/effort", after: "low" }])
+      expect(applied.changes).toEqual([{ path: "/works/chat/effort", after: "low" }])
       expect(host.stored(target)).toEqual(next)
       const updated = { externalMcp: [{ serverId, tools: ["search"] }] } satisfies AgentDelta
       host.manual(target, { ...next, ...updated })

@@ -4,6 +4,7 @@
 import { connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { hydrateInput, type ReadBodies } from "@effect-tavern/runtime/src/attachment-cas.ts"
+import { resolveWork } from "@effect-tavern/runtime/src/agents/index.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -134,8 +135,8 @@ export const previewer =
             })()
 
     const agents = conn.agents()
-    const narrator = agents["builtin:narrator"]
-    const pair = pinned ? undefined : narrator.model
+    const own = resolveWork(agents["builtin:narrator"], "narrate").settings
+    const pair = pinned ? undefined : own.model
     let entry: ReturnType<typeof routedEntry> | undefined
     let routeError: ConnectionError | undefined
     if (pair) {
@@ -170,7 +171,7 @@ export const previewer =
       wornHat = hat(req.hatId)
       if (!wornHat) throw new PreviewError({ status: 404, message: `no hat ${req.hatId}` })
     } else {
-      wornHat = narrator.hat === undefined ? undefined : hat(narrator.hat)
+      wornHat = own.hat === undefined ? undefined : hat(own.hat)
     }
 
     const deliver = wornHat?.deliver ?? "text"

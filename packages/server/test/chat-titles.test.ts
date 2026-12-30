@@ -71,10 +71,10 @@ test("the Sweep model titles a conversation after its first turn, untraced, its 
       models: [{ id: ModelId.make("big") }, { id: ModelId.make("small") }],
     })
     const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
-    lib.agents.set("builtin:narrator", { model: pair("big") })
-    lib.agents.set("builtin:sweep", { model: pair("small") })
+    const settings = { model: pair("big") }
+    lib.agents.set("builtin:sweep", { works: { title: { model: pair("small") } } })
     await withServer(lib, async (base) => {
-      const run = sse(await post(`${base}/chats`, { input: { text: "帮我写一座灯塔" } }))
+      const run = sse(await post(`${base}/chats`, { input: { text: "帮我写一座灯塔" }, settings }))
       const { conversation: id } = await run.until("created")
       const synced = (await run.rest()).find((f) => f.kind === "synced")
       assert.equal(await ask(base, id, { auto: true }), "灯塔的写法")
@@ -91,10 +91,10 @@ test("the Sweep model titles a conversation after its first turn, untraced, its 
       assert.equal(await ask(base, id, { auto: true }), "灯塔的写法")
       assert.equal(bodies.length, 2)
 
-      const sweep = { model: pair("small") }
-      lib.agents.set("builtin:sweep", { ...sweep, effort: "high" })
+      const title = { model: pair("small") }
+      lib.agents.set("builtin:sweep", { works: { title: { ...title, effort: "high" }, motifs: { effort: "low" } } })
       assert.equal(await ask(base, id, {}), "灯塔的写法")
-      lib.agents.set("builtin:sweep", sweep)
+      lib.agents.set("builtin:sweep", { works: { title } })
       assert.equal(await ask(base, id, {}), "灯塔的写法")
       assert.deepEqual(
         bodies.slice(2).map((body) => [body.model, body.reasoning_effort]),

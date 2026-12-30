@@ -5,7 +5,8 @@ import { Effect } from "effect"
 import assert from "node:assert/strict"
 import type { OpContext } from "../src/catalog/op.ts"
 import { snapshotHash } from "../src/catalog/receipt.ts"
-import { applyWrite, providerFace, undoReceipt, type PlannedChange } from "../src/catalog/writes.ts"
+import { providerFace } from "../src/catalog/provider-face.ts"
+import { applyWrite, undoReceipt, type PlannedChange } from "../src/catalog/writes.ts"
 import { HatId, ModelId, ProviderId } from "../src/ids.ts"
 import { settingsHost } from "../support/settings-host.ts"
 
@@ -18,7 +19,9 @@ const VENDOR = {
   models: [{ id: ModelId.make("main") }, { id: ModelId.make("spare") }],
 } satisfies Provider
 const HAT = { id: HatId.make("relay-hat"), name: "Relay hat", deliver: "text" }
-const DELTA = { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } as const
+const DELTA = {
+  works: { narrate: { model: { provider: VENDOR.id, model: VENDOR.models[0].id }, hat: HAT.id } },
+} as const
 const target = { kind: "agent", id: "builtin:narrator" } as const
 
 it.effect("checks each from against the agent delta and restores the Hat taken off on undo", () =>
@@ -33,26 +36,28 @@ it.effect("checks each from against the agent delta and restores the Hat taken o
 
     const refused = yield* Effect.flip(
       write([
-        { path: "/effort", from: null, to: "low" },
-        { path: "/model/model", from: "spare", to: "spare" },
-        { path: "/hat" },
+        { path: "/works/narrate/effort", from: null, to: "low" },
+        { path: "/works/narrate/model/model", from: "spare", to: "spare" },
+        { path: "/works/narrate/hat" },
       ]),
     )
     assert.equal(refused.code, "rejected")
     assert.equal(
       refused.message,
-      'config.apply: /effort holds nothing: leave its from out; /model/model holds "main", not what its from says: give that as its from; /hat holds "relay-hat": give that as its from',
+      'config.apply: /works/narrate/effort holds nothing: leave its from out; /works/narrate/model/model holds "main", not what its from says: give that as its from; /works/narrate/hat holds "relay-hat": give that as its from',
     )
     const unchanged = yield* read()
     assert.deepEqual(unchanged, DELTA)
 
     const done = yield* write([
-      { path: "/effort", to: "low" },
-      { path: "/model/model", from: "main", to: "spare" },
-      { path: "/hat", from: DELTA.hat },
+      { path: "/works/narrate/effort", to: "low" },
+      { path: "/works/narrate/model/model", from: "main", to: "spare" },
+      { path: "/works/narrate/hat", from: HAT.id },
     ])
     const changed = yield* read()
-    assert.deepEqual(changed, { model: { provider: "vendor", model: "spare" }, effort: "low" })
+    assert.deepEqual(changed, {
+      works: { narrate: { model: { provider: "vendor", model: "spare" }, effort: "low" } },
+    })
     yield* undoReceipt("receipts.undo", ctx, done.receipt.id)
     const restored = yield* read()
     assert.deepEqual(restored, DELTA)
@@ -64,9 +69,15 @@ it.effect("rejects missing model and hat references and keeps providers' models 
     const host = settingsHost({ agents: { [target.id]: DELTA }, providers: [VENDOR], hats: [HAT] })
     const ctx: OpContext = { surface: "http", ports: { writes: host.ports } }
     const attempts: [PlannedChange, string][] = [
-      [{ path: "/model/provider", from: "vendor", to: "gone" }, "no provider gone"],
-      [{ path: "/model/model", from: "main", to: "gone" }, "provider vendor lists no model gone"],
-      [{ path: "/hat", from: DELTA.hat, to: "gone" }, "no hat gone"],
+      [
+        { path: "/works/narrate/model/provider", from: "vendor", to: "gone" },
+        "builtin:narrator narrate: no provider gone",
+      ],
+      [
+        { path: "/works/narrate/model/model", from: "main", to: "gone" },
+        "builtin:narrator narrate: provider vendor lists no model gone",
+      ],
+      [{ path: "/works/narrate/hat", from: HAT.id, to: "gone" }, "builtin:narrator narrate: no hat gone"],
     ]
     yield* Effect.forEach(attempts, ([change, problem]) =>
       Effect.flip(
@@ -86,7 +97,7 @@ it.effect("rejects missing model and hat references and keeps providers' models 
         summary: "Remove the main model",
       }),
     )
-    assert.match(refused.message, /agent builtin:narrator runs on main/)
+    assert.match(refused.message, /agent builtin:narrator runs narrate on main/)
     const receipts = yield* host.ports.receipts.list({})
     assert.deepEqual(receipts, [])
   }),

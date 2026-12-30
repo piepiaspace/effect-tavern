@@ -12,7 +12,7 @@ import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { Effect, Schema } from "effect"
 import { post } from "./chat-driver.ts"
 import { breakpoints, outline } from "./wire-contract.ts"
-import { chatOf, say, withLab } from "./wire-lab.ts"
+import { chatOf, pair, say, withLab } from "./wire-lab.ts"
 
 const SIGNATURE = "sig_step0_immutable"
 const THOUGHT = "三件事可以一起做：先查卷宗，再请教玩家两个取舍。"
@@ -85,7 +85,10 @@ test("a parallel batch survives a cold restart, two questions and a paged output
       const grant = await post(
         `${base}/agents/builtin:author`,
         {
-          delta: { effort: "high", externalMcp: [{ serverId: "archive", tools: ["archive"] }] },
+          delta: {
+            works: { chat: { model: pair("anthropic"), effort: "high" } },
+            externalMcp: [{ serverId: "archive", tools: ["archive"] }],
+          },
         },
         "PUT",
       )

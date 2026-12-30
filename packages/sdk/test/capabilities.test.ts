@@ -98,7 +98,8 @@ test("polish takes an app's own prose", async () => {
 const answering = (answer: (door: string) => Response) => {
   const sent: { door: string; query: string; body: unknown }[] = []
   const t = tavern("http://tavern.test/", {
-    route: "polish",
+    provider: "vendor",
+    model: "main",
     fetch: async (input, init) => {
       const url = new URL(input)
       const door = url.pathname.replace(/^\/api\/capabilities\//, "")
@@ -141,7 +142,7 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
     faced.sort((a, b) => a.localeCompare(b)),
   )
   for (const s of sent) {
-    assert.equal(s.query, "?route=polish")
+    assert.equal(s.query, "?provider=vendor&model=main")
     assert.deepEqual(s.body, { card: JSON.parse(JSON.stringify(chat)), input: { text: "x" } })
   }
 })
@@ -149,7 +150,7 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
 test("a call's cadence travels to the tavern with it; a compiled handle stays in process", async () => {
   const { t, sent } = answering(() => Response.json({}))
   await polish({ prose: "Calm.", model: t, cadence: "session" })
-  assert.equal(sent[0]?.query, "?route=polish&cadence=session")
+  assert.equal(sent[0]?.query, "?cadence=session&provider=vendor&model=main")
   const compiled = { bakePatch: () => [] } as unknown as Parameters<typeof record>[0]["stateSpec"]
   const kept = await refusal(
     record({ stateSpec: compiled, priorState: {}, scene: { kind: "facts", facts: "x" }, model: t }),

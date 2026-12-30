@@ -8,6 +8,7 @@ import {
   cardAgents,
   openHandle,
   resolveAgents,
+  resolveWork,
   type CapabilityPack,
   type InvocationGrants,
   type PromptLayout,
@@ -20,6 +21,7 @@ import { CardId } from "./ids.ts"
 import type { ExecutionMode } from "./plan.ts"
 import { Rejected, toRejected } from "./rejected.ts"
 import type { Ask } from "./request.ts"
+import type { Phase } from "./session.ts"
 
 export type ResolvedAgents = Readonly<Record<string, ResolvedAgent>>
 export type StoryWork =
@@ -46,6 +48,23 @@ const roleIds = {
   cue: "builtin:sweep",
   judge: "builtin:sweep",
 } as const satisfies Record<StoryWork, string>
+
+/** The built-in role a story's work belongs to. */
+export const agentOfWork = (work: StoryWork): string => roleIds[work]
+/** The provider phase a work's calls are named by. */
+export const phaseOfWork = (work: StoryWork): Phase => {
+  switch (work) {
+    case "narrate":
+    case "polish":
+    case "lookup":
+    case "record":
+      return work
+    case "product":
+      return "record"
+    default:
+      return "direct"
+  }
+}
 
 export const isStoryWork = (work: string | undefined): work is StoryWork =>
   work !== undefined && Object.hasOwn(roleIds, work)
@@ -98,22 +117,17 @@ export const storyGrants = (work: StoryWork, sandbox: boolean) => {
   return { capabilities }
 }
 
-/** The Hat a work wears: its role's. Motifs are part of keeping the world and wear the Worldkeeper's. */
-export const hatOfWork = (work: string, role: ResolvedAgent, agents?: ResolvedAgents) =>
-  (work === "motifs" ? roleForWork("record", agents) : role).hat
-
-/** A model that cannot do what the role says it must is refused before anything is sent. */
+/** A model that cannot do what the work says it must is refused before anything is sent. */
 const checkDemands = (role: ResolvedAgent, work: string, model: Model) => {
-  const { definition } = role
   const can = {
     tools: model.tools !== false,
     structured: model.structured !== "json",
     prefill: model.prefill,
     reasoningBack: !!model.reasoningBack,
   }
-  const missing = [...definition.model.needs, ...(definition.works[work].demands?.needs ?? [])].filter((n) => !can[n])
+  const missing = (resolveWork(role, work).contract.demands?.needs ?? []).filter((n) => !can[n])
   if (missing.length)
-    throw new Rejected({ message: `${definition.name} needs a model with ${[...new Set(missing)].join(", ")}` })
+    throw new Rejected({ message: `${role.definition.name} needs a model with ${missing.join(", ")} for its ${work}` })
 }
 
 /** The form a story work takes: its role's, in one request where its answer allows that and `tools` says its model takes
@@ -146,7 +160,7 @@ interface WorkOptions<Raw = unknown, Accepted = Raw> {
   readonly execution?: ExecutionMode | undefined
   readonly sandbox?: boolean
   readonly role?: ResolvedAgent | undefined
-  /** Worn whatever the role says: the hat a prompt compiler was handed. */
+  /** Worn whatever the work's settings say: the hat a prompt compiler was handed. */
   readonly hat?: Hat | undefined
   readonly codec?: Question<Raw, Accepted>["codec"]
   readonly evidence?: Question<Raw, Accepted>["evidence"]
@@ -154,7 +168,7 @@ interface WorkOptions<Raw = unknown, Accepted = Raw> {
 
 type Roles = Pick<ModelRouter["Service"], "agents" | "hat">
 
-/** A role's work on the model it was given: its invocation, the model at the role's effort, and what each of its calls
+/** A role's work on the model it was given: its invocation, the model at the work's effort, and what each of its calls
  *  carries (the role as it ran, and the limits it declares). A story's works and the workshop's are both opened here. */
 export const roleInvocation = <Raw = unknown, Accepted = Raw>(
   role: ResolvedAgent,
@@ -178,16 +192,15 @@ export const roleInvocation = <Raw = unknown, Accepted = Raw>(
   return { invocation, resolved, about: { resolved, agent, call: invocation.call } }
 }
 
-/** A story work on the model it was given, under what a story lends it and the Hat its role wears. */
+/** A story work on the model it was given, under what a story lends it and the Hat it wears. */
 export const storyInvocation = <Raw = unknown, Accepted = Raw>(
   router: Roles,
   work: StoryWork,
   model: Model,
   options: WorkOptions<Raw, Accepted> = {},
 ) => {
-  const agents = router.agents?.()
-  const role = options.role ?? roleForWork(work, agents)
-  const hatId = options.hat ? undefined : hatOfWork(work, role, agents)
+  const role = options.role ?? roleForWork(work, router.agents?.())
+  const hatId = resolveWork(role, work).settings.hat
   return roleInvocation<Raw, Accepted>(
     role,
     work,
@@ -202,7 +215,7 @@ export const storyInvocation = <Raw = unknown, Accepted = Raw>(
   )
 }
 
-/** A story work opened on the router's own model for its role. */
+/** A story work opened on the router's own model for it. */
 export const openWork = <Raw = unknown, Accepted = Raw>(
   router: Roles & Pick<ModelRouter["Service"], "modelFor">,
   work: StoryWork,

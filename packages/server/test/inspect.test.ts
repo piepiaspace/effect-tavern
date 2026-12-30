@@ -38,7 +38,7 @@ test("inspect reads v47 without migrating and reports the same conversations aft
       current.close()
     }
     const after = await asked(dir, "library.db")
-    assert.equal(after.version, 50)
+    assert.equal(after.version, 51)
     assert.deepEqual(after.result.conversations, before.result.conversations)
   }))
 

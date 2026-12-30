@@ -9,6 +9,7 @@ import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
 import { echoEnabled } from "../motifs.ts"
+import type { Routes } from "../routes.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import { sameScene, standsFor } from "./background.ts"
@@ -21,6 +22,7 @@ export const motifsFor = (
   calls: ReturnType<typeof callsFor>,
   contextEngine: ContextEngine,
   planAt: (id: NodeId) => ExecutionPlan["stages"],
+  routes: Routes,
 ) => {
   /** Nodes are immutable and replaced on amendment. Compare the captured branch immediately before the synchronous
    *  write, even if a provider returns after cancellation. */
@@ -34,6 +36,8 @@ export const motifsFor = (
     if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.polished === undefined && !calls.hasDecision()) return
+    // nobody asked for this pass, so with no model to run on it is not begun
+    if (!routes.bound("motifs")) return
     const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
     return emitting(
       (emit) =>

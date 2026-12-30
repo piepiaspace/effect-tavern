@@ -53,6 +53,9 @@ export const codes = [...(Object.keys(connectionCodes) as (keyof typeof connecti
 /** What the words read: a fault's facts, or the server failure's own (the lock's pid, the port, the versions). */
 export type Facts = Omit<Fault, "code"> & {
   code: Code
+  /** The role and the work that has no model. */
+  agent?: string
+  work?: string
   pid?: number
   file?: string
   /** Where the story stands now, for a write decided on a revision it has moved past. */

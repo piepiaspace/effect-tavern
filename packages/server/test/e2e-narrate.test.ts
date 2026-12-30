@@ -53,8 +53,11 @@ const play = async (lab: Lab, lines: readonly Line[], record = false): Promise<T
       const worn = HatId.make("worn")
       if (hat) data.hats.put({ id: worn, name: "Worn", ...hat })
       const wears = { model: pair(format), ...(hat && { hat: worn }) }
-      lib.agents.set("builtin:narrator", { ...wears, ...(effort && { effort }), packs: { narrate: false } })
-      lib.agents.set("builtin:worldkeeper", { ...wears, packs: { settlement: false } })
+      lib.agents.set("builtin:narrator", {
+        works: { narrate: { ...wears, ...(effort && { effort }) } },
+        packs: { narrate: false },
+      })
+      lib.agents.set("builtin:worldkeeper", { works: { record: wears }, packs: { settlement: false } })
       const events = await collect(lib.submit(s, { kind: "advance", input: { text } }))
       assert.deepEqual(
         events.filter((e) => e.kind === "error"),

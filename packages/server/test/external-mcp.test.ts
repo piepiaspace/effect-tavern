@@ -513,7 +513,7 @@ test("a refresh cannot broaden a role grant, and a call without an owner keeps t
     remote.setTools([echo])
     await lib.externalMcp.refresh(id)
     const role = lib.agents.get("builtin:author")
-    lib.agents.set("builtin:author", { ...role.delta, effort: "low" }, role.revision)
+    lib.agents.set("builtin:author", { ...role.delta, works: { chat: { effort: "low" } } }, role.revision)
     assert.deepEqual(grants(), mount("photo"))
     assert.deepEqual(port.offer(), [])
     assert.throws(() => lib.agents.set("builtin:author", { externalMcp: mount("photo", "unknown") }), /lists no tool/)

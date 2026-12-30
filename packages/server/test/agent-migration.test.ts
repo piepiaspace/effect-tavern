@@ -2,17 +2,22 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
+import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { unreachable } from "../src/sqlite-queries.ts"
 import { latest, upgrade } from "../src/sqlite-schema.ts"
-import { withTempDir } from "./helpers.ts"
+import { wired, withTempDir } from "./helpers.ts"
 import { asked } from "./inspect-files.ts"
 import { asV47 } from "./v34.ts"
 
 const pair = (model: string) => ({ provider: "p", model })
+/** What v51 makes of a role's own settings: the same on each of these works. */
+const on = (works: readonly string[], own: object) => ({ works: Object.fromEntries(works.map((w) => [w, own])) })
+const KEEPING = ["lookup", "record", "dreamPick", "dream", "product"]
+const AUTHORING = ["chat", "compile", "sort", "review"]
 
 test("v48 keeps the effective narrate and record routes, chat default and title pair. Dormant Hat overrides stay off", () => {
   const migrate = (routing: object) => {
@@ -38,10 +43,10 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       stageHats: { narrate: "pen", record: null, lookup: "other", author: "other" },
     }),
     {
-      "builtin:narrator": { model: pair("pen"), hat: "pen" },
-      "builtin:worldkeeper": { model: pair("state") },
-      "builtin:author": { model: pair("chat") },
-      "builtin:sweep": { model: pair("title") },
+      "builtin:narrator": on(["narrate", "polish"], { model: pair("pen"), hat: "pen" }),
+      "builtin:worldkeeper": on(KEEPING, { model: pair("state") }),
+      "builtin:author": on(AUTHORING, { model: pair("chat") }),
+      "builtin:sweep": on(["title", "motifs", "product"], { model: pair("title") }),
     },
   )
   assert.deepEqual(
@@ -53,8 +58,8 @@ test("v48 keeps the effective narrate and record routes, chat default and title 
       stageHats: { narrate: "dormant", record: null },
     }),
     {
-      "builtin:narrator": { model: pair("same"), hat: "main" },
-      "builtin:worldkeeper": { hat: "second" },
+      "builtin:narrator": on(["narrate", "polish"], { model: pair("same"), hat: "main" }),
+      "builtin:worldkeeper": on(KEEPING, { hat: "second" }),
     },
   )
   // A stage that wore none is a role with no Hat, and a role with nothing set has no row.
@@ -94,7 +99,7 @@ test("v48 gives Author the instruction every Agent chat shares, drops ones that 
       db.close()
     }
   }
-  const shared = [["builtin:author", JSON.stringify({ userAdditions: "Be brief." })]]
+  const shared = [["builtin:author", JSON.stringify(on(AUTHORING, { userAdditions: "Be brief." }))]]
   assert.deepEqual(migrate("Be brief.", undefined, "Be brief."), shared)
   assert.deepEqual(migrate("Be brief.", "Be thorough."), [])
   assert.deepEqual(migrate(undefined), [])
@@ -189,7 +194,7 @@ test("v48 moves every card reference together, deduplicates equal revisions and 
       assert.equal((await asked(dir, file)).version, latest)
       assert.deepEqual(raw.query("select name from sqlite_master where name='routing'").all(), [])
       assert.deepEqual(data.budget.read(), { ceiling: 8000 })
-      assert.deepEqual(data.agents.list(), { "builtin:author": { userAdditions: "direct" } })
+      assert.deepEqual(data.agents.list(), { "builtin:author": on(AUTHORING, { userAdditions: "direct" }) })
       const switches = { lookup: true, record: true, dream: true, offstage: false }
       assert.deepEqual(data.stories.get(StoryId.make(1))?.policy, switches)
       const read = (sql: string) => JSON.parse(String(raw.query(sql).values()[0][0]))
@@ -256,8 +261,8 @@ test("v49 strips role permission, required pack overrides (workshop/external), a
         .map(({ role, json }) => [role, JSON.parse(json)]),
     )
     assert.deepEqual(roles, {
-      "builtin:author": { effort: "high" },
-      "builtin:worldkeeper": { hat: "hat-1", packs: { recall: false } },
+      "builtin:author": on(AUTHORING, { effort: "high" }),
+      "builtin:worldkeeper": { ...on(KEEPING, { hat: "hat-1" }), packs: { recall: false } },
     })
     const mcp = JSON.parse(
       db.query<{ json: string }, [string]>("select json from external_mcp where id=?").get("lab")!.json,
@@ -267,3 +272,106 @@ test("v49 strips role permission, required pack overrides (workshop/external), a
     db.close()
   }
 })
+
+test("v51 gives each work what its role had, and a companion's asks to its product in every copy of its card", () =>
+  withTempDir("agent-works-v50-", async (dir) => {
+    const file = join(dir, "library.db")
+    const db = new Database(file, { create: true })
+    db.exec("pragma foreign_keys=on")
+    upgrade(db, 0)
+    const product = {
+      prompt: {
+        parts: [
+          { kind: "literal", role: "system", zone: "static", text: "Only the guide speaks." },
+          { kind: "input", slot: "scene" },
+          { kind: "additions" },
+          { kind: "input", slot: "task" },
+        ],
+      },
+      packs: [],
+      completion: { kind: "json" },
+      cadence: "oneshot",
+      budget: {},
+    }
+    const guide = {
+      id: "guide",
+      name: "Guide",
+      description: "Speaks for the guide.",
+      knowledge: [],
+      capabilities: [],
+      works: { product },
+    }
+    const asks = { needs: ["structured"], prefers: ["tools"], cost: "economy" }
+    /** The card as v50 had it (its companion follows a role and asks of its model) and as v51 has it. */
+    const book = (title: string, old: boolean) => ({
+      ...manuscript(true),
+      title,
+      agents: [
+        old
+          ? { ...guide, follows: "builtin:worldkeeper", model: asks }
+          : { ...guide, works: { product: { ...product, demands: asks } } },
+      ],
+    })
+    const [pin, head] = ["海上", "新章"].map((title) => blob(db, revision(book(title, true))))
+    const role = blob(db, checkpointObject({ model: pair("pen") }))
+    db.query("insert into card(id,title,json,updated) values ('book','海上',?,1)").run(
+      JSON.stringify(book("海上", true)),
+    )
+    const settings = db.query("insert into agent_role(card,role,json) values (?,?,?)")
+    const own = { model: pair("pen"), effort: "high", hat: "h", userAdditions: "慢一点" }
+    settings.run("", "builtin:narrator", JSON.stringify({ ...own, packs: { narrate: false } }))
+    settings.run("", "builtin:author", JSON.stringify({ ...own, knowledge: { "handbook/storage": "off" } }))
+    settings.run("", "builtin:sweep", JSON.stringify({ hat: "h" }))
+    settings.run("", "builtin:worldkeeper", JSON.stringify({ packs: { recall: false } }))
+    settings.run("book", "guide", JSON.stringify(own))
+    db.exec(`
+      insert into anchor(id,kind,entity_id,is_pin,hash,created_at) values ('pin','card','book',1,'${pin}',1);
+      insert into card_draft(id,card,base_card,base_hash,head_hash,summary,surface,created_at)
+        values('d','book','book','${pin}','${head}','s','chat',1);
+      insert into card_draft_step values('d',1,'${head}','s',1);
+      insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,created_at) values
+        ('edit','drafts.open','s','card','book','${head}','${pin}','chat',1),
+        ('role','config.apply','s','agent','builtin:narrator','${role}','${role}','chat',1);
+      pragma user_version=50;`)
+    db.close()
+
+    const data = open(file)
+    const raw = new Database(file, { readonly: true })
+    try {
+      assert.equal(raw.query("pragma user_version").values()[0][0], latest)
+      const { hat: _hat, ...bare } = own
+      const { hat: _none, ...hatless } = own
+      assert.deepEqual(data.agents.list(), {
+        "builtin:narrator": { ...on(["narrate", "polish"], own), packs: { narrate: false } },
+        "builtin:author": {
+          works: { chat: bare, compile: own, sort: own, review: own },
+          knowledge: { "handbook/storage": "off" },
+        },
+        // a title was never worn a Hat for
+        "builtin:sweep": on(["motifs", "product"], { hat: "h" }),
+        "builtin:worldkeeper": { packs: { recall: false } },
+        // the companion's settings came through its card's rewriting, less the Hat its prompt has no place for
+        "card:book:guide": on(["product"], hatless),
+      })
+      // the card opens, whichever copy of it is read
+      assert.deepEqual(data.cards.get(card), book("海上", false))
+      const [now, next] = ["海上", "新章"].map((title) => revision(book(title, false)).hash)
+      assert.deepEqual(raw.query("select hash from anchor where kind='card'").values(), [[now]])
+      assert.deepEqual(raw.query("select base_hash,head_hash from card_draft").values(), [[now, next]])
+      assert.deepEqual(raw.query("select hash from card_draft_step").values(), [[next]])
+      assert.deepEqual(raw.query("select id,before_hash,after_hash from mutation_receipt").values(), [
+        ["edit", next, now],
+      ])
+      for (const old of [pin, head]) assert.equal(data.writes.blob(old), undefined)
+      const lib = library({ data })
+      assert.deepEqual(
+        wired(decodeCard({ id: card, ...(data.cards.get(card) as object) }).agents),
+        book("海上", false).agents,
+      )
+      assert.equal(lib.checkpoints.get("card", card).standing.status, "clean")
+      assert.deepEqual(raw.query("pragma foreign_key_check").all(), [])
+    } finally {
+      raw.close()
+      data.close()
+    }
+  }))

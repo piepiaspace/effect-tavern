@@ -57,7 +57,7 @@ test("Claude to a relay to Gemini and back: foreign signatures stay home, Claude
 
     let chat = 0
     await lab.boot([probe as AnyOp], async (base, lib) => {
-      lib.agents.set("builtin:author", { effort: "high" })
+      lib.agents.set("builtin:author", { works: { chat: { effort: "high" } } })
       const s = await say(`${base}/chats`, {
         input: { text: "看看灯塔" },
         settings: { mode: "agent", model: pair("anthropic") },

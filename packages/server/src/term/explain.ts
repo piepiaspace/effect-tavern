@@ -94,8 +94,10 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "too-large":
       parts.push(f.message)
       break
+    case "no-model": // the ids the command line sets it by
+      if (f.agent && f.work) parts.push(`${f.agent} ${f.work}`)
+      break
     case "host-refused": // the words name it
-    case "no-model":
     case "busy":
     case "stale-revision":
     case "no-card":

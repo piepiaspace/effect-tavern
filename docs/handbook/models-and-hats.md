@@ -28,15 +28,33 @@ Model-level capability overrides take precedence over format defaults. Never gue
 - `reasoningBack`: Sends a model its own past reasoning. A story gives each model only what that model wrote, and gives none to an `anthropic` endpoint: a story's past is written again each turn, so a signed thinking block would no longer match. What stays behind is listed as `cross_model_reasoning`. A turn that does not record its writer sends its text alone.
 - `prefill`: Allows `direct` text requests to end in an `assistant` message (`narrate.tail`) and permits the continuation passes the role declares (Narrator: one) when `direct` text narration stops on `finishReason: "length"`, each going on from the end of the hat's own prefill if it has one.
 
-## Agent roles and model inheritance
+## Agent roles and the work each does
 
-Set the model for a role in Settings → Agent or use `tavern agent list`, `tavern agent show builtin:author` and `tavern agent set <id> '<delta-json>'`. Set replaces the complete override, so `{}` clears all of it, the model included. Preserve unrelated fields and pass the revision from show with `--rev` when editing an earlier read.
+A role is made of works, and each work has settings of its own: `works.<work>.{ model, effort, hat, userAdditions }`. A work takes nothing from another work, another role or a default. One with no `model` has none, and asking it fails with `no-model`, naming the role and the work.
 
-- Narrator owns prose and polish and supplies the root model.
-- Worldkeeper follows Narrator for lookup, record, dream and side products with no explicit `agentRef`.
-- Tavern Author follows Narrator for Agent chat, workshop and diagnostics. A conversation can override the model and the transcript window. Playground uses a bare model with its own optional Hat, effort and sampling, and no tools; with no effort of its own it takes the model's, never a role's.
-- Sweep follows Worldkeeper for titles and motifs. Motifs wear Worldkeeper's Hat; a title wears none. The dedicated decision service remains independent.
-- A role can bind its own model and effort. With no effort set, the model entry's own stands. A new request reads current settings. An existing turn keeps its frozen execution plan, side products with an `agentRef` included (`frozenPlan.products`).
+| Role                  | Works a language model does                         | Decision passes |
+| --------------------- | --------------------------------------------------- | --------------- |
+| `builtin:narrator`    | `narrate`, `polish`                                 |                 |
+| `builtin:worldkeeper` | `lookup`, `record`, `dreamPick`, `dream`, `product` |                 |
+| `builtin:author`      | `chat`, `compile`, `sort`, `review`                 |                 |
+| `builtin:sweep`       | `title`, `motifs`, `product`                        | `cue`, `judge`  |
+| `card:<card>:<id>`    | `product`                                           |                 |
+
+- `product` writes theaters, Worldkeeper's when a theater names no `agentRef`. `dreamPick` chooses which notes to open when a dream runs in one request and they do not all fit.
+- `cue` and `judge` ask the decision service, which is set up apart from providers. They take no settings here.
+- `hat` and `userAdditions` are accepted only by a work whose prompt has a place for them. Every built-in work above takes additions, and every one but `chat` and `title` takes a Hat.
+- With no `effort`, the model entry's own stands, except on a work whose `demands.cost` is `economy` (all of Sweep's): that one asks for the least its model can do.
+- `packs`, `knowledge` and `externalMcp` belong to the role and cover all its works.
+- An Agent chat may name another model for itself. A Playground has no role: it runs on the model picked in it, with its own optional Hat, effort and sampling, and no tools.
+- Work nobody asked for is passed over in silence while it has no model: a chat's first title, motifs, the story's own dream. A dream passed over is not a failed try, so the first turn after a model is set may dream at once. The same work asked for by hand reports `no-model`.
+- A new request reads current settings. An existing turn keeps its frozen execution plan, side products with an `agentRef` included (`frozenPlan.products`).
+
+Set them in Settings → Agent or on the command line:
+
+- `tavern agent list` prints each work and its model.
+- `tavern agent show <id> [--work <work>]` prints a role, or one work's settings and what it is told.
+- `tavern agent set <id> [--work <work>] '<json>'` replaces the role's settings, or that one work's, whole: `{}` clears them. Pass the revision from `show` with `--rev` when editing an earlier read.
+- `tavern agent fill --provider <id> --model <id> [<role>…]` gives a model to every work that has none. `tavern agent assign` with the same arguments sets it on every work. Both take `--work`, keep all other settings, and write every role in one step or none.
 
 ### The work contract
 
@@ -46,13 +64,13 @@ Each work of a role declares what its requests are made of (`agents/definition.t
 - `packs` with `completion.exploration` turn the work into a loop. Without tool calls, a `json` work is answered in one request under the same checks, and a `prose` work is refused. An explicit `execution: "agent"` also opens the packs the player left at their optional default.
 - `budget` limits what the work may spend. `activeMs` is the whole time of a single request, from sending to its last word, or the model and tool time of a loop. `outputTokens` is the output limit of every request, and in a loop of their sum too; a work that declares none sends no limit, because a thinking model's reasoning would count against it. `identicalToolSteps` stops a loop that repeats itself. The harness adds no cap to what a role declares, a card's companion included: the player turns its pack off or stops the run.
 - A capability grants a kind of material (`lore`, `history`, `notes`, `state`), not single operations. Native probes and `code_run` read the same granted view. Which native tools a stage lists is a choice about its prompt, so a script may offer more ways to read what is already granted.
-- `demands.needs` and `model.needs` refuse a model that cannot meet them before anything is sent.
+- `demands` says what a work asks of its model. One that cannot meet `needs` is refused before anything is sent.
 - A card's companion does `product` work alone. It answers its theater's schema, so it completes as `json` and declares none of its own; its `input` slots are `base`, `standing`, `reference`, `scene` and `task` (required), and the one Hat slot it can wear is `review.head`. Its packs are `default` or `optional`; `required` is refused, so the player can always turn one off.
 - A companion reads what the turn has made public, whatever its packs name: the lore delivered to the turn or still resident, the notes recalled for it, the turns since the last passage boundary, and the state without `x-hidden` fields or `derived` values. A kind with nothing public has no tool. Called alone (`theater.generate`), it reads the `turns` and `visibleState` it is handed and none of the `notes`, since nothing says which were recalled. Built-in roles read the branch.
 
 ## Hat and continuation framing
 
-The player selects a Hat on a role: `hat: "<id>"` in its settings. A role without the key wears none; no model, provider or other role hands it one. Motifs, which the Sweep's schedule runs, wear the Worldkeeper's. A capability called with `?route=<stage>` takes that stage's model alone and keeps the Hat and effort of the role whose work it is. Direct narration supports prefill and tool delivery. Narration with a tool loop keeps only compatible Hat material. Preview applies the same projection as a live request.
+The player selects a Hat on a work: `works.<work>.hat: "<id>"` in the role's settings. A work without the key wears none; no model, provider, role or other work hands it one. A capability called with `?provider=<id>&model=<id>` takes that model alone and keeps the Hat and effort of the work it is. Direct narration supports prefill and tool delivery. Narration with a tool loop keeps only compatible Hat material. Preview applies the same projection as a live request.
 
 - **Five slots:**
   - `narrate.lead` — First in the request, before harness framing.

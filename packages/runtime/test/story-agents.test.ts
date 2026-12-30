@@ -19,7 +19,6 @@ const arbiter: AgentDefinition = {
   ...worldkeeper,
   id: "arbiter",
   name: "Arbiter",
-  follows: worldkeeper.id,
   capabilities: worldkeeper.capabilities.filter((p) => p.enabled !== "required"),
   works: {
     product: {
@@ -35,11 +34,11 @@ const arbiter: AgentDefinition = {
 }
 const side = { id: "witness", text: "A witness statement.", agentRef: "arbiter" }
 
-it("companion declarations round-trip and reject unknown, cyclic and non-product references", () => {
+it("companion declarations round-trip and reject a duplicate, a followed role and non-product references", () => {
   const card = { ...chat, agents: [arbiter], theaters: [side] }
   assert.deepEqual(decodeCard(JSON.parse(JSON.stringify(card))).agents, [arbiter])
   assert.throws(() => decodeCard({ ...card, agents: [arbiter, arbiter] }), /Duplicate companion/)
-  assert.throws(() => decodeCard({ ...card, agents: [{ ...arbiter, follows: arbiter.id }] }), /Cyclic/)
+  assert.throws(() => decodeCard({ ...card, agents: [{ ...arbiter, follows: worldkeeper.id }] }), /follows/)
   for (const agentRef of ["missing", "card:another:arbiter", "builtin:narrator"])
     assert.throws(() => decodeCard({ ...card, theaters: [{ ...side, agentRef }] }), /no product work/)
 })
@@ -59,9 +58,9 @@ it.effect("product calls retain record on the wire while selecting Worldkeeper, 
     const companionId = `card:${card.id}:arbiter`
     const agents = resolveAgents(
       {
-        "builtin:worldkeeper": { userAdditions: "Worldkeeper instruction" },
-        "builtin:sweep": { userAdditions: "Sweep instruction" },
-        [companionId]: { userAdditions: "Companion instruction" },
+        "builtin:worldkeeper": { works: { product: { userAdditions: "Worldkeeper instruction" } } },
+        "builtin:sweep": { works: { product: { userAdditions: "Sweep instruction" } } },
+        [companionId]: { works: { product: { userAdditions: "Companion instruction" } } },
       },
       [...BUILTIN_AGENTS, ...cardAgents(card.id, card.agents!)],
     )
@@ -91,7 +90,7 @@ it.effect("product calls retain record on the wire while selecting Worldkeeper, 
 )
 
 it("host grants restrict native probes, QuickJS bridges, sync state and the advertised API together", () => {
-  const role = resolveAgents({}, [{ ...worldkeeper, id: "reader", follows: undefined }]).reader
+  const role = resolveAgents({}, [{ ...worldkeeper, id: "reader" }]).reader
   const { capabilities } = openHandle(role, { capabilities: new Set(["history", "sandbox"]) }).prepare("lookup")
   const view = observeInput({ turns: [], notes: [] }, { state: { secret: "private" }, derived: { gate: 12 } })
   const host = createOffstageHost({ view, capabilities })

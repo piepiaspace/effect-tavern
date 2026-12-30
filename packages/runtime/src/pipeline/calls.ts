@@ -27,6 +27,7 @@ import type { Turn } from "../journal.ts"
 import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
 import type { CallEmit } from "./events.ts"
+import type { WorkRoute } from "./routes.ts"
 import { spokenObject } from "./spoken.ts"
 import type { Call, Event, Phase } from "../session.ts"
 import type { CallAbout } from "../capabilities/env.ts"
@@ -110,7 +111,10 @@ const sendingOf = (baseTrace?: readonly MessageTrace[], omitted?: readonly Omitt
 }
 
 export interface ModelServices {
+  /** The model of a role's one work. `phase` is the provider's name for the call. */
   model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  /** What the settings alone say of that model, without opening it; undefined: the work has none (routes.ts). */
+  route?: ((agent: string, work: string) => WorkRoute | undefined) | undefined
   agents?: () => ResolvedAgents
   cardId?: string
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined

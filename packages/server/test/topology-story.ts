@@ -11,6 +11,7 @@ import { collect } from "./helpers.ts"
 import { thought, thoughtAt, type Effort, type Reply } from "./topology.ts"
 import { pair, type Lab, type Received } from "./wire-lab.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 export interface Cast {
   readonly format: Format
@@ -262,8 +263,7 @@ export const perform = async (lab: Lab, troupe: Troupe, direct?: Structured) => 
   await lab.boot(undefined, async (_base, lib) => {
     for (const [role, { format, effort }] of Object.entries(troupe))
       lib.agents.set(`builtin:${role}`, {
-        model: pair(format),
-        ...(effort && { effort }),
+        ...onWorks(`builtin:${role}`, { model: pair(format), ...(effort && { effort }) }),
         packs: Object.fromEntries(PACKS[role as keyof Troupe].map((pack) => [pack, !direct])),
       })
     if (direct)

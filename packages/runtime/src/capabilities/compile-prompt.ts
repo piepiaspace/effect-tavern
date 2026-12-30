@@ -9,9 +9,10 @@ import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
 import { ECHO_MIN_TURNS } from "../polish.ts"
 import { Rejected, toRejected } from "../rejected.ts"
-import { compilingRoles, RolesInput, storyInvocation } from "../story-agents.ts"
+import type { ExecutionMode } from "../plan.ts"
+import { compilingRoles, RolesInput, storyInvocation, type StoryWork } from "../story-agents.ts"
 import type { MessageTrace, OmittedItem } from "../trace.ts"
-import { DreamInput, dreamDocument, dreamExecution } from "./dream.ts"
+import { DreamInput, dreamDocument, dreamOpening } from "./dream.ts"
 import { CapabilityError, CodeSandbox } from "./env.ts"
 import { compileLookup, lookupPlan, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
@@ -20,7 +21,7 @@ import { workFacts, type CompiledWork, type DocumentProjection, type PromptDocum
 import { compiledOf, recordDocument, RecordInput } from "./record.ts"
 import { productRole, theaterCall, TheaterInput } from "./theater.ts"
 
-/** The model the document is for: its hat (worn whatever the role's own is), and what of its connection shapes the document (its format and
+/** The model the document is for: its hat (worn whatever the work's own is), and what of its connection shapes the document (its format and
  *  prefill support). */
 export const OffstageWire = Schema.Struct({
   format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
@@ -72,11 +73,16 @@ const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<Compil
     const work = input.stage === "theater" ? "product" : input.stage
     const roles = yield* compilingRoles(input.roles)
     const role = input.stage === "theater" ? yield* productRole(input.input, roles) : undefined
-    const asked = input.stage === "dream" ? yield* dreamExecution(input.input) : input.input.execution
-    const { invocation } = yield* Effect.try({
-      try: () => storyInvocation(roles, work, model, { execution: asked, sandbox, role, hat: input.hat }),
-      catch: toRejected,
-    })
+    const prepared = (of: StoryWork, execution?: ExecutionMode) =>
+      Effect.try({
+        try: () => storyInvocation(roles, of, model, { execution, sandbox, role, hat: input.hat }).invocation,
+        catch: toRejected,
+      })
+    const opening = input.stage === "dream" ? yield* dreamOpening(input.input) : undefined
+    const own = yield* prepared(work, opening ? opening.execution : input.input.execution)
+    // a dream over more notes than one request can show opens on another work, with settings of its own
+    const first = opening?.first(own.execution === "agent") ?? work
+    const invocation = first === work ? own : yield* prepared(first)
     const { execution, capabilities } = invocation
     const codeMode = capabilities.has("sandbox")
     const on = (

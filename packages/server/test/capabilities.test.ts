@@ -73,6 +73,8 @@ test("a capability that needs no model answers on a host with no connection; one
     code: "no-model",
     message: (await polishMessage()) ?? "",
     capability: "polish",
+    agent: "builtin:narrator",
+    work: "polish",
   })
   // a streaming door says it in its stream
   const narrated = await post(handler, "narrate", { card: chat, input: { text: "Knock." } })
@@ -128,7 +130,7 @@ test("on the command line, --cadence names how the capability's calls come", asy
 /** NoModel's own words, as the no-model answer carries them. */
 const polishMessage = async () => {
   const { NoModel } = await import("@effect-tavern/provider/src/providers.ts")
-  return new NoModel().message
+  return new NoModel({ agent: "builtin:narrator", work: "polish" }).message
 }
 
 test("the same input through the SDK (in process and on a tavern), HTTP and the CLI gets the same answer", async () => {

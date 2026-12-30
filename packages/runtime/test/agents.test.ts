@@ -9,15 +9,18 @@ import {
   BUILTIN_AGENTS,
   CapabilityPack,
   cardAgents,
+  languageWorks,
   makeEvidenceLedger,
   openHandle,
   resolveAgents,
+  resolveWork,
   type AnswerCodec,
 } from "../src/agents/index.ts"
 import { NARRATE_AGENT } from "../src/context-engine/prompts.ts"
 import { requestDetailed } from "../src/request.ts"
 import { HatId } from "../src/ids.ts"
 import { revisionHash } from "../src/storage.ts"
+import { onWorks } from "../support/wearing.ts"
 
 const decode = Schema.decodeUnknownSync(AgentDefinition, { onExcessProperty: "error" })
 const delta = Schema.decodeUnknownSync(AgentDelta, { onExcessProperty: "error" })
@@ -39,43 +42,39 @@ it("round trips every contract without a registry and rejects an unbound pack or
   ])
     assert.throws(() => decode({ ...world.definition, works: { settle: { ...record, ...change } } }))
   assert.throws(() => delta({ externalMcp: [{ serverId: "ref" }] }))
-  assert.throws(() => delta({ works: {} }))
+  assert.throws(() => delta({ works: { narrate: { model: null } } }))
   assert.throws(() => openHandle(world).prepare("toString"))
 })
 
-it("follows only a model, with its source, and hashes only local settings", () => {
-  const own = delta({
-    model: { provider: "a", model: "b" },
-    hat: "cap",
-    effort: "max",
-    userAdditions: "A",
-  })
-  const roles = resolveAgents({ "builtin:narrator": own })
-  assert.equal(roles["builtin:narrator"].hat, "cap")
-  for (const id of ["builtin:worldkeeper", "builtin:author", "builtin:sweep"]) {
-    assert.deepEqual(roles[id].model, own.model)
-    assert.equal(roles[id].modelSource, "builtin:narrator")
-    assert.equal(roles[id].hat, undefined)
-    assert.equal(roles[id].effort, undefined)
-    assert.equal(roles[id].userAdditions, undefined)
-    assert.equal(roles[id].revision, revisionHash({}))
+it("a work has what is set on it and nothing else: no other work, role or default fills it in", () => {
+  const settings = { model: { provider: "a", model: "b" }, hat: "cap", effort: "max", userAdditions: "A" }
+  const roles = resolveAgents({ "builtin:narrator": delta({ works: { narrate: settings } }) })
+  assert.deepEqual(resolveWork(roles["builtin:narrator"], "narrate").settings, settings)
+  for (const { definition, revision } of Object.values(roles)) {
+    if (definition.id !== "builtin:narrator") assert.equal(revision, revisionHash({}))
+    for (const work of Object.keys(definition.works))
+      if (work !== "narrate") assert.deepEqual(resolveWork(roles[definition.id], work).settings, {}, work)
   }
-  const other = delta({ model: { provider: "a", model: "c" } })
-  const split = resolveAgents({ "builtin:narrator": own, "builtin:worldkeeper": other })
-  assert.equal(split["builtin:sweep"].modelSource, "builtin:worldkeeper")
-  assert.equal(split["builtin:sweep"].model, other.model)
-  assert.equal(split["builtin:author"].model, own.model)
-  assert.throws(() => resolveAgents({}, [{ ...narrator.definition, follows: "nowhere" }]), /Unknown role/)
-  assert.throws(
-    () => resolveAgents({}, [{ ...narrator.definition, follows: world.definition.id }, world.definition]),
-    /Cyclic/,
-  )
+  // a settings map is data, not an object to read names off
+  for (const work of ["toString", "cue ", "record"])
+    assert.throws(() => resolveWork(roles["builtin:narrator"], work), /Unknown work/)
+  // a role with an emptied work is the role that never set one
+  const emptied = delta({ works: { narrate: { userAdditions: "" }, polish: {} }, packs: {} })
+  const [bare] = Object.values(resolveAgents({ "builtin:narrator": emptied }))
+  assert.deepEqual([bare.delta, bare.revision], [{}, revisionHash({})])
 })
 
-it("uses the minimum effort on Sweep only when the role has no override", () => {
+it("a card's file with the retired role-level keys is refused by name", () => {
+  for (const retired of [{ follows: "builtin:worldkeeper" }, { model: { needs: [], prefers: [], cost: "economy" } }])
+    assert.throws(() => decode({ ...narrator.definition, ...retired }), new RegExp(Object.keys(retired)[0]))
+  for (const retired of [{ effort: "low" }, { hat: "cap" }, { userAdditions: "A" }])
+    assert.throws(() => delta(retired), new RegExp(Object.keys(retired)[0]))
+})
+
+it("uses the minimum effort on Sweep only where a work has none of its own", () => {
   const model = fake(() => ({ text: "" }), { format: "anthropic" })
-  const changed = resolveAgents({ "builtin:sweep": { effort: "high" } })["builtin:sweep"]
-  for (const task of Object.keys(sweep.definition.works)) {
+  const changed = resolveAgents({ "builtin:sweep": onWorks("builtin:sweep", { effort: "high" }) })["builtin:sweep"]
+  for (const task of languageWorks(sweep.definition)) {
     assert.equal(openHandle(sweep).prepare(task, { model }).effort, "off")
     assert.equal(openHandle(changed).prepare(task, { model }).effort, "high")
   }
@@ -94,16 +93,14 @@ it("a renamed work and a card companion use the same preparation and cannot gain
   const other = decode({
     ...author.definition,
     id: "helper",
-    follows: "arbiter",
     knowledge: [],
     capabilities: author.definition.capabilities.map((p) => ({ ...p, enabled: "optional" })),
     works: { product: { ...world.definition.works.product, packs: ["workshop", "external"] } },
   })
   const companions = cardAgents("game", [arbiter, other])
-  assert.equal(companions[1].follows, "card:game:arbiter")
   const grants = delta({ externalMcp: [{ serverId: "ref", tools: ["peek"] }] })
   const all = resolveAgents({ "card:game:helper": grants }, [...BUILTIN_AGENTS, ...companions])
-  const builtIn = openHandle(resolveAgents({}, [{ ...arbiter, follows: undefined }]).arbiter).prepare("product")
+  const builtIn = openHandle(resolveAgents({}, [arbiter]).arbiter).prepare("product")
   const card = openHandle(all["card:game:arbiter"]).prepare("product")
   assert.deepEqual(card.contract, builtIn.contract)
   assert.deepEqual(card.capabilities, builtIn.capabilities)
@@ -113,7 +110,10 @@ it("a renamed work and a card companion use the same preparation and cannot gain
   assert.equal(openHandle(helper).prepare("product").capabilities.size, 0)
   assert.throws(() => cardAgents("game", [world.definition]))
   assert.throws(() => cardAgents("game", [arbiter, arbiter]))
-  assert.deepEqual(world.definition.works.product, sweep.definition.works.product)
+  const { demands: _, ...keeper } = world.definition.works.product
+  const { demands, ...swept } = sweep.definition.works.product
+  assert.deepEqual(keeper, swept, "one contract, each role's own asks of its model")
+  assert.equal(demands?.cost, "economy")
 })
 
 it.prop(
@@ -178,7 +178,9 @@ it("keeps compatible Hat text, reports incompatible parts and preserves prompt p
   const direct = openHandle(narrator).prepare("narrate", { hat })
   assert.equal(direct.hat, hat)
   assert.equal(direct.execution, "direct")
-  const custom = resolveAgents({ "builtin:narrator": { packs: { narrate: true }, userAdditions: "extra" } })
+  const custom = resolveAgents({
+    "builtin:narrator": { packs: { narrate: true }, works: { narrate: { userAdditions: "extra" } } },
+  })
   const loop = openHandle(custom["builtin:narrator"]).prepare("narrate", { hat })
   assert.equal(loop.execution, "agent")
   assert.equal(loop.hat?.deliver, undefined)

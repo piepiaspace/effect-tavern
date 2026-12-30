@@ -1,4 +1,4 @@
-import { agentIdOf, loopRefusal, roleForWork, storyForm, type ResolvedAgents } from "../story-agents.ts"
+import { agentIdOf, loopRefusal, roleForWork, storyForm, type ResolvedAgents, type StoryWork } from "../story-agents.ts"
 // A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
 // the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
@@ -21,12 +21,15 @@ import {
   type PlanInput,
 } from "../plan.ts"
 import { Rejected } from "../rejected.ts"
-import type { Phase } from "../session.ts"
 import type { KnotId } from "../storybook.ts"
 import type { Theater } from "../theater.ts"
 import type { Scene } from "./scene.ts"
 import type { ModelServices } from "./calls.ts"
+import type { Routes } from "./routes.ts"
 import type { StoryLog } from "./story.ts"
+
+/** The work a stage's calls do. A theater with a role of its own is that role's product (`productForms`). */
+const workOfStage = (stage: ExecutableStage): StoryWork => (stage === "theater" ? "product" : stage)
 
 /** Freeze the work's actual protocol separately from the five policy layers. */
 export const storyExecution = ({
@@ -34,22 +37,21 @@ export const storyExecution = ({
   sandbox,
   agents,
 }: {
-  /** Whether a stage's model takes tools; asked only of a stage that would use them. */
-  readonly tools: (stage: ExecutableStage) => boolean
+  /** Whether a work's model takes tools; asked only of a work that would use them. */
+  readonly tools: (work: StoryWork) => boolean
   readonly sandbox: boolean
   readonly agents?: ResolvedAgents
 }): StageExecution =>
   Object.fromEntries(
     EXECUTABLE_STAGES.map((stage) => {
-      const work = stage === "theater" ? "product" : stage
-      return [stage, storyForm(work, roleForWork(work, agents), { sandbox, tools: () => tools(stage) })]
+      const work = workOfStage(stage)
+      return [stage, storyForm(work, roleForWork(work, agents), { sandbox, tools: () => tools(work) })]
     }),
   )
 
-/** In-process hosts without cached connection metadata only need to inspect models that might use tools.
- * A missing binding is reported on the actual call, never while reading a plan. */
+/** An in-process host's forms, read off its models. A state with nothing in it asks no record model. */
 export const executionOf = (
-  model: ModelServices["model"],
+  routes: Routes,
   sandbox: boolean,
   agents: ResolvedAgents,
   hasState: boolean,
@@ -57,37 +59,22 @@ export const executionOf = (
   storyExecution({
     sandbox,
     agents,
-    tools: (stage) => {
-      return (stage === "record" && !hasState) || stageTakesTools(model, stage)
-    },
+    tools: (work) => (work === "record" && !hasState) || routes.takesTools(work),
   })
-
-const stageTakesTools = (model: ModelServices["model"], stage: ExecutableStage) => {
-  const slot = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
-  return takesTools(model, slot, stage === "theater" ? "product" : stage)
-}
 
 /** The form each theater with a role of its own runs in: that role's, on that role's model. */
 const productForms = (
   theaters: readonly Theater[],
-  { model, agents, cardId }: Pick<ModelServices, "model" | "agents" | "cardId">,
+  routes: Routes,
+  { agents, cardId }: Pick<ModelServices, "agents" | "cardId">,
 ): FrozenPlan["products"] => {
   const forms = theaters.flatMap((t) => {
     if (t.agentRef === undefined) return []
     const id = agentIdOf(t.agentRef, cardId)
-    const tools = () => takesTools(model, "record", "product", id)
+    const tools = () => routes.takesTools("product", id)
     return [[t.id, storyForm("product", roleForWork("product", agents?.(), id), { tools })] as const]
   })
   return forms.length ? Object.fromEntries(forms) : undefined
-}
-
-/** Whether the work's model can loop. A missing model is reported on the actual call, if the work ever makes one. */
-const takesTools = (model: ModelServices["model"], phase: Phase, work: string, agentRef?: string): boolean => {
-  try {
-    return model(phase, undefined, work, agentRef).tools !== false
-  } catch {
-    return true
-  }
 }
 
 const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
@@ -112,11 +99,13 @@ export const plansFor = (
     readonly card: () => Card
     readonly freeze: (plan: ExecutionPlan) => ExecutionPlan
     readonly execution: () => StageExecution
-    readonly models: Pick<ModelServices, "model" | "agents" | "cardId">
+    readonly models: Pick<ModelServices, "agents" | "cardId">
+    readonly routes: Routes
   },
 ) => {
+  const { routes, models } = runtime
   const withProducts = (stages: ExecutionPlan["stages"]): ExecutionPlan["stages"] => {
-    const products = stages.theater === "off" ? undefined : productForms(scene.theaters, runtime.models)
+    const products = stages.theater === "off" ? undefined : productForms(scene.theaters, routes, models)
     return products ? { ...stages, products } : stages
   }
   const freeze = (plan: ExecutionPlan) => runtime.freeze({ ...plan, stages: withProducts(plan.stages) })
@@ -149,9 +138,8 @@ export const plansFor = (
    *  the run's lookup, of a plan that narrates; a plan itself never fails for it, and a turn that writes no prose of its
    *  own goes through (narration.ts). */
   const unwritable = (stages: ExecutionPlan["stages"]): Rejected | undefined => {
-    const { model, agents } = runtime.models
-    if (stages.narrate !== "agent" || takesTools(model, "narrate", "narrate")) return undefined
-    return loopRefusal(roleForWork("narrate", agents?.()), "narrate")
+    if (stages.narrate !== "agent" || routes.takesTools("narrate")) return undefined
+    return loopRefusal(roleForWork("narrate", models.agents?.()), "narrate")
   }
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
    *  run again): its command's stages over the knots active there and the layers as they are now, so
@@ -182,13 +170,13 @@ export const plansFor = (
    *  and a loop whose model has lost its tool calls since is asked for in one request (its prose is refused instead: `unwritable`).
    *  Nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
   const standing = (frozen: ExecutionPlan["stages"]): ExecutionPlan["stages"] => {
-    const { model, cardId } = runtime.models
     const stages = { ...closedBy({ stages: frozen, from: FROZEN }, layers().story).stages }
     for (const stage of EXECUTABLE_STAGES)
-      if (stage !== "narrate" && stages[stage] === "agent" && !stageTakesTools(model, stage)) stages[stage] = "direct"
+      if (stage !== "narrate" && stages[stage] === "agent" && !routes.takesTools(workOfStage(stage)))
+        stages[stage] = "direct"
     const products = Object.entries(stages.products ?? {}).map(([id, form]) => {
       const ref = scene.theaters.find((t) => t.id === id)?.agentRef
-      const loops = form === "agent" && takesTools(model, "record", "product", ref && agentIdOf(ref, cardId))
+      const loops = form === "agent" && routes.takesTools("product", ref && agentIdOf(ref, models.cardId))
       return [id, loops ? "agent" : "direct"] as const
     })
     return products.length ? { ...stages, products: Object.fromEntries(products) } : stages

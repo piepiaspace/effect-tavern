@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { freshTurns, oldestTurns, planDream } from "../context-engine/dream.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
-import { dreamForm, dreamStageDocument } from "../context-engine/post-turn.ts"
+import { dreamForm, dreamStageDocument, dreamWorks } from "../context-engine/post-turn.ts"
 import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import type { Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
@@ -121,8 +121,13 @@ const compileDream = (input: DreamInput) =>
     return { deps, slice, scope }
   })
 
-/** The form a caller's notes leave the dream, for a compiler that must know it before the role is prepared. */
-export const dreamExecution = (input: DreamInput) => Effect.map(compileDream(input), ({ scope }) => scope.execution)
+/** What a compiler must know before a work is prepared: the form the caller's notes leave the dream, and the work its
+ *  first request is once the dream is known to loop or not (post-turn.ts `dreamWorks`). */
+export const dreamOpening = (input: DreamInput) =>
+  Effect.map(compileDream(input), ({ deps, scope }) => ({
+    execution: scope.execution,
+    first: (loops: boolean) => dreamWorks(loops, () => dreamForm(deps, { notes: scope.notes }) === "direct")[0],
+  }))
 
 /** The first document the dream sends for a caller's JSON. */
 export const dreamDocument = (input: DreamInput, codeMode: boolean) =>

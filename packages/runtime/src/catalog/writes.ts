@@ -6,25 +6,18 @@
 // own, a card passes the shelf's gate); then the host lands it, the receipt and both values in its blob store in one
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
 // backwards, merged over subsequent independent edits. Browser-safe.
-import { Clock, Effect, Option, Schema, Struct } from "effect"
-import { mask } from "@effect-tavern/provider/src/fault.ts"
-import { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { normalize, plan as planUrl, type Format } from "@effect-tavern/provider/src/url.ts"
-import { validateCard } from "../author.ts"
-import { CapabilityError, capabilityOf, CodeSandbox, type OpPath } from "../capabilities/env.ts"
-import { Hat, hatToolProblem } from "../fragment.ts"
+import { Clock, Effect, Schema } from "effect"
+import type { Format } from "@effect-tavern/provider/src/url.ts"
+import { CapabilityError, capabilityOf, type OpPath } from "../capabilities/env.ts"
 import { ObjectId, StoryId } from "../ids.ts"
-import { decodeStoredLayer } from "../layer.ts"
-import { Name } from "../names.ts"
-import { AgentDelta } from "../agents/definition.ts"
-import { sameValue } from "../same.ts"
+import type { AgentDelta } from "../agents/definition.ts"
 import { normalizedAsset } from "../storage.ts"
-import { threeWayMerge } from "./merge.ts"
+import { checkTarget } from "./check-target.ts"
+import { diffTarget, mergeTarget } from "./merge.ts"
 import type { OpContext } from "./op.ts"
 import { Surface } from "./op.ts"
 import {
   assertNoCredentialOverlap,
-  diffValues,
   JsonPointer,
   putAll,
   snapshotHash,
@@ -54,11 +47,15 @@ export interface TargetWrite {
   readonly mark:
     | { readonly issue: MutationReceipt; readonly before: Schema.Json }
     | { readonly undo: readonly MutationReceipt[]; readonly at: number }
+    /** Nothing changes: the target is only held to `expect` with the others written beside it. */
+    | { readonly hold: true }
 }
 
 /** The host refused a write because the target no longer stands where it was read (`revision`: where it stands now;
  *  none: it is gone), or because its own gate refused the value (`problem`). Nothing was written. */
 export class TargetRefused extends Schema.TaggedError<TargetRefused>()("tavern/TargetRefused", {
+  /** Which of the writes made together it was; none: the one there was. */
+  target: Schema.optionalKey(TargetRef),
   revision: Schema.optionalKey(ObjectId),
   problem: Schema.optionalKey(Schema.String),
 }) {}
@@ -114,6 +111,8 @@ export interface WritePorts {
     readonly read: (target: TargetRef) => Effect.Effect<TargetState | undefined>
     readonly list: (kind: ListedKind) => Effect.Effect<readonly (TargetState & { readonly id: string })[]>
     readonly write: (write: TargetWrite) => Effect.Effect<void, TargetRefused>
+    /** Settings written in one transaction, all of them or none. A card is the shelf's to write, never among them. */
+    readonly writeAll: (writes: readonly TargetWrite[]) => Effect.Effect<void, TargetRefused>
   }
   /** A value kept in the blob store, by its hash (a receipt's before and after, a draft's card). */
   readonly blob: (hash: ObjectId) => Effect.Effect<Schema.Json | undefined>
@@ -171,133 +170,6 @@ export const readTarget = (op: OpPath, ports: WritePorts, target: TargetRef) =>
   Effect.flatMap(ports.targets.read(target), (state) =>
     state ? Effect.succeed(state) : Effect.fail(fail(op, "rejected", `no ${nameOf(target)}`)),
   )
-
-// ── Faces ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-const HIDDEN = ["endpoints", "secret", "headers", "proxy"] as const
-const FORMATS = ["anthropic", "openai-compatible", "gemini"] as const satisfies readonly Format[]
-/** A provider as the catalog sees and writes it: connection settings (endpoints, secret, headers, proxy) are absent. */
-export const ProviderFace = Provider.mapFields(Struct.omit(HIDDEN))
-type StoredProvider = typeof Provider.Encoded
-export const providerFace = (p: StoredProvider): Schema.Json => normalizedAsset("provider", p)
-const endpointFact = (format: Format, ep: { readonly url: string; readonly exactPrefix?: boolean }): Schema.Json => {
-  const base = { url: mask(ep.url), ...(ep.exactPrefix ? { exactPrefix: true } : {}) }
-  try {
-    const planned = planUrl(format, normalize(format, ep.url, ep.exactPrefix ? "exact-prefix" : "infer"))
-    return { ...base, request: mask(planned.generate), models: mask(planned.models) }
-  } catch (e) {
-    return { ...base, error: mask(e instanceof Error ? e.message : String(e)) }
-  }
-}
-/** Read-only connection facts for a provider: never exposes keys, header values, or proxy URLs. */
-export const providerFacts = (p: StoredProvider): { readonly [k: string]: Schema.Json } => ({
-  hasKey: p.secret !== undefined,
-  headerNames: Object.keys(p.headers ?? {}),
-  proxy: p.proxy === undefined ? "install" : p.proxy === false ? "none" : p.proxy === "system" ? "system" : "own",
-  defaultFormat: p.defaultFormat,
-  endpoints: Object.fromEntries(
-    FORMATS.flatMap((f) => (p.endpoints[f] ? [[f, endpointFact(f, p.endpoints[f])] as const] : [])),
-  ),
-  modelFormats: Object.fromEntries(p.models.map((m) => [m.id, m.format ?? p.defaultFormat])),
-})
-/** A face written back over the stored provider: what it leaves out stays as stored. */
-export const mergeProviderFace = (stored: StoredProvider, face: Schema.Json): StoredProvider => {
-  const kept = Object.fromEntries(HIDDEN.filter((k) => stored[k] !== undefined).map((k) => [k, stored[k]]))
-  return { ...(face as object), ...kept } as unknown as StoredProvider
-}
-
-// ── The check of a value as its kind ────────────────────────────────────────────────────────────────────────────────
-
-const decodeWith =
-  <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown> & Schema.ConstraintEncoder<unknown>>(
-    schema: S,
-  ) =>
-  (value: Schema.Json): Schema.Json =>
-    Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(value)) as Schema.Json
-const decodeAgent = decodeWith(AgentDelta)
-const decodeHat = decodeWith(Hat)
-const decodeProvider = decodeWith(ProviderFace)
-const decodePersona = decodeWith(Schema.Struct({ id: Schema.String, name: Name, text: Schema.String }))
-
-/** `value` checked as a `target` of its kind and given back as it is to be stored (decoded and encoded again, so what
- *  is hashed is what is written): its id its own, its references standing (a role's settings all things its role and the
- *  library have, the ones only the player may change left as they were; a provider's models still holding agents' pairs; a hat's name no other hat's), a card
- *  through the shelf's gate. The reasons it fails, each a line. */
-export const checkTarget = (ports: WritePorts, target: TargetRef, value: Schema.Json) =>
-  Effect.gen(function* () {
-    const problems: string[] = []
-    const decoded = (f: (v: Schema.Json) => Schema.Json): Schema.Json | undefined => {
-      try {
-        return f(value)
-      } catch (e) {
-        problems.push(e instanceof Error ? e.message : String(e))
-        return undefined
-      }
-    }
-    const idOwn = (v: Schema.Json | undefined) => {
-      const id = (v as { id?: unknown } | undefined)?.id
-      if (v !== undefined && id !== target.id) problems.push(`its id is ${String(id)}, not ${target.id}`)
-    }
-    switch (target.kind) {
-      case "agent": {
-        const v = decoded(decodeAgent)
-        if (!v) break
-        // Compare the resulting values even for root replacements, nested pointers and undo.
-        const prior = (yield* ports.targets.read(target))?.value as AgentDelta | undefined
-        const next = v as AgentDelta
-        if (!sameValue(prior?.externalMcp, next.externalMcp)) problems.push("only the player may change externalMcp")
-        problems.push(...(yield* ports.roleProblems(target.id, next)))
-        return { value: v, problems }
-      }
-      case "hat": {
-        const v = decoded(decodeHat)
-        idOwn(v)
-        if (!v) break
-        const hat = v as unknown as typeof Hat.Type
-        const tool = hatToolProblem(hat)
-        if (tool) problems.push(tool)
-        const others = yield* ports.targets.list("hat")
-        const name = hat.name.trim()
-        if (name && others.some((o) => o.id !== target.id && (o.value as { name?: string }).name?.trim() === name))
-          problems.push(`another hat is named ${hat.name}`)
-        return { value: v, problems }
-      }
-      case "provider": {
-        const v = decoded(decodeProvider)
-        idOwn(v)
-        if (!v) break
-        const next = v as unknown as typeof ProviderFace.Type
-        const listed = new Set(next.models.map((m) => m.id))
-        for (const { id, value } of yield* ports.targets.list("agent")) {
-          const pair = (value as AgentDelta).model
-          if (pair?.provider === target.id && !listed.has(pair.model))
-            problems.push(`agent ${id} runs on ${pair.model}: change the agent before taking the model off`)
-        }
-        return { value: v, problems }
-      }
-      case "pack": {
-        const v = decoded((x) => decodeStoredLayer(x) as unknown as Schema.Json)
-        idOwn(v)
-        return { value: v, problems }
-      }
-      case "persona": {
-        const v = decoded(decodePersona)
-        idOwn(v)
-        return { value: v, problems }
-      }
-      case "card": {
-        const sandbox = yield* Effect.serviceOption(CodeSandbox)
-        const { card, diagnostics } = validateCard(
-          value,
-          Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined,
-        )
-        for (const d of diagnostics.filter((d) => d.level === "error")) problems.push(`${d.path}: ${d.message}`)
-        idOwn(card as unknown as Schema.Json | undefined)
-        return { value: card as unknown as Schema.Json | undefined, problems }
-      }
-    }
-    return { problems }
-  })
 
 // ── A write ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -362,44 +234,38 @@ const refusedAs = (op: OpPath, target: TargetRef) => (e: TargetRefused) =>
     : fail(
         op,
         "conflict",
-        `${nameOf(target)} changed meanwhile${e.revision ? ` (it stands at ${e.revision})` : " (it is gone)"}; read it again`,
+        `${nameOf(e.target ?? target)} changed meanwhile${e.revision ? ` (it stands at ${e.revision})` : " (it is gone)"}; read it again`,
       )
 
-/** A planned write landed: the revision it names still the target's, each change finding what it says it finds, the
- *  credential guard, the kind's check, then the host's one transaction with the receipt. The receipt, what changed, and
- *  the revision the target stands at now. */
-export const applyWrite = (
+/** The credential guard over a target's whole new value. A role has no field for a credential and the player's own words
+ *  are theirs to keep, so what they set on one is not searched for the look of a key. */
+const guarded = (op: OpPath, ctx: OpContext, target: TargetRef, value: Schema.Json, current: Schema.Json) =>
+  ctx.player && target.kind === "agent"
+    ? Effect.void
+    : assertNoCredentialOverlap(op, value, current, target.kind === "provider")
+
+/** A target's next value decided, not landed: the revision it was decided on still the target's, the credential guard,
+ *  the kind's check, and the receipt it would leave. No receipt: it changes nothing. */
+const decided = (
   op: OpPath,
   ctx: OpContext,
-  write: PlannedWrite,
-  opening?: CardDraft,
-): Effect.Effect<{ receipt: MutationReceipt; changes: Change[]; revision: ObjectId }, CapabilityError> =>
+  ports: WritePorts,
+  { target, revision, summary }: Pick<PlannedWrite, "target" | "revision" | "summary">,
+  next: (current: Schema.Json) => Effect.Effect<Schema.Json, CapabilityError>,
+) =>
   Effect.gen(function* () {
-    const ports = yield* writePorts(op, ctx)
-    const { target, revision, changes, summary } = write
     yield* assertNoCredentialOverlap(op, summary, undefined)
     const { value: current } = yield* readTarget(op, ports, target)
     const now = snapshotHash(current)
     if (now !== revision)
       return yield* fail(op, "conflict", `${nameOf(target)} stands at ${now}, not ${revision}: read it again`)
-    const after = yield* applied(op, current, changes)
-    const moved = changes.flatMap((c) => {
-      const found = valueAt(current, c.path)
-      const at = c.path || "the whole value"
-      if (found === undefined) return c.from === undefined ? [] : [`${at} holds nothing: leave its from out`]
-      if (c.from !== undefined && snapshotHash(found) === snapshotHash(c.from)) return []
-      return [
-        `${at} holds ${JSON.stringify(found)}${c.from === undefined ? "" : ", not what its from says"}: give that as its from`,
-      ]
-    })
-    if (moved.length) return yield* fail(op, "rejected", moved.join("; "))
-    yield* assertNoCredentialOverlap(op, after, current, target.kind === "provider")
-    const checked = yield* checkTarget(ports, target, after)
+    const after = yield* next(current)
+    yield* guarded(op, ctx, target, after, current)
+    const checked = yield* checkTarget(ports, target, after, ctx.player)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(op, "rejected", checked.problems.join("; "))
     const value = normalizedAsset(target.kind, checked.value)
     const afterHash = snapshotHash(value)
-    if (!opening && afterHash === now) return yield* fail(op, "rejected", "the write changes nothing")
     const receipt: MutationReceipt = {
       id: newId("r-"),
       op,
@@ -413,10 +279,86 @@ export const applyWrite = (
       ...(ctx.callId !== undefined && { callId: ctx.callId }),
       createdAt: yield* Clock.currentTimeMillis,
     }
+    return { target, current, value, receipt, unchanged: afterHash === now }
+  })
+
+/** A planned write landed: each change finding what it says it finds, the write decided, then the host's one transaction
+ *  with the receipt. The receipt, what changed, and the revision the target stands at now. */
+export const applyWrite = (
+  op: OpPath,
+  ctx: OpContext,
+  write: PlannedWrite,
+  opening?: CardDraft,
+): Effect.Effect<{ receipt: MutationReceipt; changes: Change[]; revision: ObjectId }, CapabilityError> =>
+  Effect.gen(function* () {
+    const ports = yield* writePorts(op, ctx)
+    const { target, changes } = write
+    const { current, value, receipt, unchanged } = yield* decided(op, ctx, ports, write, (current) =>
+      Effect.gen(function* () {
+        const after = yield* applied(op, current, changes)
+        const moved = changes.flatMap((c) => {
+          const found = valueAt(current, c.path)
+          const at = c.path || "the whole value"
+          if (found === undefined) return c.from === undefined ? [] : [`${at} holds nothing: leave its from out`]
+          if (c.from !== undefined && snapshotHash(found) === snapshotHash(c.from)) return []
+          return [
+            `${at} holds ${JSON.stringify(found)}${c.from === undefined ? "" : ", not what its from says"}: give that as its from`,
+          ]
+        })
+        return moved.length ? yield* fail(op, "rejected", moved.join("; ")) : after
+      }),
+    )
+    if (!opening && unchanged) return yield* fail(op, "rejected", "the write changes nothing")
     yield* ports.targets
-      .write({ target, expect: now, value, ...(opening && { opening }), mark: { issue: receipt, before: current } })
+      .write({
+        target,
+        expect: receipt.beforeHash,
+        value,
+        ...(opening && { opening }),
+        mark: { issue: receipt, before: current },
+      })
       .pipe(Effect.mapError(refusedAs(op, target)))
-    return { receipt, changes: diffValues(current, value), revision: afterHash }
+    return { receipt, changes: diffTarget(target.kind, current, value), revision: receipt.afterHash }
+  })
+
+/** A setting's next value whole, as a form or a command line hands it in. */
+export interface WholeWrite extends Pick<PlannedWrite, "target" | "summary"> {
+  /** The revision it was decided on; none: whatever stands now. */
+  readonly revision?: ObjectId | undefined
+  readonly value: Schema.Json
+}
+
+/** Settings written whole, together: every one of them checked and held to its revision, then all of them in one
+ *  transaction or none, each under a receipt of its own. One already as asked is held with the rest and leaves no
+ *  receipt. */
+export const applyWhole = (
+  op: OpPath,
+  ctx: OpContext,
+  writes: readonly WholeWrite[],
+): Effect.Effect<readonly MutationReceipt[], CapabilityError> =>
+  Effect.gen(function* () {
+    const ports = yield* writePorts(op, ctx)
+    const named = new Set(writes.map(({ target }) => nameOf(target)))
+    if (named.size !== writes.length) return yield* fail(op, "rejected", "name each setting once")
+    const made = yield* Effect.forEach(writes, ({ target, revision, summary, value }) =>
+      Effect.gen(function* () {
+        const at = revision ?? snapshotHash((yield* readTarget(op, ports, target)).value)
+        return yield* decided(op, ctx, ports, { target, revision: at, summary }, () => Effect.succeed(value))
+      }),
+    )
+    const changed = made.filter((w) => !w.unchanged)
+    if (!changed.length) return []
+    yield* ports.targets
+      .writeAll(
+        made.map(({ target, current, value, receipt, unchanged }) => ({
+          target,
+          expect: receipt.beforeHash,
+          value,
+          mark: unchanged ? { hold: true } : { issue: receipt, before: current },
+        })),
+      )
+      .pipe(Effect.mapError(refusedAs(op, writes[0].target)))
+    return changed.map((w) => w.receipt)
   })
 
 /** A receipt as a client draws it: what it changed (off the two values it keeps) and whether it can be undone now. */
@@ -427,7 +369,11 @@ export const receiptView = (ports: WritePorts, receipt: MutationReceipt): Effect
       ports.blob(receipt.afterHash),
       ports.targets.read({ kind: receipt.targetKind, id: receipt.targetId }),
     ])
-    return { receipt, changes: diffValues(before, after), standing: undoStanding(receipt, state?.value, before, after) }
+    return {
+      receipt,
+      changes: diffTarget(receipt.targetKind, before, after),
+      standing: undoStanding(receipt, state?.value, before, after),
+    }
   })
 
 /** Whether `ctx` is the writer that left `made`: the same conversation, or outside any the same surface. */
@@ -471,15 +417,15 @@ export const undoReceipt = (
     const before = yield* ports.blob(undo.at(-1)!.beforeHash),
       after = yield* ports.blob(receipt.afterHash)
     if (before === undefined || after === undefined) return yield* fail(op, "unavailable", "missing receipt values")
-    const merged = threeWayMerge(after, state.value, before)
+    const merged = mergeTarget(target.kind, after, state.value, before)
     if (!merged.ok)
       return yield* fail(
         op,
         "conflict",
         `${nameOf(target)} has changed since this write: ${merged.conflicts.map((c) => c.path).join(", ")}`,
       )
-    yield* assertNoCredentialOverlap(op, merged.value, state.value, target.kind === "provider")
-    const checked = yield* checkTarget(ports, target, merged.value)
+    yield* guarded(op, ctx, target, merged.value, state.value)
+    const checked = yield* checkTarget(ports, target, merged.value, ctx.player)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(
         op,
@@ -495,5 +441,9 @@ export const undoReceipt = (
         mark: { undo, at },
       })
       .pipe(Effect.mapError(refusedAs(op, target)))
-    return { receipt: { ...receipt, undoneAt: at }, changes: diffValues(before, after), standing: "undone" as const }
+    return {
+      receipt: { ...receipt, undoneAt: at },
+      changes: diffTarget(target.kind, before, after),
+      standing: "undone" as const,
+    }
   })

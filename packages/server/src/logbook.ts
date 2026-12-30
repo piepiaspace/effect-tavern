@@ -479,7 +479,7 @@ export const openLogbook = (
         if ("failed" in fact) return sayBlock([w.host.didNotStart], () => explain(fact.failed, lang), true)
         speaking = true
         if (!guest) {
-          const t = troubleOf({ code: "no-model", message: "" }, lang)
+          const t = troubleOf({ code: "no-model", message: "", agent: "builtin:narrator", work: "narrate" }, lang)
           say(banner({ ...fact, data: tilde(fact.data) }, t, cells(screen), lang).concat(""))
         }
         say(held.splice(0))

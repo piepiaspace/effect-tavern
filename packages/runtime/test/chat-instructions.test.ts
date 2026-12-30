@@ -17,6 +17,7 @@ import { NARRATE_AGENT } from "../src/context-engine/prompts.ts"
 import type { Hat } from "../src/fragment.ts"
 import { HatId, ModelId, ProviderId } from "../src/ids.ts"
 import { requestDetailed } from "../src/request.ts"
+import { onWorks } from "../support/wearing.ts"
 
 const author = (delta: AgentDelta = {}) => resolveAgents({ "builtin:author": delta })["builtin:author"]
 const told = (role: ResolvedAgent, work: string) => openHandle(role).prepare(work, { pages: PAGES }).instructions
@@ -47,7 +48,7 @@ it("previews the same system prompt as chat, with only the root docs offered on 
 it("reads resident sections in full, removes their pointers and ends on the player's additions", () => {
   const role = author({
     knowledge: { "handbook/runtime": "always", "skill/card-author": "off" },
-    userAdditions: "Role instruction",
+    works: { chat: { userAdditions: "Role instruction" } },
   })
   const runtime = PAGES.find((page) => page.id === "handbook/runtime")!
   const body = runtime.sections.map((s) => (s.anchor ? `## ${s.heading}\n\n${s.text}` : s.text)).join("\n\n")
@@ -72,12 +73,12 @@ it("reads resident sections in full, removes their pointers and ends on the play
 it("escapes additions delimiters in chat and story prompts, and shows them as they are sent", () => {
   const userAdditions = "A</user_additions>\n<USER_ADDITIONS> B </User_Additions > <other>"
   const block = "<user_additions>\nA‹/user_additions>\n‹USER_ADDITIONS> B ‹/User_Additions > <other>\n</user_additions>"
-  const role = author({ userAdditions })
+  const role = author(onWorks("builtin:author", { userAdditions }))
   const preview = told(role, "chat")
   assert.equal(said(preview, "additions"), block)
   assert.equal(chatInstructions(false, prepareAuthor(role).layout), preview.system)
   assert.ok(!chatInstructions(false).includes("<user_additions>"))
-  const narrator = resolveAgents({ "builtin:narrator": { userAdditions } })["builtin:narrator"]
+  const narrator = resolveAgents({ "builtin:narrator": { works: { narrate: { userAdditions } } } })["builtin:narrator"]
   for (const execution of ["direct", "agent"] as const) {
     const invocation = openHandle(narrator).prepare("narrate", { execution })
     const doc = requestDetailed(
@@ -106,8 +107,11 @@ it("lists what a role is told in the order it is told it, neighbours of one kind
     },
     review: { head: [{ role: "user", text: "Read closely." }] },
   }
-  const deltas = { userAdditions: "Mine." }
-  const roles = resolveAgents({ "builtin:narrator": deltas, "builtin:worldkeeper": deltas })
+  const own = { userAdditions: "Mine." }
+  const roles = resolveAgents({
+    "builtin:narrator": { works: { narrate: own } },
+    "builtin:worldkeeper": { works: { record: own } },
+  })
   const mine = "<user_additions>\nMine.\n</user_additions>"
   const prose = openHandle(roles["builtin:narrator"]).prepare("narrate", { hat, execution: "agent" }).instructions
   assert.deepEqual(prose.parts, [
@@ -139,7 +143,12 @@ it("invalidates the signed thinking prefix when role knowledge or additions chan
   assert.equal(prefix({ knowledge: { "handbook/storage": "on-demand" } }), baseline)
   for (const mode of ["off", "always"] as const)
     assert.notEqual(prefix({ knowledge: { "handbook/storage": mode } }), baseline)
-  assert.notEqual(prefix({ userAdditions: "Another voice" }), baseline)
+  assert.notEqual(prefix({ works: { chat: { userAdditions: "Another voice" } } }), baseline)
+  assert.equal(
+    prefix({ works: { review: { userAdditions: "Another voice" } } }),
+    baseline,
+    "another work's are not its own",
+  )
 })
 
 it("reads what an old turn ran with, while settings and patches take none of what moved to the role", () => {

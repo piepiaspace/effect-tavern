@@ -95,7 +95,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       models: [{ id: ModelId.make("claude-test") }],
     })
     const model = { provider: ProviderId.make("anthropic-nosecret"), model: ModelId.make("claude-test") }
-    lib.agents.set("builtin:narrator", { model })
+    lib.agents.set("builtin:narrator", { works: { narrate: { model } } })
 
     const hatRes = await postPreview({
       facet: "card",
@@ -121,7 +121,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       name: "Saved Hat",
       narrate: { tail: [{ role: "user", text: "SAVED-HAT-TAIL" }] },
     })
-    lib.agents.set("builtin:narrator", { model, hat: HatId.make("saved-hat") })
+    lib.agents.set("builtin:narrator", { works: { narrate: { model, hat: HatId.make("saved-hat") } } })
     lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。" })
     lib.packs.put({
       id: "tone-pack",
@@ -153,7 +153,9 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(JSON.stringify(forcedNoHat.messages).includes("SAVED-HAT-TAIL"), false)
 
     // Stale model route still returns 200 with connection_unavailable diagnostic
-    data.agents.write("builtin:narrator", { model: { ...model, model: ModelId.make("removed") } })
+    data.agents.write("builtin:narrator", {
+      works: { narrate: { model: { ...model, model: ModelId.make("removed") } } },
+    })
     const stale = (await (await postPreview({ facet: "card", cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
     assert.ok(stale.diagnostics.some((d) => d.code === "connection_unavailable" && d.message.includes("removed")))
 
@@ -201,7 +203,7 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
     name: "Story Hat",
     narrate: { tail: [{ role: "user", text: "HAT-V1" }] },
   })
-  lib.agents.set("builtin:narrator", { hat: HatId.make("story-hat") })
+  lib.agents.set("builtin:narrator", { works: { narrate: { hat: HatId.make("story-hat") } } })
   const storyId = lib.stories.create(chat.id)
   await withServer(lib, async (base) => {
     const act = async (body: unknown) => {
@@ -298,7 +300,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
   })
   const envLib = library({ data })
   data.agents.write("builtin:narrator", {
-    model: { provider: ProviderId.make("missing"), model: ModelId.make("missing") },
+    works: { narrate: { model: { provider: ProviderId.make("missing"), model: ModelId.make("missing") } } },
   })
   const stale = envLib.preview({ facet: "hat" })
   assert.equal(stale.connection.routingSource, "none")
@@ -336,7 +338,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
     models: [{ id: ModelId.make("plain-chat"), capabilities: { tools: false, prefill: true } }],
   })
   lib.agents.set("builtin:narrator", {
-    model: { provider: ProviderId.make("no-tools"), model: ModelId.make("plain-chat") },
+    works: { narrate: { model: { provider: ProviderId.make("no-tools"), model: ModelId.make("plain-chat") } } },
   })
   await withServer(lib, async (base) => {
     const wrapHat = {

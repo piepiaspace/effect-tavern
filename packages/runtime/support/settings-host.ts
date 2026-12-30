@@ -9,18 +9,17 @@ import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { BUILTIN_AGENTS, deltaProblems, resolveAgents, type AgentDeltas } from "../src/agents/index.ts"
 import type { ObjectId } from "../src/ids.ts"
 import { normalizedAsset } from "../src/storage.ts"
+import { mergeProviderFace, providerFace, providerFacts } from "../src/catalog/provider-face.ts"
 import { snapshotHash, type MutationReceipt, type TargetRef } from "../src/catalog/receipt.ts"
 import {
   LOOSE_DRAFTS,
-  mergeProviderFace,
-  providerFace,
-  providerFacts,
   RECEIPTS_PER_TARGET,
   STEPS_PER_DRAFT,
   TargetRefused,
   type CardDraft,
   type ListedKind,
   type TargetState,
+  type TargetWrite,
   type WritePorts,
 } from "../src/catalog/writes.ts"
 
@@ -72,6 +71,33 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
     else tables[t.kind].set(t.id, value)
   }
   const keep = (value: Json) => blobs.set(snapshotHash(value), value)
+  /** Every write or none: each target must still stand where its write found it. */
+  const land = (writes: readonly TargetWrite[]) =>
+    Effect.suspend(() => {
+      for (const { target, expect } of writes) {
+        const now = state(target)
+        if (!now || snapshotHash(now.value) !== expect)
+          return Effect.fail(new TargetRefused({ target, ...(now && { revision: snapshotHash(now.value) }) }))
+      }
+      for (const w of writes) {
+        if ("hold" in w.mark) continue
+        put(w.target, w.value)
+        if ("issue" in w.mark) {
+          if (w.opening) opened(w.opening.id, w.target.id, w.mark.issue.createdAt)
+          keep(w.mark.before)
+          keep(w.value)
+          const r = w.mark.issue
+          receipts = [r, ...receipts]
+          const mine = receipts.filter((x) => x.targetKind === r.targetKind && x.targetId === r.targetId)
+          const gone = new Set(mine.slice(RECEIPTS_PER_TARGET).map((x) => x.id))
+          receipts = receipts.filter((x) => !gone.has(x.id))
+        } else {
+          const { undo, at } = w.mark
+          receipts = receipts.map((r) => (undo.some((item) => item.id === r.id) ? { ...r, undoneAt: at } : r))
+        }
+      }
+      return Effect.void
+    })
   const ports: WritePorts = {
     roleProblems: (id, delta) =>
       Effect.sync(() =>
@@ -86,27 +112,8 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
       read: (t) => Effect.sync(() => state(t)),
       list: (kind: ListedKind) =>
         Effect.sync(() => [...tables[kind].keys()].sort().map((id) => ({ id, ...state({ kind, id })! }))),
-      write: (w) =>
-        Effect.suspend(() => {
-          const now = state(w.target)
-          if (!now || snapshotHash(now.value) !== w.expect)
-            return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.value) } : {}))
-          put(w.target, w.value)
-          if ("issue" in w.mark) {
-            if (w.opening) opened(w.opening.id, w.target.id, w.mark.issue.createdAt)
-            keep(w.mark.before)
-            keep(w.value)
-            const r = w.mark.issue
-            receipts = [r, ...receipts]
-            const mine = receipts.filter((x) => x.targetKind === r.targetKind && x.targetId === r.targetId)
-            const gone = new Set(mine.slice(RECEIPTS_PER_TARGET).map((x) => x.id))
-            receipts = receipts.filter((x) => !gone.has(x.id))
-          } else {
-            const { undo, at } = w.mark
-            receipts = receipts.map((r) => (undo.some((item) => item.id === r.id) ? { ...r, undoneAt: at } : r))
-          }
-          return Effect.void
-        }),
+      write: (w) => land([w]),
+      writeAll: land,
     },
     blob: (hash) => Effect.sync(() => blobs.get(hash)),
     receipts: {

@@ -34,6 +34,8 @@ import { InvalidRequest, NoStory } from "../src/errors.ts"
 import { shelf } from "../src/shelf.ts"
 import { openLogbook } from "../src/logbook.ts"
 import { makeTurn, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
+import { languageWorks, type WorkDelta } from "@effect-tavern/runtime/src/agents/index.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
@@ -526,18 +528,21 @@ test("Worldkeeper plans both lookup and record from the bound model's tool suppo
     models: [{ id: ModelId.make("m") }, { id: ModelId.make("plain"), capabilities: { tools: false } }],
   })
   const pair = (id: string) => ({ provider: ProviderId.make("relay"), model: ModelId.make(id) })
-  lib.agents.set("builtin:narrator", { model: pair("m") })
-  lib.agents.set("builtin:worldkeeper", { model: pair("plain") })
+  lib.agents.set("builtin:worldkeeper", onWorks("builtin:worldkeeper", { model: pair("plain") }))
   assert.deepEqual(planned(), ["direct", "default", "direct", "default"])
   lib.stories.patch(story, { policy: { lookup: true, record: true } })
   assert.deepEqual(planned(), ["direct", "story", "direct", "story"])
+  lib.agents.set("builtin:worldkeeper", {
+    works: { lookup: { model: pair("m") }, record: { model: pair("plain") } },
+  })
+  assert.deepEqual(planned(), ["agent", "story", "direct", "story"], "each work by its own model")
   lib.agents.set("builtin:worldkeeper", {})
   assert.deepEqual(planned(), ["agent", "story", "agent", "story"])
   lib.stories.patch(story, { policy: null })
   assert.deepEqual(planned(), automatic)
 })
 
-test("model assignments follow the narrator, then the environment, and leave the install budget independent", () => {
+test("a work runs on the model set on it, else on one handed in whole, and leaves the install budget independent", () => {
   const data = open(":memory:")
   data.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "v" })
   const relay = {
@@ -555,13 +560,15 @@ test("model assignments follow the narrator, then the environment, and leave the
   const narrator = "builtin:narrator"
   const keeper = "builtin:worldkeeper"
   const assignments = () => [lib.agents.get(narrator).delta, lib.agents.get(keeper).delta]
-  assert.equal(on(lib.model("narrate")), "env")
+  const told = (own: WorkDelta) => ({ works: { narrate: own } })
+  const kept = (own: WorkDelta) => ({ works: { lookup: own } })
+  assert.equal(on(lib.model(narrator, "narrate")), "env")
   assert.deepEqual(lib.budget(), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
   assert.equal(lib.budget().ceiling, 64_000)
   lib.providers.put(relay)
-  lib.agents.set(narrator, { model: pair("m") })
-  lib.agents.set(keeper, { model: pair("n") })
-  assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
+  lib.agents.set(narrator, told({ model: pair("m") }))
+  lib.agents.set(keeper, kept({ model: pair("n") }))
+  assert.deepEqual([on(lib.model(keeper, "lookup")), on(lib.model(narrator, "narrate"))], ["n", "m"])
   assert.deepEqual(lib.budget(), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
   lib.setBudget({ ceiling: 6000 })
   assert.deepEqual([lib.budget().ceiling, lib.budget().from], [6000, "install"])
@@ -569,7 +576,7 @@ test("model assignments follow the narrator, then the environment, and leave the
   assert.deepEqual([lib.budget().ceiling, lib.budget().from], [null, "install"])
   lib.setBudget(undefined)
   assert.equal(lib.budget().ceiling, 64_000)
-  assert.deepEqual(assignments(), [{ model: pair("m") }, { model: pair("n") }])
+  assert.deepEqual(assignments(), [told({ model: pair("m") }), kept({ model: pair("n") })])
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
@@ -594,21 +601,21 @@ test("model assignments follow the narrator, then the environment, and leave the
   data.budget.read = budget
   data.providers.get = getProvider
   data.stories.list = stories
-  assert.equal(on(lib.model("lookup")), "m")
-  lib.agents.set(keeper, { model: pair("n") })
+  assert.equal(on(lib.model(keeper, "lookup")), "env", "the Narrator's model is its own")
+  lib.agents.set(keeper, kept({ model: pair("n") }))
   const pinned = library({ data: stocked(data, chat), model, pinned: true })
-  assert.deepEqual([on(pinned.model("lookup")), pinned.budget().ceiling], ["env", 64_000])
-  assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model("narrate"), NoModel)
+  assert.deepEqual([on(pinned.model(keeper, "lookup")), pinned.budget().ceiling], ["env", 64_000])
+  assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model(narrator, "narrate"), NoModel)
 
   lib.providers.put({ ...relay, enabled: false })
-  assert.throws(() => lib.model("narrate"), /provider "Relay": disabled/)
-  assert.deepEqual(assignments(), [{ model: pair("m") }, { model: pair("n") }])
+  assert.throws(() => lib.model(narrator, "narrate"), /provider "Relay": disabled/)
+  assert.deepEqual(assignments(), [told({ model: pair("m") }), kept({ model: pair("n") })])
   lib.providers.put({ ...relay, enabled: false, models: [{ id: ModelId.make("n") }] })
-  assert.deepEqual(assignments(), [{}, { model: pair("n") }])
-  lib.agents.set(narrator, { model: pair("n") })
+  assert.deepEqual(assignments(), [{}, kept({ model: pair("n") })])
+  lib.agents.set(narrator, told({ model: pair("n") }))
   lib.providers.del(relay.id)
   assert.deepEqual(assignments(), [{}, {}])
-  assert.equal(on(lib.model("narrate")), "env")
+  assert.equal(on(lib.model(narrator, "narrate")), "env")
 
   // A stray legacy model hat is ignored. Removing a provider leaves each role's hat selection intact.
   const legacy = { id: ModelId.make("m"), hat: "legacy" }
@@ -617,16 +624,16 @@ test("model assignments follow the narrator, then the environment, and leave the
   const own = HatId.make("h-own")
   lib.hats.put({ id: main, name: "Main" })
   lib.hats.put({ id: own, name: "Own" })
-  lib.agents.set(narrator, { model: pair("m"), hat: main })
-  lib.agents.set(keeper, { model: pair("n"), hat: own })
+  lib.agents.set(narrator, told({ model: pair("m"), hat: main }))
+  lib.agents.set(keeper, kept({ model: pair("n"), hat: own }))
   lib.hats.del(own)
-  assert.deepEqual(assignments(), [{ model: pair("m"), hat: main }, { model: pair("n") }])
+  assert.deepEqual(assignments(), [told({ model: pair("m"), hat: main }), kept({ model: pair("n") })])
   lib.providers.del(relay.id)
-  assert.deepEqual(assignments(), [{ hat: main }, {}])
+  assert.deepEqual(assignments(), [told({ hat: main }), {}])
 })
 
-test("Worldkeeper, Author and Sweep override their models independently and follow again after pruning", () => {
-  const lib = library({ data: stocked(open(":memory:"), chat), model })
+test("each work has its own model and no other's; a model or a Hat gone goes from every work that had it", () => {
+  const lib = library({ data: stocked(open(":memory:"), chat) })
   const relay = {
     id: ProviderId.make("relay"),
     name: "Relay",
@@ -637,35 +644,46 @@ test("Worldkeeper, Author and Sweep override their models independently and foll
     models: ["m", "s", "own"].map((id) => ({ id: ModelId.make(id) })),
   }
   const pair = (id: string) => ({ provider: relay.id, model: ModelId.make(id) })
-  const stages = ["narrate", "polish", "author", "lookup", "record", "direct"] as const
-  const runs = () => stages.map((p) => (lib.model(p).model as { modelId: string }).modelId)
+  const works = lib.agents.list().flatMap((role) => languageWorks(role.definition).map((w) => [role.definition.id, w]))
+  assert.equal(works.length, 14)
+  /** The works that have a model, each with its name; one that has none says which it is. */
+  const runs = () =>
+    Object.fromEntries(
+      works.flatMap(([agent, work]) => {
+        try {
+          return [[`${agent.slice(8)}.${work}`, (lib.model(agent, work).model as { modelId: string }).modelId]]
+        } catch (e) {
+          assert.ok(e instanceof NoModel)
+          assert.deepEqual([e.agent, e.work], [agent, work])
+          return []
+        }
+      }),
+    )
   const main = HatId.make("h-main")
   const second = HatId.make("h-second")
   lib.providers.put(relay)
   for (const id of [main, second]) lib.hats.put({ id, name: id })
-  lib.agents.set("builtin:narrator", { model: pair("m"), hat: main, effort: "high" })
-  assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
-  assert.equal(lib.model("narrate").effort, undefined, "a route is a model; its role's effort is its work's")
-  const sweep = lib.agents.get("builtin:sweep")
-  assert.equal(sweep.modelSource, "builtin:narrator")
-  lib.agents.set("builtin:worldkeeper", { model: pair("s"), hat: second })
-  assert.deepEqual(runs(), ["m", "m", "m", "s", "s", "s"])
-  const followed = lib.agents.get("builtin:sweep")
-  assert.deepEqual(followed.model, pair("s"))
-  assert.equal(followed.modelSource, "builtin:worldkeeper")
-  assert.equal(followed.revision, sweep.revision)
-  assert.equal(followed.hat, undefined)
-  lib.agents.set("builtin:sweep", { model: pair("own") })
-  lib.agents.set("builtin:author", { model: pair("own") })
-  assert.deepEqual(runs(), ["m", "m", "own", "s", "s", "s"])
-  assert.deepEqual(lib.agents.get("builtin:sweep").model, pair("own"))
+  assert.deepEqual(runs(), {})
+  lib.agents.set("builtin:narrator", { works: { narrate: { model: pair("m"), hat: main, effort: "high" } } })
+  assert.deepEqual(runs(), { "narrator.narrate": "m" }, "its own polish has none, nor has any other role")
+  assert.equal(
+    lib.model("builtin:narrator", "narrate").effort,
+    undefined,
+    "a model is a model; the effort is the work's",
+  )
+  const { revision } = lib.agents.get("builtin:sweep")
+  lib.agents.set("builtin:narrator", {
+    works: { narrate: { model: pair("m"), hat: main }, polish: { model: pair("s"), hat: second } },
+  })
+  lib.agents.set("builtin:worldkeeper", { works: { record: { model: pair("s"), hat: second } } })
+  assert.deepEqual(runs(), { "narrator.narrate": "m", "narrator.polish": "s", "worldkeeper.record": "s" })
+  assert.equal(lib.agents.get("builtin:sweep").revision, revision)
   lib.hats.del(second)
-  assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, { model: pair("s") })
+  assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, { works: { record: { model: pair("s") } } })
   lib.providers.put({ ...relay, models: [{ id: ModelId.make("m") }] })
   assert.deepEqual(lib.agents.get("builtin:worldkeeper").delta, {})
-  assert.deepEqual(lib.agents.get("builtin:sweep").delta, {})
-  assert.deepEqual(lib.agents.get("builtin:sweep").model, pair("m"))
-  assert.deepEqual(runs(), ["m", "m", "m", "m", "m", "m"])
+  assert.deepEqual(lib.agents.get("builtin:narrator").delta, { works: { narrate: { model: pair("m"), hat: main } } })
+  assert.deepEqual(runs(), { "narrator.narrate": "m" })
 })
 
 // Listings and probes against a stub upstream that speaks openai-compatible: the key rides to the upstream; endpoints

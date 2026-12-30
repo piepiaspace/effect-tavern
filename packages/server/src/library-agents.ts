@@ -1,13 +1,16 @@
 // The owner's role controls. Only definitions travel with cards. Grants and model bindings stay in this library.
+import { capabilities, type Capabilities, type Model } from "@effect-tavern/provider"
 import {
   BUILTIN_AGENTS,
   capabilitiesFor,
   cardAgents,
   deltaProblems,
   resolveAgents,
+  resolveWork,
   openHandle,
   type AgentDefinition,
   type AgentDelta,
+  type ResolvedAgent,
 } from "@effect-tavern/runtime/src/agents/index.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import type { Data } from "./data.ts"
@@ -19,24 +22,42 @@ import {
 } from "@effect-tavern/runtime/src/budget.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
+import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { EXECUTABLE_STAGES, type StageExecution } from "@effect-tavern/runtime/src/plan.ts"
 import {
-  hatOfWork,
   isStoryWork,
+  phaseOfWork,
   roleForWork,
   storyGrants,
   type ResolvedAgents,
+  type StoryWork,
 } from "@effect-tavern/runtime/src/story-agents.ts"
 import { storyExecution } from "@effect-tavern/runtime/src/pipeline/plans.ts"
 import { InvalidRequest } from "./errors.ts"
 
-export const agentLibrary = (
-  data: Data,
-  sandbox: boolean,
-  takesTools: (phase: Phase, pair?: Pair) => boolean,
-  hatOf: (id: string) => Hat | undefined,
-) => {
+/** What a listed model can do, read off its connection's settings: no connection is opened for it. */
+type RouteInfo = Capabilities
+/** A model its provider does not list now. It counts as able: the call that needs it says what is wrong. */
+const UNLISTED = { tools: true }
+
+/** The name a model handed in whole (MODEL=fake, a test's own) is asked for a work by. */
+export const envPhase = (work: string): Phase =>
+  isStoryWork(work) ? phaseOfWork(work) : work === "chat" || work === "title" ? "direct" : "record"
+
+export const agentLibrary = ({
+  data,
+  sandbox,
+  env,
+  pinned,
+  hatOf,
+}: {
+  data: Data
+  sandbox: boolean
+  /** The model a caller handed in whole, for a work that names none; `pinned`: for every work. */
+  env: ((phase: Phase) => Model) | undefined
+  pinned: boolean
+  hatOf: (id: string) => Hat | undefined
+}) => {
   const budgetIn = (install: WindowSetting | undefined): WindowBudget =>
     windowBudget({ install, defaultCeiling: APP_DEFAULT_RECENT_TOKENS })
   type Config = {
@@ -44,6 +65,7 @@ export const agentLibrary = (
     agents: ReturnType<typeof resolveAgents>
     deltas: ReturnType<typeof data.agents.list>
     cards: WeakMap<object, ReturnType<typeof resolveAgents>>
+    routes?: ReadonlyMap<string, ReadonlyMap<string, RouteInfo>>
     budget?: WindowBudget
     execution?: StageExecution
     roster?: ResolvedAgents
@@ -67,11 +89,31 @@ export const agentLibrary = (
     cards.set(card, roles)
     return roles
   }
-  /** The role a stage's call runs as: by its work when the call names one, else by the stage's own. */
-  const roleFor = (phase: RouteStage, task?: string) => {
-    if (phase === "author") return agents()["builtin:author"]
-    return roleForWork(isStoryWork(task) ? task : phase === "direct" ? "dream" : phase, agents())
+  /** The role and the work a story's or a capability's call is of: the ones the call names, else the built-in role of
+   *  the stage it is made in. */
+  const workAt = (roles: ResolvedAgents, phase: Phase, task?: string, ref?: string) => {
+    const work: StoryWork = isStoryWork(task) ? task : phase === "direct" ? "dream" : phase
+    return { role: roleForWork(work, roles, ref), work }
   }
+  /** Every listed model by its provider, indexed once for each configuration. */
+  const routes = () =>
+    (config().routes ??= new Map(
+      data.providers.list().map((p) => {
+        const models = new Map<string, RouteInfo>()
+        for (const m of p.models)
+          if (!models.has(m.id))
+            models.set(m.id, capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities }))
+        return [p.id, models] as const
+      }),
+    ))
+  /** What a work's model can do as the settings stand, nothing opened to find out; undefined: it has no model. */
+  const route = (role: ResolvedAgent, work: string): Pick<RouteInfo, "tools"> | undefined => {
+    const pair = pinned ? undefined : resolveWork(role, work).settings.model
+    if (pair) return routes().get(pair.provider)?.get(pair.model) ?? UNLISTED
+    return env && { tools: env(envPhase(work)).tools !== false }
+  }
+  /** Whether a work's model can loop. One with no model counts as able, and its call says what is missing. */
+  const takesTools = (role: ResolvedAgent, work: string) => route(role, work)?.tools ?? true
   const budget = () => (config().budget ??= budgetIn(data.budget.read()))
   const execution = (): StageExecution => {
     const current = config()
@@ -79,10 +121,7 @@ export const agentLibrary = (
     return (current.execution = storyExecution({
       sandbox,
       agents: current.agents,
-      tools: (stage) => {
-        const phase = stage === "dream" ? "direct" : stage === "theater" ? "record" : stage
-        return takesTools(phase, roleFor(phase).model)
-      },
+      tools: (work) => takesTools(roleForWork(work, current.agents), work),
     }))
   }
   const all = () => {
@@ -106,10 +145,10 @@ export const agentLibrary = (
     const works = role.definition.works
     const key = work ?? (Object.hasOwn(works, "chat") ? "chat" : Object.keys(works)[0])
     if (!Object.hasOwn(works, key)) throw new InvalidRequest({ message: `Unknown work ${key} on ${id}` })
-    // A product runs in the form of the role that writes it, on that role's model. The other stages have one role each.
+    // A product runs in the form of the role that writes it, on its own model. The other stages have one role each.
     const stage = EXECUTABLE_STAGES.find((s) => s === key)
-    const product = key === "product" && !takesTools("record", role.model) ? "direct" : undefined
-    const hatId = hatOfWork(key, role, all())
+    const product = key === "product" && !takesTools(role, key) ? "direct" : undefined
+    const hatId = resolveWork(role, key).settings.hat
     return openHandle(role, isStoryWork(key) ? storyGrants(key, sandbox) : undefined).prepare(key, {
       execution: stage ? execution()[stage] : product,
       hat: hatId === undefined ? undefined : hatOf(hatId),
@@ -125,18 +164,13 @@ export const agentLibrary = (
         return found && (found.listing?.tools.map((t) => t.name) ?? [])
       },
     })
-  const set = (id: string, delta: AgentDelta, rev?: string) => {
-    const problems = check(id, delta)
-    if (problems.length) throw new InvalidRequest({ message: problems.join("; ") })
-    data.agents.write(id, delta, rev)
-    return list()
-  }
   return {
     agents,
     /** Every role there is here: the built-in ones and the companions of every card on the shelf. */
     roster: all,
     forCard,
-    roleFor,
+    workAt,
+    route,
     execution,
     budget,
     budgetIn,
@@ -148,6 +182,6 @@ export const agentLibrary = (
       const role = agents()[id]
       return capabilitiesFor(role, role.definition.works[work]).has("external") ? role.externalMcp : []
     },
-    roles: { get, list, instructions, check, set },
+    roles: { get, list, instructions, check },
   }
 }

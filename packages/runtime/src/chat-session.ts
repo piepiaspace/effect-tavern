@@ -7,6 +7,7 @@ import type { LibraryChanged } from "./outside.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import { ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
+import { resolveWork } from "./agents/resolve.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { makeAgentMailbox, persistedCheckpoint, type AgentCheckpoint, type AgentMailbox } from "./agent-core/index.ts"
@@ -390,12 +391,13 @@ export const makeChatSession = ({
       )
     })
 
-  /** What {} runs on now; none when no main model resolves. */
+  /** What {} runs on now: Agent's chat work as it is set. A playground has nothing of its own until its player picks. */
   const inherited = (): ChatInherited => {
     try {
       const author = settings.mode === "agent" ? catalog?.author?.() : undefined
-      const { pair, model } = models.resolve(author?.model)
-      return { model: pair, ...inheritedOf(model), ...(author?.effort && { effort: author.effort }) }
+      const own = author && resolveWork(author, "chat")
+      const { pair, model } = models.resolve(own?.settings.model, undefined, own)
+      return { model: pair, ...inheritedOf(model), ...(own?.settings.effort && { effort: own.settings.effort }) }
     } catch {
       return { model: null }
     }

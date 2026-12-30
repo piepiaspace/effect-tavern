@@ -1,13 +1,14 @@
 import { test } from "vite-plus/test"
-import { ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 // The composition root (src/tavern.ts): a first run's seeding only on an empty install. No card is bound, so nothing is
 // greeted on the server (the card page picks the opening).
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { tavern } from "../src/tavern.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 test("a fresh library takes its secrets and providers from the environment", () => {
-  // empty install: the key is the vault's one secret, its provider has Haiku and Sonnet, Haiku is the default
+  // empty install: the key is the vault's one secret, its provider has Haiku and Sonnet, Haiku on every work
   const empty = open(":memory:")
   const fresh = tavern({
     data: empty,
@@ -22,9 +23,14 @@ test("a fresh library takes its secrets and providers from the environment", () 
     fresh.data.providers.list().flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)),
     ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"],
   )
-  assert.deepEqual(fresh.lib.agents.get("builtin:narrator").delta, {
-    model: { provider: "anthropic", model: "claude-haiku-5-5" },
+  // every work a language model does is given it outright, and the two decisions nothing
+  const model = { provider: ProviderId.make("anthropic"), model: ModelId.make("claude-haiku-5-5") }
+  const set = fresh.lib.agents.list().flatMap(({ definition, delta }) => {
+    assert.deepEqual(delta, onWorks(definition.id, { model }))
+    return Object.keys(delta.works!)
   })
+  assert.equal(set.length, 14)
+  assert.ok(!set.includes("cue") && !set.includes("judge"))
   assert.deepEqual(fresh.lib.stories.list(), []) // and no story made for it
   assert.deepEqual(fresh.lib.cards.list(), []) // nor a card: the program comes with none
 })

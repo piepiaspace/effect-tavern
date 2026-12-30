@@ -115,8 +115,12 @@ test("prompt.preview compiles under the narrator's model, the hat it wears and t
   })
   lib.hats.put({ id: HatId.make("tool-hat"), name: "Tool hat", deliver: "tool", toolChoice: "force", wrap: true })
   lib.agents.set("builtin:narrator", {
-    model: { provider: ProviderId.make("relay"), model: ModelId.make("claude-test") },
-    hat: HatId.make("tool-hat"),
+    works: {
+      narrate: {
+        model: { provider: ProviderId.make("relay"), model: ModelId.make("claude-test") },
+        hat: HatId.make("tool-hat"),
+      },
+    },
   })
   await withServer(lib, async (base) => {
     const call = caller(base)

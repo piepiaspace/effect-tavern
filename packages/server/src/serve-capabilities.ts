@@ -1,10 +1,9 @@
 // The catalog's doors on the wire (runtime catalog/registry.ts): `POST /capabilities/<name>`, the operation's own input
 // in, its own output back, in JSON; one that streams (narrate) answers in SSE, its prose as `delta` frames, then
 // `output` (or `error`), then `end`. Each call is the catalog's one execution (catalog/execute.ts: decoded, guarded
-// with the owner's authority, run, encoded) on the host's models, through the routing a story uses (library.ts
+// with the owner's authority, run, encoded) on the host's models, each on its own work's as a story's is (library.ts
 // `capabilityModels`), its code sandbox and its ports: no story, row or session is made.
-// A caller may name a stage's route (`?route=polish`) or a model a provider here lists (`?provider=…&model=…`); a key
-// never travels either way. A caller that goes away stops the call: the request's abort interrupts its fiber, and an SSE
+// A caller may name a model a provider here lists (`?provider=…&model=…`) for every call; a key never travels. A caller that goes away stops the call: the request's abort interrupts its fiber, and an SSE
 // reader's cancel its stream, the model's request with them.
 //
 // Who may call a door at all is decided before any of this, by the gate in front of every route (request-gate.ts): an
@@ -17,8 +16,7 @@ import type { AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { routed } from "@effect-tavern/runtime/src/capabilities/router.ts"
-import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
-import { phases, type Phase } from "@effect-tavern/runtime/src/session.ts"
+import { ModelId, type Pair, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { Effect, Queue, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -26,24 +24,17 @@ import { InvalidRequest } from "./errors.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library } from "./library.ts"
 
-/** The route or the model a request names: `route` a stage whose routing every call takes, or `provider` and `model`
- *  together; and the `cadence` its calls come at for the prompt cache (a lone call's, `oneshot`, when unsaid). */
-const pickOf = (url: string, scripted: boolean): { route?: Phase; pair?: { provider: ProviderId; model: ModelId } } => {
+/** The model a request names for its calls, `provider` and `model` together; and the `cadence` its calls come at for the prompt cache (a lone call's, `oneshot`, when unsaid). */
+const pickOf = (url: string, scripted: boolean): { pair?: Pair } => {
   const q = new URL(url, "http://tavern").searchParams // the request's path and query
-  const route = q.get("route")
   const provider = q.get("provider")
   const model = q.get("model")
-  if (route !== null && !(phases as readonly string[]).includes(route))
-    throw new InvalidRequest({ message: `route ${route}: not a stage (${phases.join(", ")})` })
   if ((provider === null) !== (model === null))
     throw new InvalidRequest({ message: "provider and model are named together" })
   if (provider !== null && scripted)
     throw new InvalidRequest({ message: "this tavern runs every call on its scripted model (MODEL=fake)" })
-  return {
-    ...(route !== null && { route: route as Phase }),
-    ...(provider !== null &&
-      model !== null && { pair: { provider: ProviderId.make(provider), model: ModelId.make(model) } }),
-  }
+  if (provider === null || model === null) return {}
+  return { pair: { provider: ProviderId.make(provider), model: ModelId.make(model) } }
 }
 
 const cadenceOf = (url: string): CallCadence | undefined => {

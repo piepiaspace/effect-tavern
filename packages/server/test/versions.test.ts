@@ -229,7 +229,7 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
         const listing = await created.json()
         const row =
           kind === "agent"
-            ? listing.find((v: { definition: { id: string } }) => v.definition.id === target.id).delta
+            ? listing.agents.find((v: { definition: { id: string } }) => v.definition.id === target.id).delta
             : listing.find((v: { id: string }) => v.id === target.id)
         const catalogRev = revisionHash(data.writes.read(target)!.state.value)
         assert.equal(revisionHash(normalizedAsset(kind, row)), catalogRev, kind)
@@ -242,13 +242,14 @@ test("settings PUT accepts the Catalog revision once and rejects a stale write",
         }
         const changed = await send({
           ...initial,
-          ...(kind === "agent" ? { delta: { hat: TOOL_HAT.id } } : { name: "new" }),
+          ...(kind === "agent" ? { delta: { works: { narrate: { hat: TOOL_HAT.id } } } } : { name: "new" }),
           rev,
         })
         assert.equal(changed.status, 200, await changed.text())
         const refused = await send({ ...initial, rev })
         assert.equal(refused.status, 409, await refused.text())
-        if (kind === "agent") assert.deepEqual(data.agents.read(target.id), { hat: TOOL_HAT.id })
+        if (kind === "agent")
+          assert.deepEqual(data.agents.read(target.id), { works: { narrate: { hat: TOOL_HAT.id } } })
       }
     })
   }))

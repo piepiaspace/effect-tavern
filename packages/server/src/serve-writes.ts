@@ -48,7 +48,7 @@ const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not
 
 /** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
 const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside" | "writeBlobs">) => {
-  const ctx: OpContext = { surface: "http", ports: lib.ports }
+  const ctx: OpContext = { surface: "http", player: true, ports: lib.ports }
   const run = <A>(e: Effect.Effect<A, CapabilityError>) =>
     Effect.runPromise(lib.sandbox ? Effect.provideService(e, CodeSandbox, lib.sandbox) : e)
   const ports = () => writePorts("receipts.list", ctx)

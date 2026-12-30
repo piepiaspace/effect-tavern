@@ -7,7 +7,7 @@
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
 import { attachmentHashes, PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
-import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
+import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, Pair, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
 import { Fault, Usage, traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import { ToolOutputPayload } from "./agent-core/tool-output.ts"
@@ -22,11 +22,8 @@ import { IncidentEvidence } from "./catalog/evidence.ts"
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
 export type EffortLevel = typeof EffortLevel.Type
 
-export const ChatModelPair = Schema.Struct({
-  provider: ProviderId,
-  model: ModelId,
-})
-export type ChatModelPair = typeof ChatModelPair.Type
+export const ChatModelPair = Pair
+export type ChatModelPair = Pair
 
 /** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
 export const ChatSampling = Schema.Struct({
@@ -54,10 +51,10 @@ export type ChatIncidentGrant = typeof ChatIncidentGrant.Type
 export const ChatMode = Schema.Literals(["playground", "agent"])
 export type ChatMode = typeof ChatMode.Type
 
-/** 持久化在 story.chat 列上的会话当前可编辑 Run Settings（默认全空 `{}` 即裸主模型直通）。 */
+/** 持久化在 story.chat 列上的会话当前可编辑 Run Settings（默认全空 `{}`）。 */
 export const ChatSettings = Schema.Struct({
   mode: Schema.optionalKey(ChatMode),
-  /** 缺省或 null 时沿用角色模型，指定则单会话覆盖。 */
+  /** 单会话的模型。缺省或 null 时，Agent 用 `builtin:author` 的 `chat` 任务所选，自由对话则没有模型，等玩家选。 */
   model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
   /** Playground instructions and writing pack. */
   systemPrompt: Schema.optionalKey(Schema.String),

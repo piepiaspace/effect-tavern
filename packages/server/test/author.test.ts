@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 const card = decodeCard(Bun.YAML.parse(scaffold("workshop")))
 
@@ -43,7 +44,7 @@ test("a card operation runs as the Author on the one pinned model too, and refus
   try {
     const hat = HatId.make("h")
     data.hats.put({ id: hat, name: "H", review: { head: [{ role: "user", text: "Read closely." }] } })
-    lib.agents.set("builtin:author", { hat, effort: "low" })
+    lib.agents.set("builtin:author", { works: { review: { hat, effort: "low" } } })
     await lib.author.review({ card })
     assert.ok(sent[0].prompt.some((m) => fakeText(m) === "Read closely."))
     const { compat } = sent[0].providerOptions as { compat?: { reasoningEffort?: string } }
@@ -53,12 +54,14 @@ test("a card operation runs as the Author on the one pinned model too, and refus
     data.close()
   }
   const role = resolveAgents({})["builtin:author"]
-  const needy = { ...role, definition: { ...role.definition, model: { ...role.definition.model, needs: ["tools"] } } }
+  const { works } = role.definition
+  const review = { ...works.review, demands: { needs: ["tools" as const] } }
+  const needy = { ...role, definition: { ...role.definition, works: { ...works, review } } }
   const alone = author(
     () => ({ ...model, tools: false }),
     () => undefined,
     {},
-    () => needy as typeof role,
+    () => needy,
   )
   await assert.rejects(alone.review({ card }), /needs a model with tools/)
   assert.equal(sent.length, 1, "refused before anything is sent")
@@ -80,7 +83,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       endpoints: { "openai-compatible": { url: mock.url } },
       models: [{ id: ModelId.make("author-model") }],
     })
-    db.agents.write("builtin:author", { model })
+    db.agents.write("builtin:author", onWorks("builtin:author", { model }))
   }
   configure(data)
   const lib = library({ data })
@@ -130,7 +133,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       "private question",
     ])
       assert.ok(!sent.includes(text))
-    // The Author's review hat works with both its own and the narrator's model.
+    // Each of the Author's works wears its own Hat, on its own model.
     const rolesSent = () =>
       (mock.getRequests().at(-1)!.body as { messages: { role: string }[] }).messages.map((m) => m.role)
     const bareRoles = rolesSent()
@@ -141,22 +144,24 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     })
     const hat = HatId.make("h")
     const named = { ...card, names: { char: "Lin" } }
-    lib.agents.set("builtin:narrator", { model })
-    for (const delta of [{ model, hat }, { hat }]) {
-      lib.agents.set("builtin:author", delta)
-      fixture(good)
-      await lib.author.compile({ ...input, card: named })
-      assert.deepEqual(rolesSent(), ["system", "assistant", "user"])
-      assert.ok(JSON.stringify(mock.getRequests()).includes("Ready for Lin."))
-    }
-    lib.agents.set("builtin:narrator", { model, hat })
-    lib.agents.set("builtin:author", { effort: "low" })
+    lib.agents.set("builtin:author", { works: { compile: { model, hat } } })
     fixture(good)
     await lib.author.compile({ ...input, card: named })
-    assert.deepEqual(rolesSent(), bareRoles, "the Narrator's Hat is not the Author's")
+    assert.deepEqual(rolesSent(), ["system", "assistant", "user"])
+    assert.ok(JSON.stringify(mock.getRequests()).includes("Ready for Lin."))
+    lib.agents.set("builtin:narrator", onWorks("builtin:narrator", { model, hat }))
+    lib.agents.set("builtin:author", { works: { compile: { model, effort: "low" }, review: { model, hat } } })
+    fixture(good)
+    await lib.author.compile({ ...input, card: named })
+    assert.deepEqual(rolesSent(), bareRoles, "another work's Hat is not its own")
     assert.equal((mock.getRequests().at(-1)!.body as { reasoning_effort?: string }).reasoning_effort, "low")
-    lib.agents.set("builtin:narrator", {})
-    lib.agents.set("builtin:author", { model })
+    // with every other work of both roles on a model, the one without is refused by its own name
+    lib.agents.set("builtin:author", onWorks("builtin:author", { model }, ["chat", "sort", "review"]))
+    const unset = await request("/author/compile", "POST", { ...input, card: named })
+    assert.equal(unset.status, 400)
+    const { message, ...refused } = (await unset.json()) as Record<string, string>
+    assert.deepEqual(refused, { code: "no-model", agent: "builtin:author", work: "compile" }, message)
+    lib.agents.set("builtin:author", onWorks("builtin:author", { model }))
     // the model never writes a theater's text
     fixture({ ...good, theaters: [{ id: "close", text: "model prose" }] })
     assert.equal(blank((await lib.author.compile(input)).candidate), "")
@@ -196,11 +201,6 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     const warning = { rule: "review:consistency", level: "warn", path: "fiction.setting.text", message: "Check intent" }
     fixture([warning])
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [warning])
-    lib.agents.set("builtin:narrator", { model })
-    lib.agents.set("builtin:author", {})
-    assert.deepEqual((await lib.author.review({ card })).diagnostics, [warning])
-    lib.agents.set("builtin:narrator", {})
-    lib.agents.set("builtin:author", { model })
     fixture([{ ...warning, path: "fiction.missing" }])
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [])
     fixture([{ ...warning, level: "error" }])

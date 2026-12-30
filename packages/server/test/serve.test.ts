@@ -779,12 +779,12 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await (await hat(h)).json(), [{ id: "h", ...h }])
     assert.equal((await hat({ name: "x", narrate: { tail: [{ role: "tool", text: "" }] } })).status, 400)
     assert.deepEqual(await (await fetch(`${base}/hats`)).json(), [{ id: "h", ...h }])
-    const dressed = { method: "PUT", body: JSON.stringify({ delta: { hat: "h" } }) }
+    const dressed = { method: "PUT", body: JSON.stringify({ delta: { works: { narrate: { hat: "h" } } } }) }
     assert.equal((await fetch(`${base}/agents/builtin:narrator`, dressed)).status, 200)
     assert.ok((await headOf("worn")).includes("HAT-TAIL"))
     assert.deepEqual(await (await hat()).json(), [])
     assert.equal((await headOf("gone")).includes("HAT-TAIL"), false)
-    assert.equal(lib.agents.get("builtin:narrator").delta.hat, undefined)
+    assert.deepEqual(lib.agents.get("builtin:narrator").delta, {})
 
     // A pack is a library row a story names: put and picked, its fragment is in the next head; a bad body is a 400;
     // deleted, gone from the list, the story and the head. `when` and `role` do not get through the boundary.
@@ -929,28 +929,31 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal((await call("POST", "/providers/relay/test")).status, 400) // the configuration's fault, not a finding
     const pair = { provider: "relay", model: "m" }
     const role = "/agents/builtin:narrator"
-    const saved = await call("PUT", role, { delta: { model: pair } })
+    const works = { narrate: { model: pair } }
+    const saved = await call("PUT", role, { delta: { works } })
     assert.equal(saved.status, 200)
-    assert.deepEqual((await call("GET", "/agents")).body, saved.body)
+    assert.deepEqual((await call("GET", "/agents")).body, saved.body.agents)
+    assert.deepEqual(
+      saved.body.receipts.map((r: { targetId: string; summary: string }) => [r.targetId, r.summary]),
+      [["builtin:narrator", "Narrator: narrate model"]],
+    )
+    assert.deepEqual((await call("PUT", role, { delta: { works } })).body.receipts, [], "as it already was")
     const narrator = (await call("GET", role)).body
     assert.equal(narrator.definition.id, "builtin:narrator")
-    assert.deepEqual(narrator.delta, { model: pair })
-    assert.deepEqual(narrator.model, pair)
+    assert.deepEqual(narrator.delta, { works })
     assert.deepEqual(
-      saved.body.find((a: { definition: { id: string } }) => a.definition.id === "builtin:narrator"),
+      saved.body.agents.find((a: { definition: { id: string } }) => a.definition.id === "builtin:narrator"),
       narrator,
     )
-    const followed = (await call("GET", "/agents/builtin:worldkeeper")).body
-    assert.deepEqual(followed.delta, {})
-    assert.deepEqual(followed.model, pair)
-    assert.equal(followed.modelSource, narrator.definition.id)
+    assert.deepEqual((await call("GET", "/agents/builtin:worldkeeper")).body.delta, {})
     assert.equal((await call("GET", "/agents/builtin:unknown")).status, 400)
     assert.equal((await call("GET", role + "/instructions?work=narrate")).status, 200)
     assert.equal((await call("GET", role + "/instructions?work=missing")).status, 400)
     for (const invalid of [
       { model: pair },
-      { delta: { model: "relay" } },
-      { delta: { hat: null } },
+      { delta: { model: pair } },
+      { delta: { works: { narrate: { model: "relay" } } } },
+      { delta: { works: { narrate: { hat: null } } } },
       { delta: { packs: { narrate: "agent" } } },
     ])
       assert.equal((await call("PUT", role, invalid)).status, 400, JSON.stringify(invalid))
@@ -1212,7 +1215,7 @@ test("A tavern with no assigned or environment model still answers GET /nodes (t
       models: [{ id: ModelId.make("m") }],
     })
     t.lib.agents.set("builtin:narrator", {
-      model: { provider: ProviderId.make("relay"), model: ModelId.make("m") },
+      works: { narrate: { model: { provider: ProviderId.make("relay"), model: ModelId.make("m") } } },
     })
     const off = sse(
       await (
@@ -1288,7 +1291,7 @@ test("End to end, one failure on three surfaces: record's provider answers 401",
     models: [{ id: ModelId.make("m") }],
   })
   t.lib.agents.set("builtin:worldkeeper", {
-    model: { provider: ProviderId.make("relay"), model: ModelId.make("m") },
+    works: { record: { model: { provider: ProviderId.make("relay"), model: ModelId.make("m") } } },
   })
   const story = t.lib.stories.create(chat.id)
   const bare = createServer(node(t.handler)).listen(0)

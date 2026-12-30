@@ -1,6 +1,7 @@
 import type { Schema } from "effect"
 import { canonicalJson } from "../canonical-json.ts"
-import type { Change, JsonPointer } from "./receipt.ts"
+import { normalizedAsset } from "../storage.ts"
+import type { Change, JsonPointer, TargetKind } from "./receipt.ts"
 
 type Json = Schema.Json
 type Maybe = Json | undefined
@@ -23,6 +24,12 @@ export const pointerOf = (segments: readonly (string | number)[]): string =>
 const same = (a: Maybe, b: Maybe) =>
   a === b || (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b))
 const object = (v: Maybe): v is RecordValue => v !== null && typeof v === "object" && !Array.isArray(v)
+/** A model a setting names (ids.ts `Pair`): two fields that are one value, since half of one with half of another names
+ *  a model nobody picked. */
+const pair = (v: Maybe) =>
+  object(v) && Object.keys(v).length === 2 && typeof v["provider"] === "string" && typeof v["model"] === "string"
+/** An object edited field by field. */
+const fields = (v: Maybe): v is RecordValue => object(v) && !pair(v)
 const field = (v: RecordValue, k: string) => (Object.hasOwn(v, k) ? v[k] : undefined)
 const keyed = (v: Maybe) => {
   if (!Array.isArray(v)) return
@@ -39,7 +46,7 @@ const keys = (...lists: Iterable<string>[]) => [...new Set(lists.flatMap((l) => 
  *  edits and removals replay through `putAll`. An insertion or a reorder does not: its place is not in the path. */
 export function diffValues(before: Maybe, after: Maybe, at: (string | number)[] = []): Change[] {
   if (same(before, after)) return []
-  if (object(before) && object(after))
+  if (fields(before) && fields(after))
     return keys(Object.keys(before), Object.keys(after)).flatMap((k) =>
       diffValues(field(before, k), field(after, k), [...at, k]),
     )
@@ -127,14 +134,14 @@ export function threeWayMerge(base: Json, ours: Json, theirs: Json): MergeOutcom
     }
     if (x === undefined || y === undefined) return conflict("delete-modify")
     if (entry && b === undefined) return conflict("duplicate-add")
-    if ((b === undefined || object(b)) && object(x) && object(y)) {
+    if ((b === undefined || fields(b)) && fields(x) && fields(y)) {
       const original = b ?? {}
-      const fields = new Map<string, Json>()
+      const merged = new Map<string, Json>()
       for (const k of keys(Object.keys(original), Object.keys(x), Object.keys(y))) {
         const value = visit(field(original, k), field(x, k), field(y, k), [...path, k])
-        if (value !== undefined) fields.set(k, value)
+        if (value !== undefined) merged.set(k, value)
       }
-      return Object.fromEntries(fields)
+      return Object.fromEntries(merged)
     }
     const a = keyed(b === undefined ? [] : b),
       l = keyed(x),
@@ -150,4 +157,37 @@ export function threeWayMerge(base: Json, ours: Json, theirs: Json): MergeOutcom
   }
   const value = visit(base, ours, theirs, [])
   return conflicts.length ? { ok: false, conflicts } : { ok: true, value: value! }
+}
+
+// ── A role's settings ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The maps of a role's settings that are there only while something is in them. */
+const SPARSE = ["works", "packs", "knowledge"] as const
+/** Role values with every map any of them has opened in all: a map one side has not got is an empty one, so setting the
+ *  first work and setting the second are two edits, never one side's making of `works` against the other's of it. */
+const opened = <const T extends readonly Maybe[]>(...values: T): { readonly [K in keyof T]: Json } => {
+  const roles = values.map((v): RecordValue => (object(v) ? v : {}))
+  const mapIn = (role: RecordValue, name: string): RecordValue => {
+    const held = field(role, name)
+    return object(held) ? held : {}
+  }
+  const works = keys(...roles.map((role) => Object.keys(mapIn(role, "works"))))
+  return roles.map((role) => ({
+    ...role,
+    ...Object.fromEntries(SPARSE.map((name) => [name, mapIn(role, name)])),
+    works: Object.fromEntries(works.map((work) => [work, field(mapIn(role, "works"), work) ?? {}])),
+  })) as { readonly [K in keyof T]: Json }
+}
+
+/** `diffValues` of a target: a role's by the work and the switch each change is of, whichever map it was the first in. */
+export const diffTarget = (kind: TargetKind, before: Maybe, after: Maybe): Change[] =>
+  kind === "agent" && before !== undefined && after !== undefined
+    ? diffValues(...opened(before, after))
+    : diffValues(before, after)
+
+/** `threeWayMerge` of a target, a role's settings back in the shape they are stored. */
+export const mergeTarget = (kind: TargetKind, base: Json, ours: Json, theirs: Json): MergeOutcome => {
+  if (kind !== "agent") return threeWayMerge(base, ours, theirs)
+  const merged = threeWayMerge(...opened(base, ours, theirs))
+  return merged.ok ? { ok: true, value: normalizedAsset("agent", merged.value) } : merged
 }

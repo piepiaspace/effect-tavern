@@ -1,11 +1,32 @@
 // The terminal's words for every failure, the source (Chinese). en.ts says the same under the same codes. Next steps
 // name the client's own places by its own words (client src/locales/zh-CN.ts: 设置, 模型服务, Agent, 卡片,
-// API 地址, API 密钥, 网络代理, 上下文上限).
+// API 地址, API 密钥, 网络代理, 上下文上限), and the agents and their work by the names its Agent page gives them.
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { gateLines, mb, said, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "「设置」的「模型服务」"
 const AGENTS = "「设置」的「Agent」"
+const ROLES: Record<string, string> = {
+  "builtin:narrator": "主笔",
+  "builtin:worldkeeper": "世界书记",
+  "builtin:author": "创作搭档",
+  "builtin:sweep": "杂务",
+}
+const WORKS: Record<string, string> = {
+  narrate: "叙事",
+  polish: "润色",
+  lookup: "检索",
+  record: "结算",
+  dreamPick: "选取笔记",
+  dream: "整理笔记",
+  product: "小剧场",
+  chat: "对话",
+  compile: "编译卡片",
+  sort: "归类段落",
+  review: "审阅卡片",
+  title: "命名对话",
+  motifs: "意象检测",
+}
 const channelName = (c?: string) => (c === "docker" ? "Docker" : "Homebrew")
 const channelNext = (c?: string) =>
   c === "docker"
@@ -37,7 +58,13 @@ export const zh: Table = {
   "url-operation": url("这是完整端点，须开启精确前缀。"),
   "url-origin": url("默认路径只接受裸域名。"),
   // the server's own
-  "no-model": () => ({ what: "还没有给主笔选模型", next: `到${AGENTS}里选一个模型。` }),
+  "no-model": ({ agent, work }) =>
+    agent && work
+      ? {
+          what: `${ROLES[agent] ?? agent}的「${WORKS[work] ?? work}」还没有选模型`,
+          next: `到${AGENTS}里给它选一个模型。`,
+        }
+      : { what: "还没有选模型", next: "先选一个模型，再发送。" },
   busy: () => ({ what: "这个故事还在写上一轮", next: "等它写完，或先停止，再发送。" }),
   "stale-revision": () => ({
     what: "这个故事在你决定之后已经变了",

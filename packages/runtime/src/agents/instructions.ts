@@ -5,8 +5,8 @@ import type { DocPage } from "../catalog/docs.ts"
 import type { Hat, HatEntry } from "../fragment.ts"
 import { deliverLine } from "../hat-messages.ts"
 import type { SourceRef } from "../trace.ts"
-import type { CapabilityPack, WorkContract } from "./definition.ts"
-import type { ResolvedAgent } from "./resolve.ts"
+import type { CapabilityPack } from "./definition.ts"
+import { resolveWork, type ResolvedAgent } from "./resolve.ts"
 
 export type InstructionPartKind = "builtin" | "hat" | "knowledge" | "additions"
 /** A run of what a role is told that comes from one place. */
@@ -65,22 +65,23 @@ function reading(role: ResolvedAgent, pages: readonly DocPage[], pointers: boole
 
 export function layoutFor(
   role: ResolvedAgent,
-  work: WorkContract,
+  work: string,
   capabilities: ReadonlySet<CapabilityPack>,
   { hat, pages = [] }: { readonly hat?: Hat | undefined; readonly pages?: readonly DocPage[] | undefined } = {},
 ): PromptLayout {
   const source: SourceRef = { kind: "local", path: `agents.${role.definition.id}`, label: role.definition.name }
-  const tools = work.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0
+  const { contract, settings } = resolveWork(role, work)
+  const tools = contract.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0
   const text = (of: "builtin" | "knowledge" | "additions", value: string): LaidPart[] =>
     value ? [{ kind: "text", of, text: value, source }] : []
-  return work.prompt.parts.flatMap((part): LaidPart[] => {
+  return contract.prompt.parts.flatMap((part): LaidPart[] => {
     switch (part.kind) {
       case "literal":
         return text("builtin", part.text)
       case "knowledge":
         return text("knowledge", reading(role, pages, capabilities.has("catalog")))
       case "additions":
-        return text("additions", userAdditions(role.userAdditions ?? ""))
+        return text("additions", userAdditions(settings.userAdditions ?? ""))
       case "hat":
         return [{ kind: "slot", slot: `hat.${part.slot}` }]
       case "delivery":

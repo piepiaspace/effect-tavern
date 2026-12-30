@@ -10,7 +10,7 @@ import { open } from "../../server/src/data.ts"
 import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
 import { withTempDir } from "../../server/test/helpers.ts"
 import { asV34, seedV34 } from "../../server/test/v34.ts"
-import { checkV48 } from "./upgrade-v48.ts"
+import { checkV48, V51 } from "./upgrade-v48.ts"
 
 type Call = { mode: string; sql: string; params?: never[] }
 const reply = (db: Database, c: Call) => {
@@ -27,7 +27,7 @@ const reply = (db: Database, c: Call) => {
   return JSON.stringify({ changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) })
 }
 
-test("v48 crosses six times with populated cards and preserves JSON types and hashes", () => {
+test("v48 and v51 cross six times each with populated cards and preserve JSON types and hashes", () => {
   const db = new Database(":memory:")
   try {
     checkV48((body) => reply(db, JSON.parse(body)))
@@ -138,9 +138,10 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       assert.equal(throughV44 - throughV43, 7)
       assert.equal(throughV45 - throughV44, 3)
       assert.equal(throughV47 - throughV45, 12)
-      const [v48, v50] = [modes.slice(throughV47, -4), modes.slice(-4)]
+      const [v48, v50, v51] = [modes.slice(throughV47, -10), modes.slice(-10, -6), modes.slice(-6)]
       assert.deepEqual(v48, ["exec", "exec", "rows", "run", "exec", "exec", "exec", "exec", "exec"])
       assert.deepEqual(v50, ["exec", "exec", "rows", "exec"])
+      assert.deepEqual(v51, V51)
       return throughV35
     })
     assert.equal(counts[0], counts[1])

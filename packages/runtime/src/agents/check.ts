@@ -1,6 +1,7 @@
 // What a role may be set to, checked the same from every door: HTTP, the command line and the catalog. What a door
 // narrows further is its own (catalog/writes.ts keeps external grants for the player). Browser-safe.
-import type { AgentDelta } from "./definition.ts"
+import type { AgentDelta, PromptPart } from "./definition.ts"
+import { languageWorks } from "./delta.ts"
 import type { ResolvedAgent } from "./resolve.ts"
 
 /** What a delta may name, read off the library it is written to. */
@@ -14,19 +15,36 @@ export interface RoleReferences {
 
 /** Why `delta` cannot stand on `role`, a line each; empty when it can. */
 export function deltaProblems(
-  { definition, externalMcp }: ResolvedAgent,
+  { definition, externalMcp }: Pick<ResolvedAgent, "definition" | "externalMcp">,
   delta: AgentDelta,
   library: RoleReferences,
 ): readonly string[] {
   const problems: string[] = []
   const allowsExternal = definition.capabilities.some((pack) => pack.capabilities.some((c) => c.kind === "external"))
-  if (delta.model) {
-    const { provider, model } = delta.model
-    const models = library.models(provider)
-    if (!models) problems.push(`no provider ${provider}`)
-    else if (!models.includes(model)) problems.push(`provider ${provider} lists no model ${model}`)
+  for (const [name, { model, hat, userAdditions }] of Object.entries(delta.works ?? {})) {
+    const work = Object.hasOwn(definition.works, name) ? definition.works[name] : undefined
+    const at = `${definition.id} ${name}`
+    if (!work) {
+      problems.push(`no work ${name} on ${definition.id}: it has ${languageWorks(definition).join(", ")}`)
+      continue
+    }
+    if (work.completion.kind === "decision") {
+      problems.push(`${at} runs on the decision model and takes no settings of its own`)
+      continue
+    }
+    if (model) {
+      const models = library.models(model.provider)
+      if (!models) problems.push(`${at}: no provider ${model.provider}`)
+      else if (!models.includes(model.model))
+        problems.push(`${at}: provider ${model.provider} lists no model ${model.model}`)
+    }
+    const takes = (kind: PromptPart["kind"]) => work.prompt.parts.some((part) => part.kind === kind)
+    if (hat !== undefined) {
+      if (!takes("hat")) problems.push(`${at} wears no hat`)
+      else if (!library.hat(hat)) problems.push(`${at}: no hat ${hat}`)
+    }
+    if (userAdditions !== undefined && !takes("additions")) problems.push(`${at} takes no additions to its prompt`)
   }
-  if (delta.hat !== undefined && !library.hat(delta.hat)) problems.push(`no hat ${delta.hat}`)
   for (const id of Object.keys(delta.packs ?? {})) {
     const pack = definition.capabilities.find((p) => p.id === id)
     if (!pack) problems.push(`no capability pack ${id} on ${definition.id}`)

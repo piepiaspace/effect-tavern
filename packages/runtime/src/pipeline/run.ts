@@ -28,6 +28,7 @@ import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed, type TurnSpec } from "./stages/narration.ts"
 import { plansFor } from "./plans.ts"
+import { routesOf } from "./routes.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
 import type { StoryLog } from "./story.ts"
 
@@ -56,14 +57,16 @@ export const pipelineFor = (
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
+  const routes = routesOf(models)
   const { freeze, withExternal } = stageMounts(runtime.external)
   const { planOf, planAt, askedAt, clamped, standing, unwritable, ahead } = plansFor(scene, story, derived, {
     ...runtime,
     freeze,
     models,
+    routes,
   })
-  const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt)
+  const motifs = motifsFor(scene, story, calls, contextEngine, planAt, routes)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt, routes)
   const { pend, fill, compose, retry } = narrationFor(
     scene,
     story,

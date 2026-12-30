@@ -10,6 +10,7 @@ import { ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // whose settlement repairs a bad tool call (`record ×2`), a 403 on gemini, and a stream that breaks midway.
 // test/logbook.test.ts plays the same turns.
 import { LLMock } from "@copilotkit/aimock"
+import { assignModel, editWorks } from "@effect-tavern/runtime/src/agents/delta.ts"
 import { Effect, Stream } from "effect"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
@@ -105,9 +106,9 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
       return s
     }
     const say = async (s: StoryId, provider: (typeof providers)[number], text: string) => {
-      lib.agents.set("builtin:narrator", {
-        model: { provider: ProviderId.make(provider[0]), model: ModelId.make(provider[2]) },
-      })
+      const model = assignModel({ provider: ProviderId.make(provider[0]), model: ModelId.make(provider[2]) })
+      for (const role of ["builtin:narrator", "builtin:worldkeeper", "builtin:sweep"])
+        lib.agents.set(role, editWorks(lib.agents.get(role), model))
       await Effect.runPromise(Effect.exit(Stream.runDrain(lib.turn(s).start({ kind: "advance", input: { text } }))))
     }
     const star = story("伴星", { setting: shaped })

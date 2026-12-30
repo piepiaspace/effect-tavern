@@ -1,9 +1,10 @@
-// A role's identity lives in the built-in definitions or on a card. Only the player's nonempty delta takes a row.
+// A role's identity lives in the built-in definitions or on a card. Only the player's nonempty delta takes a row, in its
+// one stored shape (runtime agents/delta.ts): no work, map or row is there with nothing in it.
 // A catalog write must still hold both the delta and the companion definition it read when its batch lands.
 import { BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/builtin.ts"
 import type { AgentDelta } from "@effect-tavern/runtime/src/agents/definition.ts"
 import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
-import { revisionHash } from "@effect-tavern/runtime/src/storage.ts"
+import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
 import type { Database } from "bun:sqlite"
 import { InvalidRequest, Refused } from "./errors.ts"
 import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
@@ -24,6 +25,8 @@ const qualifiedId = "case when card='' then role else 'card:' || card || ':' || 
 const definitionSql = `select a.value from card c, json_each(c.json,'$.agents') a
   where c.id=?1 and a.value->>'id'=?2`
 
+const valueOf = (json: string | null) => normalizedAsset("agent", json === null ? {} : JSON.parse(json))
+
 export function agentTarget(db: Database, id: string, moved: string) {
   const key = keyOf(id)
   if (!key) return undefined
@@ -42,7 +45,7 @@ export function agentTarget(db: Database, id: string, moved: string) {
     row.json,
     ...(card ? [row.definition] : []),
   )
-  return { state: { value: row.json === null ? {} : JSON.parse(row.json) }, held, row }
+  return { state: { value: valueOf(row.json) }, held, row }
 }
 
 export const agentTargets = (db: Database) =>
@@ -55,32 +58,49 @@ export const agentTargets = (db: Database) =>
     select ${qualifiedId} as id, json
     from roles left join agent_role using(card,role)`)
     .all(JSON.stringify(builtins))
-    .map(({ id, json }) => ({ id, value: json === null ? {} : JSON.parse(json) }))
+    .map(({ id, json }) => ({ id, value: valueOf(json) }))
 
 export function agentStep(id: string, value: unknown) {
   const key = keyOf(id)
   if (!key) throw new InvalidRequest({ message: `Unknown agent ${id}` })
-  const json = JSON.stringify(value)
+  const json = JSON.stringify(normalizedAsset("agent", value))
   return json === "{}"
     ? run("delete from agent_role where card=? and role=?", key.card, key.role)
     : run("insert or replace into agent_role(card,role,json) values(?,?,?)", key.card, key.role, json)
 }
 
-// What goes from every role with the row it names, in the batch that takes or changes that row: two statements whatever
-// the library holds. A role left with nothing set keeps no row.
+// What goes from every role with the row it names, in the batch that takes or changes that row: a fixed number of
+// statements whatever the library holds. A role left with nothing set keeps no row.
 const clearedRoles = (update: Step): Step[] => [update, run("delete from agent_role where json='{}'")]
-/** A Hat gone, off the roles that wore it. */
-export const unwornSteps = (hat: string) =>
-  clearedRoles(run("update agent_role set json=json_remove(json,'$.hat') where json->>'$.hat'=?", hat))
-/** The bindings to a provider's models it no longer lists; all of them once it is gone. */
-export const unboundSteps = (provider: string, listed: readonly string[] = []) =>
+/** `key` off every work `gone` is true of (an SQL condition on `value`, the work's settings), a work left with nothing
+ *  gone from its role, and `works` with the last of them. */
+const clearedWorks = (key: "hat" | "model", gone: string, ...params: string[]) =>
   clearedRoles(
     run(
-      `update agent_role set json=json_remove(json,'$.model') where json->>'$.model.provider'=?
-        and json->>'$.model.model' not in (select value from json_each(?))`,
-      provider,
-      JSON.stringify(listed),
+      `with kept(card,role,works) as (
+        select card, role, (
+          select json_group_object(key, json(rest)) from (
+            select key, case when ${gone} then json_remove(value,'$.${key}') else value end as rest
+            from json_each(a.json,'$.works')
+          ) where rest<>'{}'
+        )
+        from agent_role a where exists (select 1 from json_each(a.json,'$.works') where ${gone})
+      )
+      update agent_role set json=case when works='{}' then json_remove(json,'$.works')
+        else json_set(json,'$.works',json(works)) end
+      from kept where kept.card=agent_role.card and kept.role=agent_role.role`,
+      ...params,
     ),
+  )
+/** A Hat gone, off the works that wore it. */
+export const unwornSteps = (hat: string) => clearedWorks("hat", "value->>'$.hat' is ?1", hat)
+/** The bindings to a provider's models it no longer lists; all of them once it is gone. */
+export const unboundSteps = (provider: string, listed: readonly string[] = []) =>
+  clearedWorks(
+    "model",
+    `(value->>'$.model.provider' is ?1 and value->>'$.model.model' not in (select value from json_each(?2)))`,
+    provider,
+    JSON.stringify(listed),
   )
 /** Every tool granted of an MCP server, taken back. */
 export const revokedSteps = (server: string) =>
@@ -129,17 +149,14 @@ export const agentStores = (db: Database, bump: () => void, version: () => numbe
       where json_type(json,'$.agents') is not null order by id`)
         .all()
         .map(({ card, agents }) => ({ card, agents: JSON.parse(agents) })),
-    write: (id: string, delta: AgentDelta, rev?: string) => {
-      const steps: Step[] = []
-      if (rev !== undefined) {
-        const stored = agentTarget(db, id, "asset-changed")
-        if (!stored || revisionHash(stored.state.value) !== rev) throw changed(`agent ${id}`)
-        steps.push(stored.held)
-      } else {
-        const key = keyOf(id)
-        if (key?.card) steps.push(requireRow(`Unknown agent ${id}`, definitionSql, key.card, key.role))
-      }
-      batch(db, [...steps, agentStep(id, delta)])
+    /** A role's settings put down as they are, with no check and no receipt: a first start's seed. The player's and the
+     *  catalog's writes go through the kernel (runtime catalog/writes.ts). */
+    write: (id: string, delta: AgentDelta) => {
+      const key = keyOf(id)
+      batch(db, [
+        ...(key?.card ? [requireRow(`Unknown agent ${id}`, definitionSql, key.card, key.role)] : []),
+        agentStep(id, delta),
+      ])
       bump()
     },
   }

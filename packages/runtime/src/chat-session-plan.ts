@@ -16,6 +16,7 @@ import { chatRequest } from "./chat-request.ts"
 import { chatCallOptions, runSnapshot, type ChatModels } from "./chat-run-settings.ts"
 import { filled } from "./prompt-input.ts"
 import { hatProtocol } from "./hat-messages.ts"
+import { resolveWork } from "./agents/resolve.ts"
 import { chatAuthor, chatOps, chatToolNames, type ChatCatalog } from "./chat-tools.ts"
 import type { AgentCheckpoint, AgentResolution } from "./agent-core/index.ts"
 import type { Hat } from "./fragment.ts"
@@ -60,7 +61,8 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
     throw new Rejected({ message: `node ${parent}: its own turn is still running` })
   const activeSettings = effectiveChatSettings(deps.settings())
   const author = activeSettings.mode === "agent" ? chatAuthor(catalog) : undefined
-  const { pair, model, sessionId } = models.resolve(activeSettings.model ?? author?.model, onExchange)
+  const own = author && resolveWork(author, "chat")
+  const { pair, model, sessionId } = models.resolve(activeSettings.model ?? own?.settings.model, onExchange, own)
   const invocation = author && prepareAuthor(author, model)
   const hat = activeSettings.hat ? hatOf(activeSettings.hat) : undefined
   if (activeSettings.hat && !hat) throw new Rejected({ message: `no hat ${activeSettings.hat}` })
@@ -90,7 +92,7 @@ export const prepareChat = (deps: PlanDeps, command: PublicRunCommand, onExchang
     settings.mode === "agent" ? chatAgentToolSurfaceFingerprint(ops, foreign, names.includes(ASK_USER)) : undefined
   const run = runSnapshot(
     settings,
-    author ? author.userAdditions : settings.systemPrompt,
+    own ? own.settings.userAdditions : settings.systemPrompt,
     pair,
     model,
     hat,

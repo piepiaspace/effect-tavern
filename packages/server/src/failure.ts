@@ -44,7 +44,14 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
   const message = mask(error.message)
   const rejected: Facts = { code: "rejected", message }
   switch (error._tag) {
-    case "tavern/NoModel":
+    case "tavern/NoModel": {
+      const whose = { ...(error.agent && { agent: error.agent }), ...(error.work && { work: error.work }) }
+      return {
+        facts: { code: error.code, message, ...whose },
+        httpStatus: 400,
+        ...(error.work && { detail: whose }),
+      }
+    }
     case "tavern/ConnectionError":
     case "tavern/UrlError":
       return { facts: { code: error.code, message }, httpStatus: 400 }
@@ -150,8 +157,12 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
 function capability(error: CapabilityError, message: string): Diagnosis {
   const detail = { capability: error.capability }
   switch (error.code) {
-    case "no-model":
-      return { facts: { code: "no-model", message }, httpStatus: 400, detail }
+    case "no-model": {
+      // the role and the work, when it was one of those that had none (env.ts `asCapabilityError`)
+      const { agent, work } = (error.fault ?? {}) as { agent?: string; work?: string }
+      const whose = { ...(agent && { agent }), ...(work && { work }) }
+      return { facts: { code: "no-model", message, ...whose }, httpStatus: 400, detail: { ...detail, ...whose } }
+    }
     case "protocol-conflict":
       return {
         facts: { code: error.code, message },

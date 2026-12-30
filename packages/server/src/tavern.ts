@@ -1,16 +1,18 @@
-import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 // A tavern from an open library store and a model: the library over them, seeded on a first run when given a key,
 // behind the HTTP handler. It comes with no card: the shelf is the store's `card` table (shelf.ts), empty on a new
 // install, and a story names its own card (library.ts). The environment is the caller's: dev.ts reads it (DATA, MODEL,
 // HAT, the local key) and opens the store; a test passes `open(":memory:")` and installs the cards it plays.
+import { BUILTIN_AGENTS, editWorks, fillModel } from "@effect-tavern/runtime/src/agents/index.ts"
+import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Data } from "./data.ts"
 import { library } from "./library.ts"
 import { outsideDoor, type Admit } from "./outside-door.ts"
 import { handle } from "./serve.ts"
 
-/** First run on a developer machine: the key becomes the vault's one secret and the library's one provider, its
- *  Haiku the default, so the settings page opens on what the dev loop already ran on. Only on an empty install: once
- *  a provider or a secret exists, the player's tables are left alone. */
+/** First run on a developer machine: the key becomes the vault's one secret and the library's one provider, and its
+ *  Haiku is written onto every work of the built-in roles, as the player's own "fill" would: a plain setting on each,
+ *  read back nowhere else. Only on an empty install: once a provider or a secret exists, the player's tables are left
+ *  alone. */
 const seed = (data: Data, key: string) => {
   if (data.providers.list().length || data.secrets.list().length) return
   data.secrets.put({ id: SecretId.make("anthropic"), name: "Anthropic", type: "api_key", value: key })
@@ -26,9 +28,9 @@ const seed = (data: Data, key: string) => {
       { id: ModelId.make("claude-sonnet-5-5"), effort: "low" },
     ],
   })
-  data.agents.write("builtin:narrator", {
-    model: { provider: ProviderId.make("anthropic"), model: ModelId.make("claude-haiku-5-5") },
-  })
+  const fill = fillModel({ provider: ProviderId.make("anthropic"), model: ModelId.make("claude-haiku-5-5") })
+  for (const definition of BUILTIN_AGENTS)
+    data.agents.write(definition.id, editWorks({ definition, delta: data.agents.read(definition.id) }, fill))
 }
 
 /** The tavern; its `handler` is the session's Wire (wire.ts), what a listener mounts through `node`. */

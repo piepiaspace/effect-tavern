@@ -13,7 +13,7 @@ import { callsFor } from "../pipeline/calls.ts"
 import type { CallEmit } from "../pipeline/events.ts"
 import type { PipelineStage } from "../plan.ts"
 import type { Phase } from "../session.ts"
-import { CodeSandbox, ModelRouter, TraceSinkRef, TurnSignalRef, type ModelRouteSlot } from "./env.ts"
+import { CodeSandbox, ModelRouter, TraceSinkRef, TurnSignalRef } from "./env.ts"
 
 const unobserved = () => () => {}
 
@@ -29,10 +29,9 @@ const runEmit = Effect.gen(function* () {
 })
 
 /** What a story's run knows of a pass that a capability does not: the node its scene is, the branch before it, and
- *  whether the player asked for the run (backoff.ts); and the models it already resolved for this work. */
+ *  whether the player asked for the run (backoff.ts). */
 export interface RouteHost {
   readonly scene?: { readonly node: NodeId; readonly path: readonly Turn[]; readonly asked?: boolean }
-  readonly resolved?: Partial<Record<ModelRouteSlot, Model>>
   /** The stage of the turn's plan this work belongs to, when the plan closes it (plan.ts): no call may leave. */
   readonly closed?: PipelineStage
 }
@@ -59,20 +58,12 @@ export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {
 const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
   agents: calls.agents,
   cardId: calls.cardId,
-  modelFor: (slot, about) =>
-    host.resolved?.[slot]
-      ? Effect.succeed(host.resolved[slot])
-      : Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about)),
+  modelFor: (slot, about) => Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about)),
   decision: (slot) => Effect.flatMap(runEmit, (emit) => calls.resolveDecision(slot, emit)),
   hasDecision: calls.hasDecision,
   hat: calls.hatOf,
   object: (slot, schema, messages, about) =>
-    Effect.flatMap(runEmit, (emit) =>
-      calls.obj(emit, slot, schema, messages, {
-        ...about,
-        ...(about?.resolved === undefined && host.resolved?.[slot] && { resolved: host.resolved[slot] }),
-      }),
-    ),
+    Effect.flatMap(runEmit, (emit) => calls.obj(emit, slot, schema, messages, about)),
   decide: (slot, state, questions, read, options: Parameters<ModelRouter["Service"]["decide"]>[4] = {}) => {
     const { exposure, ...rest } = options
     return Effect.flatMap(runEmit, (emit) =>

@@ -153,7 +153,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
     const { model, decision, sandbox } = o
     const resolveModel = (phase: Phase, task?: string, agentRef?: string) => {
       const m = typeof model === "function" ? model(phase, task, agentRef) : model
-      if (!m) throw new NoModel()
+      if (!m) throw new NoModel({ ...(agentRef && { agent: agentRef }), ...(task && { work: task }) })
       return modelOf(m)
     }
     const s: Session = yield* Effect.try({

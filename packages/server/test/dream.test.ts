@@ -204,7 +204,8 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
       endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
       models: [{ id: ModelId.make("m1") }],
     })
-    data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("p1"), model: ModelId.make("m1") } })
+    const model = { provider: ProviderId.make("p1"), model: ModelId.make("m1") }
+    data.agents.write("builtin:worldkeeper", { works: { dream: { model } } })
     const disabled = await postDream(root)
     assert.equal(disabled.status, 400)
     assert.equal((await disabled.json()).code, "provider-disabled")

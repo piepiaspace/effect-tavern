@@ -89,14 +89,13 @@ test("redacts vault secrets and high-confidence keys from outbound request bodie
       secret: s1.id,
       models: [{ id: mid }],
     })
-    data.agents.write("builtin:narrator", { model: { provider: pid, model: mid } })
 
     const userText = `密码是星辰，出示令牌，学习 sk-learn。泄露测试：${activeKey} / ${otherVaultSecret}`
     const attachmentText = `note with ${otherVaultSecret} and ${unvaultedGoogleKey}`
     const frames = await Effect.runPromise(
       Stream.runCollect(
         lib.chats.open({
-          settings: { mode: "playground" },
+          settings: { mode: "playground", model: { provider: pid, model: mid } },
           input: {
             text: userText,
             attachments: [{ name: "notes.txt", mediaType: "text/plain", text: attachmentText }],
@@ -153,10 +152,14 @@ test("incident snapshot freezes the exact URL that failed even if the player edi
       secret: s.id,
       models: [{ id: mid }],
     })
-    data.agents.write("builtin:narrator", { model: { provider: pid, model: mid } })
 
     const frames = await Effect.runPromise(
-      Stream.runCollect(lib.chats.open({ settings: { mode: "playground" }, input: { text: "hello" } })),
+      Stream.runCollect(
+        lib.chats.open({
+          settings: { mode: "playground", model: { provider: pid, model: mid } },
+          input: { text: "hello" },
+        }),
+      ),
     )
     const created = [...frames].find((f) => f.kind === "created")
     assert.ok(created && created.kind === "created")

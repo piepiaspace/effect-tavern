@@ -179,13 +179,17 @@ test("a story's window is cut to the budget row's ceiling alone, whatever model 
       endpoints: { anthropic: { url: `https://${id}.example` } },
       models: [{ id: ModelId.make("m") }],
     })
-  data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("narrator"), model: ModelId.make("m") } })
+  const narrateOn = (id: string) =>
+    data.agents.write("builtin:narrator", {
+      works: { narrate: { model: { provider: ProviderId.make(id), model: ModelId.make("m") } } },
+    })
+  narrateOn("narrator")
   data.budget.write({ ceiling: null })
   assert.deepEqual(data.viewRows({ storyId: story, held: [] }).budget, { ceiling: null })
   const window = lib.storyView(story).window!
   assert.deepEqual(window, storyWindow(lib, story))
   assert.deepEqual(window, { budget: windowBudget({ install: { ceiling: null } }), cut: { tokens: 0, outside: 0 } })
-  data.agents.write("builtin:narrator", { model: { provider: ProviderId.make("main"), model: ModelId.make("m") } })
+  narrateOn("main")
   assert.deepEqual(lib.storyView(story).window, window)
   data.budget.write({ ceiling: 6000 })
   assert.deepEqual(lib.storyView(story).window!.budget, windowBudget({ install: { ceiling: 6000 } }))

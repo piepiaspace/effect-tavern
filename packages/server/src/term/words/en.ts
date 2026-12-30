@@ -6,6 +6,27 @@ import { gateLines, mb, said, type Facts, type Table, type Words } from "../code
 
 const PROVIDERS = "In Settings, under Providers,"
 const AGENTS = "in Settings, under Agents"
+const ROLES: Record<string, string> = {
+  "builtin:narrator": "Narrator",
+  "builtin:worldkeeper": "Worldkeeper",
+  "builtin:author": "Tavern Author",
+  "builtin:sweep": "Sweep",
+}
+const WORKS: Record<string, string> = {
+  narrate: "Narrate",
+  polish: "Polish",
+  lookup: "Lookup",
+  record: "Settle",
+  dreamPick: "Pick notes",
+  dream: "Keep notes",
+  product: "Theater",
+  chat: "Chat",
+  compile: "Compile card",
+  sort: "Sort paragraphs",
+  review: "Review card",
+  title: "Name chat",
+  motifs: "Motif check",
+}
 const channelName = (c?: string) => (c === "docker" ? "its Docker image" : "Homebrew")
 const channelNext = (c?: string) =>
   c === "docker"
@@ -45,7 +66,10 @@ export const en: Table = {
   "url-query": url("An address cannot contain a query string."),
   "url-operation": url("It is a full endpoint, so exact prefix must be on."),
   "url-origin": url("The default path takes a bare domain only."),
-  "no-model": () => ({ what: "Narrator has no model yet", next: `Pick a model ${AGENTS}.` }),
+  "no-model": ({ agent, work }) =>
+    agent && work
+      ? { what: `${ROLES[agent] ?? agent} has no model for "${WORKS[work] ?? work}" yet`, next: `Pick one ${AGENTS}.` }
+      : { what: "No model has been picked", next: "Pick a model, then send." },
   busy: () => ({
     what: "This story is still writing its last turn",
     next: "Wait for it to finish, or stop it, then send.",

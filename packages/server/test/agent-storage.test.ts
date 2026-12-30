@@ -14,6 +14,7 @@ import { library } from "../src/library.ts"
 import { batch } from "../src/sqlite-batch.ts"
 import { unreachable } from "../src/sqlite-queries.ts"
 import { withTempDir } from "./helpers.ts"
+import type { WorkDelta } from "@effect-tavern/runtime/src/agents/index.ts"
 
 const empty = revisionHash({})
 const changed = (e: unknown) => e instanceof Refused && e.code === "asset-changed" && e.status === 409
@@ -31,15 +32,14 @@ test("the catalog includes unset roles while the store persists only nonempty de
     assert.equal(data.writes.read(target("builtin:unknown")), undefined)
     assert.equal(data.budget.read(), undefined)
     const before = data.configVersion()
-    const settings = { userAdditions: "记下回声。", packs: { narrate: true } }
-    data.agents.write(narrator, settings, empty)
+    const settings = { works: { narrate: { userAdditions: "记下回声。" } }, packs: { narrate: true } }
+    data.agents.write(narrator, { ...settings, knowledge: {}, works: { ...settings.works, polish: {} } })
     assert.ok(data.configVersion() > before)
     data.budget.write({ ceiling: null }, empty)
     assert.deepEqual(data.writes.read(target(narrator))?.state.value, settings)
-    assert.throws(() => data.agents.write(narrator, {}, empty), changed)
     assert.throws(() => data.budget.write(undefined, empty), changed)
     assert.deepEqual(data.agents.list(), { [narrator]: settings })
-    data.agents.write(narrator, {}, revisionHash(settings))
+    data.agents.write(narrator, { works: { narrate: { userAdditions: "" } } })
     assert.deepEqual(data.agents.read(narrator), {})
     assert.deepEqual(data.agents.list(), {})
     assert.deepEqual(data.budget.read(), { ceiling: null })
@@ -85,9 +85,16 @@ test("what a role names goes from every role in the write that takes it away: on
       for (const id of [hat, kept]) data.hats.put({ id, name: id })
       for (const id of [lab, desk]) data.externalMcp.put({ id, name: id, url: "http://localhost:1" })
       const grant = (serverId: typeof lab) => ({ serverId, tools: ["draw"] })
-      data.agents.write(narrator, { model: pair(relay, "a"), hat, userAdditions: "记下回声。" })
-      data.agents.write(keeper, { model: pair(relay, "b"), externalMcp: [grant(lab), grant(desk)] })
-      data.agents.write(author, { model: pair(other, "a"), hat: kept })
+      const additions = { userAdditions: "记下回声。" }
+      const works = { compile: { model: pair(other, "a"), hat: kept } }
+      data.agents.write(narrator, {
+        works: { narrate: { model: pair(relay, "a"), hat, ...additions }, polish: { model: pair(relay, "b"), hat } },
+      })
+      data.agents.write(keeper, {
+        works: { record: { model: pair(relay, "b") } },
+        externalMcp: [grant(lab), grant(desk)],
+      })
+      data.agents.write(author, { works })
       data.agents.write(sweep, { externalMcp: [grant(lab)] })
 
       once(
@@ -103,9 +110,9 @@ test("what a role names goes from every role in the write that takes it away: on
         () => data.externalMcp.del(lab),
       )
       assert.deepEqual(data.agents.list(), {
-        [narrator]: { model: pair(relay, "a"), userAdditions: "记下回声。" },
+        [narrator]: { works: { narrate: { model: pair(relay, "a"), ...additions } } },
         [keeper]: { externalMcp: [grant(desk)] },
-        [author]: { model: pair(other, "a"), hat: kept },
+        [author]: { works },
       })
       once(
         () => !data.providers.get(relay),
@@ -116,8 +123,8 @@ test("what a role names goes from every role in the write that takes it away: on
         () => data.externalMcp.put({ id: desk, name: "desk", url: "http://localhost:2" }, true),
       )
       assert.deepEqual(data.agents.list(), {
-        [narrator]: { userAdditions: "记下回声。" },
-        [author]: { model: pair(other, "a"), hat: kept },
+        [narrator]: { works: { narrate: additions } },
+        [author]: { works },
       })
     } finally {
       db.close()
@@ -135,6 +142,7 @@ test("a changed or removed companion loses its delta and receipts even after und
     const id = CardId.make("book-1")
     const first = `card:${id}:one`
     const second = `card:${id}:two`
+    const product = (own: WorkDelta) => ({ works: { product: own } })
     const sweep = BUILTIN_AGENTS.find((a) => a.id === "builtin:sweep")!
     const companion = (id: string) => ({ ...sweep, id, works: { product: sweep.works.product } })
     const one = companion("one"),
@@ -146,7 +154,7 @@ test("a changed or removed companion loses its delta and receipts even after und
           applyWrite("config.apply", ctx, {
             target: target(id),
             revision: snapshotHash(data.writes.read(target(id))!.state.value),
-            changes: [{ path: "/userAdditions", to: id }],
+            changes: [{ path: "/works/product/userAdditions", to: id }],
             summary: "Keep the tone",
           }),
         )
@@ -158,10 +166,10 @@ test("a changed or removed companion loses its delta and receipts even after und
         { id: first, value: {} },
         { id: second, value: {} },
       ])
-      data.agents.write(first, { effort: "low" }, empty)
+      data.agents.write(first, product({ effort: "low" }))
       const a = await edit(first)
       const b = await edit(second)
-      assert.deepEqual(data.agents.read(first), { effort: "low", userAdditions: first })
+      assert.deepEqual(data.agents.read(first), product({ effort: "low", userAdditions: first }))
       lib.cards.save(id, { ...card, title: "Second edition", agents: [two, one] })
       const { standing, rev } = lib.checkpoints.get("card", id)
       assert.equal(standing.status, "drifted")
@@ -172,9 +180,9 @@ test("a changed or removed companion loses its delta and receipts even after und
         rev,
       })
       assert.deepEqual(data.writes.receipts.get(a.id), a)
-      assert.deepEqual(data.agents.read(second), { userAdditions: second })
+      assert.deepEqual(data.agents.read(second), product({ userAdditions: second }))
       lib.cards.edit(id, (c) => ({ ...c, agents: [{ ...one, description: "Changed" }, two] }))
-      assert.deepEqual(data.agents.list(), { [second]: { userAdditions: second } })
+      assert.deepEqual(data.agents.list(), { [second]: product({ userAdditions: second }) })
       assert.equal(data.writes.receipts.get(a.id), undefined)
       assert.equal(data.writes.blob(a.afterHash), undefined)
       assert.deepEqual(data.writes.receipts.get(b.id), b)
@@ -184,12 +192,12 @@ test("a changed or removed companion loses its delta and receipts even after und
       await Effect.runPromise(undoReceipt("receipts.undo", ctx, b.id))
       assert.deepEqual(data.agents.list(), {})
       assert.ok(data.writes.receipts.get(b.id)?.undoneAt)
-      data.agents.write(first, { userAdditions: "again" })
+      data.agents.write(first, product({ userAdditions: "again" }))
       data.cards.del(id)
       assert.deepEqual(data.agents.list(), {})
       assert.deepEqual(data.agents.companions(), [])
       assert.equal(data.writes.read(target(first)), undefined)
-      assert.throws(() => data.agents.write(first, { userAdditions: "stale" }))
+      assert.throws(() => data.agents.write(first, product({ userAdditions: "stale" })))
       assert.deepEqual(data.writes.receipts.list({}), [])
       assert.deepEqual(db.query(`select hash from blob where ${unreachable}`).all(), [])
       assert.deepEqual(db.query("pragma foreign_key_check").all(), [])

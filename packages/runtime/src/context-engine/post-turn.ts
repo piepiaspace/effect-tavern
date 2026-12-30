@@ -91,7 +91,13 @@ export const dreamForm = (
   { execution, notes }: Pick<RunDreamInput, "execution" | "notes">,
 ): ExecutionMode | undefined => execution ?? (wholeNotes(notes, evidence) ? "direct" : undefined)
 
-/** The first document a dream sends (the prompt compiler's): it needs no engine. */
+/** The works a dream asks its models for, first request first. One request cannot show notes that do not all fit, so
+ *  it is asked which to open before it is asked to dream; a loop opens them itself. */
+export const dreamWorks = (loops: boolean, fits: () => boolean): readonly ["dream"] | readonly ["dreamPick", "dream"] =>
+  loops || fits() ? ["dream"] : ["dreamPick", "dream"]
+
+/** The first document a dream sends (the prompt compiler's), which is that of the first of its works: it needs no
+ *  engine. */
 export const dreamStageDocument =
   (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence" | "sources">) =>
   (args: RunDreamInput, codeMode: boolean) => {
@@ -173,5 +179,8 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return { out, read: ledger.snapshot().fullyReadNotes }
     })
 
-  return { prepareMotifs, runDream }
+  /** Whether every note's body can be shown at once. */
+  const notesFit = (notes: Notes) => wholeNotes(notes, evidence) !== undefined
+
+  return { prepareMotifs, runDream, notesFit }
 }

@@ -3,6 +3,7 @@
 import type { CallOptions, Model } from "@effect-tavern/provider/src/call.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
+import type { ResolvedWork } from "./agents/resolve.ts"
 import { EXCERPT_HEAD_CHARS, type ChatModelPair, type ChatRunSnapshot, type ChatSettings } from "./chat.ts"
 import { head, wellFormed } from "./chat-fold.ts"
 import { hatToolName, type Hat } from "./fragment.ts"
@@ -88,8 +89,10 @@ export const inheritedOf = (model: Pick<Model, "effort" | "maxOutputTokens">) =>
   return { ...(model.effort && { effort: model.effort }), ...(cap !== undefined && { maxOutputTokens: cap }) }
 }
 export interface ChatModels {
+  /** `pair` bound; with none, whose setting it would have been (`own`) is what the refusal names. */
   readonly resolve: (
     pair: ChatModelPair | undefined,
     onExchange?: OnExchange,
+    own?: Pick<ResolvedWork, "agent" | "work">,
   ) => { readonly pair: ChatModelPair; readonly model: Model; readonly sessionId?: string }
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import type { AgentDefinition, AgentDelta } from "@effect-tavern/runtime/src/agents/index.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { CardId, HatId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, ModelId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { narrate } from "@effect-tavern/sdk/narrate"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
@@ -42,7 +42,7 @@ const received = (o: FakeCall) => ({
 const document = (messages: readonly { readonly role: string; readonly content: unknown }[]) =>
   messages.map((m) => [m.role, m.content])
 
-const host = (card: Card, agents: Record<string, AgentDelta>, asks: string, pinned = true) => {
+const host = (card: Card, agents: Record<string, AgentDelta>, asks: string) => {
   const data = open(":memory:")
   const sent: FakeCall[] = []
   const model = {
@@ -58,7 +58,7 @@ const host = (card: Card, agents: Record<string, AgentDelta>, asks: string, pinn
     }),
     effort: "high" as const,
   }
-  const running = tavern({ data, model: () => model, pinned })
+  const running = tavern({ data, model: () => model, pinned: true })
   data.hats.put(hat)
   shelf(data).install(card, { via: "file" }, { replace: true })
   for (const [id, delta] of Object.entries(agents)) running.lib.agents.set(id, delta)
@@ -98,7 +98,10 @@ test("the narrator is one role through a story, a capability alone, the preview 
   }
   for (const loop of [false, true]) {
     const settings = {
-      [NARRATOR]: { hat: worn, userAdditions: "Keep the salt wind.", packs: { narrate: loop } },
+      [NARRATOR]: {
+        works: { narrate: { hat: worn, userAdditions: "Keep the salt wind." } },
+        packs: { narrate: loop },
+      },
     }
     const h = host(card, settings, "Knock.")
     try {
@@ -139,8 +142,6 @@ test("a card's companion is one role through a story, a capability alone and the
     id: "arbiter",
     name: "Arbiter",
     description: "Speaks for the witness.",
-    follows: "builtin:worldkeeper",
-    model: { needs: [], prefers: [], cost: "balanced" },
     knowledge: [],
     capabilities: [],
     works: {
@@ -169,7 +170,7 @@ test("a card's companion is one role through a story, a capability alone and the
     pipeline: { lookup: false, polish: false, record: false, offstage: false },
   }
   const settings: Record<string, AgentDelta> = {
-    [`card:${card.id}:arbiter`]: { hat: worn, userAdditions: "In verse.", effort: "low" },
+    [`card:${card.id}:arbiter`]: { works: { product: { hat: worn, userAdditions: "In verse.", effort: "low" } } },
   }
   const h = host(card, settings, "Only the witness")
   try {
@@ -203,31 +204,50 @@ test("a card's companion is one role through a story, a capability alone and the
   }
 })
 
-test("a door's route picks the model alone: the work keeps its own role's Hat and effort", async () => {
-  const card: Card = {
-    ...plain,
-    theaters: [],
-    pipeline: { lookup: false, polish: false, record: false, theater: false, offstage: false },
-  }
-  const keeper = { "builtin:worldkeeper": { hat: worn, effort: "low" as const } }
-  for (const [narrator, wears, effort] of [
-    [{}, false, "high"],
-    [{ hat: worn, effort: "medium" }, true, "medium"],
-  ] as const) {
-    const h = host(card, { [NARRATOR]: narrator, ...keeper }, "Knock.", false)
-    try {
-      const call = { card, rows: {}, turns: [], notes: [], input: { text: "Knock." } }
-      const plainly = await h.asked(() => h.post("narrate", call).then((r) => r.text()))
-      const routed = await h.asked(() => h.post("narrate?route=record", call).then((r) => r.text()))
-      assert.deepEqual(routed, plainly)
-      assert.equal(routed.effort, effort)
-      assert.equal(
-        routed.prompt.some(([, text]) => text === "Plain words."),
-        wears,
+test("a door's named model picks the model alone: the work keeps its own Hat and effort", async () => {
+  type Body = { model?: string; reasoning_effort?: string; messages: unknown }
+  const bodies: Body[] = []
+  const relay = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      bodies.push((await req.json()) as Body)
+      const chunk = (delta: object, finish_reason: string | null) =>
+        `data: ${JSON.stringify({ id: "c", created: 0, model: "m", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] })}\n\n`
+      return new Response(
+        chunk({ role: "assistant", content: "It rang." }, null) + chunk({}, "stop") + "data: [DONE]\n\n",
+        {
+          headers: { "content-type": "text/event-stream" },
+        },
       )
-      assert.ok(!routed.prompt.some(([, text]) => text === "Read closely."))
-    } finally {
-      await h.close()
+    },
+  })
+  const data = open(":memory:")
+  const { lib, handler } = tavern({ data })
+  try {
+    data.hats.put(hat)
+    lib.providers.put({
+      id: ProviderId.make("relay"),
+      name: "Relay",
+      enabled: true,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: relay.url.origin } },
+      secret: lib.secrets.add({ name: "K", value: "mock-relay-key" }).id,
+      models: [{ id: ModelId.make("own") }, { id: ModelId.make("named") }],
+    })
+    const model = { provider: ProviderId.make("relay"), model: ModelId.make("own") }
+    lib.agents.set(NARRATOR, { works: { narrate: { model, hat: worn, effort: "medium" }, polish: { effort: "low" } } })
+    const call = JSON.stringify({ card: plain, rows: {}, turns: [], notes: [], input: { text: "Knock." } })
+    for (const query of ["", "?provider=relay&model=named"]) {
+      const url = `http://127.0.0.1:7777/capabilities/narrate${query}`
+      assert.match(await (await handler(new Request(url, { method: "POST", body: call }))).text(), /It rang\./)
     }
+    const [{ model: own, ...asked }, { model: named, ...picked }] = bodies
+    assert.deepEqual([own, named, asked.reasoning_effort], ["own", "named", "medium"])
+    assert.deepEqual(picked, asked)
+    assert.match(JSON.stringify(asked.messages), /Plain words\./)
+  } finally {
+    await relay.stop(true)
+    await Effect.runPromise(lib.close)
+    data.close()
   }
 })

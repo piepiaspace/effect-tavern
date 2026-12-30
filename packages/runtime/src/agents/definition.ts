@@ -1,6 +1,6 @@
 // The portable half of a role. Keep it safe to decode in a card or a browser, without a model or a host.
 import { Schema } from "effect"
-import { ExternalMcpId, HatId, ModelId, ProviderId } from "../ids.ts"
+import { ExternalMcpId, HatId, Pair } from "../ids.ts"
 
 const key = Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1))
 const positive = Schema.Int.check(Schema.isGreaterThan(0))
@@ -8,11 +8,19 @@ const optional = Schema.optionalKey
 export const KnowledgeMode = Schema.Literals(["always", "on-demand", "off"])
 export type KnowledgeMode = typeof KnowledgeMode.Type
 
-export const AgentDelta = Schema.Struct({
-  model: optional(Schema.Struct({ provider: ProviderId, model: ModelId })),
-  /** The Hat it wears. Nothing hands a role one, so a role without the key wears none. */
-  hat: optional(HatId),
+/** What one work runs on and is told. Nothing hands a work a setting it has not got: a work without `model` has none to
+ *  run on, and one without `hat` wears none. */
+export const WorkDelta = Schema.Struct({
+  model: optional(Pair),
   effort: optional(Schema.Literals(["off", "low", "medium", "high", "max"])),
+  hat: optional(HatId),
+  userAdditions: optional(Schema.String),
+})
+export type WorkDelta = typeof WorkDelta.Type
+
+/** What the player set on a role: each work's own settings, and what the role as a whole may read and use. */
+export const AgentDelta = Schema.Struct({
+  works: optional(Schema.Record(key, WorkDelta)),
   packs: optional(Schema.Record(key, Schema.Boolean)),
   knowledge: optional(Schema.Record(key, KnowledgeMode)),
   externalMcp: optional(
@@ -23,7 +31,6 @@ export const AgentDelta = Schema.Struct({
       }),
     ),
   ),
-  userAdditions: optional(Schema.String),
 })
 export type AgentDelta = typeof AgentDelta.Type
 export type AgentDeltas = Readonly<Record<string, AgentDelta>>
@@ -102,6 +109,7 @@ export const WorkContract = Schema.Struct({
     outputTokens: optional(positive),
     identicalToolSteps: optional(positive),
   }),
+  /** What the work asks of its model: what it cannot run without, what helps it, and what it is worth. */
   demands: optional(Schema.Struct({ needs: optional(features), prefers: optional(features), cost: optional(costs) })),
 })
 export type WorkContract = typeof WorkContract.Type
@@ -110,8 +118,6 @@ export const AgentDefinition = Schema.Struct({
   id: key,
   name: key,
   description: Schema.String,
-  follows: optional(key),
-  model: Schema.Struct({ needs: features, prefers: features, cost: costs }),
   capabilities: Schema.Array(Pack),
   knowledge: Schema.Array(Schema.Struct({ id: key, defaultMode: KnowledgeMode })),
   works: Schema.Record(key, WorkContract),

@@ -19,9 +19,17 @@ Only the player can change a role's external tool allowlist (`externalMcp`) or a
 
 To troubleshoot a provider connection, read `facts` from `config.read` and run `config.testProvider` against a saved provider (optionally passing `model`, `format`, and `endpoint` to try another wire protocol on an already-saved address—never a caller-supplied URL). Tell the player the exact setting to change rather than editing connection settings.
 
-The Agent settings page, `tavern agent set` and `config.apply` accept the same role settings under the same revision check: the model and Hat exist, every pack and handbook page is one the role declares, required packs cannot be overridden, and each external grant names a tool its server lists. Read the complete delta before replacing it.
+The Agent settings page, `tavern agent` and `config.apply` write role settings through one kernel, with the same checks, the same revision check and the same undoable receipt. A role's settings are `{ works, packs, knowledge, externalMcp }`, and each work's own are `{ model, effort, hat, userAdditions }` (`handbook/models-and-hats`):
 
-In Agent chat, Tavern Author applies settings writes directly—every write leaves an undoable receipt in the conversation. An Agent chat itself holds only a model override and a transcript window; effort, additions, knowledge pages and external tool grants belong to the role.
+- `works` names only the role's works that a language model does, so never `cue` or `judge`.
+- A `model` is `{ provider, model }`, one a provider lists. It is one value: read, replaced and merged whole.
+- A `hat` exists, on a work whose prompt has a place for one.
+- Every pack and handbook page is one the role declares, required packs cannot be overridden, and each external grant names a tool its server lists.
+- A setting left out is not set. Nothing stands for "inherit", and an emptied work or map is removed.
+
+Address one work's setting by its path (`/works/polish/model`), with the whole pair as its `value`. `POST /agents/batch` and `tavern agent fill` / `assign` write several roles in one transaction: each role is held to its own revision and leaves its own receipt, and one refusal writes none.
+
+In Agent chat, Tavern Author applies settings writes directly—every write leaves an undoable receipt in the conversation. An Agent chat itself holds only a model override and a transcript window. Effort and additions belong to the role's `chat` work, knowledge pages and external tool grants to the role.
 
 A handbook page set to `off` for Tavern Author is left out of `docs.list`, `docs.search` and `docs.read` in its chat and in the scripts it runs. MCP, HTTP and the CLI keep the whole handbook.
 

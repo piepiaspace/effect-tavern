@@ -3,7 +3,14 @@ import type { AgentDelta, ResolvedAgent, InstructionProjection } from "@effect-t
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
 import type { ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
-import { type ApiPayload, type StopResult, TavernApi, type TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
+import {
+  type AgentsWritten,
+  type AgentWrite,
+  type ApiPayload,
+  type StopResult,
+  TavernApi,
+  type TimelineSnapshot,
+} from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
   type NodeId,
@@ -39,7 +46,9 @@ export interface CliHost {
   agents: {
     list(): Promise<readonly ResolvedAgent[]>
     get(id: string): Promise<ResolvedAgent>
-    set(id: string, delta: AgentDelta, rev: string): Promise<readonly ResolvedAgent[]>
+    set(id: string, delta: AgentDelta, rev: string): Promise<AgentsWritten>
+    /** Many roles in one step, each held to its revision: all of them or none (`POST /agents/batch`). */
+    setAll(writes: readonly (AgentWrite & { readonly rev: string })[]): Promise<AgentsWritten>
     instructions(id: string, work?: string): Promise<InstructionProjection>
   }
   externalMcp: {
@@ -102,8 +111,8 @@ export interface CliHost {
   attach(id: StoryId, emit: Emit): Promise<void>
   /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
   stop(id: StoryId, runId?: RunId): Promise<StopResult>
-  /** A capability's door (`POST /capabilities/<name>`) on `input`, the JSON body as given; `query` names a route or a
-   *  model. The response is the door's: JSON, or SSE for one that streams. */
+  /** A capability's door (`POST /capabilities/<name>`) on `input`, the JSON body as given; `query` names a model
+   *  for its calls. The response is the door's: JSON, or SSE for one that streams. */
   capability(name: string, input: string, query: Readonly<Record<string, string>>): Promise<Response>
   /** The receipts the catalog's writes left (`GET /receipts`): a conversation's, a target's (`kind/id`), or all. */
   receipts(query: { conversation?: string; target?: string }): Promise<{ readonly receipts: readonly ReceiptView[] }>
@@ -242,6 +251,7 @@ export const host = (wire: Wire): CliHost => {
       list: () => runApi(api.settings.agents()),
       get: (id) => runApi(api.settings.agent({ params: { id } })),
       set: (id, delta, rev) => runApi(api.settings.setAgent({ params: { id }, payload: { delta, rev } })),
+      setAll: (writes) => runApi(api.settings.setAgents({ payload: { writes } })),
       instructions: (id, work) => runApi(api.settings.instructions({ params: { id }, query: work ? { work } : {} })),
     },
     externalMcp: {

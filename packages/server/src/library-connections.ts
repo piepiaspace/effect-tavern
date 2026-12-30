@@ -1,7 +1,7 @@
-// A role names its model here and nothing else: its effort and Hat go on where its work is opened (story-agents.ts
-// `roleInvocation`). The host binds a connection only when the task runs.
-import type { ResolvedAgent } from "@effect-tavern/runtime/src/agents/index.ts"
-import { agentLibrary } from "./library-agents.ts"
+// A role's work names its model here and nothing else: its effort and Hat go on where it is opened (story-agents.ts
+// `roleInvocation`). The host binds a connection only when the work runs.
+import { resolveWork, type ResolvedAgent, type ResolvedWork } from "@effect-tavern/runtime/src/agents/index.ts"
+import { agentLibrary, envPhase } from "./library-agents.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   bind,
@@ -30,7 +30,7 @@ import {
   type Trace,
 } from "@effect-tavern/provider"
 import { mask, modelError, ModelError } from "@effect-tavern/provider"
-/** No pair for the stage and no environment model. Its `code` rides the stream's `error` event (serve.ts), so the client
+/** No pair for the work and no model handed in. Its `code` rides the stream's `error` event (serve.ts), so the client
  *  offers its way into Settings → Agent without reading the message; a pair with no connection (providers.ts
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
@@ -39,7 +39,7 @@ import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtim
 import { HatId, ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
-import type { Pair, Phase, RouteStage } from "@effect-tavern/runtime/src/session.ts"
+import type { Pair, Phase } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema } from "effect"
 import { decodeStoredHat } from "./checkpoint.ts"
 import { decisionConnection, modelEntry, providerForFormatTest } from "./connections.ts"
@@ -49,7 +49,7 @@ import { outbound } from "./proxy-host.ts"
 import { readInput } from "./request-input.ts"
 
 export const decodeHat = Schema.decodeUnknownSync(Hat)
-/** The environment's model for a stage the role does not name (dev.ts). */
+/** A model handed in whole, for a work that names none: MODEL=fake's (dev.ts), a test's own. */
 export type EnvModel = (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
 
 /** How long a model has to answer a connection test. */
@@ -106,22 +106,12 @@ export const connections = ({
   /** What a routed entry can do, by its settings alone: a connection that would refuse a send still says it. */
   const capabilitiesOf = ({ p, m }: ReturnType<typeof routedEntry>) =>
     capabilities({ format: m.format ?? p.defaultFormat, capabilities: m.capabilities })
-  /** Whether a stage's model can call tools; one that cannot be found counts as able, and its call says what is missing. */
-  const takesTools = (phase: Phase, pair?: Pair): boolean => {
-    if (pinned || !pair) return env?.(phase).tools !== false
-    try {
-      return capabilitiesOf(routedEntry(pair)).tools
-    } catch (e) {
-      if (!(e instanceof ConnectionError)) throw e
-      return true
-    }
-  }
   const hat = (id: string) => {
     const found = data.hats.get(id)
     return found ? normalizeHatDelivery(found) : undefined
   }
-  const roles = agentLibrary(data, sandbox, takesTools, hat)
-  const { agents, roleFor, roster } = roles
+  const roles = agentLibrary({ data, sandbox, env, pinned, hatOf: hat })
+  const { agents, roster, workAt } = roles
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, secretOf(config.secret), { fetch: network(config), secrets: vaultSecrets, ...options })
   /** A pair as the session runs it: the flattened connection, bound. `session`: the conversation a story's calls name
@@ -160,43 +150,48 @@ export const connections = ({
         }),
     }
   }
+  /** The model of a role's one work: the one that work names, none borrowed from another. */
+  const model = (role: ResolvedAgent, work: string, onExchange?: CompileOptions["onExchange"], session?: string) => {
+    const { agent, settings } = resolveWork(role, work)
+    const pair = pinned ? undefined : settings.model
+    if (pair) return resolve(pair, onExchange, session)
+    if (!env) throw new NoModel({ agent, work })
+    return env(envPhase(work), onExchange)
+  }
   /** The roles and models a capability called alone runs on: each call as the role its work belongs to (a card's
-   *  companion when its theater names one), on that role's model as a story's would be; on the model of the stage
-   *  `route` names; or on `pair`, a model a provider here lists. The role's prompt, hat and effort stand on any of
-   *  them. The keys stay here: a caller names, it never hands in. */
-  const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
+   *  companion when its theater names one), on that work's model as a story's would be; or on `pair`, a model a provider
+   *  here lists. The work's prompt, hat and effort stand on either. The keys stay here: a caller names, it never hands
+   *  in. */
+  const capabilityModels = ({ pair }: { pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
       agents: roster,
-      model: (phase, task, ref) =>
-        pair
-          ? resolve(pair)
-          : route
-            ? model(route)
-            : model(phase, undefined, undefined, task, ref === undefined ? undefined : roster()[ref]),
+      model: (phase, task, ref) => {
+        if (pair) return resolve(pair)
+        const { role, work } = workAt(roster(), phase, task, ref)
+        return model(role, work)
+      },
       ...(decided && { decision: decided }),
       hat,
     }
   }
-  /** A session override or role model. Playground follows Narrator's. */
+  /** A conversation's model: the one picked in it, or its role's chat work's (`own`, named when there is neither). A
+   *  playground has no role, so it runs on what its player picked or on nothing. */
   const chatModel = (
     asked: Pair | undefined,
     onExchange?: CompileOptions["onExchange"],
     session?: string,
+    own?: Pick<ResolvedWork, "agent" | "work">,
   ): { pair: Pair; model: Model } => {
-    const pair = pinned ? undefined : (asked ?? agents()["builtin:narrator"].model)
-    if (pair?.provider === ProviderId.make("env")) {
-      if (!env) throw new NoModel()
-      const model = env("direct", onExchange)
-      const id = typeof model.model === "string" ? model.model : model.model.modelId
-      if (pair.model !== ModelId.make(id || "env")) throw new NoModel()
-      return { pair, model }
-    }
-    if (pair) return { pair, model: resolve(pair, onExchange, session) }
-    if (!env) throw new NoModel()
+    const pair = pinned ? undefined : asked
+    const handed = pair?.provider === ProviderId.make("env")
+    if (pair && !handed) return { pair, model: resolve(pair, onExchange, session) }
+    const missing = () => new NoModel(own && { agent: own.agent, work: own.work })
+    if (!env) throw missing()
     const model = env("direct", onExchange)
-    const id = typeof model.model === "string" ? model.model : model.model.modelId
-    return { pair: { provider: ProviderId.make("env"), model: ModelId.make(id || "env") }, model }
+    const id = ModelId.make((typeof model.model === "string" ? model.model : model.model.modelId) || "env")
+    if (pair && pair.model !== id) throw missing()
+    return { pair: { provider: ProviderId.make("env"), model: id }, model }
   }
   /** A pair as an incident freezes it (runtime catalog/evidence.ts `RouteFacts`): the provider and model, the protocol,
    *  the endpoint's host, the connection's switches; never a key or a header. `effort`: what the call itself ran at,
@@ -225,18 +220,6 @@ export const connections = ({
     } catch {
       return { provider: pair.provider, model: pair.model, ...ran } // the connection is broken: what the pair names
     }
-  }
-  const model = (
-    phase: RouteStage,
-    onExchange?: CompileOptions["onExchange"],
-    session?: string,
-    task?: string,
-    override?: ResolvedAgent,
-  ): Model => {
-    const pair = pinned ? undefined : (override ?? roleFor(phase, task)).model
-    if (pair) return resolve(pair, onExchange, session)
-    if (!env) throw new NoModel()
-    return env(phase === "author" ? "record" : phase, onExchange)
   }
   /** A provider probed whether or not it is enabled (the player tests before switching it on), on a model entry of its
    *  own or a bare id, with the one fetch traced. */
@@ -324,8 +307,9 @@ export const connections = ({
     boundDecision,
     capabilityModels,
     capabilitiesOf,
-    defaultModel: (): string | undefined => {
-      const pair = agents()["builtin:narrator"].model
+    /** The model the prose is written on, for a person to read. */
+    narrateModel: (): string | undefined => {
+      const pair = resolveWork(agents()["builtin:narrator"], "narrate").settings.model
       if (!pair) return undefined
       const p = data.providers.get(pair.provider)
       return `${p?.name || pair.provider} / ${pair.model}`
@@ -344,7 +328,7 @@ export const connections = ({
           .putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }, rev)
           .map(normalizeHatDelivery)
       },
-      /** Gone, off every role that wore it too. */
+      /** Gone, off every work that wore it too. */
       del: data.hats.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
@@ -371,10 +355,10 @@ export const connections = ({
     providers: {
       list: data.providers.list,
       get: data.providers.get,
-      /** Written; a model binding on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
+      /** Written; a work's binding on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
        *  switched back on). */
       put: data.providers.put,
-      /** Gone from all roles: a role that ran on it follows the default again, or the environment's model. */
+      /** Gone, off every work that ran on it: such a work has no model until the player picks one. */
       del: data.providers.del,
       /** The provider's model list from every endpoint it has (`listings`), merged by id in listing order, each with
        *  the format it goes under when it is off the default (`formatFor`). A model's formats are what its listing

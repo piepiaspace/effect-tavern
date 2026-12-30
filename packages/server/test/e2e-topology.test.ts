@@ -10,6 +10,7 @@ import { post } from "./chat-driver.ts"
 import { choices, converse, EFFORTS, FORMATS, NESTED, TOOLS, type Move, type Tool } from "./topology.ts"
 import { aside, perform } from "./topology-story.ts"
 import { pair, PAIRS, withLab } from "./wire-lab.ts"
+import { onWorks } from "@effect-tavern/runtime/support/wearing.ts"
 
 const seed = Number(process.env.TOPOLOGY_SEED ?? crypto.getRandomValues(new Uint32Array(1))[0])
 const WALKS = 3
@@ -197,7 +198,10 @@ describe.concurrent("the workshop", () => {
                 models: [{ id: ModelId.make(model), capabilities: { structured } }],
               })
               for (const effort of EFFORTS) {
-                lib.agents.set("builtin:author", { model: pair(format), ...(effort && { effort }) })
+                lib.agents.set(
+                  "builtin:author",
+                  onWorks("builtin:author", { model: pair(format), ...(effort && { effort }) }),
+                )
                 const run = async (operation: keyof typeof outputs) => {
                   answer = outputs[operation]
                   const res = await post(`${base}/author/${operation}`, inputs[operation])

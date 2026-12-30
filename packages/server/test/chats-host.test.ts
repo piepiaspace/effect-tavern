@@ -48,7 +48,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
           "config_propose",
           {
             target,
-            set: [{ path: "/model" }],
+            set: [{ path: "/works/record/model" }],
             summary: "让世界维护者恢复默认连接",
           },
           "propose",
@@ -73,7 +73,8 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       models: [{ id: ModelId.make("some-model") }],
     })
     // Only Record uses the failing relay. The Author can diagnose it through the environment model.
-    const before = { model: { provider: ProviderId.make("relay"), model: ModelId.make("some-model") } }
+    const model = { provider: ProviderId.make("relay"), model: ModelId.make("some-model") }
+    const before = { works: { record: { model } } }
     lib.agents.set(target.id, before)
     lib.cards.install({ ...storyCard, pipeline: { theater: false } }, { via: "file" })
     const story = lib.stories.create(storyCard.id)

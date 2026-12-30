@@ -90,7 +90,9 @@ it.effect("playground and agent sessions isolate their own instructions, packs a
       systemPrompt: "PLAY",
       sampling: { stopSequences: ["END"], maxOutputTokens: 512 },
     }
-    const author = resolveAgents({ "builtin:author": { userAdditions: "AGENT", effort: "low" } })["builtin:author"]
+    const author = resolveAgents({ "builtin:author": { works: { chat: { userAdditions: "AGENT", effort: "low" } } } })[
+      "builtin:author"
+    ]
     const asked: FakeCall[] = []
     const model = {
       ...fake((o) => {
