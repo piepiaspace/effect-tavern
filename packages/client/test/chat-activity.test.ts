@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
+import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { chatOps, chatToolNames } from "@effect-tavern/runtime/src/chat-tools.ts"
 import { test } from "vite-plus/test"
@@ -163,7 +164,8 @@ test("every tool the assistant is given is said in words, never by its wire name
     if (name !== "read_output") assert.notEqual(digest([call(name, {})], names).done[0].key, "digest.tool", name)
   }
   // a script reaches what the assistant does and the compilers beside it
-  for (const { name, effects } of catalog) if (!effects.spendsModel) assert.ok(opVerb(name), name)
+  for (const { name, effects } of opsFor(catalog, { surface: "codemode" }))
+    if (!effects.spendsModel) assert.ok(opVerb(name), name)
 })
 
 test("a script and catalog_inspect summarize ops as localized verb keys, capped at one", () => {

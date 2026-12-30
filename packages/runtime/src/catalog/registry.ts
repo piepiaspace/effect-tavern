@@ -2,6 +2,8 @@
 // MCP, the conversation's tool loop, Code Mode, WebMCP; serve-capabilities.ts: the host's HTTP doors and, over them,
 // `tavern capability`); the SDK's faces are its operations one by one (packages/sdk). An operation is defined beside the
 // capability it calls and gathered here by name.
+import { promptAgentOp } from "../capabilities/agent-prompt.ts"
+import { agentRunOp } from "../capabilities/agent.ts"
 import { promptNarrateOp, promptOffstageOp } from "../capabilities/compiler.ts"
 import { divertOp } from "../capabilities/divert.ts"
 import { dreamOp } from "../capabilities/dream.ts"
@@ -58,6 +60,7 @@ export const ops = byName(
   worldStoryOp,
   promptNarrateOp,
   promptOffstageOp,
+  promptAgentOp,
   lookupOp,
   narrateOp,
   polishOp,
@@ -66,6 +69,7 @@ export const ops = byName(
   theaterJudgeOp,
   divertOp,
   dreamOp,
+  agentRunOp,
 )
 
 export type Ops = typeof ops

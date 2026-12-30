@@ -7,6 +7,7 @@ import { Effect } from "effect"
 import {
   providerStep,
   type AgentEvent,
+  type AgentMailbox,
   type AgentTool,
   type BlobCasPort,
   type CompletionContract,
@@ -43,7 +44,15 @@ export const stageTracesFor = (
   return externalToolTraces(built, steps)
 }
 
-export interface AgentStageOptions {
+/** What a caller holds of a loop while it runs. */
+export interface LoopHold {
+  /** What the caller says to it meanwhile, taken in between its requests. */
+  readonly mailbox?: AgentMailbox | undefined
+  /** The loop as it goes, beside what its call reports when it ends. */
+  readonly onEvent?: ((event: AgentEvent) => void) | undefined
+}
+
+export interface AgentStageOptions extends LoopHold {
   readonly tools: Readonly<Record<string, LoopTool>>
   readonly completion?: CompletionContract
   readonly budget: ToolLoopBudget

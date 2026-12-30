@@ -5,6 +5,7 @@ import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/ca
 import type { BoundDecision } from "@effect-tavern/provider/src/decide.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect } from "effect"
+import type { ResolvedAgent } from "../agents/resolve.ts"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
@@ -58,7 +59,7 @@ export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {
 const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
   agents: calls.agents,
   cardId: calls.cardId,
-  modelFor: (slot, about) => Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about)),
+  modelFor: (slot, about, role) => Effect.flatMap(runEmit, (emit) => calls.resolveModel(slot, emit, about, role)),
   decision: (slot) => Effect.flatMap(runEmit, (emit) => calls.resolveDecision(slot, emit)),
   hasDecision: calls.hasDecision,
   hat: calls.hatOf,
@@ -79,11 +80,11 @@ const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelR
     ),
 })
 
-/** The models an outside caller hands in: one for every slot, or one per slot (with the work and the role that asks); a
- *  decision model and hats optional.
+/** The models an outside caller hands in: one for every slot, or one per slot (with the work and the id of the role that
+ *  asks, and the role itself when the call brought it); a decision model and hats optional.
  *  Their wire exchanges are the caller's own to watch (a connection binds its observer, provider connection.ts). */
 export interface RouteModels {
-  readonly model: Model | ((slot: Phase, work?: string, agentRef?: string) => Model)
+  readonly model: Model | ((slot: Phase, work?: string, agentRef?: string, role?: ResolvedAgent) => Model)
   readonly agents?: ModelRouter["Service"]["agents"]
   readonly cardId?: string
   readonly decision?: BoundDecision
@@ -100,7 +101,8 @@ export const routeModels = ({ model, decision, hat, agents, cardId }: RouteModel
       {
         agents,
         cardId,
-        model: (phase, _, task, agentRef) => (typeof model === "function" ? model(phase, task, agentRef) : model),
+        model: (phase, _, task, agentRef, role) =>
+          typeof model === "function" ? model(phase, task, agentRef, role) : model,
         decision: () => decision,
         hat,
       },

@@ -159,15 +159,16 @@ export const connections = ({
     return env(envPhase(work), onExchange)
   }
   /** The roles and models a capability called alone runs on: each call as the role its work belongs to (a card's
-   *  companion when its theater names one), on that work's model as a story's would be; or on `pair`, a model a provider
-   *  here lists. The work's prompt, hat and effort stand on either. The keys stay here: a caller names, it never hands
+   *  companion when its theater names one, or the one the call brought with settings of its own), on that work's model as
+   *  a story's would be; or on `pair`, a model a provider here lists. The work's prompt, hat and effort stand on either. The keys stay here: a caller names, it never hands
    *  in. */
   const capabilityModels = ({ pair }: { pair?: Pair } = {}): RouteModels => {
     const decided = boundDecision()
     return {
       agents: roster,
-      model: (phase, task, ref) => {
+      model: (phase, task, ref, brought) => {
         if (pair) return resolve(pair)
+        if (brought && task) return model(brought, task)
         const { role, work } = workAt(roster(), phase, task, ref)
         return model(role, work)
       },

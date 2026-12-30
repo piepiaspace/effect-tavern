@@ -76,6 +76,66 @@ On failure, the Promise rejects with a `CapabilityError` carrying the [codes lis
 | `/context` | `lookup`, `consolidateDream` |
 | `/world` | `act`, `patch`, `holds`, `story`, `createWorld` |
 | `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
+| `/agent` | `runAgent`, `streamAgent`, `compileAgentPrompt`, `agentTool`, `makeAgentMailbox` |
+
+### Run one role
+
+`/agent` runs one task of a role: a built-in role by its ID, or a role you define as plain JSON. You give the text for each `input` slot in the task's prompt and get back what the task ends in, by `kind`: `prose`, `text`, `json` or `decision`.
+
+```ts
+import { agentTool, runAgent, type AgentDefinition } from "@effect-tavern/sdk/agent"
+
+const archivist = {
+  id: "app:archivist",
+  name: "Archivist",
+  description: "Dates a town's records.",
+  capabilities: [],
+  knowledge: [],
+  works: {
+    date: {
+      prompt: {
+        parts: [
+          { kind: "literal", role: "system", zone: "static", text: "Date the record." },
+          { kind: "additions" }, // the settings' own words
+          { kind: "input", slot: "record" }, // the call's words
+        ],
+      },
+      packs: [],
+      completion: { kind: "json", exploration: { maxSteps: 4 } },
+      cadence: "oneshot",
+      budget: {},
+    },
+  },
+} satisfies AgentDefinition
+
+const out = await runAgent({
+  agent: archivist, // or an id: "builtin:narrator"
+  work: "date",
+  materials: { record: "The stone bridge replaced the ferry." },
+  outputSchema: { type: "object", properties: { year: { type: "integer" } }, required: ["year"] },
+  tools: {
+    search: agentTool({
+      description: "Search the ledger for a word.",
+      input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
+      execute: ({ word }: { word: string }) => ledger.search(word),
+    }),
+  },
+  validate: (value) => {
+    const { year } = value as { year: number }
+    return year > 1000 ? { ok: true, value: year } : { ok: false, message: "a year has four digits" }
+  },
+  model,
+})
+if (out.kind === "json") console.log(out.value, out.prompt.traces, out.usage)
+```
+
+- **Settings for one call**: `delta` takes what a player can set on a role (added instructions, effort, optional tools, handbook pages), and `hat` puts a Hat on it. A call cannot grant external MCP tools.
+- **Prompt**: `out.prompt` is the first request as sent. `traces` says where each part came from, and `omitted` lists what was left out and why, such as a Hat's prefill in a loop. `compileAgentPrompt` compiles the same document with no model.
+- **Loop**: tools or a mailbox make the task a loop. A tool's result over 8 KiB is kept whole, and the model reads it page by page with `read_output`. When a JSON or prose task runs out of steps, the last one is reserved for its answer.
+- **Check**: when `validate` refuses an answer in a loop, the model gets the message and answers again. In a single request, the call fails with `model-fault`.
+- **Steering**: pass `mailbox: makeAgentMailbox()`. `steer` adds a message before the next request, and `followUp` adds one when the loop would end. `onEvent` receives each request, piece of text and tool call.
+
+The same call runs on a tavern with `model: tavern(url)`, using the tavern's models, role settings, Hats and handbook. `tools`, `validate`, `mailbox` and `onEvent` are code and stay in process: with a tavern, the call is `rejected`.
 
 ### Lookup leads
 

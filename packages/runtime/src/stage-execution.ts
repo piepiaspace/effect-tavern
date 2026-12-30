@@ -14,6 +14,7 @@ import {
   type CallAbout,
 } from "./capabilities/env.ts"
 import type { PromptDocument, DocumentProjection } from "./capabilities/prompt.ts"
+import type { LoopHold } from "./pipeline/agent-call.ts"
 
 export type CommitCheck<T> = Check<T>
 type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
@@ -38,6 +39,8 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
   readonly also?: { readonly tool: string; readonly when: (value: unknown) => boolean }
   /** What this stage gives a work that declares no budget, where it is not a foreground stage's. */
   readonly defaults?: ToolLoopBudget
+  /** What a caller holds of the loop while it runs. */
+  readonly loop?: LoopHold
   readonly about?: CallAbout & { readonly resolved?: Model; readonly extraUsage?: () => Usage }
 }): Effect.Effect<Out, ModelFailure, ModelRouter> =>
   Effect.gen(function* () {
@@ -77,6 +80,7 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
           },
           budget,
           call: { name: spec.slot },
+          ...spec.loop,
         },
         spec.about,
       ),
@@ -84,5 +88,7 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
     const final = getCommitted()
     if (outcome.status === "completed" && final) return final.value
     const why = outcome.status === "budget_exhausted" ? `${outcome.status}: ${outcome.reason}` : outcome.status
-    return yield* modelError(new Error(`${spec.slot === "direct" ? "dream" : spec.slot} stage did not commit (${why})`))
+    // "direct" is the wire's name for any work outside a turn: the work itself says which
+    const stage = spec.slot === "direct" ? (spec.about?.agent?.work ?? "dream") : spec.slot
+    return yield* modelError(new Error(`${stage} stage did not commit (${why})`))
   })

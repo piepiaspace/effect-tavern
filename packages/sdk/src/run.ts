@@ -35,6 +35,16 @@ export const inputOf = <I>(call: object): I => Object.fromEntries(Object.entries
 /** A field the call may hand in compiled (a story's handle: a compiled state, compiled code), passed over as it is. */
 export type Compiled = (key: string, value: unknown) => boolean
 
+/** Why a call cannot go to a tavern: it hands in something compiled, which no wire carries. */
+export const kept = (name: string, input: object, compiled?: Compiled): CapabilityError | undefined =>
+  compiled && Object.entries(input).some(([k, v]) => compiled(k, v))
+    ? new CapabilityError({
+        capability: capabilityOf(name),
+        code: "rejected",
+        message: `${name}: a compiled handle stays in process; a tavern takes JSON`,
+      })
+    : undefined
+
 /** The call on a tavern: its JSON over the wire; a compiled handle stays in process, so it is refused. */
 export const onTavernAs = <O>(
   t: Tavern,
@@ -42,16 +52,10 @@ export const onTavernAs = <O>(
   input: object,
   compiled?: Compiled,
   cadence?: CallCadence,
-): Effect.Effect<O, CapabilityError> =>
-  compiled && Object.entries(input).some(([k, v]) => compiled(k, v))
-    ? Effect.fail(
-        new CapabilityError({
-          capability: capabilityOf(name),
-          code: "rejected",
-          message: `${name}: a compiled handle stays in process; a tavern takes JSON`,
-        }),
-      )
-    : onTavern<O>(t, name, input, cadence)
+): Effect.Effect<O, CapabilityError> => {
+  const refused = kept(name, input, compiled)
+  return refused ? Effect.fail(refused) : onTavern<O>(t, name, input, cadence)
+}
 
 /** What an operation's input schema is. */
 type Input = CatalogOp["input"]
@@ -93,16 +97,18 @@ export const decoded = <S extends Input>(
   input: object,
   compiled?: Compiled,
 ): Effect.Effect<S["Type"], CapabilityError> => {
-  const kept = compiled ? Object.entries(input).filter(([k, v]) => compiled(k, v)) : []
-  const keys = new Set(kept.map(([k]) => k))
+  const handles = compiled ? Object.entries(input).filter(([k, v]) => compiled(k, v)) : []
+  const keys = new Set(handles.map(([k]) => k))
   const json = stripUndefined(
-    kept.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input,
+    handles.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input,
   )
   return decoderFor(
     schema,
     keys,
   )(json).pipe(
-    Effect.map((value): S["Type"] => (kept.length ? { ...(value as object), ...Object.fromEntries(kept) } : value)),
+    Effect.map((value): S["Type"] =>
+      handles.length ? { ...(value as object), ...Object.fromEntries(handles) } : value,
+    ),
     Effect.mapError(
       (e) =>
         new CapabilityError({

@@ -36,6 +36,8 @@ export interface Question<Raw = unknown, Accepted = Raw> {
   readonly tools?: boolean
   /** The low-level caller may already have frozen the protocol for a replay. */
   readonly execution?: "direct" | "agent"
+  /** The caller hands the loop tools of its own: the role explores with them, and needs no optional pack for it. */
+  readonly equipped?: boolean
   readonly pages?: readonly DocPage[]
   readonly codec?: AnswerCodec<Raw, Accepted>
   readonly evidence?: EvidenceLedger

@@ -25,6 +25,7 @@ import {
   type StorySession,
 } from "@effect-tavern/sdk/story"
 import { createStorySession as createStorySessionEffect } from "@effect-tavern/sdk/story/effect"
+import { documentFor as librarianDocument, pick, pickEffect, suggest } from "./consumers/agent.ts"
 import { keepNotes, reopen } from "./consumers/memory.ts"
 import { documentFor } from "./consumers/prompt-compiler.ts"
 import { play, resume } from "./consumers/story.ts"
@@ -53,7 +54,7 @@ interface CapturedRequest {
 
 /** An outside caller's local fetch-intercepted OpenAI-compatible model spec (zero internal provider/runtime imports). */
 const localModel = (
-  reply: (request: CapturedRequest) => string | { commit: object },
+  reply: (request: CapturedRequest) => string | { commit: object } | { call: string; input: object },
 ): { model: ModelSpec; requests: CapturedRequest[] } => {
   const requests: CapturedRequest[] = []
   const model: ModelSpec = {
@@ -75,7 +76,10 @@ const localModel = (
                   ...(request.stream && { index: 0 }),
                   id: "call_" + requests.length,
                   type: "function",
-                  function: { name: "commit", arguments: JSON.stringify(output.commit) },
+                  function:
+                    "commit" in output
+                      ? { name: "commit", arguments: JSON.stringify(output.commit) }
+                      : { name: output.call, arguments: JSON.stringify(output.input) },
                 },
               ],
             }
@@ -224,6 +228,41 @@ test("level 2: the prompt compiler alone compiles a card's narrate document over
   assert.equal(doc.traces.length, doc.messages.length)
   // a lone call: no cache is written
   assert.equal(doc.cache, "off")
+})
+
+test("level 2: an app's own role suggests in prose and picks in JSON with the app's tool, plain or as an Effect", async () => {
+  const wish = "Something about rivers."
+  assert.deepEqual(
+    librarianDocument(wish).map((m) => m.role),
+    ["system", "user"],
+  )
+  const { model } = localModel(() => "The Long River.")
+  let text = ""
+  for await (const piece of suggest(wish, model)) text += piece
+  assert.equal(text, "The Long River.")
+
+  const shelf = [
+    { id: "b1", title: "The Long River" },
+    { id: "b2", title: "Hills" },
+  ]
+  const picking = () => {
+    const steps = [{ commit: { id: "b9" } }, { call: "search", input: { word: "River" } }, { commit: { id: "b1" } }]
+    return localModel(() => steps.shift()!)
+  }
+  const first = picking()
+  assert.deepEqual(await pick(wish, shelf, first.model), shelf[0])
+  assert.match(JSON.stringify(first.requests[1].messages), /no such book/)
+  assert.match(JSON.stringify(first.requests[2].messages), /The Long River/)
+  const asked: string[] = []
+  const search = (word: string) =>
+    Effect.sync(() => {
+      asked.push(word)
+      return shelf
+    })
+  const steps = [{ call: "search", input: { word: "River" } }, { commit: { id: "b2" } }]
+  const second = localModel(() => steps.shift()!)
+  assert.deepEqual(await Effect.runPromise(pickEffect(wish, search, second.model)), { id: "b2" })
+  assert.deepEqual(asked, ["River"])
 })
 
 test("level 2: a world compiled once steps through its code and settles its storybook, with no story", async () => {

@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./agent": "./src/agent/index.ts",
+    "./agent/effect": "./src/agent/effect.ts",
     "./polish": "./src/polish/index.ts",
     "./polish/effect": "./src/polish/effect.ts",
     "./prompt": "./src/prompt/index.ts",

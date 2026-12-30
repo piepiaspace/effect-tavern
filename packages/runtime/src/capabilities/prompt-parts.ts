@@ -8,7 +8,7 @@ import { Hat, hatToolName, type HatEntry, type HatNarrateSlot } from "../fragmen
 import { type CardId, parseResourceId } from "../ids.ts"
 import { expand, keepHoles, Names } from "../names.ts"
 import { evaluateCondition } from "../phrase.ts"
-import { type HatSource } from "../request.ts"
+import type { HatSource } from "../hat-request.ts"
 import type { MessageTrace, OmittedItem, SourceRef } from "../trace.ts"
 
 /** A source without its raw template: what a call log keeps (the body lives in `msgs`). */

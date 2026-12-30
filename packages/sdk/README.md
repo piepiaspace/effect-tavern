@@ -52,7 +52,7 @@ console.log({
 
 - **`minLength` (default `200` chars)**: Short texts under 200 characters skip lexicon rules, cross-turn echo (`recentProse`), and pack judges/motifs by default so one-liners incur zero LLM cost in chat; pass `minLength: 0` when testing or polishing short replies. Story constraints in `guard` do not use `minLength` and check paragraphs whenever `guard` rules and a `decision` model are provided.
 - Failures reject with a `CapabilityError` (`code`: `model-fault`, `no-model`, `rejected`, `sandbox-fault`, `unreachable`, etc.).
-- Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), and `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`).
+- Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`), and `/agent` ([one role](#one-role)).
 
 ### Roles
 
@@ -66,7 +66,7 @@ const letter = await theater({
   scene: { kind: "prose", prose },
   context: { state },
   roles: {
-    settings: { "builtin:worldkeeper": { effort: "low" }, [`card:${card.id}:scribe`]: { userAdditions: "In verse." } },
+    settings: { [`card:${card.id}:scribe`]: { works: { product: { effort: "low", userAdditions: "In verse." } } } },
     hats, // the Hats those settings name
     card: { id: card.id, agents: card.agents }, // the companions a theater's `agentRef` names
   },
@@ -74,6 +74,61 @@ const letter = await theater({
 ```
 
 `compileNarratePrompt` and `compileOffstagePrompt` take the same `roles`, and `createStorySession` takes its `settings` and `hats`. A tavern brings its own roles and ignores these; there, a theater names its card with `cardId`.
+
+### One role
+
+`/agent` runs one work of a role alone: a built-in one by its id, or your own as plain data (`AgentDefinition`), with this call's settings (`delta`) and `hat` over it.
+
+```ts
+import { agentTool, runAgent, type AgentDefinition } from "@effect-tavern/sdk/agent"
+
+const archivist = {
+  id: "app:archivist",
+  name: "Archivist",
+  description: "Dates a town's records.",
+  capabilities: [],
+  knowledge: [],
+  works: {
+    date: {
+      prompt: {
+        parts: [
+          { kind: "literal", role: "system", zone: "static", text: "Date the record." },
+          { kind: "additions" }, // the settings' own words
+          { kind: "input", slot: "record" }, // the call's words
+        ],
+      },
+      packs: [],
+      completion: { kind: "json", exploration: { maxSteps: 4 } },
+      cadence: "oneshot",
+      budget: {},
+    },
+  },
+} satisfies AgentDefinition
+
+const out = await runAgent({
+  agent: archivist, // or an id: "builtin:narrator"
+  work: "date",
+  materials: { record: "The stone bridge replaced the ferry." },
+  outputSchema: { type: "object", properties: { year: { type: "integer" } }, required: ["year"] },
+  tools: {
+    search: agentTool({
+      description: "Search the ledger for a word.",
+      input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
+      execute: ({ word }: { word: string }) => ledger.search(word),
+    }),
+  },
+  validate: (value) => {
+    const { year } = value as { year: number }
+    return year > 1000 ? { ok: true, value: year } : { ok: false, message: "a year has four digits" }
+  },
+  model,
+})
+if (out.kind === "json") console.log(out.value, out.prompt.traces, out.usage)
+```
+
+- The result is by `kind`: `prose`, `text`, `json` or `decision`, each with the first request as sent (`prompt.messages`, `traces`, `omitted`), `usage` and `steps`. `streamAgent` yields the text as it is written; `compileAgentPrompt` compiles the document with no model.
+- `tools` or a `mailbox` make the work a loop. A tool result over 8 KiB is read a page at a time through `read_output`; a refusal by `validate` goes back to the model as `invalid_commit`; the last step is kept for the answer.
+- With `model: tavern(url)` the same call runs there. `tools`, `validate`, `mailbox` and `onEvent` stay in process, and a tavern refuses them.
 
 ### Lookup leads
 

@@ -76,6 +76,66 @@ console.log({
 | `/context` | `lookup`、`consolidateDream` |
 | `/world` | `act`、`patch`、`holds`、`story`、`createWorld` |
 | `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
+| `/agent` | `runAgent`、`streamAgent`、`compileAgentPrompt`、`agentTool`、`makeAgentMailbox` |
+
+### 单独运行一个角色
+
+`/agent` 运行角色的一项任务。角色可以是内置的（写它的 ID），也可以是你用纯 JSON 定义的。你为任务提示词里的每个 `input` 槽位提供文字，返回的结果按 `kind` 分为 `prose`、`text`、`json` 和 `decision`。
+
+```ts
+import { agentTool, runAgent, type AgentDefinition } from "@effect-tavern/sdk/agent"
+
+const archivist = {
+  id: "app:archivist",
+  name: "Archivist",
+  description: "为镇上的档案断定年份。",
+  capabilities: [],
+  knowledge: [],
+  works: {
+    date: {
+      prompt: {
+        parts: [
+          { kind: "literal", role: "system", zone: "static", text: "断定这份档案的年份。" },
+          { kind: "additions" }, // 设置里追加的文字
+          { kind: "input", slot: "record" }, // 本次调用给出的文字
+        ],
+      },
+      packs: [],
+      completion: { kind: "json", exploration: { maxSteps: 4 } },
+      cadence: "oneshot",
+      budget: {},
+    },
+  },
+} satisfies AgentDefinition
+
+const out = await runAgent({
+  agent: archivist, // 也可以写角色 ID："builtin:narrator"
+  work: "date",
+  materials: { record: "石桥取代了渡船。" },
+  outputSchema: { type: "object", properties: { year: { type: "integer" } }, required: ["year"] },
+  tools: {
+    search: agentTool({
+      description: "在账册里查一个词。",
+      input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
+      execute: ({ word }: { word: string }) => ledger.search(word),
+    }),
+  },
+  validate: (value) => {
+    const { year } = value as { year: number }
+    return year > 1000 ? { ok: true, value: year } : { ok: false, message: "a year has four digits" }
+  },
+  model,
+})
+if (out.kind === "json") console.log(out.value, out.prompt.traces, out.usage)
+```
+
+- **本次调用的设置**：`delta` 接受玩家能在角色上设置的内容（追加指令、思考强度、可选工具、手册页），`hat` 给它戴上帽子。调用不能授予外部 MCP 工具。
+- **提示词**：`out.prompt` 是实际发出的首个请求。`traces` 说明每一段的来源，`omitted` 列出略去的内容和原因，例如循环中不能使用的帽子预填。`compileAgentPrompt` 不用模型就能编译同一份文档。
+- **循环**：传入工具或信箱后，任务以循环运行。工具结果超过 8 KiB 时会完整保存，模型用 `read_output` 逐页读取。JSON 和正文任务会把最后一步留给最终答案。
+- **校验**：在循环中，`validate` 拒绝答案后，模型会收到原因并重新作答。单次请求则以 `model-fault` 失败。
+- **中途介入**：传入 `mailbox: makeAgentMailbox()`。`steer` 在下一次请求前加入一条消息，`followUp` 在循环即将结束时加入一条。`onEvent` 会收到每次请求、每段文字和每次工具调用。
+
+把 `model` 换成 `tavern(url)`，同一个调用就在酒馆上运行，使用酒馆的模型、角色设置、帽子和手册。`tools`、`validate`、`mailbox` 和 `onEvent` 是代码，只能在本进程内使用，与酒馆一起传入时会得到 `rejected`。
 
 ### 提供检索线索
 

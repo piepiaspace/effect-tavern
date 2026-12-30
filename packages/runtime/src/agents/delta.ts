@@ -23,6 +23,20 @@ export function normalizeDelta({ works, packs, knowledge, externalMcp }: AgentDe
   }) as AgentDelta
 }
 
+/** One call's settings over the ones a role has: each setting `over` names stands in place of the role's own (an empty
+ *  one clears it), and the rest hold. */
+export function overlayDelta(base: AgentDelta, over: AgentDelta = {}): AgentDelta {
+  const works = { ...base.works }
+  for (const [name, settings] of Object.entries(over.works ?? {}))
+    works[name] = { ...(Object.hasOwn(works, name) ? works[name] : {}), ...settings }
+  return normalizeDelta({
+    works,
+    packs: { ...base.packs, ...over.packs },
+    knowledge: { ...base.knowledge, ...over.knowledge },
+    externalMcp: over.externalMcp ?? base.externalMcp,
+  })
+}
+
 /** The works of a role that a language model does, in the order it declares them. A decision pass has its own
  *  connection and takes none of a work's settings. */
 export const languageWorks = ({ works }: Pick<AgentDefinition, "works">): readonly string[] =>

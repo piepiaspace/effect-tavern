@@ -1,3 +1,4 @@
+import type { ResolvedAgent } from "../agents/resolve.ts"
 import type { ResolvedAgents } from "../story-agents.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
@@ -111,8 +112,9 @@ const sendingOf = (baseTrace?: readonly MessageTrace[], omitted?: readonly Omitt
 }
 
 export interface ModelServices {
-  /** The model of a role's one work. `phase` is the provider's name for the call. */
-  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string) => Model
+  /** The model of a role's one work. `phase` is the provider's name for the call, `role` the role itself when the call
+   *  brought it (ModelRouter `modelFor`). */
+  model: (phase: Phase, onExchange?: OnExchange, task?: string, agentRef?: string, role?: ResolvedAgent) => Model
   /** What the settings alone say of that model, without opening it; undefined: the work has none (routes.ts). */
   route?: ((agent: string, work: string) => WorkRoute | undefined) | undefined
   agents?: () => ResolvedAgents
@@ -146,9 +148,9 @@ export const callsFor = (
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout) =>
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout, role?: ResolvedAgent) =>
     configured(() =>
-      modelFor(phase, emit.observe(phase), about?.agent?.work ?? about?.task ?? phase, about?.agent?.id),
+      modelFor(phase, emit.observe(phase), about?.agent?.work ?? about?.task ?? phase, about?.agent?.id, role),
     ).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
@@ -381,6 +383,7 @@ export const callsFor = (
       const stepStarted = new Map<number, number>()
       const context = yield* Effect.context<never>()
       const onEvent = (event: AgentEvent) => {
+        options.onEvent?.(event)
         if (event.kind === "deliver-text" && event.text && narration) {
           Effect.runSyncWith(context)(narration.onText(event.text))
           return
@@ -418,6 +421,7 @@ export const callsFor = (
         ...(options.llmChunkIdleMs !== undefined && { llmChunkIdleMs: options.llmChunkIdleMs }),
         defaultToolExecMs: DEFAULT_TOOL_EXEC_MS,
         ...(options.stop?.waitMs && { waitMs: options.stop.waitMs }),
+        ...(options.mailbox && { mailbox: options.mailbox }),
         step: observedStep((index, sent) => {
           sentByStep[index] = sent
           sending.onSend(sent)

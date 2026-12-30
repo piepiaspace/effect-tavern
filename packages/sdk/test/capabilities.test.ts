@@ -4,6 +4,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { CapabilityError, tavern, type Tavern } from "@effect-tavern/sdk"
+import { compileAgentPrompt, runAgent } from "@effect-tavern/sdk/agent"
 import { consolidateDream, lookup } from "@effect-tavern/sdk/context"
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { polish } from "@effect-tavern/sdk/polish"
@@ -117,7 +118,9 @@ const sse = (...frames: unknown[]) =>
 
 test("every door is a call of the SDK on a tavern, which sends the call's input alone", async () => {
   const { t, sent } = answering((door) =>
-    door === "narrate" ? sse({ kind: "output", output: { kind: "prose", parts: [] } }) : Response.json({}),
+    door === "narrate" || door === "agent.run"
+      ? sse({ kind: "output", output: { kind: "prose", parts: [] } })
+      : Response.json({}),
   )
   /** A call's input as the tavern reads it: what it is does not matter here, only where it goes. */
   const on = <I>(): I => ({ tavern: t, model: t, card: chat, input: { text: "x" } }) as unknown as I
@@ -135,6 +138,8 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
   await judgeTheaters(on<Parameters<typeof judgeTheaters>[0]>())
   await divert(on<Parameters<typeof divert>[0]>())
   await consolidateDream(on<Parameters<typeof consolidateDream>[0]>())
+  await compileAgentPrompt(on<Parameters<typeof compileAgentPrompt>[0] & { tavern: Tavern }>())
+  await runAgent(on<Parameters<typeof runAgent>[0]>())
   // The SDK still exposes the complete world engine and polish, alongside the deferred compilers and model calls.
   const faced = catalog.filter((op) => op.tier === "deferred" || op.name.startsWith("world.")).map((op) => op.name)
   assert.deepEqual(

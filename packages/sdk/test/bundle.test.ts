@@ -38,8 +38,8 @@ const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  "./prompt": 195_000, // 189 KB: roles, surface-aware theater schemas and complete stage traces
-  "./prompt/effect": 195_000,
+  "./prompt": 197_000, // 195 KB: roles, inputPhase/slot-aware theater schemas and complete stage traces
+  "./prompt/effect": 197_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
   "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }

@@ -25,7 +25,8 @@ await Bun.write(
       name: pkg.name,
       version,
       license: pkg.license,
-      description: "Effect Tavern's capabilities as a library: polish, prompt, world, context and a whole story.",
+      description:
+        "Effect Tavern's capabilities as a library: roles, polish, prompt, world, context and a whole story.",
       keywords: ["effect", "roleplay", "interactive-fiction", "llm", "context-engine", "ai"],
       homepage: "https://tavern.piepia.space/reference/sdk/",
       repository: {
@@ -72,6 +73,18 @@ mkdirSync(`${consumer}node_modules/@effect-tavern`, { recursive: true })
 symlinkSync(new URL("dist", import.meta.url).pathname, `${consumer}node_modules/@effect-tavern/sdk`)
 const subpaths = Object.keys(pkg.exports).map((path) => `@effect-tavern/sdk${path.slice(1)}`)
 const consumerExpressions = `
+import {
+  agentTool,
+  BUILTIN_AGENTS,
+  compileAgentPrompt,
+  makeAgentMailbox,
+  runAgent,
+  streamAgent,
+  type AgentDefinition,
+  type AgentEvent,
+} from "@effect-tavern/sdk/agent"
+import { agentTool as agentToolEffect, runAgent as runAgentEffect } from "@effect-tavern/sdk/agent/effect"
+import { Effect, Schema } from "effect"
 import { polish } from "@effect-tavern/sdk/polish"
 import { polish as polishEffect } from "@effect-tavern/sdk/polish/effect"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
@@ -99,6 +112,58 @@ export async function verifyConsumerSurface() {
     model,
   })
   void polishedEffect
+
+  const clerk = {
+    id: "app:clerk",
+    name: "Clerk",
+    description: "Dates a record.",
+    capabilities: [],
+    knowledge: [],
+    works: {
+      date: {
+        prompt: { parts: [{ kind: "input", slot: "record" }] },
+        packs: [],
+        completion: { kind: "json", exploration: { maxSteps: 3 } },
+        cadence: "oneshot",
+        budget: {},
+      },
+    },
+  } satisfies AgentDefinition
+  const dating = {
+    agent: clerk,
+    work: "date",
+    materials: { record: "The bridge." },
+    outputSchema: { type: "object", properties: { year: { type: "integer" } }, required: ["year"] },
+    model,
+  }
+  const events: AgentEvent[] = []
+  const dated = await runAgent({
+    ...dating,
+    tools: {
+      look: agentTool({
+        description: "Look.",
+        input: { type: "object", properties: { of: { type: "string" } }, required: ["of"] },
+        execute: ({ of }: { of: string }) => of.length,
+      }),
+    },
+    validate: (value) => ({ ok: true, value: new Date(JSON.stringify(value)) }),
+    mailbox: makeAgentMailbox(),
+    onEvent: (event) => void events.push(event),
+  })
+  const at: number | undefined = dated.kind === "json" ? dated.value.getTime() : undefined
+  void [at, dated.prompt.messages, dated.prompt.traces, dated.prompt.omitted, dated.usage.output]
+  for await (const frame of streamAgent(dating)) void frame.kind
+  void runAgentEffect({
+    ...dating,
+    tools: {
+      look: agentToolEffect({
+        description: "Look.",
+        input: Schema.Struct({ of: Schema.String }),
+        execute: ({ of }) => Effect.succeed(of.length),
+      }),
+    },
+  })
+  void compileAgentPrompt({ agent: BUILTIN_AGENTS[0], work: "narrate", materials: { input: "走" } }).instructions.system
 
   const turns = [{ id: 1, input: "走", prose: "起雾了。" }]
   const port = inMemoryContextPort(turns)

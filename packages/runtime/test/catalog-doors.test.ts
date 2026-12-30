@@ -8,6 +8,7 @@ import { catalogDoors } from "../src/catalog/codemode.ts"
 import { declare } from "../src/catalog/declarations.ts"
 import { execute } from "../src/catalog/execute.ts"
 import { catalog, ops } from "../src/catalog/registry.ts"
+import type { Surface } from "../src/catalog/op.ts"
 import { NodeId, ObjectId } from "../src/ids.ts"
 import { opsFor } from "../src/catalog/surfaces.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
@@ -271,6 +272,37 @@ describe("catalog doors", () => {
         scoped,
       ).pipe(sandbox)
       expect(result.output).toMatchObject({ value: { count: 1, name: "猫", text: "你好" } })
+    }),
+  )
+
+  it.effect("a role is run by the player's own programs alone: no surface a model calls from has it", () =>
+    Effect.gen(function* () {
+      const roles = ["agent.run", "prompt.agent"]
+      const listed = (surface: Surface) =>
+        opsFor(catalog, { surface })
+          .map((op) => op.name)
+          .filter((name) => roles.includes(name))
+      expect(listed("http").sort()).toEqual(roles)
+      expect(listed("sdk").sort()).toEqual(roles)
+      const unseen = yield* inspect({ names: roles })
+      expect(unseen.operations).toEqual([])
+      expect(unseen.unknown!.map((u) => u.name)).toEqual(roles)
+      const input = { agent: "builtin:sweep", work: "title", materials: { conversation: "x" } }
+      const modelSurfaces = ["chat", "codemode", "mcp"] as const
+      expect(modelSurfaces.flatMap(listed)).toEqual([])
+      // nor does naming it reach it: the call itself is refused, even an owner's
+      const named = modelSurfaces.flatMap((surface) =>
+        catalog.filter((op) => roles.includes(op.name)).map((op) => ({ op, surface })),
+      )
+      const refused = yield* Effect.forEach(named, ({ op, surface }) =>
+        Effect.flip(execute(op, input, { ...owner, surface }).pipe(sandbox)),
+      )
+      expect(refused.map((e) => [e.code, e.message])).toEqual(
+        named.map(({ op, surface }) => ["denied", `${op.name}: it cannot be called through ${surface}`]),
+      )
+      const script = `return await host.agent.run(${JSON.stringify(input)})`
+      const ran = yield* Effect.exit(execute(door("chat", "code.run"), { script }, owner).pipe(sandbox))
+      expect(Exit.isFailure(ran)).toBe(true)
     }),
   )
 })

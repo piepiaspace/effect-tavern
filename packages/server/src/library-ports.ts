@@ -6,6 +6,7 @@
 import { ConnectionError, type Format, type Probe } from "@effect-tavern/provider"
 import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
+import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { snapshotHash, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { TargetRefused, type TargetWrite, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
@@ -158,4 +159,5 @@ export const catalogPorts = (
       }),
   },
   writes: writePorts(writes, cards, roleProblems, testProvider),
+  pages: PAGES,
 })

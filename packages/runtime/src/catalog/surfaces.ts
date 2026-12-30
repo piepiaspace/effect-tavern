@@ -10,7 +10,7 @@ import type { HostTools } from "../sandbox/policy.ts"
 import type { CallContext } from "./authorize.ts"
 import { wireInput } from "./declarations.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
-import { wireToolName, type AnyOp, type Binding, type Surface } from "./op.ts"
+import { offeredOn, wireToolName, type AnyOp, type Binding, type Surface } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
 
 /** A JSON Schema (2020-12) object. */
@@ -49,12 +49,17 @@ export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objec
 const objectRooted = (s: JsonSchema): JsonSchema => (s["type"] === "object" ? s : { type: "object", ...s })
 
 /** Chat exposes direct tools. Other surfaces also see deferred operations. An operation bound to a conversation or an
- *  incident is offered only `within` it. */
-export const opsFor = <O extends Pick<AnyOp, "tier" | "binding">>(
+ *  incident is offered only `within` it, and one that names its surfaces on those alone. */
+export const opsFor = <O extends Pick<AnyOp, "tier" | "binding" | "surfaces">>(
   ops: readonly O[],
   { surface, within = [] }: { readonly surface: Surface; readonly within?: readonly Binding[] },
 ): O[] =>
-  ops.filter((op) => (!op.binding || within.includes(op.binding)) && (surface !== "chat" || op.tier === "direct"))
+  ops.filter(
+    (op) =>
+      offeredOn(op, surface) &&
+      (!op.binding || within.includes(op.binding)) &&
+      (surface !== "chat" || op.tier === "direct"),
+  )
 
 // ── MCP (2026-07-28) ────────────────────────────────────────────────────────────────────────────────────────────────
 

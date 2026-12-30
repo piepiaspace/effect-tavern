@@ -14,6 +14,7 @@ sidebar:
 | --- | --- | --- |
 | `world.act`、`world.patch`、`world.holds`、`world.story` | 用卡片代码结算动作、检查手改（不跑 `normalize`）、判断条件是否成立，或查看剧本当前位置和各节点的判定依据。可传书架上的卡片 ID（`card`）、草稿 ID（`draft`），也可以直接给出世界的各部分 | 不用 |
 | `prompt.narrate`、`prompt.offstage` | 编译主笔或其他阶段会发出的完整文档。主笔需要整张卡。其他阶段返回的 `messages` 为空时，`skipped` 会说明跳过原因 | 不用 |
+| `prompt.agent` | 用你为各槽位提供的文字，编译一个角色执行某项任务时读到的文档 | 不用 |
 | `lookup` | 下一轮要读的内容：点名的设定、闸门放出的条目、召回的笔记 | 有东西要挑时才用 |
 | `narrate` | 这一幕的正文，流式输出 | 主笔 |
 | `polish` | 修改触发词库、与最近几幕重复或违反禁区的地方 | 命中时才用 |
@@ -21,6 +22,7 @@ sidebar:
 | `theater.generate`、`theater.judge` | 一幕的一个小剧场产物；判断哪些产物与这一幕无关 | 结算；判定模型 |
 | `dream` | 从新回合整理笔记 | 场外 |
 | `divert` | 一幕之后剧本走向哪里 | 判定模型，只用于语义条件 |
+| `agent.run` | 运行角色的一项任务，角色用 ID 指定或在调用里定义（见 [SDK](/zh/reference/sdk/#单独运行一个角色)）。流式输出文字，以正文、文本、JSON 或判定结束。对话、Code Mode 和 MCP 不能调用 | 该角色的任务；判定任务用判定模型 |
 | `docs.search`、`docs.read`、`docs.list` | 搜索英文内部手册和写卡指南，按小节阅读 | 不用 |
 | `cards.validate` | 检查整张卡的结构、规则、初始世界、卡片代码和 lint 问题。逻辑编译成功后，`exports` 列出导出的函数。检查期间不运行视图 | 不用 |
 | `prompt.preview` | 传卡片 ID（`card`）或草稿 ID（`draft`），按主笔「叙事」任务的模型、帽子和线路格式预览开局或指定场景（`scene`）的主笔请求。结果还会说明写作包（`pack`）与人设（`persona`）的选择依据，并给出请求的预估 token 数（`size`）。历史上限只约束近期对话 | 不用 |
@@ -48,7 +50,7 @@ sidebar:
 
 ## 通过 HTTP
 
-向运行中的酒馆发送 `POST /api/capabilities/<名称>`，请求体是输入，回答是 JSON 格式的输出。`narrate` 改用服务器推送事件（SSE）回答：正文写出时逐段发送 `delta` 事件，然后是一个 `output`（或 `error`），最后是 `end`。
+向运行中的酒馆发送 `POST /api/capabilities/<名称>`，请求体是输入，回答是 JSON 格式的输出。`narrate` 和 `agent.run` 改用服务器推送事件（SSE）回答：文字写出时逐段发送 `delta` 事件，然后是一个 `output`（或 `error`），最后是 `end`。
 
 调用默认使用[对应任务](/zh/play/models/#按任务选择模型)的模型。用 `?provider=<id>&model=<id>` 可以指定酒馆里已列出的模型，提示词模板和思考强度仍取自那项任务。加 `?cadence=oneshot|burst|session` 可以控制前缀缓存节奏。API 密钥留在酒馆里，既不发出也不接收。`world`、`prompt`、`docs`、`cards`、`config` 和 `receipts` 不用模型，在没有任何连接的酒馆上也能用。输入里的卡片代码（`logic`）在酒馆的沙箱中运行，受沙箱限制。
 

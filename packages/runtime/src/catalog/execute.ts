@@ -6,7 +6,7 @@ import { CapabilityError, capabilityOf, stripUndefined } from "../capabilities/e
 import { authorizeAndAudit, type CallContext } from "./authorize.ts"
 import { inspectHint } from "./declarations.ts"
 import type { LibraryChange } from "../outside.ts"
-import type { CatalogOp } from "./op.ts"
+import { offeredOn, type CatalogOp } from "./op.ts"
 
 /** A call's answer: the output as JSON, the receipt a write left, and what it changed. */
 export interface Executed {
@@ -78,6 +78,12 @@ export const executeDecoded = <R>(
   call: CallContext,
 ): Effect.Effect<Executed, CapabilityError, R> =>
   Effect.gen(function* () {
+    if (!offeredOn(op, call.surface))
+      return yield* new CapabilityError({
+        capability: capabilityOf(op.name),
+        code: "denied",
+        message: `${op.name}: it cannot be called through ${call.surface}`,
+      })
     if (op.binding === "incident" && !call.incident)
       return yield* new CapabilityError({
         capability: capabilityOf(op.name),

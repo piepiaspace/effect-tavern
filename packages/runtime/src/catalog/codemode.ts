@@ -16,12 +16,12 @@ import { Risk } from "./authorize.ts"
 import { declare, jsonSchemas, nounNames } from "./declarations.ts"
 import type { GuardedOp } from "./execute.ts"
 import { codeModeTools } from "./surfaces.ts"
-import { opNameOfWire, wireToolName, type AnyOp, type SideEffectProfile } from "./op.ts"
+import { offeredOn, opNameOfWire, wireToolName, type AnyOp, type SideEffectProfile } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
 
-/** What a script's `host` holds of `ops`: those that write nothing. */
-export const scriptable = <O extends Pick<AnyOp, "effects">>(ops: readonly O[]): O[] =>
-  ops.filter((op) => !op.effects.mutatesAsset)
+/** What a script's `host` holds of `ops`: those that write nothing and may be called from a script. */
+export const scriptable = <O extends Pick<AnyOp, "effects" | "surfaces">>(ops: readonly O[]): O[] =>
+  ops.filter((op) => !op.effects.mutatesAsset && offeredOn(op, "codemode"))
 
 const risksOf = (effects: SideEffectProfile): Risk[] => Risk.literals.filter((r) => effects[r])
 
@@ -101,8 +101,8 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
   const tool = (name: string) => (surface === "chat" ? wireToolName(name) : name)
   // A chat's draft cards follow the calls that create, replace or withdraw them, including after a reload.
   const inScripts = scriptable(ops).filter((op) => surface !== "chat" || (!op.draft && op.name !== "cards.discard"))
-  const reach = (op: Pick<AnyOp, "name" | "tier">) => ({
-    ...((surface !== "chat" || op.tier === "direct") && { tool: tool(op.name) }),
+  const reach = (op: Pick<AnyOp, "name" | "tier" | "surfaces">) => ({
+    ...(offeredOn(op, surface) && (surface !== "chat" || op.tier === "direct") && { tool: tool(op.name) }),
     ...(inScripts.some((s) => s.name === op.name) && { script: `host.${op.name}` }),
   })
   const reachable = ops.filter((op) => Object.keys(reach(op)).length)

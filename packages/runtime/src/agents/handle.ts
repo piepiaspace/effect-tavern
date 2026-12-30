@@ -74,16 +74,18 @@ export function openHandle(role: ResolvedAgent, grants?: InvocationGrants): Agen
     role,
     prepare<Raw, Accepted>(work: string, question: Question<Raw, Accepted> = {}): PreparedInvocation<Raw, Accepted> {
       const { contract, settings } = resolveWork(role, work)
-      const { model, pages } = question
+      const { model, pages, equipped } = question
       const enabled = capabilitiesFor(role, contract, grants)
       // a caller that asks for the loop where nothing is on to explore with means the work's optional packs
       const available =
-        question.execution === "agent" && !enabled.size ? capabilitiesFor(role, contract, grants, true) : enabled
+        question.execution === "agent" && !enabled.size && !equipped
+          ? capabilitiesFor(role, contract, grants, true)
+          : enabled
       const execution = executionFor(contract, question.execution, question.tools ?? model?.tools !== false, available)
       const capabilities = execution === "agent" ? available : new Set<CapabilityPack>()
       const worn = contract.prompt.parts.some((p) => p.kind === "hat") ? question.hat : undefined
       const { hat, omitted } = execution === "agent" ? projectHatForAgent(worn) : { hat: worn, omitted: [] }
-      const layout = layoutFor(role, work, capabilities, { hat, pages })
+      const layout = layoutFor(role, work, capabilities, { hat, pages, equipped })
       const effort = settings.effort ?? (contract.demands?.cost === "economy" && model ? minEffort(model) : undefined)
       const evidence = question.evidence ?? makeEvidenceLedger()
       const codec = question.codec

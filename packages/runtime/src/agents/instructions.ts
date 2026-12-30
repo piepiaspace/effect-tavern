@@ -67,11 +67,19 @@ export function layoutFor(
   role: ResolvedAgent,
   work: string,
   capabilities: ReadonlySet<CapabilityPack>,
-  { hat, pages = [] }: { readonly hat?: Hat | undefined; readonly pages?: readonly DocPage[] | undefined } = {},
+  {
+    hat,
+    pages = [],
+    equipped = false,
+  }: {
+    readonly hat?: Hat | undefined
+    readonly pages?: readonly DocPage[] | undefined
+    readonly equipped?: boolean | undefined
+  } = {},
 ): PromptLayout {
   const source: SourceRef = { kind: "local", path: `agents.${role.definition.id}`, label: role.definition.name }
   const { contract, settings } = resolveWork(role, work)
-  const tools = contract.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0
+  const tools = equipped || (contract.completion.kind === "text" ? capabilities.has("catalog") : capabilities.size > 0)
   const text = (of: "builtin" | "knowledge" | "additions", value: string): LaidPart[] =>
     value ? [{ kind: "text", of, text: value, source }] : []
   return contract.prompt.parts.flatMap((part): LaidPart[] => {

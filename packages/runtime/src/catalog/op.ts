@@ -23,6 +23,7 @@ import {
   type OpPath,
 } from "../capabilities/env.ts"
 import { Rejected } from "../rejected.ts"
+import type { DocPage } from "./docs.ts"
 import type { WritePorts } from "./writes.ts"
 
 /** What an operation does beyond answering, declared statically: the guard maps it, under the caller's scope, to allow,
@@ -69,6 +70,8 @@ export interface ShelfEntry {
 /** The host's stores, lent as narrow ports: each reads one thing, and none reads a secret. A port the host does not lend
  *  leaves the operation that needs it unavailable there. */
 export interface OpPorts {
+  /** The handbook this host ships, for a role whose knowledge names its pages. */
+  readonly pages?: readonly DocPage[]
   /** The text attachments on the active line of the conversation the call is made in (attachment-cas.ts `chatBodies`). */
   readonly attachments?: {
     readonly list: () => Effect.Effect<
@@ -165,6 +168,9 @@ export interface CatalogOp<
   readonly example?: In["Encoded"]
   /** Exists only for a call made within it. */
   readonly binding?: Binding
+  /** The surfaces it may be called through, every one when unsaid: what names them is listed on no other and refused
+   *  there (execute.ts). An operation that runs a role leaves out those a model calls from, so no loop opens another. */
+  readonly surfaces?: readonly Surface[]
   /** Streams its prose as it is written (a `delta` frame on the HTTP door before its output). */
   readonly streams?: true
   readonly draft?: (output: O) => string | undefined
@@ -175,6 +181,10 @@ export interface CatalogOp<
   readonly changes?: (output: O) => readonly LibraryChange[]
   readonly run: (input: I, ctx: OpContext) => Effect.Effect<O, CapabilityError, R>
 }
+
+/** Whether an operation may be called through `surface`. */
+export const offeredOn = (op: Pick<CatalogOp, "surfaces">, surface: Surface): boolean =>
+  !op.surfaces || op.surfaces.includes(surface)
 
 /** A call in process with nothing lent: the SDK's own, and a test's. */
 export const IN_PROCESS: OpContext = { surface: "sdk", ports: {} }

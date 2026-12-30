@@ -1,3 +1,4 @@
+import type { ResolvedAgent } from "../agents/resolve.ts"
 import type { ResolvedAgents } from "../story-agents.ts"
 // What every capability runs against, and nothing else: the run's stop signal, where its calls report, the models it
 // may ask, and the sandbox that runs card code. A capability called alone needs none of the references (each has a
@@ -78,8 +79,13 @@ export class ModelRouter extends Context.Service<
   {
     readonly agents?: () => ResolvedAgents
     readonly cardId?: string
-    /** The role and work `about` names select the binding. The slot remains the provider's call name. */
-    readonly modelFor: (slot: ModelRouteSlot, about?: CallAbout) => Effect.Effect<Model, NoModel | ConnectionError>
+    /** The role and work `about` names select the binding. The slot remains the provider's call name. `role`: the role
+     *  itself, when the call brought it or settings for it, which no roster holds. */
+    readonly modelFor: (
+      slot: ModelRouteSlot,
+      about?: CallAbout,
+      role?: ResolvedAgent,
+    ) => Effect.Effect<Model, NoModel | ConnectionError>
     /** The decision model a slot's pre-checks run on, when one is bound. */
     readonly decision: (slot: ModelRouteSlot) => Effect.Effect<BoundDecision | undefined, ModelFailure>
     readonly hasDecision: () => boolean
@@ -149,6 +155,7 @@ export const CapabilityName = Schema.Literals([
   "theater",
   "dream",
   "divert",
+  "agent",
   "docs",
   "cards",
   "attachments",

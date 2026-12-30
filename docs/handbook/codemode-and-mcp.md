@@ -5,7 +5,7 @@ description: Single-source catalog across MCP, Chat and QuickJS; sandbox limits,
 
 ## Mechanical checks vs human reading
 
-Every non-UI operation is defined once in `catalog/registry.ts` (`defineOp`) with Effect `Schema` contracts, effect flags (`spendsModel`, `mutatesAsset`), and an exposure tier (`direct` vs `deferred`), projecting onto MCP, Assistant Chat, QuickJS Code Mode (`code.run`), HTTP capability doors (`POST /capabilities/<name>`), CLI (`tavern capability`), WebMCP, and `@effect-tavern/sdk`.
+Every non-UI operation is defined once in `catalog/registry.ts` (`defineOp`) with Effect `Schema` contracts, effect flags (`spendsModel`, `mutatesAsset`), and an exposure tier (`direct` vs `deferred`), projecting onto MCP, Assistant Chat, QuickJS Code Mode (`code.run`), HTTP capability doors (`POST /capabilities/<name>`), CLI (`tavern capability`), WebMCP, and `@effect-tavern/sdk`. An operation with `surfaces` exists on those alone: `agent.run` and `prompt.agent` (one role's work run or compiled outside a story) are for HTTP, the CLI and the SDK, so no model-driven loop can start another.
 
 Code verifies mechanics; humans judge language:
 
