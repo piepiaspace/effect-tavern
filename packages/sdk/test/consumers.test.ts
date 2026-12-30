@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { runInNewContext } from "node:vm"
 import { LLMock } from "@copilotkit/aimock"
 import { Effect, Stream } from "effect"
-import { CapabilityError, TavernError } from "@effect-tavern/sdk"
+import { CapabilityError, TavernError, type ModelSpec } from "@effect-tavern/sdk"
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { narrate as narrateEffect, narrateStream as narrateStreamEffect } from "@effect-tavern/sdk/narrate/effect"
 import { polish } from "@effect-tavern/sdk/polish"
@@ -30,7 +30,7 @@ import { keepNotes, reopen } from "./consumers/memory.ts"
 import { documentFor } from "./consumers/prompt-compiler.ts"
 import { play, resume } from "./consumers/story.ts"
 import { walk } from "./consumers/world.ts"
-import { localModel, refusal, sandbox } from "./support.ts"
+import { refusal, sandbox } from "./support.ts"
 
 const lighthouseCard = {
   id: "lighthouse",
@@ -45,6 +45,68 @@ const lighthouseCard = {
     initial: { visits: 0 },
   },
 } satisfies CardInput
+
+interface CapturedRequest {
+  readonly stream?: boolean
+  readonly tools?: readonly { readonly function: { readonly name: string } }[]
+  readonly messages: readonly { readonly role: string; readonly content: unknown }[]
+}
+
+/** An outside caller's local fetch-intercepted OpenAI-compatible model spec (zero internal provider/runtime imports). */
+const localModel = (
+  reply: (request: CapturedRequest) => string | { commit: object } | { call: string; input: object },
+): { model: ModelSpec; requests: CapturedRequest[] } => {
+  const requests: CapturedRequest[] = []
+  const model: ModelSpec = {
+    url: "https://example.invalid/v1",
+    key: "offline",
+    model: "demo",
+    fetch: async (_url, init) => {
+      const bodyText = typeof init?.body === "string" ? init.body : "{}"
+      const request = JSON.parse(bodyText) as CapturedRequest
+      requests.push(request)
+      const output = reply(request)
+      const message =
+        typeof output === "string"
+          ? { role: "assistant", content: output }
+          : {
+              role: "assistant",
+              tool_calls: [
+                {
+                  ...(request.stream && { index: 0 }),
+                  id: "call_" + requests.length,
+                  type: "function",
+                  function:
+                    "commit" in output
+                      ? { name: "commit", arguments: JSON.stringify(output.commit) }
+                      : { name: output.call, arguments: JSON.stringify(output.input) },
+                },
+              ],
+            }
+      const choice = { index: 0, finish_reason: typeof output === "string" ? "stop" : "tool_calls" }
+      if (!request.stream) {
+        return Response.json({
+          id: "a",
+          model: "demo",
+          created: 1,
+          object: "chat.completion",
+          choices: [{ ...choice, message }],
+        })
+      }
+      const chunk = {
+        id: "b",
+        model: "demo",
+        created: 2,
+        object: "chat.completion.chunk",
+        choices: [{ ...choice, delta: message }],
+      }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      })
+    },
+  }
+  return { model, requests }
+}
 
 const collectEvents = async (session: StorySession, command: Parameters<StorySession["execute"]>[0]) => {
   const out: StoryEvent[] = []

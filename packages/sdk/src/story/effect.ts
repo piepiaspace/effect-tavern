@@ -2,14 +2,12 @@
 // of what it did as a reader reads it: the run's id, its plan, each stage, the prose as it is written, every node landed
 // as a timeline node, and a failure as the last event. In process over a store the caller keeps, on its models; or a
 // story a tavern holds, over its routes. Same commands, same events.
-import { cardAgents, resolveAgents } from "@effect-tavern/runtime/src/agents/index.ts"
-import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { requestedBudget, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/narrate-request.ts"
-import { NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
+import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import { decodeLayer, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import type { PreviewActResult } from "@effect-tavern/runtime/src/frontend/protocol.ts"
@@ -27,7 +25,6 @@ import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
 import { decisionOf, modelOf, type BoundDecision, type DecisionSpec, type ModelLike } from "../model.ts"
 import { isTavern, sendJson, sse, TavernError, type Tavern } from "../remote.ts"
 import { stripUndefined, type Sandbox } from "../run.ts"
-import { externalOf, granted, type MediaTools } from "./media-tools.ts"
 
 /** A card as JSON (or already decoded): `createStorySession` decodes and validates it at the boundary. */
 export type CardInput = typeof Card.Encoded
@@ -44,27 +41,18 @@ export type { StoryStore, StoryStoreJson } from "@effect-tavern/runtime/src/stor
 export type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 export type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 export { createStoryStore } from "@effect-tavern/runtime/src/story-store.ts"
-export type { MediaAsset, MediaTool, MediaToolContext, MediaToolResult, MediaTools } from "./media-tools.ts"
 
 /** What a command does, as a reader reads it; a failure is its last event. */
 export type StoryEvent = TimelineEvent | RunStart | ({ readonly kind: "error" } & Failure)
 /** What a stop did: withdrew the run (before its node was written), halted it, or nothing. */
 export type Stopped = "withdrawn" | "halted" | null
-/** The media being made for a turn, to give up: all of it, one role's (`agent`), or one item being made again (`item`,
- *  its `itemId`). What the turn already holds stands. */
-export interface MediaStop {
-  readonly node: number
-  readonly agent?: string
-  readonly item?: string
-}
 
 export interface StorySession {
   /** One command's events. The run is the story's: it goes on when the reader stops reading; `stop` ends it. A second
    *  command while one runs answers `busy` (a skip of a stage of the run excepted). */
   readonly execute: (command: SessionCommand) => Stream.Stream<StoryEvent>
-  /** Stops the run named, or whatever runs now; naming a turn instead (`MediaStop`), the media being made for it, which
-   *  no other stop reaches. */
-  readonly stop: (target?: string | MediaStop) => Effect.Effect<Stopped, TavernError>
+  /** Stops the run named, or whatever runs now. */
+  readonly stop: (runId?: string) => Effect.Effect<Stopped, TavernError>
   /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
    *  whether it is `empty` and how a view may open on it. */
   readonly timeline: Effect.Effect<TimelineSnapshot, TavernError>
@@ -79,8 +67,8 @@ export interface LocalStory {
   readonly card: CardInput
   readonly model?: ModelLike | ((slot: Phase, task?: string, agentRef?: string) => ModelLike | undefined)
   readonly decision?: DecisionSpec | BoundDecision
-  /** The player's settings by role id, the companions that ship (`companion:illustrator`, `companion:voice`) and the
-   *  card's own (`card:<card>:<id>`) among them, and the Hats those name. */
+  /** The player's settings by role id, the card's own companions among them (`card:<card>:<id>`), and the Hats those
+   *  name. */
   readonly roles?: Pick<typeof RolesInput.Encoded, "settings" | "hats">
   /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
    *  One holder at a time: no two live sessions over one store. */
@@ -92,12 +80,6 @@ export interface LocalStory {
   /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling). Absent, the whole
    *  epoch is kept. */
   readonly budget?: typeof WindowRequest.Encoded
-  /** The roles that make pictures or sound by themselves after a turn, by id, as a player mounts them on a tavern's
-   *  story. None when absent: a turn's media is then made only by the `media` command. */
-  readonly mediaAgents?: readonly string[]
-  /** The host's own tools for a role's `media` work, by role id. A role with none makes nothing by itself, and a `media`
-   *  command for it answers `no-media-tools`. */
-  readonly mediaTools?: MediaTools
   /** Runs the card's code and Code Mode (`@effect-tavern/sdk/sandbox`). */
   readonly sandbox?: Sandbox
 }
@@ -156,23 +138,14 @@ const readRows = (raw: StoryRows | undefined): Rows => {
 
 const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { card, rows, budget, policy, roles, agents } = yield* Effect.try({
-      try: () => {
-        const card = decodeCard(stripUndefined(o.card))
-        const roles = decodeRoles(stripUndefined(o.roles ?? {}))
-        return {
-          card,
-          rows: readRows(o.rows),
-          roles,
-          // every role a tavern has for this card
-          agents: resolveAgents(granted(roles.settings, o.mediaTools), [
-            ...HOUSE_AGENTS,
-            ...cardAgents(card.id, card.agents ?? []),
-          ]),
-          policy: o.policy === undefined ? undefined : decodePolicy(stripUndefined(o.policy)),
-          budget: o.budget && decodeBudget(stripUndefined(o.budget)),
-        }
-      },
+    const { card, rows, budget, policy, roles } = yield* Effect.try({
+      try: () => ({
+        card: decodeCard(stripUndefined(o.card)),
+        rows: readRows(o.rows),
+        roles: o.roles && decodeRoles(stripUndefined(o.roles)),
+        policy: o.policy === undefined ? undefined : decodePolicy(stripUndefined(o.policy)),
+        budget: o.budget && decodeBudget(stripUndefined(o.budget)),
+      }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
     })
     const held = requestedBudget(budget)
@@ -183,17 +156,6 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
       if (!m) throw new NoModel({ ...(agentRef && { agent: agentRef }), ...(task && { work: task }) })
       return modelOf(m)
     }
-    const makers = Object.keys(agents).filter((id) => Object.hasOwn(agents[id].definition.works, "media"))
-    const { mediaAgents = [], mediaTools = {} } = o
-    const stray = [...mediaAgents, ...Object.keys(mediaTools)].find((id) => !makers.includes(id))
-    if (stray !== undefined) return yield* new TavernError({ code: "rejected", message: `${stray} makes no media` })
-    /** Nothing a `media` command asks for has a tool to make it with. A role that makes no media is the story's to
-     *  refuse. */
-    const toolless = (command: SessionCommand) => {
-      if (command.kind !== "media") return false
-      const asked = command.agent === undefined ? makers : makers.filter((id) => id === command.agent)
-      return asked.length > 0 && !asked.some((id) => agents[id].externalMcp.length)
-    }
     const s: Session = yield* Effect.try({
       try: () => {
         const session: Session = makeSession({
@@ -201,10 +163,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           rows: () => rows,
           model: (phase, _, task, agentRef) => resolveModel(phase, task, agentRef),
           ...(decision && { decision: () => decisionOf(decision) }),
-          ...rolesOf({ ...roles, card }),
-          agents: () => agents,
-          storyMediaAgents: () => mediaAgents,
-          mediaTools: externalOf(mediaTools),
+          ...(roles && rolesOf({ ...roles, card })),
           store,
           budget: () => held,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
@@ -229,12 +188,6 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
     return {
       execute: (command) =>
         Stream.suspend(() => {
-          if (toolless(command))
-            return Stream.succeed<StoryEvent>({
-              kind: "error",
-              code: "no-media-tools",
-              message: `${command.kind === "media" && command.agent ? command.agent : "This story"} has no tool to make media with: pass \`mediaTools\` to createStorySession.`,
-            })
           try {
             return turn.start(stripUndefined(command)).pipe(
               Stream.filterMap((e) => {
@@ -247,12 +200,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
             return Stream.succeed<StoryEvent>({ kind: "error", ...failureOf(e) })
           }
         }),
-      stop: (target) =>
-        Effect.sync(() => {
-          if (typeof target !== "object") return turn.stop(target === undefined ? undefined : RunId.make(target))
-          const { node, agent, item } = target
-          return Schema.is(NodeId)(node) && turn.cancelMedia(node, agent, item) ? "halted" : null
-        }),
+      stop: (runId) => Effect.sync(() => turn.stop(runId === undefined ? undefined : RunId.make(runId))),
       timeline: Effect.sync(() => s.timeline()),
       previewAct: (action, given) =>
         Schema.decodeUnknownEffect(Commands.LogicTrigger)(stripUndefined(action)).pipe(
@@ -295,13 +243,11 @@ const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
           }),
         ),
       ),
-    stop: (target) => {
-      const of = typeof target === "object" ? { ...target } : { runId: target }
-      const query = new URLSearchParams(
-        Object.entries(of).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]])),
-      )
-      return Effect.map(json<{ stopped: Stopped }>(query.size ? `/stop?${query}` : "/stop", "POST"), (r) => r.stopped)
-    },
+    stop: (runId) =>
+      Effect.map(
+        json<{ stopped: Stopped }>(`/stop${runId === undefined ? "" : `?runId=${encodeURIComponent(runId)}`}`, "POST"),
+        (r) => r.stopped,
+      ),
     timeline: json<TimelineSnapshot>("/nodes", "GET"),
     previewAct: (action, given) => json<PreviewActResult>("/preview-act", "POST", { action, ...given }),
   }

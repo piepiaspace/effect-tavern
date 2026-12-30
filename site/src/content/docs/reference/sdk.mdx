@@ -117,7 +117,7 @@ const out = await runAgent({
     search: agentTool({
       description: "Search the ledger for a word.",
       input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
-      execute: ({ word }) => ledger.search(String(word)), // JSON; an Effect Schema as `input` types it
+      execute: ({ word }: { word: string }) => ledger.search(word),
     }),
   },
   validate: (value) => {
@@ -231,42 +231,8 @@ await session.close()           // stops any in-flight run and background fibers
 ```
 
 - **Optional `model` for zero-model worlds**: `model` is optional on local sessions (`createStorySession({ card, store, sandbox })`). Pure deterministic turns (`narrate: false` action steps, in-place `act`, `setField`, `checkout`) run, save, and reopen with no model configured; stages that require a model fail cleanly with `no-model` while keeping committed actions and facts intact.
-- **Commands and session methods**: `execute` accepts every story command (`advance`, `greet`, `act`, `swipe`, `reword`, `edit`, `runStage`, `skipStage`, `checkout`, and more). Command-level refusals or faults arrive as the stream's final `error` event (never thrown), while non-fatal post-stage faults after prose or facts have landed are recorded on `node.stages`; a concurrent command while a turn is running receives `busy`. Sessions also expose `stop(target?)` (a run ID, or a turn's media), `timeline()`, `previewAct(action, given?)`, and `close()`.
+- **Commands and session methods**: `execute` accepts every story command (`advance`, `greet`, `act`, `swipe`, `reword`, `edit`, `runStage`, `skipStage`, `checkout`, and more). Command-level refusals or faults arrive as the stream's final `error` event (never thrown), while non-fatal post-stage faults after prose or facts have landed are recorded on `node.stages`; a concurrent command while a turn is running receives `busy`. Sessions also expose `stop(runId?)`, `timeline()`, `previewAct(action, given?)`, and `close()`.
 - **Remote stories and single-holder stores**: Call `createStorySession({ tavern: tavern(url), story: id })` to drive a story stored on a running tavern through the exact same interface. A local `StoryStore` allows one active session at a time—never open two live sessions over the same store.
-
-### Pictures and sound
-
-A media companion works in a local story once you give its role tools. Your tool stores the bytes and names them by hash; the turn keeps the hash.
-
-```ts
-const session = await createStorySession({
-  card,
-  model,
-  store,
-  mediaAgents: ["companion:illustrator"], // made by itself after each turn; absent, only the `media` command makes any
-  mediaTools: {
-    "companion:illustrator": [
-      {
-        name: "paint",
-        description: "Paint one scene.",
-        input: { type: "object", properties: { scene: { type: "string" } }, required: ["scene"] },
-        call: async (input, { signal }) => {
-          const { hash } = await studio.paint(input, signal) // your own store keeps the bytes
-          return { media: [{ hash, ext: "webp", mime: "image/webp", kind: "image" }] }
-        },
-      },
-    ],
-  },
-})
-
-await session.stop({ node: 12 }) // everything being made for this turn
-await session.stop({ node: 12, agent: "companion:illustrator" }) // one role's
-await session.stop({ node: 12, item: itemId }) // one item being made again
-```
-
-- The role can be `companion:illustrator`, `companion:voice` or one of the card's own (`card:<card>:<id>`). An ID that makes no media is refused when the session opens.
-- `{ kind: "media" }` asks for media on a turn, and `{ kind: "removeMedia", itemId }` takes one item off. With no tool for the role, `media` ends in an `error` event with code `no-media-tools`.
-- A media `stop` leaves what the turn already holds. `stop()` and `stop(runId)` stop a run and leave media alone. A remote story takes the same `stop` calls, and uses the tavern's own companions and tools.
 
 ## Host card views in your page
 
@@ -317,24 +283,3 @@ const host = mountFrontendHost(iframe, {
 iframe.srcdoc = buildFrontendDocument({ view, snapshot: initialSnapshot })
 // Push updates with host.pushSnapshot("update", next), host.pushDraft(...), host.pushStatus(...); clean up with host.close()
 ```
-
-### Media in a view
-
-`address` maps `/__media/<hash>.<ext>` to a URL your page can load. Return `undefined` and the item reaches the view with no `src`.
-
-```ts
-import { committedTurn, lightboxItem, type TurnAudio, type TurnIllustration } from "@effect-tavern/sdk/frontend"
-
-const media = { catalogs: card.catalogs, resolveTarget, address: (path: string) => `${mediaOrigin}${path}` }
-const turn = committedTurn(node, number, siblings, media)
-const pictures: readonly TurnIllustration[] = turn.illustrations // kind: "catalog" | "generated"
-const sounds: readonly TurnAudio[] = turn.audio
-
-// a view calls tavern.lightbox(picture.agent, picture.itemId) for a made one
-onLightbox: (catalog, item) => {
-  const picture = lightboxItem(latestSnapshot, catalog, item)
-  if (picture) openLightbox(picture.src, picture.label)
-},
-```
-
-Give `assembleFrontendDocument` or `buildFrontendDocument` the origin as `mediaOrigin` when it isn't the page's own, so the frame's content policy lets it load. When an item lands, is made again or is taken off, push the next snapshot: the view gets that turn alone in `history:delta`, under `amended`.

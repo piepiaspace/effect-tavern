@@ -8,27 +8,14 @@ import { runInNewContext } from "node:vm"
 import { Schema } from "effect"
 import {
   buildFrontendDocument,
-  committedTurn,
-  historyDelta,
-  lightboxItem,
   mountFrontendHost,
   projectFrontendSnapshot,
   type FrontendControlSignal,
   type FrontendFrame,
   type FrontendRpcCall,
   type FrontendSnapshot,
-  type MadeForTurn,
-  type TurnAudio,
-  type TurnIllustration,
-  type TurnMedia,
   ViewSpec,
 } from "@effect-tavern/sdk/frontend"
-import type {
-  TurnAudio as HostTurnAudio,
-  TurnIllustration as HostTurnIllustration,
-} from "@effect-tavern/sdk/frontend/host"
-import type { TimelineNode } from "@effect-tavern/sdk/story"
-import { frame } from "./support.ts"
 
 const view = Schema.decodeUnknownSync(ViewSpec)({
   id: "shop",
@@ -52,6 +39,38 @@ const snapshotAt = (gold: number, revision: string): FrontendSnapshot =>
     state: { gold },
     turn: null,
   })
+
+/** A page's frame: the document's scripts run in a window of their own, which hears what the host posts to it. */
+const frame = (doc: string) => {
+  const listeners: Record<string, ((e: unknown) => void)[]> = {}
+  const on = (type: string, fn: (e: unknown) => void) => void (listeners[type] ??= []).push(fn)
+  const page: Record<string, unknown> = {
+    console,
+    setTimeout,
+    queueMicrotask,
+    addEventListener: on,
+    document: { addEventListener: on },
+  }
+  page.window = page
+  let loaded: (() => void) | undefined
+  let guestPort: MessagePort | undefined
+  const element: FrontendFrame = {
+    contentWindow: {
+      postMessage: (data, _origin, ports) => {
+        if (ports?.[0]) guestPort = ports[0]
+        for (const fn of listeners.message ?? []) fn({ data, ports })
+      },
+    },
+    addEventListener: (_type, fn) => void (loaded = fn),
+    removeEventListener: () => {},
+  }
+  const load = () => {
+    const scripts = [...doc.matchAll(/<script id="__tavern_(?:prelude|author_js)__">([\s\S]*?)<\/script>/g)]
+    for (const [, code] of scripts) runInNewContext(code, page)
+    loaded?.()
+  }
+  return { element, load, port: () => guestPort }
+}
 
 test("a view mounted against the SDK's host shakes hands, reads, commands and stops with no client code", async () => {
   const fills: string[] = []
@@ -449,84 +468,4 @@ test("earlier() prepends fetched turns even when an update delta flushes before 
   const res = await runEarlier()
   assert.deepEqual(JSON.parse(JSON.stringify(res)), { returned: [1], history: [1, 2, 3] })
   host.close()
-})
-
-test("a turn's made pictures and sound carry the page's address of each, and one that has none carries no src", () => {
-  const made = (itemId: string, agent: string, ext: string) => ({
-    kind: "generated" as const,
-    itemId,
-    agent,
-    hash: `h-${itemId}`,
-    ext,
-    url: `/__media/h-${itemId}.${ext}`,
-    label: itemId,
-  })
-  const node = {
-    id: 1,
-    parent: null,
-    prose: "One.\n\nTwo.",
-    proseStatus: "generated",
-    theater: {},
-    media: {
-      illustrations: [
-        { catalog: "cg", id: "lamp", afterParagraph: 1 },
-        { ...made("p1", "companion:illustrator", "png"), afterParagraph: 2, aspect: "3/2" },
-      ],
-      audio: [made("s1", "companion:voice", "mp3")],
-    },
-  } as unknown as TimelineNode
-  const asked: string[] = []
-  const media: TurnMedia = {
-    catalogs: [{ id: "cg", items: [{ id: "lamp", label: "The lamp" }] }],
-    address: (path) => {
-      asked.push(path)
-      return path.endsWith(".png") ? `https://app.test${path}` : undefined
-    },
-  }
-  const turn = committedTurn(node, 1, [1], media)
-  const illustrations: readonly TurnIllustration[] = turn.illustrations
-  const audio: readonly TurnAudio[] = turn.audio
-  assert.deepEqual(illustrations, [
-    { kind: "catalog", catalog: "cg", id: "lamp", afterParagraph: 1, label: "The lamp" },
-    {
-      kind: "generated",
-      itemId: "p1",
-      agent: "companion:illustrator",
-      hash: "h-p1",
-      label: "p1",
-      src: "https://app.test/__media/h-p1.png",
-      afterParagraph: 2,
-      aspect: "3/2",
-    },
-  ])
-  const sound: MadeForTurn = { itemId: "s1", agent: "companion:voice", hash: "h-s1", label: "s1" }
-  assert.deepEqual(audio, [sound])
-  assert.deepEqual(asked, ["/__media/h-p1.png", "/__media/h-s1.mp3"])
-  const sameTypes: [readonly HostTurnIllustration[], readonly HostTurnAudio[]] = [illustrations, audio]
-  assert.equal(sameTypes.length, 2)
-
-  // an item gone from the turn amends that turn alone
-  const without = committedTurn({ ...node, media: { audio: node.media!.audio! } }, 1, [1], media)
-  assert.deepEqual(historyDelta([turn], [without], "r.1", "r.2"), {
-    from: "r.1",
-    to: "r.2",
-    dropped: [],
-    amended: [without],
-    added: [],
-  })
-
-  // the lightbox: a catalog's item by its catalog, a made picture by its role, on the turn or anywhere in the history
-  const snapshot: FrontendSnapshot = {
-    ...snapshotAt(1, "r.1"),
-    media: { portraits: {}, catalogs: { cg: { lamp: { id: "lamp", label: "The lamp", src: "/lamp.webp" } } } },
-    turn: null,
-    history: [turn],
-  }
-  assert.deepEqual(lightboxItem(snapshot, "cg", "lamp"), { src: "/lamp.webp", label: "The lamp" })
-  const picture = { src: "https://app.test/__media/h-p1.png", label: "p1", aspect: "3/2" }
-  assert.deepEqual(lightboxItem(snapshot, "companion:illustrator", "p1"), picture)
-  assert.deepEqual(lightboxItem({ ...snapshot, history: [], turn }, "companion:illustrator", "p1"), picture)
-  assert.equal(lightboxItem(snapshot, "companion:voice", "p1"), undefined, "another role's")
-  assert.equal(lightboxItem(snapshot, "companion:voice", "s1"), undefined, "a sound is no picture")
-  assert.equal(lightboxItem({ ...snapshot, history: [without] }, "companion:illustrator", "p1"), undefined, "taken off")
 })

@@ -117,7 +117,7 @@ const out = await runAgent({
     search: agentTool({
       description: "在账册里查一个词。",
       input: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
-      execute: ({ word }) => ledger.search(String(word)), // JSON；`input` 换成 Effect Schema 就有类型
+      execute: ({ word }: { word: string }) => ledger.search(word),
     }),
   },
   validate: (value) => {
@@ -231,42 +231,8 @@ await session.close()           // 结束进行中的回合与后台任务，sto
 ```
 
 - **`model` 可选（零模型世界会话）**：在本地会话上可以省略 `model`（`createStorySession({ card, store, sandbox })`）。纯确定性回合（如 `narrate: false` 的 `action` 回合、原地 `act`、`setField`、`checkout`）以及保存、重开都无需配置任何模型；只有实际触发需要模型的阶段时才会以 `no-model` 干净报错，已落定的动作与状态保持完好。
-- **会话控制与查询**：`execute` 接受 `advance`、`greet`、`act`、`swipe`、`reword`、`edit`、`runStage`、`skipStage`、`checkout` 等全部故事命令；命令级拒绝或中断作为流里的最后一个 `error` 事件产出（从不直接抛出），而正文或既成事实落盘后的非致命后置阶段故障（如 `record` 失败）则记录在 `node.stages` 上。同一时间只运行一个回合（并发命令返回 `busy`）。会话还提供 `stop(target?)`（回合 ID，或某一轮的媒体）、`timeline()`、`previewAct(action, given?)` 与 `close()`。
+- **会话控制与查询**：`execute` 接受 `advance`、`greet`、`act`、`swipe`、`reword`、`edit`、`runStage`、`skipStage`、`checkout` 等全部故事命令；命令级拒绝或中断作为流里的最后一个 `error` 事件产出（从不直接抛出），而正文或既成事实落盘后的非致命后置阶段故障（如 `record` 失败）则记录在 `node.stages` 上。同一时间只运行一个回合（并发命令返回 `busy`）。会话还提供 `stop(runId?)`、`timeline()`、`previewAct(action, given?)` 与 `close()`。
 - **连接远端故事与单持有者规则**：传入 `createStorySession({ tavern: tavern(url), story: id })` 可以用同一套接口操作酒馆里的既有故事。同一个本地 `StoryStore` 同一时间只能由一个活跃会话持有。
-
-### 图片与声音
-
-在本地故事里，把工具交给媒体伙伴的角色，它就能工作。你的工具负责保存字节并给出哈希，回合里只记哈希。
-
-```ts
-const session = await createStorySession({
-  card,
-  model,
-  store,
-  mediaAgents: ["companion:illustrator"], // 每轮之后自动制作；不写时只有 `media` 命令会制作
-  mediaTools: {
-    "companion:illustrator": [
-      {
-        name: "paint",
-        description: "画一个场景。",
-        input: { type: "object", properties: { scene: { type: "string" } }, required: ["scene"] },
-        call: async (input, { signal }) => {
-          const { hash } = await studio.paint(input, signal) // 字节存在你自己的存储里
-          return { media: [{ hash, ext: "webp", mime: "image/webp", kind: "image" }] }
-        },
-      },
-    ],
-  },
-})
-
-await session.stop({ node: 12 }) // 这一轮正在制作的全部媒体
-await session.stop({ node: 12, agent: "companion:illustrator" }) // 某个角色正在制作的
-await session.stop({ node: 12, item: itemId }) // 正在重做的某一件
-```
-
-- 角色可以是 `companion:illustrator`、`companion:voice`，也可以是卡片自带的（`card:<card>:<id>`）。写了不制作媒体的 ID，会话打开时就会被拒绝。
-- `{ kind: "media" }` 为一轮制作媒体，`{ kind: "removeMedia", itemId }` 取下其中一件。角色没有工具时，`media` 以错误码为 `no-media-tools` 的 `error` 事件结束。
-- 停止媒体不会影响这一轮已有的内容。`stop()` 和 `stop(runId)` 只停止回合，不影响媒体。远端故事接受同样的 `stop` 调用，使用的是酒馆自己的伙伴和工具。
 
 ## 在你自己的页面里挂载卡片视图
 
@@ -317,24 +283,3 @@ const host = mountFrontendHost(iframe, {
 iframe.srcdoc = buildFrontendDocument({ view, snapshot: initialSnapshot })
 // 故事推进时调用 host.pushSnapshot("update", next)、host.pushDraft(...)、host.pushStatus(...)，卸载时调用 host.close()
 ```
-
-### 视图里的媒体
-
-`address` 把 `/__media/<hash>.<ext>` 换成你的页面能加载的地址。返回 `undefined` 时，视图收到的这一件没有 `src`。
-
-```ts
-import { committedTurn, lightboxItem, type TurnAudio, type TurnIllustration } from "@effect-tavern/sdk/frontend"
-
-const media = { catalogs: card.catalogs, resolveTarget, address: (path: string) => `${mediaOrigin}${path}` }
-const turn = committedTurn(node, number, siblings, media)
-const pictures: readonly TurnIllustration[] = turn.illustrations // kind: "catalog" | "generated"
-const sounds: readonly TurnAudio[] = turn.audio
-
-// 对生成的图片，视图调用 tavern.lightbox(picture.agent, picture.itemId)
-onLightbox: (catalog, item) => {
-  const picture = lightboxItem(latestSnapshot, catalog, item)
-  if (picture) openLightbox(picture.src, picture.label)
-},
-```
-
-媒体不在页面自己的源上时，把那个源作为 `mediaOrigin` 传给 `assembleFrontendDocument` 或 `buildFrontendDocument`，框架的内容策略才会放行。有一件送达、重做或取下之后，推送新的快照即可：视图在 `history:delta` 的 `amended` 里只收到这一轮。
