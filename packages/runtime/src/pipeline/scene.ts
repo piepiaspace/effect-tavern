@@ -250,7 +250,8 @@ export const sceneFor = (
           readonly node: Turn
           readonly fold: boolean
           readonly bodies?: ReadonlyMap<ObjectId, string>
-          /** The background's own keeping (motifs, a dream): nothing a reader paints, the revision stands. */
+          /** The background's own work (motifs, a dream, a companion's media): nothing a command is decided on, so the
+           *  revision stands and a line written meanwhile is not refused for it. */
           readonly quiet?: true
         }
       | undefined,

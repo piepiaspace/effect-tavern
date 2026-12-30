@@ -11,11 +11,11 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { availableParallelism, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { TITLE_TASK } from "@effect-tavern/runtime/src/chat-title.ts"
-import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import { ExternalMcpId, ModelId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { mcpDouble } from "@effect-tavern/runtime/support/mcp-double.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
@@ -609,6 +609,12 @@ const fixtures: FixtureEntry[] = [
       }
     },
   ],
+  ...(["1280,800", "390,844"] as const).map((size): FixtureEntry => [
+    "test/turn-media.tsx",
+    () => `a turn's companions draw and speak beside the next turn, redo one item and are called off, at ${size}`,
+    [`--window-size=${size}`, size === "1280,800" ? FINE : COARSE],
+    () => turnMediaHost(),
+  ]),
   // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
   ["test/update-download.tsx", (s) => `a small update's download is drawn without a jump (${s.join("; ")})`],
@@ -775,6 +781,111 @@ theaters:
 media:
   illustrations: [{ theater: custom_sketch }]
   gallery: [crossings]
+`
+
+/** A story with both media companions set up over a real MCP server, whose tools answer when the page lets them. */
+const turnMediaHost = async (): Promise<FixtureHost> => {
+  const data = openData(":memory:")
+  const media = memoryMediaCas()
+  const sound = Buffer.from(await Bun.file(join(ferryDir, "audio/clear-water.mp3")).arrayBuffer())
+  let gate = Promise.withResolvers<void>()
+  gate.resolve()
+  let drawn = 0
+  const reached = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const
+  const tool = (which: 0 | 1, name: string, title: string, made: () => object) => ({
+    name,
+    title,
+    call: async () => {
+      reached[which].resolve()
+      await gate.promise
+      return { content: [made()] }
+    },
+  })
+  const picture = () => Buffer.from(png([0x3a, 0x5a, 0x40 + drawn++])).toString("base64")
+  const mcp = mcpDouble({
+    tools: [
+      tool(0, "paint", "Paint a scene", () => ({ type: "image", data: picture(), mimeType: "image/png" })),
+      tool(1, "speak", "Speak a line", () => ({
+        type: "audio",
+        data: sound.toString("base64"),
+        mimeType: "audio/mpeg",
+      })),
+    ],
+  })
+  const model = fake((o) => {
+    const sees = (name: string) => o.tools?.some((x) => x.name === `mcp__studio__${name}`)
+    const work = sees("paint") ? "paint" : sees("speak") ? "speak" : undefined
+    if (!work) return { text: "第一段江风吹拂青石阶。\n\n第二段远浦渔火微明。" }
+    if (!o.prompt.some((m) => m.role === "tool"))
+      return { text: "", toolCalls: [{ name: `mcp__studio__${work}`, input: {}, id: work }] }
+    const input =
+      work === "paint"
+        ? { illustrations: [{ mediaRef: "media:1", afterParagraph: 1, label: "江边的灯", aspect: "16 / 10" }] }
+        : { audio: [{ mediaRef: "media:1", label: "船夫的话" }] }
+    return { text: "", toolCalls: [{ name: "commit", input, id: "commit" }] }
+  })
+  const { lib, handler } = tavern({ data, media, model: () => model, pinned: true })
+  await lib.externalMcp.put(ExternalMcpId.make("studio"), { url: mcp.url, name: "Studio" })
+  const provider = ProviderId.make("relay")
+  const listed = { id: ModelId.make("relay-model") }
+  lib.providers.put({
+    id: provider,
+    name: "Relay",
+    enabled: true,
+    defaultFormat: "openai-compatible",
+    endpoints: { "openai-compatible": { url: "http://localhost:1/v1" } },
+    models: [listed],
+  })
+  const { card } = validateCard(parseCard(LAMP_YAML))
+  lib.cards.install(card!, { via: "file" })
+  for (const [id, name] of [
+    ["companion:illustrator", "paint"],
+    ["companion:voice", "speak"],
+  ])
+    lib.agents.set(id, {
+      works: { media: { model: { provider, model: listed.id } } },
+      externalMcp: [{ serverId: ExternalMcpId.make("studio"), tools: [name] }],
+    })
+  const story = lib.stories.create(card!.id)
+  await Effect.runPromise(Stream.runDrain(lib.submit(story, { kind: "greet" })))
+  return {
+    api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+    media,
+    routes: {
+      "/__fixture/story": String(story),
+      "/__fixture/reached": async () => {
+        await Promise.all(reached.map((r) => r.promise))
+        return new Response("reached")
+      },
+      "/__fixture/tools": (req) => {
+        if (new URL(req.url).search === "?hold") gate = Promise.withResolvers()
+        else gate.resolve()
+        return new Response(null, { status: 204 })
+      },
+    },
+    close: async () => {
+      gate.resolve()
+      await Effect.runPromise(lib.close)
+      mcp[Symbol.dispose]()
+      data.close()
+    },
+  }
+}
+
+const LAMP_YAML = `id: lamp
+title: 江灯
+summary: 一盏江边的灯。
+version: "1.0"
+source: hand
+fiction:
+  - id: ferryman
+    label: 老艄公
+    text: 守渡三十年的老艄公。
+greetings:
+  - text: 江边亮着一盏灯。
+lore: []
+guard: []
+pipeline: { lookup: false, narrate: true, polish: false, theater: false, record: false, offstage: true, dream: false }
 `
 
 function createMediaUiHost(): FixtureHost {

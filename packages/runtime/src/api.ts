@@ -24,7 +24,7 @@ import { PlannedWrite, type CardDraft } from "./catalog/writes.ts"
 import { opsFor } from "./catalog/surfaces.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import { type AppearancePrefs, PRESET_KEYS } from "./theme.ts"
@@ -39,7 +39,7 @@ import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
-import { LogicTrigger } from "./session-command.ts"
+import { LogicTrigger, StopQuery } from "./session-command.ts"
 import { WindowBudget, WindowSetting } from "./budget.ts"
 import type { Call } from "./session.ts"
 import { AgentDelta } from "./agents/definition.ts"
@@ -396,7 +396,7 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
-  .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
+  .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: StopQuery }))
   .add(post("previewAct", "/preview-act", ok<PreviewActResult>(), { headers: StoryHeader, payload: PreviewActPayload }))
 
 /** Every catalog operation that answers in JSON, its own input and output (catalog/registry.ts); one that streams sits

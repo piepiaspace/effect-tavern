@@ -73,8 +73,7 @@ import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
   agents,
   budget,
-  keeping,
-  preparing,
+  beside,
   cards,
   depots,
   hats,
@@ -104,7 +103,7 @@ const storyUpdated = make((get) => {
   const listing = get(stories)
   return listing?.stories.find((row) => row.id === listing.current)?.updated
 })
-const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing), get(keeping)])
+const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(beside)])
 const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
 const notes = readCache<NoteText>(16)

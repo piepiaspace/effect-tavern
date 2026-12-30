@@ -1,3 +1,4 @@
+import { isGenerated } from "../generated-media.ts"
 import type { MediaVariantTarget } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
 import type { Revision } from "../revision.ts"
@@ -16,15 +17,28 @@ export type SiblingsOf = (n: TimelineNode) => readonly number[]
 export interface TurnMedia {
   readonly catalogs?: readonly Catalog[]
   readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
+  /** The page's own address of a path this host serves. */
+  readonly address?: (path: string) => string | undefined
 }
 
 /** A node's pictures as a view draws them: each catalog item resolved as the reader resolves it (its occurrence in the
- *  turn picks its variant). */
+ *  turn picks its variant). One a companion made stands under that role's id, named by its hash. */
 const illustrationsOf = (n: TimelineNode, media: TurnMedia | undefined): readonly TurnIllustration[] => {
   const placed = n.media?.illustrations
   if (!placed?.length) return []
   const seen = new Map<string, number>()
   return placed.map((ill) => {
+    if (isGenerated(ill)) {
+      const src = media?.address?.(ill.url)
+      return {
+        catalog: ill.agent,
+        id: ill.hash,
+        afterParagraph: ill.afterParagraph,
+        label: ill.label ?? "",
+        ...(src !== undefined && { src }),
+        ...(ill.aspect !== undefined && { aspect: ill.aspect }),
+      }
+    }
     const key = `${ill.catalog}\0${ill.id}`
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)

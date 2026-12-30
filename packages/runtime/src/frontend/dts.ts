@@ -267,13 +267,14 @@ interface CommittedTurn {
   readonly events: readonly string[];
   /** Its facts by source, in the order its state folds them; writes to hidden fields left out. */
   readonly sources: readonly SourceView[];
-  /** The pictures its theaters placed in its prose, in order: each after paragraph \`afterParagraph\` (1 the first;
+  /** The pictures its theaters and media companions placed in its prose, in order: each after paragraph \`afterParagraph\` (1 the first;
    *  paragraphs are what blank lines part), drawn where the reader draws them. */
   readonly illustrations: readonly TurnIllustration[];
   readonly over?: "passage" | "rule";
 }
 
 interface TurnIllustration extends ResolvedMediaItem {
+  /** The catalog it was picked from; one a media companion made has that role's id here, and an id of its own. */
   readonly catalog: string;
   readonly afterParagraph: number;
 }

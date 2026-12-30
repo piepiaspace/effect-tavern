@@ -65,9 +65,9 @@ export type ModelFailure = ModelError | NoModel | ConnectionError
 
 type Calls = ReturnType<typeof callsFor>
 /** What a call reports of what it asked: the role that asked and its work, the theater product it generates, the products
- *  asked, what ran it; `task` the one off-stage job this runtime runs by name (the log keeps any). */
+ *  asked, what ran it; `task` an off-stage job this runtime runs by name (the log keeps any). */
 export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "agent" | "product" | "asks" | "mode"> & {
-  readonly task?: "dream"
+  readonly task?: "dream" | "media"
 }
 type ObjectSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 

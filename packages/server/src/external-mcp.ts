@@ -11,6 +11,7 @@ import {
 } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { asksForTools, endpointKey, type Endpoint } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
 import { MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
 import { hashBytes, hashUtf8, wellFormedText } from "@effect-tavern/runtime/src/storage.ts"
 import { Context, Effect, Exit, Layer, RcMap, Schema, Scope } from "effect"
@@ -20,7 +21,6 @@ import { version } from "./cli/config.ts"
 import type { Data } from "./data.ts"
 import { InvalidRequest } from "./errors.ts"
 import type { LeasedMediaCas } from "./media-cas.ts"
-import { mediaUrl } from "./serve-media.ts"
 import { bypass } from "./proxy-host.ts"
 
 // @effect-diagnostics-next-line experimentalApiUsage:off
@@ -180,7 +180,16 @@ export const externalMcpRegistry = (
     store.put(next)
     return next
   }
-  const active = new Set<string>()
+  // What each lease's calls have made so far, the nth under the handle `media:n`: all a model is told of it. A handle is
+  // looked up in its own lease alone, so one copied from another run stands for nothing.
+  const leases = new Map<string, MediaAsset[]>()
+  const handleOf = (n: number) => `media:${n + 1}`
+  const handled = (lease: string, asset: MediaAsset): string => {
+    let made = leases.get(lease)
+    if (!made) leases.set(lease, (made = []))
+    const had = made.findIndex((m) => m.hash === asset.hash)
+    return handleOf(had >= 0 ? had : made.push(asset) - 1)
+  }
   const content = (
     result: McpSchema.CallToolResult,
     lease: string,
@@ -191,7 +200,7 @@ export const externalMcpRegistry = (
       const text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n")
       if (result.isError)
         return yield* Effect.fail(failure("tool_error", redact(text || "External tool failed", secret) as string))
-      const mediaHashes: string[] = []
+      const made: MediaAsset[] = []
       const refs: Schema.Json[] = []
       yield* Effect.forEach(
         result.content,
@@ -204,26 +213,27 @@ export const externalMcpRegistry = (
               return
             }
             const hash = hashBytes(c.data)
+            const asset: MediaAsset = { hash, ext, mime: c.mimeType, kind: c.type }
             yield* Effect.tryPromise({
               try: async () => {
                 await media.acquire(hash)
                 try {
                   await media.put(hash, c.data)
                   data.media.stage(lease, story, { hash, ext, mime: c.mimeType, bytes: c.data.byteLength })
-                  active.add(lease)
+                  if (made.some((m) => m.hash === hash)) return
+                  made.push(asset)
+                  refs.push({ mediaRef: handled(lease, asset), kind: asset.kind, mimeType: asset.mime })
                 } finally {
                   media.release([hash])
                 }
               },
               catch: () => failure("media_error", "Cannot store external media"),
             }).pipe(Effect.uninterruptible)
-            mediaHashes.push(hash)
-            refs.push({ uri: mediaUrl(hash, ext), mimeType: c.mimeType })
           }),
         { discard: true },
       )
       const value = redact((result.structuredContent ?? text) as Schema.Json, secret)
-      return { value: refs.length ? { media: refs, ...(value !== "" && { value }) } : value, mediaHashes }
+      return { value: refs.length ? { media: refs, ...(value !== "" && { value }) } : value, media: made }
     })
   // Descriptor decoding is shared across all stories and chats. Nothing opens a network connection until call().
   const descriptors = () =>
@@ -289,8 +299,9 @@ export const externalMcpRegistry = (
         })
       })
     return {
+      resolve: (lease, mediaRef) => leases.get(lease)?.find((_, i) => handleOf(i) === mediaRef),
       release: (lease) => {
-        if (active.delete(lease)) data.media.finish(lease)
+        if (leases.delete(lease)) data.media.finish(lease)
       },
       offer: () => select(grants().map((m) => m.serverId)),
       restore: select,

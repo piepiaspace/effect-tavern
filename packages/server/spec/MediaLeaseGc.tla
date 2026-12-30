@@ -97,19 +97,19 @@ StageMedia(r) ==
          /\ putting' = [putting EXCEPT ![r] = None]
   /\ UNCHANGED <<cas, pendingDel, cardRef, nodeRef, phase>>
 
-\* Node upsert (sqlite-log.ts `write` + `nodeMediaSteps`): replaces node_media[r] with `adopt \cap blob`
-\* (`select ... from media_blob where hash in (...)`), removes adopted hashes from this run's own media_stage
-\* (`where lease=? and story=?`), and runs mediaGcStep when the node previously held media.
+\* Node upsert (sqlite-log.ts `write` + `nodeMediaSteps`): moves node_media[r] to what the node's structured records name
+\* (sqlite-refs.ts `mediaNamed`; `adopt \cap blob`, `select ... from media_blob where hash in (...)`), removes adopted
+\* hashes from this run's own media_stage (`where lease=? and story=?`), and runs mediaGcStep when the node let one go.
 CommitNode(r, adopt) ==
   /\ phase[r] = "active"
   /\ putting[r] = None
-  /\ LET hadMedia == nodeRef[r] # {}
+  /\ LET letGo == nodeRef[r] \ adopt # {}
          adopted == adopt \cap blob
          nextNode == [nodeRef EXCEPT ![r] = adopted]
          nextStage == [stage EXCEPT ![r] = @ \ adopted]
      IN  /\ nodeRef' = nextNode
          /\ stage' = nextStage
-         /\ IF hadMedia
+         /\ IF letGo
             THEN Gc(blob, cardRef, nextNode, nextStage)
             ELSE UNCHANGED <<blob, pendingDel>>
   /\ UNCHANGED <<cas, cardRef, putting, phase>>

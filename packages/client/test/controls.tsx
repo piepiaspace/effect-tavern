@@ -2491,7 +2491,16 @@ const run = async () => {
 
   const mountHost = document.body.appendChild(document.createElement("div"))
   const closeMedia = render(
-    () => <ExternalMedia tool="mcp__studio__paint" output={[`/__media/${HASH_A}.png`, `/__media/${HASH_B}.mp3`]} />,
+    () => (
+      <ExternalMedia
+        tool="mcp__studio__paint"
+        media={[
+          { hash: HASH_A, ext: "png", mime: "image/png", kind: "image" },
+          { hash: HASH_B, ext: "mp3", mime: "audio/mpeg", kind: "audio" },
+        ]}
+        output={[]}
+      />
+    ),
     mountHost,
   )
   await until(() => mountHost.textContent?.includes(t("externalMcp.unplayable")))

@@ -5,8 +5,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []
 
-/** The off-stage jobs this client reads the answers of: the recent scenes' motifs, and keeping the branch's notes. */
-const KNOWN = ["motifs", "dream"] as const
+/** The off-stage jobs this client reads the answers of: the recent scenes' motifs, keeping the branch's notes, and a
+ *  scene's media. */
+const KNOWN = ["motifs", "dream", "media"] as const
 export type KnownRole = (typeof KNOWN)[number]
 export const knownRole = (role: string): role is KnownRole => (KNOWN as readonly string[]).includes(role)
 export interface Directed {

@@ -203,7 +203,68 @@ test("mend: fences, inline code, emphasis/strikethrough, CJK boundaries, and non
   assert.equal(mend("*a**b*"), "*a**b*")
 })
 
-test("blocks: delegates ambiguous cuts to parse() for exact CommonMark/GFM parity", () => {
+test("blocks: a cut is split exactly when the parser sees paragraphs alone, over every pair of lines and a triple around each", () => {
+  // the splitter has no parser (the runtime counts paragraphs with it too), so the parser is its reference here
+  const LINES = [
+    "她推开门。",
+    "    缩进的一行",
+    "**她**说",
+    "# 标题",
+    "#不是标题",
+    "> 引用",
+    "- 列表",
+    "-",
+    "* 列表",
+    "+ 列表",
+    "1. 第一",
+    "2. 第二",
+    "1.",
+    "1990. 那一年",
+    "1234567890. 太长",
+    "---",
+    "- - -",
+    "***",
+    "===",
+    "= =",
+    "```js",
+    "```a``` 行内",
+    "~~~",
+    "<div>",
+    "</div>",
+    "<b>粗</b>",
+    "<b>",
+    "</b>",
+    "<!-- 注 -->",
+    "[a]: http://x.y",
+    "[a]: http://x.y 后文",
+    "[^a]: 脚注",
+    "[旁白]：她说",
+    "[旁白]: 她说",
+    "a | b",
+    "- | -",
+    "--- | --- | ---",
+    "| a |",
+    "| - |",
+    "| a \\| b |",
+  ]
+  // the lines that open or close a block by themselves, or continue one, for the ends of a triple
+  const ENDS = ["她推开门。", "    缩进的一行", "# 标题", "> 引用", "- 列表", "2. 第二", "---", "===", "```js", "<div>"]
+  const wrong: string[] = []
+  const check = (ls: string[]) => {
+    const cut = ls.join("\n")
+    const paragraphs = parse(cut).every((n) => n.type === "paragraph")
+    // an open fence runs to the end either way, so it is one block whatever follows it
+    if (blocks(cut).length > 1 !== paragraphs) wrong.push(cut)
+  }
+  for (const a of LINES)
+    for (const b of LINES) {
+      check([a, b])
+    }
+  for (const a of ENDS) for (const b of LINES) for (const c of [...ENDS, "- | -", "a | b"]) check([a, b, c])
+  assert.deepEqual(wrong.slice(0, 20), [], `${wrong.length} cuts disagree`)
+})
+
+test("blocks: ambiguous cuts follow CommonMark/GFM", () => {
   assert.deepEqual(blocks("标题\n==="), ["标题\n==="])
   assert.deepEqual(blocks("<div>\n块\n</div>"), ["<div>\n块\n</div>"])
   assert.deepEqual(blocks("<b>一</b>\n<b>二</b>"), ["<b>一</b>", "<b>二</b>"])

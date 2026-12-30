@@ -3,12 +3,12 @@ import {
   type AgentDefinition,
   type AgentDelta,
   type AgentDeltas,
-  BUILTIN_AGENTS,
   openHandle,
   type ResolvedAgent,
   resolveAgents,
   type WorkDelta,
 } from "@effect-tavern/runtime/src/agents/index.ts"
+import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import type { DocPage } from "@effect-tavern/runtime/src/catalog/docs.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -93,8 +93,9 @@ export const makeCardView = (
   }
 }
 
-/** The built-in roles under these changes, as `GET /agents` answers. */
-export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] => Object.values(resolveAgents(deltas))
+/** The roles that ship under these changes, as `GET /agents` answers. */
+export const rolesOn = (deltas: AgentDeltas = {}): readonly ResolvedAgent[] =>
+  Object.values(resolveAgents(deltas, HOUSE_AGENTS))
 /** A role's changes that are one model for each task named. */
 export const running = (model: NonNullable<WorkDelta["model"]>, ...works: readonly string[]): AgentDelta => ({
   works: Object.fromEntries(works.map((work) => [work, { model }])),
@@ -104,7 +105,7 @@ export const running = (model: NonNullable<WorkDelta["model"]>, ...works: readon
  *  templates one may wear. */
 export const rolesHost = (
   start: AgentDeltas = {},
-  definitions: readonly AgentDefinition[] = BUILTIN_AGENTS,
+  definitions: readonly AgentDefinition[] = HOUSE_AGENTS,
   pages: readonly DocPage[] = [],
   hats: readonly Hat[] = [],
 ) => {

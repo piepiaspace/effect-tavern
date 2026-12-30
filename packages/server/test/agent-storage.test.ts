@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { Effect } from "effect"
 import { test } from "vite-plus/test"
-import { BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/builtin.ts"
+import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { applyWrite, undoReceipt } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import { CardId, ExternalMcpId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
@@ -26,7 +26,7 @@ test("the catalog includes unset roles while the store persists only nonempty de
   try {
     assert.deepEqual(
       data.writes.list("agent"),
-      BUILTIN_AGENTS.map(({ id }) => ({ id, value: {} })),
+      HOUSE_AGENTS.map(({ id }) => ({ id, value: {} })),
     )
     assert.deepEqual(data.agents.list(), {})
     assert.equal(data.writes.read(target("builtin:unknown")), undefined)
@@ -67,7 +67,7 @@ test("what a role names goes from every role in the write that takes it away: on
     const pair = (provider: typeof relay, model: string) => ({ provider, model: ModelId.make(model) })
     const [hat, kept] = ["h", "kept"].map((id) => HatId.make(id))
     const [lab, desk] = ["lab", "desk"].map((id) => ExternalMcpId.make(id))
-    const [, keeper, author, sweep] = BUILTIN_AGENTS.map((a) => a.id)
+    const [, keeper, author, sweep] = HOUSE_AGENTS.map((a) => a.id)
     /** The one write `change` is: undone whole when a role's row cannot follow it, else one version on. */
     const once = (gone: () => boolean, change: () => void) => {
       const before = data.agents.list()
@@ -143,7 +143,7 @@ test("a changed or removed companion loses its delta and receipts even after und
     const first = `card:${id}:one`
     const second = `card:${id}:two`
     const product = (own: WorkDelta) => ({ works: { product: own } })
-    const sweep = BUILTIN_AGENTS.find((a) => a.id === "builtin:sweep")!
+    const sweep = HOUSE_AGENTS.find((a) => a.id === "builtin:sweep")!
     const companion = (id: string) => ({ ...sweep, id, works: { product: sweep.works.product } })
     const one = companion("one"),
       two = companion("two")

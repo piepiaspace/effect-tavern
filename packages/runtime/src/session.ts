@@ -43,6 +43,7 @@ import { BUILTIN_AGENTS, cardAgents, resolveAgents } from "./agents/index.ts"
 import { defaultAgents, type ResolvedAgents } from "./story-agents.ts"
 import type { StageExecution } from "./plan.ts"
 import { pipelineFor } from "./pipeline/run.ts"
+import type { MediaAsk } from "./pipeline/stages/media.ts"
 import { storyLog } from "./pipeline/story.ts"
 
 export type Turn = TurnOf
@@ -180,6 +181,7 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   external,
+  mediaTools,
   storyPolicy,
   agents,
   cardId,
@@ -211,6 +213,8 @@ export const makeSession = ({
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
   external?: import("./external-mcp.ts").ExternalTools
+  /** The outside tools the player granted a media companion, by its role id; none = no companion makes anything. */
+  mediaTools?: (agent: string) => import("./external-mcp.ts").ExternalTools | undefined
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
@@ -255,6 +259,7 @@ export const makeSession = ({
       },
       {
         external,
+        mediaTools,
         evidence: contextPort,
         runCodeModeEffect,
         story: storyPolicy,
@@ -361,6 +366,7 @@ export const makeSession = ({
       }
     },
     revision: story.revision, // the revision the story stands at (revision.ts)
+    timelineTag: story.tag, // what a stored copy of `timeline` is good for
     detail: (id: NodeId) => {
       const S = now()
       const path = chain(id)
@@ -418,10 +424,17 @@ export const makeSession = ({
       return { ...S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
-     *  `offstage` opens motifs there, its `dream` the story's own dreams. */
+     *  `offstage` opens motifs and media there, its `dream` the story's own dreams. */
     planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
+    /** The companions that make media for a turn, each by its role id: the ones that ship and the card's own. */
+    mediaAgents: (): readonly string[] => now().mediaAgents(),
+    /** Whom an ask for a node's media is for (pipeline/stages/media.ts). */
+    mediaAsked: (id: NodeId, agent?: string, item?: string): readonly string[] => now().mediaAsked(id, agent, item),
+    /** What one of them makes of a landed node (pipeline/stages/media.ts); none when it has nothing to run on there. One
+     *  the player asks for is refused with the reason instead. */
+    prepareMedia: (id: NodeId, agent: string, ask?: MediaAsk): Events | undefined => now().prepareMedia(id, agent, ask),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
     /** One attachment taken off a node, its words kept; undefined when the node has no such attachment. */

@@ -8,6 +8,7 @@ import { effectiveResidency } from "./frontend/schema.ts"
 import type { NodeId } from "./ids.ts"
 import type { Turn } from "./journal.ts"
 import type * as Log from "./log.ts"
+import { withGenerated } from "./generated-media.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { mediaIndexOf } from "./media-index.ts"
 import { sourcesAt, timelineNode, type TimelineNode } from "./projection.ts"
@@ -72,7 +73,7 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
       let ctx: ReturnType<Gate["context"]> | undefined
       const context = () => (ctx ??= (gw ??= derived.gateWalker()).context(gateOf(t.id, t), n.state))
       const matches = nodeCondition(n.state, n.events, context)
-      const media = card.media
+      const picked = card.media
         ? projectNodeMedia({
             media: card.media,
             theaters,
@@ -84,6 +85,7 @@ export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Tur
             context,
           })
         : undefined
+      const media = withGenerated(picked, n.turn.generatedMedia)
       const node = timelineNode(n, before, compiledState, theaters, media, packTitle, visible)
       const applicable = hasViews ? views.filter((v) => !v.when || matches(v.when)) : []
       if (hasViews) Object.assign(node, sourcesAt(n, compiledState))

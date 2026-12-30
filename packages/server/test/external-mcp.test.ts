@@ -48,8 +48,23 @@ test("startup sweeps expired leases and a node adopts only its own run's staged 
       assert.equal(await media.has(expired), false)
       assert.equal(await media.has(shared), true)
       const held = Log.hold(data.chatStore(chat.id))
-      const amend = (text: string) => Log.amend(held.log, node.id, { steps: [{ parts: [{ type: "text", text }] }] })
+      // what a node holds is what its calls say they made; a path in its words holds nothing
+      const drew = { toolCallId: "d", name: "mcp__lab__draw", input: {}, status: "completed" as const }
+      const made = { hash: shared, ext: "png", mime: "image/png", kind: "image" as const }
+      const amend = (text: string, ...media: (typeof made)[]) =>
+        Log.amend(held.log, node.id, {
+          steps: [
+            {
+              parts: [
+                { type: "text", text },
+                { type: "tool-call", call: { ...drew, ...(media.length && { media }) } },
+              ],
+            },
+          ],
+        })
       held.commit(amend("/__media/" + shared + ".png"), { node: node.id, calls: [], mediaLease: "drawing" })
+      assert.deepEqual(db.query("select hash from node_media").values(), [])
+      held.commit(amend("drawn", made), { node: node.id, calls: [], mediaLease: "drawing" })
       assert.deepEqual(db.query("select lease from media_stage").values(), [["other"]])
       assert.deepEqual(db.query("select hash from node_media").values(), [[shared]])
       held.commit(amend("discarded"))
@@ -137,7 +152,7 @@ test("a malformed first listing offers nothing, mount order is stable and disabl
   }
 })
 
-test("Author calls a granted external tool directly, stores short image/audio URIs and releases the last owner's bytes", () =>
+test("Author calls a granted external tool directly, keeps its image and audio by structure and releases the last owner's bytes", () =>
   withTempDir("mcp-media-", async (dir) => {
     const image = new Uint8Array([137, 80, 78, 71])
     const hash = hashBytes(image)
@@ -180,9 +195,20 @@ test("Author calls a granted external tool directly, stores short image/audio UR
         )
         assert.equal(remote.of("tools/call").length, 1)
         const sent = JSON.stringify(requests[1]?.prompt.at(-1))
-        assert.ok(sent.includes(uri), sent)
-        assert.match(sent, /.wav/)
-        assert.doesNotMatch(sent, /iVBORw|YWJj|"0":137/)
+        assert.match(sent, /media:1.*image\/png.*media:2.*audio\/wav/)
+        assert.doesNotMatch(sent, /iVBORw|YWJj|"0":137|__media/)
+        assert.ok(!sent.includes(hash), "the model is given a handle, never the object's name")
+        const kept = data
+          .chatStore(conversation)
+          .read()!
+          .nodes[0].steps.flatMap((s) => s.parts.flatMap((p) => (p.type === "tool-call" ? (p.call.media ?? []) : [])))
+        assert.deepEqual(
+          kept.map((m) => [m.kind, m.ext, m.mime]),
+          [
+            ["image", "png", "image/png"],
+            ["audio", "wav", "audio/wav"],
+          ],
+        )
         assert.equal(data.media.blobs().length, 2)
         const res = await serveMedia(new Request(base + uri), media)
         assert.deepEqual(new Uint8Array(await res!.arrayBuffer()), image)
@@ -218,14 +244,15 @@ test("external-mcp CLI add, list, refresh and remove", () =>
     assert.deepEqual(await cli("remove", id), [])
   }))
 
-test("what Worldkeeper draws outside reaches the Narrator by its URI, is kept with the node and swept with it", async () => {
+test("what Worldkeeper's outside tools draw reaches the Narrator as words alone, and is let go of with its run", async () => {
   using remote = mcpDouble({
     tools: [
       {
         name: "draw",
         call: (input) => ({
           content: [
-            { type: "image", mimeType: "image/png", data: btoa(String((input as { subject: string }).subject)) },
+            { type: "text", text: (input as { subject: string }).subject + " lights" },
+            { type: "image", mimeType: "image/png", data: btoa((input as { subject: string }).subject) },
           ],
         }),
       },
@@ -246,7 +273,9 @@ test("what Worldkeeper draws outside reaches the Narrator by its URI, is kept wi
         assert.equal(data.media.blobs().length, 2, "both drawings wait on the choice")
         return call("commit", { deliver: [], external: ["ext-1"] }, "found")
       default:
-        return { text: said(o).match(/\/__media\/[0-9a-f]{64}\.png/)?.[0] ?? "No picture was given." }
+        assert.match(said(o), /harbour lights/)
+        assert.doesNotMatch(said(o), /__media|[0-9a-f]{64}/)
+        return { text: "The harbour lights come on." }
     }
   })
   const lib = library({ data, media, model: () => model })
@@ -266,11 +295,11 @@ test("what Worldkeeper draws outside reaches the Narrator by its URI, is kept wi
     const { head } = await h.timeline(story)
     const node = lib.session(story).log.nodes.get(head!)!
     const [harbour, gull] = ["harbour", "gull"].map((s) => hashBytes(new TextEncoder().encode(s)))
-    const uri = "/__media/" + harbour + ".png"
     assert.equal(node.proseStatus, "generated")
-    assert.equal(prose(node), uri)
+    assert.equal(prose(node), "The harbour lights come on.")
+    assert.doesNotMatch(JSON.stringify(node), /__media/)
     assert.deepEqual(
-      node.externalEvidence?.map((e) => [e.serverId, e.tool, e.text.includes(uri)]),
+      node.externalEvidence?.map((e) => [e.serverId, e.tool, e.text.includes("harbour lights")]),
       [[id, "draw", true]],
     )
     assert.deepEqual(node.frozenPlan?.externalMcp?.[0].stages, ["lookup"])
@@ -290,19 +319,14 @@ test("what Worldkeeper draws outside reaches the Narrator by its URI, is kept wi
       .flatMap((m) => (m.external ? [m.external] : []))
     assert.deepEqual(
       trace,
-      [harbour, gull].map((hash) => ({ serverId: id, tool: "draw", mediaHashes: [hash] })),
+      [harbour, gull].map((hash) => ({
+        serverId: id,
+        tool: "draw",
+        media: [{ hash, ext: "png", mime: "image/png", kind: "image" }],
+      })),
     )
-    assert.deepEqual([await media.has(harbour), await media.has(gull)], [true, false])
-    assert.ok(JSON.stringify(await h.export(story, "json")).includes(uri))
-
-    await h.submit(story, { kind: "reword", node: head! }, () => {})
-    const reworded = (await h.timeline(story)).head!
-    assert.equal(prose(lib.session(story).log.nodes.get(reworded)!), uri)
-    assert.equal(remote.of("tools/call").length, 2)
-    await h.submit(story, { kind: "drop", node: head! }, () => {})
-    assert.equal(await media.has(harbour), true, "the reworded node still names it")
-    await h.submit(story, { kind: "drop", node: reworded }, () => {})
-    assert.equal(await media.has(harbour), false)
+    assert.deepEqual([await media.has(harbour), await media.has(gull)], [false, false])
+    assert.deepEqual(data.media.blobs(), [])
   } finally {
     await Effect.runPromise(lib.close)
     data.close()
@@ -505,7 +529,7 @@ test("a refresh cannot broaden a role grant, and a call without an owner keeps t
     const photo = port.offer()[0]
     const result = await Effect.runPromise(photo.call({}, "no-owner"))
     assert.deepEqual(result, {
-      mediaHashes: [],
+      media: [],
       value: { media: [{ unsupported: "image", bytes: 3 }], value: "photo" },
     })
     assert.deepEqual(data.media.blobs(), [])

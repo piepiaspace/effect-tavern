@@ -1,6 +1,6 @@
 import type { NodeId, RunId } from "./ids.ts"
 // The turn in flight on one story: the story's run gate (run-gate.ts) with an RP turn as its run, and the background
-// work a story does between turns (motifs, dream) beside it. Owned by the story (its host keeps one beside each session:
+// work a story does after a turn (motifs, a dream, its companions' media) beside it. Owned by the story (its host keeps one beside each session:
 // the server's library.ts, the SDK's story session), never by a response.
 // A turn is `session.perform` under the gate: it hears the player through one signal (runtime pipeline/signal.ts). A
 // turn writes its node, pending, before any model is asked, so a stop before that withdraws it and a stop after halts it:
@@ -13,14 +13,15 @@ import type { NodeId, RunId } from "./ids.ts"
 // whoever listens.
 import type { Activity } from "./library.ts"
 import type { Draft } from "./projection.ts"
-import { prose } from "./journal.ts"
+import { laid, prose } from "./journal.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision } from "./revision.ts"
 import { commandAt, decodeCommand } from "./session-command.ts"
 import { type Change, type SessionCommand, type Event, type Events, type Phase, type Session } from "./session.ts"
 import { skipAddress, turnSignal } from "./pipeline/signal.ts"
-import { Busy, type GateOut, makeRunGate, RunOver, SUBSCRIBER_QUEUE_CAPACITY } from "./run-gate.ts"
-import { Cause, Effect, Exit, FiberHandle, Queue, Scope, Stream } from "effect"
+import { Busy, type GateOut, makeRunGate, RunOver } from "./run-gate.ts"
+import { type Listener, listener, mediaMaking } from "./story-making.ts"
+import { Cause, Effect, Exit, FiberHandle, Scope, Stream } from "effect"
 
 /** A turn's failure as its subscribers read it: the phase it failed in. */
 export type Fault = { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
@@ -119,19 +120,6 @@ interface Background {
   readonly node: NodeId
 }
 
-/** A background command's caller (the player's dream): its events, a failure last; closing it stops nothing. */
-const listener = () => {
-  const q = Effect.runSync(Queue.bounded<Out, Cause.Done>(SUBSCRIBER_QUEUE_CAPACITY))
-  return {
-    offer: (e: Out) => {
-      if (!Queue.offerUnsafe(q, e)) Queue.shutdownUnsafe(q)
-    },
-    end: () => Queue.endUnsafe(q),
-    events: Stream.fromQueue(q),
-  }
-}
-type Listener = ReturnType<typeof listener>
-
 export type ObservedAction = SessionCommand | { readonly kind: "motifs" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
@@ -142,6 +130,7 @@ export const makeTurn = (
   const scope = Effect.runSync(Scope.make())
   const prepareHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
   const keepHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  const making = mediaMaking(s, observe, settled, scope)
   let closed = false
   let preparing: Background | undefined
   const cancelPreparation = () => {
@@ -253,12 +242,16 @@ export const makeTurn = (
         // what the run dropped takes the work kept on it along
         if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
         if (keeping && !s.log.nodes.has(keeping.node)) cancelKeep()
+        making.cancel(({ node }) => !s.log.nodes.has(node))
         if (how !== "done" || r.node === undefined) return
         // A passage may be the last node the run landed. Use that node even when the action named its parent.
         const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
         if (!landed && !(a.kind === "runStage" && (a.stage === "record" || a.stage === "narrate"))) return
         prepare(r.node)
         keep(r.node)
+        // a run may land more than one turn (a passage opens after it), each with a scene of its own to picture
+        const scenes = [...s.log.nodes.values()].filter((t) => (t.id >= r.next || t.id === r.node) && !laid(t))
+        for (const t of scenes) making.begin(t.id)
       },
     },
     settled,
@@ -296,11 +289,12 @@ export const makeTurn = (
         busy: gate.current?.snapshot.phase ?? null,
         ...(preparing && { preparing: preparing.node }),
         ...(keeping && { keeping: keeping.node }),
+        ...(making.running && { making: making.list }),
       }
     },
     /** Work or an unheard failure only this object holds: the session stays open. */
     get pinned(): boolean {
-      return gate.pinned || !!preparing || !!keeping
+      return gate.pinned || !!preparing || !!keeping || making.running
     },
     /** The story's one door: a command as any caller sends it, decoded here once, its revision checked, its node
      *  resolved (a node it leaves out is the head, session-command.ts `commandAt`; a skip's, the node of the run in
@@ -308,7 +302,8 @@ export const makeTurn = (
      *  anything else, the check and the claim of the story one synchronous step, so no write lands between them. A busy
      *  turn accepts only a skip of one of its stages; a skip that names a run other than the one in flight (it ended, or
      *  never was) does nothing and is refused `RunOver` (a 204 on the wire). The player's dream runs in the background,
-     *  beside the turns that follow, and is busy while a turn or other keeping holds the story. */
+     *  beside the turns that follow, and is busy while a turn or other keeping holds the story. Their ask for a turn's
+     *  media is taken while a turn runs too, and is busy only with itself. */
     start: (raw: unknown): Stream.Stream<Out> => {
       const wire = decodeCommand(raw)
       checkRevision(s.revision(), wire.expectedRevision)
@@ -318,6 +313,10 @@ export const makeTurn = (
         wire.kind === "skipStage" && live?.snapshot.node !== undefined ? live.snapshot.node : s.log.head,
       )
       const a: SessionCommand = command
+      if (a.kind === "media") {
+        if (!s.log.nodes.has(a.node)) throw new Rejected({ message: `no node ${a.node}` })
+        return making.ask(a)
+      }
       if (a.kind === "skipStage" && a.runId !== undefined) return skip(a.node, a.stage, a.runId)
       if (live) {
         if (a.kind === "skipStage") return skip(a.node, a.stage, undefined)
@@ -331,11 +330,12 @@ export const makeTurn = (
         return heard.events
       }
       cancelPreparation()
+      if (a.kind === "swipe" || a.kind === "reword" || a.kind === "edit") making.cancel(({ node }) => node === a.node)
       return gate.begin(a)
     },
     /** The story's or its card's stage policy changed: background work the plan at its node no longer opens ends now,
-     *  unwritten. Motifs are an offstage call; a dream is `dream`, closed too with offstage. A remembered node is still
-     *  checked, for what it may still need. */
+     *  unwritten. Motifs are an offstage call, and so is media nobody asked for; a dream is `dream`, closed too with
+     *  offstage. A remembered node is still checked, for what it may still need. */
     policyChanged: (): void => {
       const motifs = !!preparing && !s.planAt(preparing.node).offstage && cancelPreparation()
       const plan = keeping && s.planAt(keeping.node)
@@ -347,7 +347,8 @@ export const makeTurn = (
         pendingKeep = undefined
         if (next !== undefined && s.log.nodes.has(next)) keep(next)
       }
-      if (motifs || kept) settled()
+      const made = making.cancel(({ node }, asked) => !asked && !s.planAt(node).offstage)
+      if (motifs || kept || made) settled()
     },
     /** "withdrawn" before the run's node is written (nothing is saved, the story is free at once: the write reads the
      *  Stop in the same step), "halted" after it (the run ends on the same streams, holding the story until it does:
@@ -360,10 +361,22 @@ export const makeTurn = (
       settled()
       return "halted"
     },
+    /** Ends the media being made for a node: one companion's (`agent`), one item's, or all of it. What stood stands. */
+    cancelMedia: (node: NodeId, agent?: string, item?: string): boolean => {
+      const any = making.cancel(
+        (job) =>
+          job.node === node &&
+          (agent === undefined || job.agent === agent) &&
+          (item === undefined || job.item === item),
+      )
+      if (any) settled()
+      return any
+    },
     /** Interrupts any turn in flight at once without saving a node, when the story or its card is being removed. */
     abort: () => {
       cancelPreparation()
       cancelKeep()
+      making.cancel()
       gate.abort()
     },
     /** Interrupts every turn and background fiber in flight and awaits their finalizers. */
@@ -372,13 +385,15 @@ export const makeTurn = (
       preparing = undefined
       keeping = undefined
       pendingKeep = undefined
+      making.close()
       return Effect.andThen(gate.close, Scope.close(scope, Exit.void))
     }),
-    /** Awaits background motifs preparation and keeping (dream) fibers to complete naturally. */
+    /** Awaits what runs in the background (motifs, a dream, media) to complete naturally. */
     drain: Effect.whileLoop({
-      while: () => !closed && (preparing !== undefined || keeping !== undefined || pendingKeep !== undefined),
+      while: () =>
+        !closed && (preparing !== undefined || keeping !== undefined || pendingKeep !== undefined || making.running),
       body: () =>
-        Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(keepHandle)], {
+        Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(keepHandle), making.idle], {
           concurrency: "unbounded",
           discard: true,
         }),

@@ -1,5 +1,6 @@
 // The pictures and sounds an external tool's result left (#371), in a chat's turn and under a step in the inspector: a
 // picture as a thumbnail that opens the lightbox, a sound as one line to play and seek.
+import type { MediaAsset } from "@effect-tavern/runtime/src/generated-media.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { createMemo, createSignal, For, Show } from "solid-js"
@@ -9,7 +10,8 @@ import { t } from "./i18n.ts"
 import { Pause, Play } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 
-const AudioLine = (props: { src: string; label: string }) => {
+/** One sound as a line to play and seek, wherever a sound stands. */
+export const AudioLine = (props: { src: string; label: string }) => {
   let el: HTMLAudioElement | undefined
   const [playing, setPlaying] = createSignal(false)
   const [at, setAt] = createSignal(0)
@@ -82,9 +84,14 @@ const AudioLine = (props: { src: string; label: string }) => {
 const same = (a: readonly Media[], b: readonly Media[]) =>
   a.length === b.length && a.every((m, i) => m.url === b[i].url)
 
-/** `output` is whatever of the result is at hand: its value, or the head and tail of one stored apart. */
-export const ExternalMedia = (props: { tool: string; output: readonly unknown[] }) => {
-  const media = createMemo(() => externalMedia(props.tool, ...props.output), { equals: same })
+/** `media` is what the call records it made; `output` whatever of the result is at hand: its value, or the head and tail
+ *  of one stored apart. */
+export const ExternalMedia = (props: {
+  tool: string
+  media: readonly MediaAsset[] | undefined
+  output: readonly unknown[]
+}) => {
+  const media = createMemo(() => externalMedia(props.tool, props.media, ...props.output), { equals: same })
   const images = () => media().filter((m) => m.kind === "image")
   const sounds = () => media().filter((m) => m.kind === "audio")
   const label = (url: string) => {

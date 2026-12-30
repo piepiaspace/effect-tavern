@@ -5,12 +5,8 @@
 // weighed. On a phone the list, the role and the way back.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import {
-  type AgentDefinition,
-  type AgentDelta,
-  BUILTIN_AGENTS,
-  cardAgents,
-} from "@effect-tavern/runtime/src/agents/index.ts"
+import { type AgentDefinition, type AgentDelta, cardAgents } from "@effect-tavern/runtime/src/agents/index.ts"
+import { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -94,6 +90,7 @@ const judge: AgentDefinition = {
   },
 }
 const JUDGE = "card:harbour:arbiter"
+const [ILLUSTRATOR, VOICE] = COMPANION_AGENTS.map((d) => d.id)
 const hatList: Hat[] = [
   { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
 ]
@@ -111,7 +108,7 @@ const host = rolesHost(
     [WORLDKEEPER]: running(pair("m-main"), "lookup"),
     [AUTHOR]: { ...author, externalMcp: [{ serverId: studio, tools: ["dropped"] }] },
   },
-  [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge])],
+  [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter]), ...cardAgents("harbour", [judge])],
   PAGES,
   hatList,
 )
@@ -403,6 +400,8 @@ const LINES: Record<string, readonly string[]> = {
   [WORLDKEEPER]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
   [AUTHOR]: [...RUNS, "附加指令", "内置工具", "MCP 工具", "Skills"],
   [SWEEP]: [...RUNS, "附加指令", "内置工具"],
+  [ILLUSTRATOR]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
+  [VOICE]: [...RUNS, "提示词模板", "附加指令", "内置工具", "MCP 工具"],
   [ARBITER]: RUNS,
   [JUDGE]: [...RUNS, "内置工具"],
 }
@@ -412,6 +411,8 @@ const TASKS: Record<string, string> = {
   [WORLDKEEPER]: "menu",
   [AUTHOR]: "menu",
   [SWEEP]: "menu",
+  [ILLUSTRATOR]: "",
+  [VOICE]: "",
   [ARBITER]: "",
   [JUDGE]: "",
 }
@@ -449,13 +450,13 @@ const together = async () => {
   await open()
   check(reads("模型") === "m-main", `the model most at hand is picked: ${reads("模型")}`)
   check(
-    offers().join() === "填入未配置任务（9）,统一设为此模型（10）",
+    offers().join() === "填入未配置任务（11）,统一设为此模型（12）",
     `each says how many it changes: ${offers().join()}`,
   )
   plain("the models' dialog")
   await pressed(keys()[0], "fill key")
   check(await until(() => !dialog()), "it is done and gone")
-  check(host.batches.join() === "4", `the roles with a task to fill are written at once: ${host.batches.join()}`)
+  check(host.batches.join() === "6", `the roles with a task to fill are written at once: ${host.batches.join()}`)
   check(posters() === "m-main,m-main,2 个模型,m-main", `none is left without, and none set is changed: ${posters()}`)
   const undo = () => all(".app-toast button").find((el) => el.textContent === "撤销")
   await until(undo)
@@ -484,7 +485,11 @@ const together = async () => {
 
 const desktop = async () => {
   await overview()
-  check(words(".master-list .agent-group").join() === "渡口,雾港", "a card's roles stand under its name")
+  check(!document.querySelector(".master-list .p-mark"), "a companion nobody has set up is no fault")
+  check(
+    words(".master-list .agent-group").join() === "媒体伙伴,渡口,雾港",
+    "the companions, then a card's roles under its name",
+  )
   await skeleton()
   await toOverview()
   await together()
@@ -890,7 +895,14 @@ const desktop = async () => {
 const phone = async () => {
   const at = () => document.querySelector<HTMLElement>(".settings")?.dataset["pane"]
   check(at() === "list" && !document.querySelector(".detail-card")?.getClientRects().length, `the list first: ${at()}`)
-  const pages = { 主笔: NARRATOR, 世界书记: WORLDKEEPER, 创作搭档: AUTHOR, 杂务: SWEEP, 裁判: ARBITER }
+  const pages = {
+    主笔: NARRATOR,
+    世界书记: WORLDKEEPER,
+    创作搭档: AUTHOR,
+    杂务: SWEEP,
+    插画师: ILLUSTRATOR,
+    裁判: ARBITER,
+  }
   for (const [name, id] of Object.entries(pages)) {
     await pressed(rosterRow(name), `row ${name}`)
     check(at() === "detail" && heading() === name, `${name} has the page: ${at()}, ${heading()}`)

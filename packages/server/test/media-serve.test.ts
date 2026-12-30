@@ -8,7 +8,8 @@ import { join } from "node:path"
 import { hashBytes, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { fsMediaCas } from "../src/media-cas-fs.ts"
 import { memoryMediaCas, sliceBytes, type MediaCas } from "../src/media-cas.ts"
-import { mediaUrl, parseRange, serveMedia } from "../src/serve-media.ts"
+import { mediaUrl } from "@effect-tavern/runtime/src/generated-media.ts"
+import { parseRange, serveMedia } from "../src/serve-media.ts"
 
 const bytes = Uint8Array.from({ length: 4096 }, (_, i) => (i * 31 + 7) & 0xff)
 const hash = hashBytes(bytes)

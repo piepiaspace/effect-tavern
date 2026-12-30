@@ -78,3 +78,19 @@ export const layOut = (layout: PromptLayout, materials: Materials): DocumentBuil
   })
   return builder
 }
+
+export const runtimeSource = (label: string, rawText?: string): SourceRef => ({ kind: "runtime", label, rawText })
+/** Read-only reference of an off-stage request, or none. */
+export const referred = (label: string, blocks: readonly string[]): DocumentMessage[] => {
+  const text = blocks.join("\n\n")
+  return text
+    ? [textMessage({ role: "system", content: text }, "turn", "context", runtimeSource(label, text), "turn")]
+    : []
+}
+/** The player's side of an off-stage request: material and task, one message when they stand together. */
+export const asked = (label: string, ...blocks: readonly (string | undefined)[]): DocumentMessage[] => {
+  const text = blocks.filter(Boolean).join("\n\n")
+  return text
+    ? [textMessage({ role: "user", content: text }, "input", "input", runtimeSource(label, text), "input")]
+    : []
+}

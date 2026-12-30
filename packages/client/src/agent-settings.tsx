@@ -17,6 +17,7 @@ import {
   cardOf,
   isBuiltin,
   isChanged,
+  isCompanion,
   isFaulty,
   isWorkChanged,
   resetRole,
@@ -39,10 +40,12 @@ import { Tip } from "./tooltip.tsx"
 export const Agents = (props: Pane) => {
   const roles = read(agents)
   const builtin = createMemo(() => roles().filter(isBuiltin))
+  const companions = createMemo(() => roles().filter(isCompanion))
   /** The roles the cards brought, under the card each came with. */
   const carded = createMemo(() => {
     const cards = new Map<string, ResolvedAgent[]>()
-    for (const r of roles()) if (!isBuiltin(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
+    for (const r of roles())
+      if (!isBuiltin(r) && !isCompanion(r)) cards.set(cardKey(r), [...(cards.get(cardKey(r)) ?? []), r])
     return [...cards]
   })
   const current = () => roleOf(roles(), props.picked)
@@ -61,6 +64,10 @@ export const Agents = (props: Pane) => {
             <span class="p-name">{t("agents.all")}</span>
           </button>
           <Roster roles={builtin()} picked={current()?.definition.id} onPick={pick} />
+          <Show when={companions().length}>
+            <h4 class="agent-group">{t("agents.companions")}</h4>
+            <Roster roles={companions()} picked={current()?.definition.id} onPick={pick} />
+          </Show>
           <For each={carded()} keyed={([card]) => card}>
             {(group) => (
               <>

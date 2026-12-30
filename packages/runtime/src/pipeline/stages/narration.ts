@@ -372,7 +372,7 @@ export const narrationFor = (
         Effect.suspend(() => {
           const cur = turnOf(f.id)
           return f.stages.lookup === "agent" && !cur.stages?.lookup && cur.frozenPlan?.externalMcp?.length
-            ? withExternal(body, emit, cur.frozenPlan)
+            ? withExternal(body, cur.frozenPlan)
             : body
         }),
       Effect.onExit((exit) =>

@@ -2,6 +2,7 @@ import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import type { ToolProgressUpdate } from "@effect-tavern/provider/src/tools.ts"
 import { type Effect, Schema } from "effect"
 import { ExternalMcpId, SecretId } from "./ids.ts"
+import type { MediaAsset } from "./generated-media.ts"
 import { hashUtf8 } from "./storage.ts"
 export { ExternalMcpId }
 
@@ -58,16 +59,21 @@ export interface ForeignTool {
     input: unknown,
     lease: string,
     onUpdate?: (progress: ToolProgressUpdate) => void,
-  ) => Effect.Effect<
-    { readonly value: Schema.Json; readonly mediaHashes: readonly string[] },
-    { readonly code: string; readonly message: string }
-  >
+  ) => Effect.Effect<ForeignAnswer, { readonly code: string; readonly message: string }>
+}
+/** What a call came back with. `value` is all a model reads: it names each picture or sound by a short handle of this
+ *  lease (`mediaRef: "media:1"`), never by a hash or an address. `media` is what those are, for the host's records. */
+export interface ForeignAnswer {
+  readonly value: Schema.Json
+  readonly media: readonly MediaAsset[]
 }
 export interface ExternalTools {
   /** Synchronous snapshot. Never opens a connection. */
   readonly offer: () => readonly ForeignTool[]
   /** Reconstruct only the frozen descriptors, with execution still guarded by live grants. */
   readonly restore?: (ids: readonly ExternalMcpId[], names: readonly string[]) => readonly ForeignTool[]
+  /** What a handle stands for in `lease`; none when that lease's calls made nothing by that name. */
+  readonly resolve: (lease: string, mediaRef: string) => MediaAsset | undefined
   readonly release: (lease: string) => void
 }
 

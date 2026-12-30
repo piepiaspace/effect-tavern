@@ -106,8 +106,13 @@ it("a renamed work and a card companion use the same preparation and cannot gain
   assert.deepEqual(card.capabilities, builtIn.capabilities)
   assert.equal(card.execution, builtIn.execution)
   const helper = all["card:game:helper"]
-  assert.deepEqual(helper.externalMcp, [])
-  assert.equal(openHandle(helper).prepare("product").capabilities.size, 0)
+  assert.deepEqual(helper.externalMcp, grants.externalMcp, "what the player granted it, and only that")
+  assert.deepEqual(resolveAgents({}, companions)["card:game:helper"].externalMcp, [], "a card grants nothing")
+  assert.deepEqual(
+    [...openHandle(helper).prepare("product").capabilities],
+    ["external"],
+    "its grant opens the outside tools; the library stays shut",
+  )
   assert.throws(() => cardAgents("game", [world.definition]))
   assert.throws(() => cardAgents("game", [arbiter, arbiter]))
   const { demands: _, ...keeper } = world.definition.works.product

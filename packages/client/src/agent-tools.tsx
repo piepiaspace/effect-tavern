@@ -8,13 +8,12 @@ import { AgentMcp } from "./agent-mcp.tsx"
 import { saveRole } from "./agent-wire.ts"
 import {
   builtinPacks,
-  isBuiltin,
   known,
   KNOWLEDGE,
   type KnowledgeMode,
+  packName,
   packOn,
   packSteps,
-  PACKS,
   takesExternal,
   withKnowledge,
   withPack,
@@ -49,9 +48,6 @@ const carried = (r: ResolvedAgent) =>
       .filter((k) => r.knowledge[k.id] === mode)
       .map((k) => ({ id: k.id, name: known(KNOWLEDGE, k.id) })),
   )
-
-const packName = (r: ResolvedAgent, p: { readonly id: string; readonly label: string }) =>
-  isBuiltin(r) && Object.hasOwn(PACKS, p.id) ? known(PACKS, p.id) : p.label
 
 export const AgentTools = (props: { role: ResolvedAgent }) => {
   const servers = read(shownServers)

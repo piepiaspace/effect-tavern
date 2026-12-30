@@ -29,7 +29,7 @@ const tool: ForeignTool = {
   configRevision: "1",
   tool: { name: "echo", inputSchema: { type: "object" } },
   wire: "mcp__lab__echo",
-  call: () => Effect.succeed({ value: "ok", mediaHashes: [] }),
+  call: () => Effect.succeed({ value: "ok", media: [] }),
 }
 
 it("rejects legacy per-chat mounts", () => {
@@ -104,15 +104,15 @@ it.effect("only lookup receives live, frozen external grants and SDK defaults st
         validateCommit: (value) => ({ ok: true, value }),
       }).pipe(Effect.provideService(ModelRouter, router))
 
-    const mounts = stageMounts({ offer: () => [tool], release: () => {} })
+    const mounts = stageMounts({ offer: () => [tool], resolve: () => undefined, release: () => {} })
     const plan = standingPlan({})
     assert.ok("stages" in plan)
     const { stages } = mounts.freeze(plan)
     assert.deepEqual(stages.externalMcp, [
       { serverId: id, stages: ["lookup"], tools: [tool.wire], configRevision: "1" },
     ])
-    yield* mounts.withExternal(Effect.all([runStage("lookup"), runStage("product"), runStage("record")]), {}, stages)
-    yield* mounts.withExternal(runStage("lookup"), {}, DEFAULT_FROZEN_PLAN)
+    yield* mounts.withExternal(Effect.all([runStage("lookup"), runStage("product"), runStage("record")]), stages)
+    yield* mounts.withExternal(runStage("lookup"), DEFAULT_FROZEN_PLAN)
     yield* Effect.forEach(
       [
         ["old", "lookup"],
@@ -120,14 +120,10 @@ it.effect("only lookup receives live, frozen external grants and SDK defaults st
         ["1", "lookup"],
       ] as const,
       ([configRevision, stage]) =>
-        mounts.withExternal(
-          runStage("lookup"),
-          {},
-          {
-            ...DEFAULT_FROZEN_PLAN,
-            externalMcp: [{ serverId: id, stages: [stage], tools: [tool.wire], configRevision }],
-          },
-        ),
+        mounts.withExternal(runStage("lookup"), {
+          ...DEFAULT_FROZEN_PLAN,
+          externalMcp: [{ serverId: id, stages: [stage], tools: [tool.wire], configRevision }],
+        }),
     )
     assert.deepEqual(offered, [
       [tool.wire, "commit"],
@@ -176,7 +172,8 @@ const outside = (o: {
     rows: () => ({}),
     agents: () => agents,
     external: {
-      offer: () => (granted ? [{ ...tool, call: () => Effect.succeed({ value: o.value, mediaHashes: [] }) }] : []),
+      offer: () => (granted ? [{ ...tool, call: () => Effect.succeed({ value: o.value, media: [] }) }] : []),
+      resolve: () => undefined,
       release: () => {},
     },
     model: () =>

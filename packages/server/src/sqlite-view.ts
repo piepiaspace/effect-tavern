@@ -13,7 +13,7 @@ import { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { readBatch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { STORY_ROW, parse, type Row } from "./sqlite-queries.ts"
-import { mediaUrl } from "./serve-media.ts"
+import { mediaUrl } from "@effect-tavern/runtime/src/generated-media.ts"
 /** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
 export interface StoryHead {
   id: StoryId

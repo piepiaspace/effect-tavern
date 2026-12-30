@@ -25,6 +25,7 @@ import { emitting, type Emit } from "./events.ts"
 import { recordedTo } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
 import { guard, untilStop, type TurnSignal } from "./signal.ts"
+import { mediaFor } from "./stages/media.ts"
 import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed, type TurnSpec } from "./stages/narration.ts"
@@ -40,6 +41,7 @@ export const pipelineFor = (
   models: ModelServices,
   runtime: {
     readonly external?: ExternalTools | undefined
+    readonly mediaTools?: ((agent: string) => ExternalTools | undefined) | undefined
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
     /** The story's policy: the player's outer clamp (plan.ts). */
@@ -68,6 +70,7 @@ export const pipelineFor = (
   })
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt, routes)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt, askedAt, routes)
+  const media = mediaFor(scene, story, calls, planAt, routes, runtime.mediaTools)
   const { pend, fill, compose, retry } = narrationFor(
     scene,
     story,
@@ -95,7 +98,7 @@ export const pipelineFor = (
   const { held, chain, turnOf, commit, file, rest } = story
   const whole = (t: Turn) => t.proseStatus === "generated" || t.proseStatus === "supplied"
   /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
-   *  The background jobs a turn leaves (motifs, dream) run outside it and set their own. */
+   *  The background jobs a turn leaves (motifs, dream, media) run outside it and set their own. */
   const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
   const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
@@ -380,6 +383,7 @@ export const pipelineFor = (
     planAt,
     ahead,
     prepareDream: dreamer.prepareDream,
+    ...media,
     turn,
     sibling,
     greet,

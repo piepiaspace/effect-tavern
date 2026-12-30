@@ -12,21 +12,12 @@ import { fromMarkdown, type Options } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly" // CommonMark's flanking rules fail beside CJK punctuation (**“对吧？”**她): fixed
 import { gfm } from "micromark-extension-gfm"
-import {
-  createBlocksCache,
-  detachString,
-  excerpt,
-  FENCE,
-  FENCE_CLOSE,
-  isPlainProse,
-  MAY_BE_BLOCK,
-  nextCodePoint,
-  prevCodePoint,
-} from "./markdown-blocks.ts"
+import { blocks, blocksCacheStats, FENCE, FENCE_CLOSE } from "@effect-tavern/runtime/src/blocks.ts"
+import { excerpt, isPlainProse, nextCodePoint, prevCodePoint } from "./markdown-blocks.ts"
 import { parseFastBlock } from "./markdown-fast.ts"
 import { promoteOpenTable, trimPendingWith } from "./markdown-live.ts"
 
-export { excerpt, isPlainProse }
+export { blocks, blocksCacheStats, excerpt, isPlainProse }
 export type { PhrasingContent, RootContent }
 
 // micromark's own switch for a construct: no indented code (the fenced kind stays)
@@ -39,86 +30,6 @@ const ASCII_ALNUM = /[A-Za-z0-9]/
 const ASCII_PUNCT = /[!"#$%&'()+,\-./:;<=>?@^`{|}~]/
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-
-const LINES_CACHE_MAX = 64
-const linesCache = new Map<string, readonly string[]>()
-
-/** A cut's lines as paragraphs: prose written one newline per paragraph (a SillyTavern card, a web-novel model) reads
- *  with the same gap as prose written with blank lines, so a text mixing the two is not two densities. Only a cut that
- *  is paragraphs alone is split (a list, a table, a quote, a setext heading keep their lines), and a hard break (two
- *  trailing spaces or a backslash) stays the tight line, for verse. */
-const lines = (cut: string): readonly string[] => {
-  if (!cut.includes("\n")) return [cut]
-  const cached = linesCache.get(cut)
-  if (cached) return cached
-  let plainParagraphs = !cut.includes("|")
-  if (plainParagraphs) {
-    let pos = 0
-    while (pos <= cut.length) {
-      const nl = cut.indexOf("\n", pos)
-      const line = nl < 0 ? cut.slice(pos) : cut.slice(pos, nl)
-      if (MAY_BE_BLOCK.test(line)) {
-        plainParagraphs = false
-        break
-      }
-      if (nl < 0) break
-      pos = nl + 1
-    }
-  }
-  const result =
-    plainParagraphs || parse(cut).every((n) => n.type === "paragraph") ? cut.split(/(?<! {2}|\\)\n/) : [cut]
-  if (linesCache.size >= LINES_CACHE_MAX) linesCache.clear()
-  linesCache.set(cut, result)
-  return result
-}
-
-const blocksCache = createBlocksCache(8)
-
-/** Cache reuse counters for regression testing. */
-export const blocksCacheStats = blocksCache.stats
-
-/** A turn's text as blocks: cut at blank lines, and a cut of plain prose at each newline (`lines`), except inside a
- *  fence, which keeps its blank lines and closes at a run of its own character at least as long. */
-export const blocks = (text: string): string[] => {
-  const { exact, prefixIndex, prefix } = blocksCache.lookup(text)
-  if (exact) return exact
-  const out = prefix ? prefix.prefix.slice() : []
-  let prefixLen = prefix ? prefix.prefixLen : 0
-  let prefixCount = out.length
-  let cur: string[] = []
-  let fence: string | undefined
-  let pos = prefixLen
-  const n = text.length
-  while (pos <= n) {
-    const nl = text.indexOf("\n", pos)
-    const lineEnd = nl < 0 ? n : nl > pos && text.charCodeAt(nl - 1) === 13 /* \r */ ? nl - 1 : nl
-    const line = text.slice(pos, lineEnd)
-    const m = FENCE.exec(line)?.slice(1).find(Boolean)
-    if (fence) {
-      cur.push(line)
-      if (m && m[0] === fence[0] && m.length >= fence.length && FENCE_CLOSE.test(line)) fence = undefined
-    } else if (!line.trim()) {
-      if (cur.length) {
-        for (const b of lines(cur.join("\n"))) out.push(detachString(b))
-        cur = []
-      }
-      if (nl >= 0) {
-        prefixLen = nl + 1
-        prefixCount = out.length
-      }
-    } else {
-      if (m) fence = m
-      cur.push(line)
-    }
-    if (nl < 0) break
-    pos = nl + 1
-  }
-  if (cur.length) {
-    for (const b of lines(cur.join("\n"))) out.push(b)
-  }
-  blocksCache.store(prefixIndex, text, prefixLen, prefixLen > 0 ? out.slice(0, prefixCount) : [], out)
-  return out.slice()
-}
 
 const MEND_THEMATIC_BREAK = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
 const MEND_QUOTE = />[ \t]?/y

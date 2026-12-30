@@ -10,6 +10,7 @@ import {
   cardAgents,
   resolveAgents,
 } from "@effect-tavern/runtime/src/agents/index.ts"
+import { COMPANION_AGENTS, HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { ExternalMcpId } from "@effect-tavern/runtime/src/external-mcp.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -19,6 +20,7 @@ import {
   AUTHOR,
   BUILTIN,
   builtinPacks,
+  COMPANIONS,
   demandsOf,
   type Edit,
   facesOf,
@@ -28,11 +30,13 @@ import {
   isWorkChanged,
   KNOWLEDGE,
   lacksModel,
+  mediaMakers,
   modelsOf,
   NARRATOR,
   notesOn,
   optionalPacks,
   PACKS,
+  packName,
   packOn,
   reachOf,
   resetRole,
@@ -82,6 +86,7 @@ const pack = (id: string, at: string) => role(at).definition.capabilities.find((
 
 test("every built-in role, pack, task and page has words of its own", () => {
   assert.deepEqual(new Set(Object.keys(BUILTIN)), new Set(BUILTIN_AGENTS.map((d) => d.id)))
+  assert.deepEqual(new Set(Object.keys(COMPANIONS)), new Set(COMPANION_AGENTS.map((d) => d.id)))
   for (const r of rolesOn()) {
     for (const p of builtinPacks(r)) assert.ok(Object.hasOwn(PACKS, p.id), `pack ${p.id}`)
     for (const w of worksOf(r)) assert.ok(Object.hasOwn(WORKS, w), `work ${w}`)
@@ -124,6 +129,34 @@ test("a task shows only what it has a place for, and a role what it may be given
   )
 })
 
+test("a companion can make a turn's media once it has a model and a tool, one of a card's only in that card", () => {
+  const [illustrator, voice] = COMPANION_AGENTS
+  const muralist: AgentDefinition = { ...illustrator, id: "muralist", name: "壁画师", description: "画码头" }
+  const ready: AgentDelta = {
+    ...running(pair("able"), "media"),
+    externalMcp: [{ serverId: ExternalMcpId.make("art"), tools: ["paint"] }],
+  }
+  const makers = (deltas: Record<string, AgentDelta>, card?: string) =>
+    mediaMakers(
+      Object.values(
+        resolveAgents(deltas, [
+          ...HOUSE_AGENTS,
+          ...cardAgents("ferry", [
+            { ...muralist, capabilities: muralist.capabilities.map((p) => ({ ...p, enabled: "default" as const })) },
+          ]),
+        ]),
+      ),
+      card,
+    ).map(roleName)
+  assert.deepEqual(makers({}), [])
+  assert.deepEqual(makers({ [voice.id]: running(pair("able"), "media") }), [], "no tool to make it with")
+  assert.deepEqual(makers({ [voice.id]: { externalMcp: ready.externalMcp } }), [], "no model")
+  assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "harbour"), ["配音师"])
+  assert.deepEqual(makers({ [voice.id]: ready, "card:ferry:muralist": ready }, "ferry"), ["配音师", "壁画师"])
+  const own = role(illustrator.id)
+  assert.deepEqual([packName(own, builtinPacks(own)[0]), takesExternal(own)], ["读取工具", true])
+})
+
 const arbiter: AgentDefinition = {
   id: "arbiter",
   name: "裁判",
@@ -148,7 +181,7 @@ const arbiter: AgentDefinition = {
 }
 const ARBITER = "card:ferry:arbiter"
 const withCard = (deltas: Record<string, AgentDelta> = {}) =>
-  Object.values(resolveAgents(deltas, [...BUILTIN_AGENTS, ...cardAgents("ferry", [arbiter])]))
+  Object.values(resolveAgents(deltas, [...HOUSE_AGENTS, ...cardAgents("ferry", [arbiter])]))
 
 test("a card's role reads by its own words, is drawn from its definition and runs on nobody else's model", () => {
   const r = roleOf(withCard({ [NARRATOR]: running(pair("plain"), "narrate", "polish") }), ARBITER)!

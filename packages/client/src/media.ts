@@ -1,4 +1,4 @@
-// Browser-safe client media projections: node illustrations + theater attribution, portraits, and card gallery.
+// Browser-safe client media projections: portraits and the card gallery (a turn's pictures are illustrations.ts).
 import { holds, type Cond, type State } from "@effect-tavern/runtime/src/cond.ts"
 import {
   bundlePathError,
@@ -20,10 +20,11 @@ import {
   type PortraitSlot,
 } from "@effect-tavern/runtime/src/media.ts"
 import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
-import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { compiledOf, condScope } from "./card-state.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
+import { visibleIllustrations } from "./illustrations.ts"
 import { path } from "./reading-line.ts"
 import { storyCard } from "./card-view.ts"
 
@@ -48,7 +49,7 @@ export interface Presentation {
   readonly focus?: readonly [number, number] | undefined
   readonly aspect?: string | undefined
 }
-const presentation = (item?: Presentation) => ({
+export const presentation = (item?: Presentation) => ({
   ...(item?.focus && { focus: item.focus }),
   ...(item?.aspect && {
     aspect: item.aspect
@@ -57,16 +58,6 @@ const presentation = (item?: Presentation) => ({
       .join(" / "),
   }),
 })
-
-export interface ResolvedIllustration extends Presentation {
-  readonly catalog: string
-  readonly id: string
-  readonly afterParagraph: number
-  readonly occurrence: number
-  readonly label: string
-  readonly url: string | undefined
-  readonly theaterId?: Theater["id"] // the 小剧场 that picked it, enabled: its dice asks it again
-}
 
 export interface ResolvedPortrait extends Presentation {
   readonly id: string
@@ -164,128 +155,6 @@ const catalogFileUrl = (cat: Catalog, file: string | undefined, assets: Assets |
 
 const showsInGallery = (cat: Catalog | undefined): cat is Catalog =>
   !!cat && (cat.kind === undefined || cat.kind === "image") && classifyCatalogBase(cat.baseUrl).kind !== "invalid"
-
-type RawIllustrationRow = {
-  readonly catalog: string
-  readonly id: string
-  readonly afterParagraph: number
-}
-
-/** A theater's rows that place a picture (runtime media.ts `projectNodeMedia`): `{ id, afterParagraph }` with an
- *  item of the theater's `x-catalog` and a whole paragraph number. */
-const extractTheaterIllustrations = (
-  theater: Pick<Theater, "schema">,
-  value: unknown,
-  catalogs: readonly Catalog[] | undefined,
-): RawIllustrationRow[] => {
-  if (!Array.isArray(value)) return []
-  const catalogId = catalogOfTheater(theater)
-  if (!catalogId) return []
-  const cat = catalogs?.find((c) => c.id === catalogId)
-  if (!cat) return []
-  const out: RawIllustrationRow[] = []
-  for (const row of value) {
-    if (!row || typeof row !== "object") continue
-    const { id, afterParagraph } = row as Record<string, unknown>
-    if (
-      typeof id === "string" &&
-      typeof afterParagraph === "number" &&
-      Number.isInteger(afterParagraph) &&
-      cat.items.some((item) => item.id === id)
-    ) {
-      out.push({ catalog: cat.id, id, afterParagraph })
-    }
-  }
-  return out
-}
-
-const emptyIds: ReadonlySet<string> = new Set()
-
-export const illustrationTheaterIds = (media: Media | null | undefined): ReadonlySet<string> => {
-  if (!media?.illustrations?.length) return emptyIds
-  return new Set(media.illustrations.map((b) => b.theater))
-}
-
-export const countEffectiveIllustrations = (
-  theater: Pick<Theater, "id" | "schema">,
-  node: { readonly prose: string; readonly theater: Readonly<Record<string, unknown>> },
-  catalogs: readonly Catalog[] | undefined,
-): number => {
-  const value = node.theater[theater.id]
-  if (!Array.isArray(value) || value.length === 0) return 0
-  const validRows = extractTheaterIllustrations(theater, value, catalogs)
-  if (!validRows.length) return 0
-  const blockCount = blocks(node.prose).length
-  if (blockCount < 1) return 0
-  let count = 0
-  for (const r of validRows) {
-    if (r.afterParagraph >= 1 && r.afterParagraph <= blockCount) count++
-  }
-  return count
-}
-
-// The occurrence counts every projected row, including rows outside the current prose.
-function* visibleIllustrations(ills: NonNullable<NodeMedia["illustrations"]>, blockCount: number) {
-  const occurrences = new Map<string, number>()
-  for (const ill of ills) {
-    const key = `${ill.catalog}\0${ill.id}`
-    const occurrence = occurrences.get(key) ?? 0
-    occurrences.set(key, occurrence + 1)
-    if (Number.isInteger(ill.afterParagraph) && ill.afterParagraph >= 1 && ill.afterParagraph <= blockCount) {
-      yield { ill, occurrence }
-    }
-  }
-}
-
-const emptyIllustrations: ReadonlyMap<number, readonly ResolvedIllustration[]> = new Map()
-
-export const resolveNodeIllustrations = (
-  node:
-    | {
-        readonly id: number
-        readonly prose?: string
-        readonly media?: NodeMedia
-        readonly theater?: Readonly<Record<string, unknown>>
-      }
-    | null
-    | undefined,
-  view: MediaViewLike | null | undefined,
-  blockCount?: number,
-): ReadonlyMap<number, readonly ResolvedIllustration[]> => {
-  const ills = node?.media?.illustrations
-  if (!node || !ills?.length) return emptyIllustrations
-  const totalBlocks = blockCount ?? blocks(node.prose ?? "").length
-  if (totalBlocks < 1) return emptyIllustrations
-
-  const buckets = new Map<number, ResolvedIllustration[]>()
-  for (const { ill, occurrence } of visibleIllustrations(ills, totalBlocks)) {
-    const cat = view?.catalogs?.find((c) => c.id === ill.catalog)
-    const entry = cat?.items.find((item) => item.id === ill.id)
-    const label = entry?.label ?? ill.id
-    const url = safeCatalogUrl(
-      view?.catalogs,
-      { kind: "illustration", nodeId: node.id, catalog: ill.catalog, item: ill.id, occurrence },
-      view?.assets,
-    )
-    const producer = view?.layer?.theaters?.find((p) => p.id === ill.theaterId)
-    const theaterId = producer && producer.on !== false ? producer.id : undefined
-    const resolved: ResolvedIllustration = {
-      ...presentation(entry),
-      catalog: ill.catalog,
-      id: ill.id,
-      afterParagraph: ill.afterParagraph,
-      occurrence,
-      label,
-      url,
-      ...(theaterId !== undefined && { theaterId }),
-    }
-    const list = buckets.get(ill.afterParagraph)
-    if (list) list.push(resolved)
-    else buckets.set(ill.afterParagraph, [resolved])
-  }
-
-  return buckets.size ? buckets : emptyIllustrations
-}
 
 export const resolvePortraits = (
   node: { readonly media?: NodeMedia } | null | undefined,

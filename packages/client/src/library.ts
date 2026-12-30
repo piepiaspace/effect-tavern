@@ -10,7 +10,8 @@ import type { WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { CardRow as ShelfCard, DepotRow, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow as ShelfCard, DepotRow, Making, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import * as Atom from "./atom.ts"
 
 /** The library (GET /stories, /personas, /cards/<id>/local): every card's stories and which is open (a story is one root's tree),
@@ -19,9 +20,9 @@ import * as Atom from "./atom.ts"
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,
 )
-/** Something runs on the story: its turn, its motifs, or the keeping of its notes. */
+/** Something runs on the story: its turn, its motifs, the keeping of its notes, or its companions' media. */
 export const isRunning = (s: StoryRow): boolean =>
-  s.busy !== null || s.preparing !== undefined || s.keeping !== undefined
+  s.busy !== null || s.preparing !== undefined || s.keeping !== undefined || s.making !== undefined
 const background = (kind: "preparing" | "keeping") =>
   Atom.make((get) => {
     const listing = get(stories)
@@ -30,6 +31,17 @@ const background = (kind: "preparing" | "keeping") =>
 /** The open story's background work, by the node it stands on: motifs, and the branch's notes. */
 export const preparing = background("preparing")
 export const keeping = background("keeping")
+const nothing: readonly Making[] = []
+/** What the open story's companions are making (runtime story-making.ts), each on its own node. */
+export const making = Atom.make(
+  (get) => {
+    const listing = get(stories)
+    return listing?.stories.find((s) => s.id === listing.current)?.making ?? nothing
+  },
+  { equals: sameValue },
+)
+/** All that goes on beside the open story's turns: where any of it moves, what was read of a turn may be old. */
+export const beside = Atom.make((get) => [get(preparing), get(keeping), get(making)])
 export const personas = Atom.make<readonly Persona[]>([]).pipe(Atom.keepAlive)
 export const locals = Atom.make<Readonly<Record<string, Local>>>({}).pipe(Atom.keepAlive)
 /** The player's settings (GET /providers, /secrets, /agents, /budget, /hats, /packs): the model providers, the key vault

@@ -39,10 +39,11 @@ export const isCompanion = (role: Pick<ResolvedAgent, "definition"> | undefined)
 export const agentIdOf = (ref: string, cardId: string | undefined) =>
   ref.includes(":") || !cardId ? ref : `card:${cardId}:${ref}`
 
-/** What a theater's request can put in a companion's prompt (request.ts, the `record` stage). */
-const PRODUCT_SLOTS = ["base", "standing", "reference", "scene", "task"] as const
+/** What a request can put in a companion's prompt, a theater's or a scene's media alike (request.ts). */
+const COMPANION_SLOTS = ["base", "standing", "reference", "scene", "task"] as const
 
-/** A companion writes a theater's product and nothing else, so its card is refused for a part no request would fill. */
+/** A companion writes a theater's product or a scene's media and nothing else, so its card is refused for a part no
+ *  request would fill. */
 const checkCompanion = (d: AgentDefinition) => {
   const refuse = (why: string) => {
     throw new Rejected({ message: `Companion "${d.id}" ${why}` })
@@ -54,22 +55,24 @@ const checkCompanion = (d: AgentDefinition) => {
         `cannot require its pack "${pack.id}": the player decides what a card's role may use ("default" or "optional")`,
       )
   for (const [name, work] of Object.entries(d.works)) {
-    if (name !== "product") refuse(`cannot do "${name}": a companion's work is "product"`)
-    if (work.completion.kind !== "json") refuse("answers its theater's schema, so its product completes as json")
+    if (name !== "product" && name !== "media")
+      refuse(`cannot do "${name}": a companion's works are "product" and "media"`)
+    if (work.completion.kind !== "json") refuse(`answers a schema, so its ${name} completes as json`)
     for (const part of work.prompt.parts) {
       if (part.kind === "delivery" || part.kind === "knowledge") refuse(`has no ${part.kind} to put in its prompt`)
       if (part.kind === "hat" && part.slot !== "review.head") refuse(`cannot wear a Hat's "${part.slot}"`)
       if (part.kind !== "input") continue
-      if (!(PRODUCT_SLOTS as readonly string[]).includes(part.slot))
-        refuse(`has no "${part.slot}" to put in its prompt: ${PRODUCT_SLOTS.join(", ")}`)
+      if (!(COMPANION_SLOTS as readonly string[]).includes(part.slot))
+        refuse(`has no "${part.slot}" to put in its prompt: ${COMPANION_SLOTS.join(", ")}`)
       if (part.slot !== "base" && (part.text !== undefined || part.withTools !== undefined))
         refuse(`writes its own words as "base" or a literal: "${part.slot}" is filled by the turn`)
     }
-    if (!work.prompt.parts.some((p) => p.kind === "input" && p.slot === "task")) refuse("never asks its theater's task")
+    if (!work.prompt.parts.some((p) => p.kind === "input" && p.slot === "task")) refuse(`never asks its ${name}'s task`)
   }
 }
 
-/** A card's companions under their whole ids. A card cannot declare its own library or network authority. */
+/** A card's companions under their whole ids. A card cannot declare its own library authority. It may say a role is made
+ *  to use outside tools; which, if any, is the player's grant on that role (`AgentDelta.externalMcp`). */
 export function cardAgents(cardId: string, definitions: readonly AgentDefinition[]): readonly AgentDefinition[] {
   if (new Set(definitions.map((d) => d.id)).size !== definitions.length)
     throw new Rejected({ message: "Duplicate companion id" })
@@ -81,9 +84,7 @@ export function cardAgents(cardId: string, definitions: readonly AgentDefinition
       id: `card:${cardId}:${d.id}`,
       capabilities: d.capabilities.map((pack) => ({
         ...pack,
-        capabilities: pack.capabilities.filter(
-          ({ kind }) => kind !== "catalog" && kind !== "external" && kind !== "ask",
-        ),
+        capabilities: pack.capabilities.filter(({ kind }) => kind !== "catalog" && kind !== "ask"),
       })),
     }
   })

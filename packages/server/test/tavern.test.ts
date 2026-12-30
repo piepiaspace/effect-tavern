@@ -26,6 +26,8 @@ test("a fresh library takes its secrets and providers from the environment", () 
   // every work a language model does is given it outright, and the two decisions nothing
   const model = { provider: ProviderId.make("anthropic"), model: ModelId.make("claude-haiku-5-5") }
   const set = fresh.lib.agents.list().flatMap(({ definition, delta }) => {
+    // the companions wait for the player to set one up
+    if (definition.id.startsWith("companion:")) return assert.deepEqual(delta, {}) ?? []
     assert.deepEqual(delta, onWorks(definition.id, { model }))
     return Object.keys(delta.works!)
   })

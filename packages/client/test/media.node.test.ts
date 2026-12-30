@@ -16,10 +16,8 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   const { parseCard } = await import("@effect-tavern/runtime/support/author.ts")
   const {
     condReadsEvent,
-    countEffectiveIllustrations,
     galleryReadsEvent,
     hashMediaTuple,
-    illustrationTheaterIds,
     mediaBaseUrlError,
     mediaFileError,
     pickBgmVariant,
@@ -28,11 +26,12 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     resolveCatalogUrl,
     resolveGallery,
     resolveMediaUrl,
-    resolveNodeIllustrations,
     resolvePortraits,
     safeCatalogUrl,
     safeMediaUrl,
   } = await import("../src/media.ts")
+  const { countEffectiveIllustrations, illustrationTheaterIds, resolveNodeIllustrations } =
+    await import("../src/illustrations.ts")
   const { activeStoryMatchesCard } = await import("../src/card-view.ts")
   const { demandable, hasReadings } = await import("../src/record.ts")
   const { timelineNode } = await import("./fixtures.ts")

@@ -7,7 +7,6 @@
 // to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { isMediaExt } from "@effect-tavern/runtime/src/media.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import type { checkpointStore } from "./sqlite-checkpoints.ts"
 import { objects } from "./sqlite-view.ts"
@@ -36,28 +35,35 @@ create table if not exists media_stage (lease text not null, story integer not n
  hash text not null references media_blob(hash) on delete restrict,expires_at integer not null,primary key(lease,hash));
 create index if not exists media_stage_hash on media_stage(hash);`
 
-/** Only locally stored objects can become edges. The node may contain prose, nested theater JSON or chat tool outputs. */
+/** A node's edges to the objects it names (sqlite-refs.ts `mediaNamed`), moved from what it named (`before`) to what it
+ *  names now (`after`). Only a stored object can become one, and only an edge the node itself let go of leaves: one an
+ *  older version drew from a text it still holds stands until the node goes. */
 export const nodeMediaSteps = (
   story: StoryId | "new",
   node: number,
-  json: string,
-  existing: boolean,
+  before: readonly string[],
+  after: readonly string[],
   lease?: string,
 ): Step[] => {
   const steps: Step[] = []
-  if (existing && story !== "new") steps.push(run("delete from node_media where story=? and node=?", story, node))
-  if (!json.includes("/__media/")) return steps
-  const hashes = new Set<string>()
-  for (const match of json.matchAll(/\/__media\/([a-f0-9]{64})\.([a-z0-9]+)\b/g))
-    if (isMediaExt(match[2])) hashes.add(match[1])
-  if (!hashes.size) return steps
+  const gone = before.filter((hash) => !after.includes(hash))
+  if (gone.length && story !== "new")
+    steps.push(
+      run(
+        "delete from node_media where story=? and node=? and hash in (select value from json_each(?))",
+        story,
+        node,
+        JSON.stringify(gone),
+      ),
+    )
+  if (!after.length) return steps
   const at = story === "new" ? "(select max(id) from story)" : "?"
   steps.push(
     run(
-      `insert into node_media(story,node,hash) select ${at},?,hash from media_blob where hash in(select value from json_each(?))`,
+      `insert or ignore into node_media(story,node,hash) select ${at},?,hash from media_blob where hash in(select value from json_each(?))`,
       ...(story === "new" ? [] : [story]),
       node,
-      JSON.stringify([...hashes]),
+      JSON.stringify(after),
     ),
   )
   if (lease && story !== "new")

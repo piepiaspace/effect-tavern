@@ -39,7 +39,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/card.tsx": 570,
   "packages/client/src/timeline.tsx": 541,
   "packages/client/src/markdown.ts": 507,
-  "packages/client/src/media.ts": 506,
 }
 
 // Technical / developer-diagnostic views where monospace is semantically appropriate (JSON, traces, URLs, keys, node IDs).

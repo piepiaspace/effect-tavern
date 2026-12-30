@@ -11,25 +11,25 @@ import {
 } from "../context-engine/prompts.ts"
 import type { AgentDefinition, CapabilityPack, Pack, PromptPart, WorkContract } from "./definition.ts"
 
-const pack = (id: string, label: string, enabled: Pack["enabled"], ...kinds: CapabilityPack[]): Pack => ({
+export const pack = (id: string, label: string, enabled: Pack["enabled"], ...kinds: CapabilityPack[]): Pack => ({
   id,
   label,
   enabled,
   capabilities: kinds.map((kind) => ({ kind })),
 })
-const prompt = (...parts: PromptPart[]) => ({ parts })
-const hat = (slot: "lead" | "head" | "turn" | "tail" | "review.head"): PromptPart => ({ kind: "hat", slot })
+export const prompt = (...parts: PromptPart[]) => ({ parts })
+export const hat = (slot: "lead" | "head" | "turn" | "tail" | "review.head"): PromptPart => ({ kind: "hat", slot })
 /** `text` is what the settings show and what a request says until its compiler has this turn's own words. */
-const input = (slot: string, text?: string, withTools?: string): PromptPart => ({
+export const input = (slot: string, text?: string, withTools?: string): PromptPart => ({
   kind: "input",
   slot,
   ...(text && { text }),
   ...(withTools && { withTools }),
 })
 const knowledge = { kind: "knowledge" } as const
-const additions = { kind: "additions" } as const
+export const additions = { kind: "additions" } as const
 type Demands = NonNullable<WorkContract["demands"]>
-const structured = (
+export const structured = (
   demands: Demands,
   prompt: WorkContract["prompt"],
   cadence: WorkContract["cadence"] = "oneshot",
@@ -59,7 +59,7 @@ const keeping: Demands = { prefers: ["tools", "structured"], cost: "balanced" }
 const authoring: Demands = { prefers: ["tools", "structured"], cost: "quality" }
 const quick: Demands = { prefers: ["structured"], cost: "economy" }
 const product = (demands: Demands) => structured(demands, analysis(["reference", "scene"]), "oneshot", ["inspect"], 4)
-const inspect = pack("inspect", "Theater tools", "optional", "lore", "history", "notes", "state")
+export const inspect = pack("inspect", "Theater tools", "optional", "lore", "history", "notes", "state")
 const decision: WorkContract = {
   prompt: prompt(),
   packs: [],
@@ -227,4 +227,6 @@ const sweep: AgentDefinition = {
   },
 }
 
+/** The four roles the tavern runs on: a story or a chat needs their works, so each is given a model. The ones that ship
+ *  beside them and wait to be set up are companions.ts. */
 export const BUILTIN_AGENTS: readonly AgentDefinition[] = [narrator, worldkeeper, author, sweep]

@@ -11,6 +11,8 @@ const ROLES: Record<string, string> = {
   "builtin:worldkeeper": "Worldkeeper",
   "builtin:author": "Tavern Author",
   "builtin:sweep": "Sweep",
+  "companion:illustrator": "Illustrator",
+  "companion:voice": "Voice",
 }
 const WORKS: Record<string, string> = {
   narrate: "Narrate",
@@ -26,6 +28,7 @@ const WORKS: Record<string, string> = {
   review: "Review card",
   title: "Name chat",
   motifs: "Motif check",
+  media: "Make media",
 }
 const channelName = (c?: string) => (c === "docker" ? "its Docker image" : "Homebrew")
 const channelNext = (c?: string) =>

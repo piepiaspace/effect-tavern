@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { ExternalMcpId, type ExternalMcpServer, foreignToolName } from "@effect-tavern/runtime/src/external-mcp.ts"
+import { ObjectId } from "@effect-tavern/runtime/src/ids.ts"
 import { flush } from "solid-js"
 import { afterEach, test } from "vite-plus/test"
 import { registry } from "../src/atom.ts"
@@ -74,7 +75,7 @@ test("a wire name the server had to cut still finds its tool, unless it could be
   assert.equal(externalToolName(cut), `画室 · ${cut.slice("mcp__art__".length)}`)
 })
 
-test("a result's pictures and sounds are found inline and in the kept head of a large one, each once", () => {
+test("a call's pictures and sounds are those it records, or on an older one those its text names, each once", () => {
   const image = `/__media/${"a".repeat(64)}.png`
   const sound = `/__media/${"b".repeat(64)}.mp3`
   const value = { media: [{ uri: image, mimeType: "image/png" }, { uri: sound }, { uri: image }], value: "done" }
@@ -82,10 +83,17 @@ test("a result's pictures and sounds are found inline and in the kept head of a 
     { url: image, kind: "image" },
     { url: sound, kind: "audio" },
   ]
-  assert.deepEqual(externalMedia("mcp__art__paint", value), both)
-  assert.deepEqual(externalMedia("mcp__art__paint", JSON.stringify(value, null, 2), "tail"), both)
-  assert.deepEqual(externalMedia("docs_read", value), [])
-  assert.deepEqual(externalMedia("mcp__art__paint", `/__media/${"c".repeat(64)}.woff2`, null), [])
+  const made = [
+    { hash: ObjectId.make("a".repeat(64)), ext: "png", mime: "image/png", kind: "image" },
+    { hash: ObjectId.make("b".repeat(64)), ext: "mp3", mime: "audio/mpeg", kind: "audio" },
+  ] as const
+  const named = { media: [{ mediaRef: "media:1", kind: "image" }], value: `/__media/${"d".repeat(64)}.png` }
+  assert.deepEqual(externalMedia("mcp__art__paint", made, named), both, "what its words name is no media of it")
+  assert.deepEqual(externalMedia("docs_read", made), [])
+  assert.deepEqual(externalMedia("mcp__art__paint", undefined, value), both)
+  assert.deepEqual(externalMedia("mcp__art__paint", undefined, JSON.stringify(value, null, 2), "tail"), both)
+  assert.deepEqual(externalMedia("docs_read", undefined, value), [])
+  assert.deepEqual(externalMedia("mcp__art__paint", undefined, `/__media/${"c".repeat(64)}.woff2`, null), [])
 })
 
 test("a server's id comes from its name, inside the id's pattern and free of the others", () => {

@@ -36,7 +36,7 @@ import {
   gcStoryCollector,
   type Row,
 } from "./sqlite-queries.ts"
-import { namedBodies, namesBlob, NEW_CHAT, refSteps } from "./sqlite-refs.ts"
+import { mediaNamed, namedBodies, namesBlob, NEW_CHAT, refSteps } from "./sqlite-refs.ts"
 import { extractNodeText, searchStories } from "./sqlite-search.ts"
 import { objects } from "./sqlite-view.ts"
 
@@ -115,7 +115,7 @@ export const chatStore = (db: Database, closed: () => boolean, released: (result
             firstInput,
           ),
           run(`insert into node (story, id, parent, json) values (${newest}, 0, null, ?)`, json),
-          ...nodeMediaSteps(NEW_CHAT, node.id, json, false),
+          ...nodeMediaSteps(NEW_CHAT, node.id, [], mediaNamed("chat", node)),
           run(
             `insert into node_text (story, node, text, note, prose, told, is_turn) values (${newest}, 0, ?, ?, ?, '', ?)`,
             text.text,

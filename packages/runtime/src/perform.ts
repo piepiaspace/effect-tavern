@@ -157,6 +157,7 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
         stageRevision: _rev,
         motifs: _motifs,
         noteOps: _noteOps,
+        generatedMedia: _generatedMedia,
         dreamt: _dreamt,
         amendments: _amendments,
         record: _record,
@@ -223,6 +224,15 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
     return now().prepareDream(nodeId, true) ?? Stream.empty
   }
 
+  /** What the named companion, or every one that can, makes of the node, one after another. A holder that keeps a turn
+   *  going beside them runs each on its own (story-turn.ts). */
+  const media = ({ node, agent, item }: Extract<SessionCommand, { kind: "media" }>): Events => {
+    const S = now()
+    return S.mediaAsked(node, agent, item)
+      .map((id) => S.prepareMedia(node, id, { asked: true, item })!)
+      .reduce((all, events) => Stream.concat(all, events))
+  }
+
   /** One command, one stream, whatever its kind. `signal`: the player's Stop and a running stage's skip
    *  (pipeline/signal.ts); none, nothing stops the run. A command that names a revision the story has moved past fails
    *  `StaleRevision` before anything runs (revision.ts); one about a node the story does not hold, `Rejected`. */
@@ -253,6 +263,8 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
             return once(() => showPolished(a.node, a.shown))
           case "dream":
             return dream(a.node)
+          case "media":
+            return media(a)
           case "checkout":
             return once(() => now().moveHead(Log.checkout(held.log, a.node)))
           case "drop":

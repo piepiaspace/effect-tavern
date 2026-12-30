@@ -53,7 +53,7 @@ const outputOf = ({ output: o }: ChatLiveToolCall): readonly unknown[] =>
 const leaving = (calls: readonly ChatLiveToolCall[]): ChatLiveToolCall[] => {
   const receipts = new Set<string>()
   return calls.filter((c) => {
-    if (c.draftId || externalMedia(c.name, ...outputOf(c)).length) return true
+    if (c.draftId || externalMedia(c.name, c.media, ...outputOf(c)).length) return true
     if (!c.receiptId || receipts.has(c.receiptId)) return false
     receipts.add(c.receiptId)
     return true
@@ -74,7 +74,7 @@ const Artifacts = (props: { calls: readonly ChatLiveToolCall[] }) => {
           <Show when={call().draftId} keyed>
             {(id) => <DraftCard id={id} call={call()} />}
           </Show>
-          <ExternalMedia tool={call().name} output={outputOf(call())} />
+          <ExternalMedia tool={call().name} media={call().media} output={outputOf(call())} />
         </>
       )}
     </For>

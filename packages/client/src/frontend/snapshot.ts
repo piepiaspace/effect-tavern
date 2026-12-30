@@ -104,6 +104,7 @@ const turnMedia = (card: CardView): TurnMedia => {
     hit = {
       ...(card.catalogs && { catalogs: card.catalogs }),
       resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(card.catalogs, target, card.assets)),
+      address: toAbsoluteMediaUrl,
     }
     turnMedias.set(card, hit)
   }

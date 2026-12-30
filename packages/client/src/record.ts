@@ -21,7 +21,8 @@ import {
   type ResolvedNode,
 } from "@effect-tavern/runtime/src/state.ts"
 import { composerSlot, isComposerTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
-import { countEffectiveIllustrations, illustrationTheaterIds, type Media } from "./media.ts"
+import { countEffectiveIllustrations, illustrationTheaterIds } from "./illustrations.ts"
+import type { Media } from "./media.ts"
 import { t } from "./i18n.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 

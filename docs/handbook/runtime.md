@@ -62,7 +62,7 @@ After pre-turn `logic.act` and pure `when` storybook diverts settle, `resolvePla
 
 ## Turn order and `StageView` tools
 
-A turn runs in order: pre-turn `logic.act` and pure `when` diverts → plan freeze and pending-node write (locking action seeds before any model call) → `lookup` → `narrate` → `polish` → parallel `record ∥ theater` (then `when` and `cue` diverts, then the theaters with `inputPhase: "postState"`) → first-match non-reentrant `passages` → background `dream` and motifs.
+A turn runs in order: pre-turn `logic.act` and pure `when` diverts → plan freeze and pending-node write (locking action seeds before any model call) → `lookup` → `narrate` → `polish` → parallel `record ∥ theater` (then `when` and `cue` diverts, then the theaters with `inputPhase: "postState"`) → first-match non-reentrant `passages` → background `dream`, motifs and media companions. A media companion (`pipeline/stages/media.ts`) commits `{ illustrations?, audio? }` onto its own node as `Turn.generatedMedia`, holds no turn back and moves no `revision`.
 
 In a tool loop, the task exposes a fixed key-ordered reader set across steps, restricted by the same grants as QuickJS, so provider prefix caches hold (the final budget step closes probes via prompt instruction rather than mutating tool definitions):
 

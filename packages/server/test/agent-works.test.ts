@@ -319,7 +319,7 @@ test("what a role's models can do is read off the settings once: no query and no
       roles.roles.list().length,
     ]
   }
-  const expected = ["direct", false, undefined, true, 4]
+  const expected = ["direct", false, undefined, true, 6]
   assert.deepEqual(read(), expected)
   const queries: string[] = []
   // eslint-disable-next-line typescript/unbound-method
@@ -337,7 +337,7 @@ test("what a role's models can do is read off the settings once: no query and no
     Database.prototype.query = query
   }
   data.providers.put({ ...listed("pen"), models: [{ id: ModelId.make("m") }] })
-  assert.deepEqual(read(), ["agent", true, undefined, true, 4], "a changed provider is read again")
+  assert.deepEqual(read(), ["agent", true, undefined, true, 6], "a changed provider is read again")
   data.close()
 })
 
@@ -372,11 +372,11 @@ test("tavern agent fill, assign and set --work: a model where there was none, th
     })
 
     const filled: AgentsWritten = await cli("fill", ...on("m"))
-    assert.equal(filled.receipts.length, 4)
+    assert.equal(filled.receipts.length, 6)
     const models = async () =>
       Object.values(await deltas()).flatMap((works) => Object.values(works ?? {}).map((w) => w.model?.model))
     const given = await models()
-    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [14, 13])
+    assert.deepEqual([given.length, given.filter((m) => m === "m").length], [16, 15])
     assert.deepEqual((await deltas())[NARRATOR]!.polish, own, "the one it had is kept")
     assert.deepEqual(((await cli("fill", ...on("m"))) as AgentsWritten).receipts, [], "none is left without one")
 

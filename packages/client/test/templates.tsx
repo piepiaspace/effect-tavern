@@ -280,10 +280,10 @@ const run = async () => {
   await quiet()
   const mountItems = [...document.querySelectorAll<HTMLElement>(".hat-mount-pop .hat-mount-item")]
   const heads = [...document.querySelectorAll(".hat-mount-pop h4")].map((el) => el.textContent).join()
-  check(heads === "主笔,世界书记,创作搭档,杂务", `the popover lists the roles: ${heads}`)
+  check(heads === "主笔,世界书记,创作搭档,杂务,插画师,配音师", `the popover lists the roles: ${heads}`)
   const names = mountItems.map((el) => el.textContent?.trim()).join()
   check(
-    names === "叙事,润色,检索,结算,选取笔记,整理笔记,小剧场,编译卡片,归类段落,审阅卡片,意象检测,小剧场",
+    names === "叙事,润色,检索,结算,选取笔记,整理笔记,小剧场,编译卡片,归类段落,审阅卡片,意象检测,小剧场,插画师,配音师",
     `and under each the tasks that wear one, a chat and a title not: ${names}`,
   )
   const popBox = document.querySelector<HTMLElement>(".hat-mount-pop")!.getBoundingClientRect()

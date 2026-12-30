@@ -1,6 +1,7 @@
 // The inspector's detail of one step of a tool stage: the thinking, the text, and each call with its answer.
 import { For, Show } from "solid-js"
 import { ExternalMedia } from "./external-media.tsx"
+import { resultMedia } from "./external-mcp.ts"
 import { t } from "./i18n.ts"
 import { Change, Model, Warning } from "./icons.tsx"
 import { callTitle, Part, PTEXT } from "./inspect-part.tsx"
@@ -44,7 +45,7 @@ export const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>[
                     </pre>
                   )}
                 </Show>
-                <ExternalMedia tool={c().name} output={[c().result]} />
+                <ExternalMedia tool={c().name} media={resultMedia(c().result)} output={[c().result]} />
               </Part>
             }
           >

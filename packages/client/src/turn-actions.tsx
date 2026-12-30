@@ -1,9 +1,11 @@
 // What a turn's row offers beside its Record pill: the sibling actions (Swipe, Reword, Edit, Copy) and the mark of a
 // version's kind, the stage menu and the settle key, and 小剧场's demand menu with the reason a demand failed.
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { type JSX } from "@solidjs/web"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
-import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
+import { mediaMakers, roleName } from "./agents.ts"
 import { registry } from "./atom.ts"
 import { read } from "./bridge.ts"
 import { storyCard } from "./card-view.ts"
@@ -11,10 +13,12 @@ import { compiledOf } from "./card-state.ts"
 import { copyText } from "./host.ts"
 import { type Key, t } from "./i18n.ts"
 import { Aside, Check, Copy, Edit, More, Reword, Swipe } from "./icons.tsx"
+import { agents } from "./library.ts"
 import { dismiss } from "./story-events.ts"
 import { isUnsettledHead } from "./reading-line.ts"
 import { demandable } from "./record.ts"
 import { Failed, narratesAgain } from "./stage-failures.tsx"
+import { isMaking, make } from "./turn-media.tsx"
 import { turn } from "./turn.ts"
 import { editing, error, type Id, isDemanded, isErrorNode, stageNames, working } from "./turn-state.ts"
 
@@ -121,8 +125,13 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
     !!props.node.stages?.polish ||
     !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
+  const stages = () => !!props.node.plan && (polish() || record())
+  const roles = read(agents)
+  const makers = createMemo(() => (props.node.prose ? mediaMakers(roles(), storyCard.current?.id) : []), {
+    equals: sameValue,
+  })
   return (
-    <Show when={!busy() && props.node.plan && (polish() || record())}>
+    <Show when={!busy() && (stages() || makers().length > 0)}>
       <Show when={!props.menuOnly}>
         <SettleTurn node={props.node} />
       </Show>
@@ -134,14 +143,27 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
         icon={() => <More />}
         onAction={(id) => {
           if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
+          else make(props.node.id, id)
         }}
       >
-        <MenuItem class="item" value="polish" disabled={!polish()}>
-          {t("readings.repolish")}
-        </MenuItem>
-        <MenuItem class="item" value="record" disabled={!record()}>
-          {t("readings.recalculate")}
-        </MenuItem>
+        <Show when={stages()}>
+          <MenuItem class="item" value="polish" disabled={!polish()}>
+            {t("readings.repolish")}
+          </MenuItem>
+          <MenuItem class="item" value="record" disabled={!record()}>
+            {t("readings.recalculate")}
+          </MenuItem>
+        </Show>
+        <For each={makers()} keyed={(r) => r.definition.id}>
+          {(role) => {
+            const id = () => role().definition.id
+            return (
+              <MenuItem class="item" value={id()} disabled={isMaking(props.node.id, id())}>
+                {t("readings.make", { name: roleName(role()) })}
+              </MenuItem>
+            )
+          }}
+        </For>
       </LazyMenu>
     </Show>
   )

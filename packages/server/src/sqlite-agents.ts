@@ -1,7 +1,8 @@
-// A role's identity lives in the built-in definitions or on a card. Only the player's nonempty delta takes a row, in its
-// one stored shape (runtime agents/delta.ts): no work, map or row is there with nothing in it.
+// A role's identity lives in the definitions that ship (the four built in, the companions beside them) or on a card.
+// Only the player's nonempty delta takes a row, in its one stored shape (runtime agents/delta.ts): no work, map or row is
+// there with nothing in it.
 // A catalog write must still hold both the delta and the companion definition it read when its batch lands.
-import { BUILTIN_AGENTS } from "@effect-tavern/runtime/src/agents/builtin.ts"
+import { HOUSE_AGENTS } from "@effect-tavern/runtime/src/agents/companions.ts"
 import type { AgentDelta } from "@effect-tavern/runtime/src/agents/definition.ts"
 import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { normalizedAsset, revisionHash } from "@effect-tavern/runtime/src/storage.ts"
@@ -11,9 +12,9 @@ import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-bat
 import { parse, type Row } from "./sqlite-queries.ts"
 import { objects } from "./sqlite-view.ts"
 
-const builtins = BUILTIN_AGENTS.map((a) => a.id)
+const house = HOUSE_AGENTS.map((a) => a.id)
 const keyOf = (id: string) => {
-  if (builtins.includes(id)) return { card: "", role: id }
+  if (house.includes(id)) return { card: "", role: id }
   // A companion's local id cannot contain a colon.
   const at = id.lastIndexOf(":")
   if (id.startsWith("card:") && at > 5 && at < id.length - 1) return { card: id.slice(5, at), role: id.slice(at + 1) }
@@ -57,7 +58,7 @@ export const agentTargets = (db: Database) =>
     )
     select ${qualifiedId} as id, json
     from roles left join agent_role using(card,role)`)
-    .all(JSON.stringify(builtins))
+    .all(JSON.stringify(house))
     .map(({ id, json }) => ({ id, value: valueOf(json) }))
 
 export function agentStep(id: string, value: unknown) {

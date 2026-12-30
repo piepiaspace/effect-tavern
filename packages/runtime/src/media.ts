@@ -3,8 +3,10 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { Schema } from "effect"
 import { holds, needsContext, type State } from "./cond.ts"
 import { catalogOfTheater, type Catalog, type MediaKind, type Theater } from "./theater.ts"
+import type { NodeMedia } from "./generated-media.ts"
 import { resolveTheaterCatalog, type MediaIndex } from "./media-index.ts"
 export { indexMedia, type MediaIndex } from "./media-index.ts"
+export type { NodeMedia } from "./generated-media.ts"
 
 export const IllustrationBinding = Schema.Struct({
   theater: Schema.String,
@@ -30,12 +32,6 @@ export const Media = Schema.Struct({
   bgm: Schema.optionalKey(BgmBinding),
 })
 export type Media = typeof Media.Type
-
-export interface NodeMedia {
-  illustrations?: readonly { theaterId: string; catalog: string; id: string; afterParagraph: number }[]
-  portraits?: readonly { id: string; catalog: string; item: string }[]
-  bgm?: { catalog: string; id: string }
-}
 
 export function nodeCondition(state: unknown, events: readonly string[], context: () => State) {
   const base = { state }

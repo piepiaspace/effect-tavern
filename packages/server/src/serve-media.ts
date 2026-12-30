@@ -8,7 +8,6 @@ import { ifNoneMatchMatches } from "./http-etag.ts"
 import type { MediaCas, MediaSlice } from "./media-cas.ts"
 
 const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
-export const mediaUrl = (hash: string, ext: string): string => `/__media/${hash}.${ext}`
 export const isMediaPath = (pathname: string): boolean => MEDIA_PATH.test(pathname)
 
 type RangeSpec =

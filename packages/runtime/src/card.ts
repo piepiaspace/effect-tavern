@@ -209,6 +209,13 @@ export const decodeCard = (value: unknown): Card => {
   for (const field of ["fiction", "lore", "lexicon", "theaters"] as const) checkAssetIds(field, card[field])
   if (card.agents?.length || card.theaters?.some((t) => t.agentRef !== undefined)) {
     const roles = resolveAgents({}, [...BUILTIN_AGENTS, ...cardAgents(card.id, card.agents ?? [])])
+    // what a media work makes comes from the player's outside tools alone: one that asks for none could make nothing
+    for (const { id, works, capabilities } of card.agents ?? [])
+      if (
+        works.media &&
+        !capabilities.some((p) => works.media.packs.includes(p.id) && p.capabilities.some((c) => c.kind === "external"))
+      )
+        throw new Error(`Agent ${id}: its media work needs a pack with "external"`)
     for (const t of card.theaters ?? []) {
       if (!t.agentRef) continue
       const id = t.agentRef.includes(":") ? t.agentRef : `card:${card.id}:${t.agentRef}`

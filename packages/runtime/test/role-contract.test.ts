@@ -15,6 +15,7 @@ import {
   type AgentDeltas,
   type PromptPart,
 } from "../src/agents/index.ts"
+import { acceptMedia, type MediaAgain, type MediaProposal } from "../src/capabilities/media.ts"
 import { offstageCompiler } from "../src/capabilities/compile-prompt.ts"
 import { decodeCard } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
@@ -262,6 +263,67 @@ it("a companion is refused for what no product request could honour", () => {
     /cannot require its pack "look": the player decides/,
   )
   assert.ok(decodeCard(of({})))
+})
+
+it("a companion may make a scene's media, beside a product or alone, with the outside tools a pack of its asks for", () => {
+  const { product } = arbiter.works
+  const tools = (kind: string) => [{ id: "tools", label: "Tools", enabled: "optional", capabilities: [{ kind }] }]
+  const maker = (kind: string, works: object) => ({
+    ...chat,
+    agents: [{ ...arbiter, capabilities: [...arbiter.capabilities, ...tools(kind)], works }],
+  })
+  const media = { ...product, packs: ["look", "tools"] }
+  const made = decodeCard(maker("external", { media }))
+  assert.ok(decodeCard(maker("external", { media, product })))
+  assert.throws(() => decodeCard(maker("state", { media })), /needs a pack with "external"/)
+  assert.throws(() => decodeCard(maker("external", { media: product })), /needs a pack with "external"/)
+  const [painter] = made.agents!
+  const greedy = { ...painter.capabilities[1], capabilities: ["external", "catalog", "ask"].map((kind) => ({ kind })) }
+  const [held] = cardAgents("ferry", [
+    { ...painter, capabilities: [painter.capabilities[0], greedy as (typeof painter.capabilities)[1]] },
+  ])
+  assert.deepEqual(
+    held.capabilities[1].capabilities,
+    [{ kind: "external" }],
+    "the library and the player's ear stay shut",
+  )
+})
+
+it("what a companion hands in is checked against its own run, every fault in words it can mend by", () => {
+  const image = { hash: "a", ext: "png", mime: "image/png", kind: "image" } as const
+  const sound = { hash: "b", ext: "mp3", mime: "audio/mpeg", kind: "audio" } as const
+  const shelf: Record<string, typeof image | typeof sound> = { "media:1": image, "media:2": sound }
+  const accept = (proposal: MediaProposal, again?: MediaAgain) =>
+    acceptMedia(proposal, { agent: "painter", paragraphs: 2, resolve: (ref) => shelf[ref], again })
+  const at = (mediaRef: string, afterParagraph = 1) => ({ mediaRef, afterParagraph })
+  const { kind: _i, ...picture } = image
+  const { kind: _s, ...line } = sound
+  assert.deepEqual(
+    accept({ illustrations: [{ ...at("media:1", 2), label: " A gate " }], audio: [{ mediaRef: "media:2" }] }),
+    {
+      ok: true,
+      value: {
+        illustrations: [{ agent: "painter", ...picture, label: "A gate", afterParagraph: 2 }],
+        audio: [{ agent: "painter", ...line }],
+      },
+    },
+  )
+  assert.deepEqual(accept({}), { ok: true, value: {} }, "a scene may need nothing")
+  const why = (...args: Parameters<typeof accept>) => {
+    const answer = accept(...args)
+    return answer.ok ? "" : answer.message
+  }
+  assert.match(why({ illustrations: [at("media:9")] }), /media:9: no tool returned this/)
+  assert.match(why({ illustrations: [at("media:2")] }), /media:2 is audio: it goes in audio/)
+  assert.match(why({ illustrations: [at("media:1", 0)] }), /the scene has 1 to 2/)
+  assert.match(why({ illustrations: [{ ...at("media:1"), aspect: "9 / 1" }] }), /aspect must be/)
+  assert.match(why({ illustrations: [at("media:1"), at("media:1", 2)] }), /given twice/)
+  const both = why({ illustrations: [at("media:9", 5)] })
+  assert.equal(both.split("\n").length, 2, "every fault at once")
+  const again = { kind: "image", was: "the gate" } as const
+  assert.match(why({}, again), /the one new picture and nothing else/)
+  assert.match(why({ illustrations: [at("media:1")], audio: [{ mediaRef: "media:2" }] }, again), /nothing else/)
+  assert.equal(why({ illustrations: [at("media:1")] }, again), "")
 })
 
 // A thinking model's reasoning counts against the limit, so the loop's own defaults never become one.

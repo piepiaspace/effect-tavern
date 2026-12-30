@@ -3,7 +3,8 @@
 // `fromMarkdown` so the resulting mdast stays strictly equivalent to CommonMark + GFM + CJK-friendly.
 import type { AlignType, Code, List, ListItem, PhrasingContent, RootContent, Table, TableCell, TableRow } from "mdast"
 import { fromMarkdown, type Options } from "mdast-util-from-markdown"
-import { detachString, FENCE, FENCE_CLOSE, MAY_BE_BLOCK, nextCodePoint, prevCodePoint } from "./markdown-blocks.ts"
+import { detachString, FENCE, FENCE_CLOSE, MAY_BE_BLOCK } from "@effect-tavern/runtime/src/blocks.ts"
+import { nextCodePoint, prevCodePoint } from "./markdown-blocks.ts"
 
 const OTHER_INLINE_META = /[_\\[\]<>!&]|https?:|www\.|@/i
 const INLINE_FAST_TRIGGER = /[*`~]/

@@ -49,7 +49,6 @@ import { isRevising, revise, revising } from "./composition.ts"
 import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import { editing, error, isEditing, lost, settling, stage, type Draft as DraftState, working } from "./turn-state.ts"
 import { activeOf, conversationOf, page, tabs } from "./tab-state.ts"
-import { chatRows, fetchChats } from "./chat-rows.ts"
 import {
   CardPage,
   ChatCalls,
@@ -64,10 +63,10 @@ import {
   WritingPage,
 } from "./page-chunks.ts"
 import { registry } from "./atom.ts"
-import { isRunning, stories } from "./library.ts"
 import { storyCard } from "./card-view.ts"
 import { turn } from "./turn.ts"
-import { fetchStories } from "./wire.ts"
+import { watchRunning } from "./watch-running.ts"
+import { TurnMedia } from "./turn-media.tsx"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { outsideEnabled, loadHost } from "./host-facts.ts"
 import { OutsideLive } from "./outside.tsx"
@@ -291,6 +290,7 @@ const Section = (props: {
         >
           <ProseEditor text={prose(props.node)} label={t("app.editProse")} onDone={done} />
         </Show>
+        <TurnMedia node={props.node} />
         <Show when={props.node.stages || narratesAgain(props.node)}>
           <Settlement node={props.node} />
         </Show>
@@ -416,28 +416,10 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 
 export const App = () => {
   onSettled(loadHost)
+  onSettled(watchRunning)
   const pg = drawnPage(read(page))
   const strip = read(tabs)
   const covered = createMemo(() => pg() !== "reader")
-  // Refresh the shelf while any foreground turn, motifs pass or dream is running.
-  onSettled(() => {
-    const poll = () => {
-      if (registry.get(stories)?.stories.some(isRunning)) fetchStories().catch(() => {}) // the dots stay until a read succeeds
-      if (registry.get(chatRows).some((r) => r.busy)) fetchChats().catch(() => {}) // a conversation running elsewhere
-    }
-    const id = setInterval(() => {
-      if (document.visibilityState === "hidden") return
-      poll()
-    }, 5000)
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") poll()
-    }
-    document.addEventListener("visibilitychange", onVisibility)
-    return () => {
-      clearInterval(id)
-      document.removeEventListener("visibilitychange", onVisibility)
-    }
-  })
   // one Escape rule for every page over the reader, and the system's back one step out of what is on top (back.ts)
   onSettled(() => {
     addEventListener("keydown", onKey)

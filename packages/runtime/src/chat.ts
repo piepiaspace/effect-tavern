@@ -9,6 +9,7 @@ import { attachmentHashes, PromptInput } from "./prompt-input.ts"
 import { Schema } from "effect"
 import { ExternalMcpId, HatId, ModelId, NodeId, ObjectId, PackId, Pair, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
+import { MediaAsset } from "./generated-media.ts"
 import { Fault, Usage, traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import { ToolOutputPayload } from "./agent-core/tool-output.ts"
 export {
@@ -124,6 +125,11 @@ export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   if (s.pack) out.pack = s.pack
   return out
 }
+/** Every stored picture or sound a chat turn's tool calls made. */
+export const chatTurnMediaHashes = (turn: Pick<ChatTurn, "steps">): readonly string[] =>
+  turn.steps.flatMap((step) =>
+    step.parts.flatMap((part) => (part.type === "tool-call" ? (part.call.media ?? []).map((m) => m.hash) : [])),
+  )
 
 /** A patch in the stored shape: a value that normalizes to nothing (a blank prompt, an empty list) takes its setting
  *  off, as null does. What every store applies, so the server's SQL and a session in memory leave the same settings. */
@@ -219,6 +225,8 @@ export const ChatToolCallFact = Schema.Struct({
   /** 若该工具产生了可一键撤销的资产/配置修改回执（M3），绑定回执 ID 以便在对话流直接渲染 Diff 与「撤销」按钮。 */
   receiptId: Schema.optionalKey(Schema.String),
   draftId: Schema.optionalKey(Schema.String),
+  /** The pictures and sounds an outside tool made in it, which the node holds for as long as it stands. */
+  media: Schema.optionalKey(Schema.Array(MediaAsset)),
   ms: Schema.optionalKey(Schema.Finite),
   waitMs: Schema.optionalKey(Schema.Finite),
 })

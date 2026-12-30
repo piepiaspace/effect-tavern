@@ -16,6 +16,7 @@ import { opsFor } from "./catalog/surfaces.ts"
 import type { StoryId } from "./ids.ts"
 import type { RunSignal } from "./run-signal.ts"
 import type { ExternalTools } from "./external-mcp.ts"
+import type { MediaAsset } from "./generated-media.ts"
 
 /** A run can ask the player questions (`ask_user`). An unattended run gets no answer. */
 export type ChatSignal = Pick<
@@ -77,6 +78,7 @@ interface Kept {
   readonly output?: ToolOutputPayload
   readonly receiptId?: string
   readonly draftId?: string
+  readonly media?: readonly MediaAsset[]
 }
 
 /** A settled call as the node keeps it, from AgentCore's tool-end trace: its output as kept (or its error) and receipts. */
@@ -92,6 +94,7 @@ export const toolFact = (t: ToolTrace): ChatToolCallFact => {
       : { error: { code: t.result.code, message: t.result.message } }),
     ...(kept?.receiptId !== undefined && { receiptId: kept.receiptId }),
     ...(kept?.draftId !== undefined && { draftId: kept.draftId }),
+    ...(kept?.media?.length && { media: kept.media }),
     ms: t.ms,
     ...(t.waitMs !== undefined && { waitMs: t.waitMs }),
   }

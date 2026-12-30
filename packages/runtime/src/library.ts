@@ -148,6 +148,16 @@ export interface Activity {
   busy: Phase | null
   preparing?: NodeId // the next turn's notes, given up when the player goes on
   keeping?: NodeId // the branch's notes, kept under later turns
+  making?: readonly Making[] // what the media companions are making, beside any turn
+}
+/** One companion at work on one turn (story-turn.ts). */
+export interface Making {
+  readonly node: NodeId
+  readonly agent: string
+  /** The one item it makes again, by its hash. */
+  readonly item?: string
+  /** The outside tool it is waiting on. */
+  readonly label?: string
 }
 export interface StoryRow extends StoredStory, Activity {}
 export interface Listing {

@@ -267,7 +267,7 @@ const makeMyGo = (
       return
     }
     if (req.url === "https://relay.example/v1/chat/completions") {
-      const done = atob(req.body!).includes("/__media/")
+      const done = atob(req.body!).includes("media:1")
       const delta = done
         ? { role: "assistant", content: "done" }
         : {
@@ -850,9 +850,10 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     }),
   })
   const frames = await turn.text()
-  const generated = "/__media/" + sha256(new TextEncoder().encode("abc")) + ".png"
-  assert.ok(frames.includes(generated), frames.slice(-1000))
-  assert.equal(await (await pageFetch(generated)).text(), "abc")
+  const drawn = sha256(new TextEncoder().encode("abc"))
+  assert.ok(frames.includes(`"media":[{"hash":"${drawn}","ext":"png"`), frames.slice(-1000))
+  assert.ok(!frames.includes("/__media/"), "an address is the page's to write")
+  assert.equal(await (await pageFetch(`/__media/${drawn}.png`)).text(), "abc")
   const chatId = db.query("select id from story where kind='chat'").values()[0][0]
   await api("/chats/" + String(chatId), { method: "DELETE" })
   assert.equal(pool.size, 0)

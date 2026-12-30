@@ -241,6 +241,8 @@ export const library = ({
       budget: conn.budget,
       evidence: data.evidence(id),
       external: externalMcp.forRole(() => conn.externalGrants("builtin:worldkeeper", "lookup"), { story: () => id }),
+      mediaTools: (agent) =>
+        externalMcp.forRole(() => conn.externalGrants(agent, "media", agents()), { story: () => id }),
       storyPolicy: () => readStory().policy,
       execution: conn.execution,
       revision: clocks.of(id),
@@ -328,6 +330,9 @@ export const library = ({
       return at && { ...at, events: events(id, session, readStory, at.events) }
     },
     stop: (id: StoryId, runId?: RunId) => open(id).turn.stop(runId),
+    /** The media being made for a turn, given up (story-turn.ts `cancelMedia`). */
+    cancelMedia: (id: StoryId, node: NodeId, agent?: string, item?: string) =>
+      open(id).turn.cancelMedia(node, agent, item) ? ("halted" as const) : null,
     trace: (id: StoryId, node: NodeId) => {
       if (!session(id).log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return data.calls(id).get(node)

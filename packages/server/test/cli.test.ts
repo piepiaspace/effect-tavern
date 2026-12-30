@@ -168,6 +168,8 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       "builtin:narrator",
       "builtin:sweep",
       "builtin:worldkeeper",
+      "companion:illustrator",
+      "companion:voice",
     ])
     const original = await agent("show", narrator)
     assert.equal(original.definition.id, narrator)

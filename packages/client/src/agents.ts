@@ -51,6 +51,12 @@ export const BUILTIN: Record<string, { readonly name: Key; readonly about: Key }
   [AUTHOR]: { name: "agents.author", about: "agents.authorAbout" },
   [SWEEP]: { name: "agents.sweep", about: "agents.sweepAbout" },
 }
+/** The roles that ship beside the built-in ones and do nothing until the player sets one up. */
+export const COMPANIONS: typeof BUILTIN = {
+  "companion:illustrator": { name: "agents.illustrator", about: "agents.illustratorAbout" },
+  "companion:voice": { name: "agents.voice", about: "agents.voiceAbout" },
+}
+const HOUSE = { ...BUILTIN, ...COMPANIONS }
 /** A role's packs, its tasks and the pages it may carry, as the player reads them; one a card names is said as it is. */
 export const PACKS: Record<string, Key> = {
   narrate: "agents.pack.narrate",
@@ -75,6 +81,7 @@ export const WORKS: Record<string, Key> = {
   review: "agents.does.review",
   title: "agents.does.title",
   motifs: "agents.does.motifs",
+  media: "agents.does.media",
 }
 export const KNOWLEDGE: Record<string, Key> = {
   "handbook/codemode-and-mcp": "agents.page.codemode",
@@ -89,18 +96,20 @@ export const KNOWLEDGE: Record<string, Key> = {
 export const roleOf = (roles: readonly ResolvedAgent[], id: string | undefined) =>
   roles.find((r) => r.definition.id === id)
 export const isBuiltin = (r: ResolvedAgent) => r.definition.id in BUILTIN
+export const isCompanion = (r: ResolvedAgent) => r.definition.id in COMPANIONS
+const isHouse = (r: ResolvedAgent) => r.definition.id in HOUSE
 export const roleName = (r: ResolvedAgent): string => {
-  const own = BUILTIN[r.definition.id]
+  const own = HOUSE[r.definition.id]
   return own ? t(own.name) : r.definition.name
 }
 export const roleAbout = (r: ResolvedAgent): string => {
-  const own = BUILTIN[r.definition.id]
+  const own = HOUSE[r.definition.id]
   return own ? t(own.about) : r.definition.description
 }
-/** The card a role came with, by its title (its id once the shelf no longer has it); none for a built-in one. */
+/** The card a role came with, by its title (its id once the shelf no longer has it); none for one that ships. */
 export const cardOf = (r: ResolvedAgent): string | undefined => {
   const { id } = r.definition
-  if (isBuiltin(r) || !id.startsWith("card:")) return undefined
+  if (!id.startsWith("card:")) return undefined
   const card = id.slice("card:".length, id.lastIndexOf(":"))
   return cards().find((c) => c.id === card)?.title || card
 }
@@ -127,10 +136,16 @@ export const builtinPacks = (r: ResolvedAgent): readonly Pack[] =>
   r.definition.capabilities.filter((p) => p.capabilities.some((c) => c.kind !== "external"))
 export const packOn = (r: ResolvedAgent, p: Pack): boolean =>
   p.enabled === "required" || (r.delta.packs?.[p.id] ?? p.enabled !== "optional")
-/** The most requests one piece of a card's work may send with this pack on, as the card declares it; none for a
- *  built-in role's pack, or one that opens no loop. */
+/** A pack as the player reads it: a card's in the card's own words. The one that reads the story is named by what it
+ *  serves, a theater for Worldkeeper and nothing else for a companion. */
+export const packName = (r: ResolvedAgent, p: { readonly id: string; readonly label: string }): string => {
+  if (isCompanion(r) && p.id === "inspect") return t("agents.pack.reading")
+  return isBuiltin(r) && Object.hasOwn(PACKS, p.id) ? known(PACKS, p.id) : p.label
+}
+/** The most requests one piece of a card's work may send with this pack on, as the card declares it; none for a pack of
+ *  a role that ships, or one that opens no loop. */
 export const packSteps = (r: ResolvedAgent, p: Pack): number | undefined => {
-  if (isBuiltin(r) || !p.capabilities.length) return undefined
+  if (isHouse(r) || !p.capabilities.length) return undefined
   const steps = Object.values(r.definition.works).flatMap(({ packs, completion }) =>
     packs.includes(p.id) && "exploration" in completion && completion.exploration
       ? [completion.exploration.maxSteps]
@@ -192,6 +207,17 @@ export const modelsOf = (role: ResolvedAgent): { readonly models: readonly Pair[
     unset: each.length - set.length,
   }
 }
+
+/** Who can make a turn's media in this card's stories: a role with that work, a model to do it on, and a server's tool
+ *  to make it with. */
+export const mediaMakers = (roles: readonly ResolvedAgent[], cardId: string | undefined): readonly ResolvedAgent[] =>
+  roles.filter(
+    (r) =>
+      Object.hasOwn(r.definition.works, "media") &&
+      (isHouse(r) || (cardId !== undefined && r.definition.id.startsWith(`card:${cardId}:`))) &&
+      !!settingsOf(r, "media").model &&
+      r.externalMcp.length > 0,
+  )
 
 // ───────── Edits ─────────
 /** A role's settings as an edit leaves them. */

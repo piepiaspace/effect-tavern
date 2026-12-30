@@ -11,6 +11,8 @@ const ROLES: Record<string, string> = {
   "builtin:worldkeeper": "世界书记",
   "builtin:author": "创作搭档",
   "builtin:sweep": "杂务",
+  "companion:illustrator": "插画师",
+  "companion:voice": "配音师",
 }
 const WORKS: Record<string, string> = {
   narrate: "叙事",
@@ -26,6 +28,7 @@ const WORKS: Record<string, string> = {
   review: "审阅卡片",
   title: "命名对话",
   motifs: "意象检测",
+  media: "生成插画与配音",
 }
 const channelName = (c?: string) => (c === "docker" ? "Docker" : "Homebrew")
 const channelNext = (c?: string) =>

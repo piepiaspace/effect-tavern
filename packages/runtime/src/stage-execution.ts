@@ -88,7 +88,7 @@ export const runCommittedAgentStage = <S extends OutputSchema, Out>(spec: {
     const final = getCommitted()
     if (outcome.status === "completed" && final) return final.value
     const why = outcome.status === "budget_exhausted" ? `${outcome.status}: ${outcome.reason}` : outcome.status
-    // "direct" is the wire's name for any work outside a turn: the work itself says which
-    const stage = spec.slot === "direct" ? (spec.about?.agent?.work ?? "dream") : spec.slot
+    // "direct" is the wire's name for any work outside a turn: the task or work itself says which
+    const stage = spec.about?.task ?? (spec.slot === "direct" ? (spec.about?.agent?.work ?? "dream") : spec.slot)
     return yield* modelError(new Error(`${stage} stage did not commit (${why})`))
   })

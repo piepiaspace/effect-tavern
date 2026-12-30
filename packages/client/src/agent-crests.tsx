@@ -82,6 +82,43 @@ const Sweep: Sheet = (p) => (
     <circle cx="272" cy="150" r="14" fill="var(--crest-cobalt)" />
   </>
 )
+/** A picture on the wall between two others: hills under a sun, in a frame. */
+const Illustrator: Sheet = (p) => (
+  <>
+    <rect x="-900" y="-900" width="2040" height="1160" fill="var(--crest-ochre)" />
+    <rect x="-896" y="268" width="2032" height="932" fill={`url(#${p.dots})`} />
+    <rect x="20" y="44" width="200" height="180" fill="var(--crest-ink)" />
+    <rect x="34" y="58" width="172" height="152" fill="var(--crest-cream)" />
+    <circle cx="154" cy="102" r="24" fill="var(--crest-brick)" />
+    <path d="M34 210 V166 L84 112 L134 166 L158 142 L206 190 V210 Z" fill="var(--crest-cobalt)" />
+    <rect x="-900" y="70" width="868" height="128" fill="var(--crest-cobalt)" />
+    <rect x="-900" y="84" width="854" height="100" fill="var(--crest-cream)" />
+    <circle cx="-98" cy="134" r="28" fill="var(--crest-ink)" />
+    <rect x="272" y="70" width="868" height="128" fill="var(--crest-brick)" />
+    <rect x="286" y="84" width="854" height="100" fill="var(--crest-cream)" />
+    <path d="M286 184 L336 108 L386 184 Z" fill="var(--crest-ink)" />
+  </>
+)
+/** A horn turned to the room, and what it says going out in rings. */
+const Voice: Sheet = (p) => (
+  <>
+    <rect x="-900" y="-900" width="2040" height="2100" fill="var(--crest-cobalt)" />
+    <g fill="none" stroke="var(--crest-cream)" stroke-width="6">
+      <circle cx="64" cy="140" r="132" />
+      <circle cx="64" cy="140" r="176" />
+      <circle cx="64" cy="140" r="220" />
+      <circle cx="64" cy="140" r="264" />
+      <circle cx="64" cy="140" r="308" />
+    </g>
+    <rect x="-900" y="-900" width="964" height="2100" fill="var(--crest-brick)" />
+    <path d="M36 118 L156 48 V232 L36 162 Z" fill="var(--crest-ochre)" />
+    <ellipse cx="156" cy="140" rx="24" ry="92" fill="var(--crest-ink)" />
+    <circle cx="156" cy="140" r="12" fill="var(--crest-cream)" />
+    <rect x="-900" y="126" width="944" height="28" fill="var(--crest-ink)" />
+    <rect x="-900" y="250" width="2040" height="950" fill="var(--crest-ink)" />
+    <rect x="-896" y="260" width="2032" height="940" fill={`url(#${p.dots})`} />
+  </>
+)
 /** A playing card's lozenge, one of a row. */
 const Carded: Sheet = (p) => (
   <>
@@ -102,6 +139,8 @@ const CRESTS: Record<string, readonly [Sheet, poster: string, square: string]> =
   [WORLDKEEPER]: [Worldkeeper, "0 20 240 260", "10 20 220 220"],
   [AUTHOR]: [Author, "0 28 240 264", "0 30 240 240"],
   [SWEEP]: [Sweep, "0 24 240 264", "0 40 240 240"],
+  "companion:illustrator": [Illustrator, "0 16 240 264", "6 20 228 228"],
+  "companion:voice": [Voice, "0 16 240 264", "10 30 220 220"],
 }
 const CARDED = [Carded, "0 20 240 264", "0 30 240 240"] as const
 

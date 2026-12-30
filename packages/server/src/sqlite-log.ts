@@ -11,7 +11,7 @@ import { batch, readBatch, requireRow, rows, run, type Step } from "./sqlite-bat
 import { mediaGcStep, nodeMediaSteps } from "./sqlite-media.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
-import { REFS, refSteps, releasedHashes, type Kind } from "./sqlite-refs.ts"
+import { mediaNamed, REFS, refSteps, releasedHashes, type Kind } from "./sqlite-refs.ts"
 import { extractNodeText, nodeTextStep, type NodeText } from "./sqlite-search.ts"
 
 /** Advance the shelf order and Inspector revision even for trace-only writes in the same tick. */
@@ -104,8 +104,8 @@ export const logStore = <T extends Noded, M extends Filing>(
     onCommitted?: (summary: CommittedSummary) => void
   },
 ): Store<T, M> => {
-  // Existing IDs and whether their JSON can name media. Skip both GC scans on ordinary appends.
-  let existing: Map<NodeId, boolean> | undefined
+  // Existing IDs and the stored objects each names, so an ordinary append asks for no GC scan.
+  let existing: Map<NodeId, readonly string[]> | undefined
   let last: { id: NodeId; text: NodeText; refs?: Set<ObjectId> } | undefined
   return {
     read: (): Snapshot<T> => {
@@ -114,10 +114,10 @@ export const logStore = <T extends Noded, M extends Filing>(
         rows("select json from node where story = ? order by id", story),
       ])
       const [[head, next]] = (storyRes as { rows: [number | null, number][] }).rows
-      const prior = new Map<NodeId, boolean>()
+      const prior = new Map<NodeId, readonly string[]>()
       const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => {
         const node = decode(json)
-        prior.set(node.id, json.includes("/__media/"))
+        prior.set(node.id, mediaNamed(kind, node))
         return node
       })
       existing = prior
@@ -137,7 +137,7 @@ export const logStore = <T extends Noded, M extends Filing>(
       const sameNode = single !== undefined && last?.id === single.id
       const allNew = existing !== undefined && dropped.length === 0 && landed.every((n) => !existing!.has(n.id))
       let collectMedia = dropped.length > 0
-      const withMedia = new Set<NodeId>()
+      const named = new Map<NodeId, readonly string[]>()
       let nextText: NodeText | undefined
       for (const node of landed) {
         const json = JSON.stringify(node)
@@ -152,10 +152,11 @@ export const logStore = <T extends Noded, M extends Filing>(
             json,
           ),
         )
-        const hadMedia = !existing || existing.get(node.id) === true
-        collectMedia ||= hadMedia
-        if (json.includes("/__media/")) withMedia.add(node.id)
-        steps.push(...nodeMediaSteps(story, node.id, json, hadMedia, filed?.mediaLease))
+        const before = existing?.get(node.id) ?? []
+        const after = mediaNamed(kind, node)
+        named.set(node.id, after)
+        collectMedia ||= before.some((hash) => !after.includes(hash))
+        steps.push(...nodeMediaSteps(story, node.id, before, after, filed?.mediaLease))
         const extracted = extractNodeText(node)
         if (single === node) nextText = extracted
         if (!(sameNode && single === node && sameNodeText(last!.text, extracted)))
@@ -254,7 +255,7 @@ export const logStore = <T extends Noded, M extends Filing>(
         last = nextLast
         if (existing !== undefined) {
           for (const id of dropped) existing.delete(id)
-          for (const n of landed) existing.set(n.id, withMedia.has(n.id))
+          for (const [id, hashes] of named) existing.set(id, hashes)
         }
         if (onCommitted && kind === "chat") {
           const updatedRow = (results[updateIdx] as { rows?: [number][] } | undefined)?.rows?.[0]

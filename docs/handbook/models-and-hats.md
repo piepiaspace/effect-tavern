@@ -32,21 +32,23 @@ Model-level capability overrides take precedence over format defaults. Never gue
 
 A role is made of works, and each work has settings of its own: `works.<work>.{ model, effort, hat, userAdditions }`. A work takes nothing from another work, another role or a default. One with no `model` has none, and asking it fails with `no-model`, naming the role and the work.
 
-| Role                  | Works a language model does                         | Decision passes |
-| --------------------- | --------------------------------------------------- | --------------- |
-| `builtin:narrator`    | `narrate`, `polish`                                 |                 |
-| `builtin:worldkeeper` | `lookup`, `record`, `dreamPick`, `dream`, `product` |                 |
-| `builtin:author`      | `chat`, `compile`, `sort`, `review`                 |                 |
-| `builtin:sweep`       | `title`, `motifs`, `product`                        | `cue`, `judge`  |
-| `card:<card>:<id>`    | `product`                                           |                 |
+| Role                                       | Works a language model does                         | Decision passes |
+| ------------------------------------------ | --------------------------------------------------- | --------------- |
+| `builtin:narrator`                         | `narrate`, `polish`                                 |                 |
+| `builtin:worldkeeper`                      | `lookup`, `record`, `dreamPick`, `dream`, `product` |                 |
+| `builtin:author`                           | `chat`, `compile`, `sort`, `review`                 |                 |
+| `builtin:sweep`                            | `title`, `motifs`, `product`                        | `cue`, `judge`  |
+| `companion:illustrator`, `companion:voice` | `media`                                             |                 |
+| `card:<card>:<id>`                         | `product`, `media`                                  |                 |
 
 - `product` writes theaters, Worldkeeper's when a theater names no `agentRef`. `dreamPick` chooses which notes to open when a dream runs in one request and they do not all fit.
+- `media` has a landed scene pictured or spoken by the outside tools the player granted that role. It runs after the turn, beside whatever comes next, wherever the node's plan leaves `offstage` open, and only for a role with a model and a granted tool; without either it is passed over in silence. It is done once for a node. `{ kind: "media", node, agent?, item? }` asks for it by hand, `item` (a hash) making that one again, and `POST /stop?node=<id>&agent=&item=` calls it off. Prose that changed meanwhile, or a run called off, leaves the node as it was.
 - `cue` and `judge` ask the decision service, which is set up apart from providers. They take no settings here.
 - `hat` and `userAdditions` are accepted only by a work whose prompt has a place for them. Every built-in work above takes additions, and every one but `chat` and `title` takes a Hat.
 - With no `effort`, the model entry's own stands, except on a work whose `demands.cost` is `economy` (all of Sweep's): that one asks for the least its model can do.
 - `packs`, `knowledge` and `externalMcp` belong to the role and cover all its works.
 - An Agent chat may name another model for itself. A Playground has no role: it runs on the model picked in it, with its own optional Hat, effort and sampling, and no tools.
-- Work nobody asked for is passed over in silence while it has no model: a chat's first title, motifs, the story's own dream. A dream passed over is not a failed try, so the first turn after a model is set may dream at once. The same work asked for by hand reports `no-model`.
+- Work nobody asked for is passed over in silence while it has no model: a chat's first title, motifs, a turn's media, the story's own dream. A dream passed over is not a failed try, so the first turn after a model is set may dream at once. The same work asked for by hand reports `no-model`.
 - A new request reads current settings. An existing turn keeps its frozen execution plan, side products with an `agentRef` included (`frozenPlan.products`).
 
 Set them in Settings → Agent or on the command line:
@@ -65,7 +67,7 @@ Each work of a role declares what its requests are made of (`agents/definition.t
 - `budget` limits what the work may spend. `activeMs` is the whole time of a single request, from sending to its last word, or the model and tool time of a loop. `outputTokens` is the output limit of every request, and in a loop of their sum too; a work that declares none sends no limit, because a thinking model's reasoning would count against it. `identicalToolSteps` stops a loop that repeats itself. The harness adds no cap to what a role declares, a card's companion included: the player turns its pack off or stops the run.
 - A capability grants a kind of material (`lore`, `history`, `notes`, `state`), not single operations. Native probes and `code_run` read the same granted view. Which native tools a stage lists is a choice about its prompt, so a script may offer more ways to read what is already granted.
 - `demands` says what a work asks of its model. One that cannot meet `needs` is refused before anything is sent.
-- A card's companion does `product` work alone. It answers its theater's schema, so it completes as `json` and declares none of its own; its `input` slots are `base`, `standing`, `reference`, `scene` and `task` (required), and the one Hat slot it can wear is `review.head`. Its packs are `default` or `optional`; `required` is refused, so the player can always turn one off.
+- A card's companion does `product` and `media` work alone. It answers its theater's schema or the harness's own for media, so it completes as `json` and declares none of its own; `media` needs a pack with `external`, which opens nothing until the player grants that role a tool; its `input` slots are `base`, `standing`, `reference`, `scene` and `task` (required), and the one Hat slot it can wear is `review.head`. Its packs are `default` or `optional`; `required` is refused, so the player can always turn one off.
 - A companion reads what the turn has made public, whatever its packs name: the lore delivered to the turn or still resident, the notes recalled for it, the turns since the last passage boundary, and, for a theater with `inputPhase: "postState"`, the state without `x-hidden` fields or `derived` values. A kind with nothing public has no tool. Called alone (`theater.generate`), it reads the `turns` (and, `postState`, the `visibleState`) it is handed and none of the `notes`, since nothing says which were recalled. Built-in roles read the branch.
 
 ## Hat and continuation framing

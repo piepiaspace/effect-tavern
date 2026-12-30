@@ -1,7 +1,7 @@
 import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Listing, Making, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { StorySync } from "@effect-tavern/runtime/src/projection.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
@@ -10,7 +10,7 @@ import { responseError, streamLost } from "./response.ts"
 import { callStory, req } from "./route.ts"
 import { registry } from "./atom.ts"
 import { card } from "./card-view.ts"
-import { stories } from "./library.ts"
+import { making, stories } from "./library.ts"
 import { updateTimeline } from "./story-events.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
 import { log, revision, runPlan, working } from "./turn-state.ts"
@@ -146,6 +146,62 @@ export const saveBeside = async (
   })
   if (!ended || !committed) throw streamLost()
   if (!(synced && patchStoryRow(synced.story))) void fetchStories().catch(() => {})
+}
+
+const isOpen = (story: StoryId): boolean => registry.get(stories)?.current === story
+/** Reads what companions made of `made`. Reads and streams of one node come back in no order, so one that changed here
+ *  while its read was out (another companion's, an edit) is read again: an answer never puts back what it predates. */
+const readMade = async (story: StoryId, made: ReadonlySet<NodeId>): Promise<void> => {
+  let due = made
+  while (due.size && isOpen(story)) {
+    const before = registry.get(log).nodes
+    const { nodes } = await req("GET /nodes", { story })
+    if (!isOpen(story)) return
+    const { nodes: shown, head } = registry.get(log)
+    const here = nodes.filter(({ id }) => due.has(id) && shown.has(id))
+    const updated = here.filter(({ id }) => shown.get(id) === before.get(id))
+    if (updated.length) updateTimeline({ updated, head })
+    due = new Set(here.filter((node) => !updated.includes(node)).map(({ id }) => id))
+  }
+}
+
+/** Has a companion make a turn's media, all of its own or the one item named. It answers once it is done, a failure
+ *  thrown; the listing says while it is at it. */
+export const makeMedia = async (story: StoryId, node: NodeId, agent: string, item?: string): Promise<void> => {
+  const relist = () => void fetchStories().catch(() => {})
+  const response = await postAction({ kind: "media", node, agent, ...(item !== undefined && { item }) }, story)
+  let made = false
+  const ended = await readStoryEvents(
+    response,
+    (event) => {
+      if (event.kind === "error") throw new Error(event.message)
+      if (event.kind === "change" && event.node?.id === node) made = true
+    },
+    undefined,
+    relist,
+  ).finally(relist)
+  if (!ended) throw streamLost()
+  if (made) await readMade(story, new Set([node])).catch(() => {})
+}
+/** Gives up what a companion is making. */
+export const cancelMedia = async (story: StoryId, { node, agent, item }: Omit<Making, "label">): Promise<void> => {
+  await req("POST /stop", { story, query: { node: String(node), agent, item } })
+  await fetchStories()
+}
+const jobOf = ({ node, agent, item = "" }: Making) => `${node}/${agent}/${item}`
+/** Where a companion began by itself, the listing alone says when it is done: its node is then read for what it made. */
+export const watchMaking = (): (() => void) => {
+  const now = () => ({ story: registry.get(stories)?.current ?? null, jobs: registry.get(making) })
+  let was = now()
+  return registry.subscribe(making, () => {
+    const before = was
+    was = now()
+    const { story } = was
+    if (story === null || story !== before.story) return
+    const left = new Set(was.jobs.map(jobOf))
+    const done = new Set(before.jobs.filter((job) => !left.has(jobOf(job))).map((job) => job.node))
+    if (done.size) void readMade(story, done).catch(() => {})
+  })
 }
 
 /** Keeps the branch's notes up to `node` (the dream command): the listing says while it goes on, and this answers

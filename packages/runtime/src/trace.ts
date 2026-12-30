@@ -4,6 +4,7 @@ import type { CardId, NodeId, ResourceId } from "./ids.ts"
 import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { Cond } from "./cond.ts"
+import type { MediaAsset } from "./generated-media.ts"
 
 export type SourceKind = "harness" | "pack" | "local" | "card" | "persona" | "hat" | "story" | "runtime"
 
@@ -87,7 +88,7 @@ export type MessageSubzone =
   | "wrap" // under a hat's wrap: the `narrate.wrap` user message, last, when the hat's lead and tail hold no user message
 
 export interface MessageTrace {
-  external?: { readonly serverId: string; readonly tool: string; readonly mediaHashes: readonly string[] }
+  external?: { readonly serverId: string; readonly tool: string; readonly media: readonly MediaAsset[] }
   index: number
   zone: MessageZone
   subzone: MessageSubzone

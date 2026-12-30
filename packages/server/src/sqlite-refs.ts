@@ -2,7 +2,12 @@
 // it names: a story's notes (`note_ref`, #332), a chat's large tool outputs and long system prompts (`tool_ref`, #352),
 // and the attachments of either's lines (`attachment_ref`, runtime attachment-cas.ts). A body lands only in the write of
 // a node that names it, an edge goes with its node, and a body with the last edge to it (sqlite-queries.ts `unreachable`).
-import { chatTurnAttachmentHashes, chatTurnBlobHashes, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import {
+  chatTurnAttachmentHashes,
+  chatTurnBlobHashes,
+  chatTurnMediaHashes,
+  type ChatTurn,
+} from "@effect-tavern/runtime/src/chat.ts"
 import {
   turnNoteHashes,
   type NoteDeltaOp,
@@ -10,6 +15,7 @@ import {
 } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { NodeId, ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Noded } from "@effect-tavern/runtime/src/log.ts"
+import { generatedHashes, type GeneratedMedia } from "@effect-tavern/runtime/src/generated-media.ts"
 import { attachmentHashes, type PromptInput } from "@effect-tavern/runtime/src/prompt-input.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
@@ -47,6 +53,14 @@ export const REFS: Record<Kind, readonly Ref[]> = {
   story: [{ table: "note_ref", hashes: (node) => turnNoteHashes(node as NoteBearing) }, ATTACHMENTS],
   chat: [{ table: "tool_ref", hashes: (node) => chatTurnBlobHashes(node as ChatTurn) }, CHAT_ATTACHMENTS],
 }
+
+/** The stored objects a node of each kind names, once each: what a story's companions made for a turn, what a chat's
+ *  calls came back with. Read off the records that hold them, never out of a text. */
+const MEDIA: Record<Kind, (node: Noded) => readonly string[]> = {
+  story: (node) => generatedHashes((node as { readonly generatedMedia?: GeneratedMedia }).generatedMedia),
+  chat: (node) => chatTurnMediaHashes(node as ChatTurn),
+}
+export const mediaNamed = (kind: Kind, node: Noded): readonly string[] => [...new Set(MEDIA[kind](node))]
 
 /** The chat a batch has just created, before its id is known: the newest row (ids only grow). */
 export const NEW_CHAT = "new"

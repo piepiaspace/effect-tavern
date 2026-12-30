@@ -3,7 +3,9 @@
 // block that stops being the last one, or a draft that stops streaming, keeps its DOM (its text is the same
 // string). A link is a link only on http(s) or mailto; raw HTML and an image are text, as markdown.ts says.
 import type { ListItem, Table, TableRow } from "mdast"
+import { isGenerated } from "@effect-tavern/runtime/src/generated-media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import { sameValue } from "@effect-tavern/runtime/src/same.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { bornIn, grow, PlainParagraph, type BirthBatch, type RevealState } from "./blur-in.tsx"
@@ -22,9 +24,10 @@ import {
   type RootContent,
 } from "./markdown.ts"
 import { LiveNode, type LiveRenderers } from "./prose-live.tsx"
-import { resolveNodeIllustrations, type ResolvedIllustration } from "./media.ts"
+import { resolveNodeIllustrations, type ResolvedIllustration } from "./illustrations.ts"
 import { dismiss } from "./story-events.ts"
 import { storyCard } from "./card-view.ts"
+import { agentName, MakeAgain } from "./turn-media.tsx"
 import { working } from "./turn-state.ts"
 import { turn } from "./turn.ts"
 
@@ -410,32 +413,17 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
   const nodeId = createMemo(() => props.node?.id)
   // equal by its picks: a node read back (a reload, a reconnect, a sibling's record landing) carries a fresh but same
   // array, and resolving the same pictures again is the costly part ([WASTED_RECOMPUTE] on `byParagraph`)
-  const illustrations = createMemo(() => props.node?.media?.illustrations, {
-    equals: (a, b) =>
-      a === b ||
-      (!!a &&
-        !!b &&
-        a.length === b.length &&
-        a.every((x, i) => {
-          const y = b[i]
-          return (
-            x.theaterId === y.theaterId &&
-            x.catalog === y.catalog &&
-            x.id === y.id &&
-            x.afterParagraph === y.afterParagraph
-          )
-        })),
-  })
-  // the card is read only past the guard: a turn without pictures subscribes to nothing in it, and one with some reads
+  const illustrations = createMemo(() => props.node?.media?.illustrations, { equals: sameValue })
+  // the card is read only past the guard: a turn without pictures of the card's subscribes to nothing in it, and one with some reads
   // the rows its picks name (`.find` stops at the hit), so another product's switch re-runs none of this
   const byParagraph = createMemo(
     () => {
       const id = nodeId()
       const ills = illustrations()
       if (id === undefined || !ills?.length) return undefined
-      const view = storyCard.current
-      if (!view) return undefined
-      return resolveNodeIllustrations({ id, media: { illustrations: ills } }, view, last() + 1)
+      const made = ills.filter(isGenerated)
+      const view = made.length < ills.length ? storyCard.current : undefined
+      return resolveNodeIllustrations({ id, media: { illustrations: view ? ills : made } }, view, last() + 1)
     },
     { equals: sameIllustrationBuckets },
   )
@@ -459,7 +447,7 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
                       focus={ill().focus}
                       aspect={ill().aspect}
                       src={ill().url}
-                      label={ill().label}
+                      label={ill().label || agentName(ill().catalog)}
                       lazy={props.lazyMedia}
                       lightbox
                     >
@@ -479,6 +467,13 @@ export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMe
                             >
                               <Die />
                             </button>
+                          </span>
+                        )}
+                      </Show>
+                      <Show when={props.node && ill().made}>
+                        {(made) => (
+                          <span class="acts">
+                            <MakeAgain node={props.node!.id} agent={made().agent} item={made().hash} />
                           </span>
                         )}
                       </Show>

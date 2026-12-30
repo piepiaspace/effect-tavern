@@ -3,6 +3,7 @@
 // (external-mcp-settings.tsx), the roles' grants (agent-mcp.tsx) and the trace draw from here.
 import type { ExternalMcpId, ExternalMcpPayload, ExternalMcpServer } from "@effect-tavern/runtime/src/external-mcp.ts"
 import { asksForTools } from "@effect-tavern/runtime/src/external-mcp-endpoint.ts"
+import { type MediaAsset, mediaUrl } from "@effect-tavern/runtime/src/generated-media.ts"
 import { isMediaExt, MEDIA_FORMATS } from "@effect-tavern/runtime/src/media.ts"
 import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
 import * as Atom from "./atom.ts"
@@ -206,9 +207,18 @@ const found = (value: unknown, into: Map<string, ExternalMedia>): void => {
     }
   } else if (value !== null && typeof value === "object") for (const v of Object.values(value)) found(v, into)
 }
-/** The pictures and sounds an external tool's result names, each once. */
-export const externalMedia = (wire: string, ...output: readonly unknown[]): readonly ExternalMedia[] => {
+/** What a stored result of an external tool says it made (runtime external-tools.ts, its `detail`). */
+export const resultMedia = (result: { readonly detail?: unknown }): readonly MediaAsset[] | undefined =>
+  (result.detail as { readonly media?: readonly MediaAsset[] } | undefined)?.media
+/** The pictures and sounds an external tool made, each once: as its call records them, or as its text names them on a
+ *  call kept from before calls recorded any. */
+export const externalMedia = (
+  wire: string,
+  made: readonly MediaAsset[] | undefined,
+  ...output: readonly unknown[]
+): readonly ExternalMedia[] => {
   if (!isExternalTool(wire)) return []
+  if (made?.length) return made.map(({ hash, ext, kind }) => ({ url: mediaUrl(hash, ext), kind }))
   const into = new Map<string, ExternalMedia>()
   for (const value of output) found(value, into)
   return [...into.values()]

@@ -2,7 +2,7 @@
 // pipe header line into a header-only table before the delimiter row arrives (`promoteOpenTable`).
 import type { RootContent, Table } from "mdast"
 import type { Options } from "mdast-util-from-markdown"
-import { FENCE, FENCE_CLOSE } from "./markdown-blocks.ts"
+import { FENCE, FENCE_CLOSE } from "@effect-tavern/runtime/src/blocks.ts"
 import { parseInlineLine, splitTableRow } from "./markdown-fast.ts"
 
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u

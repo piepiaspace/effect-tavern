@@ -1,6 +1,6 @@
 // Every player write as one typed command (#348 §3.3): a new turn from its sources, a sibling, a node amended in place
 // from one source, a stage of a node run or declined, the head moved, a node and what follows it dropped, the branch's
-// notes written or kept. Session `perform` is the story's one write and takes each to one stream. The same algebra is
+// notes written or kept, a turn's media made. Session `perform` is the story's one write and takes each to one stream. The same algebra is
 // every caller's: an HTTP action (`POST /`), the CLI (`tavern story do`), the SDK's story session and a view's
 // bridge (frontend/protocol.ts `command`) all send a `WireCommand`, and a story's turn holder (story-turn.ts `start`)
 // is the one door: decoded once, its revision checked, its node resolved (`commandAt`), then run. A command added here
@@ -119,6 +119,16 @@ const over = <N extends Schema.Top>(node: N) => {
       /** The player's own "keep the notes up to here", now and whatever little there is: in the background, beside
        *  the turns that follow (story-turn.ts), never over prose still being written. */
       Schema.Struct({ kind: Schema.Literal("dream"), node, ...guard }),
+      /** A turn's pictures and sound made, or made again, by a media companion (`agent`, a role id; every one that can
+       *  when unsaid): all of what it makes there, or the one `item` named by its hash. In the background too, and
+       *  beside a turn in flight. */
+      Schema.Struct({
+        kind: Schema.Literal("media"),
+        node,
+        agent: Schema.optionalKey(Schema.String),
+        item: Schema.optionalKey(Schema.String),
+        ...guard,
+      }),
     ] as const,
   }
 }
@@ -135,6 +145,15 @@ export type SessionCommand = typeof SessionCommand.Type
 export const WireCommand = Schema.Union(over(Schema.optionalKey(NodeId)).all)
 export type WireCommand = typeof WireCommand.Type
 export const decodeCommand = Schema.decodeUnknownSync(WireCommand)
+
+/** What a stop is of (`POST /stop`): the run in flight, the one `runId` names alone; or, naming a turn (`node`), the media
+ *  being made for it instead, all of it or one companion's or one item's. */
+export const StopQuery = {
+  runId: Schema.optionalKey(RunId),
+  node: Schema.optionalKey(Schema.String),
+  agent: Schema.optionalKey(Schema.String),
+  item: Schema.optionalKey(Schema.String),
+}
 
 /** The kinds about a node of the story's own, read off the algebra itself: a caller may leave that node out for the
  *  head. A checkout always names its place (null being one of its own), an advance its parent or none. */

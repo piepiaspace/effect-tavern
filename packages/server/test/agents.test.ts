@@ -19,7 +19,14 @@ import { post, sse, turns } from "./chat-driver.ts"
 import { withServer, withTempDir } from "./helpers.ts"
 
 const author = "builtin:author"
-const roster = ["builtin:narrator", "builtin:worldkeeper", author, "builtin:sweep"]
+const roster = [
+  "builtin:narrator",
+  "builtin:worldkeeper",
+  author,
+  "builtin:sweep",
+  "companion:illustrator",
+  "companion:voice",
+]
 const ids = (roles: readonly ResolvedAgent[]) => roles.map((r) => r.definition.id)
 const said = (told: InstructionProjection, of: InstructionPartKind) =>
   told.parts.flatMap((part) => (part.of === of ? [part.text] : [])).join("\n\n")

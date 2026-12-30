@@ -461,7 +461,7 @@ export const handle = (
         onStory(headers, (story, session) => {
           const s = session()
           // named by its story: one URL serves them all, and a browser offers one story's tag when it asks for another
-          const etag = `"story-${story}-rev-${s.revision()}-v${lib.configVersion()}"`
+          const etag = `"story-${story}-rev-${s.timelineTag()}-v${lib.configVersion()}"`
           const cacheHeaders = { etag, "cache-control": "no-cache", vary: "x-tavern-story" }
           if (ifNoneMatchMatches(request.headers["if-none-match"], etag))
             return HttpServerResponse.empty({ status: 304, headers: cacheHeaders })
@@ -471,7 +471,11 @@ export const handle = (
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
-      .handle("stop", ({ headers, query }) => onStory(headers, (story) => ({ stopped: lib.stop(story, query.runId) })))
+      .handle("stop", ({ headers, query: { runId, node, agent, item } }) =>
+        onStory(headers, (story) => ({
+          stopped: node === undefined ? lib.stop(story, runId) : lib.cancelMedia(story, readNode(node), agent, item),
+        })),
+      )
       .handle("previewAct", ({ headers, payload }) =>
         onStory(headers, (_, s) => s().previewAct(payload.action, payload)),
       ),

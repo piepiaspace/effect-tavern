@@ -33,6 +33,7 @@ export type StoryWork =
   | "dream"
   | "dreamPick"
   | "product"
+  | "media"
   | "motifs"
   | "cue"
   | "judge"
@@ -45,12 +46,13 @@ const roleIds = {
   dream: "builtin:worldkeeper",
   dreamPick: "builtin:worldkeeper",
   product: "builtin:worldkeeper",
+  media: "companion:illustrator",
   motifs: "builtin:sweep",
   cue: "builtin:sweep",
   judge: "builtin:sweep",
 } as const satisfies Record<StoryWork, string>
 
-/** The built-in role a story's work belongs to. */
+/** The role a story's work belongs to when nothing names one. */
 export const agentOfWork = (work: StoryWork): string => roleIds[work]
 /** The provider phase a work's calls are named by. */
 export const phaseOfWork = (work: StoryWork): Phase => {
@@ -107,10 +109,8 @@ export const roleForWork = (work: StoryWork, agents = defaultAgents(), id: strin
 export const storyGrants = (work: StoryWork, sandbox: boolean, inputPhase?: TheaterInputPhase) => {
   const capabilities = new Set<CapabilityPack>(["lore", "history", "notes", "state"])
   if (inputPhase === "scene") capabilities.delete("state")
-  if (work === "lookup") {
-    capabilities.add("external")
-    capabilities.add("decide")
-  }
+  if (work === "lookup" || work === "media") capabilities.add("external")
+  if (work === "lookup") capabilities.add("decide")
   if (work === "record") capabilities.add("validate")
   if (sandbox) capabilities.add("sandbox")
   return { capabilities }
