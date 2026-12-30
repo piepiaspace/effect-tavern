@@ -6,6 +6,7 @@ import * as E from "./effect.ts"
 import type {
   Action,
   LocalStory,
+  MediaStop,
   PreviewActResult,
   PreviewGiven,
   RemoteStory,
@@ -19,6 +20,12 @@ export type {
   Action,
   CardInput,
   LocalStory,
+  MediaAsset,
+  MediaStop,
+  MediaTool,
+  MediaToolContext,
+  MediaToolResult,
+  MediaTools,
   PreviewActResult,
   PreviewGiven,
   RemoteStory,
@@ -37,8 +44,9 @@ export interface StorySession {
   /** One command's events, read as they come. The run is the story's: it goes on when the reading stops; `stop` ends
    *  it. A second command while one runs answers `busy` (a skip of a stage of the run excepted). */
   readonly execute: (command: SessionCommand) => AsyncIterable<StoryEvent>
-  /** Stops the run named, or whatever runs now. */
-  readonly stop: (runId?: string, cancel?: Cancel) => Promise<Stopped>
+  /** Stops the run named, or whatever runs now; naming a turn instead (`MediaStop`), the media being made for it, which
+   *  no other stop reaches. */
+  readonly stop: (target?: string | MediaStop, cancel?: Cancel) => Promise<Stopped>
   /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
    *  whether it is `empty` and how a view may open on it. */
   readonly timeline: (cancel?: Cancel) => Promise<TimelineSnapshot>
@@ -59,7 +67,7 @@ export const createStorySession = async (options: LocalStory | RemoteStory): Pro
   }
   return {
     execute: (command) => Stream.toAsyncIterable(s.execute(command)),
-    stop: (runId, cancel) => promised(s.stop(runId), cancel),
+    stop: (target, cancel) => promised(s.stop(target), cancel),
     timeline: (cancel) => promised(s.timeline, cancel),
     previewAct: (action, given, cancel) => promised(s.previewAct(action, given), cancel),
     close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
